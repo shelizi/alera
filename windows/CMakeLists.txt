@@ -94,15 +94,21 @@ if(NOT ALERA_NINJA_EXECUTABLE)
   message(FATAL_ERROR "Ninja is required to build the Windows Whisper backend")
 endif()
 if("$ENV{ALERA_E2E_DESKTOP}" STREQUAL "1" AND "$ENV{ALERA_E2E_REUSE_CLI}" STREQUAL "1")
-  # The CLI was built from this worktree, but a terminated Cargo job did not
-  # retain its completed fingerprint. Isolated GUI benchmarks can reuse the
-  # verified executable without recompiling the unrelated CLI crate.
-  if(NOT EXISTS "${ALERA_CLI_CARGO_TARGET_DIR}/release/alera.exe")
-    message(FATAL_ERROR "Prebuilt Release CLI missing: ${ALERA_CLI_HOST_OUTPUT}")
+  # Isolated GUI tests may explicitly select their prebuilt conformance CLI.
+  # Never select it for a normal application build.
+  set(ALERA_E2E_CLI_SOURCE "${ALERA_CLI_HOST_OUTPUT}")
+  if(DEFINED ENV{ALERA_E2E_CLI_EXECUTABLE} AND NOT "$ENV{ALERA_E2E_CLI_EXECUTABLE}" STREQUAL "")
+    file(TO_CMAKE_PATH "$ENV{ALERA_E2E_CLI_EXECUTABLE}" ALERA_E2E_CLI_SOURCE)
+    if(NOT IS_ABSOLUTE "${ALERA_E2E_CLI_SOURCE}" OR
+       NOT EXISTS "${ALERA_E2E_CLI_SOURCE}" OR IS_DIRECTORY "${ALERA_E2E_CLI_SOURCE}")
+      message(FATAL_ERROR "ALERA_E2E_CLI_EXECUTABLE must name an existing absolute file")
+    endif()
   endif()
+  # With no explicit override, the selected configuration's copy command
+  # fails if its prebuilt CLI is missing. Do not require Release for Debug.
   add_custom_target(alera_cli_sidecar ALL
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/sidecar/$<CONFIG>"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${ALERA_CLI_HOST_OUTPUT}" "${ALERA_CLI_STAGED}"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${ALERA_E2E_CLI_SOURCE}" "${ALERA_CLI_STAGED}"
     BYPRODUCTS "${ALERA_CLI_STAGED}"
     COMMENT "Reuse prebuilt CLI only for isolated Alera GUI benchmark"
     VERBATIM

@@ -97,8 +97,12 @@ modal visibility and resume, replacing DOCX with XLSX, returning to the
 existing text editor, reopening and closing native document tabs, and the
 original platform-open dialog for an unregistered handler or marked file.
 It is not a pixel-by-pixel screenshot test. The smoke switch is inactive in
-release builds. GPUI and Classic both hide a preview during a resize until
-the worker has acknowledged the new size.
+release builds. GPUI and Classic keep an already-visible preview clipped to
+the new anchor while the worker acknowledges a valid resize, avoiding a blank
+flash during search-panel layout changes. An initially hidden or paused
+preview remains hidden until the current size is acknowledged. Real overlay,
+invalid geometry and document-switch protections remain unchanged. Word
+navigation starts only after the current size is acknowledged.
 
 ### Large document previews
 

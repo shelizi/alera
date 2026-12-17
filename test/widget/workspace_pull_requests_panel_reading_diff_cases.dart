@@ -94,6 +94,7 @@ void _registerWorkspacePullRequestsPanelReadingDiffTests() {
         'headRef': 'head-385',
       },
     );
+    expect(workbench.openedBeside, [false]);
     expect(workbench.openedPullRequestDiffs, <Object>[
       (
         number: 385,
@@ -106,6 +107,16 @@ void _registerWorkspacePullRequestsPanelReadingDiffTests() {
       git.calls.where((call) => call.method == 'releaseHostedReviewRange'),
       isEmpty,
     );
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.tap(find.byTooltip('Open Pull Request Diff'));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(workbench.openedBeside, [false, true]);
+    expect(workbench.openedPullRequestDiffs.last.commitOid, 'hosted-head');
+    expect(workbench.openedPullRequestDiffs.last.parentOid, 'merge-base');
   });
 
   testWidgets('opens an Azure fork diff from the source repository', (

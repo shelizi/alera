@@ -51,10 +51,6 @@ const stop = () => { cancelled = true; };
 process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
 try {
-  start('SQLite cloud', resolve(cloudExe), ['private_cloud_server_interop_fixture','--ignored','--nocapture'], join(root,'cloud'));
-  await marker('cloud.json', 15000);
-  start('Runtime Host', resolve(hostExe), ['private_cloud_host_interop_fixture','--ignored','--nocapture'], join(root,'rust'));
-  await marker('enrollment.json', 90000);
   // Windows batch executables need cmd.exe; fixed test arguments and a
   // conservatively validated executable path are the only shell inputs.
   const args = ['test','--no-pub','--reporter','expanded','test/private_cloud_interop_test.dart'];
@@ -64,7 +60,15 @@ try {
   } else {
     start('Flutter mobile', flutterBin, args, join(root,'mobile'));
   }
-  const mobile = await marker('mobile-done.json', 185000);
+  // Do not spend enrollment/lease deadlines compiling the Flutter suite.
+  // The ready marker is emitted inside the running test, after compilation.
+  await marker('mobile-ready.json', 240000);
+  start('SQLite cloud', resolve(cloudExe), ['private_cloud_server_interop_fixture','--ignored','--nocapture'], join(root,'cloud'));
+  await marker('cloud.json', 15000);
+  start('Runtime Host', resolve(hostExe), ['private_cloud_host_interop_fixture','--ignored','--nocapture'], join(root,'rust'));
+  // Only the mobile test consumes the enrollment file. The runner must
+  // not race the phone deleting its one-use enrollment after redemption.
+  const mobile = await marker('mobile-done.json', 290000);
   const host = await marker('host-done.json', 20000);
   const deadline = Date.now() + 20000;
   while (children.some(c=>!c.done)) {

@@ -534,7 +534,7 @@ void _registerAleraShellMcpNavigationTests() {
       final host = _McpNavigationRuntimeHost();
       addTearDown(host.dispose);
       final controller = _McpNavigationWorkbenchController(state);
-      await _pumpShell(
+      final harness = await _pumpShell(
         tester,
         state: state,
         controller: controller,
@@ -590,6 +590,24 @@ void _registerAleraShellMcpNavigationTests() {
       expect(selected['tabId'], tab.id);
       expect(controller.state.activeWorkspaceId, workspace.id);
       expect(controller.state.activeWorkspaceTab?.id, tab.id);
+      expect(harness.runtime.focusedTabIds, contains(tab.id));
+      final focusCount = harness.runtime.totalFocusRequests;
+
+      // Selecting the already-active terminal must also restore keyboard
+      // focus after the management composer or another overlay owned it.
+      host.emitNavigation(
+        id: 'tab-b-again',
+        windowId: window,
+        workspaceId: workspace.id,
+        action: 'select_tab',
+        arguments: <String, Object?>{
+          'workspaceId': workspace.id,
+          'projectId': project.id,
+          'tabId': tab.id,
+        },
+      );
+      expect((await waitForCompletion('tab-b-again'))['applied'], true);
+      expect(harness.runtime.totalFocusRequests, focusCount + 1);
 
       host.emitNavigation(
         id: 'bad-project',

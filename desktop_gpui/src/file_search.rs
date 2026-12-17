@@ -44,6 +44,7 @@ pub struct WorkspaceFileIndex {
     parent_names: ParentNameArena,
     quick_open_memo: Arc<Mutex<Option<SearchMemo>>>,
     explorer_memo: Arc<Mutex<Option<SearchMemo>>>,
+    estimated_cache_bytes: usize,
     pub truncated: bool,
 }
 
@@ -347,13 +348,24 @@ impl WorkspaceFileIndex {
         truncated: bool,
     ) -> Self {
         let (files, parent_names) = build_indexed_files(files);
+        let directories = build_indexed_directories(directories);
+        // Calculate once off the switch path. Query memos are cleared
+        // before retaining an inactive index.
+        let estimated_cache_bytes = root.capacity()
+            + (files.capacity() + directories.capacity()) * std::mem::size_of::<IndexedSearchPath>()
+            + files.iter().chain(directories.iter()).map(|row| {
+                row.relative.capacity() + row.path.capacity()
+            }).sum::<usize>()
+            + parent_names.groups.len() * std::mem::size_of::<ParentGroup>()
+            + parent_names.values.iter().map(|value| value.capacity() + std::mem::size_of::<String>()).sum::<usize>();
         Self {
             root,
             files,
-            directories: build_indexed_directories(directories),
+            directories,
             parent_names,
             quick_open_memo: Arc::default(),
             explorer_memo: Arc::default(),
+            estimated_cache_bytes,
             truncated,
         }
     }
@@ -434,6 +446,20 @@ impl WorkspaceFileIndex {
 
     pub fn total(&self) -> usize {
         self.files.len()
+    }
+
+    pub fn cache_records(&self) -> usize {
+        self.files.len() + self.directories.len()
+    }
+
+    pub fn estimated_cache_bytes(&self) -> usize {
+        self.estimated_cache_bytes
+    }
+
+    pub fn clear_query_memos(&self) {
+        for memo in [&self.quick_open_memo, &self.explorer_memo] {
+            *memo.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        }
     }
 
     /// A case-insensitive Unicode filename/path fuzzy matcher. Prefer exact

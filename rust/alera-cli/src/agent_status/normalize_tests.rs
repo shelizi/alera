@@ -300,6 +300,22 @@ fn descriptor_rules_normalize_common_events_for_each_agent() {
 }
 
 #[test]
+fn pi_initial_input_and_ui_prompt_require_explicit_readiness() {
+    for (name, payload, expected) in [
+        ("session_start", json!({}), AgentPresenceState::Working),
+        ("session_start", json!({"inputReady":true}), AgentPresenceState::Done),
+        ("ui_prompt_start", json!({}), AgentPresenceState::Waiting),
+        ("ui_prompt_end", json!({"inputReady":false}), AgentPresenceState::Working),
+        ("ui_prompt_end", json!({"inputReady":true}), AgentPresenceState::Done),
+        ("model_select", json!({"inputReady":true}), AgentPresenceState::Done),
+        ("agent_settled", json!({"waitingForInput":true}), AgentPresenceState::Waiting),
+    ] {
+        let actual = normalize_hook_event(&event("pi", name, payload), None).unwrap();
+        assert_eq!(actual.state, expected, "{name}");
+    }
+}
+
+#[test]
 fn codex_interrupt_is_marked_interrupted() {
     let status = normalize_hook_event(&event("codex", "Interrupt", json!({})), None)
         .expect("Codex Interrupt status");

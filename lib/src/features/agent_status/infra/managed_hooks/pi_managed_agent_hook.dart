@@ -74,7 +74,13 @@ function resolveHookCoords() {
   }
 }
 
-async function post(hookEventName, extra = {}) {
+let delivery = Promise.resolve()
+function post(hookEventName, extra = {}) {
+  delivery = delivery.then(() => send(hookEventName, extra)).catch(() => {})
+  return delivery
+}
+
+async function send(hookEventName, extra = {}) {
   const coords = resolveHookCoords()
   const terminalSessionId = process.env.ALERA_TERMINAL_SESSION_ID
   const workspaceId = process.env.ALERA_WORKSPACE_ID
@@ -125,10 +131,28 @@ function extractAssistantText(message) {
   return out
 }
 
+function inputReady(ctx) {
+  return process.stdin.isTTY === true && ctx?.hasUI === true && !!ctx?.model &&
+    ctx?.isIdle?.() === true && ctx?.hasPendingMessages?.() === false
+}
+
 export default function (pi) {
+  let waitingForInput = false
+  const identity = ctx => ({ sessionId: ctx?.sessionManager?.getSessionId?.() })
+  const readiness = ctx => ({ ...identity(ctx), inputReady: !waitingForInput && inputReady(ctx) })
   pi.on('session_start', async (_event, ctx) => {
-    await post('session_start', { sessionId: ctx?.sessionManager?.getSessionId?.() })
+    waitingForInput = false
+    await post('session_start', readiness(ctx))
   })
+  pi.on('ui_prompt_start', (_event, ctx) => {
+    waitingForInput = true
+    return post('ui_prompt_start', identity(ctx))
+  })
+  pi.on('ui_prompt_end', (_event, ctx) => {
+    waitingForInput = false
+    return post('ui_prompt_end', readiness(ctx))
+  })
+  pi.on('model_select', (_event, ctx) => post('model_select', readiness(ctx)))
 
   pi.on('before_agent_start', async (event, ctx) => {
     await post('before_agent_start', { prompt: event.prompt ?? '', sessionId: ctx?.sessionManager?.getSessionId?.() })
@@ -169,8 +193,8 @@ export default function (pi) {
     await post('agent_end')
   })
 
-  pi.on('agent_settled', async () => {
-    await post('agent_settled')
+  pi.on('agent_settled', async (event, ctx) => {
+    await post('agent_settled', { ...identity(ctx), waitingForInput, aborted: event?.aborted === true })
   })
 
   pi.on('session_shutdown', async (_event, ctx) => {

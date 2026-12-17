@@ -451,14 +451,12 @@ impl ServerActor {
                 Ok(json!({"registered": false}))
             }
             "uiControl.windows" => {
-                let session = self.require_mcp_ui_session(payload)?;
+                let (_, workspace_id) = self.verified_mcp_caller(client_id, payload).await?;
                 let windows = self.mcp_ui.windows.values().cloned().collect::<Vec<_>>();
-                Ok(json!({"workspaceId": session.workspace_id, "windows": windows}))
+                Ok(json!({"workspaceId": workspace_id, "windows": windows}))
             }
             "uiControl.request" => {
-                let session = self.require_mcp_ui_session(payload)?;
-                let session_handle = session.id.clone();
-                let workspace_id = session.workspace_id.clone();
+                let (session_handle, workspace_id) = self.verified_mcp_caller(client_id, payload).await?;
                 if self
                     .mcp_ui
                     .requests
@@ -470,6 +468,9 @@ impl ServerActor {
                     return Err(HostError::state("Workbench UI control queue is full."));
                 }
                 let action = required_short(payload, "action", 40)?;
+                if workspace_id.is_empty() && action != "list_native_editor_tabs" {
+                    return Err(HostError::format("An exact active workspaceId is required."));
+                }
                 let mut arguments = validate_ui_arguments(&action, payload.get("arguments"))?;
                 let target_workspace_id = self
                     .validate_navigation_target(&action, &arguments, &workspace_id)
@@ -672,8 +673,7 @@ impl ServerActor {
                 Ok(json!({"requestId": request_id, "status": "accepted", "applied": false}))
             }
             "uiControl.status" => {
-                let session = self.require_mcp_ui_session(payload)?;
-                let handle = session.id.clone();
+                let (handle, _) = self.verified_mcp_caller(client_id, payload).await?;
                 let request_id = required_short(payload, "requestId", 128)?;
                 let receipt = self
                     .mcp_ui
@@ -1156,6 +1156,18 @@ impl ServerActor {
         Err(HostError::unauthorized(
             "Only a local Alera App may acknowledge UI commands.",
         ))
+    }
+
+    /// Shared command engine with distinct authenticated caller origins.
+    pub(super) async fn verified_mcp_caller(
+        &self, client_id: u64, payload: &Value,
+    ) -> HostResult<(String, String)> {
+        if payload.get("generation").is_some() {
+            let (generation, workspace) = self.verified_management_mcp_origin(client_id, payload).await?;
+            return Ok((format!("management:{generation}"), workspace));
+        }
+        let session = self.require_mcp_ui_session(payload)?;
+        Ok((session.id.clone(), session.workspace_id.clone()))
     }
 
     pub(super) fn require_mcp_ui_session(&self, payload: &Value) -> HostResult<&Session> {

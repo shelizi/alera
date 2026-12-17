@@ -240,6 +240,7 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'Operation is unsupported': '不支援此操作',
   'Item not found': '找不到項目',
   'Quick Open': '快速開啟',
+  'Open in Other Pane': '在另一個窗格開啟',
   'Search workspace files': '搜尋工作區檔案',
   'Include Git-ignored files': '包含 Git 忽略的檔案',
   'Use Up and Down to navigate, Enter to open, or Escape to close.':

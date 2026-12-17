@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
@@ -26,7 +27,27 @@ const _files = [
   ),
 ];
 
+class _CountedChangedFiles extends ListBase<MobileWorkspaceGitChangedFile> {
+  _CountedChangedFiles(this.rows);
+  final List<MobileWorkspaceGitChangedFile> rows;
+  int reads = 0;
+  @override
+  int get length => rows.length;
+  @override
+  set length(int value) => throw UnsupportedError('immutable');
+  @override
+  MobileWorkspaceGitChangedFile operator [](int index) {
+    reads++;
+    return rows[index];
+  }
+
+  @override
+  void operator []=(int index, MobileWorkspaceGitChangedFile value) =>
+      throw UnsupportedError('immutable');
+}
+
 class _GitClient implements MobileRuntimeClient {
+  List<MobileWorkspaceGitChangedFile> comparisonFiles = _files;
   final historyLimits = <int>[];
   MobileWorkspaceGitHistory? customHistory;
   Completer<MobileWorkspaceGitHistory>? deferredInitialHistory;
@@ -471,7 +492,7 @@ class _GitClient implements MobileRuntimeClient {
     return MobileWorkspaceGitComparison(
       baseCommit: baseCommit,
       targetCommit: targetCommit,
-      items: _files,
+      items: comparisonFiles,
       truncated: true,
     );
   }
@@ -1057,6 +1078,59 @@ void main() {
       expect(find.text('Update graph'), findsNothing);
       expect(find.text('1 / 2 loaded commits'), findsOneWidget);
       expect(client.historyLimits, [60]);
+    },
+  );
+
+  testWidgets(
+    'large changed-file list builds only viewport rows and reaches tail',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final rows = _CountedChangedFiles(
+        List.generate(
+          200,
+          (i) => MobileWorkspaceGitChangedFile(
+            relativePath: 'src/file-$i.dart',
+            status: 'modified',
+          ),
+        ),
+      );
+      final client = _GitClient()..comparisonFiles = rows;
+      await _mount(
+        tester,
+        client,
+        const WorkspaceGitCompareScreen(
+          hostId: 'host',
+          workspaceId: 'ws',
+          baseCommit: _base,
+          targetCommit: _target,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('200 / 200 loaded files'), findsOneWidget);
+      expect(rows.reads, lessThan(40));
+      debugPrint(
+        'Changed files: 200 logical rows, ${rows.reads} initial row reads',
+      );
+      expect(find.text('src/file-199.dart'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('src/file-199.dart'),
+        500,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 50,
+      );
+      expect(find.text('src/file-199.dart'), findsOneWidget);
+      await tester.tap(find.text('src/file-199.dart'));
+      await tester.pumpAndSettle();
+      expect(client.patchRequests.last, (
+        'ws',
+        _base,
+        _target,
+        'src/file-199.dart',
+      ));
+      expect(client.compareCalls, 1);
     },
   );
 

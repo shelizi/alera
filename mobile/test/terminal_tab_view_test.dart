@@ -719,34 +719,42 @@ void main() {
     expect(terminal.buffer.getText(), contains('LIVE'));
   });
 
-  testWidgets('portable checkpoint mounts live alternate screen before older pages', (tester) async {
-    final fixture = PortableCheckpointFixture();
-    addTearDown(fixture.dispose);
-    final history = (await tester.runAsync(() => MobileTerminalPortableHistory.open(
-      fixture.envelope, cols: 80, rows: 24,
-      outputCursor: fixture.outputCursor + 3, deltaBytes: 3,
-      read: (id, before) async => fixture.page(before),
-    )))!;
-    final client = FakeTerminalClient()
-      ..tabs = [fakeTab(id: 'tab-1', title: 'Terminal 1')]
-      ..attachmentSnapshot = ascii.encode('new')
-      ..attachmentSnapshotCols = 80
-      ..attachmentSnapshotRows = 24
-      ..attachmentPortableHistory = history;
-    await _pumpTab(tester, client, settle: false);
-    await _drainRestore(tester);
-    final terminal = _terminalOf(tester) as MobileLazyTerminal;
-    expect(terminal.isUsingAltBuffer, isTrue);
-    expect(terminal.hasRemoteHistory, isTrue);
-    expect(terminal.buffer.getText(), contains('workingnew'));
-    expect(fixture.requests, 0);
-    client.emitOutput('session-tab-1', ascii.encode('LIVE'));
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.pumpAndSettle();
-    expect(_terminalOf(tester), same(terminal));
-    expect(terminal.buffer.getText(), contains('workingnewLIVE'));
-    expect(fixture.requests, 0);
-  });
+  testWidgets(
+    'portable checkpoint mounts live alternate screen before older pages',
+    (tester) async {
+      final fixture = PortableCheckpointFixture();
+      addTearDown(fixture.dispose);
+      final history = (await tester.runAsync(
+        () => MobileTerminalPortableHistory.open(
+          fixture.envelope,
+          cols: 80,
+          rows: 24,
+          outputCursor: fixture.outputCursor + 3,
+          deltaBytes: 3,
+          read: (id, before) async => fixture.page(before),
+        ),
+      ))!;
+      final client = FakeTerminalClient()
+        ..tabs = [fakeTab(id: 'tab-1', title: 'Terminal 1')]
+        ..attachmentSnapshot = ascii.encode('new')
+        ..attachmentSnapshotCols = 80
+        ..attachmentSnapshotRows = 24
+        ..attachmentPortableHistory = history;
+      await _pumpTab(tester, client, settle: false);
+      await _drainRestore(tester);
+      final terminal = _terminalOf(tester) as MobileLazyTerminal;
+      expect(terminal.isUsingAltBuffer, isTrue);
+      expect(terminal.hasRemoteHistory, isTrue);
+      expect(terminal.buffer.getText(), contains('workingnew'));
+      expect(fixture.requests, 0);
+      client.emitOutput('session-tab-1', ascii.encode('LIVE'));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pumpAndSettle();
+      expect(_terminalOf(tester), same(terminal));
+      expect(terminal.buffer.getText(), contains('workingnewLIVE'));
+      expect(fixture.requests, 0);
+    },
+  );
 
   testWidgets('replacement ignores an obsolete large decode', (tester) async {
     final decoded = Completer<String>();
@@ -891,6 +899,65 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(client.calls, contains('restart tab-1'));
+  });
+
+  testWidgets('a replacement socket appends the snapshot suffix in place', (
+    tester,
+  ) async {
+    final first = FakeTerminalClient()
+      ..tabs = <WorkspaceTabSummary>[fakeTab(id: 'tab-1', title: 'Terminal 1')]
+      ..attachmentSnapshot = utf8.encode('hello')
+      ..attachmentSnapshotCols = 40
+      ..attachmentSnapshotRows = 12;
+    final second = FakeTerminalClient()
+      ..tabs = <WorkspaceTabSummary>[fakeTab(id: 'tab-1', title: 'Terminal 1')]
+      ..attachmentSnapshot = utf8.encode('hello!')
+      ..attachmentSnapshotCols = 40
+      ..attachmentSnapshotRows = 12;
+    final cache = MobileTerminalReplayCache();
+    var useSecond = false;
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    addTearDown(cache.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          terminalClientProvider('host-1')
+              .overrideWith((ref) async => useSecond ? second : first),
+          workspaceClientProvider('host-1')
+              .overrideWith((ref) async => useSecond ? second : first),
+          terminalSnapshotDecoderProvider.overrideWithValue(
+            (bytes, end) async => decodeTerminalSnapshotPrefix(bytes, end),
+          ),
+          accessoryLayoutRepositoryProvider.overrideWithValue(
+            MemoryAccessoryLayoutRepository(),
+          ),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: TerminalTabView(
+              hostId: 'host-1',
+              workspaceId: 'workspace-1',
+              tabId: 'tab-1',
+              replayCache: cache,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final before = _terminalOf(tester);
+    expect(before.buffer.getText(), contains('hello'));
+
+    useSecond = true;
+    ProviderScope.containerOf(tester.element(find.byType(TerminalTabView)))
+        .invalidate(terminalClientProvider('host-1'));
+    await tester.pumpAndSettle();
+
+    expect(_terminalOf(tester), same(before));
+    expect(before.buffer.getText(), contains('hello!'));
+    expect(find.text('Reconnecting terminal'), findsNothing);
+    expect(find.text('Terminal unavailable'), findsNothing);
   });
 }
 

@@ -119,12 +119,83 @@ struct Inner {
 #[derive(Clone)]
 pub(crate) struct MobileRelay(Arc<Inner>);
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct LivePeers {
+    pub(crate) runtimes: usize,
+    pub(crate) mobiles: usize,
+    pub(crate) ready_mobiles: usize,
+    pub(crate) charged_bytes: usize,
+    pub(crate) byte_limit: usize,
+}
+
+pub(crate) fn presence_key(account: Uuid, kind: &str, id: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    hash.update(b"alera-private-presence-v1\0");
+    hash.update(account.as_bytes());
+    hash.update(kind.as_bytes());
+    hash.update([0]);
+    hash.update(id.as_bytes());
+    hex::encode(hash.finalize())
+}
+
 impl MobileRelay {
+    // Hashed identity references only; never keys, grants or payloads.
+    pub(crate) fn presence_keys(&self) -> Result<Vec<String>, RelayError> {
+        let state = self.0.state.lock().map_err(|_| RelayError::Busy)?;
+        let live = |peer: &Peer| peer.live() && matches!(*peer.life.borrow(), Status::Live(_));
+        let mut keys = Vec::new();
+        for group in state.groups.values() {
+            if !live(&group.runtime) {
+                continue;
+            }
+            let peers = std::iter::once(&group.runtime)
+                .chain(group.mobiles.values().filter(|peer| live(peer)));
+            for peer in peers {
+                let identity = &peer.identity;
+                keys.push(presence_key(
+                    identity.account,
+                    match identity.role {
+                        Role::Runtime => "runtime",
+                        Role::Mobile => "mobile",
+                    },
+                    &identity.client,
+                ));
+            }
+        }
+        keys.sort_unstable();
+        keys.dedup();
+        Ok(keys)
+    }
+
     pub(crate) fn new() -> Self {
         Self(Arc::new(Inner {
             state: Mutex::new(State::default()),
             budget: Arc::new(Semaphore::new(BYTE_BUDGET)),
         }))
+    }
+
+    // Read-only observation: never prune, close or touch a peer's payload.
+    pub(crate) fn live_peers(&self) -> Result<LivePeers, RelayError> {
+        let state = self.0.state.lock().map_err(|_| RelayError::Busy)?;
+        let mut counts = LivePeers {
+            byte_limit: BYTE_BUDGET,
+            charged_bytes: BYTE_BUDGET.saturating_sub(self.0.budget.available_permits()),
+            ..LivePeers::default()
+        };
+        let live = |peer: &Peer| peer.live() && matches!(*peer.life.borrow(), Status::Live(_));
+        for group in state.groups.values() {
+            if !live(&group.runtime) {
+                continue;
+            }
+            counts.runtimes += 1;
+            for peer in group.mobiles.values().filter(|peer| live(peer)) {
+                counts.mobiles += 1;
+                counts.ready_mobiles += usize::from(peer.ready);
+            }
+        }
+        Ok(counts)
     }
 
     fn enqueue(&self, target: &Peer, bytes: Bytes) -> Result<(), RelayError> {

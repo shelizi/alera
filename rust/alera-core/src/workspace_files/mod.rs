@@ -56,6 +56,7 @@ pub use rename_regular::{
 pub use prompts::{list_codex_saved_prompts, CodexSavedPrompt, CodexSavedPromptScope};
 pub use quick_open::{
     quick_open_verified_regular_paths, refresh_workspace_quick_open_session,
+    refresh_workspace_quick_open_session_without_symlinks,
     search_workspace_explorer_filter_session, search_workspace_quick_open_session,
     start_workspace_quick_open_session, start_workspace_quick_open_session_without_symlinks,
     stop_workspace_quick_open_session, QuickOpenWatchJournal, WorkspaceQuickOpenMatch,

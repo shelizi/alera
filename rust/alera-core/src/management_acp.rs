@@ -18,6 +18,7 @@ pub enum ManagementProvider {
     Antigravity,
     Devin,
     Grok,
+    Pi,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,13 +29,24 @@ pub struct LaunchPreset {
 }
 
 impl ManagementProvider {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Claude,
         Self::Codex,
         Self::Antigravity,
         Self::Devin,
         Self::Grok,
+        Self::Pi,
     ];
+
+    /// Preferred native mode for newly created management sessions.
+    /// Never choose the provider's unrestricted permission bypass.
+    pub fn preferred_management_mode(self) -> Option<&'static str> {
+        match self {
+            Self::Devin => Some("smart"),
+            Self::Antigravity => Some("auto"),
+            _ => None,
+        }
+    }
 
     /// Explicit adapter overrides must name the preset executable. They are
     /// local desktop settings, not command lines or model-provided scripts.
@@ -72,6 +84,9 @@ impl ManagementProvider {
             Self::Antigravity => ("agy", &["acp"], true),
             Self::Devin => ("devin", &["acp"], true),
             Self::Grok => ("grok", &["agent", "stdio"], false),
+            // Unlike the generic pi-acp adapter, this bridge registers ACP
+            // MCP descriptors for the lifetime of the individual Pi session.
+            Self::Pi => ("openma-pi-acp", &[], false),
         };
         LaunchPreset {
             executable,
@@ -265,6 +280,16 @@ pub struct ManagementConfigChoice {
     pub name: String,
 }
 
+pub const MANAGEMENT_LEGACY_MODEL_ID: &str = "__alera_acp_legacy_model";
+const MAX_CONFIG_CHOICES: usize = 512;
+
+pub fn is_management_config_update(update: &Value) -> bool {
+    matches!(
+        update["sessionUpdate"].as_str(),
+        Some("config_option_update" | "current_model_update")
+    )
+}
+
 fn config_text(value: &Value, max: usize) -> Option<String> {
     value
         .as_str()
@@ -275,6 +300,13 @@ fn config_text(value: &Value, max: usize) -> Option<String> {
 /// The whole list is a snapshot, not a delta. Drop ambiguous selectors and
 /// bound the number/size of values before exposing them to any client.
 pub fn management_config_options(value: &Value) -> Vec<ManagementConfigOption> {
+    management_config_options_for_provider(value, None)
+}
+
+pub fn management_config_options_for_provider(
+    value: &Value,
+    provider: Option<ManagementProvider>,
+) -> Vec<ManagementConfigOption> {
     let Some(rows) = value.as_array().filter(|a| a.len() <= 64) else {
         return Vec::new();
     };
@@ -282,7 +314,12 @@ pub fn management_config_options(value: &Value) -> Vec<ManagementConfigOption> {
     for row in rows {
         let Some(category) = row["category"]
             .as_str()
-            .filter(|s| matches!(*s, "model" | "thought_level" | "model_config" | "speed"))
+            .filter(|s| {
+                matches!(*s, "model" | "thought_level" | "model_config" | "speed")
+                    || (*s == "mode"
+                        && provider.and_then(ManagementProvider::preferred_management_mode).is_some()
+                        && row["id"] == "mode")
+            })
         else {
             continue;
         };
@@ -299,9 +336,12 @@ pub fn management_config_options(value: &Value) -> Vec<ManagementConfigOption> {
         if rows.iter().filter(|r| r["id"] == row["id"]).count() != 1 {
             continue;
         }
+        if id == MANAGEMENT_LEGACY_MODEL_ID {
+            continue;
+        }
         let Some(raw) = row["options"]
             .as_array()
-            .filter(|a| !a.is_empty() && a.len() <= 128)
+            .filter(|a| !a.is_empty() && a.len() <= MAX_CONFIG_CHOICES)
         else {
             continue;
         };
@@ -337,7 +377,7 @@ pub fn management_config_options(value: &Value) -> Vec<ManagementConfigOption> {
                     valid = false;
                     break;
                 };
-                if choices.len() >= 128 || !seen.insert(value.clone()) {
+                if choices.len() >= MAX_CONFIG_CHOICES || !seen.insert(value.clone()) {
                     valid = false;
                     break;
                 }
@@ -369,6 +409,53 @@ pub fn management_config_allows(options: &[ManagementConfigOption], id: &str, va
     options
         .iter()
         .any(|option| option.id == id && option.options.iter().any(|choice| choice.value == value))
+}
+
+/// Older ACP v1 adapters expose model state separately from configOptions.
+/// Project their advertised IDs into the same UI without inventing models.
+pub fn management_legacy_model(value: &Value) -> Option<ManagementConfigOption> {
+    let current_value = config_text(&value["currentModelId"], 1024)?;
+    let raw = value["availableModels"].as_array()?;
+    if raw.is_empty() || raw.len() > MAX_CONFIG_CHOICES {
+        return None;
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut options = Vec::with_capacity(raw.len());
+    for row in raw {
+        let value = config_text(&row["modelId"], 1024)?;
+        let name = config_text(&row["name"], 256)?;
+        if !seen.insert(value.clone()) {
+            return None;
+        }
+        options.push(ManagementConfigChoice { value, name });
+    }
+    if !seen.contains(&current_value) {
+        return None;
+    }
+    let option = ManagementConfigOption {
+        id: MANAGEMENT_LEGACY_MODEL_ID.into(),
+        name: "Model".into(),
+        category: "model".into(),
+        current_value,
+        options,
+    };
+    (serde_json::to_vec(&option).ok()?.len() <= 128 * 1024).then_some(option)
+}
+
+pub fn set_management_legacy_model(
+    id: u64,
+    session: &str,
+    model_id: &str,
+) -> Result<Value, ProtocolError> {
+    let session = session_id(&json!(session))?;
+    if config_text(&json!(model_id), 1024).is_none() {
+        return Err(ProtocolError::InvalidEnvelope);
+    }
+    Ok(request(
+        id,
+        "session/set_model",
+        json!({"sessionId": session, "modelId": model_id}),
+    ))
 }
 
 pub fn set_management_config_option(
@@ -407,6 +494,63 @@ fn management_config_selection_is_bounded_and_session_scoped() {
         set_management_config_option(5, "native", "model", "b").unwrap()["params"],
         json!({"sessionId":"native","configId":"model","value":"b"})
     );
+}
+
+#[cfg(test)]
+#[test]
+fn management_legacy_model_projection_uses_only_advertised_models() {
+    let models = json!({"currentModelId":"provider/a","availableModels":[
+        {"modelId":"provider/a","name":"A"},
+        {"modelId":"provider/b","name":"B"}
+    ]});
+    let option = management_legacy_model(&models).unwrap();
+    assert_eq!(option.id, MANAGEMENT_LEGACY_MODEL_ID);
+    assert_eq!(option.current_value, "provider/a");
+    assert!(management_config_allows(&[option], MANAGEMENT_LEGACY_MODEL_ID, "provider/b"));
+    let mut invalid = models.clone();
+    invalid["currentModelId"] = json!("unadvertised");
+    assert!(management_legacy_model(&invalid).is_none());
+    invalid = models.clone();
+    invalid["availableModels"][1]["modelId"] = json!("provider/a");
+    assert!(management_legacy_model(&invalid).is_none());
+    let request = set_management_legacy_model(5, "native", "provider/b").unwrap();
+    assert_eq!(request["method"], "session/set_model");
+    assert_eq!(request["params"], json!({"sessionId":"native","modelId":"provider/b"}));
+}
+
+#[cfg(test)]
+#[test]
+fn management_devin_mode_is_native_and_not_a_model() {
+    let options = json!([{
+        "id":"mode","name":"Mode","category":"mode","type":"select",
+        "currentValue":"accept-edits",
+        "options":[{"value":"accept-edits","name":"Code"},{"value":"smart","name":"Smart"}]
+    }]);
+    assert!(management_config_options(&options).is_empty());
+    let devin = management_config_options_for_provider(&options, Some(ManagementProvider::Devin));
+    assert_eq!(devin.len(), 1);
+    assert_eq!(devin[0].category, "mode");
+    assert!(management_config_allows(&devin, "mode", "smart"));
+    assert!(!management_config_allows(&devin, "mode", "bypass"));
+    assert!(management_config_options_for_provider(&options, Some(ManagementProvider::Claude)).is_empty());
+}
+
+#[cfg(test)]
+#[test]
+fn management_antigravity_auto_mode_is_native_and_not_a_bypass() {
+    let options = json!([{
+        "id":"mode","name":"Mode","category":"mode","type":"select",
+        "currentValue":"default",
+        "options":[{"value":"default","name":"Default"},{"value":"accept-edits","name":"Accept edits"},{"value":"auto","name":"Auto"},{"value":"plan","name":"Plan"}]
+    }]);
+    let provider = ManagementProvider::Antigravity;
+    assert_eq!(provider.preferred_management_mode(), Some("auto"));
+    let parsed = management_config_options_for_provider(&options, Some(provider));
+    assert_eq!(parsed[0].category, "mode");
+    assert!(management_config_allows(&parsed, "mode", "auto"));
+    assert!(!management_config_allows(&parsed, "mode", "bypass"));
+    assert_eq!(ManagementProvider::Devin.preferred_management_mode(), Some("smart"));
+    assert_eq!(ManagementProvider::Claude.preferred_management_mode(), None);
 }
 
 /// Decode only a bounded, complete newline-delimited JSON-RPC message.
@@ -546,6 +690,20 @@ mod tests {
             ManagementProvider::Grok.launch_preset().arguments,
             &["agent", "stdio"]
         );
+        assert_eq!(
+            ManagementProvider::Pi.launch_preset().executable,
+            "openma-pi-acp"
+        );
+        assert!(ManagementProvider::Pi.launch_preset().arguments.is_empty());
+        assert_eq!(
+            serde_json::to_value(ManagementProvider::Pi).unwrap(),
+            json!("pi")
+        );
+        assert_eq!(
+            serde_json::from_value::<ManagementProvider>(json!("pi")).unwrap(),
+            ManagementProvider::Pi
+        );
+        assert_eq!(ManagementProvider::ALL.len(), 6);
         assert_eq!(
             ManagementProvider::ALL
                 .iter()

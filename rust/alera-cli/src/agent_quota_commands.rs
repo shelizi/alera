@@ -63,6 +63,14 @@ fn usage_display_summary(response: &Value) -> Result<Value, &'static str> {
     let mut providers = BTreeMap::<String, (u64, f64)>::new();
     let mut days = BTreeMap::<String, (u64, f64)>::new();
     let (mut total_tokens, mut cost_usd, mut unpriced_records) = (0_u64, 0.0_f64, 0_u64);
+    let (mut input, mut cached) = (0_u64, 0_u64);
+    let mut savings = Some(0.0_f64);
+    // A session may span many days and models. Only sources have distinct counts.
+    let sessions = response["sources"].as_array().and_then(|sources| {
+        sources.iter().try_fold(0_u64, |n, source| {
+            n.checked_add(source["distinctSessions"].as_u64()?)
+        })
+    });
     for bucket in buckets {
         let provider = bucket["provider"]
             .as_str()
@@ -86,6 +94,12 @@ fn usage_display_summary(response: &Value) -> Result<Value, &'static str> {
                 .get(key)
                 .and_then(Value::as_u64)
                 .ok_or("Invalid Host usage tokens")?;
+            if key != "outputTokens" {
+                input = input.checked_add(count).ok_or("Host usage token overflow")?;
+                if key == "cachedInputTokens" {
+                    cached = cached.checked_add(count).ok_or("Host usage token overflow")?;
+                }
+            }
             tokens = tokens
                 .checked_add(count)
                 .ok_or("Host usage token overflow")?;
@@ -95,6 +109,14 @@ fn usage_display_summary(response: &Value) -> Result<Value, &'static str> {
             .filter(|value| value.is_finite() && *value >= 0.0)
             .ok_or("Invalid Host usage cost")?;
         let unpriced = bucket["unpricedRecords"].as_u64().unwrap_or(0);
+        savings = match bucket.get("cacheSavingsUsd") {
+            None | Some(Value::Null) => None,
+            Some(value) => {
+                let amount = value.as_f64().filter(|n| n.is_finite() && *n >= 0.0)
+                    .ok_or("Invalid Host cache savings")?;
+                savings.map(|sum| sum + amount).filter(|sum| sum.is_finite())
+            }
+        };
         total_tokens = total_tokens
             .checked_add(tokens)
             .ok_or("Host usage token overflow")?;
@@ -129,6 +151,8 @@ fn usage_display_summary(response: &Value) -> Result<Value, &'static str> {
         "sinceDay": since, "untilDay": until, "totalTokens": total_tokens,
         "costUsd": cost_usd, "unpricedRecords": unpriced_records,
         "incompleteSources": incomplete_sources,
+        "inputTokens": input, "cachedInputTokens": cached,
+        "cacheSavingsUsd": savings, "sessions": sessions,
         "providers": provider_rows, "days": day_rows,
     }))
 }
@@ -163,8 +187,8 @@ pub async fn run(command: AgentQuotaCommand) -> i32 {
             )
         }
         AgentQuotaAction::Usage { days } => {
-            if days != 7 && days != 30 {
-                return print_error("Usage period must be 7 or 30 days");
+            if !matches!(days, 7 | 30 | 90) {
+                return print_error("Usage period must be 7, 30 or 90 days");
             }
             let today = chrono::Local::now().date_naive();
             let since = today - chrono::Duration::days(i64::from(days) - 1);
@@ -177,6 +201,13 @@ pub async fn run(command: AgentQuotaCommand) -> i32 {
                 }),
                 USAGE_DEADLINE_MS,
             )
+        }
+        AgentQuotaAction::Resources { app_pid, app_creation, expanded } => {
+            let mut payload = json!({"appPid":app_pid.get(), "intervalMs": if expanded {2000} else {15000}});
+            if let Some(created) = app_creation {
+                payload["appCreationFiletime"] = json!(created.to_string());
+            }
+            ("resources.snapshot", payload, 5000)
         }
         AgentQuotaAction::Config => ("runtimeSettings.get", json!({}), QUOTA_DEADLINE_MS),
     };
@@ -191,6 +222,13 @@ pub async fn run(command: AgentQuotaCommand) -> i32 {
         .request_value_with_deadline(method, &payload, deadline_ms)
         .await
     {
+        Ok(value) if method == "resources.snapshot" => {
+            if !value["sessions"].is_array() || !value["host"].is_object() {
+                return print_error("Invalid resource snapshot");
+            }
+            print_value(&value, command.output.json, "Resource snapshot fetched");
+            0
+        }
         Ok(value) if method == "runtimeSettings.get" => match quota_display_config(&value) {
             Ok(safe) => {
                 print_value(&safe, command.output.json, "Quota display order fetched");
@@ -321,6 +359,19 @@ mod tests {
         });
         let summary = usage_display_summary(&raw).unwrap();
         assert_eq!(summary["totalTokens"], 103);
+        assert_eq!(summary["inputTokens"], 61);
+        assert_eq!(summary["cachedInputTokens"], 20);
+        assert!(summary["sessions"].is_null());
+        assert!(summary["cacheSavingsUsd"].is_null());
+        let mut current = raw.clone();
+        current["sources"] = json!([{"status":"ok","distinctSessions":3},{"status":"ok","distinctSessions":4}]);
+        current["buckets"][0]["cacheSavingsUsd"] = json!(0.25);
+        current["buckets"][1]["cacheSavingsUsd"] = json!(0.5);
+        let extended = usage_display_summary(&current).unwrap();
+        assert_eq!(extended["sessions"], 7);
+        assert_eq!(extended["cacheSavingsUsd"], 0.75);
+        current["buckets"][0]["cacheSavingsUsd"] = json!(-1);
+        assert!(usage_display_summary(&current).is_err());
         assert_eq!(summary["unpricedRecords"], 2);
         assert_eq!(summary["providers"].as_array().unwrap().len(), 2);
         let serialized = summary.to_string();

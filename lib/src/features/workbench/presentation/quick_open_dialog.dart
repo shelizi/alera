@@ -21,6 +21,8 @@ import 'package:alera/src/features/keyboard/domain/key_chord.dart';
 import 'package:alera/src/features/keyboard/domain/keyboard_action.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_open_coordinator_provider.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
+import 'package:alera/src/features/workbench/application/workspace_explorer_watch_refresh_queue.dart';
+import 'package:alera/src/features/workbench/application/workspace_search_file_watcher.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_relative_path.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
@@ -48,8 +50,18 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
   late final TextEditingController _queryController;
   late final FocusNode _queryFocusNode;
   late final WorkspaceFileService _workspaceFiles;
+  late final WorkspaceSearchFileWatcher _liveWatcher;
+  late final _watchRefreshQueue = WorkspaceExplorerWatchRefreshQueue(
+    refresh: _refreshWatchedIndex,
+  );
+  late final _deferredWatchRefreshQueue = WorkspaceExplorerWatchRefreshQueue(
+    refresh: _refreshWatchedIndex,
+    debounce: const Duration(seconds: 2),
+    maxWait: const Duration(seconds: 5),
+  );
 
   String? _workspaceId;
+  String? _workspacePath;
   List<native.WorkspaceQuickOpenMatch> _matches =
       const <native.WorkspaceQuickOpenMatch>[];
   bool _loading = true;
@@ -75,11 +87,36 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
     _queryController = TextEditingController();
     _queryFocusNode = FocusNode();
     _workspaceFiles = ref.read(workspaceFileServiceProvider);
+    _liveWatcher = WorkspaceSearchFileWatcher(
+      files: _workspaceFiles,
+      onChanged: (path) {
+        if (mounted && _workspacePath == path) {
+          _deferredWatchRefreshQueue.clear();
+          _watchRefreshQueue.enqueue(const ['full'], immediate: true);
+        }
+      },
+      onAttached: (path) {
+        if (mounted && _workspacePath == path) {
+          _workspaceFiles.reconcileQuickOpenOnWatchAttach(path);
+        }
+      },
+      onBatch: _handleWatchBatch,
+    );
     _indexRefreshSubscription = _workspaceFiles.quickOpenRefreshes.listen(
       _handleQuickOpenIndexRefreshed,
     );
-    ref.listenManual<String?>(
-      workbenchControllerProvider.select((state) => state.activeWorkspaceId),
+    ref.listenManual(
+      workbenchControllerProvider.select(
+        (state) => (
+          state.activeWorkspace?.id,
+          state.activeWorkspace?.path,
+          state.activeWorkspace?.hostId,
+          state.activeWorkspace?.projectId,
+          state.activeWorkspace?.instanceId,
+          state.activeWorkspace?.createdAt,
+          state.activeWorkspace?.branch,
+        ),
+      ),
       (previous, next) {
         if (previous != next) {
           unawaited(_reloadWorkspace());
@@ -93,6 +130,9 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
   void dispose() {
     _workspaceGeneration++;
     _searchGeneration++;
+    _liveWatcher.dispose();
+    _watchRefreshQueue.dispose();
+    _deferredWatchRefreshQueue.dispose();
     _queryController.dispose();
     unawaited(_indexRefreshSubscription?.cancel());
     _queryFocusNode.dispose();
@@ -105,8 +145,13 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
     final workspaceId = workspace?.id;
     final generation = ++_workspaceGeneration;
     ++_searchGeneration;
-    final workspaceChanged = _workspaceId != workspaceId;
+    final workspaceChanged =
+        _workspaceId != workspaceId || _workspacePath != workspace?.path;
     _workspaceId = workspaceId;
+    _workspacePath = workspace?.path;
+    _watchRefreshQueue.clear();
+    _deferredWatchRefreshQueue.clear();
+    _liveWatcher.watch(_workspacePath);
     if (workspaceChanged) {
       _queryController.clear();
       _contextSelectedPaths.clear();
@@ -160,6 +205,7 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
     required int searchGeneration,
     required String query,
     required bool includeGitignored,
+    bool preserveSelection = false,
   }) async {
     try {
       final matches = await _workspaceFiles.searchQuickOpenCached(
@@ -173,11 +219,7 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
         return;
       }
       setState(() {
-        _matches = matches;
-        _selectedIndex = 0;
-        _contextSelectedPaths.removeWhere(
-          (path) => !matches.any((match) => match.relativePath == path),
-        );
+        _replaceMatches(matches, preserveSelection: preserveSelection);
         _loading = false;
         _loadError = null;
       });
@@ -209,7 +251,70 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
   List<String> _excludedDirectories() =>
       ref.read(settingsControllerProvider).editor.quickOpenExcludedDirectories;
 
-  void _updateQuery(String query) {
+  void _handleWatchBatch(
+    String workspacePath,
+    native.WorkspaceExplorerWatchBatch batch,
+  ) {
+    if (!mounted || workspacePath != _workspacePath) return;
+    switch (workspaceExplorerWatchSearchRefresh(
+      changedRelativePaths: batch.changedRelativePaths,
+      deferredQuickOpenPaths: batch.deferredQuickOpenPaths,
+      excludedDirectories: _excludedDirectories(),
+    )) {
+      case WorkspaceExplorerWatchSearchRefresh.full:
+        _deferredWatchRefreshQueue.clear();
+        _watchRefreshQueue.enqueue(const ['full']);
+      case WorkspaceExplorerWatchSearchRefresh.incremental:
+        _deferredWatchRefreshQueue.clear();
+        _watchRefreshQueue.enqueue(const ['index']);
+      case WorkspaceExplorerWatchSearchRefresh.deferred:
+        _deferredWatchRefreshQueue.enqueue(const ['index']);
+      case WorkspaceExplorerWatchSearchRefresh.none:
+        break;
+    }
+  }
+
+  Future<void> _refreshWatchedIndex(List<String> requests) async {
+    final path = _workspacePath;
+    if (!mounted || path == null) return;
+    _deferredWatchRefreshQueue.clear();
+    _workspaceFiles.scheduleQuickOpenRefresh(
+      workspacePath: path,
+      debounce: Duration.zero,
+      allowIncremental: !requests.contains('full'),
+    );
+  }
+
+  void _replaceMatches(
+    List<native.WorkspaceQuickOpenMatch> matches, {
+    required bool preserveSelection,
+  }) {
+    final previousPath =
+        preserveSelection &&
+            _selectedIndex >= 0 &&
+            _selectedIndex < _matches.length
+        ? _matches[_selectedIndex].relativePath
+        : null;
+    final previousIndex = _selectedIndex;
+    _matches = matches;
+    final paths = matches.map((match) => match.relativePath).toSet();
+    _contextSelectedPaths.removeWhere((path) => !paths.contains(path));
+    if (!paths.contains(_contextSelectionAnchor)) {
+      _contextSelectionAnchor = null;
+    }
+    _rowKeys.removeWhere((path, _) => !paths.contains(path));
+    final index = previousPath == null
+        ? -1
+        : matches.indexWhere((match) => match.relativePath == previousPath);
+    _selectedIndex = index >= 0
+        ? index
+        : preserveSelection && matches.isNotEmpty
+        ? previousIndex.clamp(0, matches.length - 1)
+        : 0;
+  }
+
+  void _updateQuery(String query, {bool preserveResults = false}) {
+    preserveResults = preserveResults && _previousQuery == query;
     if (_previousQuery != query) {
       _previousQuery = query;
       _contextSelectedPaths.clear();
@@ -232,10 +337,14 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
             includeGitignored: includeGitignored,
             limit: _quickOpenResultLimit,
           );
-    _resetResultsScroll();
+    if (!preserveResults) _resetResultsScroll();
     setState(() {
-      _matches = cached ?? const <native.WorkspaceQuickOpenMatch>[];
-      _selectedIndex = 0;
+      if (cached != null || !preserveResults) {
+        _replaceMatches(
+          cached ?? const <native.WorkspaceQuickOpenMatch>[],
+          preserveSelection: preserveResults,
+        );
+      }
       _loadError = null;
       _loading = workspace != null && cached == null;
     });
@@ -248,6 +357,7 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
           searchGeneration: searchGeneration,
           query: query,
           includeGitignored: includeGitignored,
+          preserveSelection: preserveResults,
         ),
       );
     }
@@ -318,7 +428,11 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
     _openFile(_matches[_selectedIndex].relativePath);
   }
 
-  void _openFile(String relativePath, {bool forceAlera = false}) {
+  void _openFile(
+    String relativePath, {
+    bool forceAlera = false,
+    bool beside = false,
+  }) {
     final workspace = ref.read(workbenchControllerProvider).activeWorkspace;
     if (workspace == null) return;
     // Queue Explorer reveal before closing; a later-mounted tab may consume it.
@@ -326,6 +440,18 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
         .read(workbenchControllerProvider.notifier)
         .revealInExplorer(workspace: workspace, relativePath: relativePath);
     Navigator.of(context).pop();
+    if (beside) {
+      unawaited(
+        ref
+            .read(workbenchControllerProvider.notifier)
+            .openFileTabBeside(
+              workspace: workspace,
+              relativePath: relativePath,
+              preview: true,
+            ),
+      );
+      return;
+    }
     if (forceAlera) {
       unawaited(
         ref
@@ -359,6 +485,9 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
           ),
     );
   }
+
+  bool _besideModifierPressed() =>
+      isOpenBesideModifierPressed(Theme.of(context).platform);
 
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) {
@@ -487,6 +616,12 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
                     color: AleraTokens.foregroundFaint,
                   ),
                 ),
+                Text(
+                  '${theme.platform == TargetPlatform.macOS ? 'Cmd+Option' : 'Ctrl+Alt'}+Click: ${context.tr('Open in Other Pane')}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AleraTokens.foregroundFaint,
+                  ),
+                ),
               ],
             ),
           ),
@@ -500,7 +635,7 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
     required ExternalEditorSpec? externalEditor,
     required List<ExternalEditorSpec> installedExternalEditors,
   }) {
-    if (_loading) {
+    if (_loading && _matches.isEmpty) {
       return Center(
         child: Column(
           mainAxisSize: .min,
@@ -585,6 +720,10 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
                 : null,
             child: InkWell(
               onTap: () {
+                if (_besideModifierPressed()) {
+                  _openFile(match.relativePath, beside: true);
+                  return;
+                }
                 if (_handleQuickOpenModifiedSelection(index)) return;
                 setState(() {
                   _selectedIndex = index;

@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:alera_mobile/src/app/lifecycle/app_lifecycle_controller.dart';
 import 'package:alera_mobile/src/core/json_payload_fields.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/domain/host_retry_policy.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
@@ -58,17 +59,20 @@ String _newMobileTerminalViewLeaseId() {
 @Riverpod(retry: _disableTerminalSessionRetry)
 class TerminalSessionController extends _$TerminalSessionController {
   final Logger _logger = Logger('TerminalSessionController');
-  late final TerminalInputBatcher _inputBatcher = TerminalInputBatcher(
-    (bytes, revision) {
-      if (revision != inputAttachmentRevision) {
-        return Future<void>.error(StateError('Terminal input attachment changed.'));
-      }
-      return _runAttachedOperation(
-        (client, sessionId) => client.writeTerminal(sessionId, bytes),
-        input: true,
+  late final TerminalInputBatcher _inputBatcher = TerminalInputBatcher((
+    bytes,
+    revision,
+  ) {
+    if (revision != inputAttachmentRevision) {
+      return Future<void>.error(
+        StateError('Terminal input attachment changed.'),
       );
-    },
-  );
+    }
+    return _runAttachedOperation(
+      (client, sessionId) => client.writeTerminal(sessionId, bytes),
+      input: true,
+    );
+  });
   MobileTerminalClient? _client;
   String? _sessionId;
   StreamSubscription<MobileRuntimeEvent>? _driverSub;
@@ -97,15 +101,16 @@ class TerminalSessionController extends _$TerminalSessionController {
 
   bool get supportsRestart => _client?.supportsTerminalRestart ?? false;
 
-  /// Hidden warm views consume output but cannot send user input, resize a
-  /// PTY, or claim a replacement connection.
+  /// Hidden warm views consume output but cannot send user input or start a
+  /// first attachment. A view that already has a session rebinds when the
+  /// host replaces the socket, including while it is hidden.
   void setViewActive(bool active) {
     if (_disposed || _viewActive == active) return;
     _viewActive = active;
     _viewActivityEpoch++;
     if (!active) return;
-    // Normally the workspace evicts hidden views when the client changes.
-    // A selection in the same frame may make the view visible instead.
+    // A hidden view rebinds itself when the socket is replaced. Becoming
+    // visible still recovers if that rebind has not published yet.
     scheduleMicrotask(() {
       if (_disposed ||
           !_viewActive ||
@@ -214,10 +219,14 @@ class TerminalSessionController extends _$TerminalSessionController {
       switch (next) {
         case AsyncLoading()
             when !_disposed && _client != null && !_desktopReclaimed:
+          // A visible session stays on screen while the host reconnects.
+          // Replacing it with the loading surface unmounts the emulator and
+          // reads as the terminal restarting after a background switch.
+          if (state.hasValue && _sessionId != null) break;
           state = const AsyncLoading<TerminalTabSession>(progress: 0.25);
         case AsyncError(:final error, :final stackTrace)
             when !_disposed && !_recovering && !_desktopReclaimed:
-          state = AsyncError(error, stackTrace);
+          _noteConnectionLoss(error, stackTrace);
         case AsyncData(value: final client)
             when !_disposed &&
                 !identical(_client, client) &&
@@ -428,7 +437,7 @@ class TerminalSessionController extends _$TerminalSessionController {
             !_desktopReclaimed &&
             identical(_client, client) &&
             _attachmentRevision == revision) {
-          state = AsyncError(error, stackTrace);
+          _noteConnectionLoss(error, stackTrace);
         }
       },
       onDone: () {
@@ -441,7 +450,10 @@ class TerminalSessionController extends _$TerminalSessionController {
             !_desktopReclaimed &&
             identical(_client, client) &&
             _attachmentRevision == revision) {
-          state = AsyncError(const RuntimeConnectionLost(), .current);
+          _noteConnectionLoss(
+            const RuntimeConnectionLost(),
+            StackTrace.current,
+          );
         }
       },
     );
@@ -544,11 +556,39 @@ class TerminalSessionController extends _$TerminalSessionController {
     }
   }
 
+  void _noteConnectionLoss(Object error, StackTrace stackTrace) {
+    if (_disposed || _desktopReclaimed || _initialAttaching || _recovering) {
+      return;
+    }
+    // The shared host controller replaces a lost socket on its own. While
+    // that replacement is in flight, the last frame stays up so the next
+    // attach can append the missed bytes. A client that dies with no
+    // replacement still offers Reconnect and Restart.
+    if (state.hasValue &&
+        _sessionId != null &&
+        isRetryableHostFailure(error) &&
+        _hostIsReplacingConnection()) {
+      return;
+    }
+    state = AsyncError(error, stackTrace);
+  }
+
+  bool _hostIsReplacingConnection() {
+    return switch (ref.read(terminalClientProvider(hostId))) {
+      AsyncLoading() => true,
+      AsyncError(:final error) when isRetryableHostFailure(error) => true,
+      _ => false,
+    };
+  }
+
   Future<void> _recoverWithClient(
     MobileTerminalClient client, {
     bool showStartingState = false,
   }) async {
-    if (!_viewActive) return;
+    // Keep a mounted session on screen while it rebinds. Dropping the hidden
+    // view here is what makes the next visit show Starting terminal.
+    final keepMounted = _client != null && _sessionId != null;
+    if (!_viewActive && !keepMounted) return;
     if (_disposed) {
       _logger.warning('ignoring terminal recovery after controller disposal');
       return;
@@ -562,11 +602,15 @@ class TerminalSessionController extends _$TerminalSessionController {
     _recoveryCompletion = completion;
     var nextClient = client;
     try {
-      while (!_desktopReclaimed && !_disposed && _viewActive) {
+      while (!_desktopReclaimed && !_disposed && (_viewActive || keepMounted)) {
         _pendingRecoveryClient = null;
-        state = showStartingState
-            ? const AsyncLoading<TerminalTabSession>()
-            : const AsyncLoading<TerminalTabSession>(progress: 0.25);
+        final keepScreen =
+            !showStartingState && state.hasValue && _sessionId != null;
+        if (!keepScreen) {
+          state = showStartingState
+              ? const AsyncLoading<TerminalTabSession>()
+              : const AsyncLoading<TerminalTabSession>(progress: 0.25);
+        }
         showStartingState = false;
         try {
           final bound = await _attachAndBind(nextClient);

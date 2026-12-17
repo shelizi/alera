@@ -26,6 +26,96 @@ import 'package:alera/src/shared/infra/process/process_runner.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
+  testWidgets('Quick Open watches independently and preserves selected path', (
+    tester,
+  ) async {
+    final workspace = _workspace('workspace-1', 'Main', '/repo/main');
+    final controller = _QuickOpenTestController(_state(workspace));
+    final gates = <String, Completer<List<native.WorkspaceQuickOpenMatch>>>{};
+    final service = _QuickOpenFileService(
+      entries: ['lib/a.dart', 'lib/b.dart', 'lib/c.dart'],
+      searchGates: gates,
+    );
+    await _pumpQuickOpen(tester, controller: controller, service: service);
+    await tester.tap(find.text('Open Quick Open'));
+    await tester.pumpAndSettle();
+    expect(service.watchStartedPaths, [workspace.path]);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    service.emitWatch(['.git/objects/object']);
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(service.refreshedWorkspacePaths, isEmpty);
+
+    final refresh = Completer<List<native.WorkspaceQuickOpenMatch>>();
+    gates[''] = refresh;
+    for (var i = 0; i < 1000; i++) {
+      service.emitWatch(['lib/a.dart', 'lib/aa.dart']);
+    }
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(service.refreshedWorkspacePaths, [workspace.path]);
+    expect(service.watchRefreshIncremental, [true]);
+    service.emitRefresh(workspace.path);
+    await tester.pump();
+    expect(find.text('lib/a.dart'), findsOneWidget);
+    expect(find.text('lib/b.dart'), findsOneWidget);
+    expect(find.text('Loading workspace files...'), findsNothing);
+    refresh.complete([
+      _match('lib/aa.dart'),
+      _match('lib/ab.dart'),
+      _match('lib/b.dart'),
+      _match('lib/new.dart'),
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.text('lib/a.dart'), findsNothing);
+    expect(find.text('lib/new.dart'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(controller.openedFiles, ['lib/b.dart']);
+    expect(service.watchStoppedIds, ['watch-1']);
+  });
+
+  for (final platform in [TargetPlatform.windows, TargetPlatform.macOS]) {
+    testWidgets('Quick Open modifier chord opens beside on $platform', (
+      tester,
+    ) async {
+      final workspace = _workspace('workspace-1', 'Main', '/repo/main');
+      final controller = _QuickOpenTestController(_state(workspace));
+      final launcher = _QuickOpenExternalEditorLauncher();
+      await _pumpQuickOpen(
+        tester,
+        controller: controller,
+        service: _QuickOpenFileService(entries: ['src/a.dart']),
+        platform: platform,
+        coordinator: WorkspaceFileOpenCoordinator(
+          externalEditorLauncher: launcher,
+          defaultTargetReader: () => CodeOpenTarget.external,
+        ),
+      );
+      await tester.tap(find.text('Open Quick Open'));
+      await tester.pumpAndSettle();
+      final mod = platform == TargetPlatform.macOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      // Plain modifier clicks must continue to select multiple files.
+      await tester.sendKeyDownEvent(mod);
+      await tester.tap(find.text('src/a.dart'));
+      await tester.pumpAndSettle();
+      expect(controller.openedFiles, isEmpty);
+      expect(controller.openedBeside, isEmpty);
+      expect(find.text('Quick Open'), findsOneWidget);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.tap(find.text('src/a.dart'));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyUpEvent(mod);
+      await tester.pumpAndSettle();
+      expect(controller.openedBeside, ['src/a.dart']);
+      expect(controller.openedPreviews, [true]);
+      expect(controller.openedFiles, isEmpty);
+      expect(launcher.fileRequests, isEmpty);
+      expect(find.text('Quick Open'), findsNothing);
+    });
+  }
+
   testWidgets('Ctrl+P uses compact rows and expands only for wrapped names', (
     tester,
   ) async {
@@ -822,6 +912,7 @@ Future<void> _pumpQuickOpen(
   required _QuickOpenTestController controller,
   required _QuickOpenFileService service,
   FocusNode? anchorFocus,
+  TargetPlatform? platform,
   WorkspaceFileOpenCoordinator? coordinator,
   WorkspaceFolderOpener? folderOpener,
   _QuickOpenExternalEditorLauncher? externalEditorLauncher,
@@ -858,6 +949,7 @@ Future<void> _pumpQuickOpen(
         ),
       ],
       child: MaterialApp(
+        theme: ThemeData(platform: platform),
         home: Scaffold(
           body: Focus(
             focusNode: anchorFocus,
@@ -931,6 +1023,11 @@ class _QuickOpenFileService({
   final StreamController<String> _refreshes =
       StreamController<String>.broadcast(sync: true);
   final List<String> refreshedWorkspacePaths = <String>[];
+  final List<bool> watchRefreshIncremental = <bool>[];
+  final List<String> watchStartedPaths = <String>[];
+  final List<String> watchStoppedIds = <String>[];
+  final _watchStreams =
+      <String, StreamController<native.WorkspaceExplorerWatchBatch>>{};
   final List<String> clipboardWrittenPaths = <String>[];
   final List<String> copiedEntries = <String>[];
   final List<String> movedEntries = <String>[];
@@ -946,12 +1043,51 @@ class _QuickOpenFileService({
   void emitRefresh(String workspacePath) => _refreshes.add(workspacePath);
 
   @override
+  Future<native.WorkspaceExplorerWatcherHandle> startExplorerWatcher({
+    required String workspacePath,
+  }) async {
+    watchStartedPaths.add(workspacePath);
+    final id = 'watch-${watchStartedPaths.length}';
+    _watchStreams[id] =
+        StreamController<native.WorkspaceExplorerWatchBatch>.broadcast(
+          sync: true,
+        );
+    return native.WorkspaceExplorerWatcherHandle(id: id);
+  }
+
+  @override
+  Stream<native.WorkspaceExplorerWatchBatch> watchExplorerEvents({
+    required native.WorkspaceExplorerWatcherHandle handle,
+  }) => _watchStreams[handle.id]!.stream;
+
+  @override
+  Future<void> stopExplorerWatcher({
+    required native.WorkspaceExplorerWatcherHandle handle,
+  }) async {
+    watchStoppedIds.add(handle.id);
+    await _watchStreams.remove(handle.id)?.close();
+  }
+
+  void emitWatch(List<String> paths) {
+    for (final stream in _watchStreams.values.toList()) {
+      stream.add(
+        native.WorkspaceExplorerWatchBatch(
+          directoryRelativePaths: const [],
+          changedRelativePaths: paths,
+          coalescedEventCount: paths.length,
+        ),
+      );
+    }
+  }
+
+  @override
   void scheduleQuickOpenRefresh({
     required String workspacePath,
     Duration debounce = const Duration(milliseconds: 500),
     bool allowIncremental = false,
   }) {
     refreshedWorkspacePaths.add(workspacePath);
+    watchRefreshIncremental.add(allowIncremental);
   }
 
   @override
@@ -1178,6 +1314,7 @@ class _QuickOpenFileService({
 class _QuickOpenTestController(final WorkbenchState _seed)
     extends WorkbenchController {
   final List<String> openedFiles = <String>[];
+  final List<String> openedBeside = <String>[];
   final List<bool> openedPreviews = <bool>[];
   final List<String> movedFileTabs = <String>[];
 
@@ -1195,6 +1332,26 @@ class _QuickOpenTestController(final WorkbenchState _seed)
 
   @override
   Future<void> bootstrap() async {}
+
+  @override
+  Future<WorkspaceTabRecord> openFileTabBeside({
+    required Workspace workspace,
+    required String relativePath,
+    bool preview = false,
+    String? originTabId,
+  }) async {
+    openedBeside.add(relativePath);
+    openedPreviews.add(preview);
+    final now = DateTime.utc(2026);
+    return WorkspaceTabRecord(
+      id: 'beside-${openedBeside.length}',
+      workspaceId: workspace.id,
+      kind: .editor,
+      title: relativePath,
+      createdAt: now,
+      updatedAt: now,
+    );
+  }
 
   @override
   Future<WorkspaceTabRecord> openFileTab({

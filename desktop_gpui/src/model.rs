@@ -32,9 +32,35 @@ pub struct WorkbenchModel {
     directory: PathBuf,
     branch: String,
     entries: Vec<ExplorerEntry>,
+    listing_revision: u64,
     tabs: Vec<PreviewTab>,
     active_tab: Option<usize>,
     status: String,
+}
+
+pub struct ExplorerListingRequest {
+    root: PathBuf,
+    directory: PathBuf,
+    revision: u64,
+}
+
+pub struct ExplorerListingRefresh {
+    request: ExplorerListingRequest,
+    directory: PathBuf,
+    entries: Vec<ExplorerEntry>,
+}
+
+impl ExplorerListingRequest {
+    pub fn load(self) -> io::Result<ExplorerListingRefresh> {
+        // If the currently displayed folder disappears or becomes an
+        // out-of-root link, return to the workspace root without touching tabs.
+        let directory = match dunce::canonicalize(&self.directory) {
+            Ok(path) if path == self.directory && path.starts_with(&self.root) && path.is_dir() => path,
+            _ => self.root.clone(),
+        };
+        let entries = WorkbenchModel::read_entries(&directory)?;
+        Ok(ExplorerListingRefresh { request: self, directory, entries })
+    }
 }
 
 impl WorkbenchModel {
@@ -53,6 +79,7 @@ impl WorkbenchModel {
             root,
             branch,
             entries: Vec::new(),
+            listing_revision: 0,
             tabs: Vec::new(),
             active_tab: None,
             status: "Ready · open a file or Terminal tab".into(),
@@ -76,6 +103,7 @@ impl WorkbenchModel {
             root,
             branch: String::new(),
             entries: Vec::new(),
+            listing_revision: 0,
             tabs: Vec::new(),
             active_tab: None,
             status: "Ready · open a file or Terminal tab".into(),
@@ -95,6 +123,7 @@ impl WorkbenchModel {
             if restored.directory != restored.root || !restored.entries.is_empty() {
                 self.directory = restored.directory;
                 self.entries = restored.entries;
+                self.listing_revision = self.listing_revision.wrapping_add(1);
             }
             self.tabs = restored.tabs;
             self.active_tab = restored.active_tab;
@@ -166,8 +195,33 @@ impl WorkbenchModel {
     }
 
     pub fn refresh(&mut self) -> io::Result<()> {
+        self.listing_revision = self.listing_revision.wrapping_add(1);
+        self.entries = Self::read_entries(&self.directory)?;
+        Ok(())
+    }
+
+    pub fn prepare_listing_refresh(&self) -> ExplorerListingRequest {
+        ExplorerListingRequest {
+            root: self.root.clone(),
+            directory: self.directory.clone(),
+            revision: self.listing_revision,
+        }
+    }
+
+    pub fn apply_listing_refresh(&mut self, fresh: ExplorerListingRefresh) -> bool {
+        if self.root != fresh.request.root || self.directory != fresh.request.directory
+            || self.listing_revision != fresh.request.revision {
+            return false;
+        }
+        self.directory = fresh.directory;
+        self.entries = fresh.entries;
+        self.listing_revision = self.listing_revision.wrapping_add(1);
+        true
+    }
+
+    fn read_entries(directory: &Path) -> io::Result<Vec<ExplorerEntry>> {
         let mut entries = Vec::new();
-        for item in fs::read_dir(&self.directory)? {
+        for item in fs::read_dir(directory)? {
             let item = item?;
             let name = item.file_name().to_string_lossy().to_string();
             if matches!(
@@ -194,8 +248,7 @@ impl WorkbenchModel {
                 .cmp(&a.is_directory)
                 .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
         });
-        self.entries = entries;
-        Ok(())
+        Ok(entries)
     }
 
     pub fn refresh_directory(&mut self) {

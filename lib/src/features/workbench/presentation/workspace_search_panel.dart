@@ -8,8 +8,10 @@ import 'package:alera/src/design_system/forms/alera_search_focus.dart';
 import 'package:alera/src/design_system/forms/alera_text_field.dart';
 import 'package:alera/src/design_system/icons/alera_file_icon.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
+import 'package:alera/src/features/keyboard/domain/key_chord.dart';
 import 'package:alera/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera/src/features/workbench/application/workspace_search_controller.dart';
+import 'package:alera/src/features/workbench/application/workspace_search_file_watcher.dart';
 import 'package:alera/src/features/workbench/application/workspace_search_focus_request.dart';
 import 'package:alera/src/features/workbench/application/workspace_search_projection.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
@@ -30,6 +32,7 @@ class const WorkspaceSearchMatchTarget({
   required final int line,
   required final int column,
   required final int matchLength,
+  final bool beside = false,
 });
 
 class const WorkspaceSearchPanel({
@@ -49,6 +52,10 @@ class _WorkspaceSearchPanelState extends ConsumerState<WorkspaceSearchPanel> {
   late final TextEditingController _replacementController;
   late final TextEditingController _includeController;
   late final TextEditingController _excludeController;
+  WorkspaceSearchFileWatcher? _liveWatcher;
+  late WorkspaceSearchController _liveController;
+  ProviderSubscription<bool>? _liveQuerySubscription;
+  String? _liveWatchPath;
   bool _replaceVisible = false;
   bool _detailsVisible = false;
   String? _initializedOptionalSectionsWorkspaceId;
@@ -68,13 +75,85 @@ class _WorkspaceSearchPanelState extends ConsumerState<WorkspaceSearchPanel> {
     _replacementController = TextEditingController();
     _includeController = TextEditingController();
     _excludeController = TextEditingController();
+    _bindLiveSearch();
     _focusQuery();
   }
+
+  WorkspaceSearchFileWatcher _createLiveWatcher() => WorkspaceSearchFileWatcher(
+    files: ref.read(workspaceFileServiceProvider),
+    onChanged: (path) {
+      if (mounted && _liveWatchPath == path) {
+        _liveController.notifyFilesChanged(path);
+      }
+    },
+    onAttached: (path) {
+      if (mounted && _liveWatchPath == path) {
+        _liveController.activateLiveWorkspace(path);
+      }
+    },
+  );
 
   @override
   void didUpdateWidget(covariant WorkspaceSearchPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.workspace.id != widget.workspace.id ||
+        oldWidget.workspace.path != widget.workspace.path ||
+        oldWidget.workspace.hostId != widget.workspace.hostId ||
+        oldWidget.workspace.projectId != widget.workspace.projectId ||
+        oldWidget.workspace.instanceId != widget.workspace.instanceId) {
+      _stopLiveSearch();
+      _bindLiveSearch();
+    } else if (oldWidget.visible != widget.visible) {
+      _syncLiveWatch(
+        ref
+            .read(workspaceSearchControllerProvider(widget.workspace.id))
+            .hasQuery,
+      );
+    }
     if (!oldWidget.visible && widget.visible) _focusQuery();
+  }
+
+  void _bindLiveSearch() {
+    final provider = workspaceSearchControllerProvider(widget.workspace.id);
+    _liveController = ref.read(provider.notifier);
+    _liveQuerySubscription = ref.listenManual<bool>(
+      provider.select((state) => state.hasQuery),
+      (_, hasQuery) => _syncLiveWatch(hasQuery),
+      fireImmediately: true,
+    );
+  }
+
+  void _syncLiveWatch(bool hasQuery) {
+    final path = widget.visible && hasQuery ? widget.workspace.path : null;
+    if (path == _liveWatchPath) return;
+    if (_liveWatchPath case final previous?) {
+      _liveController.suspendLiveRefresh(previous);
+    }
+    _liveWatchPath = path;
+    if (path == null) {
+      _liveWatcher?.watch(null);
+      return;
+    }
+    (_liveWatcher ??= _createLiveWatcher()).watch(path);
+    final controller = _liveController;
+    // Provider mutations must not run synchronously from init/build.
+    scheduleMicrotask(() {
+      if (mounted &&
+          _liveWatchPath == path &&
+          identical(controller, _liveController)) {
+        controller.activateLiveWorkspace(path, reconcileInFlight: false);
+      }
+    });
+  }
+
+  void _stopLiveSearch() {
+    _liveQuerySubscription?.close();
+    _liveQuerySubscription = null;
+    if (_liveWatchPath case final path?) {
+      _liveController.suspendLiveRefresh(path);
+    }
+    _liveWatchPath = null;
+    _liveWatcher?.watch(null);
   }
 
   void _focusQuery() {
@@ -88,6 +167,8 @@ class _WorkspaceSearchPanelState extends ConsumerState<WorkspaceSearchPanel> {
 
   @override
   void dispose() {
+    _stopLiveSearch();
+    _liveWatcher?.dispose();
     _queryController.dispose();
     _queryFocusNode.dispose();
     _replacementController.dispose();
@@ -124,8 +205,9 @@ class _WorkspaceSearchPanelState extends ConsumerState<WorkspaceSearchPanel> {
         _SearchToolbar(
           state: state,
           allResultsCollapsed: allResultsCollapsed,
-          onRefresh: () =>
-              unawaited(controller.searchNow(widget.workspace.path)),
+          onRefresh: () => unawaited(
+            controller.searchNow(widget.workspace.path, retainResults: true),
+          ),
           onClear: controller.clearSearchResults,
           onToggleIncludeIgnored: () =>
               controller.toggleIncludeIgnored(widget.workspace.path),
@@ -263,6 +345,9 @@ class _WorkspaceSearchPanelState extends ConsumerState<WorkspaceSearchPanel> {
                               line: match.line,
                               column: match.column,
                               matchLength: match.matchLength,
+                              beside: isOpenBesideModifierPressed(
+                                Theme.of(context).platform,
+                              ),
                             ),
                           ),
                           onReplace: _replaceVisible && _canReplace(state)
@@ -280,6 +365,7 @@ class _WorkspaceSearchPanelState extends ConsumerState<WorkspaceSearchPanel> {
   bool _canReplace(WorkspaceSearchState state) {
     return state.hasQuery &&
         !state.loading &&
+        !state.resultStale &&
         !state.replacing &&
         (state.result?.totalMatches ?? 0) > 0;
   }

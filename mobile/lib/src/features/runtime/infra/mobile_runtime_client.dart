@@ -253,6 +253,30 @@ class MobileRuntimeClient._(
   @override
   Set<String> get runtimeCapabilities => _runtimeCapabilities;
 
+  bool get supportsWorkspaceWatch =>
+      runtimeCapabilities.contains(mobileWorkspaceWatchCapability);
+
+  Future<void> startWorkspaceFileWatch(
+    String workspaceId,
+    String watchId,
+  ) async {
+    if (!supportsWorkspaceWatch) {
+      throw UnsupportedError('Workspace watch is unavailable');
+    }
+    final reply = await requestMap('mobile.workspaceWatch.start', {
+      'workspaceId': workspaceId,
+      'watchId': watchId,
+    }, const Duration(seconds: 30));
+    if (reply['workspaceId'] != workspaceId || reply['watchId'] != watchId) {
+      throw const FormatException('Workspace watch identity mismatch');
+    }
+  }
+
+  Future<void> stopWorkspaceFileWatch(String watchId) async {
+    if (!supportsWorkspaceWatch) return;
+    await requestMap('mobile.workspaceWatch.stop', {'watchId': watchId});
+  }
+
   @override
   bool get supportsTabRename =>
       _runtimeCapabilities.contains(mobileTabRenameCapability);
@@ -621,7 +645,10 @@ class MobileRuntimeClient._(
 
   @override
   void _handleSocketError(Object error, [StackTrace? stackTrace]) {
-    _clearTerminalSnapshotCache();
+    // Drop in-flight proofs, but keep the bytes. A backgrounded phone loses
+    // the socket; the next connection still has to prove this prefix to the
+    // host instead of replaying the whole terminal.
+    _invalidateTerminalSnapshotEpoch();
     _stopRelayRenewal();
     _relayFragmentTimer?.cancel();
     _relayFragments.clear();

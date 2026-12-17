@@ -72,6 +72,75 @@ impl Workbench {
                 == Some(target)
     }
 
+    pub(super) fn kit_terminal_context_menu(
+        owner: gpui::WeakEntity<Self>,
+        pane: PaneSlot,
+    ) -> impl Fn(
+        gpui_kit::component::menu::PopupMenu,
+        &mut Window,
+        &mut Context<gpui_kit::component::menu::PopupMenu>,
+    ) -> gpui_kit::component::menu::PopupMenu
+           + 'static {
+        move |mut menu, _window, cx| {
+            let (locale, has_selection, can_paste) = owner
+                .upgrade()
+                .map(|entity| {
+                    let view = entity.read(cx);
+                    let has_selection = view.has_copyable_terminal_selection_for_pane(pane);
+                    let can_paste = view
+                        .terminal_index_in_pane(pane)
+                        .and_then(|i| view.terminals.context_target_at(i))
+                        .is_some_and(|target| view.terminals.context_target_is_live(&target));
+                    (view.settings_menu_locale, has_selection, can_paste)
+                })
+                .unwrap_or_default();
+            if has_selection {
+                let copy_owner = owner.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(tr(locale, "Copy")).on_click(move |_, _, cx| {
+                        let _ = copy_owner.update(cx, |view, cx| {
+                            view.copy_terminal_text_for_pane(pane, true, cx);
+                            view.terminal_line_selection = None;
+                            cx.notify();
+                        });
+                    }),
+                );
+            }
+            let copy_visible_owner = owner.clone();
+            menu = menu.item(
+                PopupMenuItem::new(tr(locale, "Copy visible terminal")).on_click(
+                    move |_, _, cx| {
+                        let _ = copy_visible_owner.update(cx, |view, cx| {
+                            view.copy_terminal_text_for_pane(pane, false, cx);
+                        });
+                    },
+                ),
+            );
+            if can_paste {
+                let paste_owner = owner.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(tr(locale, "Paste")).on_click(move |_, _, cx| {
+                        let _ = paste_owner.update(cx, |view, cx| {
+                            view.paste_clipboard_into_terminal_pane(pane, cx);
+                        });
+                    }),
+                );
+            }
+            if has_selection {
+                let clear_owner = owner.clone();
+                menu = menu.separator().item(
+                    PopupMenuItem::new(tr(locale, "Clear selection")).on_click(move |_, _, cx| {
+                        let _ = clear_owner.update(cx, |view, cx| {
+                            view.terminal_line_selection = None;
+                            cx.notify();
+                        });
+                    }),
+                );
+            }
+            menu
+        }
+    }
+
     /// Match Classic's New Tab popup: New File, New Terminal, then installed
     /// Agent CLIs, with recovery actions shown only when needed.
     pub(super) fn kit_new_tab_menu(
@@ -264,7 +333,7 @@ impl Workbench {
                     PopupMenuItem::new(tr(locale, "Copy visible terminal")).on_click(
                         move |_, _, cx| {
                             let _ = copy_owner.update(cx, |view, cx| {
-                                if view.kit_menu_host_is_active(&copy_target) {
+                                if view.terminals.index_for_context(&copy_target).is_some() {
                                     view.copy_terminal_text_for_pane(pane, false, cx);
                                 }
                             });
@@ -277,7 +346,7 @@ impl Workbench {
                     PopupMenuItem::new(tr(locale, "Copy selected rows")).on_click(
                         move |_, _, cx| {
                             let _ = selected_owner.update(cx, |view, cx| {
-                                if view.kit_menu_host_is_active(&selected_target) {
+                                if view.terminals.index_for_context(&selected_target).is_some() {
                                     view.copy_terminal_text_for_pane(pane, true, cx);
                                 }
                             });
@@ -1565,7 +1634,7 @@ impl Workbench {
     }
 
     pub(super) fn native_branch_choices(&self) -> Vec<String> {
-        if self.git_snapshot.is_none() || self.git_loading { return Vec::new(); }
+        if self.git_snapshot.is_none() || self.git_loading || !self.git_metadata_queue.ready() { return Vec::new(); }
         let current = self.git_snapshot.as_ref().map(|snapshot| snapshot.branch.as_str());
         let favorites = &self.git_history_options.favorites;
         let mut branches = self.git_local_branches.clone();

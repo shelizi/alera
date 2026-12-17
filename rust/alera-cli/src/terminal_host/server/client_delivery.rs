@@ -192,10 +192,14 @@ impl ServerActor {
     }
 
     pub(super) fn broadcast_authenticated_mobile(&self, message: Value) {
+        self.broadcast_mobile_except(&std::collections::HashSet::new(), message);
+    }
+
+    pub(super) fn broadcast_mobile_except(&self, covered: &std::collections::HashSet<u64>, message: Value) {
         self.broadcast_to(
             self.clients
                 .iter()
-                .filter(|(_, client)| client.authenticated && client.kind == ClientKind::Mobile)
+                .filter(|(id, client)| !covered.contains(*id) && client.authenticated && client.kind == ClientKind::Mobile)
                 .map(|(id, client)| (*id, client)),
             message,
         );

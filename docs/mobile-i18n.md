@@ -104,4 +104,9 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - At 320 logical pixels and 1.25 text scaling, switching from English to Japanese preserves the reviewed ZIP destination and an archive name containing literal braces. The fake client receives one review and one creation with the exact original filename.
 - All 138 tests across seven suites passed. Targeted analysis passed for ten Dart files.
 
+## Integration with main
+
+- Preserved the live Quick Open index refresh and lazy Git comparison list while retaining the localized labels and narrow-screen layout. Integrated 19 additional catalog templates (18 from main plus the stale file-list notice), for 2751 total.
+- Merge validation: 60 Dart files passed targeted analysis and 352 regression tests passed.
+
 Remaining work includes other workspace management and recovery screens, remaining editor and search UI, a full localization audit, and device acceptance.

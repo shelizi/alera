@@ -7,6 +7,7 @@ class const _SubmoduleChanges({
   required final int depth,
   required final bool busy,
   required final OpenGitDiffTabCallback onOpenGitDiff,
+  final bool canOpenBeside = false,
   final ValueChanged<String>? onOpenFile,
   final ValueChanged<String>? onOpenWithDefaultApplication,
   final void Function(String path, ExternalEditorKind kind)? onOpenExternally,
@@ -45,6 +46,7 @@ class const _SubmoduleChanges({
           children: <Widget>[
             for (final child in result.entries)
               _GitDiffFileRow(
+                canOpenBeside: canOpenBeside,
                 entry: child,
                 filterQuery: filterQuery,
                 absolutePath: _terminalPathForGitEntry(

@@ -9,6 +9,7 @@ import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
 import 'package:alera_mobile/src/features/hosts/application/host_providers.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/application/host_connection_health.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -109,6 +110,16 @@ void main() {
     expect(fixture.gateway.hellos, hasLength(2));
     expect(fixture.gateway.sockets, hasLength(2));
     expect(fixture.gateway.renewalOrder, isEmpty);
+    final health = hostConnectionHealthControllerProvider(_host);
+    await _until(
+      () => fixture.container.read(health).diagnostics.recovered == 1,
+    );
+    final metrics = fixture.container.read(health).diagnostics;
+    expect(metrics.outages, 1);
+    expect(metrics.recoveryAttempts, greaterThanOrEqualTo(2));
+    expect(metrics.unsuccessfulAttempts, greaterThanOrEqualTo(1));
+    expect(metrics.lastRecovery, isNotNull);
+    expect(metrics.recovering, isFalse);
   }, timeout: const Timeout(Duration(seconds: 35)));
 
   test('A direct route can recover during Relay cooldown', () async {

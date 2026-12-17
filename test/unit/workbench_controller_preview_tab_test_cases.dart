@@ -1,6 +1,278 @@
 part of 'workbench_controller_test.dart';
 
 void _registerWorkbenchControllerPreviewTabTests() {
+  test(
+    'beside editor navigation keeps its originating pane after focus changes',
+    () async {
+      await _controller.bootstrap();
+      final workspace = await _selectMainWorkspace(_controller, _harness);
+      final source = await _controller.openEditorTab(
+        workspace: workspace,
+        relativePath: 'lib/source.dart',
+        preview: true,
+      );
+      final origin = _controller.state
+          .layoutFor(workspace.id)!
+          .groupIdForTab(source.id)!;
+      final other = await _controller.openFileTabBeside(
+        workspace: workspace,
+        relativePath: 'other.md',
+        preview: true,
+      );
+      final destination = _controller.state
+          .layoutFor(workspace.id)!
+          .groupIdForTab(other.id)!;
+      final matched = await _controller.openEditorTabBeside(
+        workspace: workspace,
+        relativePath: 'README.md',
+        preview: true,
+        originTabId: source.id,
+      );
+      expect(matched.kind, WorkspaceTabKind.editor);
+      expect(matched.filePath, 'README.md');
+      expect(
+        _controller.state.layoutFor(workspace.id)!.groupIdForTab(matched.id),
+        destination,
+      );
+      expect(
+        _controller.state.layoutFor(workspace.id)!.groupIdForTab(source.id),
+        origin,
+      );
+      expect(
+        _controller.state
+            .tabsFor(workspace.id)
+            .singleWhere((tab) => tab.id == source.id)
+            .filePath,
+        'lib/source.dart',
+      );
+      await expectLater(
+        _controller.openEditorTabBeside(
+          workspace: workspace,
+          relativePath: 'bad.dart',
+          originTabId: 'missing',
+        ),
+        throwsStateError,
+      );
+    },
+  );
+  test(
+    'beside Git diff isolates reuse and destination preview replacement',
+    () async {
+      await _controller.bootstrap();
+      final workspace = await _selectMainWorkspace(_controller, _harness);
+      final source = await _controller.openGitDiffTab(
+        workspace: workspace,
+        relativePath: 'lib/a.dart',
+        area: .unstaged,
+        scope: .file,
+        preview: true,
+      );
+      final sourceGroup = _controller.state
+          .layoutFor(workspace.id)!
+          .groupIdForTab(source.id)!;
+      final beside = await _controller.openGitDiffTab(
+        workspace: workspace,
+        relativePath: 'lib/a.dart',
+        area: .unstaged,
+        scope: .file,
+        preview: true,
+        beside: true,
+      );
+      final destination = _controller.state
+          .layoutFor(workspace.id)!
+          .groupIdForTab(beside.id)!;
+      expect(beside.id, isNot(source.id));
+      expect(destination, isNot(sourceGroup));
+      void focusSource() => _controller.setActiveWorkspaceTab(
+        workspaceId: workspace.id,
+        groupId: sourceGroup,
+        tabId: source.id,
+      );
+      focusSource();
+      final reused = await _controller.openGitDiffTab(
+        workspace: workspace,
+        relativePath: 'lib/a.dart',
+        area: .unstaged,
+        scope: .file,
+        preview: true,
+        beside: true,
+      );
+      expect(reused.id, beside.id);
+      focusSource();
+      final commit = await _controller.openGitCommitDiffTab(
+        workspace: workspace,
+        relativePath: 'lib/new.dart',
+        oldPath: 'lib/old.dart',
+        scope: .file,
+        commitOid: 'abc123',
+        parentOid: 'def456',
+        compareRef: 'abc123',
+        preview: true,
+        beside: true,
+      );
+      expect(commit.id, beside.id);
+      expect(commit.gitDiffOldPath, 'lib/old.dart');
+      expect(commit.gitDiffParentOid, 'def456');
+      expect(
+        _controller.state.layoutFor(workspace.id)!.groupIdForTab(commit.id),
+        destination,
+      );
+      final retained = _controller.state
+          .tabsFor(workspace.id)
+          .singleWhere((tab) => tab.id == source.id);
+      expect(retained.gitDiffSource, WorkspaceGitDiffSource.workingTree);
+      expect(retained.filePath, 'lib/a.dart');
+      expect(retained.isPreview, isTrue);
+    },
+  );
+
+  test('beside commit diff reuses destination only and distinguishes merge parents', () async {
+    await _controller.bootstrap();
+    final workspace = await _selectMainWorkspace(_controller, _harness);
+    Future<WorkspaceTabRecord> open(String parent, {bool beside = false}) =>
+        _controller.openGitCommitDiffTab(
+          workspace: workspace,
+          relativePath: 'lib/a.dart',
+          scope: .file,
+          commitOid: 'abc123',
+          parentOid: parent,
+          compareRef: 'abc123',
+          beside: beside,
+        );
+    final source = await open('parent-one');
+    final origin = _controller.state
+        .layoutFor(workspace.id)!
+        .groupIdForTab(source.id)!;
+    final first = await open('parent-one', beside: true);
+    final target = _controller.state
+        .layoutFor(workspace.id)!
+        .groupIdForTab(first.id)!;
+    expect(first.id, isNot(source.id));
+    void focusOrigin() => _controller.setActiveWorkspaceTab(
+      workspaceId: workspace.id,
+      groupId: origin,
+      tabId: source.id,
+    );
+    focusOrigin();
+    expect((await open('parent-one', beside: true)).id, first.id);
+    focusOrigin();
+    final second = await open('parent-two', beside: true);
+    expect(second.id, isNot(first.id));
+    expect(second.gitDiffParentOid, 'parent-two');
+    expect(
+      _controller.state.layoutFor(workspace.id)!.groupIdForTab(second.id),
+      target,
+    );
+  });
+
+  test(
+    'beside open creates a split without replacing the source preview',
+    () async {
+      await _controller.bootstrap();
+      final workspace = await _selectMainWorkspace(_controller, _harness);
+      final source = await _controller.openFileTab(
+        workspace: workspace,
+        relativePath: 'lib/a.dart',
+        preview: true,
+      );
+      final before = _controller.state.layoutFor(workspace.id)!;
+      final sourceGroup = before.groupIdForTab(source.id)!;
+      final beside = await _controller.openFileTabBeside(
+        workspace: workspace,
+        relativePath: 'lib/b.dart',
+        preview: true,
+      );
+      await _flush();
+      final layout = _controller.state.layoutFor(workspace.id)!;
+      expect(layout.paneGroupIds, hasLength(before.paneGroupIds.length + 1));
+      expect(layout.root.axis, WorkbenchSplitAxis.horizontal);
+      expect(layout.groupIdForTab(source.id), sourceGroup);
+      expect(layout.groupIdForTab(beside.id), isNot(sourceGroup));
+      expect(beside.id, isNot(source.id));
+      expect(
+        _controller.state
+            .tabsFor(workspace.id)
+            .singleWhere((tab) => tab.id == source.id)
+            .filePath,
+        'lib/a.dart',
+      );
+    },
+  );
+
+  test(
+    'beside open reuses only destination tabs and preserves source edits',
+    () async {
+      await _controller.bootstrap();
+      final workspace = await _selectMainWorkspace(_controller, _harness);
+      final source = await _controller.openFileTab(
+        workspace: workspace,
+        relativePath: 'lib/shared.dart',
+        preview: true,
+      );
+      final registry = _harness.container.read(editorSessionRegistryProvider);
+      final document = registry.documentFor(source.id);
+      document.loadedText = 'original';
+      document.currentText = 'unsaved source';
+      final sourceGroup = _controller.state
+          .layoutFor(workspace.id)!
+          .groupIdForTab(source.id)!;
+      final split = await _controller.splitWorkbenchGroupWithTerminal(
+        workspace: workspace,
+        groupId: sourceGroup,
+        zone: .right,
+      );
+      final destination = _controller.state
+          .layoutFor(workspace.id)!
+          .groupIdForTab(split.id)!;
+      _controller.setActiveWorkspaceTab(
+        workspaceId: workspace.id,
+        groupId: sourceGroup,
+        tabId: source.id,
+      );
+      final first = await _controller.openFileTabBeside(
+        workspace: workspace,
+        relativePath: 'lib/shared.dart',
+        preview: true,
+      );
+      expect(first.id, isNot(source.id));
+      expect(
+        _controller.state.layoutFor(workspace.id)!.groupIdForTab(first.id),
+        destination,
+      );
+      _controller.setActiveWorkspaceTab(
+        workspaceId: workspace.id,
+        groupId: sourceGroup,
+        tabId: source.id,
+      );
+      final again = await _controller.openFileTabBeside(
+        workspace: workspace,
+        relativePath: 'lib/shared.dart',
+        preview: true,
+      );
+      expect(again.id, first.id);
+      expect(registry.isDirty(source.id), isTrue);
+      expect(document.currentText, 'unsaved source');
+      _controller.setActiveWorkspaceTab(
+        workspaceId: workspace.id,
+        groupId: sourceGroup,
+        tabId: source.id,
+      );
+      final next = await _controller.openFileTabBeside(
+        workspace: workspace,
+        relativePath: 'guide.md',
+        preview: true,
+      );
+      expect(next.id, first.id);
+      expect(next.kind, WorkspaceTabKind.markdownViewer);
+      expect(
+        _controller.state.layoutFor(workspace.id)!.groupIdForTab(source.id),
+        sourceGroup,
+      );
+      expect(registry.isDirty(source.id), isTrue);
+      expect(document.currentText, 'unsaved source');
+    },
+  );
+
   test('opening another explorer file replaces the preview tab', () async {
     await _controller.bootstrap();
     final workspace = await _selectMainWorkspace(_controller, _harness);

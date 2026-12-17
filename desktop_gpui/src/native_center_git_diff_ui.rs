@@ -214,6 +214,7 @@ impl Workbench {
     }
 
     pub(super) fn close_center_git_diff(&mut self, cx: &mut Context<Self>) {
+        self.git_reading = Default::default();
         self.center_git_diff_source = None;
         self.center_git_diff_hunk = None;
         cx.notify();
@@ -294,6 +295,8 @@ impl Workbench {
         let can_previous_hunk = valid && !self.git_diff_loading && previous_available;
         let can_next_hunk = valid && !self.git_diff_loading && next_available;
         let count = rows.len();
+        let (reading_bar, reading_body) = self.center_reading_ui(false,cx);
+        let reading_visible = reading_body.is_some();
         div()
             .id("central-git-diff-view")
             .flex_1()
@@ -355,7 +358,10 @@ impl Workbench {
                     .text_color(rgb(MUTED))
                     .child(status),
             )
-            .child(
+
+            .when_some(reading_bar, |panel,bar| panel.child(bar))
+            .when_some(reading_body, |panel,body| panel.child(body))
+            .when(!reading_visible, |panel| panel.child(
                 div()
                     .px_3()
                     .py_1()
@@ -394,8 +400,8 @@ impl Workbench {
                     .text_color(rgb(MUTED))
                     .truncate()
                     .child("Old | New | Patch · read-only · long rows clipped"),
-            )
-            .child(
+            ))
+            .when(!reading_visible, |panel| panel.child(
                 gpui::uniform_list(
                     "central-git-diff-virtual-rows",
                     count,
@@ -452,7 +458,7 @@ impl Workbench {
                 .px_3()
                 .py_2()
                 .track_scroll(&self.center_git_diff_scroll),
-            )
+            ))
             .into_any_element()
     }
 }

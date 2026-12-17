@@ -11,6 +11,8 @@ mixin _WorkbenchControllerPullRequestDiffTabs
     required String retentionId,
     String? subject,
     String? targetGroupId,
+    bool beside = false,
+    String? originTabId,
   }) => _tabLayoutOwner.openGitPullRequestDiffTab(
     workspace: workspace,
     gitDiffRoot: gitDiffRoot,
@@ -20,5 +22,7 @@ mixin _WorkbenchControllerPullRequestDiffTabs
     retentionId: retentionId,
     subject: subject,
     targetGroupId: targetGroupId,
+    beside: beside,
+    originTabId: originTabId,
   );
 }

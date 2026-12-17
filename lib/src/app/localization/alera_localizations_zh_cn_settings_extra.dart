@@ -1,6 +1,53 @@
 part of 'alera_localizations.dart';
 
 const Map<String, String> _simplifiedChineseSettingsExtra = <String, String>{
+  // Recent account, work report and gateway settings.
+  'AI Assist Agent Work Reports': 'AI 辅助 Agent 工作报告',
+  'Accounts remain separate by default. Choose Sync All or Sync by Group to explicitly share history with other accounts of the same Agent.':
+      '账号默认保持独立。选择“全部同步”或“按组同步”才会与同一 Agent 的其他账号共享历史。',
+  'Additional Google Accounts': '其他 Google 账号',
+  'Agent History Sync': 'Agent 历史同步',
+  'Antigravity Default': 'Antigravity 默认账号',
+  'Auto-Summarize Agent Work Reports': '自动摘要 Agent 工作报告',
+  'Claude Default': 'Claude 默认账号',
+  'Codex Default': 'Codex 默认账号',
+  'Configure automatic work report summaries, provider, model and instructions.':
+      '设置自动工作报告摘要、供应商、模型及指令。',
+  'Configure your own server and enable its encrypted mobile relay.':
+      '配置自己的服务器并启用加密移动中继。',
+  'Disabled by local-only privacy policy. Logs stay on this device.':
+      '根据仅限本地的隐私策略停用。日志保留在此设备。',
+  'Edit Antigravity Registration': '编辑 Antigravity 注册信息',
+  'Google / Antigravity Accounts': 'Google／Antigravity 账号',
+  'History Sharing Mode': '历史共享模式',
+  'If needed, allow Alera on the selected gateway port for the trusted private subnet only.':
+      '如有需要，仅允许受信任的私有子网通过所选网关端口访问 Alera。',
+  'Keep account logins separate. Share native conversation history only between accounts of the same Agent on this host.':
+      '保持各账号登录独立，仅在此 Host 上同一 Agent 的账号之间共享原生对话历史。',
+  'Keep copy buttons visible below recognized code blocks, including Claude Code.':
+      '让已识别代码块下方的复制按钮保持可见，包括 Claude Code。',
+  'LAN Address': '局域网地址',
+  'Private Cloud': '私有云',
+  'Register additional account labels. Independent Google login requires a verified OS-isolated credential backend; registration alone cannot switch accounts.':
+      '注册其他账号标签。独立 Google 登录需要经过验证且由操作系统隔离的凭据后端；仅注册标签无法切换账号。',
+  'Register alera-workbench for new Managed Codex and Claude sessions.':
+      '为新的托管 Codex 和 Claude 会话注册 alera-workbench。',
+  'Registered accounts appear as unavailable until verified. No Google credentials are copied or changed.':
+      '已注册账号在验证前会显示为不可用。不会复制或更改任何 Google 凭据。',
+  'Remove Antigravity Registration': '移除 Antigravity 注册信息',
+  'Select the local IPv4 address that your phone can reach.':
+      '选择手机可以访问的本地 IPv4 地址。',
+  'Send completed model replies to Codex, Claude or Pi. Off by default; existing summaries are retained when disabled. Original replies stay in history.':
+      '将已完成的模型回复发送至 Codex、Claude 或 Pi。默认关闭；停用时保留已有摘要，原始回复仍保留在历史记录中。',
+  'Show Agent Task Summaries in Sidebar': '在侧栏显示 Agent 任务摘要',
+  'Show the overall task goal and latest Agent report in expanded multiline sidebar rows. Off by default; the right Agent Context panel stays available.':
+      '在展开的多行侧栏中显示整体任务目标和最新 Agent 报告。默认关闭；右侧 Agent Context 面板仍可使用。',
+  'TLS Security': 'TLS 安全性',
+  'Test Summary Model': '测试摘要模型',
+  'The host generates a private TLS identity. The pairing QR includes its certificate fingerprint.':
+      'Host 会生成私有 TLS 身份凭据，配对二维码包含其证书指纹。',
+  'e.g. work': '例如：work',
+
   'Approval changes persist across Host restarts using the local OS credential store.':
       '授权变更通过本机操作系统凭证库保存，Host 重启后仍有效。',
   'Local credential storage is unavailable. Navigation is disabled. Unlock the credential store and restart the Host.':

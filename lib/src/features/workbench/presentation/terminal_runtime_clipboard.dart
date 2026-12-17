@@ -1,6 +1,9 @@
 part of 'terminal_runtime.dart';
 
 void _storeTerminalClipboard(_XtermTerminalSessionHandle handle, String text) {
+  if (handle._replayingTerminalOutput) {
+    return;
+  }
   handle._launchInputOwner.storeClipboard(
     text: text,
     allowOsc52Clipboard: handle._settings.allowOsc52Clipboard,
@@ -33,7 +36,8 @@ void _handleTerminalSelectionChanged(_XtermTerminalSessionHandle handle) {
     if (currentSelection == null) {
       return;
     }
-    final text = handle._terminal.buffer.getText(currentSelection);
+    // Match explicit copy: drop row padding before hard line breaks.
+    final text = handle._terminal.buffer.getText(currentSelection, true);
     if (text.isEmpty) {
       return;
     }

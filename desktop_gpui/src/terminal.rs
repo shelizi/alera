@@ -1288,7 +1288,17 @@ pub fn terminal_clipboard_shortcut(
     alt: bool,
     platform: bool,
 ) -> Option<TerminalClipboardShortcut> {
-    if !control || alt || platform {
+    if alt {
+        return None;
+    }
+    if platform && !control && !shift {
+        return match key.to_ascii_lowercase().as_str() {
+            "c" => Some(TerminalClipboardShortcut::Copy),
+            "v" => Some(TerminalClipboardShortcut::Paste),
+            _ => None,
+        };
+    }
+    if !control || platform {
         return None;
     }
     match (key.to_ascii_lowercase().as_str(), shift) {
@@ -1296,6 +1306,18 @@ pub fn terminal_clipboard_shortcut(
         ("v", _) => Some(TerminalClipboardShortcut::Paste),
         _ => None,
     }
+}
+
+/// Windows/Linux Ctrl+C copies when the focused terminal has an explicit
+/// selection; otherwise Ctrl+C continues to reach the PTY as SIGINT (\x03).
+pub fn is_terminal_selection_copy_shortcut(
+    key: &str,
+    control: bool,
+    shift: bool,
+    alt: bool,
+    platform: bool,
+) -> bool {
+    control && !shift && !alt && !platform && key.eq_ignore_ascii_case("c")
 }
 
 /// Composer text is staged locally, then submitted as one observed Host
@@ -2698,6 +2720,8 @@ pub struct TerminalLineSelection {
     current_row: usize,
     dragging: bool,
     word: Option<VtWordSelection>,
+    cell_range: Option<AlacrittyCellRange>,
+    captured_text: Option<String>,
     screen_stamp: Option<(u64, usize, (u16,u16))>,
     #[cfg(feature = "ghostty-vt-experiment")]
     native_range: Option<NativePointerRange>,
@@ -2717,6 +2741,7 @@ impl TerminalLineSelection {
         {
             return None;
         }
+        let captured = rows[row].trim_end_matches(' ').to_owned();
         Some(Self {
             target,
             output_cursor,
@@ -2725,6 +2750,8 @@ impl TerminalLineSelection {
             current_row: row,
             dragging: true,
             word: None,
+            cell_range: None,
+            captured_text: (!captured.is_empty()).then_some(captured),
             screen_stamp: None,
             #[cfg(feature = "ghostty-vt-experiment")]
             native_range: None,
@@ -2744,6 +2771,13 @@ impl TerminalLineSelection {
         Some(selection)
     }
 
+    /// Triple-click selects the entire visible row immediately.
+    pub fn begin_line(target: TerminalTabContextTarget, output_cursor: Option<u64>, screen: &VtScreen, row: usize) -> Option<Self> {
+        let mut selection = Self::begin_on_screen(target, output_cursor, screen, row)?;
+        selection.finish();
+        Some(selection)
+    }
+
     pub fn belongs_to_target(&self, target: &TerminalTabContextTarget) -> bool {
         self.target == *target
     }
@@ -2754,7 +2788,8 @@ impl TerminalLineSelection {
 
     pub fn begin_word(target:TerminalTabContextTarget,output_cursor:Option<u64>,screen:&VtScreen,row:usize,column:u16,separators:Option<&str>)->Option<Self>{
         let word=screen.word_at_visible_cell(row,column,separators)?;
-        Some(Self{target,output_cursor,rows:Vec::new(),anchor_row:row,current_row:row,dragging:true,word:Some(word),screen_stamp:None,#[cfg(feature = "ghostty-vt-experiment")] native_range:None})
+        let captured = (!word.text.is_empty()).then(|| word.text.clone());
+        Some(Self{target,output_cursor,rows:Vec::new(),anchor_row:row,current_row:row,dragging:true,word:Some(word),cell_range:None,captured_text:captured,screen_stamp:None,#[cfg(feature = "ghostty-vt-experiment")] native_range:None})
     }
 
     pub fn is_current_on_screen(&self,target:&TerminalTabContextTarget,cursor:Option<u64>,screen:&VtScreen)->bool{
@@ -2762,14 +2797,32 @@ impl TerminalLineSelection {
             && self.screen_stamp.is_none_or(|(revision,offset,dimensions)| offset==screen.scrollback_offset() && dimensions==screen.dimensions() && revision==screen.search_revision())
     }
 
+    /// Whether the user actually made a selection (dragged across cells,
+    /// double-clicked a word, or selected rows) rather than a bare focus click.
+    pub fn has_explicit_selection(&self) -> bool {
+        if self.word.is_some() {
+            return true;
+        }
+        if let Some(cell) = &self.cell_range {
+            return cell.dragged;
+        }
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if let Some(native) = &self.native_range {
+            return native.dragged;
+        }
+        true
+    }
+
     pub fn word_columns(&self,row:usize)->Option<std::ops::Range<u16>>{
         #[cfg(feature = "ghostty-vt-experiment")]
-        if let Some(native)=&self.native_range { return native.columns_at(row); }
+        if let Some(native)=&self.native_range { return native.dragged.then(|| native.columns_at(row)).flatten(); }
+        if let Some(cell) = &self.cell_range {
+            return cell.dragged.then(|| cell.columns_at(row)).flatten();
+        }
         self.word.as_ref()?.columns_at(row)
     }
 
-    /// Start a cell-accurate Ghostty gesture when available. Old engine
-    /// retains its existing row-selection behavior.
+    /// Start a cell-accurate drag gesture on both Ghostty and Alacritty.
     pub fn begin_pointer(target:TerminalTabContextTarget, cursor:Option<u64>, screen:&VtScreen, row:usize, column:u16, rectangle:bool)->Option<Self>{
         #[cfg(feature = "ghostty-vt-experiment")]
         if screen.uses_ghostty() {
@@ -2782,12 +2835,64 @@ impl TerminalLineSelection {
             let point=(top.checked_add(row as u32)?,column);
             return Some(Self{
                 target,output_cursor:cursor,rows:Vec::new(),anchor_row:row,current_row:row,
-                dragging:true,word:None,screen_stamp:Some((revision,offset,dimensions)),
-                native_range:Some(NativePointerRange{anchor:point,current:point,top,columns:dimensions.1,rectangle,edge_scroll:None}),
+                dragging:true,word:None,cell_range:None,captured_text:None,
+                screen_stamp:Some((revision,offset,dimensions)),
+                native_range:Some(NativePointerRange{anchor:point,current:point,top,columns:dimensions.1,rectangle,dragged:false,edge_scroll:None}),
             });
         }
-        let _=(column,rectangle);
-        Self::begin_on_screen(target,cursor,screen,row)
+        let styled_rows = screen.styled_rows();
+        let dimensions = screen.dimensions();
+        if styled_rows.is_empty()
+            || styled_rows.len() > 200
+            || row >= styled_rows.len()
+            || dimensions.1 == 0
+            || styled_rows.iter().any(|r| r.text.len() > 4096)
+        {
+            return None;
+        }
+        let revision = screen.search_revision();
+        let offset = screen.scrollback_offset();
+        if screen.search_revision() != revision { return None; }
+        let col = column.min(dimensions.1.saturating_sub(1));
+        let wraps = (0..styled_rows.len())
+            .map(|r| screen.visible_line_wraps(r))
+            .collect::<Vec<_>>();
+        let rows_text = styled_rows.iter().map(|r| r.text.clone()).collect();
+        let cell_rows = styled_rows
+            .into_iter()
+            .map(|r| AlacrittyRowSnapshot {
+                text: r.text,
+                cells: r
+                    .cells
+                    .into_iter()
+                    .map(|c| (c.column, c.width, c.range))
+                    .collect(),
+            })
+            .collect();
+        Some(Self {
+            target,
+            output_cursor: cursor,
+            rows: rows_text,
+            anchor_row: row,
+            current_row: row,
+            dragging: true,
+            word: None,
+            cell_range: Some(AlacrittyCellRange {
+                anchor_row: row,
+                anchor_col: col,
+                current_row: row,
+                current_col: col,
+                columns: dimensions.1,
+                rectangle,
+                dragged: false,
+                rows: cell_rows,
+                wraps,
+            }),
+            captured_text: None,
+            screen_stamp: Some((revision, offset, dimensions)),
+            #[cfg(feature = "ghostty-vt-experiment")]
+            native_range: None,
+        })
     }
 
     /// Only the original tab and unchanged grid may extend a gesture.
@@ -2804,12 +2909,49 @@ impl TerminalLineSelection {
             let Some(y)=top.checked_add(row as u32) else{return false;};
             let range=self.native_range.as_mut().unwrap();
             let changed=range.current!=(y,column)||range.top!=top;
+            if (y, column) != range.anchor {
+                range.dragged = true;
+            }
             range.current=(y,column);range.top=top;
             self.screen_stamp=Some((revision,offset,dimensions));
+            if range.dragged {
+                if let Some(text) = screen.ghostty_copy_absolute(range.anchor, range.current, range.rectangle) {
+                    if !text.is_empty() {
+                        self.captured_text = Some(text);
+                    }
+                }
+            }
+            return changed;
+        }
+        if self.cell_range.is_some() {
+            if !self.dragging || !self.is_current_on_screen(target, cursor, screen) {
+                return false;
+            }
+            let Some(cell) = self.cell_range.as_mut() else { return false; };
+            if row >= cell.rows.len() || cell.columns == 0 {
+                return false;
+            }
+            let col = column.min(cell.columns.saturating_sub(1));
+            let changed = cell.current_row != row || cell.current_col != col;
+            if row != cell.anchor_row || col != cell.anchor_col {
+                cell.dragged = true;
+            }
+            cell.current_row = row;
+            cell.current_col = col;
+            self.current_row = row;
+            if cell.dragged {
+                let text = cell.extract_text();
+                self.captured_text = (!text.is_empty()).then_some(text);
+            }
             return changed;
         }
         let _=column;
-        self.is_current_on_screen(target,cursor,screen)&&self.extend(row)
+        let changed = self.is_current_on_screen(target,cursor,screen)&&self.extend(row);
+        if changed {
+            let text = self.selected_text();
+            self.captured_text = (!text.is_empty()).then_some(text);
+        }
+        changed
     }
 
     /// Arm continuous scroll only on an actual drag at the outer half of
@@ -2875,12 +3017,28 @@ impl TerminalLineSelection {
         Some(self.selected_text())
     }
 
+    /// Copy text for the exact same tab even if subsequent PTY output arrived
+    /// after the user selected text. Never crosses tabs or recycled handles.
+    pub fn copyable_text(&self, target: &TerminalTabContextTarget, cursor: Option<u64>, screen: &VtScreen) -> Option<String> {
+        if !self.belongs_to_target(target) || !self.has_explicit_selection() {
+            return None;
+        }
+        if let Some(live) = self.selected_text_on_screen(target, cursor, screen) {
+            if !live.is_empty() {
+                return Some(live);
+            }
+        }
+        self.captured_text.clone().filter(|text| !text.is_empty())
+    }
+
     pub fn extend(&mut self, row: usize) -> bool {
         if self.word.is_some() || !self.dragging || row >= self.rows.len() {
             return false;
         }
         let changed = self.current_row != row;
         self.current_row = row;
+        let text = self.selected_text();
+        self.captured_text = (!text.is_empty()).then_some(text);
         changed
     }
 
@@ -2894,12 +3052,18 @@ impl TerminalLineSelection {
     }
 
     pub fn includes_row(&self, row: usize) -> bool {
-        !self.is_native_pointer() && self.word.is_none() && (self.anchor_row.min(self.current_row)..=self.anchor_row.max(self.current_row))
-            .contains(&row)
+        !self.is_native_pointer()
+            && self.cell_range.is_none()
+            && self.word.is_none()
+            && (self.anchor_row.min(self.current_row)..=self.anchor_row.max(self.current_row))
+                .contains(&row)
     }
 
     pub fn selected_text(&self) -> String {
         if let Some(word)=&self.word {return word.text.clone();}
+        if let Some(cell) = &self.cell_range {
+            return cell.extract_text();
+        }
         if self.is_native_pointer(){return String::new();}
         let from = self.anchor_row.min(self.current_row);
         let to = self.anchor_row.max(self.current_row);
@@ -2911,6 +3075,89 @@ impl TerminalLineSelection {
     }
 }
 
+#[derive(Debug, Clone)]
+struct AlacrittyRowSnapshot {
+    text: String,
+    cells: Vec<(u16, u16, std::ops::Range<usize>)>,
+}
+
+#[derive(Debug, Clone)]
+struct AlacrittyCellRange {
+    anchor_row: usize,
+    anchor_col: u16,
+    current_row: usize,
+    current_col: u16,
+    columns: u16,
+    rectangle: bool,
+    dragged: bool,
+    rows: Vec<AlacrittyRowSnapshot>,
+    wraps: Vec<bool>,
+}
+
+impl AlacrittyCellRange {
+    fn ordered(&self) -> ((usize, u16), (usize, u16)) {
+        let a = (self.anchor_row, self.anchor_col);
+        let b = (self.current_row, self.current_col);
+        if a <= b { (a, b) } else { (b, a) }
+    }
+
+    fn columns_at(&self, row: usize) -> Option<std::ops::Range<u16>> {
+        if self.columns == 0 {
+            return None;
+        }
+        let (a, b) = self.ordered();
+        if !(a.0..=b.0).contains(&row) {
+            return None;
+        }
+        let (start, end) = if self.rectangle {
+            (self.anchor_col.min(self.current_col), self.anchor_col.max(self.current_col))
+        } else {
+            (
+                if row == a.0 { a.1 } else { 0 },
+                if row == b.0 { b.1 } else { self.columns - 1 },
+            )
+        };
+        Some(start..end.saturating_add(1).min(self.columns))
+    }
+
+    fn extract_text(&self) -> String {
+        if self.rows.is_empty() || self.columns == 0 {
+            return String::new();
+        }
+        let (a, b) = self.ordered();
+        let mut out = String::new();
+        for row in a.0..=b.0 {
+            let Some(snapshot) = self.rows.get(row) else {
+                continue;
+            };
+            let Some(col_range) = self.columns_at(row) else {
+                continue;
+            };
+            let mut line = String::new();
+            for (col, width, range) in &snapshot.cells {
+                let cell_end = col.saturating_add(*width);
+                if cell_end > col_range.start && *col < col_range.end {
+                    if let Some(part) = snapshot.text.get(range.clone()) {
+                        line.push_str(part);
+                    }
+                }
+            }
+            let wraps_next = !self.rectangle
+                && row < b.0
+                && self.wraps.get(row).copied().unwrap_or(false);
+            if !wraps_next {
+                let trimmed_len = line.trim_end_matches(' ').len();
+                line.truncate(trimmed_len);
+            }
+            out.push_str(&line);
+            if row < b.0 && !wraps_next {
+                out.push('\n');
+            }
+        }
+        out
+    }
+}
+
 #[cfg(feature = "ghostty-vt-experiment")]
 #[derive(Debug,Clone)]
 struct NativePointerRange {
@@ -2919,6 +3166,7 @@ struct NativePointerRange {
     top:u32,
     columns:u16,
     rectangle:bool,
+    dragged:bool,
     edge_scroll:Option<(i32,u16)>,
 }
 #[cfg(feature = "ghostty-vt-experiment")]
@@ -3460,6 +3708,30 @@ impl TerminalPollCadence {
         Duration::from_nanos(1_000_000_000u64.div_ceil(fps.clamp(5,120)))
     }
 
+    /// Keep the configured frame cadence during input or output bursts, but
+    /// avoid running a frame-rate UI callback for an idle terminal.
+    pub fn workbench_wake_interval(
+        &self,
+        now: Instant,
+        stream_active: bool,
+        terminal_visible: bool,
+        has_tabs: bool,
+        fps: u64,
+    ) -> Duration {
+        if !has_tabs && !stream_active {
+            return Duration::from_millis(150);
+        }
+        if !terminal_visible {
+            return Duration::from_millis(100);
+        }
+        let interval = Self::wake_interval_with_fps(stream_active, true, fps);
+        if now < self.interactive_until {
+            interval
+        } else {
+            interval.max(Self::WAKE_INTERVAL)
+        }
+    }
+
     pub fn new(now: Instant) -> Self {
         Self {
             last_poll: now.checked_sub(Self::HIDDEN_INTERVAL).unwrap_or(now),
@@ -3490,6 +3762,20 @@ impl TerminalPollCadence {
 #[cfg(test)]
 mod terminal_poll_cadence_tests {
     use super::*;
+
+    #[test]
+    fn workbench_stream_wakes_back_off_when_idle_and_resume_on_activity() {
+        let now = Instant::now();
+        let mut cadence = TerminalPollCadence::new(now);
+        assert_eq!(cadence.workbench_wake_interval(now, true, true, true, 120), Duration::from_millis(50));
+        assert_eq!(cadence.workbench_wake_interval(now, true, true, true, 5), Duration::from_millis(200));
+        assert_eq!(cadence.workbench_wake_interval(now, true, false, true, 120), Duration::from_millis(100));
+        assert_eq!(cadence.workbench_wake_interval(now, false, false, false, 120), Duration::from_millis(150));
+        assert_eq!(cadence.workbench_wake_interval(now, false, true, true, 120), Duration::from_millis(50));
+        cadence.record_activity(now);
+        assert_eq!(cadence.workbench_wake_interval(now, true, true, true, 120), Duration::from_nanos(8_333_334));
+        assert_eq!(cadence.workbench_wake_interval(now + Duration::from_secs(3), true, true, true, 120), Duration::from_millis(50));
+    }
 
     #[test]
     fn pushed_output_has_frame_rate_wakeup_only_in_visible_terminal() {
@@ -5195,6 +5481,18 @@ mod tests {
             None
         );
         assert_eq!(
+            terminal_clipboard_shortcut("c", false, false, false, true),
+            Some(Copy)
+        );
+        assert_eq!(
+            terminal_clipboard_shortcut("v", false, false, false, true),
+            Some(Paste)
+        );
+        assert!(is_terminal_selection_copy_shortcut("c", true, false, false, false));
+        assert!(is_terminal_selection_copy_shortcut("C", true, false, false, false));
+        assert!(!is_terminal_selection_copy_shortcut("c", true, true, false, false));
+        assert!(!is_terminal_selection_copy_shortcut("c", false, false, false, true));
+        assert_eq!(
             terminal_clipboard_payload("echo 中文", false),
             Some("echo 中文".to_owned())
         );
@@ -5205,6 +5503,60 @@ mod tests {
         assert!(terminal_clipboard_payload("", false).is_none());
         assert!(terminal_clipboard_payload("bad\0payload", false).is_none());
         assert!(terminal_clipboard_payload(&"x".repeat(4096), true).is_none());
+    }
+
+    #[test]
+    fn alacritty_pointer_selection_supports_cells_cjk_and_survives_same_tab_output() {
+        let mut screen = VtScreen::new(5, 40);
+        screen.feed("A中Bcd\r\n12345\r\n");
+        let target = TerminalTabContextTarget {
+            handle: "pty-1".into(),
+            workspace_id: "ws-1".into(),
+            tab_id: "tab-1".into(),
+            generation: 1,
+            workspace_generation: 1,
+        };
+        let mut selection =
+            TerminalLineSelection::begin_pointer(target.clone(), Some(10), &screen, 0, 1, false)
+                .unwrap();
+        // Plain click without moving does not create a copyable selection.
+        assert!(!selection.has_explicit_selection());
+        assert!(selection.word_columns(0).is_none());
+        assert!(selection.copyable_text(&target, Some(10), &screen).is_none());
+
+        // Dragging across CJK wide cell to next row selects exact characters.
+        assert!(selection.extend_pointer(&target, Some(10), &screen, 1, 2));
+        assert!(selection.has_explicit_selection());
+        assert_eq!(selection.word_columns(0), Some(1..40));
+        assert_eq!(selection.word_columns(1), Some(0..3));
+        assert_eq!(
+            selection.copyable_text(&target, Some(10), &screen).as_deref(),
+            Some("中Bcd\n123")
+        );
+        selection.finish();
+
+        // Subsequent PTY output on the SAME tab must not lose the user's finished selection.
+        screen.feed("spinner tick\r\n");
+        assert!(!selection.is_current_on_screen(&target, Some(22), &screen));
+        assert_eq!(
+            selection.copyable_text(&target, Some(22), &screen).as_deref(),
+            Some("中Bcd\n123")
+        );
+
+        // A recycled or different tab must NEVER copy another tab's selection.
+        let other = TerminalTabContextTarget {
+            tab_id: "tab-2".into(),
+            ..target.clone()
+        };
+        assert!(selection.copyable_text(&other, Some(22), &screen).is_none());
+
+        // Triple-click line selection immediately exposes explicit selection.
+        let line = TerminalLineSelection::begin_line(target.clone(), Some(22), &screen, 0).unwrap();
+        assert!(line.has_explicit_selection());
+        assert_eq!(
+            line.copyable_text(&target, Some(22), &screen).as_deref(),
+            Some("A中Bcd")
+        );
     }
 
     #[test]

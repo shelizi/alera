@@ -218,14 +218,15 @@ pub extern "C" fn alera_preview_update(
             return FAILED;
         }
         if surface.worker.status() == WorkerStatus::Ready {
-            // During splitter/DPI changes hide until the worker has applied the
-            // new dimensions, avoiding stale cross-process pixels.
+            // Keep an already visible preview clipped to its new anchor while
+            // the worker acknowledges the resize. Hiding it here blanks the
+            // document whenever the search panel changes height. A hidden
+            // anchor still stays hidden until its new size is acknowledged.
             if surface.worker.applied_size() == Some(size) {
                 surface.anchor.show();
                 surface.navigation.tick(&surface.executable, Some(surface.anchor.handle()));
                 READY
             } else {
-                surface.anchor.hide();
                 surface.navigation.tick(&surface.executable, None);
                 LOADING
             }

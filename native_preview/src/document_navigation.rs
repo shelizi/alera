@@ -442,8 +442,8 @@ impl NavigationController {
             (None, _) => None,
         };
     }
-    /// Always poll the job/deadline, even while a resize temporarily hides
-    /// the anchor. Only a ready and visible preview may start a new job.
+    /// Always poll the job/deadline, even during a resize. Only a ready,
+    /// visible preview with acknowledged geometry may start a new job.
     pub fn tick(&mut self, executable: &Path, anchor: Option<usize>) -> bool {
         let old = self.status;
         self.observe_anchor(anchor.and_then(|current| {
@@ -467,7 +467,7 @@ impl NavigationController {
         }
         if self.active.is_none() && self.pending.is_some() {
             // Search results change the toolbar height. Let the renderer apply
-            // its new bounds and re-show the HWND before starting UIA. Never
+            // its new bounds before starting UIA. Never
             // consume the hit just because the anchor is temporarily hidden.
             let elapsed = self.requested_at.map_or(Duration::ZERO, |at| at.elapsed());
             let visible_settled = self.visible_since.is_some_and(|(_, _, since)| since.elapsed() >= LAYOUT_SETTLE);

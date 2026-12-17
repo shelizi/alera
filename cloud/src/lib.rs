@@ -31,6 +31,7 @@ mod private_postgres_api;
 mod private_postgres_maintenance;
 #[allow(dead_code)]
 mod private_postgres_store;
+mod private_sqlite_migrations;
 pub mod push;
 pub mod quota;
 pub mod relay;

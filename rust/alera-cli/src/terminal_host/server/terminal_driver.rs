@@ -54,6 +54,9 @@ impl ServerActor {
         if let Some((cols, rows)) = viewport {
             session.resize(cols, rows);
         }
+        if driver_changed {
+            self.agent_presence.revoke_management_input(session_id);
+        }
         if driver_changed || dims_changed {
             self.broadcast_driver_changed(session_id);
         }

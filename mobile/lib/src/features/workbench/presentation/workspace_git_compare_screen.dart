@@ -42,6 +42,7 @@ class _WorkspaceGitCompareScreenState
   static final Logger _logger = Logger('WorkspaceGitCompareScreen');
   late Future<MobileWorkspaceGitComparison> _changes;
   final _search = TextEditingController();
+  final _fileSearch = MobileGitChangedFileSearch();
   MobileGitChangedFileStatus _status = MobileGitChangedFileStatus.all;
 
   @override
@@ -167,99 +168,99 @@ class _WorkspaceGitCompareScreenState
           if (comparison == null) {
             return const Center(child: CircularProgressIndicator());
           }
-          final files = filterMobileGitChangedFiles(
+          final files = _fileSearch.filter(
             comparison.items,
             _search.text,
             status: _status,
           );
+          final headers = <Widget>[
+            Padding(
+              padding: AleraTokens.contentPadding,
+              child: Text(
+                '${_shortSha(comparison.baseCommit)} → ${_shortSha(comparison.targetCommit)}',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AleraTokens.space12,
+              ),
+              child: AleraSearchField(
+                controller: _search,
+                hintText: mobileText(context, 'Search changed files'),
+                dense: true,
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+            Padding(
+              padding: AleraTokens.contentPadding,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  MobileGitChangedFileStatusFilter(
+                    selected: _status,
+                    onChanged: (value) => setState(() => _status = value),
+                  ),
+                  const SizedBox(height: AleraTokens.space8),
+                  MobileText(
+                    '{count} / {total} loaded files',
+                    values: {
+                      'count': files.length,
+                      'total': comparison.items.length,
+                    },
+                  ),
+                ],
+              ),
+            ),
+            if (comparison.truncated)
+              const Padding(
+                padding: AleraTokens.contentPadding,
+                child: MobileText('Showing the first 200 changed paths.'),
+              ),
+            if (comparison.items.isEmpty)
+              const ListTile(
+                leading: Icon(Icons.check_circle_outline),
+                title: MobileText('No file changes between commits'),
+              ),
+            if (comparison.items.isNotEmpty && files.isEmpty)
+              const ListTile(title: MobileText('No matching changed files')),
+          ];
           return RefreshIndicator(
             onRefresh: _refresh,
-            child: ListView(
+            child: ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
-              children: <Widget>[
-                Padding(
-                  padding: AleraTokens.contentPadding,
-                  child: Text(
-                    '${_shortSha(comparison.baseCommit)} → ${_shortSha(comparison.targetCommit)}',
-                    style: Theme.of(context).textTheme.titleSmall,
+              itemCount: headers.length + files.length,
+              itemBuilder: (context, index) {
+                if (index < headers.length) return headers[index];
+                final file = files[index - headers.length];
+                return ListTile(
+                  key: ValueKey<String>('${file.status}:${file.relativePath}'),
+                  leading: Icon(_icon(file.status)),
+                  title: Text(
+                    file.relativePath,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AleraTokens.space12,
-                  ),
-                  child: AleraSearchField(
-                    controller: _search,
-                    hintText: mobileText(context, 'Search changed files'),
-                    dense: true,
-                    onChanged: (_) => setState(() {}),
-                  ),
-                ),
-                Padding(
-                  padding: AleraTokens.contentPadding,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      MobileGitChangedFileStatusFilter(
-                        selected: _status,
-                        onChanged: (value) => setState(() => _status = value),
-                      ),
-                      const SizedBox(height: AleraTokens.space8),
-                      MobileText(
-                        '{count} / {total} loaded files',
-                        values: {
-                          'count': files.length,
-                          'total': comparison.items.length,
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                if (comparison.truncated)
-                  const Padding(
-                    padding: AleraTokens.contentPadding,
-                    child: MobileText('Showing the first 200 changed paths.'),
-                  ),
-                if (comparison.items.isEmpty)
-                  const ListTile(
-                    leading: Icon(Icons.check_circle_outline),
-                    title: MobileText('No file changes between commits'),
-                  ),
-                if (comparison.items.isNotEmpty && files.isEmpty)
-                  const ListTile(
-                    title: MobileText('No matching changed files'),
-                  ),
-                for (final file in files)
-                  ListTile(
-                    key: ValueKey<String>(
-                      '${file.status}:${file.relativePath}',
-                    ),
-                    leading: Icon(_icon(file.status)),
-                    title: Text(
-                      file.relativePath,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(_label(file)),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => WorkspaceGitRevisionPatchScreen(
-                          hostId: widget.hostId,
-                          workspaceId: widget.workspaceId,
-                          baseCommit: comparison.baseCommit,
-                          targetCommit: comparison.targetCommit,
-                          relativePath: file.relativePath,
-                          includeBranches: widget.includeBranches,
-                          selectedTag: widget.selectedTag,
-                          changedFiles: comparison.items,
-                          changedFilesTruncated: comparison.truncated,
-                          initialStatus: _status,
-                        ),
+                  subtitle: Text(_label(file)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => WorkspaceGitRevisionPatchScreen(
+                        hostId: widget.hostId,
+                        workspaceId: widget.workspaceId,
+                        baseCommit: comparison.baseCommit,
+                        targetCommit: comparison.targetCommit,
+                        relativePath: file.relativePath,
+                        includeBranches: widget.includeBranches,
+                        selectedTag: widget.selectedTag,
+                        changedFiles: comparison.items,
+                        changedFilesTruncated: comparison.truncated,
+                        initialStatus: _status,
                       ),
                     ),
                   ),
-              ],
+                );
+              },
             ),
           );
         },

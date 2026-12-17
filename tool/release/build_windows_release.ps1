@@ -4,7 +4,9 @@ param(
     [string]$CargoScratchDirectory,
     [switch]$NoSccache,
     [switch]$CheckOnly,
-    [switch]$CheckpointWorkerOnly
+    [switch]$CheckpointWorkerOnly,
+    # Full local Release only, not the Final-Link publishing workflow.
+    [switch]$NinjaLocalRelease
 )
 
 Set-StrictMode -Version Latest
@@ -135,8 +137,8 @@ function Ensure-ReleaseCMakeConfiguration {
     }
 }
 
-function Assert-ReleaseInstallManifest {
-    $manifestPath = Join-Path $repoRoot 'build\windows\x64\cmake_install.cmake'
+function Assert-ReleaseInstallManifest([string]$BuildDirectory = (Join-Path $repoRoot 'build\windows\x64')) {
+    $manifestPath = Join-Path $BuildDirectory 'cmake_install.cmake'
     if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
         throw "CMake install manifest was not generated: $manifestPath"
     }
@@ -148,6 +150,101 @@ function Assert-ReleaseInstallManifest {
     if ($manifest -match 'runner[/\\]Release[/\\]alera-dev\.exe') {
         throw 'The active CMake install target still points at alera-dev.exe.'
     }
+}
+
+function Build-NinjaLocalRelease([string]$Flutter, [string]$NinjaPath, [string]$ClassicRevision) {
+    if ($env:ALERA_E2E_DESKTOP -eq '1' -or $env:ALERA_E2E_REUSE_CLI -eq '1' -or
+        $env:ALERA_TEST_ISOLATED_HOST -eq '1') {
+        throw 'Refusing a local production build with isolated-test switches.'
+    }
+    $buildDirectory = Join-Path $repoRoot 'build\windows\production-ninja'
+    $generated = Join-Path $repoRoot 'windows\flutter\ephemeral\generated_config.cmake'
+    $start = [DateTime]::UtcNow
+    $configLog = Join-Path $repoRoot 'build\windows-release-ninja-config.log'
+    Write-Step 'Generating pinned Flutter production configuration'
+    # Flutter still invokes VS in config-only mode. Accept only the known
+    # FileTracker failure and only if fresh production config was generated.
+    & $Flutter build windows --release --config-only '--dart-define=ALERA_FLAVOR=release' 2>&1 |
+        Tee-Object -FilePath $configLog | Out-Host
+    $configExit = $LASTEXITCODE
+    if (!(Test-Path -LiteralPath $generated -PathType Leaf) -or
+        (Get-Item -LiteralPath $generated).LastWriteTimeUtc -lt $start.AddSeconds(-2)) {
+        throw 'Flutter did not produce a fresh production configuration.'
+    }
+    $config = Get-Content -LiteralPath $generated -Raw
+    $match = [regex]::Match($config, 'DART_DEFINES=([^"\r\n]+)')
+    if (!$match.Success) { throw 'Flutter configuration has no Dart defines.' }
+    $defines = @($match.Groups[1].Value.Split(',') | ForEach-Object {
+        [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($_))
+    })
+    if ('ALERA_FLAVOR=release' -notin $defines -or
+        @($defines | Where-Object { $_ -match '^ALERA_E2E_' }).Count -ne 0) {
+        throw 'Flutter configuration is not production Release.'
+    }
+    $flutterRoot = [IO.Path]::GetFullPath((Split-Path -Parent (Split-Path -Parent $Flutter)))
+    $rootMatch = [regex]::Match($config, 'file\(TO_CMAKE_PATH "([^"]+)" FLUTTER_ROOT\)')
+    $generatedRoot = if ($rootMatch.Success) {
+        [IO.Path]::GetFullPath($rootMatch.Groups[1].Value.Replace('\\','\'))
+    } else { '' }
+    if ($generatedRoot -ne $flutterRoot -or
+        $env:FLUTTER_PREBUILT_ENGINE_VERSION -ne $ClassicRevision) {
+        throw 'Generated Flutter SDK does not match the validated revision.'
+    }
+    if ($configExit -ne 0) {
+        $configureLog = Join-Path $repoRoot 'build\windows\x64\CMakeFiles\CMakeConfigureLog.yaml'
+        $frontend = Get-Content -LiteralPath $configLog -Raw
+        $diagnostic = if (Test-Path -LiteralPath $configureLog) {
+            Get-Content -LiteralPath $configureLog -Raw
+        } else { '' }
+        if ($frontend -notmatch 'No CMAKE_CXX_COMPILER|compiler identification is unknown|Unable to generate build files' -or
+            $diagnostic -notmatch 'MSB4018|FileTracker') {
+            throw "Flutter configuration failed for an unrelated reason: $configExit"
+        }
+        Write-Host 'Verified fresh production config; using Ninja for the broken MSBuild compiler probe.'
+    }
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    $vs = @(& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath)
+    if ($LASTEXITCODE -ne 0 -or $vs.Count -eq 0) { throw 'MSVC x64 installation not found.' }
+    $vcvars = Join-Path ([string]$vs[0]).Trim() 'VC\Auxiliary\Build\vcvars64.bat'
+    if (!(Test-Path -LiteralPath $vcvars -PathType Leaf)) { throw 'MSVC developer environment not found.' }
+    $vcEnvironment = @(& cmd.exe /d /c ('call "' + $vcvars + '" >nul && set'))
+    if ($LASTEXITCODE -ne 0) { throw 'MSVC developer environment initialization failed.' }
+    foreach ($line in $vcEnvironment) {
+        $separator = $line.IndexOf('=')
+        if ($separator -gt 0) {
+            $key = $line.Substring(0, $separator)
+            if ($key -match '^(PATH|INCLUDE|LIB|LIBPATH|VC.*|VS.*|WindowsSDK.*|WindowsSdk.*|UniversalCRT.*|UCRT.*|ExtensionSdkDir|Framework.*|DevEnvDir|VisualStudioVersion)$') {
+                [Environment]::SetEnvironmentVariable($key, $line.Substring($separator + 1), 'Process')
+            }
+        }
+    }
+    if (!(Get-Command cl.exe -ErrorAction SilentlyContinue)) { throw 'MSVC cl.exe unavailable after environment setup.' }
+    # Cargokit invokes Dart through FLUTTER_ROOT, which Flutter normally
+    # exports when it launches CMake itself. Keep the exact validated SDK.
+    $env:FLUTTER_ROOT = $flutterRoot
+    $cmake = Resolve-CMakeExecutable
+    Write-Step 'Building full production Release with MSVC and Ninja'
+    Invoke-Checked $cmake @('-S', (Join-Path $repoRoot 'windows'), '-B', $buildDirectory,
+        '-G', 'Ninja Multi-Config', '-DFLUTTER_TARGET_PLATFORM=windows-x64', "-DCMAKE_MAKE_PROGRAM=$NinjaPath") | Out-Host
+    Assert-ReleaseInstallManifest $buildDirectory
+    $release = Join-Path $buildDirectory 'runner\Release'
+    Assert-FileAvailable (Join-Path $release 'Alera.exe')
+    Assert-FileAvailable (Join-Path $release 'resources\alera\alera.exe')
+    Invoke-Checked $cmake @('--build', $buildDirectory, '--config', 'Release', '--parallel', '4') | Out-Host
+    Invoke-Checked $cmake @('--install', $buildDirectory, '--config', 'Release') | Out-Host
+    Assert-ReleaseInstallManifest $buildDirectory
+    foreach ($file in @('Alera.exe','data\app.so','alera_native.dll','code_forge.dll','flutter_windows.dll','resources\alera\alera.exe','resources\alera\alera-terminal-checkpoint.exe')) {
+        if (!(Test-Path -LiteralPath (Join-Path $release $file) -PathType Leaf)) {
+            throw "Incomplete full production Release: $file"
+        }
+    }
+    $appText = [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes((Join-Path $release 'Alera.exe')))
+    if (!$appText.Contains('dev.leynier.alera') -or $appText.Contains('dev.leynier.alera.rope-save-e2e') -or
+        $appText.Contains('dev.leynier.alera.dev')) {
+        throw 'Unexpected production App ID.'
+    }
+    Write-Host "LOCAL_NINJA_RELEASE_READY=$release"
+    return $release
 }
 
 function Assert-FileAvailable([string]$Path) {
@@ -258,6 +355,7 @@ $environmentNames = @(
     'RUSTC_WRAPPER',
     'GGML_CCACHE'
     'FLUTTER_PREBUILT_ENGINE_VERSION'
+    'FLUTTER_ROOT'
 )
 $oldEnvironment = @{}
 foreach ($name in $environmentNames) {
@@ -303,23 +401,24 @@ try {
         return
     }
 
-    Ensure-ReleaseCMakeConfiguration
-    Assert-ReleaseInstallManifest
-
-    $releaseDir = Join-Path $repoRoot 'build\windows\x64\runner\Release'
-    Assert-FileAvailable (Join-Path $releaseDir 'Alera.exe')
-    Assert-FileAvailable (Join-Path $releaseDir 'resources\alera\alera.exe')
-
-    Write-Step 'Building Windows Release incrementally'
-    Write-Host 'The script intentionally does not run flutter clean; Flutter, CMake, Cargo, and Rust compiler caches are reused.'
-    Invoke-Checked -FilePath $flutter -Arguments @(
-        'build',
-        'windows',
-        '--release',
-        '--dart-define=ALERA_FLAVOR=release'
-    )
-
-    Assert-ReleaseInstallManifest
+    if ($NinjaLocalRelease) {
+        $releaseDir = Build-NinjaLocalRelease $flutter $ninja.Source $classicFlutterRevision
+    } else {
+        Ensure-ReleaseCMakeConfiguration
+        Assert-ReleaseInstallManifest
+        $releaseDir = Join-Path $repoRoot 'build\windows\x64\runner\Release'
+        Assert-FileAvailable (Join-Path $releaseDir 'Alera.exe')
+        Assert-FileAvailable (Join-Path $releaseDir 'resources\alera\alera.exe')
+        Write-Step 'Building Windows Release incrementally'
+        Write-Host 'The script intentionally does not run flutter clean; Flutter, CMake, Cargo, and Rust compiler caches are reused.'
+        Invoke-Checked -FilePath $flutter -Arguments @(
+            'build',
+            'windows',
+            '--release',
+            '--dart-define=ALERA_FLAVOR=release'
+        )
+        Assert-ReleaseInstallManifest
+    }
     $appPath = Join-Path $releaseDir 'Alera.exe'
     $sidecarPath = Join-Path $releaseDir 'resources\alera\alera.exe'
     $checkpointPath = Join-Path $releaseDir 'resources\alera\alera-terminal-checkpoint.exe'

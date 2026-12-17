@@ -51,6 +51,9 @@ class _ListClient extends FakeTerminalClient implements MobileRuntimeClient {
 
   @override
   bool get isConnectionUsable => true;
+
+  @override
+  Set<String> get runtimeCapabilities => const <String>{};
   @override
   bool get supportsProjectManagement => true;
   @override

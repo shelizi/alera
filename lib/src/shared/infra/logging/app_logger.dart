@@ -4,6 +4,7 @@ import 'dart:io' as io;
 import 'package:alera/src/shared/infra/logging/log_record_formatter.dart';
 import 'package:alera/src/shared/infra/logging/log_redaction.dart';
 import 'package:alera/src/shared/infra/logging/rotating_log_sink.dart';
+import 'package:alera/src/shared/infra/performance/startup_trace.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:alera/src/shared/infra/storage/alera_support_directory.dart';
@@ -47,8 +48,11 @@ abstract final class AppLogger._() {
     _consoleWriter = consoleWriter ?? _writeToStdout;
     _consoleAvailable = true;
     final consoleGeneration = ++_consoleGeneration;
+    final trace = StartupTrace.instance;
+    trace.mark('logger.console.begin');
     final consoleCompletion =
         consoleDone ?? (consoleWriter == null ? io.stdout.done : null);
+    trace.mark('logger.console.ready');
     if (consoleCompletion != null) {
       unawaited(
         consoleCompletion.then<void>(
@@ -61,17 +65,23 @@ abstract final class AppLogger._() {
     }
 
     try {
-      _directory = directory ?? await _defaultDirectory();
+      _directory =
+          directory ??
+          await trace.measure('logger.directory', _defaultDirectory);
+      trace.mark('logger.sink.begin');
       _sink = RotatingLogSink(
         directory: _directory!,
         baseName: kAppLogBaseName,
       );
-    } on Object {
+      trace.mark('logger.sink.ready');
+    } on Object catch (error) {
+      trace.mark('logger.sink.error.${error.runtimeType}');
       // Losing the file sink must not take the app down; stdout still works.
       _sink = null;
     }
 
     Logger.root.onRecord.listen(_handleRecord);
+    trace.mark('logger.listener.ready');
   }
 
   static void _handleRecord(LogRecord record) {

@@ -174,6 +174,7 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceContentNext,
     WorkspaceFilenameStart,
     WorkspaceFilenameNext,
+    WorkspaceWatchStart,
     WorkspaceDirectoryList,
     WorkspaceEntryDetails,
     WorkspaceDirectoryCreate,
@@ -517,6 +518,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceFilename.next" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceFilenameNext),
+        ),
+        "mobile.workspaceWatch.start" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceWatchStart),
         ),
         "mobile.workspaceFile.imagePreview" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceImagePreview),
@@ -1115,6 +1119,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.workspaceQuickOpen.stop"
         | "mobile.workspaceContent.cancel"
         | "mobile.workspaceFilename.cancel"
+        | "mobile.workspaceWatch.stop"
         | "mobile.workspaceLanguage.cancel"
         | "mobile.workspaceGit.aiReviewProgress"
         | "mobile.workspaceGit.aiReviewCancel"
@@ -1493,6 +1498,7 @@ mod tests {
                 "mobile.workspaceFilename.next",
                 MobileWorkspaceFileOperation::WorkspaceFilenameNext,
             ),
+            ("mobile.workspaceWatch.start", MobileWorkspaceFileOperation::WorkspaceWatchStart),
             (
                 "mobile.workspaceFile.read",
                 MobileWorkspaceFileOperation::WorkspaceFileRead,

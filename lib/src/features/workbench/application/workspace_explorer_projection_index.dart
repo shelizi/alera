@@ -856,6 +856,27 @@ final class WorkspaceExplorerProjectionIndex {
     ];
   }
 
+  /// Detached immutable directory and binding snapshot for warm navigation.
+  /// The already projected Dart node graph is cached separately.
+  native.WorkspaceExplorerTreeProjection snapshotForCache() =>
+      native.WorkspaceExplorerTreeProjection(
+        directories: List.unmodifiable([
+          for (final directory in snapshots())
+            native.WorkspaceExplorerDirectoryChildren(
+              relativePath: directory.relativePath,
+              children: List.unmodifiable(directory.children),
+            ),
+        ]),
+        nodes: const [],
+        entryBindings: List.unmodifiable([
+          for (final binding in _bindingPaths.entries)
+            native.WorkspaceExplorerEntryBinding(
+              nodeId: binding.key,
+              relativePath: binding.value,
+            ),
+        ]),
+      );
+
   void _rebuildEntryIndexes() {
     // Match the full native projection's directory and binding order when
     // nonstandard input permits duplicate entries. The last entry wins.

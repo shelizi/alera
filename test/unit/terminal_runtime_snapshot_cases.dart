@@ -13,6 +13,103 @@ String _terminalRestorePayload(int length, String suffix) {
 }
 
 void _registerTerminalRuntimeSnapshotTests() {
+  for (final backend in [
+    (worker: false, profile: false),
+    (worker: true, profile: false),
+    (worker: true, profile: true),
+  ]) {
+    test('snapshot replay never resends historical effects '
+        'worker=${backend.worker} profile=${backend.profile}', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final fakeSession = _FakeTerminalPtySession();
+      final clipboard = _FakeTerminalClipboard();
+      final runtime = XtermTerminalRuntime(
+        parserWorkerEnabled: backend.worker,
+        snapshotHydrationProfilingEnabled: backend.profile,
+        terminalClipboard: clipboard,
+        initialSettings: TerminalSettings.defaults.copyWith(
+          allowOsc52Clipboard: true,
+        ),
+        ptySessionFactory: _FakeTerminalPtySessionFactory(
+          sessions: <_FakeTerminalPtySession>[fakeSession],
+        ),
+        shellLaunchesBuilder: () => <GhosttyTerminalShellLaunch>[
+          _launch('shell', shell: '/bin/sh'),
+        ],
+      );
+      addTearDown(runtime.dispose);
+      final session = runtime.sessionFor(workspace: _workspace(), tab: _tab());
+      final visibility = acquireTerminalVisibilityForTesting(session);
+      addTearDown(visibility.dispose);
+      await session.ensureStarted();
+      expect(session.isRunning, isTrue);
+      fakeSession.writes.clear();
+      String replies() =>
+          fakeSession.writes.map((bytes) => utf8.decode(bytes)).join();
+
+      const liveQuery = '\x1b[>q';
+      final expectedReply = StringBuffer();
+      final reference = xterm.Terminal(onOutput: expectedReply.write);
+      addTearDown(reference.dispose);
+      reference.write(liveQuery);
+      expect(expectedReply.isNotEmpty, isTrue);
+      final historicalCopy = base64.encode(utf8.encode('historical-copy'));
+      final liveCopy = base64.encode(utf8.encode('live-copy'));
+      fakeSession.emitSnapshotText(
+        '\x1b[>q\x1b[c\x1b[6n'
+        '\x1b]52;c;$historicalCopy\x07'
+        '\x1b]2;restored-title\x07restored-content',
+      );
+      // The next live query belongs to the current process, even when it
+      // arrives in the same frame as the historical snapshot.
+      fakeSession.emitOutput(
+        utf8.encode('$liveQuery\x1b]52;c;$liveCopy\x07live-content'),
+      );
+      await Future.pause(.zero);
+      feedTerminalInputForTesting(session, 'typed');
+      flushTerminalOutputForTesting(session);
+      await waitForTerminalParserApplyForTesting(session);
+      await Future.pause(.zero);
+
+      expect(
+        terminalBufferTextForTesting(session),
+        contains('restored-content'),
+      );
+      expect(terminalBufferTextForTesting(session), contains('live-content'));
+      expect(session.displayTitle, 'restored-title');
+      expect(replies(), 'typed$expectedReply');
+      expect(clipboard.writes, ['live-copy']);
+    });
+  }
+
+  test('snapshot replay on process exit never answers old queries', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final fakeSession = _FakeTerminalPtySession();
+    final runtime = XtermTerminalRuntime(
+      ptySessionFactory: _FakeTerminalPtySessionFactory(
+        sessions: <_FakeTerminalPtySession>[fakeSession],
+      ),
+      shellLaunchesBuilder: () => <GhosttyTerminalShellLaunch>[
+        _launch('shell', shell: '/bin/sh'),
+      ],
+    );
+    addTearDown(runtime.dispose);
+    final session = runtime.sessionFor(workspace: _workspace(), tab: _tab());
+    final visibility = acquireTerminalVisibilityForTesting(session);
+    addTearDown(visibility.dispose);
+    await session.ensureStarted();
+    expect(session.isRunning, isTrue);
+    fakeSession.writes.clear();
+    fakeSession.emitSnapshot(utf8.encode('\x1b[>q\x1b[c\x1b[6nexit-history'));
+    await Future.pause(.zero);
+    fakeSession.emitExit(0);
+    await Future.pause(.zero);
+    expect(terminalBufferTextForTesting(session), contains('exit-history'));
+    expect(fakeSession.writes, isEmpty);
+  });
+
   test(
     'parser worker snapshot rebuild starts from a fresh generation',
     () async {

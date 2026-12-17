@@ -23,8 +23,8 @@ void _registerWorkspaceGitDiffPanelContextMenuTests() {
       expect(find.text('dirty.dart'), findsOneWidget);
       await tester.tap(find.text('src'), buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
-      expect(find.text('Copy File/Folder'), findsOneWidget);
-      expect(find.text('Cut File/Folder'), findsOneWidget);
+      expect(find.text('Copy'), findsOneWidget);
+      expect(find.text('Cut'), findsOneWidget);
       expect(
         find.text('Paste into Containing Folder / Selected Folder'),
         findsOneWidget,

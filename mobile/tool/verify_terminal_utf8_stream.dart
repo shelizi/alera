@@ -1,6 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
 
-import '../lib/src/features/terminal/domain/terminal_utf8_stream.dart';
+import 'package:alera_mobile/src/features/terminal/domain/terminal_utf8_stream.dart';
 
 void check(bool ok, String label) {
   if (!ok) throw StateError(label);
@@ -36,5 +37,5 @@ void main() {
   check(decoder.decode([0xff, 0x61]) == '\ufffda', 'malformed frame');
   check(decoder.decode(utf8.encode('\u4e2d')) == '\u4e2d', 'recovery');
   count += 2;
-  print('$count UTF-8 stream checks passed');
+  stdout.writeln('$count UTF-8 stream checks passed');
 }

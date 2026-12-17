@@ -34,10 +34,11 @@ mixin MobileRuntimeGitPartialStageRequests
     if (!supportsWorkspaceGitPartialStage) {
       throw UnsupportedError('Update the Host for partial Git staging.');
     }
-    if (!confirmed)
+    if (!confirmed) {
       throw const FormatException(
         'Explicit partial staging confirmation required.',
       );
+    }
     final result = await requestMap('mobile.workspaceGit.partialStageApply', {
       'selection': review.selection.toJson(),
       'expectedToken': review.token,

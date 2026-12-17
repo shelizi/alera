@@ -227,24 +227,7 @@ class _WorkspaceTabStripState extends ConsumerState<_WorkspaceTabStrip> {
   }
 
   void _handlePointerSignal(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent ||
-        !_hasOverflow ||
-        !_scrollController.hasClients) {
-      return;
-    }
-    final delta = event.scrollDelta;
-    // Horizontal trackpads already drive a horizontal ScrollView natively.
-    // Translate a normal vertical mouse wheel into horizontal tab-strip motion.
-    if (delta.dy == 0 || delta.dy.abs() < delta.dx.abs()) {
-      return;
-    }
-    final position = _scrollController.position;
-    final target = (position.pixels + delta.dy)
-        .clamp(0.0, position.maxScrollExtent)
-        .toDouble();
-    if ((target - position.pixels).abs() > 0.5) {
-      _scrollController.jumpTo(target);
-    }
+    claimMouseWheelForHorizontalScroll(event, _scrollController);
   }
 
   bool _isEmptyTabStripArea(
@@ -528,8 +511,7 @@ class _WorkspaceTabStripState extends ConsumerState<_WorkspaceTabStrip> {
                         Expanded(
                           child: Listener(
                             key: _pinnedScrollViewportKey,
-                            child: SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
+                            child: AleraHorizontalScrollView(
                               padding: const EdgeInsets.symmetric(
                                 vertical: AleraTokens.space6,
                               ),

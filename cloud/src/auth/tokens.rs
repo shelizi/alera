@@ -30,6 +30,7 @@ pub struct TokenService {
     signer: Arc<dyn TokenSigner>,
     pub(super) issuer: String,
     audience: String,
+    access_token_seconds: i64,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -68,7 +69,17 @@ impl TokenService {
             signer,
             issuer,
             audience,
+            access_token_seconds: ACCESS_TOKEN_SECONDS,
         }
+    }
+
+    pub(crate) fn with_private_access_lifetime(mut self, seconds: i64) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            (60..=ACCESS_TOKEN_SECONDS).contains(&seconds),
+            "invalid private access token lifetime"
+        );
+        self.access_token_seconds = seconds;
+        Ok(self)
     }
 
     pub fn jwks(&self) -> JsonWebKeySet {
@@ -90,7 +101,7 @@ impl TokenService {
             iss: self.issuer.clone(),
             sub: account_id.to_string(),
             aud: self.audience.clone(),
-            exp: (now + TimeDelta::seconds(ACCESS_TOKEN_SECONDS)).timestamp(),
+            exp: (now + TimeDelta::seconds(self.access_token_seconds)).timestamp(),
             iat: now.timestamp(),
             nbf: (now - TimeDelta::seconds(5)).timestamp(),
             jti: Uuid::now_v7().to_string(),
@@ -272,7 +283,7 @@ impl TokenService {
     }
 
     pub fn expires_in_seconds(&self) -> i64 {
-        ACCESS_TOKEN_SECONDS
+        self.access_token_seconds
     }
 }
 

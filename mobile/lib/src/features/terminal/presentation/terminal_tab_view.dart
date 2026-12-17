@@ -185,12 +185,20 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
     // stay mounted across a reconnect or a restore, because rebuilding them
     // throws away the composed text and disposes the controller an in-flight
     // attachment pick is waiting to write into.
+    final connection = ref.watch(terminalClientProvider(widget.hostId));
+    final liveClient =
+        connection is AsyncData<MobileTerminalClient> && !connection.isLoading
+        ? connection.value
+        : null;
     final surface = switch (session) {
       AsyncData(value: final tabSession) => _TerminalSurface(
         key: _surfaceKey,
         session: tabSession,
         tabId: widget.replayCacheKey ?? widget.tabId,
         replayCache: widget.replayCache,
+        // The output stream ends when the socket dies in the background.
+        // Keep the last frame up until the replacement connection is bound.
+        holdDisconnectedBanner: !identical(tabSession.replaySource, liveClient),
         inputMode: inputMode,
         reading: _reading,
         active: widget.active,
@@ -559,6 +567,7 @@ class const _TerminalSurface({
   required final TerminalSnapshotDecoder decodeSnapshot,
   required final MobileTerminalRestoreWorker restoreWorker,
   final ValueChanged<int>? onSwipeTab,
+  final bool holdDisconnectedBanner = false,
 }) extends StatefulWidget {
   @override
   State<_TerminalSurface> createState() => _TerminalSurfaceState();
@@ -883,12 +892,77 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     super.dispose();
   }
 
+  /// Keeps the mounted emulator when the replacement snapshot still starts
+  /// with the bytes already on screen. A background reconnect would otherwise
+  /// rebuild the terminal and replay history from the top.
+  bool _continueMountedScreen(TerminalTabSession session, List<int> snapshot) {
+    final candidate = _replayCandidate;
+    if (session.created ||
+        session.replaySource == null ||
+        candidate == null ||
+        !identical(candidate.terminal, _terminal) ||
+        candidate.sessionId != session.sessionId ||
+        session.lineHistory != null ||
+        session.portableHistory != null ||
+        _replayScanner?.isComplete != true ||
+        _batcher?.pendingChars != 0 ||
+        _batcher?.droppedLiveOutput == true ||
+        _batcher?.debugRestoring == true ||
+        _utf8Input == null) {
+      return false;
+    }
+    final MobileTerminalReplayHistory proof;
+    try {
+      proof = _liveReplayBytes.isEmpty
+          ? candidate.snapshot
+          : candidate.snapshot.appendVerifiedLive(_liveReplayBytes.toBytes());
+    } on Object {
+      return false;
+    }
+    if (proof.length == 0 ||
+        snapshot.length < proof.length ||
+        snapshot.length - proof.length >=
+            mobileTerminalRestoreWorkerThreshold) {
+      return false;
+    }
+    final extended = proof.extendedWith(snapshot);
+    if (extended == null) return false;
+    _liveReplayBytes.clear();
+    _setReplayCandidate(
+      extended,
+      session.snapshotCols,
+      session.snapshotRows,
+      session,
+    );
+    if (snapshot.length > proof.length) {
+      final suffix = snapshot is TerminalSnapshotBytes
+          ? snapshot.slice(proof.length).contiguousBytes()
+          : snapshot.sublist(proof.length);
+      _utf8Input!.add(suffix);
+    }
+    return true;
+  }
+
   void _bindSession(TerminalTabSession session, {required bool notify}) {
     final epoch = ++_outputEpoch;
     unawaited(_outputSub?.cancel());
     _outputSub = null;
     _outputEnded = false;
     final snapshot = session.takeSnapshot();
+    if (_continueMountedScreen(session, snapshot)) {
+      _outputSub = session.output.listen(
+        (event) {
+          if (mounted && epoch == _outputEpoch) _handleOutput(event);
+        },
+        onError: (Object _, StackTrace _) {
+          if (mounted && epoch == _outputEpoch) _markOutputEnded();
+        },
+        onDone: () {
+          if (mounted && epoch == _outputEpoch) _markOutputEnded();
+        },
+      );
+      return;
+    }
     final cache = widget.replayCache;
     final lineHistory = session.lineHistory;
     final portableHistory = session.portableHistory;
@@ -1377,11 +1451,10 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
 
   void _handleViewportResize(int width, int height) {
     if (!widget.active) return;
-    final candidate = _replayCandidate;
-    if (candidate != null &&
-        (width != candidate.cols || height != candidate.rows)) {
-      _invalidateReplayCandidate();
-    }
+    // Reflow changes the cell grid, not the bytes this parser already
+    // consumed. The proof has to survive that resize so a later attach can
+    // append only the missed suffix. Cache insertion still requires the
+    // emulator view to match the recorded snapshot geometry.
     final suppressed = _suppressedViewportSize;
     _suppressedViewportSize = null;
     if (suppressed == (width, height)) {
@@ -1627,7 +1700,8 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
         widget.inputMode == TerminalInputMode.direct && !widget.reading;
     return Column(
       children: <Widget>[
-        if (_outputEnded) _OutputEndedBanner(onReconnect: widget.onReconnect),
+        if (_outputEnded && !widget.holdDisconnectedBanner)
+          _OutputEndedBanner(onReconnect: widget.onReconnect),
         Expanded(
           child: ColoredBox(
             color: AleraTokens.background,

@@ -7527,4 +7527,56 @@ const mobileStrings = <String, List<String>>{
     '一括処理は読み込み済みの {limit} 件までです。',
   ],
   'Media': ['媒體', '媒体', 'メディア'],
+  '{ms} ms RTT': ['{ms} ms RTT', '{ms} ms RTT', '{ms} ms RTT'],
+  'Recovered in {seconds}s': [
+    '已於 {seconds} 秒恢復',
+    '已在 {seconds} 秒恢复',
+    '{seconds} 秒で復旧',
+  ],
+  'Recovery attempts: {count}': [
+    '恢復嘗試次數：{count}',
+    '恢复尝试次数：{count}',
+    '復旧試行回数: {count}',
+  ],
+  'Files changed · {count} previous matches · updating…': [
+    '檔案已變更 · {count} 筆先前結果 · 更新中…',
+    '文件已更改 · {count} 条先前结果 · 更新中…',
+    'ファイルが変更されました · 以前の一致 {count} 件 · 更新中…',
+  ],
+  'Select Project': ['選擇專案', '选择项目', 'プロジェクトを選択'],
+  'Search Projects': ['搜尋專案', '搜索项目', 'プロジェクトを検索'],
+  'Worktree': ['Worktree', 'Worktree', 'Worktree'],
+  'Select Worktree': ['選擇 Worktree', '选择 Worktree', 'Worktree を選択'],
+  'Search Worktrees': ['搜尋 Worktree', '搜索 Worktree', 'Worktree を検索'],
+  'Agent Type': ['Agent 類型', 'Agent 类型', 'Agent の種類'],
+  'Select Agent Type': ['選擇 Agent 類型', '选择 Agent 类型', 'Agent の種類を選択'],
+  'Open Agent': ['開啟 Agent', '打开 Agent', 'Agent を開く'],
+  'Open Agent in This Worktree': [
+    '在此 Worktree 開啟 Agent',
+    '在此 Worktree 打开 Agent',
+    'この Worktree で Agent を開く',
+  ],
+  'Open Tab': ['開啟頁籤', '打开标签页', 'タブを開く'],
+  'No active worktrees available.': [
+    '沒有可用的使用中 Worktree。',
+    '没有可用的活跃 Worktree。',
+    '利用可能なアクティブな Worktree がありません。',
+  ],
+  'An Agent open is pending in this worktree. Open the workspace to review it.':
+      [
+        '此 Worktree 已有待確認的 Agent 開啟請求。請開啟該工作區檢視。',
+        '此 Worktree 已有待确认的 Agent 打开请求。请打开该工作区查看。',
+        'この Worktree には確認待ちの Agent 起動リクエストがあります。ワークスペースを開いて確認してください。',
+      ],
+  'Close {title} in {project} / {workspace}?': [
+    '要關閉 {project} / {workspace} 中的 {title} 嗎？',
+    '要关闭 {project} / {workspace} 中的 {title} 吗？',
+    '{project} / {workspace} の {title} を閉じますか？',
+  ],
+  'Open Workspace': ['開啟工作區', '打开工作区', 'ワークスペースを開く'],
+  'File list may be out of date.': [
+    '檔案清單可能已過期。',
+    '文件列表可能已过期。',
+    'ファイル一覧が最新でない可能性があります。',
+  ],
 };

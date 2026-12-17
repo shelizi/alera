@@ -304,6 +304,170 @@ pub struct GitSnapshot {
     pub repository_root: PathBuf,
 }
 
+/// Identity of the Git read, independent of the current UI workspace.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitStatusIdentity {
+    root: PathBuf,
+    branch: String,
+    head_oid: Option<git2::Oid>,
+}
+
+impl GitStatusIdentity {
+    fn read(repo: &git2::Repository) -> Result<Self, String> {
+        let workdir = repo.workdir().ok_or("A bare repository has no editable working tree")?;
+        let root = dunce::canonicalize(workdir).map_err(|e| e.to_string())?;
+        let head = repo.head().ok();
+        let branch = head.as_ref()
+            .and_then(|head| head.shorthand().ok().map(str::to_string))
+            .unwrap_or_else(|| "(detached or unborn HEAD)".to_string());
+        let head_oid = head.and_then(|head| head.target());
+        Ok(Self { root, branch, head_oid })
+    }
+}
+
+pub struct GitStatusRead {
+    pub snapshot: GitSnapshot,
+    pub identity: GitStatusIdentity,
+}
+
+pub struct GitMetadataRead {
+    identity: GitStatusIdentity,
+    upstream: Option<GitUpstreamState>,
+    upstream_configured: bool,
+    has_stashes: bool,
+    local_branches: Vec<String>,
+}
+
+impl GitMetadataRead {
+    pub fn load(workspace: &Path) -> Result<Self, String> {
+        let mut repo = git2::Repository::discover(workspace).map_err(|e| e.to_string())?;
+        let mut metadata = Self::load_repository(&mut repo)?;
+        metadata.local_branches = branch_names(&repo).unwrap_or_default();
+        if GitStatusIdentity::read(&repo)? != metadata.identity {
+            return Err("Git HEAD changed while reading metadata".into());
+        }
+        Ok(metadata)
+    }
+
+    /// Only metadata changes; the already published changed rows stay intact.
+    pub fn apply_to(self, identity: &GitStatusIdentity, snapshot: &mut GitSnapshot) -> Result<Vec<String>, String> {
+        if self.identity != *identity || snapshot.repository_root != identity.root
+            || snapshot.branch != identity.branch {
+            return Err("Git repository or HEAD changed; refresh metadata".into());
+        }
+        snapshot.upstream = self.upstream;
+        snapshot.upstream_configured = self.upstream_configured;
+        snapshot.has_stashes = self.has_stashes;
+        Ok(self.local_branches)
+    }
+
+    fn load_repository(repo: &mut git2::Repository) -> Result<Self, String> {
+        let identity = GitStatusIdentity::read(repo)?;
+        let mut has_stashes = false;
+        repo.stash_foreach(|_, _, _| {
+            has_stashes = true;
+            false
+        }).map_err(|e| e.to_string())?;
+        let head = repo.head().ok();
+        // No network access or implicit Git writes: compare exact fetched refs.
+        // If a configured upstream cannot be resolved locally, fail closed to Fetch.
+        let upstream = head
+            .as_ref()
+            .filter(|head| head.is_branch())
+            .and_then(|head| head.shorthand().ok())
+            .and_then(|name| repo.find_branch(name, git2::BranchType::Local).ok())
+            .and_then(|local| local.upstream().ok())
+            .and_then(|tracking| {
+                let name = tracking.name().ok().flatten()?.to_owned();
+                let local_oid = head.as_ref()?.target()?;
+                let upstream_oid = tracking.get().peel_to_commit().ok()?.id();
+                let (ahead, behind) = repo.graph_ahead_behind(local_oid, upstream_oid).ok()?;
+                Some(GitUpstreamState { name, ahead, behind })
+            });
+        let upstream_configured = upstream.is_some() || head
+            .as_ref()
+            .filter(|head| head.is_branch())
+            .and_then(|head| head.shorthand().ok())
+            .and_then(|name| repo.config().ok().map(|config| {
+                config.get_string(&format!("branch.{name}.remote")).is_ok()
+                    || config.get_string(&format!("branch.{name}.merge")).is_ok()
+            }))
+            .unwrap_or(false);
+        if GitStatusIdentity::read(repo)? != identity {
+            return Err("Git HEAD changed while reading metadata".into());
+        }
+        Ok(Self { identity, upstream, upstream_configured, has_stashes, local_branches: Vec::new() })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct GitMetadataRequest {
+    pub revision: u64,
+    pub identity: GitStatusIdentity,
+}
+
+/// One active metadata read and at most one latest pending request.
+#[derive(Default, Debug)]
+pub struct GitMetadataQueue {
+    revision: u64,
+    active: Option<u64>,
+    pending: Option<GitMetadataRequest>,
+    ready: bool,
+}
+
+impl GitMetadataQueue {
+    pub fn invalidate(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+        self.pending = None;
+        self.ready = false;
+    }
+
+    pub fn enqueue(&mut self, identity: GitStatusIdentity) {
+        self.pending = Some(GitMetadataRequest { revision: self.revision, identity });
+    }
+
+    pub fn next(&mut self) -> Option<GitMetadataRequest> {
+        if self.active.is_some() { return None; }
+        let request = self.pending.take()?;
+        self.active = Some(request.revision);
+        Some(request)
+    }
+
+    pub fn is_current(&self, request: &GitMetadataRequest) -> bool {
+        self.active == Some(request.revision) && self.revision == request.revision
+    }
+
+    pub fn complete(&mut self, request: &GitMetadataRequest, accepted: bool) {
+        if self.active != Some(request.revision) { return; }
+        if self.is_current(request) { self.ready = accepted; }
+        self.active = None;
+    }
+
+    pub fn ready(&self) -> bool { self.ready }
+
+    pub fn reset(&mut self) {
+        self.invalidate();
+        self.active = None;
+    }
+}
+
+/// Do not infer remote operations from a provisional status-only snapshot.
+pub fn status_first_primary_action(
+    snapshot: Option<&GitSnapshot>, message: &str, busy: bool, metadata_ready: bool,
+) -> Option<GitPrimaryAction> {
+    if metadata_ready { return classic_primary_action(snapshot, message, busy); }
+    let snapshot = snapshot.filter(|_| !busy)?;
+    let rows = snapshot.visible_rows("");
+    if rows.iter().any(|row| row.area == GitChangeArea::Conflicts) { return None; }
+    if !message.trim().is_empty() && rows.iter().any(|row| row.area == GitChangeArea::Staged) {
+        return Some(GitPrimaryAction::Commit);
+    }
+    if !snapshot.truncated && rows.iter().any(|row| row.area.can_stage()) {
+        return Some(GitPrimaryAction::StageAll);
+    }
+    None
+}
+
 /// Classic's explicitly selected Source Control root is a Git worktree,
 /// not merely a directory filter on its enclosing repository. Keep the
 /// workspace identity and the repository-relative path space separate.
@@ -441,15 +605,20 @@ impl GitSnapshot {
     }
 
     fn load_repository(repo: &mut git2::Repository) -> Result<Self, String> {
-        let workdir = repo
-            .workdir()
-            .ok_or("A bare repository has no editable working tree")?;
-        let root = dunce::canonicalize(workdir).map_err(|e| e.to_string())?;
-        let mut has_stashes = false;
-        repo.stash_foreach(|_, _, _| {
-            has_stashes = true;
-            false
-        }).map_err(|e| e.to_string())?;
+        let GitStatusRead { mut snapshot, identity } = Self::load_status_repository(repo)?;
+        GitMetadataRead::load_repository(repo)?.apply_to(&identity, &mut snapshot)?;
+        Ok(snapshot)
+    }
+
+    /// The first publication needs no stash enumeration, upstream graph
+    /// traversal or branch inventory. Unknown upstream is not "no upstream".
+    pub fn load_status(workspace: &Path) -> Result<GitStatusRead, String> {
+        let repo = git2::Repository::discover(workspace).map_err(|e| e.to_string())?;
+        Self::load_status_repository(&repo)
+    }
+
+    fn load_status_repository(repo: &git2::Repository) -> Result<GitStatusRead, String> {
+        let identity = GitStatusIdentity::read(repo)?;
         let mut opts = git2::StatusOptions::new();
         opts.include_untracked(true)
             .recurse_untracked_dirs(true)
@@ -474,44 +643,21 @@ impl GitSnapshot {
             }
         }
         changed_files.sort_by(|a, b| a.relative.cmp(&b.relative));
-        let head = repo.head().ok();
-        let branch = head
-            .as_ref()
-            .and_then(|head| head.shorthand().ok().map(str::to_string))
-            .unwrap_or_else(|| "(detached or unborn HEAD)".to_string());
-        // No network access or implicit Git writes: compare exact fetched refs.
-        // If a configured upstream cannot be resolved locally, fail closed to Fetch.
-        let upstream = head
-            .as_ref()
-            .filter(|head| head.is_branch())
-            .and_then(|head| head.shorthand().ok())
-            .and_then(|name| repo.find_branch(name, git2::BranchType::Local).ok())
-            .and_then(|local| local.upstream().ok())
-            .and_then(|tracking| {
-                let name = tracking.name().ok().flatten()?.to_owned();
-                let local_oid = head.as_ref()?.target()?;
-                let upstream_oid = tracking.get().peel_to_commit().ok()?.id();
-                let (ahead, behind) = repo.graph_ahead_behind(local_oid, upstream_oid).ok()?;
-                Some(GitUpstreamState { name, ahead, behind })
-            });
-        let upstream_configured = upstream.is_some() || head
-            .as_ref()
-            .filter(|head| head.is_branch())
-            .and_then(|head| head.shorthand().ok())
-            .and_then(|name| repo.config().ok().map(|config| {
-                config.get_string(&format!("branch.{name}.remote")).is_ok()
-                    || config.get_string(&format!("branch.{name}.merge")).is_ok()
-            }))
-            .unwrap_or(false);
-        Ok(Self {
-            branch,
-            upstream,
-            upstream_configured,
-            has_stashes,
-            has_head_commit: head.and_then(|head| head.target()).is_some(),
-            changed_files,
-            truncated,
-            repository_root: root,
+        if GitStatusIdentity::read(repo)? != identity {
+            return Err("Git HEAD changed while reading status".into());
+        }
+        Ok(GitStatusRead {
+            snapshot: Self {
+                branch: identity.branch.clone(),
+                upstream: None,
+                upstream_configured: true,
+                has_stashes: false,
+                has_head_commit: identity.head_oid.is_some(),
+                changed_files,
+                truncated,
+                repository_root: identity.root.clone(),
+            },
+            identity,
         })
     }
 
@@ -641,6 +787,102 @@ fn read_repository_all_changes_diff(mut repo: git2::Repository) -> Result<GitPat
 mod classic_source_control_parity_tests {
     use super::*;
     use git2::Status;
+
+    #[test]
+    fn provisional_status_never_infers_remote_actions() {
+        use GitPrimaryAction::*;
+        let staged = snapshot(&[Status::INDEX_MODIFIED], Some((2, 3)), false);
+        assert_eq!(status_first_primary_action(Some(&staged), "message", false, false), Some(Commit));
+        assert_eq!(status_first_primary_action(Some(&staged), "", false, false), None);
+        assert_eq!(status_first_primary_action(Some(&staged), "", false, true), Some(Sync));
+        let changed = snapshot(&[Status::WT_MODIFIED], Some((2, 3)), false);
+        assert_eq!(status_first_primary_action(Some(&changed), "", false, false), Some(StageAll));
+        assert_eq!(status_first_primary_action(Some(&changed), "", true, false), None);
+        let truncated = snapshot(&[Status::WT_MODIFIED], None, true);
+        assert_eq!(status_first_primary_action(Some(&truncated), "", false, false), None);
+        let conflicted = snapshot(&[Status::CONFLICTED, Status::INDEX_MODIFIED], None, false);
+        assert_eq!(status_first_primary_action(Some(&conflicted), "message", false, false), None);
+    }
+
+    #[test]
+    fn split_status_publishes_without_metadata_and_preserves_rows_on_merge() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = git2::Repository::init(dir.path()).unwrap();
+        let sig = git2::Signature::now("QA", "qa@example.invalid").unwrap();
+        let tree = repo.find_tree(repo.index().unwrap().write_tree().unwrap()).unwrap();
+        let oid = repo.commit(Some("HEAD"), &sig, &sig, "initial", &tree, &[]).unwrap();
+        drop(tree);
+        let name = repo.head().unwrap().shorthand().unwrap().to_owned();
+        repo.branch("another", &repo.find_commit(oid).unwrap(), false).unwrap();
+        fs::write(dir.path().join("new.txt"), "one").unwrap();
+        let GitStatusRead { mut snapshot, identity } = GitSnapshot::load_status(dir.path()).unwrap();
+        assert_eq!(snapshot.changed_files.len(), 1);
+        assert!(snapshot.upstream_configured);
+        assert!(!snapshot.has_stashes);
+        let row_storage = snapshot.changed_files.as_ptr();
+        let rows = snapshot.visible_rows("");
+        // The metadata read neither rescans nor replaces the changed rows.
+        fs::write(dir.path().join("later.txt"), "two").unwrap();
+        let metadata = GitMetadataRead::load(dir.path()).unwrap();
+        let branches = metadata.apply_to(&identity, &mut snapshot).unwrap();
+        assert!(branches.contains(&name));
+        assert!(branches.contains(&"another".into()));
+        assert!(!snapshot.upstream_configured);
+        assert_eq!(snapshot.changed_files.as_ptr(), row_storage);
+        assert_eq!(snapshot.visible_rows(""), rows);
+        assert_eq!(GitSnapshot::load(dir.path()).unwrap().changed_files.len(), 2);
+    }
+
+    #[test]
+    fn metadata_from_a_new_head_or_another_repository_cannot_merge() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = git2::Repository::init(dir.path()).unwrap();
+        let sig = git2::Signature::now("QA", "qa@example.invalid").unwrap();
+        let tree = repo.find_tree(repo.index().unwrap().write_tree().unwrap()).unwrap();
+        let oid = repo.commit(Some("HEAD"), &sig, &sig, "initial", &tree, &[]).unwrap();
+        let GitStatusRead { mut snapshot, identity } = GitSnapshot::load_status(dir.path()).unwrap();
+        let parent = repo.find_commit(oid).unwrap();
+        repo.commit(Some("HEAD"), &sig, &sig, "next", &tree, &[&parent]).unwrap();
+        assert!(GitMetadataRead::load(dir.path()).unwrap().apply_to(&identity, &mut snapshot).is_err());
+        assert!(snapshot.upstream_configured);
+        let other = tempfile::tempdir().unwrap();
+        let _other_repo = git2::Repository::init(other.path()).unwrap();
+        assert!(GitMetadataRead::load(other.path()).unwrap().apply_to(&identity, &mut snapshot).is_err());
+    }
+
+    #[test]
+    fn blocked_metadata_lane_coalesces_latest_status_and_retires_old_completions() {
+        let identity = GitStatusIdentity { root: PathBuf::from("repo"), branch: "main".into(), head_oid: None };
+        let mut queue = GitMetadataQueue::default();
+        queue.invalidate();
+        queue.enqueue(identity.clone());
+        let blocked = queue.next().unwrap();
+        assert!(!queue.ready());
+        // A thousand status completions while metadata is blocked leave
+        // only one newest request. No stale result can enable remote actions.
+        for i in 0..1000 {
+            queue.invalidate();
+            queue.enqueue(GitStatusIdentity { branch: format!("branch-{i}"), ..identity.clone() });
+            assert!(queue.next().is_none());
+        }
+        assert!(!queue.is_current(&blocked));
+        queue.complete(&blocked, true);
+        assert!(!queue.ready());
+        let latest = queue.next().unwrap();
+        assert_eq!(latest.identity.branch, "branch-999");
+        assert!(queue.is_current(&latest));
+        queue.complete(&latest, true);
+        assert!(queue.ready());
+        queue.reset();
+        queue.enqueue(identity);
+        let new = queue.next().unwrap();
+        queue.complete(&latest, true);
+        assert!(queue.is_current(&new));
+        assert!(!queue.ready());
+        queue.complete(&new, false);
+        assert!(!queue.ready());
+        assert!(queue.next().is_none());
+    }
 
     fn snapshot(
         statuses: &[Status],

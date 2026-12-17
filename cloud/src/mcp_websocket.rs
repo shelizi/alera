@@ -2,7 +2,9 @@
 //! MCP calls use their separate reserved channel. Not mounted in production.
 use crate::{
     mcp_relay::{McpAccess, McpRelay, RelayError, RuntimeIdentity, RuntimeLink},
-    mobile_relay::{frame_parts, MobileRelay, PeerGuard, PeerIdentity, Role, FRAME_LIMIT, MCP_ID},
+    mobile_relay::{
+        frame_parts, LivePeers, MobileRelay, PeerGuard, PeerIdentity, Role, FRAME_LIMIT, MCP_ID,
+    },
 };
 use async_trait::async_trait;
 use axum::{
@@ -33,6 +35,11 @@ const POLICY_INTERVAL: Duration = Duration::from_secs(5);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const HEARTBEAT: Duration = Duration::from_secs(20);
 const IDLE_LIMIT: Duration = Duration::from_secs(40);
+
+#[path = "relay_transport_metrics.rs"]
+mod transport_metrics;
+pub(crate) use transport_metrics::TransportSnapshot;
+use transport_metrics::{Attempt, Disconnect, Metrics, Rejection};
 
 /// Implementations must check live account, registered device and key,
 /// runtime ownership, and consent. None means denied. Some(Off) allows
@@ -71,6 +78,7 @@ pub(crate) trait RuntimeAuthorizer: Send + Sync {
 
 #[derive(Clone)]
 struct RelayState {
+    idle_limit: Duration,
     relay: McpRelay,
     mobile: MobileRelay,
     authorizer: Arc<dyn RuntimeAuthorizer>,
@@ -80,6 +88,69 @@ struct RelayState {
     // Counts pending upgrades and complete socket lifetimes, even during
     // replacement/retirement. No unbounded queue of waiting sockets.
     sockets: Arc<Semaphore>,
+    metrics: Arc<Metrics>,
+}
+
+#[derive(Clone)]
+pub(crate) struct RelayMonitor {
+    idle_limit: Duration,
+    mobile: MobileRelay,
+    admission: Arc<Mutex<()>>,
+    sockets: Arc<Semaphore>,
+    socket_limit: usize,
+    metrics: Arc<Metrics>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct RelayObservation {
+    pub(crate) peers: LivePeers,
+    pub(crate) occupied_socket_slots: usize,
+    pub(crate) socket_limit: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) transport: Option<TransportSnapshot>,
+}
+
+impl RelayMonitor {
+    pub(crate) fn new(socket_limit: usize) -> Self {
+        Self {
+            idle_limit: IDLE_LIMIT,
+            mobile: MobileRelay::new(),
+            admission: Arc::new(Mutex::new(())),
+            sockets: Arc::new(Semaphore::new(socket_limit)),
+            socket_limit,
+            metrics: Arc::new(Metrics::new()),
+        }
+    }
+
+    pub(crate) fn with_idle_limit(mut self, idle_limit: Duration) -> Self {
+        self.idle_limit = idle_limit;
+        self
+    }
+
+    pub(crate) fn presence_keys(&self) -> Result<Vec<String>, RelayError> {
+        let _guard = self.admission.lock().map_err(|_| RelayError::Busy)?;
+        self.mobile.presence_keys()
+    }
+
+    pub(crate) fn observe(&self) -> Result<RelayObservation, RelayError> {
+        let _guard = self.admission.lock().map_err(|_| RelayError::Busy)?;
+        let peers = self.mobile.live_peers()?;
+        let occupied_socket_slots = self
+            .socket_limit
+            .saturating_sub(self.sockets.available_permits());
+        // Teardown may complete after the registry was sampled. Never emit
+        // contradictory counters; the next observation will retry.
+        if peers.runtimes.saturating_add(peers.mobiles) > occupied_socket_slots {
+            return Err(RelayError::Busy);
+        }
+        Ok(RelayObservation {
+            peers,
+            occupied_socket_slots,
+            socket_limit: self.socket_limit,
+            transport: Some(self.metrics.snapshot()),
+        })
+    }
 }
 
 pub(crate) fn router(relay: McpRelay, authorizer: Arc<dyn RuntimeAuthorizer>) -> Router {
@@ -91,14 +162,24 @@ pub(crate) fn router_with_limit(
     authorizer: Arc<dyn RuntimeAuthorizer>,
     socket_limit: usize,
 ) -> Router {
+    router_with_monitor(relay, authorizer, RelayMonitor::new(socket_limit))
+}
+
+pub(crate) fn router_with_monitor(
+    relay: McpRelay,
+    authorizer: Arc<dyn RuntimeAuthorizer>,
+    monitor: RelayMonitor,
+) -> Router {
     Router::new()
         .route("/v1/relay/{runtime_id}", get(upgrade))
         .with_state(RelayState {
+            idle_limit: monitor.idle_limit,
             relay,
-            mobile: MobileRelay::new(),
+            mobile: monitor.mobile,
             authorizer,
-            admission: Arc::new(Mutex::new(())),
-            sockets: Arc::new(Semaphore::new(socket_limit)),
+            admission: monitor.admission,
+            sockets: monitor.sockets,
+            metrics: monitor.metrics,
         })
 }
 
@@ -120,28 +201,43 @@ fn status(error: RelayError) -> StatusCode {
     }
 }
 
+fn access_rejection(status: StatusCode) -> Rejection {
+    if status == StatusCode::FORBIDDEN {
+        Rejection::Policy
+    } else {
+        Rejection::AuthorizationUnavailable
+    }
+}
+
 async fn upgrade(
     State(state): State<RelayState>,
     Path(runtime): Path<String>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
+    let attempt = state.metrics.attempt();
     let mut credentials = headers.get_all(header::AUTHORIZATION).iter();
     let Some(token) = credentials
         .next()
         .and_then(|h| h.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
     else {
+        attempt.reject(Rejection::Credential);
         return StatusCode::UNAUTHORIZED.into_response();
     };
     if credentials.next().is_some() || token.len() > 16 * 1024 {
+        attempt.reject(Rejection::Credential);
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let identity = match state.relay.authenticate_peer(token, &runtime) {
         Ok(identity) => identity,
-        Err(error) => return status(error).into_response(),
+        Err(error) => {
+            attempt.reject(error.into());
+            return status(error).into_response();
+        }
     };
     let Ok(slot) = state.sockets.clone().try_acquire_owned() else {
+        attempt.reject(Rejection::Capacity);
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             [(header::RETRY_AFTER, "1")],
@@ -150,9 +246,13 @@ async fn upgrade(
     };
     let policy = match access(&state, &identity).await {
         Ok(policy) => policy,
-        Err(error) => return error.into_response(),
+        Err(error) => {
+            attempt.reject(access_rejection(error));
+            return error.into_response();
+        }
     };
     if let Err(error) = state.mobile.preflight(&identity) {
+        attempt.reject(error.into());
         return status(error).into_response();
     }
     let negotiated = headers
@@ -170,15 +270,31 @@ async fn upgrade(
         .max_write_buffer_size(FRAME_LIMIT + 4096)
         .on_upgrade(move |socket| async move {
             let _slot = slot;
-            serve(socket, state, identity, token, policy, negotiated).await;
+            serve(socket, state, identity, token, policy, negotiated, attempt).await;
         })
 }
 
-async fn send(socket: &mut WebSocket, guard: &mut PeerGuard, message: Message) -> bool {
+async fn send(
+    socket: &mut WebSocket,
+    guard: &mut PeerGuard,
+    message: Message,
+    metrics: &Metrics,
+) -> bool {
+    let binary_bytes = match &message {
+        Message::Binary(bytes) => Some(bytes.len()),
+        _ => None,
+    };
     tokio::select! {
         biased;
         _ = guard.closed() => false,
-        result = tokio::time::timeout(WRITE_TIMEOUT, socket.send(message)) => matches!(result, Ok(Ok(()))),
+        result = tokio::time::timeout(WRITE_TIMEOUT, socket.send(message)) => match result {
+            Ok(Ok(())) => {
+                if let Some(bytes) = binary_bytes { metrics.sent(bytes); }
+                true
+            }
+            Ok(Err(_)) => { metrics.write_error(); false }
+            Err(_) => { metrics.write_timeout(); false }
+        },
     }
 }
 
@@ -233,20 +349,35 @@ async fn serve(
     token: String,
     policy: McpAccess,
     negotiated: bool,
+    attempt: Attempt,
 ) {
-    if access(&state, &identity).await != Ok(policy) {
-        return;
+    match access(&state, &identity).await {
+        Ok(current) if current == policy => {}
+        Ok(_) => {
+            attempt.reject(Rejection::Policy);
+            return;
+        }
+        Err(error) => {
+            attempt.reject(access_rejection(error));
+            return;
+        }
     }
-    if !matches!(
-        tokio::time::timeout(
-            POLICY_TIMEOUT,
-            state.authorizer.admit_lease(&identity, policy)
-        )
-        .await,
-        Ok(Ok(true))
-    ) {
-        close(&mut socket, 4003).await;
-        return;
+    match tokio::time::timeout(
+        POLICY_TIMEOUT,
+        state.authorizer.admit_lease(&identity, policy),
+    )
+    .await
+    {
+        Ok(Ok(true)) => {}
+        result => {
+            attempt.reject(if matches!(result, Ok(Ok(false))) {
+                Rejection::LeaseRejected
+            } else {
+                Rejection::AuthorizationUnavailable
+            });
+            close(&mut socket, 4003).await;
+            return;
+        }
     }
     let registered = (|| {
         let _lock = state.admission.lock().map_err(|_| RelayError::Busy)?;
@@ -257,10 +388,15 @@ async fn serve(
         };
         Ok::<_, RelayError>((peer, mcp))
     })();
-    let Ok((mut peer, mut mcp)) = registered else {
-        close(&mut socket, 1013).await;
-        return;
+    let (mut peer, mut mcp) = match registered {
+        Ok(registered) => registered,
+        Err(error) => {
+            attempt.reject(error.into());
+            close(&mut socket, 1013).await;
+            return;
+        }
     };
+    let connection = attempt.admit(identity.role);
     drop(token);
     let mut guard = peer.guard();
     let mut policy_tick =
@@ -269,6 +405,7 @@ async fn serve(
     let mut heartbeat = tokio::time::interval_at(Instant::now() + HEARTBEAT, HEARTBEAT);
     heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut last_received = Instant::now();
+    let mut reason = None;
 
     let code = loop {
         tokio::select! {
@@ -282,26 +419,30 @@ async fn serve(
                 if current != Ok(policy) { break 4003; }
             }
             _ = heartbeat.tick() => {
-                if last_received.elapsed() >= IDLE_LIMIT { break 1013; }
-                if !send(&mut socket,&mut guard,Message::Ping(Vec::new().into())).await { break 1013; }
+                if last_received.elapsed() >= state.idle_limit { reason = Some(Disconnect::IdleTimeout); break 1013; }
+                if !send(&mut socket,&mut guard,Message::Ping(Vec::new().into()),&state.metrics).await { reason = Some(Disconnect::WriteFailed); break 1013; }
             }
             packet = peer.next_frame() => {
                 let Some(packet) = packet else { break 4002; };
                 // Keep the charged packet alive for the full bounded write.
-                if !send(&mut socket,&mut guard,Message::Binary(packet.bytes.clone())).await { break 1013; }
+                if !send(&mut socket,&mut guard,Message::Binary(packet.bytes.clone()),&state.metrics).await { reason = Some(Disconnect::WriteFailed); break 1013; }
             }
             frame = next_mcp(&mut mcp) => {
                 let Some(frame) = frame else { break 4002; };
-                if !send(&mut socket,&mut guard,Message::Binary(frame.into())).await { break 1013; }
+                if !send(&mut socket,&mut guard,Message::Binary(frame.into()),&state.metrics).await { reason = Some(Disconnect::WriteFailed); break 1013; }
             }
             received = socket.recv() => {
                 last_received = Instant::now();
+                if let Some(Ok(Message::Binary(bytes))) = &received {
+                    state.metrics.received(bytes.len());
+                }
                 match received {
                     Some(Ok(Message::Binary(bytes))) if bytes.starts_with(&[0,0]) => {
                         if !negotiated || bytes.len() > MAX_CONTROL_BYTES { break 1007; }
                         let Ok(command) = serde_json::from_slice::<Control>(&bytes[2..]) else { break 1007; };
                         match command {
                             Control::Renew {id,grant} => {
+                                let renewal = state.metrics.renewal();
                                 if id == 0 || id > 9_007_199_254_740_991 { break 1007; }
                                 let Ok(next) = state.relay.authenticate_peer(&grant,&identity.runtime) else { break 4003; };
                                 if !identity.same_identity(&next) || next.expires <= identity.expires { break 4003; }
@@ -326,7 +467,8 @@ async fn serve(
                                 if renewed.is_err() { break 4003; }
                                 identity = next;
                                 let Some(ack) = control(json!({"type":"auth.renewed","id":id,"expiresAt":identity.expires})) else { break 1013; };
-                                if !send(&mut socket,&mut guard,ack).await { break 1013; }
+                                if !send(&mut socket,&mut guard,ack,&state.metrics).await { reason = Some(Disconnect::WriteFailed); break 1013; }
+                                renewal.acknowledge();
                             }
                             Control::Ready {client,connection} => {
                                 if peer.peer_control("peer.ready",&client,&connection,None).is_err() { break 1008; }
@@ -341,10 +483,19 @@ async fn serve(
                         if id == MCP_ID {
                             let Some(link) = mcp.as_ref() else { break 1008; };
                             if link.accept_result(&bytes).is_err() { break 1007; }
-                        } else if peer.forward(bytes).is_err() { break 1008; }
+                        } else if let Err(error) = peer.forward(bytes) {
+                            reason = match error {
+                                RelayError::Busy => Some(Disconnect::CapacityOrRetired),
+                                RelayError::Offline => Some(Disconnect::PeerUnavailable),
+                                _ => None,
+                            };
+                            break 1008;
+                        }
                     }
                     Some(Ok(Message::Ping(_) | Message::Pong(_))) => {},
-                    Some(Ok(Message::Close(_))) | None => break 1000,
+                    Some(Ok(Message::Close(_))) => break 1000,
+                    None => { reason = Some(Disconnect::TransportLost); break 1000; }
+                    Some(Err(_)) => { reason = Some(Disconnect::TransportLost); break 1007; }
                     _ => break 1007,
                 }
             }
@@ -352,9 +503,15 @@ async fn serve(
     };
     // Preserve the explicit replacement code (4001), even if the queue or
     // MCP link closed first. The runtime must not retry a replaced socket.
-    let code = guard.retirement_code().unwrap_or(code);
+    let retired = guard.retirement_code();
+    let reason = retired
+        .map(Disconnect::from_code)
+        .or(reason)
+        .unwrap_or_else(|| Disconnect::from_code(code));
+    let code = retired.unwrap_or(code);
     drop(mcp);
     drop(peer);
+    connection.finish(reason);
     close(&mut socket, code).await;
 }
 

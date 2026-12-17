@@ -1,6 +1,172 @@
 part of 'workspace_search_controller_test.dart';
 
 void _registerWorkspaceSearchProgressTests() {
+  testWidgets(
+    'disk refresh retains complete results and blocks stale replace',
+    (tester) async {
+      final service = _StreamingSearchService();
+      final container = ProviderContainer(
+        overrides: [workspaceSearchServiceProvider.overrideWithValue(service)],
+      );
+      addTearDown(container.dispose);
+      final provider = workspaceSearchControllerProvider('workspace-1');
+      final controller = container.read(provider.notifier);
+      controller.setQuery('/workspace', 'needle');
+      final initial = controller.searchNow('/workspace');
+      service.streams.single.add(
+        native.WorkspaceSearchBatch(
+          files: [_multiFileSearchResult.files.first],
+          totalMatches: 1,
+          truncated: false,
+          done: true,
+        ),
+      );
+      await tester.pump();
+      await initial;
+      final previous = container.read(provider).result;
+      controller.toggleFileCollapsed('lib/main.dart');
+      controller.notifyFilesChanged('/another');
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(service.streams, hasLength(1));
+      for (var i = 0; i < 1000; i++) {
+        controller.notifyFilesChanged('/workspace');
+      }
+      expect(container.read(provider).resultStale, isTrue);
+      await expectLater(
+        controller.replaceMatches(
+          workspacePath: '/workspace',
+          matchIds: const [],
+          editorSessions: EditorSessionRegistry(),
+        ),
+        throwsStateError,
+      );
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(service.streams, hasLength(2));
+      expect(container.read(provider).result, same(previous));
+      expect(container.read(provider).loading, isTrue);
+      service.streams.last.add(
+        native.WorkspaceSearchBatch(
+          files: [_multiFileSearchResult.files.last],
+          totalMatches: 1,
+          truncated: false,
+          done: false,
+        ),
+      );
+      await tester.pump();
+      expect(container.read(provider).result, same(previous));
+      service.streams.last.add(
+        const native.WorkspaceSearchBatch(
+          files: [],
+          totalMatches: 1,
+          truncated: false,
+          done: true,
+        ),
+      );
+      await tester.pump();
+      final state = container.read(provider);
+      expect(state.result?.files.single.relativePath, 'lib/other.dart');
+      expect(state.loading, isFalse);
+      expect(state.resultStale, isFalse);
+      expect(service.replaceCalls, 0);
+      expect(
+        state.collapsedResultNodeKeys,
+        contains(workspaceSearchFileNodeKey('lib/main.dart')),
+      );
+      for (final stream in service.streams) {
+        unawaited(stream.close());
+      }
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'continuous disk events have a bounded deadline and one trailing scan',
+    (tester) async {
+      final service = _StreamingSearchService();
+      final container = ProviderContainer(
+        overrides: [workspaceSearchServiceProvider.overrideWithValue(service)],
+      );
+      addTearDown(container.dispose);
+      final provider = workspaceSearchControllerProvider('workspace-1');
+      final controller = container.read(provider.notifier);
+      const done = native.WorkspaceSearchBatch(
+        files: [],
+        totalMatches: 0,
+        truncated: false,
+        done: true,
+      );
+      controller.setQuery('/workspace', 'needle');
+      final initial = controller.searchNow('/workspace');
+      service.streams.single.add(done);
+      await tester.pump();
+      await initial;
+      for (var i = 0; i < 8; i++) {
+        controller.notifyFilesChanged('/workspace');
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(service.streams, hasLength(2));
+      for (var i = 0; i < 1000; i++) {
+        controller.notifyFilesChanged('/workspace');
+      }
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(service.streams, hasLength(2));
+      service.streams[1].add(done);
+      await tester.pump();
+      expect(service.streams, hasLength(3));
+      service.streams[2].add(done);
+      await tester.pump();
+      expect(container.read(provider).resultStale, isFalse);
+      await tester.pump(const Duration(seconds: 1));
+      expect(service.streams, hasLength(3));
+      for (final stream in service.streams) {
+        unawaited(stream.close());
+      }
+      await tester.pump();
+    },
+  );
+
+  testWidgets('failed background search keeps old rows marked stale', (
+    tester,
+  ) async {
+    final service = _StreamingSearchService();
+    final container = ProviderContainer(
+      overrides: [workspaceSearchServiceProvider.overrideWithValue(service)],
+    );
+    addTearDown(container.dispose);
+    final provider = workspaceSearchControllerProvider('workspace-1');
+    final controller = container.read(provider.notifier);
+    controller.setQuery('/workspace', 'needle');
+    final initial = controller.searchNow('/workspace');
+    service.streams.single.add(
+      native.WorkspaceSearchBatch(
+        files: [_multiFileSearchResult.files.first],
+        totalMatches: 1,
+        truncated: false,
+        done: true,
+      ),
+    );
+    await tester.pump();
+    await initial;
+    final old = container.read(provider).result;
+    controller.notifyFilesChanged('/workspace');
+    await tester.pump(const Duration(milliseconds: 120));
+    service.streams.last.addError(StateError('disk unavailable'));
+    await tester.pump();
+    final state = container.read(provider);
+    expect(state.result, same(old));
+    expect(state.resultStale, isTrue);
+    expect(state.error, contains('disk unavailable'));
+    expect(state.loading, isFalse);
+    controller.clearSearchResults();
+    await tester.pump(const Duration(seconds: 1));
+    expect(service.streams, hasLength(2));
+    expect(container.read(provider).result, isNull);
+    for (final stream in service.streams) {
+      unawaited(stream.close());
+    }
+    await tester.pump();
+  });
+
   test('partial batches appear before completion and cannot replace', () async {
     final service = _StreamingSearchService();
     final container = ProviderContainer(

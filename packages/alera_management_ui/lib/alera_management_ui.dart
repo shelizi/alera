@@ -71,10 +71,12 @@ class _ManagementToolCard extends StatelessWidget {
     super.key,
     required this.message,
     required this.expanded,
+    required this.compact,
     required this.onExpansionChanged,
   });
   final ManagementMessage message;
   final bool expanded;
+  final bool compact;
   final ValueChanged<bool> onExpansionChanged;
   @override
   Widget build(BuildContext context) {
@@ -90,7 +92,7 @@ class _ManagementToolCard extends StatelessWidget {
       _ => (Icons.build_outlined, colors.onSurfaceVariant),
     };
     return Card(
-      margin: const EdgeInsets.only(bottom: 6),
+      margin: EdgeInsets.only(bottom: compact ? 3 : 6),
       elevation: 0,
       color: colors.surfaceContainerLow,
       shape: RoundedRectangleBorder(
@@ -100,13 +102,19 @@ class _ManagementToolCard extends StatelessWidget {
       child: ExpansionTile(
         initiallyExpanded: expanded,
         onExpansionChanged: onExpansionChanged,
-        tilePadding: const EdgeInsets.symmetric(horizontal: 10),
+        tilePadding: EdgeInsets.symmetric(horizontal: compact ? 6 : 10),
+        minTileHeight: compact ? 40 : null,
+        visualDensity: compact ? VisualDensity.compact : null,
         childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
         shape: const Border(),
         collapsedShape: const Border(),
         dense: true,
         leading: Icon(icon, color: color, size: 18),
-        title: Text(message.text, maxLines: 2, overflow: TextOverflow.ellipsis),
+        title: Text(
+          message.text,
+          maxLines: compact ? 1 : 2,
+          overflow: TextOverflow.ellipsis,
+        ),
         subtitle: Text(
           managementText(
             context,
@@ -379,6 +387,12 @@ class _ManagementReceiptArchiveState extends State<_ManagementReceiptArchive> {
     r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
   );
   @override
+  void initState() {
+    super.initState();
+    unawaited(_load(reset: true));
+  }
+
+  @override
   void dispose() {
     _query.dispose();
     super.dispose();
@@ -454,12 +468,12 @@ class _ManagementReceiptArchiveState extends State<_ManagementReceiptArchive> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_page == null)
+        if (_page == null && !_busy)
           OutlinedButton(
-            onPressed: _busy ? null : () => unawaited(_load(reset: true)),
-            child: const ManagementText('Browse receipt history'),
+            onPressed: () => unawaited(_load(reset: true)),
+            child: const ManagementText('Newest'),
           )
-        else ...[
+        else if (_page != null) ...[
           TextField(
             controller: _query,
             decoration: InputDecoration(
@@ -593,10 +607,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   String? _sessionId;
   String? _prefProvider;
   bool _mcpEnabled = true;
+  bool _mcpAutoApprove = true;
   String _mobileAccess = 'disabled';
-  bool _historySearchEnabled = false;
+  bool _historySearchEnabled = true;
   bool _settings = false;
   bool _showSessions = false;
+  bool _showReceiptArchive = false;
   final _draftFocus = FocusNode();
   bool _busy = false;
   bool _refreshing = false;
@@ -676,6 +692,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         oldWidget.connected != widget.connected ||
         oldWidget.active != widget.active) {
       _fresh = false;
+      _showReceiptArchive = false;
       _syncWarning = null;
       _selectionEpoch++;
       _status = {};
@@ -709,7 +726,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   void _rememberScroll() {
     // A session transition can still expose the departing viewport. Do not
     // replace the destination's saved offset until its own restore completes.
-    if (_restoreOffset || _showSessions || _settings) return;
+    if (_restoreOffset || _showSessions || _settings || _showReceiptArchive)
+      return;
     final id = _sessionId;
     final pos = _scrollPosition;
     if (id != null && pos != null) _memory.saveScroll(id, pos.pixels);
@@ -750,6 +768,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     setState(() {
       _sessionId = id;
       _showSessions = false;
+      _showReceiptArchive = false;
       _search.clear();
       _memory.selectedId = id;
       _selectionEpoch++;
@@ -778,6 +797,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     if (!_showSessions) _rememberScroll();
     setState(() {
       _showSessions = !_showSessions;
+      _showReceiptArchive = false;
       if (!_showSessions) {
         _search.clear();
         _restoreOffset = true;
@@ -858,8 +878,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       _providers = providers;
       _prefProvider = values['defaultProvider'] as String?;
       _mcpEnabled = values['mcpEnabled'] == true;
+      _mcpAutoApprove = values['mcpAutoApprove'] != false;
       _mobileAccess = values['mobileAccess'] as String? ?? 'disabled';
-      _historySearchEnabled = values['historySearchEnabled'] == true;
+      _historySearchEnabled = values['historySearchEnabled'] != false;
       _loadAdapter();
     });
     _probeEpoch++;
@@ -960,6 +981,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     await widget.client.savePreferences(saved['revision'] as int, {
       'defaultProvider': _prefProvider,
       'mcpEnabled': _mcpEnabled,
+      'mcpAutoApprove': _mcpAutoApprove,
       'adapterPaths': paths,
       'mobileAccess': _mobileAccess,
       'historySearchEnabled': _historySearchEnabled,
@@ -1191,6 +1213,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     _timer?.cancel();
     setState(() {
       _busy = true;
+      _showReceiptArchive = false;
       _selectionEpoch++; // Invalidate reads that started before this mutation.
       _error = null;
     });
@@ -1247,7 +1270,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     }
   }
 
-  Future<void> _create({bool chooseAgent = false}) async {
+  Future<void> _create({
+    bool chooseAgent = false,
+    BuildContext? quickAgentAnchor,
+  }) async {
     // Freeze the actual default provider and MCP policy in the retry ticket.
     // A failed response must never create a second conversation.
     if (!_canControl) return;
@@ -1258,7 +1284,71 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       if (!mounted || !_canControl) return;
       var defaultProvider = values['defaultProvider'] as String?;
       ManagementJson? proposal;
-      if (!chooseAgent) {
+      if (quickAgentAnchor != null) {
+        final source = _sessionId;
+        final epoch = _selectionEpoch;
+        await _loadPreferences();
+        if (!mounted ||
+            !_canControl ||
+            source != _sessionId ||
+            epoch != _selectionEpoch)
+          return;
+        final providers = _providers
+            .where((p) => _mobile || p['available'] == true)
+            .map((p) => p['provider'])
+            .whereType<String>()
+            .toSet();
+        if (providers.isEmpty) {
+          setState(() => _error = 'No available management Agent.');
+          return;
+        }
+        if (!quickAgentAnchor.mounted) return;
+        final anchor = quickAgentAnchor.findRenderObject();
+        final overlay = Navigator.of(context).overlay?.context
+            .findRenderObject();
+        if (anchor is! RenderBox ||
+            overlay is! RenderBox ||
+            !anchor.attached ||
+            !overlay.attached)
+          return;
+        final origin = anchor.localToGlobal(Offset.zero, ancestor: overlay);
+        final menuHeight = providers.length * 48.0 + 16.0;
+        final top = (origin.dy - menuHeight)
+            .clamp(0.0, overlay.size.height)
+            .toDouble();
+        final selected = await showMenu<String>(
+          context: context,
+          position: RelativeRect.fromSize(
+            Rect.fromLTWH(origin.dx, top, anchor.size.width, 0),
+            overlay.size,
+          ),
+          items: [
+            for (final provider in providers)
+              PopupMenuItem(
+                value: provider,
+                child: Text(_providerName(provider)),
+              ),
+          ],
+        );
+        if (!mounted ||
+            !_canControl ||
+            selected == null ||
+            source != _sessionId ||
+            epoch != _selectionEpoch)
+          return;
+        if (_mobile &&
+            !(widget.mobileAccess!['providers'] as List? ?? const []).contains(
+              selected,
+            ))
+          return;
+        proposal = {
+          'provider': selected,
+          'title': 'New session',
+          'mcpEnabled': _mobile
+              ? widget.mobileAccess!['mcpEnabled'] == true
+              : _mcpEnabled,
+        };
+      } else if (!chooseAgent) {
         if (defaultProvider == null) {
           await _loadPreferences();
           if (!mounted || !_canControl) return;
@@ -1495,6 +1585,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     'agy' => 'Antigravity',
     'devin' => 'Devin',
     'grok' => 'Grok',
+    'pi' => 'Pi Agent',
     _ => 'Choose Agent',
   };
 
@@ -1570,6 +1661,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
               ),
             ),
         ],
+        if (_prefProvider == 'pi')
+          const ManagementText(
+            'Pi needs an explicit Pi SDK installation and the ACP adapter. Install @earendil-works/pi-coding-agent (>=1.3.0 <2) alongside @openma/pi-acp, sign in with Pi, then test the saved adapter.',
+          ),
         if (provider != null && probe.isNotEmpty) ...[
           Text(
             managementText(context, 'ACP initialize: {status}', {
@@ -1736,6 +1831,18 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
               ? null
               : (value) => setState(() => _historySearchEnabled = value),
         ),
+        SwitchListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          title: const ManagementText('Use Alera MCP directly'),
+          subtitle: const ManagementText(
+            'Automatically allow known Alera MCP tools and apply validated actions. Other tools keep their own permissions.',
+          ),
+          value: _mcpAutoApprove,
+          onChanged: _busy || _preferences == null
+              ? null
+              : (value) => setState(() => _mcpAutoApprove = value),
+        ),
         Row(
           children: [
             TextButton(
@@ -1755,14 +1862,74 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     );
   }
 
+  // These are display-only projections of live/saved receipts. A malformed
+  // item must never replace the entire panel with Flutter's ErrorWidget.
+  // Keep a placeholder (rather than silently hiding a potentially pending
+  // operation); incomplete identities never receive mutation controls.
+  List<ManagementJson> _reviewRows(Object? value) {
+    if (value == null) return const [];
+    if (value is! List) return const [<String, Object?>{}];
+    return [
+      for (final row in value)
+        if (row is Map && row.keys.every((key) => key is String))
+          managementJson(row)
+        else
+          const <String, Object?>{},
+    ];
+  }
+
+  Widget _invalidReviewCard() => const Card(
+    child: Padding(
+      padding: EdgeInsets.all(10),
+      child: ManagementText(
+        'Unsupported action. Update the client before approving.',
+      ),
+    ),
+  );
+
   Widget _reviewCard(ManagementJson receipt, ManagementScope scope) {
+    try {
+      return _buildReviewCard(receipt, scope);
+    } on FormatException {
+      return _invalidReviewCard();
+    } on TypeError {
+      return _invalidReviewCard();
+    }
+  }
+
+  Widget _buildReviewCard(ManagementJson receipt, ManagementScope scope) {
+    if (receipt['action'] is! Map ||
+        receipt['actionId'] is! String ||
+        receipt['turnId'] is! String) {
+      return _invalidReviewCard();
+    }
     final action = managementJson(receipt['action']);
     final status = receipt['status']?.toString() ?? '';
     final pending = status == 'pendingApproval';
     final actionId = receipt['actionId'] as String;
     final turnId = receipt['turnId'] as String;
     final kind = action['kind'];
-    final targetDetails = managementJson(action['target']);
+    // OpenTerminal and Settings use top-level workspace and changes,
+    // respectively. Session and input actions have a target.
+    final targetDetails = action['target'] is Map
+        ? managementJson(action['target'])
+        : const <String, Object?>{};
+    final target =
+        kind == 'resumeSession' ||
+            kind == 'agentMessage' ||
+            kind == 'terminalInput'
+        ? targetDetails
+        : action;
+    final workspace = target['workspace'] is Map
+        ? managementJson(target['workspace'])
+        : const <String, Object?>{};
+    final changes = action['changes'];
+    final completeTarget =
+        workspace['name'] is String && workspace['path'] is String;
+    final completeSettings =
+        changes is List &&
+        changes.isNotEmpty &&
+        changes.every((change) => change is Map && change['path'] is String);
     final completeMessage =
         kind != 'agentMessage' ||
         (action['text'] is String &&
@@ -1774,25 +1941,44 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
             targetDetails['conversationId'] is String &&
             targetDetails['stateStartedAt'] is String &&
             targetDetails['provider'] is String);
+    final mode = action['mode'];
+    final terminalText = action['text'];
+    final completeTerminal =
+        kind != 'terminalInput' ||
+        (terminalText is String &&
+            utf8.encode(terminalText).length <= 4096 &&
+            !terminalText.runes.any(
+              (rune) => rune < 32 || (rune >= 127 && rune <= 159),
+            ) &&
+            const ['type', 'submit', 'interrupt'].contains(mode) &&
+            (mode != 'type' || terminalText.isNotEmpty) &&
+            (mode != 'interrupt' || terminalText.isEmpty) &&
+            targetDetails['sessionId'] is String &&
+            targetDetails['tabId'] is String &&
+            targetDetails['sessionInstanceId'] is int);
     final known =
         [
           'settings',
           'openTerminal',
           'resumeSession',
           'agentMessage',
+          'terminalInput',
         ].contains(kind) &&
-        completeMessage;
+        completeMessage &&
+        completeTerminal &&
+        (kind == 'settings' ? completeSettings : completeTarget);
     final children = <Widget>[
       ManagementText(switch (kind) {
         'settings' => 'Review settings changes',
         'openTerminal' => 'Open Terminal',
         'resumeSession' => 'Resume Agent session',
         'agentMessage' => 'Review Agent instruction',
+        'terminalInput' => 'Review Terminal input',
         _ => 'Management action',
       }, style: const TextStyle(fontWeight: FontWeight.w600)),
     ];
-    if (kind == 'settings') {
-      for (final change in managementItems(action['changes'])) {
+    if (kind == 'settings' && known) {
+      for (final change in managementItems(changes)) {
         children.add(
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
@@ -1812,10 +1998,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         );
       }
     } else if (known) {
-      final target = kind == 'resumeSession' || kind == 'agentMessage'
-          ? managementJson(action['target'])
-          : action;
-      final workspace = managementJson(target['workspace']);
       children.add(
         SelectableText('${workspace['name']} · ${workspace['path']}'),
       );
@@ -1834,6 +2016,23 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         ),
         const ManagementText('Exact instruction (submit once):'),
         SelectableText(action['text'] as String),
+        const ManagementText(
+          'A delivered receipt does not confirm Agent task completion.',
+        ),
+      ]);
+    }
+    if (known && kind == 'terminalInput') {
+      children.addAll([
+        SelectableText(
+          "${targetDetails['provider'] ?? 'Terminal'} · ${targetDetails['tabId']}\n${managementText(context, 'Session: {id}', {'id': targetDetails['sessionId']})}\n${managementText(context, 'PTY instance: {id}', {'id': targetDetails['sessionInstanceId']})}",
+        ),
+        ManagementText(switch (mode) {
+          'type' => 'Type text without Enter',
+          'submit' => 'Submit with Enter',
+          _ => 'Interrupt Terminal',
+        }, style: const TextStyle(fontWeight: FontWeight.w600)),
+        if ((terminalText as String).isNotEmpty)
+          SelectableText(terminalText as String),
         const ManagementText(
           'A delivered receipt does not confirm Agent task completion.',
         ),
@@ -1918,6 +2117,27 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     ManagementScope scope,
     String turn,
   ) {
+    try {
+      return _buildPermissionCard(permission, scope, turn);
+    } on FormatException {
+      return _invalidReviewCard();
+    } on TypeError {
+      return _invalidReviewCard();
+    } on JsonUnsupportedObjectError {
+      return _invalidReviewCard();
+    }
+  }
+
+  Widget _buildPermissionCard(
+    ManagementJson permission,
+    ManagementScope scope,
+    String turn,
+  ) {
+    if (permission['params'] is! Map ||
+        permission['key'] is! String ||
+        (permission['key'] as String).isEmpty) {
+      return _invalidReviewCard();
+    }
     final params = managementJson(permission['params']);
     final key = permission['key'] as String;
     final review = permission['review'] is Map
@@ -1956,7 +2176,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
               const ManagementText(
                 'Incomplete or changed review. Cancel this permission.',
               ),
-            const ManagementText('Only one-time decisions are available.'),
             if (details.isNotEmpty)
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
@@ -1993,6 +2212,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                             !const [
                               'allow_once',
                               'reject_once',
+                              'allow_always',
+                              'reject_always',
                             ].contains(rawOption['kind']) ||
                             permission['submitted'] == true
                         ? null
@@ -2037,48 +2258,70 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     );
   }
 
-  Widget _sessionSelector() {
+  ButtonStyle get _compactIconStyle => IconButton.styleFrom(
+    minimumSize: const Size(28, 28),
+    padding: EdgeInsets.zero,
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    visualDensity: VisualDensity.standard,
+  );
+
+  ButtonStyle get _compactTextStyle => TextButton.styleFrom(
+    minimumSize: const Size(0, 28),
+    padding: const EdgeInsets.symmetric(horizontal: 5),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    visualDensity: VisualDensity.standard,
+  );
+
+  Widget _sessionSelector({Widget? status}) {
     final title = _record == null
         ? managementText(context, 'Choose session')
         : _displayTitle(_record!);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: TextButton.icon(
-              key: const Key('management-session-selector'),
-              onPressed: _toggleSessionList,
-              icon: Icon(
-                _showSessions ? Icons.arrow_back : Icons.history,
-                size: 18,
-              ),
-              label: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  _showSessions
-                      ? managementText(context, 'Back to conversation')
-                      : title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+      padding: EdgeInsets.symmetric(
+        horizontal: _mobile ? 8 : 4,
+        vertical: _mobile ? 4 : 1,
+      ),
+      child: IconButtonTheme(
+        data: IconButtonThemeData(style: _mobile ? null : _compactIconStyle),
+        child: Row(
+          children: [
+            Expanded(
+              child: TextButton.icon(
+                key: const Key('management-session-selector'),
+                style: _mobile ? null : _compactTextStyle,
+                onPressed: _toggleSessionList,
+                icon: Icon(
+                  _showSessions ? Icons.arrow_back : Icons.history,
+                  size: 18,
+                ),
+                label: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    _showSessions
+                        ? managementText(context, 'Back to conversation')
+                        : title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
             ),
-          ),
-          IconButton(
-            tooltip: managementText(
-              context,
-              _memory.pendingCreate == null
-                  ? 'New session (default Agent)'
-                  : 'Retry creating session',
+            if (status != null) status,
+            IconButton(
+              tooltip: managementText(
+                context,
+                _memory.pendingCreate == null
+                    ? 'New session (default Agent)'
+                    : 'Retry creating session',
+              ),
+              onPressed: _busy || !_canControl
+                  ? null
+                  : () => unawaited(_run(() => _create())),
+              icon: const Icon(Icons.add, size: 18),
             ),
-            onPressed: _busy || !_canControl
-                ? null
-                : () => unawaited(_run(() => _create())),
-            icon: const Icon(Icons.add, size: 18),
-          ),
-          _sessionMenu(_record),
-        ],
+            _sessionMenu(_record),
+          ],
+        ),
       ),
     );
   }
@@ -2105,6 +2348,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     return PopupMenuButton<String>(
       tooltip: managementText(context, 'Session options'),
       enabled: !_busy,
+      padding: _mobile ? const EdgeInsets.all(8) : EdgeInsets.zero,
       icon: const Icon(Icons.more_vert, size: 18),
       itemBuilder: (context) => [
         if (_canControl && _memory.pendingCreate == null)
@@ -2130,6 +2374,15 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
             ),
           ),
         ],
+        if (record != null &&
+            _fresh &&
+            _canRead &&
+            record['id'] == _sessionId &&
+            _view['receiptArchiveVersion'] == 1)
+          PopupMenuItem(
+            value: 'operationHistory',
+            child: Text(label('Operation history')),
+          ),
         CheckedPopupMenuItem(
           value: 'showArchived',
           checked: _memory.includeArchived,
@@ -2144,6 +2397,18 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       onSelected: (operation) {
         if (operation == 'newWithOptions') {
           unawaited(_run(() => _create(chooseAgent: true)));
+        } else if (operation == 'operationHistory') {
+          if (_fresh &&
+              _canRead &&
+              record?['id'] == _sessionId &&
+              _sessionId != null &&
+              _view['receiptArchiveVersion'] == 1) {
+            _rememberScroll();
+            setState(() {
+              _showSessions = false;
+              _showReceiptArchive = true;
+            });
+          }
         } else if (operation == 'showArchived') {
           setState(() => _memory.includeArchived = !_memory.includeArchived);
           _listDirty = true;
@@ -2157,6 +2422,57 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         }
       },
     );
+  }
+
+  Future<void> _sessionRowMenu(String id, Offset position) async {
+    if (!_fresh || !_canControl || _busy) return;
+    final overlay = Navigator.of(context).overlay?.context.findRenderObject();
+    if (overlay is! RenderBox) return;
+    final point = overlay.globalToLocal(position);
+    final row = _sessions
+        .where((row) => managementJson(row['record'])['id'] == id)
+        .firstOrNull;
+    if (row == null) return;
+    final record = managementJson(row['record']);
+    final live = managementJson(row['live']);
+    final archived = record['archived'] == true;
+    final inactive = const ['stopped', 'failed'].contains(live['phase']);
+    final operation = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromSize(
+        Rect.fromLTWH(point.dx, point.dy, 0, 0),
+        overlay.size,
+      ),
+      items: [
+        PopupMenuItem(
+          value: 'archive',
+          enabled: archived || inactive,
+          child: Text(
+            managementText(
+              context,
+              archived ? 'Restore archived session' : 'Archive',
+            ),
+          ),
+        ),
+      ],
+    );
+    if (!mounted || !_fresh || !_canControl || _busy || operation != 'archive')
+      return;
+    final latest = _sessions
+        .where((row) => managementJson(row['record'])['id'] == id)
+        .firstOrNull;
+    if (latest == null) return;
+    final current = managementJson(latest['record']);
+    if (current['revision'] != record['revision'] ||
+        current['archived'] != record['archived'])
+      return;
+    if (!archived &&
+        !const [
+          'stopped',
+          'failed',
+        ].contains(managementJson(latest['live'])['phase']))
+      return;
+    await _run(() => _editSession(current, 'archive'));
   }
 
   Widget _sidebar({bool compact = false}) {
@@ -2245,34 +2561,43 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                       final live = managementJson(row['live']);
                       final id = record['id'] as String;
                       final pending = live['pendingApprovals'] as int? ?? 0;
-                      return ListTile(
-                        dense: true,
-                        selected: id == _sessionId,
-                        selectedTileColor: Theme.of(context)
-                            .colorScheme
-                            .secondaryContainer,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
+                      return GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onSecondaryTapDown: (details) => unawaited(
+                          _sessionRowMenu(id, details.globalPosition),
                         ),
-                        key: ValueKey(id),
-                        title: Text(
-                          _sessionLabel(row),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        onLongPressStart: (details) => unawaited(
+                          _sessionRowMenu(id, details.globalPosition),
                         ),
-                        subtitle: Text(
-                          "${_providerName(record['provider'])} · ${managementText(context, _phaseLabel(live['phase']?.toString()))}${record['archived'] == true ? ' · ${managementText(context, 'archived')}' : ''}",
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        child: ListTile(
+                          dense: true,
+                          selected: id == _sessionId,
+                          selectedTileColor: Theme.of(context)
+                              .colorScheme
+                              .secondaryContainer,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          key: ValueKey(id),
+                          title: Text(
+                            _sessionLabel(row),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            "${_providerName(record['provider'])} · ${managementText(context, _phaseLabel(live['phase']?.toString()))}${record['archived'] == true ? ' · ${managementText(context, 'archived')}' : ''}",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: pending > 0
+                              ? Icon(
+                                  Icons.notification_important_outlined,
+                                  size: 16,
+                                  color: Theme.of(context).colorScheme.error,
+                                )
+                              : null,
+                          onTap: () => _select(id),
                         ),
-                        trailing: pending > 0
-                            ? Icon(
-                                Icons.notification_important_outlined,
-                                size: 16,
-                                color: Theme.of(context).colorScheme.error,
-                              )
-                            : null,
-                        onTap: () => _select(id),
                       );
                     },
                   ),
@@ -2287,6 +2612,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     return _ManagementToolCard(
       key: ValueKey(key),
       message: message,
+      compact: !_mobile,
       expanded: _expandedTools.contains(key),
       onExpansionChanged: (open) {
         if (group != null && !_expandedToolGroups.contains(group)) {
@@ -2318,13 +2644,17 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     );
     return Card(
       key: ValueKey('group-$anchor'),
-      margin: const EdgeInsets.only(bottom: 6),
+      margin: EdgeInsets.only(bottom: _mobile ? 6 : 3),
       elevation: 0,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ListTile(
             dense: true,
+            visualDensity: _mobile ? null : VisualDensity.compact,
+            minTileHeight: _mobile ? null : 34,
+            horizontalTitleGap: 6,
+            minLeadingWidth: 18,
             leading: const Icon(Icons.check_circle_outline, size: 18),
             title: ManagementText(
               '{count} completed tool calls',
@@ -2362,7 +2692,20 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   }
 
   Widget _modelSelectors(ManagementScope? scope, bool archived) {
-    final options = managementItems(_status['configOptions']);
+    final validOptions = managementItems(_status['configOptions'])
+        .where(
+          (o) =>
+              o['id'] is String &&
+              o['name'] is String &&
+              o['currentValue'] is String,
+        )
+        .toList();
+    bool isModel(ManagementJson option) =>
+        option['category'] == 'model' || option['id'] == 'model';
+    final options = [
+      ...validOptions.where(isModel),
+      ...validOptions.where((o) => !isModel(o)),
+    ];
     final enabled =
         _fresh &&
         _canControl &&
@@ -2372,84 +2715,149 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         _phase == 'ready' &&
         scope != null;
     final error = _status['configChangeError'];
-    if (options.isEmpty && !_configPending && error == null) {
-      return const SizedBox.shrink();
-    }
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 4,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          for (final option in options)
-            if (option['id'] is String &&
-                option['name'] is String &&
-                option['currentValue'] is String)
-              PopupMenuButton<String>(
-                key: ValueKey('management-config-${option['id']}'),
-                enabled: enabled,
-                tooltip: option['name'] as String,
-                initialValue: option['currentValue'] as String,
-                itemBuilder: (context) => [
-                  for (final choice in managementItems(option['options']))
-                    if (choice['value'] is String && choice['name'] is String)
-                      PopupMenuItem(
-                        value: choice['value'] as String,
-                        child: Text(choice['name'] as String),
-                      ),
-                ],
-                onSelected: (value) {
-                  if (scope == null ||
-                      !_fresh ||
-                      !_canControl ||
-                      _configPending ||
-                      _busy ||
-                      _phase != 'ready' ||
-                      _sessionId != scope.sessionId ||
-                      _generation != scope.generation ||
-                      value == option['currentValue'])
-                    return;
-                  unawaited(
-                    _run(() async {
-                      final reply = await widget.client.setConfigOption(
-                        scope,
-                        option['id'] as String,
-                        value,
-                      );
-                      if (reply['accepted'] != true) {
-                        throw const FormatException(
-                          'Configuration change not admitted',
-                        );
-                      }
-                    }),
-                  );
-                },
-                child: Container(
-                  constraints: const BoxConstraints(maxWidth: 220),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: Theme.of(context).dividerColor),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          "${option['name']}: ${managementItems(option['options']).where((c) => c['value'] == option['currentValue']).firstOrNull?['name'] ?? option['currentValue']}",
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const Icon(Icons.arrow_drop_down, size: 16),
-                    ],
-                  ),
+    final hasModel = options.any(isModel);
+    final agentLabel = managementText(context, 'Agent: {agent}', {
+      'agent': _providerName(_record?['provider']),
+    });
+    final unavailable = managementText(
+      context,
+      !_active && _fresh
+          ? 'Model: resume to check'
+          : _fresh && _phase == 'ready'
+          ? 'Model: no options reported'
+          : 'Model: waiting for Agent',
+    );
+    final chipStyle = OutlinedButton.styleFrom(
+      minimumSize: const Size(0, 36),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+    );
+    Widget label(String value) =>
+        Text(value, maxLines: 1, overflow: TextOverflow.ellipsis);
+    Widget dropdownLabel(String value) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(child: label(value)),
+        const Icon(Icons.arrow_drop_down, size: 16),
+      ],
+    );
+    final controls = <Widget>[
+      Builder(
+        builder: (anchorContext) => Tooltip(
+          message: agentLabel,
+          child: OutlinedButton(
+            key: const ValueKey('management-quick-agent'),
+            onPressed:
+                _fresh && _canControl && !_busy && _memory.pendingCreate == null
+                ? () => unawaited(
+                    _run(() => _create(quickAgentAnchor: anchorContext)),
+                  )
+                : null,
+            style: chipStyle,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(child: label(agentLabel)),
+                const Icon(Icons.arrow_drop_up, size: 16),
+              ],
+            ),
+          ),
+        ),
+      ),
+      if (!hasModel)
+        Tooltip(
+          message: unavailable,
+          child: OutlinedButton(
+            key: const ValueKey('management-model-unavailable'),
+            onPressed: null,
+            style: chipStyle,
+            child: label(unavailable),
+          ),
+        ),
+      for (final option in options)
+        PopupMenuButton<String>(
+          key: ValueKey('management-config-${option['id']}'),
+          enabled: enabled,
+          tooltip: option['name'] as String,
+          initialValue: option['currentValue'] as String,
+          itemBuilder: (context) => [
+            for (final choice in managementItems(option['options']))
+              if (choice['value'] is String && choice['name'] is String)
+                PopupMenuItem(
+                  value: choice['value'] as String,
+                  child: Text(choice['name'] as String),
                 ),
-              ),
+          ],
+          onSelected: (value) {
+            if (scope == null ||
+                !_fresh ||
+                !_canControl ||
+                _configPending ||
+                _busy ||
+                _phase != 'ready' ||
+                _sessionId != scope.sessionId ||
+                _generation != scope.generation ||
+                value == option['currentValue'])
+              return;
+            unawaited(
+              _run(() async {
+                final reply = await widget.client.setConfigOption(
+                  scope,
+                  option['id'] as String,
+                  value,
+                );
+                if (reply['accepted'] != true) {
+                  throw const FormatException(
+                    'Configuration change not admitted',
+                  );
+                }
+              }),
+            );
+          },
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 36),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            decoration: BoxDecoration(
+              border: Border.all(color: Theme.of(context).dividerColor),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: dropdownLabel(
+              "${option['name']}: ${managementItems(option['options']).where((c) => c['value'] == option['currentValue']).firstOrNull?['name'] ?? option['currentValue']}",
+            ),
+          ),
+        ),
+    ];
+    // Keep the two primary selectors visible on narrow panels. Additional
+    // provider settings scroll horizontally rather than consuming chat height.
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 2, 10, 4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final width = ((constraints.maxWidth - 6) / 2)
+                  .clamp(0.0, 220.0)
+                  .toDouble();
+              return SingleChildScrollView(
+                primary: false,
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < controls.length; i++) ...[
+                      if (i != 0) const SizedBox(width: 6),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: width),
+                        child: controls[i],
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            },
+          ),
           if (_configPending) const ManagementText('Changing model settings…'),
           if (error is String) ManagementText(error),
         ],
@@ -2457,7 +2865,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     );
   }
 
-  Widget _conversation() {
+  Widget _conversation({bool inlineSessionSelector = false}) {
     final id = _sessionId;
     final record = _record;
     final scope = _scope;
@@ -2487,6 +2895,41 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         ),
       );
     }
+    if (_showReceiptArchive) {
+      return Column(
+        children: [
+          Row(
+            children: [
+              IconButton(
+                tooltip: managementText(context, 'Back to conversation'),
+                icon: const Icon(Icons.arrow_back, size: 18),
+                onPressed: () {
+                  setState(() {
+                    _showReceiptArchive = false;
+                    _restoreOffset = true;
+                  });
+                  _restoreScroll();
+                },
+              ),
+              const Expanded(child: ManagementText('Operation history')),
+            ],
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: _fresh && _canRead && _view['receiptArchiveVersion'] == 1
+                ? SingleChildScrollView(
+                    padding: const EdgeInsets.all(10),
+                    child: _ManagementReceiptArchive(
+                      key: ValueKey('receipt-archive-$id-$_selectionEpoch'),
+                      client: widget.client,
+                      sessionId: id,
+                    ),
+                  )
+                : const Center(child: ManagementText('Reconnecting')),
+          ),
+        ],
+      );
+    }
     final pendingPrompt = _memory.pendingPrompt(id);
     final archived = record['archived'] == true;
     final attempted = record['launchAttempted'] == true;
@@ -2498,14 +2941,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     final messages = cache.messages;
     final historyRows = managementHistoryRows(messages);
     final actions = _fresh && _canReview
-        ? managementItems(_status['actions'])
+        ? _reviewRows(_status['actions'])
         : <ManagementJson>[];
     final permissions = _fresh && _canReview
-        ? managementItems(_status['permissions'])
+        ? _reviewRows(_status['permissions'])
         : <ManagementJson>[];
     final turn = _turn;
     final savedReceipts = _fresh
-        ? managementItems(_view['recentActionReceipts'])
+        ? _reviewRows(_view['recentActionReceipts'])
               .where(
                 (saved) =>
                     saved['taskStatus'] is String ||
@@ -2532,53 +2975,51 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
           ),
           children: [
             for (final receipt in savedReceipts)
-              ListTile(
-                dense: true,
-                title: Text(
-                  "${managementText(context, receipt['actionKind']?.toString() ?? '')} · ${managementText(context, receipt['status']?.toString() ?? '')}",
+              if (receipt['actionId'] is! String ||
+                  receipt['status'] is! String)
+                _invalidReviewCard()
+              else
+                ListTile(
+                  dense: true,
+                  title: Text(
+                    "${managementText(context, receipt['actionKind']?.toString() ?? '')} · ${managementText(context, receipt['status']?.toString() ?? '')}",
+                  ),
+                  subtitle: SelectableText(
+                    [
+                      receipt['updatedAt'],
+                      receipt['actionId'],
+                      receipt['note'],
+                      switch (receipt['taskStatus']) {
+                        'startObserved' => managementText(
+                          context,
+                          'Matching native turn started; end not confirmed.',
+                        ),
+                        'turnEnded' => managementText(
+                          context,
+                          'Matching native turn ended; work success is not verified.',
+                        ),
+                        'interrupted' => managementText(
+                          context,
+                          'Matching native turn was interrupted.',
+                        ),
+                        'notObserved' => managementText(
+                          context,
+                          'Agent turn not verified.',
+                        ),
+                        _ => null,
+                      },
+                      if (receipt['reportAvailable'] == true)
+                        managementText(
+                          context,
+                          'A bounded Agent report is available to the management conversation.',
+                        ),
+                    ].whereType<String>().join('\n'),
+                  ),
+                  trailing: receipt['verifyBeforeRetry'] == true
+                      ? const Icon(Icons.warning_amber, size: 18)
+                      : null,
                 ),
-                subtitle: SelectableText(
-                  [
-                    receipt['updatedAt'],
-                    receipt['actionId'],
-                    receipt['note'],
-                    switch (receipt['taskStatus']) {
-                      'startObserved' => managementText(
-                        context,
-                        'Matching native turn started; end not confirmed.',
-                      ),
-                      'turnEnded' => managementText(
-                        context,
-                        'Matching native turn ended; work success is not verified.',
-                      ),
-                      'interrupted' => managementText(
-                        context,
-                        'Matching native turn was interrupted.',
-                      ),
-                      'notObserved' => managementText(
-                        context,
-                        'Agent turn not verified.',
-                      ),
-                      _ => null,
-                    },
-                    if (receipt['reportAvailable'] == true)
-                      managementText(
-                        context,
-                        'A bounded Agent report is available to the management conversation.',
-                      ),
-                  ].whereType<String>().join('\n'),
-                ),
-                trailing: receipt['verifyBeforeRetry'] == true
-                    ? const Icon(Icons.warning_amber, size: 18)
-                    : null,
-              ),
           ],
-        ),
-      if (_fresh && _canRead && _view['receiptArchiveVersion'] == 1)
-        _ManagementReceiptArchive(
-          key: ValueKey('receipt-archive-$id-$_selectionEpoch'),
-          client: widget.client,
-          sessionId: id,
         ),
     ];
     final earlier = cache.hasOlder;
@@ -2635,50 +3076,68 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         }
         final colors = Theme.of(context).colorScheme;
         final user = message.kind == 'user';
+        final status = message.kind == 'status';
         return Container(
           key: ValueKey(historyKey(index)),
-          margin: const EdgeInsets.only(bottom: 10),
-          padding: const EdgeInsets.all(8),
+          margin: EdgeInsets.only(bottom: status ? 2 : 5),
+          padding: EdgeInsets.symmetric(
+            horizontal: 6,
+            vertical: status ? 1 : 4,
+          ),
           decoration: BoxDecoration(
             color: user ? colors.secondaryContainer : colors.surface,
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Column(
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: ManagementText(
-                      message.kind == 'user'
-                          ? 'You'
-                          : message.kind == 'assistant'
-                          ? 'Agent'
-                          : message.kind,
-                      style: Theme.of(context).textTheme.labelSmall,
+              if (status)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4, right: 5),
+                  child: Tooltip(
+                    message: managementText(context, 'status'),
+                    child: Icon(
+                      Icons.info_outline,
+                      size: 13,
+                      color: colors.onSurfaceVariant,
                     ),
                   ),
-                  IconButton(
-                    tooltip: managementText(context, 'Copy message'),
-                    icon: const Icon(Icons.copy_outlined, size: 16),
-                    constraints: const BoxConstraints(
-                      minWidth: 32,
-                      minHeight: 28,
-                    ),
-                    padding: EdgeInsets.zero,
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => unawaited(
-                      Clipboard.setData(ClipboardData(text: message.text)),
-                    ),
-                  ),
-                ],
+                ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (!status)
+                      ManagementText(
+                        user
+                            ? 'You'
+                            : message.kind == 'assistant'
+                            ? 'Agent'
+                            : message.kind,
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                    if (message.kind == 'assistant')
+                      ManagementMarkdown(source: message.text)
+                    else if (status)
+                      SelectableText(
+                        _managementStatusText(context, message.text),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: colors.onSurfaceVariant),
+                      )
+                    else
+                      SelectableText(message.text),
+                  ],
+                ),
               ),
-              if (message.kind == 'assistant')
-                ManagementMarkdown(source: message.text)
-              else if (message.kind == 'status')
-                SelectableText(_managementStatusText(context, message.text))
-              else
-                SelectableText(message.text),
+              IconButton(
+                tooltip: managementText(context, 'Copy message'),
+                icon: const Icon(Icons.copy_outlined, size: 14),
+                style: _mobile ? null : _compactIconStyle,
+                padding: EdgeInsets.zero,
+                onPressed: () => unawaited(
+                  Clipboard.setData(ClipboardData(text: message.text)),
+                ),
+              ),
             ],
           ),
         );
@@ -2702,85 +3161,119 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         if (reviewWidgets[i].key case final key?)
           key: historyRows.length - split + (messages.isEmpty ? 1 : 0) + i,
     };
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Row(
-            children: [
-              Expanded(
+    final phaseText = managementText(
+      context,
+      _fresh ? _phaseLabel(_phase) : 'Reconnecting',
+    );
+    final statusText =
+        "${_providerName(record['provider'])} · $phaseText${archived ? ' · ${managementText(context, 'archived')}' : ''}";
+    final statusControls = IconButtonTheme(
+      data: IconButtonThemeData(style: _mobile ? null : _compactIconStyle),
+      child: Row(
+        mainAxisSize: inlineSessionSelector
+            ? MainAxisSize.min
+            : MainAxisSize.max,
+        children: [
+          if (inlineSessionSelector)
+            Tooltip(
+              message: statusText,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 68),
                 child: Text(
-                  "${_providerName(record['provider'])} · ${managementText(context, _fresh ? _phaseLabel(_phase) : 'Reconnecting')}${archived ? ' · ${managementText(context, 'archived')}' : ''}",
+                  archived ? managementText(context, 'archived') : phaseText,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall,
                 ),
               ),
-              if (_status['mcpConnected'] == true)
-                Tooltip(
-                  message: managementText(context, 'MCP connected'),
-                  child: const Icon(Icons.link, size: 16),
-                ),
-              if (_fresh &&
-                  _phase == 'ready' &&
-                  _status.containsKey('configOptions') &&
-                  managementItems(_status['configOptions']).isEmpty &&
-                  !_configPending)
-                Tooltip(
-                  message: managementText(
-                    context,
-                    'Model selection unavailable',
-                  ),
-                  child: const Icon(Icons.info_outline, size: 16),
-                ),
-              if (messages.isNotEmpty)
-                IconButton(
-                  tooltip: managementText(context, 'Jump to latest message'),
-                  icon: const Icon(Icons.vertical_align_bottom, size: 18),
-                  onPressed: () {
-                    _restoreOffset = false;
-                    final pos = _scrollPosition;
-                    if (pos != null) pos.jumpTo(pos.maxScrollExtent);
-                  },
-                ),
-              if (_active)
-                TextButton(
-                  onPressed:
-                      _busy ||
-                          !_fresh ||
-                          !_canControl ||
-                          scope == null ||
-                          _phase == 'stopping'
-                      ? null
-                      : () => unawaited(
-                          _run(() async {
-                            await widget.client.stop(scope);
-                          }),
-                        ),
-                  child: ManagementText(
-                    _phase == 'stopping' ? 'Stopping…' : 'Stop',
-                  ),
-                )
-              else
-                FilledButton(
-                  onPressed:
-                      _busy ||
-                          !_fresh ||
-                          !_canControl ||
-                          archived ||
-                          recoveryRequired ||
-                          (attempted && !canResume)
-                      ? null
-                      : () => unawaited(
-                          _run(() async {
-                            await widget.client.start(id);
-                          }),
-                        ),
-                  child: ManagementText(native ? 'Resume' : 'Start'),
-                ),
-            ],
+            )
+          else
+            Expanded(
+              child: Text(
+                statusText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          if (_status['mcpConnected'] == true)
+            Tooltip(
+              message: managementText(context, 'MCP connected'),
+              child: const Icon(Icons.link, size: 16),
+            ),
+          if (_fresh &&
+              _phase == 'ready' &&
+              _status.containsKey('configOptions') &&
+              managementItems(_status['configOptions']).isEmpty &&
+              !_configPending)
+            Tooltip(
+              message: managementText(context, 'Model selection unavailable'),
+              child: const Icon(Icons.info_outline, size: 16),
+            ),
+          if (messages.isNotEmpty)
+            IconButton(
+              tooltip: managementText(context, 'Jump to latest message'),
+              icon: const Icon(Icons.vertical_align_bottom, size: 18),
+              onPressed: () {
+                _restoreOffset = false;
+                final pos = _scrollPosition;
+                if (pos != null) pos.jumpTo(pos.maxScrollExtent);
+              },
+            ),
+          if (_active)
+            TextButton(
+              style: _mobile ? null : _compactTextStyle,
+              onPressed:
+                  _busy ||
+                      !_fresh ||
+                      !_canControl ||
+                      scope == null ||
+                      _phase == 'stopping'
+                  ? null
+                  : () => unawaited(
+                      _run(() async {
+                        await widget.client.stop(scope);
+                      }),
+                    ),
+              child: ManagementText(
+                _phase == 'stopping' ? 'Stopping…' : 'Stop',
+              ),
+            )
+          else
+            FilledButton(
+              style: _mobile
+                  ? null
+                  : FilledButton.styleFrom(
+                      minimumSize: const Size(0, 28),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+              onPressed:
+                  _busy ||
+                      !_fresh ||
+                      !_canControl ||
+                      archived ||
+                      recoveryRequired ||
+                      (attempted && !canResume)
+                  ? null
+                  : () => unawaited(
+                      _run(() async {
+                        await widget.client.start(id);
+                      }),
+                    ),
+              child: ManagementText(native ? 'Resume' : 'Start'),
+            ),
+        ],
+      ),
+    );
+    return Column(
+      children: [
+        if (inlineSessionSelector)
+          _sessionSelector(status: statusControls)
+        else
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: statusControls,
           ),
-        ),
-        _modelSelectors(scope, archived),
         if (recoveryRequired)
           const Padding(
             padding: EdgeInsets.all(8),
@@ -3003,7 +3496,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         ),
         const Divider(height: 1),
         Padding(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
@@ -3083,6 +3576,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
             ],
           ),
         ),
+        _modelSelectors(scope, archived),
       ],
     );
   }
@@ -3132,7 +3626,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                         : () {
                             _rememberScroll();
                             _restoreOffset = true;
-                            setState(() => _settings = !_settings);
+                            setState(() {
+                              _settings = !_settings;
+                              _showReceiptArchive = false;
+                            });
                             _probeEpoch++;
                             _probeTimer?.cancel();
                             if (_settings)
@@ -3219,13 +3716,23 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                       ],
                     );
                   }
+                  final inlineSessionSelector =
+                      !_mobile &&
+                      constraints.maxWidth >= 360 &&
+                      MediaQuery.textScalerOf(context).scale(14) <= 16 &&
+                      !_showSessions &&
+                      !_showReceiptArchive &&
+                      _record != null &&
+                      _cache != null;
                   return Column(
                     children: [
-                      _sessionSelector(),
+                      if (!inlineSessionSelector) _sessionSelector(),
                       Expanded(
                         child: _showSessions
                             ? _sidebar(compact: true)
-                            : _conversation(),
+                            : _conversation(
+                                inlineSessionSelector: inlineSessionSelector,
+                              ),
                       ),
                     ],
                   );

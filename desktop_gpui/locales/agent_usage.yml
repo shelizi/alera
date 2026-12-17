@@ -1,0 +1,71 @@
+_version: 2
+"7 days":
+  en: "7 days"
+  zh-TW: "7 天"
+  zh-CN: "7 天"
+  ja: "7 日"
+"30 days":
+  en: "30 days"
+  zh-TW: "30 天"
+  zh-CN: "30 天"
+  ja: "30 日"
+"90 days":
+  en: "90 days"
+  zh-TW: "90 天"
+  zh-CN: "90 天"
+  ja: "90 日"
+"Open Usage":
+  en: "Open Usage"
+  zh-TW: "查看用量"
+  zh-CN: "查看用量"
+  ja: "使用量を表示"
+"No usage data loaded":
+  en: "No usage data loaded"
+  zh-TW: "尚未載入用量"
+  zh-CN: "尚未加载用量"
+  ja: "使用量は未取得です"
+"No recorded Agent usage for this period":
+  en: "No recorded Agent usage for this period"
+  zh-TW: "此期間沒有 Agent 用量紀錄"
+  zh-CN: "此期间没有 Agent 用量记录"
+  ja: "この期間の使用記録はありません"
+"Reading usage from existing Runtime Host…":
+  en: "Reading usage from existing Runtime Host…"
+  zh-TW: "正在讀取用量…"
+  zh-CN: "正在读取用量…"
+  ja: "使用量を取得中…"
+"Agent Usage":
+  en: "Agent Usage"
+  zh-TW: "Agent 使用量"
+  zh-CN: "Agent 使用量"
+  ja: "エージェント使用量"
+"Sessions":
+  en: "Sessions"
+  zh-TW: "工作階段"
+  zh-CN: "会话"
+  ja: "セッション"
+"Cached Input":
+  en: "Cached Input"
+  zh-TW: "快取輸入"
+  zh-CN: "缓存输入"
+  ja: "キャッシュ入力"
+"Cache Savings":
+  en: "Cache Savings"
+  zh-TW: "快取節省金額"
+  zh-CN: "缓存节省金额"
+  ja: "キャッシュ節約額"
+"Daily Activity":
+  en: "Daily Activity"
+  zh-TW: "每日用量"
+  zh-CN: "每日用量"
+  ja: "日別使用量"
+"Estimated cost only":
+  en: "Estimated cost only"
+  zh-TW: "金額為估算值，實際費用以帳單為準"
+  zh-CN: "金额为估算值，实际费用以账单为准"
+  ja: "金額は推定値です。実際の請求額とは異なる場合があります"
+"Showing previous usage":
+  en: "Showing previous usage"
+  zh-TW: "目前顯示上次成功更新的用量"
+  zh-CN: "当前显示上次成功更新的用量"
+  ja: "前回取得した使用量を表示中"

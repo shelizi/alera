@@ -63,11 +63,16 @@ mixin FakeWorkspaceFilesClient implements MobileCodexWorkspaceClient {
   bool get supportsWorkspaceMediaPreview => false;
   @override
   Future<MobileWorkspaceMediaReceipt> previewWorkspaceMedia({
-    required String workspaceId, required MobileWorkspaceDirectoryEntry entry,
+    required String workspaceId,
+    required MobileWorkspaceDirectoryEntry entry,
     required int maxEdge,
   }) async => throw UnsupportedError('Fake host has no media preview.');
   @override
-  Future<MobileWorkspaceImageReceipt> previewWorkspaceImage({required String workspaceId, required MobileWorkspaceDirectoryEntry entry, required int maxEdge}) async => throw UnsupportedError('Fake host has no image preview.');
+  Future<MobileWorkspaceImageReceipt> previewWorkspaceImage({
+    required String workspaceId,
+    required MobileWorkspaceDirectoryEntry entry,
+    required int maxEdge,
+  }) async => throw UnsupportedError('Fake host has no image preview.');
 
   @override
   bool get supportsWorkspaceTextEdit => false;
@@ -103,81 +108,99 @@ mixin FakeWorkspaceFilesClient implements MobileCodexWorkspaceClient {
   bool get supportsWorkspaceDirectoryCopy => false;
 
   @override
-  Future<MobileWorkspaceDirectoryRelocationReview> selectWorkspaceDirectoryCopy({
+  Future<MobileWorkspaceDirectoryRelocationReview>
+  selectWorkspaceDirectoryCopy({
     required String workspaceId,
     required String relativePath,
   }) async => throw UnsupportedError('Fake Host does not support folder copy.');
 
   @override
-  Future<MobileWorkspaceDirectoryRelocationReview> reviewWorkspaceDirectoryCopy({
+  Future<MobileWorkspaceDirectoryRelocationReview>
+  reviewWorkspaceDirectoryCopy({
     required MobileWorkspaceDirectoryRelocationReview source,
     required String destinationDirectory,
     required String newName,
   }) async => throw UnsupportedError('Fake Host does not support folder copy.');
 
   @override
-  Future<String> copyWorkspaceDirectory(MobileWorkspaceDirectoryRelocationReview review) async =>
-      throw UnsupportedError('Fake Host does not support folder copy.');
+  Future<String> copyWorkspaceDirectory(
+    MobileWorkspaceDirectoryRelocationReview review,
+  ) async => throw UnsupportedError('Fake Host does not support folder copy.');
 
   @override
-  Future<MobileWorkspaceDirectoryRelocationReview> selectWorkspaceDirectoryRelocation({
+  Future<MobileWorkspaceDirectoryRelocationReview>
+  selectWorkspaceDirectoryRelocation({
     required String workspaceId,
     required String relativePath,
-  }) async => throw UnsupportedError('Fake Host does not support folder relocation.');
+  }) async =>
+      throw UnsupportedError('Fake Host does not support folder relocation.');
 
   @override
-  Future<MobileWorkspaceDirectoryRelocationReview> reviewWorkspaceDirectoryRelocation({
+  Future<MobileWorkspaceDirectoryRelocationReview>
+  reviewWorkspaceDirectoryRelocation({
     required MobileWorkspaceDirectoryRelocationReview source,
     required String destinationDirectory,
     required String newName,
-  }) async => throw UnsupportedError('Fake Host does not support folder relocation.');
+  }) async =>
+      throw UnsupportedError('Fake Host does not support folder relocation.');
 
   @override
-  Future<String> relocateWorkspaceDirectory(MobileWorkspaceDirectoryRelocationReview review) async =>
+  Future<String> relocateWorkspaceDirectory(
+    MobileWorkspaceDirectoryRelocationReview review,
+  ) async =>
       throw UnsupportedError('Fake Host does not support folder relocation.');
 
   @override
   Future<MobileWorkspaceRegularMoveSource> selectWorkspaceRegularCopy({
     required String workspaceId,
     required String relativePath,
-  }) async => throw UnsupportedError('Fake host does not support regular copy.');
+  }) async =>
+      throw UnsupportedError('Fake host does not support regular copy.');
 
   @override
   Future<MobileWorkspaceRegularRenameReview> reviewWorkspaceRegularCopy({
     required MobileWorkspaceRegularMoveSource source,
     required String destinationDirectory,
     required String newName,
-  }) async => throw UnsupportedError('Fake host does not support regular copy.');
+  }) async =>
+      throw UnsupportedError('Fake host does not support regular copy.');
 
   @override
-  Future<String> copyWorkspaceRegularFile(MobileWorkspaceRegularRenameReview review) async =>
-      throw UnsupportedError('Fake host does not support regular copy.');
+  Future<String> copyWorkspaceRegularFile(
+    MobileWorkspaceRegularRenameReview review,
+  ) async => throw UnsupportedError('Fake host does not support regular copy.');
 
   @override
   Future<MobileWorkspaceRegularMoveSource> selectWorkspaceRegularMove({
     required String workspaceId,
     required String relativePath,
-  }) async => throw UnsupportedError('Fake host does not support regular move.');
+  }) async =>
+      throw UnsupportedError('Fake host does not support regular move.');
 
   @override
   Future<MobileWorkspaceRegularRenameReview> reviewWorkspaceRegularMove({
     required MobileWorkspaceRegularMoveSource source,
     required String destinationDirectory,
-  }) async => throw UnsupportedError('Fake host does not support regular move.');
+  }) async =>
+      throw UnsupportedError('Fake host does not support regular move.');
 
   @override
-  Future<String> moveWorkspaceRegularFile(MobileWorkspaceRegularRenameReview review) async =>
-      throw UnsupportedError('Fake host does not support regular move.');
+  Future<String> moveWorkspaceRegularFile(
+    MobileWorkspaceRegularRenameReview review,
+  ) async => throw UnsupportedError('Fake host does not support regular move.');
 
   @override
   Future<MobileWorkspaceRegularRenameReview> reviewWorkspaceRegularRename({
     required String workspaceId,
     required String relativePath,
     required String newName,
-  }) async => throw UnsupportedError('Fake host does not support regular rename.');
+  }) async =>
+      throw UnsupportedError('Fake host does not support regular rename.');
 
   @override
-  Future<String> renameWorkspaceRegularFile(MobileWorkspaceRegularRenameReview review) async =>
+  Future<String> renameWorkspaceRegularFile(
+    MobileWorkspaceRegularRenameReview review,
+  ) async =>
       throw UnsupportedError('Fake host does not support regular rename.');
 
   @override
@@ -204,14 +227,20 @@ mixin FakeWorkspaceFilesClient implements MobileCodexWorkspaceClient {
     required String workspaceId,
     required String relativePath,
     required bool isDirectory,
-  }) async => throw UnsupportedError('Fake Host does not support native recovery.');
-
-  @override
-  Future<MobileWorkspaceTrashEntry> moveWorkspaceNativeToTrash(MobileWorkspaceNativeTrashReview review, {bool allowCrossVolume = false}) async =>
+  }) async =>
       throw UnsupportedError('Fake Host does not support native recovery.');
 
   @override
-  Future<MobileWorkspaceTrashList> listWorkspaceNativeTrash(String workspaceId) async =>
+  Future<MobileWorkspaceTrashEntry> moveWorkspaceNativeToTrash(
+    MobileWorkspaceNativeTrashReview review, {
+    bool allowCrossVolume = false,
+  }) async =>
+      throw UnsupportedError('Fake Host does not support native recovery.');
+
+  @override
+  Future<MobileWorkspaceTrashList> listWorkspaceNativeTrash(
+    String workspaceId,
+  ) async =>
       throw UnsupportedError('Fake Host does not support native recovery.');
 
   @override
@@ -219,7 +248,8 @@ mixin FakeWorkspaceFilesClient implements MobileCodexWorkspaceClient {
     required String workspaceId,
     required MobileWorkspaceTrashEntry item,
     bool allowCrossVolume = false,
-  }) async => throw UnsupportedError('Fake Host does not support native recovery.');
+  }) async =>
+      throw UnsupportedError('Fake Host does not support native recovery.');
 
   @override
   Future<MobileWorkspaceTrashEntry> moveWorkspaceTextToTrash({
@@ -335,6 +365,7 @@ mixin FakeWorkspaceFilesClient implements MobileCodexWorkspaceClient {
   Future<MobileWorkspaceQuickOpenSession> startWorkspaceQuickOpen(
     String workspaceId, {
     String? cwd,
+    String? previousSessionId,
   }) async {
     calls.add('startWorkspaceQuickOpen $workspaceId');
     return MobileWorkspaceQuickOpenSession(

@@ -12,8 +12,12 @@ extension on _WorkspaceGitDiffPanelState {
       gitDiffRoot == null ||
           gitDiffRoot == widget.sourceControlScope.relativeRoot,
     );
+    final beside = isOpenBesideModifierPressed(Theme.of(context).platform)
+        ? widget.onOpenGitDiffBeside
+        : null;
     return _previewOpening.openWorkingTree(
-      onOpen: widget.onOpenGitDiff,
+      onOpen: beside ?? widget.onOpenGitDiff,
+      singleOpen: beside != null,
       relativePath: widget.sourceControlScope.toWorkspaceRelativePath(
         relativePath,
       ),
@@ -28,13 +32,22 @@ extension on _WorkspaceGitDiffPanelState {
     GitHistoryItem item,
     GitCommitChangeEntry entry,
   ) async {
+    final beside = isOpenBesideModifierPressed(Theme.of(context).platform)
+        ? widget.onOpenGitCommitDiffBeside
+        : null;
+    final onOpen = beside ?? widget.onOpenGitCommitDiff;
+    final sourceScope = widget.sourceControlScope;
+    final workspaceId = widget.workspace.id;
     try {
       final compare = await _commitCompareFor(item);
-      if (!mounted) {
+      if (!mounted ||
+          widget.workspace.id != workspaceId ||
+          widget.sourceControlScope.path != sourceScope.path) {
         return;
       }
       await _previewOpening.openCommitFile(
-        onOpen: widget.onOpenGitCommitDiff,
+        onOpen: onOpen,
+        singleOpen: beside != null,
         relativePath: widget.sourceControlScope.toWorkspaceRelativePath(
           entry.path,
         ),
@@ -61,6 +74,11 @@ final class _GitDiffPreviewOpening {
   String? _lastKey;
   DateTime? _lastAt;
 
+  void reset() {
+    _lastKey = null;
+    _lastAt = null;
+  }
+
   bool shouldKeep(String key) {
     final now = DateTime.now();
     if (_lastKey == key &&
@@ -82,6 +100,7 @@ final class _GitDiffPreviewOpening {
     required String? gitDiffRoot,
     required WorkspaceGitDiffScope scope,
     required bool preview,
+    bool singleOpen = false,
   }) {
     Future<void> open({required bool preview}) {
       return onOpen(
@@ -93,6 +112,11 @@ final class _GitDiffPreviewOpening {
       );
     }
 
+    if (singleOpen) {
+      // A second open would recompute the opposite pane after focus changes.
+      reset();
+      return open(preview: preview);
+    }
     if (!preview) {
       return open(preview: false);
     }
@@ -116,6 +140,7 @@ final class _GitDiffPreviewOpening {
     required String? subject,
     required String? message,
     required String keepKey,
+    bool singleOpen = false,
   }) async {
     Future<void> open({required bool preview}) {
       return onOpen(
@@ -132,6 +157,11 @@ final class _GitDiffPreviewOpening {
       );
     }
 
+    if (singleOpen) {
+      reset();
+      await open(preview: true);
+      return;
+    }
     await open(preview: true);
     if (shouldKeep(keepKey)) {
       await open(preview: false);

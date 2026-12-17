@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:alera/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera/src/features/workbench/application/workspace_search_service.dart';
+import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
+import 'package:alera/src/rust/api/workspace_files.dart' as files;
 import 'package:alera/src/rust/api/workspace_search.dart' as native;
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/features/workbench/application/workspace_search_controller.dart';
@@ -9,24 +11,107 @@ import 'package:alera/src/features/workbench/application/workspace_search_focus_
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_search_panel.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'visible search auto refreshes new and removed matches without Explorer',
+    (tester) async {
+      final service = _LivePanelSearchService();
+      final fileService = _SearchWatchFileService();
+      final container = ProviderContainer(
+        overrides: [
+          workspaceSearchServiceProvider.overrideWithValue(service),
+          workspaceFileServiceProvider.overrideWithValue(fileService),
+        ],
+      );
+      addTearDown(container.dispose);
+      final workspace = _workspace(id: 'live', path: '/workspace');
+      await _pumpSearchPanel(
+        tester,
+        container: container,
+        workspace: workspace,
+      );
+      final controller = container.read(
+        workspaceSearchControllerProvider(workspace.id).notifier,
+      );
+      controller.setQuery(workspace.path, 'needle');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(fileService.startedPaths, [workspace.path]);
+      expect(service.batches, hasLength(1));
+      service.batches.first.add(_liveSearchBatch('old.dart'));
+      await tester.pump();
+      expect(
+        find.textContaining('old.dart', findRichText: true),
+        findsOneWidget,
+      );
+      fileService.emit(['.git/objects/object']);
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(service.batches, hasLength(1));
+      fileService.emit(['old.dart', 'nested/new.dart']);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(service.batches, hasLength(2));
+      expect(
+        find.textContaining('old.dart', findRichText: true),
+        findsOneWidget,
+      );
+      service.batches.last.add(_liveSearchBatch('nested/new.dart'));
+      await tester.pump();
+      expect(find.textContaining('old.dart', findRichText: true), findsNothing);
+      expect(
+        find.textContaining('new.dart', findRichText: true),
+        findsOneWidget,
+      );
+      await _pumpSearchPanel(
+        tester,
+        container: container,
+        workspace: workspace,
+        visible: false,
+      );
+      await tester.pump();
+      expect(fileService.stoppedHandles, ['watch-1']);
+      fileService.emit(['after-hide.dart']);
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(service.batches, hasLength(2));
+      await tester.pumpWidget(const SizedBox.shrink());
+      for (final stream in service.batches) {
+        unawaited(stream.close());
+      }
+      unawaited(fileService.events.close());
+      await tester.pump();
+    },
+  );
+
   testWidgets('partial search rows render before the terminal batch', (
     tester,
   ) async {
     final service = _ProgressPanelService();
     final container = ProviderContainer(
-      overrides: [workspaceSearchServiceProvider.overrideWithValue(service)],
+      overrides: [
+        workspaceSearchServiceProvider.overrideWithValue(service),
+        workspaceFileServiceProvider.overrideWithValue(
+          _SearchWatchFileService(),
+        ),
+      ],
     );
     addTearDown(container.dispose);
     final workspace = _workspace(id: 'progress', path: '/workspace');
-    await _pumpSearchPanel(tester, container: container, workspace: workspace);
+    final opened = <WorkspaceSearchMatchTarget>[];
+    await _pumpSearchPanel(
+      tester,
+      container: container,
+      workspace: workspace,
+      onOpenMatch: opened.add,
+    );
     final controller = container.read(
       workspaceSearchControllerProvider(workspace.id).notifier,
     );
     controller.setQuery(workspace.path, 'needle');
+    await tester.pump();
     unawaited(controller.searchNow(workspace.path));
     await tester.pump();
     expect(find.text('Searching...'), findsOneWidget);
@@ -68,6 +153,21 @@ void main() {
     await tester.pump();
     expect(find.text('1 match in 1 file'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
+    final match = find.byWidgetPredicate(
+      (widget) => widget is RichText && widget.text.toPlainText() == 'needle',
+    );
+    expect(match, findsOneWidget);
+    await tester.tap(match);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.tap(match);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    expect(opened.map((target) => target.beside), [false, true]);
+    expect(opened.last.relativePath, 'src/main.rs');
+    expect(opened.last.line, 1);
+    expect(opened.last.column, 1);
+    expect(opened.last.matchLength, 6);
     unawaited(service.batches.close());
     await tester.pump();
   });
@@ -75,7 +175,13 @@ void main() {
   testWidgets(
     'file search refocus requests restore query focus and selection',
     (tester) async {
-      final container = ProviderContainer();
+      final container = ProviderContainer(
+        overrides: [
+          workspaceFileServiceProvider.overrideWithValue(
+            _SearchWatchFileService(),
+          ),
+        ],
+      );
       addTearDown(container.dispose);
       final workspace = _workspace(id: 'workspace-a', path: '/workspace-a');
       await _pumpSearchPanel(
@@ -219,6 +325,82 @@ void main() {
   });
 }
 
+native.WorkspaceSearchBatch _liveSearchBatch(String path) =>
+    native.WorkspaceSearchBatch(
+      files: [
+        native.WorkspaceSearchFileResult(
+          relativePath: path,
+          contentToken: 'token',
+          matches: [
+            native.WorkspaceSearchMatch(
+              id: path,
+              line: 1,
+              column: 1,
+              matchLength: 6,
+              lineContent: 'needle',
+            ),
+          ],
+        ),
+      ],
+      totalMatches: 1,
+      truncated: false,
+      done: true,
+    );
+
+class _LivePanelSearchService extends WorkspaceSearchService {
+  final batches = <StreamController<native.WorkspaceSearchBatch>>[];
+
+  @override
+  Stream<native.WorkspaceSearchBatch> searchBatches({
+    required native.WorkspaceSearchOptions options,
+    required String requestId,
+  }) {
+    final stream = StreamController<native.WorkspaceSearchBatch>();
+    batches.add(stream);
+    return stream.stream;
+  }
+
+  @override
+  Future<void> cancel({required String requestId}) async {}
+}
+
+class _SearchWatchFileService extends WorkspaceFileService {
+  final events =
+      StreamController<files.WorkspaceExplorerWatchBatch>.broadcast();
+  final startedPaths = <String>[];
+  final stoppedHandles = <String>[];
+
+  @override
+  Future<files.WorkspaceExplorerWatcherHandle> startExplorerWatcher({
+    required String workspacePath,
+  }) async {
+    startedPaths.add(workspacePath);
+    return files.WorkspaceExplorerWatcherHandle(
+      id: 'watch-${startedPaths.length}',
+    );
+  }
+
+  @override
+  Stream<files.WorkspaceExplorerWatchBatch> watchExplorerEvents({
+    required files.WorkspaceExplorerWatcherHandle handle,
+  }) => events.stream;
+
+  @override
+  Future<void> stopExplorerWatcher({
+    required files.WorkspaceExplorerWatcherHandle handle,
+  }) async {
+    stoppedHandles.add(handle.id);
+  }
+
+  void emit(List<String> paths) => events.add(
+    files.WorkspaceExplorerWatchBatch(
+      directoryRelativePaths: const [],
+      changedRelativePaths: paths,
+      coalescedEventCount: paths.length,
+    ),
+  );
+}
+
 class _ProgressPanelService extends WorkspaceSearchService {
   final batches = StreamController<native.WorkspaceSearchBatch>();
 
@@ -237,6 +419,7 @@ Future<void> _pumpSearchPanel(
   required ProviderContainer container,
   required Workspace workspace,
   bool visible = true,
+  ValueChanged<WorkspaceSearchMatchTarget>? onOpenMatch,
 }) {
   return tester.pumpWidget(
     UncontrolledProviderScope(
@@ -249,7 +432,7 @@ Future<void> _pumpSearchPanel(
             child: WorkspaceSearchPanel(
               workspace: workspace,
               visible: visible,
-              onOpenMatch: (_) {},
+              onOpenMatch: onOpenMatch ?? (_) {},
             ),
           ),
         ),

@@ -148,6 +148,7 @@ void main() {
         client: client,
         legacyRepository: legacy,
         beforeAccess: () async {
+          expect(client.requests, isEmpty);
           client.responses['runtimeSettings.get'] = <String, Object?>{
             'workspaceDirectory': '/migrated',
           };
@@ -157,7 +158,10 @@ void main() {
       final settings = await repository.load();
 
       expect(settings.general.workspaceDirectory, '/migrated');
-      expect(client.requests, <String>['runtimeSettings.get']);
+      expect(client.requests, <String>[
+        'desktopSettings.seedLocal',
+        'runtimeSettings.get',
+      ]);
     },
   );
 
@@ -267,6 +271,7 @@ void main() {
     );
 
     await migration.ensureMigrated();
+    final requestCount = client.requests.length;
     await migration.ensureMigrated();
 
     expect(legacyFactoryCalls, 1);
@@ -274,10 +279,80 @@ void main() {
     expect(runtimeWorkbench.workspaces[workspace.id], workspace);
     expect(runtimeWorkbench.tabs['tab-1']?.workspaceId, workspace.id);
     expect(runtimeWorkbench.layouts[workspace.id], isNotNull);
-    expect(client.requests, hasLength(19));
+    expect(client.requests, hasLength(requestCount));
     expect(
       client.requests.where((request) => request == 'runtimeSettings.update'),
       hasLength(4),
+    );
+    expect(
+      client.payloads['runtimeSettings.update']!.first,
+      isNot(contains('workspaceDirectory')),
+    );
+  });
+
+  test('RuntimeStateMigration preserves Host workspace root and removal policy', () async {
+    final client = _FakeRuntimeHostClient()
+      ..responses['runtimeSettings.get'] = <String, Object?>{
+        'workspaceDirectory': '/host/configured-worktrees',
+        'confirmWorkspaceRemoval': false,
+        'revision': 17,
+      }
+      ..metadataValues['settings.general.workspaceDirectory'] =
+          '/host/configured-worktrees'
+      ..metadataValues['settings.general.confirmWorkspaceRemoval'] = 'false';
+    final legacySettings = _MemorySettingsRepository();
+    legacySettings.settings = legacySettings.settings.copyWith(
+      general: legacySettings.settings.general.copyWith(
+        workspaceDirectory: '/legacy/stale-worktrees',
+        confirmWorkspaceRemoval: true,
+      ),
+    );
+    final migration = RuntimeStateMigration(
+      runtimeClient: client,
+      legacyRepositories: () async => RuntimeStateLegacyRepositories(
+        projectRepository: _MemoryProjectRepository(),
+        projectConfigRepository: _MemoryProjectConfigRepository(),
+        settingsRepository: legacySettings,
+        workbenchRepository: _MemoryWorkbenchRepository(),
+      ),
+      runtimeProjects: _MemoryProjectRepository(),
+      runtimeWorkbench: _MemoryWorkbenchRepository(),
+    );
+    await migration.ensureMigrated();
+    for (final patch in client.payloads['runtimeSettings.update']!) {
+      expect(patch, isNot(contains('workspaceDirectory')));
+      expect(patch, isNot(contains('confirmWorkspaceRemoval')));
+    }
+  });
+
+  test('RuntimeStateMigration seeds nonempty legacy root with Host revision', () async {
+    final client = _FakeRuntimeHostClient()
+      ..responses['runtimeSettings.get'] = <String, Object?>{'revision': 4};
+    final legacySettings = _MemorySettingsRepository();
+    legacySettings.settings = legacySettings.settings.copyWith(
+      general: legacySettings.settings.general.copyWith(
+        workspaceDirectory: '/legacy/worktrees',
+      ),
+    );
+    final migration = RuntimeStateMigration(
+      runtimeClient: client,
+      legacyRepositories: () async => RuntimeStateLegacyRepositories(
+        projectRepository: _MemoryProjectRepository(),
+        projectConfigRepository: _MemoryProjectConfigRepository(),
+        settingsRepository: legacySettings,
+        workbenchRepository: _MemoryWorkbenchRepository(),
+      ),
+      runtimeProjects: _MemoryProjectRepository(),
+      runtimeWorkbench: _MemoryWorkbenchRepository(),
+    );
+    await migration.ensureMigrated();
+    expect(
+      client.payloads['runtimeSettings.update']!.first,
+      containsPair('workspaceDirectory', '/legacy/worktrees'),
+    );
+    expect(
+      client.payloads['runtimeSettings.update']!.first,
+      containsPair('expectedRevision', 4),
     );
   });
 }
@@ -407,6 +482,7 @@ Map<String, Object?> _sshTargetJson({
 
 final class _FakeRuntimeHostClient implements RuntimeHostClient {
   final responses = <String, Object?>{};
+  final metadataValues = <String, String>{};
   final responseSequences = <String, List<Object?>>{};
   final requests = <String>[];
   final payloads = <String, List<Map<String, Object?>>>{};
@@ -424,6 +500,10 @@ final class _FakeRuntimeHostClient implements RuntimeHostClient {
     requests.add(type);
     payloads.putIfAbsent(type, () => <Map<String, Object?>>[]).add(payload);
     timeouts.putIfAbsent(type, () => <Duration?>[]).add(timeout);
+    if (type == 'runtimeMetadata.get' &&
+        metadataValues.containsKey(payload['key'])) {
+      return metadataValues[payload['key']];
+    }
     final sequence = responseSequences[type];
     if (sequence != null && sequence.isNotEmpty) {
       return sequence.removeAt(0);

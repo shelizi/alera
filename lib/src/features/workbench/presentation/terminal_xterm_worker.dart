@@ -748,6 +748,7 @@ final class _TerminalXtermWorkerTerminal extends Terminal {
   _TerminalXtermWorkerTerminal({
     required int maxLines,
     required TerminalTargetPlatform platform,
+    required bool windowsPtyMode,
     Set<int>? wordSeparators,
     void Function(String)? onTitleChange,
     void Function()? onBell,
@@ -756,6 +757,7 @@ final class _TerminalXtermWorkerTerminal extends Terminal {
   }) : super(
          maxLines: maxLines,
          reflowWithHiddenCursor: false,
+         windowsPtyMode: windowsPtyMode,
          preserveOrphanCombiningMarks: true,
          allowITerm2ClipboardCapture: false,
          allowKittyClipboard: false,
@@ -1464,6 +1466,7 @@ final class TerminalXtermWorker {
     required int rows,
     int maxLines = 1000,
     TerminalTargetPlatform platform = TerminalTargetPlatform.unknown,
+    bool windowsPtyMode = false,
     Set<int>? wordSeparators,
     TerminalXtermWorkerRetainedState? retainedState,
   }) async {
@@ -1479,6 +1482,7 @@ final class TerminalXtermWorker {
         platform.index,
         wordSeparators?.toList(growable: false),
         retainedState?._message,
+        windowsPtyMode,
       ],
       onError: errors.sendPort,
     );
@@ -1789,12 +1793,14 @@ void terminalXtermWorkerMain(List<Object?> initialization) {
   final rawRetainedState = initialization.length > 6
       ? initialization[6] as List?
       : null;
+  final windowsPtyMode = initialization.length > 7 && initialization[7] == true;
   final commands = ReceivePort();
   final effects = <List<Object?>>[];
   final parserGroundTracker = _RetainedParserGroundTracker();
   final terminal = _TerminalXtermWorkerTerminal(
     maxLines: maxLines,
     platform: platform,
+    windowsPtyMode: windowsPtyMode,
     wordSeparators: wordSeparators,
     onTitleChange: (title) =>
         effects.add(<Object?>[_effectTitleChanged, title]),

@@ -79,12 +79,20 @@ extension _WorkspaceGitDiffPanelHistoryLifecycle
   }
 
   Future<void> _openCommitDiff(GitHistoryItem item) async {
+    final beside = isOpenBesideModifierPressed(Theme.of(context).platform)
+        ? widget.onOpenGitCommitDiffBeside
+        : null;
+    final onOpen = beside ?? widget.onOpenGitCommitDiff;
+    final sourceScope = widget.sourceControlScope;
+    final workspaceId = widget.workspace.id;
     try {
       final compare = await _commitCompareFor(item);
-      if (!mounted) {
+      if (!mounted ||
+          widget.workspace.id != workspaceId ||
+          widget.sourceControlScope.path != sourceScope.path) {
         return;
       }
-      await widget.onOpenGitCommitDiff(
+      await onOpen(
         scope: .all,
         gitDiffRoot: widget.sourceControlScope.relativeRoot,
         commitOid: compare.summary.commitOid,

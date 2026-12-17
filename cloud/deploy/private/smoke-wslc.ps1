@@ -5,9 +5,11 @@
 # behavior here; keep smoke.sh for full Linux Compose policy acceptance.
 param(
     [Parameter(Mandatory=$true)][string]$CloudImage,
-    [Parameter(Mandatory=$true)][string]$ProxyImage
+    [Parameter(Mandatory=$true)][string]$ProxyImage,
+    [string]$PreviousCloudImage
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'smoke-wslc-relay.ps1')
 Add-Type -AssemblyName System.Net.Http
 function Wslc-Checked {
     & wslc.exe @args
@@ -19,8 +21,12 @@ function Require($condition, [string]$message) {
 $prefix = 'alera-wslc-qa-' + [Guid]::NewGuid().ToString('N').Substring(0, 12)
 $db = "$prefix-db"
 $secrets = "$prefix-secrets"
+$backups = "$prefix-backups"
+$diagnostics = "$prefix-diagnostics"
 $dbCreated = $false
 $secretsCreated = $false
+$backupsCreated = $false
+$diagnosticsCreated = $false
 $cloud = $null
 $proxy = $null
 $http = $null
@@ -38,38 +44,59 @@ $envArgs = @(
     '--env', 'ALERA_GITHUB_CLIENT_ID=',
     '--env', 'ALERA_GITHUB_CLIENT_SECRET_FILE='
 )
-$mounts = @('--volume', "${db}:/var/lib/alera-cloud", '--volume', "${secrets}:/run/secrets/alera:ro")
+$envArgs += @(
+    '--env', 'ALERA_PRIVATE_DIAGNOSTICS_DIR=/var/lib/alera-diagnostics',
+    '--env', 'ALERA_PRIVATE_HISTORY_SAMPLES=4',
+    '--env', 'ALERA_SQLITE_BACKUP_DIR=/var/lib/alera-backups'
+)
+$mounts = @('--volume', "${db}:/var/lib/alera-cloud", '--volume', "${secrets}:/run/secrets/alera:ro",
+    '--volume', "${backups}:/var/lib/alera-backups", '--volume', "${diagnostics}:/var/lib/alera-diagnostics")
 $identity = @('--user','65532:65532','--cap-drop','ALL','--memory','512m')
-function Private-Command {
-    Wslc-Checked run --rm --pull never @identity @mounts @envArgs $CloudImage @args
-}
 function Stop-Fixture {
     if ($script:proxy) {
         Wslc-Checked stop $script:proxy | Out-Null
+        Wslc-Checked rm $script:proxy | Out-Null
         $script:proxy = $null
     }
     if ($script:cloud) {
         Wslc-Checked stop $script:cloud | Out-Null
+        Wslc-Checked rm $script:cloud | Out-Null
         $script:cloud = $null
     }
 }
-function Start-Fixture([int]$generation) {
+function Start-Fixture([int]$generation,[string]$image=$CloudImage,[switch]$Restored) {
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
     $listener.Start()
     $port = $listener.LocalEndpoint.Port
     $listener.Stop()
     $c = "$prefix-cloud-$generation"
-    Wslc-Checked run --rm --detach --name $c --pull never @identity @mounts @envArgs --publish "127.0.0.1:${port}:8080" $CloudImage private serve | Out-Null
+    $settings = @($envArgs)
+    if($Restored){
+        $settings = @($settings | ForEach-Object {
+            switch -Exact ($_) {
+                'ALERA_SQLITE_PATH=/var/lib/alera-cloud/private.sqlite' { 'ALERA_SQLITE_PATH=/var/lib/alera-cloud/restored.sqlite' }
+                'ALERA_PRIVATE_DIAGNOSTICS_DIR=/var/lib/alera-diagnostics' { 'ALERA_PRIVATE_DIAGNOSTICS_DIR=/var/lib/alera-diagnostics/restored' }
+                'ALERA_SQLITE_BACKUP_DIR=/var/lib/alera-backups' { 'ALERA_SQLITE_BACKUP_DIR=' }
+                default { $_ }
+            }
+        })
+    }
+    Wslc-Checked run --detach --name $c --pull never @identity @mounts @settings --publish "127.0.0.1:${port}:8080" $image private serve | Out-Null
     $script:cloud = $c
     $ready = $false
     for($i=0;$i -lt 40;$i++){
-        & wslc.exe exec $c curl -fsS --max-time 3 http://127.0.0.1:6769/health 2>$null | Out-Null
-        if($LASTEXITCODE -eq 0){$ready=$true;break}
+        try {
+            & wslc.exe exec $c curl -fsS --max-time 3 http://127.0.0.1:6769/health 2>$null | Out-Null
+            if($LASTEXITCODE -eq 0){$ready=$true;break}
+        } catch {
+            # PowerShell 5 can turn native stderr into a terminating error.
+            # Preserve the bounded readiness loop and the container log.
+        }
         Start-Sleep -Seconds 1
     }
     Require $ready 'Cloud loopback health failed'
     $p = "$prefix-proxy-$generation"
-    Wslc-Checked run --rm --detach --name $p --pull never --user 65532:65532 --cap-drop ALL --memory 128m --network "container:$c" --entrypoint caddy $ProxyImage run --config /etc/caddy/Caddyfile --adapter caddyfile | Out-Null
+    Wslc-Checked run --detach --name $p --pull never --user 65532:65532 --cap-drop ALL --memory 128m --network "container:$c" --entrypoint caddy $ProxyImage run --config /etc/caddy/Caddyfile --adapter caddyfile | Out-Null
     $script:proxy = $p
     $script:origin = "http://127.0.0.1:$port"
     $ready = $false
@@ -85,6 +112,8 @@ function Start-Fixture([int]$generation) {
     Require ((Wslc-Checked exec $p id -u | Out-String).Trim() -eq '65532') 'Proxy must run nonroot'
     Wslc-Checked exec $c test -r /run/secrets/alera/signing-seed
     Wslc-Checked exec $p test ! -e /run/secrets/alera/signing-seed
+    Wslc-Checked exec $p test ! -e /var/lib/alera-backups
+    Wslc-Checked exec $p test ! -e /var/lib/alera-diagnostics
     foreach($cfg in @('Caddyfile','Caddyfile.https','Caddyfile.forwarded','alera-api.caddy')){
         Require ((Wslc-Checked exec $p stat -c '%a' "/etc/caddy/$cfg" | Out-String).Trim() -eq '444') 'Config file mode mismatch'
         Wslc-Checked exec $p test ! -w "/etc/caddy/$cfg"
@@ -103,17 +132,46 @@ function Request([string]$method,[string]$path,$value=$null,[string]$token='') {
         } finally { $res.Dispose() }
     } finally { $req.Dispose() }
 }
+function Cloud-Json {
+    (Wslc-Checked exec $cloud alera-cloud private @args | Out-String | ConvertFrom-Json)
+}
+function Wait-Observations([long]$After=0) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(60)
+    do {
+        $status = Cloud-Json status
+        $history = Cloud-Json history
+        $live = $status.liveRelay
+        if($live.state -eq 'fresh' -and $history.state -eq 'fresh' -and
+            $history.lastSampleAt -gt $After -and
+            $live.serverResources.residentBytes.value -gt 0 -and
+            $null -ne $live.serverResources.cpuPercent.value -and
+            $live.serverResources.databaseFreeBytes.value -gt 0 -and
+            $live.serverResources.backupFreeBytes.value -gt 0 -and
+            $live.serverResources.diagnosticsFreeBytes.value -gt 0 -and
+            $live.backupScheduler.successfulChecks -gt 0 -and
+            $live.backupScheduler.failureAlert -eq $false){
+            return $history
+        }
+        Start-Sleep -Seconds 1
+    } while([DateTime]::UtcNow -lt $deadline)
+    throw 'Fresh Linux resource, backup and history observations did not become available'
+}
 try {
     Wslc-Checked volume create $db | Out-Null
     $dbCreated=$true
     Wslc-Checked volume create $secrets | Out-Null
     $secretsCreated=$true
+    Wslc-Checked volume create $backups | Out-Null
+    $backupsCreated=$true
+    Wslc-Checked volume create $diagnostics | Out-Null
+    $diagnosticsCreated=$true
     # Random seed stays inside a disposable volume, never in logs/argv.
-    Wslc-Checked run --rm --pull never --volume "${db}:/fixture-db" --volume "${secrets}:/fixture-secrets" alpine:3.20 sh -ec 'umask 077; head -c 32 /dev/urandom | base64 | tr -- +/ -_ | tr -d = > /fixture-secrets/signing-seed; test $(wc -c < /fixture-secrets/signing-seed) -eq 44; chown -R 65532:65532 /fixture-db /fixture-secrets; chmod 700 /fixture-db /fixture-secrets; chmod 600 /fixture-secrets/signing-seed'
-    Private-Command private init
+    Wslc-Checked run --rm --pull never --volume "${db}:/fixture-db" --volume "${secrets}:/fixture-secrets" --volume "${backups}:/fixture-backups" --volume "${diagnostics}:/fixture-diagnostics" alpine:3.20 sh -ec 'umask 077; head -c 32 /dev/urandom | base64 | tr -- +/ -_ | tr -d = > /fixture-secrets/signing-seed; test $(wc -c < /fixture-secrets/signing-seed) -eq 44; mkdir /fixture-diagnostics/restored; chown -R 65532:65532 /fixture-db /fixture-secrets /fixture-backups /fixture-diagnostics; chmod 700 /fixture-db /fixture-secrets /fixture-backups /fixture-diagnostics /fixture-diagnostics/restored; chmod 600 /fixture-secrets/signing-seed'
+    $initialImage = if($PreviousCloudImage){$PreviousCloudImage}else{$CloudImage}
+    Wslc-Checked run --rm --pull never @identity @mounts @envArgs $initialImage private init
     # The test password is deliberately a disposable fixture, not a real credential.
     $password = 'disposable-local-fixture-password'
-    $accountJson = Wslc-Checked run --rm --pull never @identity @mounts @envArgs --entrypoint /bin/sh $CloudImage -c 'echo disposable-local-fixture-password | alera-cloud private local-account-add fixture@example.test'
+    $accountJson = Wslc-Checked run --rm --pull never @identity @mounts @envArgs --entrypoint /bin/sh $initialImage -c 'echo disposable-local-fixture-password | alera-cloud private local-account-add fixture@example.test'
     $account = ($accountJson | Out-String | ConvertFrom-Json).accountId
     Require (![string]::IsNullOrWhiteSpace($account)) 'Local account creation failed'
     $handler = [Net.Http.HttpClientHandler]::new()
@@ -121,7 +179,7 @@ try {
     $handler.AllowAutoRedirect=$false
     $http=[Net.Http.HttpClient]::new($handler)
     $http.Timeout=[TimeSpan]::FromSeconds(10)
-    Start-Fixture 1
+    Start-Fixture 1 $initialImage
     Wslc-Checked exec $proxy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
     Wslc-Checked exec --env ALERA_PRIVATE_DOMAIN=alera-smoke.invalid --env 'ALERA_PRIVATE_ALLOWED_CIDRS=127.0.0.1/32 ::1/128' $proxy caddy validate --config /etc/caddy/Caddyfile.https --adapter caddyfile
     Wslc-Checked exec --env ALERA_PRIVATE_TRUSTED_PROXY_IP=192.0.2.1 $proxy caddy validate --config /etc/caddy/Caddyfile.forwarded --adapter caddyfile
@@ -161,14 +219,65 @@ try {
     $reply=Request GET '/v1/configuration' $null $token
     Require ($reply.status -eq 200 -and ($reply.body|ConvertFrom-Json).head.revision -eq 1) 'Configuration or session did not persist'
     Write-Output 'PRIVATE_WSLC_SMOKE_OK: nonroot, shared loopback, secret isolation, local credentials, config, SQLite persistence, stable JWKS'
+    if($PreviousCloudImage){Write-Output 'WSLC_UPGRADE_OK: previous image data and session survived current image startup'}
+    $history = Wait-Observations
+    Require (@($history.samples).Count -ge 1) 'Missing history sample'
+    Require ($history.samples[-1].resources.residentBytes -gt 0) 'Missing historical resident memory'
+    $inventory = Cloud-Json backups
+    Require ($inventory.completedCount -ge 1 -and $inventory.verification -eq 'completionRecordsOnly') 'Scheduled backup inventory missing'
+    Wslc-Checked exec $cloud alera-cloud private dashboard /var/lib/alera-diagnostics/report.html
+    $report = Wslc-Checked exec $cloud cat /var/lib/alera-diagnostics/report.html | Out-String
+    Require ($report -match 'Process CPU history' -and $report -match 'Backup scheduler health' -and $report -notmatch '<script|https?://') 'Unexpected offline report'
+    Require ((Wslc-Checked exec $cloud stat -c '%a' /var/lib/alera-diagnostics/report.html | Out-String).Trim() -eq '600') 'Dashboard permissions mismatch'
+    Require ((Request GET '/v1/diagnostics').status -eq 404) 'Diagnostics route exposed'
+    $backup = Cloud-Json backup-sqlite /var/lib/alera-backups/manual.sqlite
+    $verified = Cloud-Json verify-sqlite-backup /var/lib/alera-backups/manual.sqlite
+    Require ($backup.accounts -eq 1 -and $verified.accounts -eq 1 -and $verified.configurationRevisions -eq 1 -and $verified.bytes -gt 0) 'Verified backup content mismatch'
+    $lastSampleAt = [long]$history.lastSampleAt
+    Write-Output 'WSLC_LINUX_DIAGNOSTICS_OK: native resource observations, history, dashboard, scheduled and manual verified backup'
+    Stop-Fixture
+    Start-Sleep -Seconds 2
+    Start-Fixture 3
+    $history = Wait-Observations $lastSampleAt
+    Require (@($history.samples).Count -ge 2 -and $history.samples[-1].continuous -eq $false) 'History restart boundary missing'
+    Require ((Cloud-Json backups).completedCount -eq $inventory.completedCount) 'Scheduled backup duplicated on restart'
+    Write-Output 'WSLC_HISTORY_RESTART_OK: persisted samples, separated process epochs and reused scheduled backup'
+    Invoke-RelayTransportSmoke $account $token 'wslc-smoke-runtime'
+    Stop-Fixture
+    $restored = (Wslc-Checked run --rm --pull never @identity @mounts @envArgs --entrypoint /bin/sh $CloudImage -ec 'ALERA_SQLITE_PATH=/var/lib/alera-cloud/restored.sqlite alera-cloud private restore-sqlite /var/lib/alera-backups/manual.sqlite confirm-offline' | Out-String | ConvertFrom-Json)
+    Require ($restored.requiresSignIn -and $restored.requiresDeviceApproval -and $restored.requiresAccountReview -and $restored.configurationRevisions -eq 1) 'Restore report does not require security review'
+    Start-Fixture 4 $CloudImage -Restored
+    $restoredStatus = Cloud-Json status
+    Require ($restoredStatus.database.accounts -eq 1 -and $restoredStatus.database.liveLoginFamilies -eq 0 -and $restoredStatus.database.relayEnabledDevices -eq 0 -and $restoredStatus.database.configurationRevisions -eq 1) 'Restore did not clear auth and approval state'
+    Require ((Request GET '/v1/configuration' $null $token).status -eq 401) 'Pre-restore session remained valid'
+    $reply = Request POST '/v1/auth/local/login' @{login='fixture@example.test';password=$password;clientId='wslc-smoke-runtime';clientKind='runtime';deviceName='Restored smoke'}
+    Require ($reply.status -eq 200) 'Restored local credentials failed'
+    $restoredToken = ($reply.body | ConvertFrom-Json).accessToken
+    $reply = Request GET '/v1/configuration' $null $restoredToken
+    Require ($reply.status -eq 200 -and ($reply.body | ConvertFrom-Json).head.revision -eq 1) 'Restored configuration missing'
+    Wslc-Checked exec $cloud test -f /var/lib/alera-cloud/private.sqlite
+    Write-Output 'WSLC_RESTORE_OK: new database, retained account and configuration, invalidated sessions and approvals, original preserved'
+} catch {
+    # These containers are disposable and contain fixture credentials only.
+    # Keep the original startup/acceptance failure visible before cleanup.
+    Write-Warning ("Fixture failed: " + $_.Exception.Message)
+    foreach($name in @($proxy,$cloud)){
+        if($name){
+            try { & wslc.exe logs --tail 30 $name }
+            catch { Write-Warning 'Unable to read fixture container log' }
+        }
+    }
+    throw
 } finally {
     if($http){$http.Dispose()}
     # Remove only our uniquely named fixture resources. Never prune.
     $cleanupErrors=0
     foreach($name in @($proxy,$cloud)){
-        if($name){& wslc.exe stop $name | Out-Null; if($LASTEXITCODE -ne 0){$cleanupErrors++}}
+        if($name){& wslc.exe rm --force $name | Out-Null; if($LASTEXITCODE -ne 0){$cleanupErrors++}}
     }
     if($secretsCreated){& wslc.exe volume remove $secrets | Out-Null; if($LASTEXITCODE -ne 0){$cleanupErrors++}}
+    if($backupsCreated){& wslc.exe volume remove $backups | Out-Null; if($LASTEXITCODE -ne 0){$cleanupErrors++}}
+    if($diagnosticsCreated){& wslc.exe volume remove $diagnostics | Out-Null; if($LASTEXITCODE -ne 0){$cleanupErrors++}}
     if($dbCreated){& wslc.exe volume remove $db | Out-Null; if($LASTEXITCODE -ne 0){$cleanupErrors++}}
     if($cleanupErrors -ne 0){throw "WSLC fixture cleanup incomplete: $prefix"}
     Write-Output 'WSLC_FIXTURE_CLEANED'

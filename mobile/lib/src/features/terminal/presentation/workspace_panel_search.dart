@@ -69,6 +69,8 @@ class WorkspacePanelSearch extends ConsumerWidget {
     Future<void> quickOpen() async {
       final path = await showWorkspaceFilePickerSheet(
         context,
+        watchClient: client,
+        workspaceId: workspaceId,
         start: () => client.startWorkspaceQuickOpen(workspaceId),
         search: (session, query) =>
             client.searchWorkspaceQuickOpen(session, query, limit: 100),
@@ -85,6 +87,7 @@ class WorkspacePanelSearch extends ConsumerWidget {
         workspaceId: workspaceId,
       ),
       cursorClient: client.supportsWorkspaceContentCursor ? client : null,
+      changeSource: client,
       readForReplace: (path) => loadWorkspaceTextPreview(
         (offset, length) => client.readWorkspaceFile(
           workspaceId: workspaceId,

@@ -4,7 +4,9 @@
 use super::{validate_ai_assist_settings, RuntimeAiAssistPromptSettings, RuntimeAiAssistSettings, AI_ASSIST_AGENTS};
 use anyhow::{bail, Result};
 pub use crate::native_ai_assist_contract::{NativeAiAssistEdit, NativeAiAssistSnapshot};
-use crate::native_ai_assist_contract::{NativeAiAssistOperation, NativeAiAssistOperationSettings};
+use crate::native_ai_assist_contract::{
+    is_supported_built_in_ai_assist_agent, NativeAiAssistOperation, NativeAiAssistOperationSettings,
+};
 use std::collections::HashMap;
 
 const COMMIT: &str = "commitMessage";
@@ -124,12 +126,26 @@ pub fn apply_native_ai_assist_edit(mut settings: RuntimeAiAssistSettings, edit: 
                 (!instructions.is_empty()).then(|| instructions.to_owned()));
         }
         NativeAiAssistEdit::Commit { agent, model, thinking, instructions } => {
-            if agent.as_deref().is_some_and(|agent| !matches!(agent, "codex" | "claude")) {
-                bail!("Native AI Commit supports Codex, Claude or inheritance");
+            if agent.as_deref().is_some_and(|agent| !is_supported_built_in_ai_assist_agent(agent)) {
+                bail!("Select a supported built-in agent or inheritance for Native AI Commit");
             }
             let model = checked_model(model)?;
             let thinking = checked_thinking(thinking)?;
-            if thinking.as_deref().is_some_and(|value| !matches!(value, "low" | "medium" | "high" | "xhigh" | "max")) {
+            if thinking.as_deref().is_some_and(|value| {
+                !matches!(
+                    value,
+                    "off"
+                        | "on"
+                        | "none"
+                        | "minimal"
+                        | "low"
+                        | "medium"
+                        | "high"
+                        | "xhigh"
+                        | "max"
+                        | "default"
+                )
+            }) {
                 bail!("Unsupported Native AI Commit reasoning level");
             }
             let effective_agent = agent.as_deref().unwrap_or(&settings.agent);

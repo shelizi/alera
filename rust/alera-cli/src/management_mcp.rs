@@ -1,15 +1,15 @@
-//! ACP management MCP has a separate catalog and Host-verified generation.
-//! Never fall back to the ordinary Terminal-backed MCP server.
+//! Management extensions to the shared Alera MCP server. The same Workbench
+//! tools use an independently verified management generation, not a PTY.
 use crate::{
     cli::RuntimeDirArgs,
-    mcp::{read_mcp_line, rpc_error, McpLine},
+    mcp::rpc_error,
     runtime_host_client::RuntimeHostRpcClient,
 };
 use serde_json::{json, Map, Value};
-use tokio::io::{self, AsyncWriteExt, BufReader};
 
 const TOKEN_ENV: &str = "ALERA_MANAGEMENT_MCP_TOKEN";
 const GENERATION_ENV: &str = "ALERA_MANAGEMENT_MCP_GENERATION";
+pub(crate) const COMPAT_ENV: &str = "ALERA_MANAGEMENT_MCP_COMPAT";
 const VERSION: &str = "2025-06-18";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,7 +94,58 @@ pub(crate) fn catalog() -> Value {
             "annotations":{"readOnlyHint":true,"destructiveHint":false}})
     }).collect::<Vec<_>>();
     tools.extend(extra_catalog());
+    tools.retain(|tool| !shared_tool(tool["name"].as_str().unwrap_or_default()));
+    for mut tool in crate::mcp::tool_definitions() {
+        let name = tool["name"].as_str().unwrap_or_default().to_owned();
+        if !shared_tool(&name) { continue; }
+        if crate::mcp::management_workspace_argument(&name) || crate::mcp::management_requires_workspace(&name) {
+            tool["inputSchema"]["properties"]["workspaceId"] = json!({
+                "type":"string","minLength":1,"maxLength":128,
+                "description":"Exact active workspace for a global Management Agent."
+            });
+            if crate::mcp::management_requires_workspace(&name) {
+                let schema = tool["inputSchema"].as_object_mut().expect("object schema");
+                let required = schema.entry("required").or_insert_with(|| json!([]));
+                if let Some(fields) = required.as_array_mut() {
+                    if !fields.iter().any(|field| field == "workspaceId") {
+                        fields.push(json!("workspaceId"));
+                    }
+                }
+            }
+        }
+        tools.push(tool);
+    }
     json!({"tools":tools})
+}
+
+fn shared_tool(name: &str) -> bool {
+    crate::mcp::supported_tool(name)
+        && !matches!(name, "alera.list_settings" | "alera.get_setting")
+}
+
+// Keep the canonical Host catalog and validation unchanged. Only adapters
+// that need compatibility receive model-safe names and a schema alias.
+pub(crate) fn client_catalog(mut result: Value, compat: bool) -> Value {
+    if compat {
+        if let Some(tools) = result["tools"].as_array_mut() {
+            for tool in tools {
+                if let Some(name) = tool["name"].as_str().and_then(|s| s.strip_prefix("alera.")) {
+                    tool["name"] = json!(format!("alera_{name}"));
+                    tool["parameters"] = tool["inputSchema"].clone();
+                }
+            }
+        }
+    }
+    result
+}
+
+fn canonical_tool(name: &str, compat: bool) -> std::borrow::Cow<'_, str> {
+    if compat {
+        if let Some(suffix) = name.strip_prefix("alera_") {
+            return std::borrow::Cow::Owned(format!("alera.{suffix}"));
+        }
+    }
+    std::borrow::Cow::Borrowed(name)
 }
 
 #[derive(Debug)]
@@ -118,6 +169,20 @@ pub(crate) enum ExtraRequest {
         tab_id: String,
         handle: String,
         text: String,
+    },
+    TerminalInput {
+        workspace_id: String,
+        tab_id: String,
+        handle: String,
+        mode: crate::management_actions::TerminalInputMode,
+        text: String,
+    },
+    ReadTerminalOutput {
+        workspace_id: String,
+        tab_id: String,
+        handle: String,
+        cursor: Option<u64>,
+        max_bytes: usize,
     },
     ResumeSession {
         provider: String,
@@ -151,16 +216,22 @@ fn extra_catalog() -> Vec<Value> {
             json!({"query":{"type":"string","maxLength":512},"limit":{"type":"integer","minimum":1,"maximum":100}}),&[],true),
         schema("alera.get_setting","Read one exact reviewed shared setting. Does not claim desktop rendering is acknowledged.",
             json!({"path":string()}),&["path"],true),
-        schema("alera.propose_settings","Propose one atomic batch of safe setting edits. Host reads actual prior values; the user must approve the exact proposal in the desktop. Never claim applied until get_action_status confirms it.",
+        schema("alera.propose_settings","Apply one validated atomic batch of safe setting edits using current Host values. Direct mode applies the action automatically; manual mode returns a pending proposal. Check the exact action receipt before claiming success.",
             json!({"changes":{"type":"array","minItems":1,"maxItems":12,"items":{"type":"object",
                 "properties":{"path":string(),"value":{"type":["boolean","integer","number","string"]}},
                 "required":["path","value"],"additionalProperties":false}}}),&["changes"],false),
-        schema("alera.propose_open_terminal","Propose opening a real new Terminal in the exact active registered workspace, using Host shell defaults. No command execution. User desktop approval is required.",
+        schema("alera.propose_open_terminal","Open a real Terminal in the exact active registered workspace using Host shell defaults. No command execution. Direct mode applies automatically; manual mode returns a pending proposal.",
             json!({"workspaceId":string()}),&["workspaceId"],false),
-        schema("alera.propose_agent_message","Propose sending an exact text instruction to a verified idle Agent conversation in a running Terminal. Requires human approval. No raw shell input, automatic retries or answering approval prompts. A delivered receipt only means the PTY write completed, not Agent task completion.",
+        schema("alera.propose_agent_message","Send an exact text instruction to a verified idle Agent conversation in a running Terminal. Direct mode applies automatically; manual mode returns a pending proposal. No raw shell input, automatic retries or answering approval prompts. A delivered receipt only means the PTY write completed, not Agent task completion.",
             json!({"workspaceId":string(),"tabId":string(),"handle":string(),"text":{"type":"string","minLength":1,"maxLength":4096}}),
             &["workspaceId","tabId","handle","text"],false),
-        schema("alera.propose_resume_session","Propose resuming an exact original Claude or Codex native conversation using a configured matching Agent profile and account. Desktop approval and native source verification are required; no initial prompt is injected.",
+        schema("alera.propose_terminal_input","Input to an exact running Terminal or custom Agent. For ordinary/custom terminals, use type for single-line literal text without Enter, submit for single-line text followed by Enter (or explicit empty Enter), and interrupt for the Host-selected interrupt. For recognized Agents, use a complete nonempty submit through the verified idle prompt path or verified interrupt; standalone type/Enter cannot bypass approval prompts. Direct/manual mode follows existing Management preferences. Inspect the exact receipt; no automatic replay.",
+            json!({"workspaceId":string(),"tabId":string(),"handle":string(),"mode":{"type":"string","enum":["type","submit","interrupt"]},"text":{"type":"string","maxLength":4096}}),
+            &["workspaceId","tabId","handle","mode"],false),
+        schema("alera.read_terminal_output","Read bounded untrusted live scrollback for an exact registered Terminal, including ordinary shells and custom Agents. Output is not proof of task completion.",
+            json!({"workspaceId":string(),"tabId":string(),"handle":string(),"cursor":{"type":"integer","minimum":0},"maxBytes":{"type":"integer","minimum":1,"maximum":8192}}),
+            &["workspaceId","tabId","handle"],true),
+        schema("alera.propose_resume_session","Resume an exact original Claude or Codex native conversation using a configured matching Agent profile and account. Native source verification is required. Direct mode applies automatically; manual mode returns a pending proposal. No initial prompt is injected.",
             json!({"provider":{"type":"string","enum":["claude","codex"]},"accountId":account_key(),"projectId":string(),
                 "workspaceId":string(),"profileId":string(),"providerSessionId":{"type":"string","format":"uuid"}}),
             &["provider","accountId","projectId","workspaceId","profileId","providerSessionId"],false),
@@ -188,6 +259,8 @@ impl ExtraRequest {
             "alera.propose_settings" => &["changes"],
             "alera.propose_open_terminal" => &["workspaceId"],
             "alera.propose_agent_message" => &["workspaceId", "tabId", "handle", "text"],
+            "alera.propose_terminal_input" => &["workspaceId", "tabId", "handle", "mode", "text"],
+            "alera.read_terminal_output" => &["workspaceId", "tabId", "handle", "cursor", "maxBytes"],
             "alera.propose_resume_session" => &[
                 "provider",
                 "accountId",
@@ -319,6 +392,42 @@ impl ExtraRequest {
                     text,
                 }
             }
+            "alera.propose_terminal_input" => {
+                use crate::management_actions::TerminalInputMode;
+                let mode = match args.get("mode").and_then(Value::as_str) {
+                    Some("type") => TerminalInputMode::Type,
+                    Some("submit") => TerminalInputMode::Submit,
+                    Some("interrupt") => TerminalInputMode::Interrupt,
+                    _ => return Err("Invalid terminal input mode"),
+                };
+                let text = match args.get("text") {
+                    None => "",
+                    Some(value) => value.as_str().ok_or("Expected terminal input text")?,
+                };
+                if text.len() > 4096
+                    || text.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+                    || (mode == TerminalInputMode::Type && text.is_empty())
+                    || (mode == TerminalInputMode::Interrupt && !text.is_empty()) {
+                    return Err("Invalid terminal input text or mode");
+                }
+                Self::TerminalInput {
+                    workspace_id: required("workspaceId")?,
+                    tab_id: required("tabId")?,
+                    handle: required("handle")?,
+                    mode,
+                    text: text.to_owned(),
+                }
+            }
+            "alera.read_terminal_output" => Self::ReadTerminalOutput {
+                workspace_id: required("workspaceId")?,
+                tab_id: required("tabId")?,
+                handle: required("handle")?,
+                cursor: args.get("cursor").map(|v| v.as_u64().ok_or("Invalid terminal cursor")).transpose()?,
+                max_bytes: match args.get("maxBytes") {
+                    None => 4096,
+                    Some(value) => value.as_u64().filter(|n| (1..=8192).contains(n)).ok_or("Invalid terminal output limit")? as usize,
+                },
+            },
             "alera.propose_resume_session" => {
                 let provider = required("provider")?;
                 if !matches!(provider.as_str(), "claude" | "codex") {
@@ -488,12 +597,16 @@ impl InventoryQuery {
     }
 }
 
-struct Auth {
+pub(crate) struct Auth {
     generation: String,
     token: zeroize::Zeroizing<String>,
 }
 
 impl Auth {
+    pub(crate) fn proof(&self) -> Value {
+        json!({"generation":self.generation,"capability":self.token.as_str()})
+    }
+
     fn from_environment() -> Option<Self> {
         let generation = std::env::var(GENERATION_ENV).ok()?;
         let token = zeroize::Zeroizing::new(std::env::var(TOKEN_ENV).ok()?);
@@ -512,36 +625,16 @@ pub(crate) async fn serve(runtime: &RuntimeDirArgs) -> i32 {
         eprintln!("Alera management MCP requires a live Host capability.");
         return 1;
     };
-    let mut input = BufReader::new(io::stdin());
-    let mut output = io::stdout();
-    let mut client = None;
-    loop {
-        let response = match read_mcp_line(&mut input).await {
-            Ok(Some(McpLine::Data(line))) => dispatch(&line, runtime, &auth, &mut client).await,
-            Ok(Some(McpLine::Oversized)) => {
-                Some(rpc_error(Value::Null, -32600, "MCP request is too large"))
-            }
-            Ok(Some(McpLine::InvalidUtf8)) => Some(rpc_error(Value::Null, -32700, "Invalid UTF-8")),
-            Ok(None) => return 0,
-            Err(_) => return 1,
-        };
-        if let Some(response) = response {
-            let Ok(mut frame) = serde_json::to_vec(&response) else {
-                return 1;
-            };
-            frame.push(b'\n');
-            if output.write_all(&frame).await.is_err() || output.flush().await.is_err() {
-                return 1;
-            }
-        }
-    }
+    let compat = std::env::var(COMPAT_ENV).as_deref() == Ok("1");
+    crate::mcp::serve_scoped(runtime, Some((&auth, compat))).await
 }
 
-async fn dispatch(
+pub(crate) async fn dispatch(
     line: &str,
     runtime: &RuntimeDirArgs,
     auth: &Auth,
     client: &mut Option<RuntimeHostRpcClient>,
+    compat: bool,
 ) -> Option<Value> {
     let request: Value = match serde_json::from_str(line) {
         Ok(v) => v,
@@ -561,12 +654,12 @@ async fn dispatch(
         Some("initialize") => {
             json!({"protocolVersion":VERSION,"capabilities":{"tools":{"listChanged":false}},
             "serverInfo":{"name":"alera-management","version":env!("CARGO_PKG_VERSION")},
-            "instructions":"Global Alera inventory, shared settings assistance, and reviewed management proposals. Requires a live management capability. Proposals are not execution; only explicit desktop approval may apply them. Poll the exact action receipt; never claim success from a pending proposal."})
+            "instructions":"Shared Alera MCP tools and global management extensions. Requires a live management capability and exact workspace or Agent identities for scoped operations. Direct mode is enabled by default; manual mode may return pending proposals. Check the exact action receipt and never claim success from a pending proposal."})
         }
         Some("ping") => json!({}),
         Some("tools/list") => {
             match call_host(runtime, auth, client, "managementMcp.catalog", None, None).await {
-                Ok(result) => result,
+                Ok(result) => client_catalog(result, compat),
                 Err(_) => {
                     return Some(rpc_error(
                         id,
@@ -580,10 +673,20 @@ async fn dispatch(
             let Some(name) = request["params"]["name"].as_str() else {
                 return Some(rpc_error(id, -32602, "Tool name is required"));
             };
+            let canonical = canonical_tool(name, compat);
+            let name = canonical.as_ref();
             let args = request["params"]
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
+            if shared_tool(name) {
+                let result = crate::mcp::execute_scoped_tool(name, &args, runtime, client, Some(auth)).await;
+                let result = match result {
+                    Ok(value) => json!({"content":[{"type":"text","text":value.to_string()}],"structuredContent":value,"isError":false}),
+                    Err(error) => json!({"content":[{"type":"text","text":error}],"isError":true}),
+                };
+                return Some(json!({"jsonrpc":"2.0","id":id,"result":result}));
+            }
             let validation = match InventoryKind::from_name(name) {
                 Some(kind) => InventoryQuery::parse(kind, &args).map(|_| ()),
                 None => ExtraRequest::parse(name, &args).map(|_| ()),
@@ -625,7 +728,12 @@ async fn call_host(
     let result=async{
         if client.is_none(){*client=RuntimeHostRpcClient::connect(&crate::runtime_dir(runtime)).await?;}
         let connected=client.as_mut().ok_or_else(||anyhow::anyhow!("Management Host unavailable"))?;
-        connected.request_value(method,&json!({"generation":auth.generation,"capability":auth.token.as_str(),"tool":tool,"arguments":args})).await
+        let deadline = match tool {
+            Some(name) if name.starts_with("alera.propose_") => 180_000,
+            Some("alera.search_agent_sessions") => 60_000,
+            _ => 3_000,
+        };
+        connected.request_value_with_deadline(method,&json!({"generation":auth.generation,"capability":auth.token.as_str(),"tool":tool,"arguments":args}), deadline).await
     }.await;
     if result.is_err() {
         *client = None;
@@ -637,17 +745,76 @@ async fn call_host(
 mod tests {
     use super::*;
     #[test]
+    fn management_navigation_schema_requires_explicit_workspace_without_changing_terminal_schema() {
+        let unified = catalog();
+        let originals = crate::mcp::tool_definitions();
+        for name in ["alera.open_file", "alera.reveal_file", "alera.focus_workspace",
+            "alera.select_tab", "alera.open_git_graph", "alera.compare_branches",
+            "alera.create_workspace", "alera.search_agents", "alera.update_setting"] {
+            let schema = &unified["tools"].as_array().unwrap().iter()
+                .find(|tool| tool["name"] == name).unwrap()["inputSchema"];
+            let required = schema["required"].as_array().unwrap();
+            assert_eq!(required.iter().filter(|field| *field == "workspaceId").count(), 1);
+            assert_eq!(schema["properties"]["workspaceId"]["minLength"], 1);
+        }
+        for name in ["alera.open_file", "alera.reveal_file"] {
+            let original = originals.iter().find(|tool| tool["name"] == name).unwrap();
+            assert!(!original["inputSchema"]["required"].as_array().unwrap()
+                .iter().any(|field| field == "workspaceId"));
+        }
+        let context = unified["tools"].as_array().unwrap().iter()
+            .find(|tool| tool["name"] == "alera.get_context").unwrap();
+        assert!(context["inputSchema"]["required"].is_null());
+    }
+    #[test]
+    fn compatibility_catalog_keeps_exact_host_tools_and_schema() {
+        let standard = catalog();
+        assert_eq!(client_catalog(standard.clone(), false), standard);
+        let compatible = client_catalog(standard.clone(), true);
+        let original = standard["tools"].as_array().unwrap();
+        let exposed = compatible["tools"].as_array().unwrap();
+        assert_eq!(original.len(), exposed.len());
+        let mut names = std::collections::HashSet::new();
+        for (tool, alias) in original.iter().zip(exposed) {
+            let name = alias["name"].as_str().unwrap();
+            assert!(name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
+            assert!(names.insert(name));
+            assert_eq!(
+                canonical_tool(name, true).as_ref(),
+                tool["name"].as_str().unwrap()
+            );
+            assert_eq!(alias["parameters"], tool["inputSchema"]);
+            assert_eq!(alias["inputSchema"], tool["inputSchema"]);
+            assert_eq!(alias["annotations"], tool["annotations"]);
+            assert!(alias["parameters"].is_object());
+        }
+        assert!(InventoryKind::from_name(&canonical_tool("alera_list_terminals", true)).is_some());
+        assert!(InventoryKind::from_name(&canonical_tool("alera_list_terminals", false)).is_none());
+        assert!(
+            ExtraRequest::parse(&canonical_tool("alera_execute_command", true), &json!({}))
+                .is_err()
+        );
+        assert!(ExtraRequest::parse(
+            &canonical_tool("alera_propose_open_terminal", true),
+            &json!({"workspaceId":"w","command":"echo x"})
+        )
+        .is_err());
+    }
+    #[test]
     fn catalog_has_only_inventory_and_reviewed_actions() {
         let tools = catalog();
         let tools = tools["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 13);
+        assert_eq!(tools.len(), 34);
         for tool in tools {
             let name = tool["name"].as_str().unwrap();
             if name.starts_with("alera.propose_") {
                 assert_eq!(tool["annotations"]["readOnlyHint"], false);
-            } else {
+            } else if !shared_tool(name) {
                 assert_eq!(tool["annotations"]["readOnlyHint"], true);
             }
+        }
+        for original in crate::mcp::tool_definitions() {
+            assert_eq!(tools.iter().filter(|tool| tool["name"] == original["name"]).count(), 1);
         }
         assert!(ExtraRequest::parse("alera.execute_command", &json!({})).is_err());
         assert!(ExtraRequest::parse(

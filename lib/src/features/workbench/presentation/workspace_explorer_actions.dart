@@ -733,6 +733,7 @@ extension _WorkspaceExplorerActions on _WorkspaceExplorerState {
     bool refreshGitStatus = true,
     bool refreshQuickOpen = true,
     bool deferTreeRebuild = false,
+    Future<void>? pendingGitRefresh,
   }) async {
     final generation = _nativeProjectionGeneration;
     final workspacePath = widget.workspace.path;
@@ -745,7 +746,7 @@ extension _WorkspaceExplorerActions on _WorkspaceExplorerState {
           workspacePath != widget.workspace.path) {
         return;
       }
-      await _loadDirectory(relativePath);
+      await _loadDirectory(relativePath, pendingGitRefresh: pendingGitRefresh);
       if (!mounted ||
           generation != _nativeProjectionGeneration ||
           workspacePath != widget.workspace.path) {

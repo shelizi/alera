@@ -20,8 +20,10 @@ import 'package:alera/src/features/external_editor/application/external_editor_p
 import 'package:alera/src/features/external_editor/domain/external_editor_launcher.dart';
 import 'package:alera/src/features/external_editor/domain/external_editor_spec.dart';
 import 'package:alera/src/features/external_editor/presentation/external_editor_menu_entries.dart';
+import 'package:alera/src/features/keyboard/domain/key_chord.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_controller_state.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_directory_read_batch.dart';
+import 'package:alera/src/features/workbench/application/workspace_explorer_git_badge_queue.dart';
 import 'package:alera/src/features/workbench/infra/workspace_explorer_expansion_store.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_git_snapshot_refresh.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_flatten_strategy.dart';
@@ -29,6 +31,7 @@ import 'package:alera/src/features/workbench/application/workspace_explorer_node
 import 'package:alera/src/features/workbench/application/workspace_explorer_projection_index.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_reveal.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_watch_refresh_queue.dart';
+import 'package:alera/src/features/workbench/application/workspace_explorer_warm_cache.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
 import 'package:alera/src/features/workbench/application/windows_file_drag.dart';
 import 'package:alera/src/features/workbench/application/workspace_folder_opener.dart';
@@ -115,6 +118,7 @@ class const WorkspaceExplorer({
   required final bool showHiddenFiles,
   required final ValueChanged<bool> onShowHiddenFilesChanged,
   required final ValueChanged<String> onOpenFile,
+  final ValueChanged<String>? onOpenFileBeside,
   final ValueChanged<String>? onOpenFilePermanently,
   final ValueChanged<String>? onOpenFileInAlera,
   required final Future<void> Function(
@@ -184,6 +188,11 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
         maxWait: const Duration(seconds: 5),
       );
   final _directoryReadBatch = WorkspaceExplorerDirectoryReadBatch();
+  final _directoryReadRevisions = <String, int>{};
+  int _directoryReadRevision = 0;
+  late final _gitBadgeQueue = WorkspaceExplorerGitBadgeQueue(
+    reconcileAll: _reconcileAllLoadedGitBadges,
+  );
   Set<String>? _lastSyncedWatchedDirectories;
   late final WorkspaceFileService _workspaceFiles;
   late final EditorSessionRegistry _editorSessions;
@@ -254,6 +263,7 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
       trackExpansionChanges: true,
       incrementalStateRetention: true,
     );
+    _restoreWarmProjection();
     unawaited(_bootstrapExplorer());
   }
 
@@ -267,7 +277,12 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
   void didUpdateWidget(covariant WorkspaceExplorer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.workspace.id != widget.workspace.id ||
-        oldWidget.workspace.path != widget.workspace.path) {
+        oldWidget.workspace.path != widget.workspace.path ||
+        oldWidget.workspace.hostId != widget.workspace.hostId ||
+        oldWidget.workspace.projectId != widget.workspace.projectId ||
+        oldWidget.workspace.instanceId != widget.workspace.instanceId ||
+        oldWidget.workspace.createdAt != widget.workspace.createdAt) {
+      _saveWarmProjection(oldWidget);
       _saveWorkspaceUiState(oldWidget.workspace);
       _workspaceUiStateReady = false;
       _loading = true;
@@ -301,6 +316,7 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
         trackExpansionChanges: true,
         incrementalStateRetention: true,
       );
+      _restoreWarmProjection();
       unawaited(_restartExplorer());
     } else if (oldWidget.workspace.branch != widget.workspace.branch) {
       unawaited(_reloadForModeChange());
@@ -313,6 +329,7 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
   @override
   void dispose() {
     _treeRevealGeneration++;
+    _saveWarmProjection(widget);
     _saveWorkspaceUiState(widget.workspace);
     unawaited(_stopNativeWatcher());
     _watchRefreshQueue.dispose();
@@ -795,7 +812,10 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
     }
   }
 
-  Future<void> _loadDirectory(String relativePath) {
+  Future<void> _loadDirectory(
+    String relativePath, {
+    Future<void>? pendingGitRefresh,
+  }) {
     final key = (
       generation: _nativeProjectionGeneration,
       workspacePath: widget.workspace.path,
@@ -811,6 +831,10 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
         key.workspacePath == widget.workspace.path;
     return _directoryReadBatch.request(key, () async {
       if (!isCurrent()) return;
+      final revision = ++_directoryReadRevision;
+      _directoryReadRevisions[relativePath] = revision;
+      bool isLatest() =>
+          isCurrent() && _directoryReadRevisions[relativePath] == revision;
       final rawChildren = await _workspaceFiles.listChildren(
         workspacePath: key.workspacePath,
         relativePath: key.relativePath,
@@ -819,12 +843,36 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
       );
       // A worktree switch or mode refresh may retire this listing. Never
       // attach its rows to a newer projection, even for the same path.
-      if (!isCurrent()) return;
+      if (!isLatest()) return;
+      final snapshot = _gitStatusSnapshot;
       await _replaceDirectoryChildren(
         key.relativePath,
         rawChildren,
-        _gitStatusSnapshot,
+        snapshot,
+        accept: isLatest,
       );
+      if (pendingGitRefresh == null ||
+          !isLatest() ||
+          !_childrenByDirectory.containsKey(relativePath)) {
+        return;
+      }
+      // Publish file structure without waiting for Git. If the Git scan is
+      // slower, reconcile the same listing with the new badges afterwards,
+      // without a second filesystem read or blocking the watcher queue.
+      _gitBadgeQueue.enqueue(relativePath, pendingGitRefresh, () async {
+        bool canReconcile() =>
+            isLatest() && _childrenByDirectory.containsKey(relativePath);
+        if (!canReconcile() || identical(snapshot, _gitStatusSnapshot)) {
+          return;
+        }
+        await _replaceDirectoryChildren(
+          relativePath,
+          rawChildren,
+          _gitStatusSnapshot,
+          accept: canReconcile,
+        );
+        if (canReconcile()) _publishPendingTreeStructure();
+      });
     });
   }
 
@@ -925,11 +973,22 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
   );
 
   Future<void> _handlePrimaryTap(tree.VisibleNode node) async {
+    final entry = _entryByNodeId[node.id];
+    final openBeside = widget.onOpenFileBeside;
+    if (openBeside != null &&
+        entry != null &&
+        !_isDirectoryEntry(entry) &&
+        isOpenBesideModifierPressed(Theme.of(context).platform)) {
+      _select(node);
+      _lastOpenedFilePath = null;
+      _lastOpenedFileAt = null;
+      openBeside(entry.relativePath);
+      return;
+    }
     if (_handleModifiedSelection(node)) {
       return;
     }
     _select(node);
-    final entry = _entryByNodeId[node.id];
     if (_isDirectoryEntry(entry)) {
       await _toggleDirectory(node);
       return;
@@ -1114,11 +1173,13 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
     );
     final store = _expansionStore;
     if (store != null) {
-      unawaited(store.save(workspace, snapshot.expandedDirectories).catchError(
-        (Object error) {
+      unawaited(
+        store.save(workspace, snapshot.expandedDirectories).catchError((
+          Object error,
+        ) {
           debugPrint('Explorer expansion not saved: $error');
-        },
-      ));
+        }),
+      );
     }
   }
 
@@ -1162,6 +1223,7 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
   void _onFilterChanged(String value, {bool refreshIndex = true}) {
     _controller.filterQuery = '';
     final query = value.trim();
+    final preserveMatches = !refreshIndex && _activeFilterQuery == query;
     if (_activeFilterQuery != query) {
       _activeFilterQuery = query;
       _filterSelectedPaths.clear();
@@ -1209,7 +1271,11 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
       includeDirectories: true,
     );
     setState(() {
-      _filterMatches = cached ?? const <native.WorkspaceQuickOpenMatch>[];
+      _filterMatches =
+          cached ??
+          (preserveMatches
+              ? _filterMatches
+              : const <native.WorkspaceQuickOpenMatch>[]);
       _filterLoading = cached == null;
       _filterError = null;
     });
@@ -1353,6 +1419,21 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
   }
 
   void _handleFilteredPrimaryTap(String path) {
+    final openBeside = widget.onOpenFileBeside;
+    if (openBeside != null &&
+        !_isDirectoryEntry(_visibleEntryForPath(path)) &&
+        isOpenBesideModifierPressed(Theme.of(context).platform)) {
+      _filterSelectedPaths
+        ..clear()
+        ..add(path);
+      _filterSelectionAnchor = path;
+      _lastOpenedFilePath = null;
+      _lastOpenedFileAt = null;
+      setState(() {});
+      openBeside(path);
+      unawaited(_revealPathInTree(path));
+      return;
+    }
     final keyboard = HardwareKeyboard.instance;
     if (keyboard.isShiftPressed && _filterSelectionAnchor != null) {
       final entries = _visibleFilteredEntries();

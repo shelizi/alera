@@ -176,17 +176,28 @@ class _MobileAgentDashboardScreenState
       onTap: () => _openAgent(entry),
       onContext: () => _showContext(entry),
       showSteer: canSteer,
-      onSteer: canSteer && entry.presence.canSteer && !_mutating && !_opening
+      onSteer:
+          canSteer &&
+              verified &&
+              entry.presence.canSteer &&
+              !_mutating &&
+              !_opening
           ? () => _steerAgent(entry)
           : null,
+      showPin: canPin && data.pinnedTerminalTabs != null,
       onPin:
-          canPin && data.pinnedTerminalTabs != null && !_mutating && !_opening
+          canPin &&
+              verified &&
+              data.pinnedTerminalTabs != null &&
+              !_mutating &&
+              !_opening
           ? () => _pinAgent(entry)
           : null,
-      onInterrupt: canInterrupt && entry.presence.canInterrupt && !_mutating
+      onInterrupt:
+          canInterrupt && verified && entry.presence.canInterrupt && !_mutating
           ? () => _interruptAgent(entry)
           : null,
-      onClose: data.supportsMutations && !_mutating
+      onClose: data.supportsMutations && verified && !_mutating
           ? () => _closeAgent(entry)
           : null,
     );
@@ -210,46 +221,62 @@ class _MobileAgentDashboardScreenState
             : 'Change the filter or search.',
       ),
     );
-    Widget header(
-      MobileAgentDashboardGroup group, {
-      bool collapse = false,
-    }) => Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AleraTokens.space12,
-        AleraTokens.space8,
-        AleraTokens.space12,
-        AleraTokens.space4,
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              '${mobileText(context, _groupLabel(group.kind))} · ${group.entries.length}',
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
+    Widget header(MobileAgentDashboardGroup group, {bool collapse = false}) {
+      final isCollapsed = _collapsed.contains(group.kind);
+      final toggle = collapse
+          ? () => setState(() {
+              if (!_collapsed.add(group.kind)) _collapsed.remove(group.kind);
+            })
+          : null;
+      return InkWell(
+        onTap: toggle,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AleraTokens.space12,
+            AleraTokens.space8,
+            AleraTokens.space4,
+            AleraTokens.space4,
           ),
-          if (collapse)
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              tooltip: mobileText(
-                context,
-                _collapsed.contains(group.kind)
-                    ? 'Expand {group}'
-                    : 'Collapse {group}',
-                {'group': mobileText(context, _groupLabel(group.kind))},
+          child: Row(
+            children: [
+              Container(
+                width: AleraTokens.space8,
+                height: AleraTokens.space8,
+                decoration: BoxDecoration(
+                  color: _groupAccentColor(group.kind),
+                  shape: BoxShape.circle,
+                ),
               ),
-              icon: Icon(
-                _collapsed.contains(group.kind)
-                    ? Icons.expand_more
-                    : Icons.expand_less,
+              const SizedBox(width: AleraTokens.space8),
+              Expanded(
+                child: Text(
+                  '${mobileText(context, _groupLabel(group.kind))} · ${group.entries.length}',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    color: AleraTokens.foreground,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
-              onPressed: () => setState(() {
-                if (!_collapsed.add(group.kind)) _collapsed.remove(group.kind);
-              }),
-            ),
-        ],
-      ),
-    );
+              if (collapse)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: mobileText(
+                    context,
+                    isCollapsed ? 'Expand {group}' : 'Collapse {group}',
+                    {'group': mobileText(context, _groupLabel(group.kind))},
+                  ),
+                  icon: Icon(
+                    isCollapsed ? Icons.expand_more : Icons.expand_less,
+                    color: AleraTokens.foregroundMuted,
+                  ),
+                  onPressed: toggle,
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+
     Widget list() {
       final rows = <Object>[
         for (final group in groups)
@@ -258,6 +285,9 @@ class _MobileAgentDashboardScreenState
             if (!_collapsed.contains(group.kind)) ...group.entries,
           ],
       ];
+      final rowKeys = <Object, int>{
+        for (var i = 0; i < rows.length; i++) _dashboardRowKey(rows[i]): i,
+      };
       final viewKey = MobileSearchIndex.terms(query).join(' ');
       return MobileListViewport(
         key: ValueKey((widget.hostId, data.source, viewKey)),
@@ -281,14 +311,17 @@ class _MobileAgentDashboardScreenState
           onRefresh: refresh,
           child: ListView.builder(
             controller: scroll,
+            findChildIndexCallback: (key) =>
+                key is ValueKey ? rowKeys[key.value] : null,
+            padding: const EdgeInsets.only(bottom: AleraTokens.space24),
             physics: const AlwaysScrollableScrollPhysics(),
             itemCount: rows.isEmpty ? 1 : rows.length,
             itemBuilder: (context, index) {
               if (rows.isEmpty) return empty();
               return switch (rows[index]) {
-                MobileAgentDashboardGroup group => header(
-                  group,
-                  collapse: true,
+                MobileAgentDashboardGroup group => KeyedSubtree(
+                  key: ValueKey(_dashboardRowKey(group)),
+                  child: header(group, collapse: true),
                 ),
                 MobileAgentDashboardEntry entry => tile(entry),
                 _ => const SizedBox.shrink(),
@@ -395,47 +428,85 @@ class _MobileAgentDashboardScreenState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AleraTokens.space12),
-          child: Wrap(
-            spacing: AleraTokens.space8,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          padding: const EdgeInsets.fromLTRB(
+            AleraTokens.space12,
+            0,
+            AleraTokens.space8,
+            AleraTokens.space4,
+          ),
+          child: Row(
             children: [
-              FilterChip(
-                key: const ValueKey('dashboard-needs-you'),
-                visualDensity: VisualDensity.compact,
-                showCheckmark: false,
-                selected: _needsYou,
-                label: MobileText(
-                  'Needs You ({count})',
-                  values: {'count': needsReviewCount},
+              Expanded(
+                child: Wrap(
+                  spacing: AleraTokens.space8,
+                  runSpacing: AleraTokens.space4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    FilterChip(
+                      key: const ValueKey('dashboard-needs-you'),
+                      visualDensity: VisualDensity.compact,
+                      showCheckmark: false,
+                      selected: _needsYou,
+                      side: BorderSide(
+                        color: _needsYou
+                            ? Theme.of(context).colorScheme.primary
+                            : needsReviewCount > 0
+                            ? AleraTokens.warning.withValues(alpha: 0.6)
+                            : AleraTokens.border,
+                      ),
+                      label: MobileText(
+                        'Needs You ({count})',
+                        values: {'count': needsReviewCount},
+                      ),
+                      onSelected: (selected) => setState(() {
+                        _needsYou = selected;
+                        _collapsed.clear();
+                        if (selected) {
+                          _column =
+                              all
+                                  .where((entry) => entry.needsReview)
+                                  .firstOrNull
+                                  ?.kind ??
+                              WorkspaceAgentGroupKind.waiting;
+                        }
+                      }),
+                    ),
+                    if (_view.hiddenCount > 0 || _showHidden)
+                      FilterChip(
+                        key: const ValueKey('dashboard-show-hidden'),
+                        visualDensity: VisualDensity.compact,
+                        showCheckmark: false,
+                        selected: _showHidden,
+                        label: MobileText(
+                          'Hidden ({count})',
+                          values: {'count': _view.hiddenCount},
+                        ),
+                        onSelected: (selected) =>
+                            setState(() => _showHidden = selected),
+                      ),
+                  ],
                 ),
-                onSelected: (selected) => setState(() {
-                  _needsYou = selected;
-                  _collapsed.clear();
-                  if (selected) {
-                    _column =
-                        all
-                            .where((entry) => entry.needsReview)
-                            .firstOrNull
-                            ?.kind ??
-                        WorkspaceAgentGroupKind.waiting;
-                  }
-                }),
               ),
-              if (_view.hiddenCount > 0 || _showHidden)
-                FilterChip(
-                  key: const ValueKey('dashboard-show-hidden'),
-                  visualDensity: VisualDensity.compact,
-                  showCheckmark: false,
-                  selected: _showHidden,
-                  label: MobileText(
-                    'Hidden ({count})',
-                    values: {'count': _view.hiddenCount},
-                  ),
-                  onSelected: (selected) =>
-                      setState(() => _showHidden = selected),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AleraTokens.space8,
+                  vertical: AleraTokens.space4,
                 ),
+                decoration: BoxDecoration(
+                  color: AleraTokens.surfaceVariant,
+                  borderRadius: BorderRadius.circular(AleraTokens.radiusPill),
+                  border: Border.all(color: AleraTokens.borderSubtle),
+                ),
+                child: Text(
+                  '$total / ${all.length}',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: AleraTokens.foregroundMuted,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
               IconButton(
+                visualDensity: VisualDensity.compact,
                 tooltip: mobileText(
                   context,
                   _board ? 'Grouped list' : 'Status board',
@@ -458,15 +529,12 @@ class _MobileAgentDashboardScreenState
                 }),
               ),
               IconButton(
+                visualDensity: VisualDensity.compact,
                 tooltip: mobileText(context, 'Manage agents'),
                 icon: const Icon(Icons.checklist),
                 onPressed: _managing || _mutating || _opening || all.isEmpty
                     ? null
                     : _manageAgents,
-              ),
-              Text(
-                '$total / ${all.length}',
-                style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
           ),
@@ -931,21 +999,26 @@ class _MobileAgentDashboardScreenState
       _indexedSnapshot = null;
       _dashboardIndex = null;
     }
-    final terminal = ref
-        .watch(terminalClientProvider(widget.hostId))
-        .asData
-        ?.value;
+    // Fall back to the already-resolved workspace client on first frame so
+    // Steer and Interrupt capabilities do not pop in a frame later while
+    // terminalClientProvider finishes its initial async projection.
+    final Object? terminal =
+        ref.watch(terminalClientProvider(widget.hostId)).asData?.value ??
+        client;
     final canInterrupt =
         terminal is MobileVerifiedAgentInterruptClient &&
-        (terminal as MobileVerifiedAgentInterruptClient)
-            .supportsVerifiedAgentInterrupt;
+        terminal.supportsVerifiedAgentInterrupt;
     final canSteer =
         terminal is MobileVerifiedAgentSteerClient &&
-        (terminal as MobileVerifiedAgentSteerClient).supportsVerifiedAgentSteer;
+        terminal.supportsVerifiedAgentSteer;
     final canPin =
         client is MobileObservedTabPinClient &&
         (client as MobileObservedTabPinClient).supportsTabPin &&
         client?.supportsWorkspaceMutations == true;
+    final historyClient = clientState.value;
+    final supportsHistory =
+        historyClient is MobileAgentHistoryClient &&
+        (historyClient as MobileAgentHistoryClient).supportsAgentHistory;
     final canLaunch =
         client?.supportsWorkspaceMutations == true &&
         client?.supportsIdempotentAgentProfileLaunch == true &&
@@ -966,12 +1039,11 @@ class _MobileAgentDashboardScreenState
       appBar: AppBar(
         title: const MobileText('Agent Dashboard'),
         actions: [
-          if (client is MobileAgentHistoryClient &&
-              (client as MobileAgentHistoryClient).supportsAgentHistory)
+          if (supportsHistory)
             IconButton(
               tooltip: mobileText(context, 'Agent History'),
               icon: const Icon(Icons.history),
-              onPressed: _mutating
+              onPressed: _mutating || client == null
                   ? null
                   : () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
@@ -1008,85 +1080,96 @@ class _MobileAgentDashboardScreenState
         ],
       ),
       body: SafeArea(
-        child: Column(
+        child: Stack(
           children: [
-            if (_mutating) const LinearProgressIndicator(),
-            if (_pendingLaunch != null)
-              MaterialBanner(
-                content: const MobileText(
-                  'Launch not yet confirmed. Retry the same request or discard it after checking the Host.',
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: _mutating || !canLaunch
-                        ? null
-                        : () => _launchAgent(data),
-                    child: const MobileText('Retry'),
-                  ),
-                  TextButton(
-                    onPressed: _mutating ? null : _discardPendingLaunch,
-                    child: const MobileText('Discard'),
-                  ),
-                ],
-              ),
-            Padding(
-              padding: const EdgeInsets.all(AleraTokens.space12),
-              child: AleraSearchField(
-                controller: _query,
-                hintText: mobileText(
-                  context,
-                  'Search agents, projects, workspaces',
-                ),
-                dense: true,
-              ),
-            ),
-            Expanded(
-              child: snapshot.hasError
-                  ? AleraEmptyState(
-                      title: mobileText(context, 'Dashboard unavailable'),
-                      message: snapshot.error.toString(),
-                      icon: AleraIcons.cloudOff,
-                      action: FilledButton(
-                        onPressed: refresh,
+            Column(
+              children: [
+                if (_pendingLaunch != null)
+                  MaterialBanner(
+                    content: const MobileText(
+                      'Launch not yet confirmed. Retry the same request or discard it after checking the Host.',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: _mutating || !canLaunch
+                            ? null
+                            : () => _launchAgent(data),
                         child: const MobileText('Retry'),
                       ),
-                    )
-                  : showList
-                  ? ValueListenableBuilder(
-                      valueListenable: _query,
-                      builder: (context, text, _) => Column(
-                        children: [
-                          if (!verified)
-                            const LinearProgressIndicator(minHeight: 2),
-                          Expanded(
-                            child: IgnorePointer(
-                              ignoring: !verified,
-                              child: _dashboardContent(
-                                data,
-                                text.text,
-                                canInterrupt && verified,
-                                canSteer && verified,
-                                canPin && verified,
-                                refresh,
-                                verified,
-                              ),
-                            ),
-                          ),
-                        ],
+                      TextButton(
+                        onPressed: _mutating ? null : _discardPendingLaunch,
+                        child: const MobileText('Discard'),
                       ),
-                    )
-                  : ValueListenableBuilder(
-                      valueListenable: _query,
-                      builder: (context, text, _) => MobileCachedListPreview(
-                        scope: (widget.hostId, MobileListKind.agents),
-                        source: client,
-                        viewKey: MobileSearchIndex.terms(text.text).join(' '),
-                        fallback: const Center(
-                          child: CircularProgressIndicator(),
-                        ),
-                      ),
+                    ],
+                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AleraTokens.space12,
+                    AleraTokens.space12,
+                    AleraTokens.space12,
+                    AleraTokens.space8,
+                  ),
+                  child: AleraSearchField(
+                    controller: _query,
+                    hintText: mobileText(
+                      context,
+                      'Search agents, projects, workspaces',
                     ),
+                    dense: true,
+                  ),
+                ),
+                Expanded(
+                  child: snapshot.hasError
+                      ? AleraEmptyState(
+                          title: mobileText(context, 'Dashboard unavailable'),
+                          message: snapshot.error.toString(),
+                          icon: AleraIcons.cloudOff,
+                          action: FilledButton(
+                            onPressed: refresh,
+                            child: const MobileText('Retry'),
+                          ),
+                        )
+                      : showList
+                      ? ValueListenableBuilder(
+                          valueListenable: _query,
+                          builder: (context, text, _) => _dashboardContent(
+                            data,
+                            text.text,
+                            canInterrupt,
+                            canSteer,
+                            canPin,
+                            refresh,
+                            verified,
+                          ),
+                        )
+                      : ValueListenableBuilder(
+                          valueListenable: _query,
+                          builder: (context, text, _) =>
+                              MobileCachedListPreview(
+                                scope: (widget.hostId, MobileListKind.agents),
+                                source: client,
+                                viewKey: MobileSearchIndex.terms(text.text)
+                                    .join(' '),
+                                fallback: const Center(
+                                  child: CircularProgressIndicator(),
+                                ),
+                              ),
+                        ),
+                ),
+              ],
             ),
+            // Overlay progress without pushing the search bar or cards down.
+            if (_mutating || (showList && !verified))
+              const Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  child: LinearProgressIndicator(
+                    minHeight: AleraTokens.strokeSm,
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -1108,6 +1191,14 @@ String _groupLabel(WorkspaceAgentGroupKind kind) => switch (kind) {
   .done => 'Done',
 };
 
+Color _groupAccentColor(WorkspaceAgentGroupKind kind) => switch (kind) {
+  .waiting => AleraTokens.warning,
+  .blocked => AleraTokens.error,
+  .interrupted => AleraTokens.error,
+  .working => AleraTokens.warning,
+  .done => AleraTokens.success,
+};
+
 class const _AgentDashboardTile({
   super.key,
   required final MobileAgentDashboardEntry entry,
@@ -1123,23 +1214,50 @@ class const _AgentDashboardTile({
   final VoidCallback? onInterrupt,
   required final bool showSteer,
   final VoidCallback? onSteer,
+  required final bool showPin,
   final VoidCallback? onPin,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final presence = entry.presence;
     final summary = entry.goal;
     final progress = entry.progress;
     final timeline = presence.contextOverview?.timeline ?? const [];
     final hasDetails =
         summary.trim().isNotEmpty || progress.isNotEmpty || timeline.isNotEmpty;
+    final borderColor = entry.needsReview
+        ? AleraTokens.warning.withValues(alpha: 0.45)
+        : unread
+        ? colors.primary.withValues(alpha: 0.35)
+        : AleraTokens.borderSubtle;
+    final actionStyle = TextButton.styleFrom(
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AleraTokens.space8,
+        vertical: AleraTokens.space4,
+      ),
+      tapTargetSize: MaterialTapTargetSize.padded,
+    );
     return Card(
+      elevation: 0,
+      color: AleraTokens.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AleraTokens.radiusLg),
+        side: BorderSide(color: borderColor),
+      ),
       margin: const EdgeInsets.symmetric(
         horizontal: AleraTokens.space12,
         vertical: AleraTokens.space4,
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 8, 8),
+        padding: const EdgeInsets.fromLTRB(
+          AleraTokens.space12,
+          AleraTokens.space4,
+          AleraTokens.space8,
+          AleraTokens.space8,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1148,16 +1266,18 @@ class const _AgentDashboardTile({
                 Expanded(
                   child: InkWell(
                     onTap: onTap,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(AleraTokens.radiusMd),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: AleraTokens.space8,
+                      ),
                       child: Row(
                         children: [
                           AgentIdentityIcon(
                             agentType: presence.agentType,
                             size: AleraTokens.space24,
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: AleraTokens.space8),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1166,13 +1286,18 @@ class const _AgentDashboardTile({
                                   entry.agentName,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.titleSmall,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    color: AleraTokens.foreground,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                                 Text(
                                   '${entry.projectName} / ${entry.workspace.name}',
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.bodySmall,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: AleraTokens.foregroundMuted,
+                                  ),
                                 ),
                               ],
                             ),
@@ -1183,7 +1308,7 @@ class const _AgentDashboardTile({
                   ),
                 ),
                 AgentRunStateIndicator(status: presence),
-                if (onPin != null || entry.isPinned)
+                if (showPin || entry.isPinned)
                   IconButton(
                     tooltip: mobileText(
                       context,
@@ -1191,11 +1316,11 @@ class const _AgentDashboardTile({
                     ),
                     icon: Icon(
                       entry.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
-                      size: 18,
+                      size: AleraTokens.space20 - AleraTokens.space2,
                     ),
                     style: IconButton.styleFrom(
-                      minimumSize: const Size.square(48),
-                      fixedSize: const Size.square(48),
+                      minimumSize: const Size.square(AleraTokens.minTapTarget),
+                      fixedSize: const Size.square(AleraTokens.minTapTarget),
                       visualDensity: VisualDensity.standard,
                       padding: EdgeInsets.zero,
                     ),
@@ -1256,60 +1381,103 @@ class const _AgentDashboardTile({
               ],
             ),
             Padding(
-              padding: const EdgeInsets.only(right: 4),
+              padding: const EdgeInsets.only(right: AleraTokens.space4),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (onRead != null || hidden)
-                    Text(
-                      [
-                        if (onRead != null)
-                          mobileText(context, unread ? 'Unread' : 'Read'),
-                        if (hidden) mobileText(context, 'Hidden'),
-                      ].join(' · '),
-                      style: Theme.of(context).textTheme.labelSmall,
-                    ),
-                  if (entry.needsReview)
-                    MobileText(
-                      'Needs review',
-                      style: Theme.of(context).textTheme.labelSmall,
+                  if (onRead != null || hidden || entry.needsReview)
+                    Padding(
+                      padding: const EdgeInsets.only(
+                        bottom: AleraTokens.space6,
+                      ),
+                      child: Wrap(
+                        spacing: AleraTokens.space6,
+                        runSpacing: AleraTokens.space4,
+                        children: [
+                          if (entry.needsReview)
+                            _StatusPill(
+                              label: mobileText(context, 'Needs review'),
+                              foreground: AleraTokens.warning,
+                              background: AleraTokens.warning.withValues(
+                                alpha: 0.14,
+                              ),
+                            ),
+                          if (onRead != null)
+                            _StatusPill(
+                              label: mobileText(
+                                context,
+                                unread ? 'Unread' : 'Read',
+                              ),
+                              foreground: unread
+                                  ? colors.primary
+                                  : AleraTokens.foregroundMuted,
+                              background: unread
+                                  ? AleraTokens.accentSubtle
+                                  : AleraTokens.surfaceVariant,
+                            ),
+                          if (hidden)
+                            _StatusPill(
+                              label: mobileText(context, 'Hidden'),
+                              foreground: AleraTokens.foregroundMuted,
+                              background: AleraTokens.surfaceVariant,
+                            ),
+                        ],
+                      ),
                     ),
                   if (summary.trim().isNotEmpty)
                     Text(
                       summary,
                       maxLines: expanded ? null : 2,
                       overflow: expanded ? null : TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: AleraTokens.foreground,
+                      ),
                     ),
                   if (progress.trim().isNotEmpty && progress != summary)
-                    Text(
-                      progress,
-                      maxLines: expanded ? null : 2,
-                      overflow: expanded ? null : TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall,
+                    Padding(
+                      padding: EdgeInsets.only(
+                        top: summary.trim().isNotEmpty ? AleraTokens.space4 : 0,
+                      ),
+                      child: Text(
+                        progress,
+                        maxLines: expanded ? null : 2,
+                        overflow: expanded ? null : TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: AleraTokens.foregroundMuted,
+                        ),
+                      ),
                     ),
-
+                  const SizedBox(height: AleraTokens.space4),
                   Wrap(
-                    spacing: 8,
+                    spacing: AleraTokens.space4,
                     runSpacing: 0,
                     children: [
                       TextButton.icon(
+                        style: actionStyle,
                         onPressed: onContext,
-                        icon: const Icon(Icons.subject, size: 18),
+                        icon: const Icon(
+                          Icons.subject,
+                          size: AleraTokens.space16,
+                        ),
                         label: const MobileText('Context'),
                       ),
                       if (showSteer)
                         TextButton.icon(
-                          icon: const Icon(Icons.edit_note, size: 18),
+                          style: actionStyle,
+                          icon: const Icon(
+                            Icons.edit_note,
+                            size: AleraTokens.space16,
+                          ),
                           label: const MobileText('Steer'),
                           onPressed: onSteer,
                         ),
                       if (hasDetails)
                         TextButton.icon(
                           key: ValueKey(('dashboard-details', entry.identity)),
+                          style: actionStyle,
                           icon: Icon(
                             expanded ? Icons.expand_less : Icons.expand_more,
-                            size: 18,
+                            size: AleraTokens.space16,
                           ),
                           label: Text(
                             expanded
@@ -1326,33 +1494,79 @@ class const _AgentDashboardTile({
                         ),
                     ],
                   ),
-                  if (expanded)
+                  if (expanded && timeline.isNotEmpty) ...[
+                    const Divider(
+                      height: AleraTokens.space12,
+                      color: AleraTokens.borderSubtle,
+                    ),
                     for (final event in timeline)
-                      Padding(
-                        padding: const EdgeInsets.only(
+                      Container(
+                        margin: const EdgeInsets.only(
                           bottom: AleraTokens.space8,
+                        ),
+                        padding: const EdgeInsets.only(
+                          left: AleraTokens.space8,
+                        ),
+                        decoration: const BoxDecoration(
+                          border: Border(
+                            left: BorderSide(
+                              color: AleraTokens.border,
+                              width: AleraTokens.strokeSm,
+                            ),
+                          ),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               '${event.kind} · ${event.at}',
-                              style: Theme.of(context).textTheme.labelSmall,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: AleraTokens.foregroundMuted,
+                              ),
                             ),
+                            const SizedBox(height: AleraTokens.space2),
                             Text(
                               (event.summary ?? '').trim().isNotEmpty
                                   ? event.summary!
                                   : event.text,
-                              style: Theme.of(context).textTheme.bodySmall,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: AleraTokens.foreground,
+                              ),
                             ),
                           ],
                         ),
                       ),
+                  ],
                 ],
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class const _StatusPill({
+  required final String label,
+  required final Color foreground,
+  required final Color background,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AleraTokens.space8,
+        vertical: AleraTokens.space2,
+      ),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(AleraTokens.radiusPill),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: foreground, fontWeight: FontWeight.w600),
       ),
     );
   }

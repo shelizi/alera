@@ -139,6 +139,15 @@ fn start_workspace_quick_open_session_with_symlinks(
     .map(|(session, _)| session)
 }
 
+/// Keep mobile discovery confined to the same no-symlink scope on refresh.
+pub fn refresh_workspace_quick_open_session_without_symlinks(
+    workspace_path: String,
+    excluded_directories: Vec<String>,
+    previous_id: Option<String>,
+) -> Result<(WorkspaceQuickOpenSession, bool), WorkspaceFileError> {
+    build_quick_open_session(workspace_path, false, excluded_directories, previous_id)
+}
+
 /// Refresh an existing snapshot using bounded watcher deltas when eligible.
 /// Manual/initial starts keep the authoritative full-scan API.
 pub fn refresh_workspace_quick_open_session(

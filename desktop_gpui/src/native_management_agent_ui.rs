@@ -133,11 +133,14 @@ pub(super) struct NativeManagementPanel {
     last_probe_poll: Option<Instant>,
     provider: Option<String>,
     mcp: bool,
+    mcp_auto_approve: bool,
     mobile_access: String,
     history_search_enabled: bool,
     creation: Option<Creation>,
     pending_send: Option<PendingSend>,
     config_menu: bool,
+    quick_agent_choices: Option<Vec<String>>,
+    session_options_open: bool,
     rename: Option<Value>,
     error: Option<String>,
     sync_warning: Option<&'static str>,
@@ -197,6 +200,7 @@ fn provider_label(provider: &str) -> &str {
         "agy" => "Antigravity",
         "devin" => "Devin",
         "grok" => "Grok",
+        "pi" => "Pi Agent",
         _ => provider,
     }
 }
@@ -219,6 +223,19 @@ fn localized_action(
 fn review_text(value: &Value) -> Option<String> {
     let text = serde_json::to_string_pretty(value).ok()?;
     (text.len() <= 64 * 1024 && !value.is_null()).then_some(text)
+}
+
+fn terminal_input_review_complete(action: &Value) -> bool {
+    let target = &action["target"];
+    let Some(text) = action["text"].as_str() else { return false; };
+    let mode = action["mode"].as_str();
+    text.len() <= 4096 && !text.chars().any(char::is_control)
+        && matches!(mode, Some("type" | "submit" | "interrupt"))
+        && (mode != Some("type") || !text.is_empty())
+        && (mode != Some("interrupt") || text.is_empty())
+        && target["sessionId"].is_string() && target["tabId"].is_string()
+        && target["sessionInstanceId"].is_u64()
+        && target["workspace"]["name"].is_string() && target["workspace"]["path"].is_string()
 }
 
 fn markdown_inline(value: &MarkdownInline) -> gpui::StyledText {
@@ -497,11 +514,14 @@ impl NativeManagementPanel {
             last_probe_poll: None,
             provider: None,
             mcp: true,
+            mcp_auto_approve: true,
             mobile_access: "disabled".into(),
-            history_search_enabled: false,
+            history_search_enabled: true,
             creation: None,
             pending_send: None,
             config_menu: false,
+            quick_agent_choices: None,
+            session_options_open: false,
             rename: None,
             error: None,
             sync_warning: None,
@@ -523,6 +543,9 @@ impl NativeManagementPanel {
         self.last_sync_failure = None;
         self.epoch = self.epoch.wrapping_add(1);
         self.fresh = false;
+        self.quick_agent_choices = None;
+        self.config_menu = false;
+        self.session_options_open = false;
         if !self.open && self.mode == Mode::Receipts {
             self.mode = Mode::Chat;
             self.receipt_page = Value::Null;
@@ -628,6 +651,8 @@ impl NativeManagementPanel {
         );
     }
     fn select(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        self.quick_agent_choices = None;
+        self.session_options_open = false;
         if self.selected != id {
             self.pending_send = None;
             self.config_menu = false;
@@ -1061,6 +1086,9 @@ impl NativeManagementPanel {
             return;
         }
         self.mode = mode;
+        self.session_options_open = false;
+        self.quick_agent_choices = None;
+        self.config_menu = false;
         self.probe_polls = 0;
         self.last_probe_poll = None;
         if mode == Mode::Create && self.creation.is_some() {
@@ -1106,12 +1134,13 @@ impl NativeManagementPanel {
                             .as_str()
                             .map(str::to_owned);
                         panel.mcp = prefs["preferences"]["mcpEnabled"] == true;
+                        panel.mcp_auto_approve = prefs["preferences"]["mcpAutoApprove"] != false;
                         panel.mobile_access = prefs["preferences"]["mobileAccess"]
                             .as_str()
                             .unwrap_or("disabled")
                             .to_owned();
                         panel.history_search_enabled =
-                            prefs["preferences"]["historySearchEnabled"] == true;
+                            prefs["preferences"]["historySearchEnabled"] != false;
                         panel.preferences = Some(prefs);
                         panel.providers = providers;
                         panel.load_adapter(cx);
@@ -1144,22 +1173,35 @@ impl NativeManagementPanel {
         });
     }
     fn create_quick(&mut self, cx: &mut Context<Self>) {
+        self.create_quick_for(None, cx);
+    }
+    fn create_quick_for(&mut self, requested: Option<String>, cx: &mut Context<Self>) {
         if self.busy {
+            return;
+        }
+        let explicit = requested.is_some();
+        if explicit && (!self.fresh || self.mode != Mode::Chat || self.creation.is_some()) {
             return;
         }
         if self.creation.is_some() {
             self.create(cx);
             return;
         }
+        self.quick_agent_choices = None;
+        self.config_menu = false;
+        let source = self.selected.clone();
+        let expected_epoch = self.epoch.wrapping_add(1);
         let current = self.view["record"]["provider"].as_str().map(str::to_owned);
         self.request_work(
             move |relay| {
                 let prefs = relay.request("preferences", json!({}))?;
                 let mcp = prefs["preferences"]["mcpEnabled"] == true;
-                let mut provider = prefs["preferences"]["defaultProvider"]
-                    .as_str()
-                    .map(str::to_owned);
-                if provider.is_none() {
+                let mut provider = requested.or_else(|| {
+                    prefs["preferences"]["defaultProvider"]
+                        .as_str()
+                        .map(str::to_owned)
+                });
+                if explicit || provider.is_none() {
                     let snapshot = relay.request("providers", json!({}))?;
                     if !snapshot["preferencesRevision"].is_null()
                         && snapshot["preferencesRevision"] != prefs["revision"]
@@ -1173,13 +1215,25 @@ impl NativeManagementPanel {
                         .filter(|row| row["available"] == true)
                         .filter_map(|row| row["provider"].as_str())
                         .collect::<Vec<_>>();
-                    provider = current
-                        .filter(|p| available.contains(&p.as_str()))
-                        .or_else(|| available.first().map(|p| (*p).to_owned()));
+                    provider = if explicit {
+                        provider.filter(|p| available.contains(&p.as_str()))
+                    } else {
+                        current
+                            .filter(|p| available.contains(&p.as_str()))
+                            .or_else(|| available.first().map(|p| (*p).to_owned()))
+                    };
                 }
                 Ok((provider, mcp))
             },
-            |panel, result, cx| {
+            move |panel, result, cx| {
+                if explicit
+                    && (!panel.open
+                        || panel.mode != Mode::Chat
+                        || panel.selected != source
+                        || panel.epoch != expected_epoch)
+                {
+                    return;
+                }
                 let Ok((provider, mcp)) = result else {
                     return;
                 };
@@ -1273,6 +1327,7 @@ impl NativeManagementPanel {
         let mut prefs = snapshot["preferences"].clone();
         prefs["defaultProvider"] = json!(self.provider);
         prefs["mcpEnabled"] = json!(self.mcp);
+        prefs["mcpAutoApprove"] = json!(self.mcp_auto_approve);
         prefs["mobileAccess"] = json!(self.mobile_access);
         prefs["historySearchEnabled"] = json!(self.history_search_enabled);
         if let Some(id) = self.provider.as_deref() {
@@ -1542,6 +1597,13 @@ impl NativeManagementPanel {
             }
             matches += 1;
             let pending = l["pendingApprovals"].as_u64().unwrap_or(0);
+            let menu_id = id.clone();
+            let owner = cx.entity().downgrade();
+            let revision = r["revision"].clone();
+            let archived = r["archived"] == true;
+            let enabled = self.fresh && !self.busy
+                && (archived || matches!(l["phase"].as_str(), Some("stopped" | "failed")));
+            let archive_label = self.t(if archived { "Restore archived session" } else { "Archive" });
             rows = rows.child(
                 div()
                     .id(gpui::SharedString::from(format!("management-row-{id}")))
@@ -1581,7 +1643,25 @@ impl NativeManagementPanel {
                     )))
                     .on_click(
                         cx.listener(move |panel, _, _, cx| panel.select(Some(id.clone()), cx)),
-                    ),
+                    )
+                    .context_menu(move |menu, _, _| {
+                        let owner = owner.clone();
+                        let menu_id = menu_id.clone();
+                        let revision = revision.clone();
+                        menu.item(PopupMenuItem::new(archive_label.clone())
+                            .disabled(!enabled)
+                            .on_click(move |_, _, cx| {
+                                let _ = owner.update(cx, |panel, cx| {
+                                    if !panel.fresh || panel.busy { return; }
+                                    let Some(row) = panel.sessions.iter().find(|row| row["record"]["id"] == menu_id) else { return; };
+                                    let record = &row["record"];
+                                    if record["revision"] != revision || (record["archived"] == true) != archived { return; }
+                                    if !archived && !matches!(row["live"]["phase"].as_str(), Some("stopped" | "failed")) { return; }
+                                    let record = record.clone();
+                                    panel.update_record(record.clone(), field(&record, "title"), record["pinned"] == true, !archived, cx);
+                                });
+                            }))
+                    }),
             );
         }
         if matches == 0 {
@@ -1748,6 +1828,9 @@ impl NativeManagementPanel {
             return;
         }
         self.mode = Mode::Receipts;
+        self.session_options_open = false;
+        self.quick_agent_choices = None;
+        self.config_menu = false;
         self.receipt_page = Value::Null;
         self.receipt_before = None;
         self.receipt_back.clear();
@@ -1992,6 +2075,9 @@ impl NativeManagementPanel {
                         form = form.child(div().text_xs().child(self.tf("ACP package: {package}. Install separately, then refresh or save its absolute adapter path.", &[("package", package)])));
                     }
                 }
+                if provider["provider"] == "pi" {
+                    form = form.child(div().text_xs().child(self.t("Pi needs an explicit Pi SDK installation and the ACP adapter. Install @earendil-works/pi-coding-agent (>=1.3.0 <2) alongside @openma/pi-acp, sign in with Pi, then test the saved adapter.")));
+                }
                 let probe = &provider["probe"];
                 if probe.is_object() {
                     let status = field(probe, "status");
@@ -2151,6 +2237,9 @@ impl NativeManagementPanel {
                 .child(div().text_xs().text_color(rgb(MUTED)).child(
                     self.t("Applies to authenticated paired or relay devices on this Host."),
                 ));
+            form = form.child(localized_action(self.locale, "management-mcp-direct", if self.mcp_auto_approve {"Alera MCP direct use: On"} else {"Alera MCP direct use: Off"}, !self.busy)
+                .on_click(cx.listener(|panel,_,_,cx|{panel.mcp_auto_approve=!panel.mcp_auto_approve;cx.notify();})))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(self.t("Automatically allow known Alera MCP tools and apply validated actions. Other tools keep their own permissions.")));
             form = form.child(localized_action(self.locale, "management-history-search", if self.history_search_enabled {"Agent history search: On"} else {"Agent history search: Off"}, !self.busy)
                 .on_click(cx.listener(|panel,_,_,cx|{panel.history_search_enabled=!panel.history_search_enabled;cx.notify();})))
                 .child(div().text_xs().text_color(rgb(MUTED)).child(self.t("When enabled, matching historical user-message titles and session IDs may be sent to the management Agent.")));
@@ -2217,10 +2306,11 @@ impl NativeManagementPanel {
                 let status = field(item, "status");
                 let known = matches!(
                     item["action"]["kind"].as_str(),
-                    Some("settings" | "openTerminal" | "resumeSession" | "agentMessage")
+                    Some("settings" | "openTerminal" | "resumeSession" | "agentMessage" | "terminalInput")
                 );
                 let details = review_text(&item["action"]);
-                let can_approve = known && details.is_some();
+                let can_approve = known && details.is_some()
+                    && (item["action"]["kind"] != "terminalInput" || terminal_input_review_complete(&item["action"]));
                 let mut card = div()
                     .rounded_md()
                     .bg(rgb(ELEVATED))
@@ -2304,7 +2394,6 @@ impl NativeManagementPanel {
                     card =
                         card.child(self.t("Incomplete or changed review. Cancel this permission."));
                 }
-                card = card.child(self.t("Only one-time decisions are available."));
                 if let Some(options) = params["options"].as_array() {
                     for option in options {
                         let option_id = field(option, "optionId");
@@ -2326,7 +2415,7 @@ impl NativeManagementPanel {
                                     && complete
                                     && matches!(
                                         option["kind"].as_str(),
-                                        Some("allow_once" | "reject_once")
+                                        Some("allow_once" | "reject_once" | "allow_always" | "reject_always")
                                     )
                                     && review["selectableOptionIds"].as_array().is_some_and(
                                         |ids| {
@@ -2582,17 +2671,6 @@ impl NativeManagementPanel {
             let live = &self.view["live"];
             if let Some(scope) = scope.as_ref() {
                 messages = messages.children(self.reviews(scope, cx));
-            }
-            if self.view["receiptArchiveVersion"] == 1 {
-                messages = messages.child(
-                    localized_action(
-                        self.locale,
-                        "management-receipt-history",
-                        "Browse receipt history",
-                        enabled,
-                    )
-                    .on_click(cx.listener(|p, _, _, cx| p.open_receipts(cx))),
-                );
             }
             if let Some(saved) = self.view["recentActionReceipts"].as_array() {
                 let recent = saved
@@ -3002,6 +3080,58 @@ impl NativeManagementPanel {
         );
     }
 
+    fn open_quick_agent_menu(&mut self, cx: &mut Context<Self>) {
+        if self.busy || !self.fresh || self.creation.is_some() || self.mode != Mode::Chat {
+            return;
+        }
+        if self.quick_agent_choices.take().is_some() {
+            cx.notify();
+            return;
+        }
+        self.config_menu = false;
+        self.session_options_open = false;
+        let source = self.selected.clone();
+        let epoch = self.epoch.wrapping_add(1);
+        self.request_work(
+            |relay| {
+                let prefs = relay.request("preferences", json!({}))?;
+                let snapshot = relay.request("providers", json!({}))?;
+                if !snapshot["preferencesRevision"].is_null()
+                    && snapshot["preferencesRevision"] != prefs["revision"]
+                {
+                    return Err(std::io::Error::other("Management preferences changed"));
+                }
+                let mut choices = snapshot["items"]
+                    .as_array()
+                    .ok_or_else(|| std::io::Error::other("Invalid provider list"))?
+                    .iter()
+                    .filter(|row| row["available"] == true)
+                    .filter_map(|row| row["provider"].as_str().map(str::to_owned))
+                    .collect::<Vec<_>>();
+                choices.sort();
+                choices.dedup();
+                Ok(choices)
+            },
+            move |panel, result, _| {
+                if !panel.open
+                    || panel.mode != Mode::Chat
+                    || panel.selected != source
+                    || panel.epoch != epoch
+                {
+                    return;
+                }
+                if let Ok(choices) = result {
+                    if choices.is_empty() {
+                        panel.error = Some("No available management Agent.".into());
+                    } else {
+                        panel.quick_agent_choices = Some(choices);
+                    }
+                }
+            },
+            cx,
+        );
+    }
+
     fn config_selector(
         &self,
         scope: Option<ManagementScope>,
@@ -3017,13 +3147,82 @@ impl NativeManagementPanel {
             && live["phase"] == "ready"
             && scope.is_some();
         let mut rows = div().flex().flex_col().gap_1();
+        let agent_enabled = self.fresh && !self.busy && self.creation.is_none();
+        let label = self.tf(
+            "Agent: {agent}",
+            &[(
+                "agent",
+                provider_label(&field(&self.view["record"], "provider")),
+            )],
+        );
+        let mut controls = div().flex().flex_wrap().items_center().gap_1().child(
+            action(
+                "management-agent-selector",
+                format!("{label}  ▴"),
+                agent_enabled,
+            )
+            .on_click(cx.listener(|panel, _, _, cx| panel.open_quick_agent_menu(cx))),
+        );
+        if let Some(choices) = &self.quick_agent_choices {
+            let mut menu = div()
+                .id("management-quick-agent-options")
+                .flex()
+                .flex_col()
+                .gap_1()
+                .max_h(px(140.))
+                .overflow_y_scroll();
+            for (index, provider) in choices.iter().enumerate() {
+                let provider = provider.clone();
+                let source = self.selected.clone();
+                menu = menu.child(
+                    action(
+                        gpui::SharedString::from(format!("management-quick-agent-{index}")),
+                        self.tf(
+                            "New session · {agent}",
+                            &[("agent", provider_label(&provider))],
+                        ),
+                        agent_enabled,
+                    )
+                    .on_click(cx.listener(move |panel, _, _, cx| {
+                        if panel.selected == source
+                            && panel
+                                .quick_agent_choices
+                                .as_ref()
+                                .is_some_and(|c| c.contains(&provider))
+                        {
+                            panel.create_quick_for(Some(provider.clone()), cx);
+                        }
+                    })),
+                );
+            }
+            rows = rows.child(menu);
+        }
         let options = live["configOptions"]
             .as_array()
             .map(Vec::as_slice)
             .unwrap_or(&[]);
+        if !options
+            .iter()
+            .any(|o| o["category"] == "model" || o["id"] == "model")
+        {
+            let label =
+                if self.fresh && matches!(live["phase"].as_str(), Some("stopped" | "failed")) {
+                    "Model: resume to check"
+                } else if self.fresh && live["phase"] == "ready" {
+                    "Model: no options reported"
+                } else {
+                    "Model: waiting for Agent"
+                };
+            controls = controls.child(localized_action(
+                self.locale,
+                "management-model-unavailable",
+                label,
+                false,
+            ));
+        }
         if let Some(primary) = options
             .iter()
-            .find(|o| o["category"] == "model")
+            .find(|o| o["category"] == "model" || o["id"] == "model")
             .or_else(|| options.first())
         {
             let current = primary["options"]
@@ -3034,9 +3233,11 @@ impl NativeManagementPanel {
                 .map(|choice| field(choice, "name"))
                 .unwrap_or_else(|| field(primary, "currentValue"));
             let label = format!("{}: {}  ▾", field(primary, "name"), current);
-            rows = rows.child(
+            controls = controls.child(
                 action("management-model-selector", label, enabled).on_click(cx.listener(
                     |panel, _, _, cx| {
+                        panel.quick_agent_choices = None;
+                        panel.session_options_open = false;
                         panel.config_menu = !panel.config_menu;
                         cx.notify();
                     },
@@ -3099,13 +3300,6 @@ impl NativeManagementPanel {
                 }
                 rows = rows.child(menu);
             }
-        } else if self.fresh && live["phase"] == "ready" && !pending {
-            rows = rows.child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child(self.t("Model selection unavailable")),
-            );
         }
         if pending {
             rows = rows.child(div().text_xs().child(self.t("Changing model settings…")));
@@ -3113,7 +3307,13 @@ impl NativeManagementPanel {
         if let Some(error) = live["configChangeError"].as_str() {
             rows = rows.child(div().text_xs().child(self.t(error)));
         }
-        rows.into_any_element()
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(rows)
+            .child(controls)
+            .into_any_element()
     }
 
     fn chat(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -3233,68 +3433,96 @@ impl NativeManagementPanel {
                 })),
             );
         }
+        header = header.child(
+            icon_button(
+                "management-session-options",
+                UiIcon::More,
+                self.t("Session options"),
+                self.session_options_open,
+            )
+            .disabled(!enabled)
+            .on_click(cx.listener(|panel, _, _, cx| {
+                panel.session_options_open = !panel.session_options_open;
+                panel.quick_agent_choices = None;
+                panel.config_menu = false;
+                cx.notify();
+            })),
+        );
         let rename = record.clone();
         let pin = record.clone();
         let archive = record.clone();
-        let toolbar = div()
-            .flex()
-            .gap_1()
-            .child(
-                localized_action(
-                    self.locale,
-                    "management-rename",
-                    "Rename",
-                    enabled && !record.is_null(),
-                )
-                .on_click(cx.listener(move |panel, _, _, cx| {
-                    panel.rename = Some(rename.clone());
-                    let placeholder = panel.t("Session title");
-                    panel.title.update(cx, |input, cx| {
-                        input.set_placeholder(placeholder, cx);
-                        input.set_query(rename["title"].as_str().unwrap_or_default(), cx);
-                    });
-                    panel.mode = Mode::Rename;
-                    cx.notify();
-                })),
-            )
-            .child(
-                localized_action(
-                    self.locale,
-                    "management-pin",
-                    if record["pinned"] == true {
-                        "Unpin"
-                    } else {
-                        "Pin"
-                    },
-                    enabled && !record.is_null(),
-                )
-                .on_click(cx.listener(move |panel, _, _, cx| {
-                    panel.update_record(
-                        pin.clone(),
-                        field(&pin, "title"),
-                        pin["pinned"] != true,
-                        pin["archived"] == true,
-                        cx,
+        let mut toolbar = div().flex().flex_wrap().gap_1();
+        if self.session_options_open {
+            toolbar = toolbar
+                .child(
+                    localized_action(
+                        self.locale,
+                        "management-rename",
+                        "Rename",
+                        enabled && !record.is_null(),
                     )
-                })),
-            )
-            .child(
-                localized_action(
-                    self.locale,
-                    "management-archive",
-                    if archived { "Restore" } else { "Archive" },
-                    enabled && !phase_active(phase) && !record.is_null(),
+                    .on_click(cx.listener(move |panel, _, _, cx| {
+                        panel.session_options_open = false;
+                        panel.rename = Some(rename.clone());
+                        let placeholder = panel.t("Session title");
+                        panel.title.update(cx, |input, cx| {
+                            input.set_placeholder(placeholder, cx);
+                            input.set_query(rename["title"].as_str().unwrap_or_default(), cx);
+                        });
+                        panel.mode = Mode::Rename;
+                        cx.notify();
+                    })),
                 )
-                .on_click(cx.listener(move |panel, _, _, cx| {
-                    panel.update_record(
-                        archive.clone(),
-                        field(&archive, "title"),
-                        archive["pinned"] == true,
-                        archive["archived"] != true,
-                        cx,
+                .child(
+                    localized_action(
+                        self.locale,
+                        "management-pin",
+                        if record["pinned"] == true {
+                            "Unpin"
+                        } else {
+                            "Pin"
+                        },
+                        enabled && !record.is_null(),
                     )
-                })),
-            );
+                    .on_click(cx.listener(move |panel, _, _, cx| {
+                        panel.update_record(
+                            pin.clone(),
+                            field(&pin, "title"),
+                            pin["pinned"] != true,
+                            pin["archived"] == true,
+                            cx,
+                        )
+                    })),
+                )
+                .child(
+                    localized_action(
+                        self.locale,
+                        "management-archive",
+                        if archived { "Restore" } else { "Archive" },
+                        enabled && !phase_active(phase) && !record.is_null(),
+                    )
+                    .on_click(cx.listener(move |panel, _, _, cx| {
+                        panel.update_record(
+                            archive.clone(),
+                            field(&archive, "title"),
+                            archive["pinned"] == true,
+                            archive["archived"] != true,
+                            cx,
+                        )
+                    })),
+                );
+            if self.view["receiptArchiveVersion"] == 1 {
+                toolbar = toolbar.child(
+                    localized_action(
+                        self.locale,
+                        "management-receipt-history",
+                        "Operation history",
+                        enabled,
+                    )
+                    .on_click(cx.listener(|panel, _, _, cx| panel.open_receipts(cx))),
+                );
+            }
+        }
         let Some(local) = self.local.get(id) else {
             return div().child(header).child(toolbar).into_any_element();
         };
@@ -3423,8 +3651,7 @@ impl NativeManagementPanel {
             .gap_1()
             .p_2()
             .child(header)
-            .child(toolbar)
-            .child(self.config_selector(self.scope(), archived, cx));
+            .child(toolbar);
         if self.view["recoveryRequired"] == true {
             chat =
                 chat.child(div().text_xs().child(
@@ -3492,7 +3719,10 @@ impl NativeManagementPanel {
                 })),
             );
         }
-        chat.child(messages).child(composer).into_any_element()
+        chat.child(messages)
+            .child(composer)
+            .child(self.config_selector(self.scope(), archived, cx))
+            .into_any_element()
     }
 }
 impl Render for NativeManagementPanel {

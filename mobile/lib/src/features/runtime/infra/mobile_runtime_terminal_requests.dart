@@ -36,10 +36,34 @@ mixin MobileRuntimeTerminalRequests
     _terminalSnapshotCache.clear();
   }
 
-  void _clearTerminalSnapshotCache() {
+  void _invalidateTerminalSnapshotEpoch() {
     _terminalSnapshotEpoch++;
     _terminalHistoryScope = Object();
+  }
+
+  void _clearTerminalSnapshotCache() {
+    _invalidateTerminalSnapshotEpoch();
     discardTerminalSnapshotCache();
+  }
+
+  /// Moves retained snapshot proofs off a socket that is about to close.
+  /// The host still checks the hash, so a stale proof becomes a full snapshot
+  /// rather than a spliced history.
+  TerminalSnapshotRetention? detachTerminalSnapshotRetention() {
+    if (_terminalSnapshotCache.isEmpty) return null;
+    final retained = TerminalSnapshotRetention._(
+      Map<String, _CachedTerminalSnapshot>.of(_terminalSnapshotCache),
+    );
+    _terminalSnapshotCache.clear();
+    return retained;
+  }
+
+  void installTerminalSnapshotRetention(TerminalSnapshotRetention? retention) {
+    if (retention == null || !isConnectionUsable) return;
+    for (final entry in retention._entries.entries) {
+      _terminalSnapshotCache.putIfAbsent(entry.key, () => entry.value);
+    }
+    _trimTerminalSnapshotCache();
   }
 
   void _trimTerminalSnapshotCache() {
@@ -816,6 +840,13 @@ mixin MobileRuntimeTerminalRequests
     });
     _pendingTerminateMutationIds.remove(sessionId);
   }
+}
+
+/// Snapshot proofs carried from a closed socket onto its replacement.
+class TerminalSnapshotRetention {
+  TerminalSnapshotRetention._(this._entries);
+
+  final Map<String, _CachedTerminalSnapshot> _entries;
 }
 
 class _CachedTerminalSnapshot {

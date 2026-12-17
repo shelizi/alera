@@ -14,6 +14,37 @@ class _MemoryExplorerExpansionStore extends WorkspaceExplorerExpansionStore {
 }
 
 void _registerWorkspaceExplorerFileTreeTests() {
+  testWidgets('Explorer split click does not consume ordinary Ctrl selection', (
+    tester,
+  ) async {
+    final service = _FakeWorkspaceFileService()
+      ..childrenByDirectory[''] = [
+        _file('one.dart'),
+        _file('two.dart'),
+        _directory('src', hasChildrenHint: false),
+      ];
+    final opened = <String>[];
+    final beside = <String>[];
+    await _pumpExplorer(
+      tester,
+      service,
+      onOpenFile: opened.add,
+      onOpenFileBeside: beside.add,
+    );
+    await tester.tap(find.text('one.dart'));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.tap(find.text('two.dart'));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.tap(find.text('two.dart'));
+    await tester.tap(find.text('src'));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(opened, ['one.dart']);
+    expect(beside, ['two.dart']);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Explorer restores persisted folders after complete remount', (tester) async {
     final store = _MemoryExplorerExpansionStore();
     final service = _FakeWorkspaceFileService()

@@ -56,7 +56,8 @@ extension _WorkspaceGitHistorySurfaceActions
   }
 
   Future<void> _handleCommitTap(GitHistoryItem item) async {
-    if (_isCompareModifierPressed) {
+    final beside = isOpenBesideModifierPressed(Theme.of(context).platform);
+    if (!beside && _isCompareModifierPressed) {
       final anchor = _compareAnchorId;
       if (anchor == null) {
         _setSurfaceState(() => _compareAnchorId = item.id);
@@ -72,7 +73,7 @@ extension _WorkspaceGitHistorySurfaceActions
     if (_compareAnchorId != null) {
       _setSurfaceState(() => _compareAnchorId = null);
     }
-    await _openCommit(item);
+    await _openCommit(item, beside: beside);
   }
 
   bool get _isCompareModifierPressed {
@@ -82,9 +83,10 @@ extension _WorkspaceGitHistorySurfaceActions
         : keyboard.isControlPressed;
   }
 
-  Future<void> _openCommit(GitHistoryItem item) {
+  Future<void> _openCommit(GitHistoryItem item, {bool beside = false}) {
     return _openCommitComparison(
       item: item,
+      beside: beside,
       cacheKey: item.id,
       load: () => ref
           .read(gitBackendProvider)
@@ -110,10 +112,17 @@ extension _WorkspaceGitHistorySurfaceActions
     required GitHistoryItem item,
     required String cacheKey,
     required Future<GitCommitCompareResult> Function() load,
+    bool beside = false,
   }) async {
+    final originTabId = widget.tab.id;
+    final workspace = widget.workspace;
+    final sourceControlScope = _sourceControlScope;
     try {
       final compare = _compareCache[cacheKey] ?? await load();
-      if (!mounted) {
+      if (!mounted ||
+          widget.tab.id != originTabId ||
+          widget.workspace.id != workspace.id ||
+          _sourceControlScope.path != sourceControlScope.path) {
         return;
       }
       if (compare.summary.status != GitCommitCompareStatus.ready) {
@@ -138,7 +147,7 @@ extension _WorkspaceGitHistorySurfaceActions
       await ref
           .read(workbenchControllerProvider.notifier)
           .openGitCommitDiffTab(
-            workspace: widget.workspace,
+            workspace: workspace,
             relativePath: relativePath,
             oldPath: oldPath,
             scope: fileHistoryPath == null ? .all : .file,
@@ -148,6 +157,8 @@ extension _WorkspaceGitHistorySurfaceActions
             compareRef: compare.summary.compareRef,
             subject: item.subject,
             message: item.message,
+            beside: beside,
+            originTabId: originTabId,
           );
     } catch (error) {
       if (mounted) {

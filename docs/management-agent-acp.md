@@ -151,6 +151,39 @@ Settings and reviewed actions:
   may remain in the target; never automatically clear or submit them.
   This fences observed Host events, not an external Agent state change
   that has not been reported to the Host.
+- alera.propose_terminal_input is the shared input entry point for an exact
+  registered workspace, terminal tab and live PTY handle. For an ordinary
+  shell or custom Agent it accepts bounded single-line literal text, explicit
+  Enter (with or without text), or the Host-selected interrupt. A recognized
+  Agent's nonempty submit routes to the existing verified idle Agent message
+  action; known Agents cannot use raw partial typing or a standalone Enter
+  to bypass their idle/approval gate. A recognized Agent interrupt requires
+  verified provider identity and the captured observed state.
+  The Host revalidates the workspace, persisted tab, PTY instance, input
+  ownership and any observed Agent state before admitting the operation.
+  Transferred terminals, mobile-owned drivers, conflicting deliveries and
+  replaced PTYs are refused. Generic input shares the revocable writer and
+  immutable management action receipt; direct/manual approval follows the
+  existing Management preference. No arbitrary escape sequences, implicit
+  multiline shell execution or automatic retry are accepted. A custom
+  process without a Hook has no verified idle state: inspect its output
+  before typing. Delivery is not command or Agent task success.
+- alera.read_terminal_output reads a bounded UTF-8 cursor page from the exact
+  registered live Terminal, including ordinary shells and custom Agents. It
+  returns untrusted text and cursor/instance metadata, never claims task
+  success, and does not claim the Terminal input driver.
+- Pi's managed status extension reports explicit initial input readiness
+  only with an interactive terminal, a configured model, an idle run and no
+  queued messages. A blocking extension UI prompt reports waiting; normal
+  input admission resumes only on a subsequent ready observation. Older
+  hooks without readiness evidence do not mark a new session idle.
+  Classic and the Rust Host share these normalization rules. The isolated
+  Windows conformance exercises the actual Pi 1.10.0 TUI, production status
+  extension, first verified agentMessage, exact loopback model request,
+  settled Hook, a timed real UI confirmation that refuses both a Prompt and
+  standalone Enter while waiting and recovers after cancellation, and
+  return to the original shell. A local deterministic
+  model fixture does not establish production account or provider health.
 - alera.search_agent_sessions searches existing bounded Claude/Codex
   history through the local FTS index (up to 20 matches; optional project,
   worktree, provider and account filters). Desktop users must explicitly
@@ -409,6 +442,23 @@ Stop/Resume identity and forced-exit warning. Earlier Host cargo check
 including test sources passed before the graceful-stop changes; current
 integrated Host and GPUI verification is still required.
 
+### Native model selection and session controls
+
+For a new session the Host requests Devin Smart (`smart`) or Antigravity
+Auto (`auto`) only if the adapter advertises the corresponding mode.
+It leaves resumed sessions untouched and reports an unconfirmed mode
+in the panel. A missing mode never triggers a fallback to bypass.
+
+The model selector uses the adapter's advertised `configOptions`.
+Older adapters can supply `models` and accept `session/set_model`.
+A native model configuration takes precedence when both are present.
+Switching models keeps the same session and draft.
+
+The Agent selector below the composer opens upward. Choosing another
+Agent creates a new session. Right-click a stopped or failed session in
+the sidebar to archive it, or long-press on mobile. Show archived sessions
+to restore one through the same menu.
+
 ### Turn-local native permission review
 
 Actual Devin permission diagnostics showed a request with toolCallId
@@ -422,23 +472,21 @@ native prompt's tool_call / tool_call_update events. Missing permission
 details may be filled from the observed matching call; explicit
 conflicts, orphan updates, duplicate creation, oversized data and cache
 overflow fail closed. The original request options remain authoritative
-for the ACP response. The review snapshot exposes only explicit valid
-one-time options, never persistent approval or rejection. A changed
+for the ACP response. The review snapshot exposes all valid native
+options, including persistent approval and rejection when explicitly
+selected by the operator. Automatic management approval remains limited
+to one-time approval for verified Alera MCP calls. A changed
 snapshot invalidates the presented choice rather than silently replacing
 the details, and the Host rechecks the review and turn before sending a
 queued selection. Cancel remains available even if review is incomplete.
 Classic, GPUI and mobile display the correlated details and disable
-unreviewable or persistent options. Missing review metadata does not
+unreviewable options. Missing review metadata does not
 authorize any option.
 
-The review helper passed four independent Rust tests against its actual
-source using the existing serde_json build dependency. The shared
-Flutter suite passed 12/12, including exact scoped one-time submission,
-disabled persistent options and changed-review rejection. Host and GPUI
-cargo checks passed. The Host management_ regression passed 48 tests
-(three opt-in tests skipped), including the in-memory ACP roundtrip
-for exact once-only approval, turn isolation, changed-evidence
-cancellation, and stop/EOF. The opt-in Node EOF fixture also passed.
+Each option is addressed by its native option ID. For example, if Devin
+offers five different scopes with the same `allow_always` kind, all five
+remain distinct. An operator can select exactly one. Changing the evidence
+or submitting the choice invalidates further selections for that request.
 
 Live empty-session loading passed for Antigravity and Grok. Devin
 returned -32016 after graceful shutdown; Claude and Codex adapters were

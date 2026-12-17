@@ -3,8 +3,9 @@
 //! empty. Every persistent row is read back before the transaction commits.
 //! Deliberately discard session families and one-use credentials; users
 //! authenticate again after cutover, and old grants cannot be replayed.
-use crate::private_postgres_store::PrivatePostgresStore;
+use crate::{private_postgres_store::PrivatePostgresStore, sqlite_store::SqliteStore};
 use anyhow::{ensure, Context};
+use async_trait::async_trait;
 use serde::Serialize;
 use sqlx::{sqlite::SqliteConnectOptions, Connection, PgConnection, SqliteConnection};
 use std::{collections::BTreeMap, path::Path, time::Duration};
@@ -140,11 +141,19 @@ macro_rules! check_schema {
         }
     }};
 }
-macro_rules! require_empty {
+macro_rules! destination_empty {
     ($connection:expr) => {{
         let occupied:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts) OR EXISTS(SELECT 1 FROM account_identities) OR EXISTS(SELECT 1 FROM local_credentials) OR EXISTS(SELECT 1 FROM relay_devices) OR EXISTS(SELECT 1 FROM configuration_revisions) OR EXISTS(SELECT 1 FROM configuration_request_limits) OR EXISTS(SELECT 1 FROM auth_transactions) OR EXISTS(SELECT 1 FROM refresh_token_families) OR EXISTS(SELECT 1 FROM refresh_tokens) OR EXISTS(SELECT 1 FROM mobile_enrollments) OR EXISTS(SELECT 1 FROM relay_issued_grants) OR EXISTS(SELECT 1 FROM relay_used_grants)")
             .fetch_one($connection).await?;
-        ensure!(!occupied,"destination private database must be completely empty");
+        !occupied
+    }};
+}
+macro_rules! require_empty {
+    ($connection:expr) => {{
+        ensure!(
+            destination_empty!($connection),
+            "destination private database must be completely empty"
+        );
     }};
 }
 macro_rules! discarded_counts {
@@ -193,6 +202,100 @@ async fn sqlite_source(path: &Path) -> anyhow::Result<SqliteConnection> {
         .await
         .context("open source SQLite read-only")?)
 }
+// A live preflight is not the offline migration dry-run: the latter inserts
+// rows into a destination transaction and rolls back. These queries never
+// insert, initialize, upgrade or acquire a destination writer lock.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct SourceInventory {
+    rows: BTreeMap<&'static str, i64>,
+    discarded: BTreeMap<&'static str, i64>,
+}
+
+macro_rules! count_persistent {
+    ($source:ident,$unused:ident,$rows:ident,$table:literal,$fields:tt,$sqlite_select:literal,$pg_select:literal,$sqlite_insert:literal,$pg_insert:literal) => {{
+        let count: i64 = sqlx::query_scalar(concat!("SELECT COUNT(*) FROM ", $table))
+            .fetch_one(&mut *$source)
+            .await?;
+        $rows.insert($table, count);
+    }};
+}
+
+macro_rules! inventory {
+    ($source:ident) => {{
+        let discarded = discarded_counts!(&mut *$source);
+        let mut rows = BTreeMap::new();
+        tables!(count_persistent, $source, unused, rows);
+        SourceInventory { rows, discarded }
+    }};
+}
+
+#[async_trait]
+pub(super) trait MigrationSource: Send + Sync {
+    async fn migration_inventory(&self) -> anyhow::Result<SourceInventory>;
+}
+
+#[async_trait]
+impl MigrationSource for SqliteStore {
+    async fn migration_inventory(&self) -> anyhow::Result<SourceInventory> {
+        // A consistent snapshot of the already-open management database.
+        // Only fixed SELECTs, no writes to the source or its migration ledger.
+        let mut tx = self.pool().begin().await?;
+        crate::private_sqlite_migrations::select(&mut tx, true).await?;
+        let source: &mut SqliteConnection = &mut tx;
+        let report = inventory!(source);
+        tx.rollback().await?;
+        Ok(report)
+    }
+}
+
+#[async_trait]
+impl MigrationSource for PrivatePostgresStore {
+    async fn migration_inventory(&self) -> anyhow::Result<SourceInventory> {
+        let mut tx = self.read().await?;
+        check_schema!(&mut *tx, "./private_postgres_migrations");
+        let source: &mut PgConnection = &mut tx;
+        let report = inventory!(source);
+        tx.rollback().await?;
+        Ok(report)
+    }
+}
+
+pub(super) async fn inspect_sqlite_inventory(path: &Path) -> anyhow::Result<SourceInventory> {
+    let mut connection = sqlite_source(path).await?;
+    let mut tx = connection.begin().await?;
+    crate::private_sqlite_migrations::select(&mut tx, true).await?;
+    let source: &mut SqliteConnection = &mut tx;
+    let report = inventory!(source);
+    tx.rollback().await?;
+    connection.close().await?;
+    Ok(report)
+}
+
+pub(super) async fn inspect_sqlite_target(path: &Path) -> anyhow::Result<bool> {
+    let mut connection = super::sqlite_backup::open(path, true).await?;
+    let mut tx = connection.begin().await?;
+    crate::private_sqlite_migrations::select(&mut tx, true).await?;
+    let empty = destination_empty!(&mut *tx);
+    tx.rollback().await?;
+    connection.close().await?;
+    Ok(empty)
+}
+
+pub(super) async fn inspect_postgres_target(url: &str) -> anyhow::Result<bool> {
+    let target = PrivatePostgresStore::open_existing(url).await?;
+    let result = async {
+        let mut tx = target.read().await?;
+        check_schema!(&mut *tx, "./private_postgres_migrations");
+        let empty = destination_empty!(&mut *tx);
+        tx.rollback().await?;
+        Ok(empty)
+    }
+    .await;
+    target.close().await;
+    result
+}
+
 pub(super) async fn sqlite_to_postgres(
     path: &Path,
     destination: &PrivatePostgresStore,
@@ -200,7 +303,7 @@ pub(super) async fn sqlite_to_postgres(
 ) -> anyhow::Result<MigrationReport> {
     let mut conn = sqlite_source(path).await?;
     let mut read = conn.begin().await?;
-    check_schema!(&mut *read, "./sqlite_migrations");
+    crate::private_sqlite_migrations::select(&mut *read, true).await?;
     let mut write = destination.write().await?;
     check_schema!(&mut *write, "./private_postgres_migrations");
     require_empty!(&mut *write);
@@ -244,7 +347,7 @@ pub(super) async fn postgres_to_sqlite(
         .busy_timeout(Duration::from_secs(5));
     let mut conn = SqliteConnection::connect_with(&options).await?;
     let mut write = conn.begin_with("BEGIN IMMEDIATE").await?;
-    check_schema!(&mut *write, "./sqlite_migrations");
+    crate::private_sqlite_migrations::select(&mut *write, true).await?;
     require_empty!(&mut *write);
     let discarded = discarded_counts!(&mut *read);
     let mut rows = BTreeMap::new();

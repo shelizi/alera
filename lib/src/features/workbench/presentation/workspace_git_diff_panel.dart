@@ -14,6 +14,7 @@ import 'package:alera/src/design_system/icons/alera_file_icon.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera/src/design_system/layout/alera_dialog.dart';
+import 'package:alera/src/design_system/layout/alera_horizontal_scroll_view.dart';
 import 'package:alera/src/design_system/menus/alera_dropdown_entry.dart';
 import 'package:alera/src/design_system/menus/alera_dropdown_submenu_entry.dart';
 import 'package:alera/src/design_system/typography/alera_search_highlighted_text.dart';
@@ -26,6 +27,7 @@ import 'package:alera/src/features/ai_dictation/presentation/ai_dictation_field_
 import 'package:alera/src/features/ai_assist/application/ai_assist_providers.dart';
 import 'package:alera/src/features/ai_assist/application/ai_assist_service.dart';
 import 'package:alera/src/features/ai_assist/domain/ai_assist_settings.dart';
+import 'package:alera/src/features/keyboard/domain/key_chord.dart';
 import 'package:alera/src/features/projects/application/project_providers.dart';
 import 'package:alera/src/features/settings/application/settings_controller.dart';
 import 'package:alera/src/features/workbench/application/workspace_git_commit_compare_cache.dart';
@@ -107,6 +109,8 @@ class const WorkspaceGitDiffPanel({
   required final ValueChanged<GitDiffGroupMode> onGroupModeChanged,
   required final OpenGitDiffTabCallback onOpenGitDiff,
   required final OpenGitCommitDiffTabCallback onOpenGitCommitDiff,
+  final OpenGitDiffTabCallback? onOpenGitDiffBeside,
+  final OpenGitCommitDiffTabCallback? onOpenGitCommitDiffBeside,
   final Future<void> Function(String branch)? onSwitchBranch,
   final ValueChanged<String>? onOpenFile,
   final ValueChanged<String>? onRevealInExplorer,
@@ -420,12 +424,7 @@ class _WorkspaceGitDiffPanelState extends ConsumerState<WorkspaceGitDiffPanel> {
           externalEditor: resolvedEditor,
           installedExternalEditors: installedEditors,
           onExternalEditorPicked: (kind) => _pickedExternalEditorKind = kind,
-          onOpenAll: () => unawaited(
-            widget.onOpenGitDiff(
-              scope: .all,
-              gitDiffRoot: widget.sourceControlScope.relativeRoot,
-            ),
-          ),
+          onOpenAll: () => unawaited(_openGitDiff(scope: .all)),
           onPrimaryAction: (action) => unawaited(_runToolbarAction(action)),
           onSelectMenuAction: (action) => unawaited(_handleMenuAction(action)),
         ),
@@ -474,6 +473,7 @@ class _WorkspaceGitDiffPanelState extends ConsumerState<WorkspaceGitDiffPanel> {
                           onToggleTreeNode: _toggleTreeNodeCollapsed,
                           onToggleSubmodule: _toggleSubmodule,
                           onOpenGitDiff: _openGitDiff,
+                          canOpenBeside: widget.onOpenGitDiffBeside != null,
                           onOpenFile: widget.onOpenFile == null
                               ? null
                               : _openWorkspaceFile,

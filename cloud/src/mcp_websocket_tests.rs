@@ -55,6 +55,7 @@ impl RuntimeAuthorizer for Policy {
 struct Fixture {
     tokens: TokenService,
     relay: McpRelay,
+    monitor: RelayMonitor,
     policy: Arc<Policy>,
     origin: String,
     server: JoinHandle<()>,
@@ -85,13 +86,15 @@ impl Fixture {
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin = format!("ws://{}", listener.local_addr().unwrap());
-        let app = router(relay.clone(), policy.clone());
+        let monitor = RelayMonitor::new(64);
+        let app = router_with_monitor(relay.clone(), policy.clone(), monitor.clone());
         let server = tokio::spawn(async move {
             axum::serve(listener, app).await.unwrap();
         });
         Self {
             tokens,
             relay,
+            monitor,
             policy,
             origin,
             server,
@@ -385,6 +388,109 @@ async fn send_bytes(socket: &mut Socket, frame: &[u8]) {
 }
 
 #[tokio::test]
+async fn monitor_observes_live_websocket_registration_readiness_and_teardown() {
+    let fixture = Fixture::start().await;
+    fixture.policy.mobile.store(1, Ordering::Release);
+    assert_eq!(fixture.monitor.observe().unwrap().peers.runtimes, 0);
+    let lease = fixture.lease("runtime", fixture.policy.account, 1).await;
+    let mut runtime = fixture.connect(&lease, "runtime").await.unwrap();
+    let initial = fixture.monitor.observe().unwrap();
+    assert_eq!(initial.peers.runtimes, 1);
+    assert_eq!(initial.occupied_socket_slots, 1);
+    let token = fixture.mobile_lease("mobile-one").await;
+    let mut mobile = fixture.raw_connect(&token, "runtime").await.unwrap();
+    let hello = mobile_frame("mobile-one", b"handshake fixture");
+    send_bytes(&mut mobile, &hello).await;
+    assert_eq!(receive(&mut runtime).await, hello);
+    let before_ready = fixture.monitor.observe().unwrap();
+    assert_eq!(before_ready.peers.mobiles, 1);
+    assert_eq!(before_ready.peers.ready_mobiles, 0);
+    assert_eq!(before_ready.occupied_socket_slots, 2);
+    let identity = fixture.relay.authenticate_peer(&token, "runtime").unwrap();
+    send_control(
+        &mut runtime,
+        json!({"type":"peer.ready","clientId":"mobile-one","connectionId":identity.jti}),
+    )
+    .await;
+    let payload = mobile_frame("mobile-one", b"ready fixture");
+    send_bytes(&mut runtime, &payload).await;
+    assert_eq!(receive(&mut mobile).await, payload);
+    assert_eq!(fixture.monitor.observe().unwrap().peers.ready_mobiles, 1);
+    mobile.close(None).await.unwrap();
+    runtime.close(None).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if let Ok(counts) = fixture.monitor.observe() {
+                if counts.occupied_socket_slots == 0 {
+                    assert_eq!(counts.peers.runtimes, 0);
+                    assert_eq!(counts.peers.mobiles, 0);
+                    assert_eq!(counts.peers.ready_mobiles, 0);
+                    let totals = counts.transport.unwrap().totals;
+                    assert_eq!(totals.upgrade_attempts, 2);
+                    assert_eq!(totals.admitted_runtimes, 1);
+                    assert_eq!(totals.admitted_mobiles, 1);
+                    assert_eq!(totals.received_binary_messages, 3);
+                    assert!(totals.received_binary_bytes >= (hello.len() + payload.len()) as u64);
+                    assert!(totals.sent_binary_messages >= 2);
+                    assert!(totals.sent_binary_bytes >= (hello.len() + payload.len()) as u64);
+                    assert_eq!(totals.admission_success_percent(), Some(100.0));
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn transport_metrics_classify_rejected_upgrades_and_failed_renewal() {
+    let fixture = Fixture::start().await;
+    assert_eq!(
+        http_status(
+            fixture
+                .raw_connect("invalid-fixture", "runtime")
+                .await
+                .unwrap_err()
+        ),
+        401
+    );
+    let lease = fixture.lease("runtime", fixture.policy.account, 1).await;
+    fixture.policy.mode.store(0, Ordering::Release);
+    assert_eq!(
+        http_status(fixture.raw_connect(&lease, "runtime").await.unwrap_err()),
+        403
+    );
+    fixture.policy.mode.store(1, Ordering::Release);
+    fixture.policy.mobile.store(1, Ordering::Release);
+    let mobile = fixture.mobile_lease("mobile-one").await;
+    assert_eq!(
+        http_status(fixture.raw_connect(&mobile, "runtime").await.unwrap_err()),
+        503
+    );
+    let mut runtime = fixture.connect(&lease, "runtime").await.unwrap();
+    send_control(
+        &mut runtime,
+        json!({"type":"auth.renew","id":0,"grant":"fixture"}),
+    )
+    .await;
+    expect_close(&mut runtime, 3).await;
+    let totals = fixture.monitor.observe().unwrap().transport.unwrap().totals;
+    assert_eq!(totals.upgrade_attempts, 4);
+    assert_eq!(totals.admitted_runtimes, 1);
+    assert_eq!(totals.rejected.credential, 1);
+    assert_eq!(totals.rejected.policy, 1);
+    assert_eq!(totals.rejected.runtime_offline, 1);
+    assert_eq!(totals.renewal_attempts, 1);
+    assert_eq!(totals.renewal_failed, 1);
+    assert_eq!(totals.renewal_acknowledged, 0);
+    assert_eq!(totals.disconnected.protocol, 1);
+    assert_eq!(totals.admission_success_percent(), Some(25.0));
+    assert_eq!(totals.renewal_success_percent(), Some(0.0));
+}
+
+#[tokio::test]
 async fn websocket_mobile_and_mcp_share_runtime_without_crossing_channels() {
     let fixture = Fixture::start().await;
     fixture.policy.mobile.store(1, Ordering::Release);
@@ -481,6 +587,12 @@ async fn websocket_mobile_only_runtime_denies_mcp_and_supports_mobile_renewal_an
     .await;
     send_bytes(&mut runtime, &frame).await;
     assert_eq!(receive(&mut replacement).await, frame);
+    let totals = fixture.monitor.observe().unwrap().transport.unwrap().totals;
+    assert_eq!(totals.renewal_attempts, 1);
+    assert_eq!(totals.renewal_acknowledged, 1);
+    assert_eq!(totals.renewal_failed, 0);
+    assert_eq!(totals.disconnected.replaced, 1);
+    assert_eq!(totals.admitted_mobiles, 2);
     runtime.close(None).await.unwrap();
     expect_close(&mut replacement, 3).await;
 }

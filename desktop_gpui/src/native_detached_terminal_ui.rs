@@ -632,18 +632,26 @@ impl DetachedTerminalView {
         if let Some(selection)=self.word_selection.as_mut(){selection.clear_drag_edge();}
         let Some(owner)=self.owner.upgrade()else{return false;};
         let view=owner.read(cx);
-        let Some(index)=view.detached_live_index(&self.placement)else{return false;};
+        if view.detached_host_window.as_ref().is_none_or(|entry|entry.placement!=self.placement){return false;}
+        let Some(index)=view.detached_index()else{return false;};
+        let is_live=view.detached_live_index(&self.placement)==Some(index);
         let Some(tab)=view.terminals.tabs.get(index)else{return false;};
         if self.pointer_capture.as_ref().is_some_and(|c|!c.matches_screen(&self.placement.target,&tab.screen)){self.pointer_capture=None;}
         if self.pointer_capture.is_some(){return true;}
-        let route=terminal_pointer_route(&tab.screen,sample,TerminalPointerAction::ButtonPress(button),modifiers.shift,modifiers.control,modifiers.alt,true);
+        let route=if is_live{
+            terminal_pointer_route(&tab.screen,sample,TerminalPointerAction::ButtonPress(button),modifiers.shift,modifiers.control,modifiers.alt,true)
+        }else{
+            TerminalPointerRoute::Local
+        };
         match route{
             TerminalPointerRoute::Local if button==TerminalPointerButton::Left=>{
                 if clicks==2{self.select_word(usize::from(sample.row),sample.column,cx);}
+                else if clicks>=3{
+                    self.word_selection=TerminalLineSelection::begin_line(self.placement.target.clone(),tab.next_cursor,&tab.screen,usize::from(sample.row));
+                    cx.notify();
+                }
                 else{
-                    if tab.screen.ghostty_input_epoch().is_some(){
-                        self.word_selection=TerminalLineSelection::begin_pointer(self.placement.target.clone(),tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column,modifiers.alt);
-                    }else{self.word_selection=None;}
+                    self.word_selection=TerminalLineSelection::begin_pointer(self.placement.target.clone(),tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column,modifiers.alt);
                     cx.notify();
                 }
                 true
@@ -670,10 +678,12 @@ impl DetachedTerminalView {
         if let Some(selection)=self.word_selection.as_mut(){selection.clear_drag_edge();}
         let Some(owner)=self.owner.upgrade()else{return;};
         let view=owner.read(cx);
-        let Some(index)=view.detached_live_index(&self.placement)else{return;};
+        if view.detached_host_window.as_ref().is_none_or(|entry|entry.placement!=self.placement){return;}
+        let Some(index)=view.detached_index()else{return;};
+        let is_live=view.detached_live_index(&self.placement)==Some(index);
         let Some(tab)=view.terminals.tabs.get(index)else{return;};
         if let Some(capture)=self.pointer_capture.as_mut(){
-            if !capture.matches_screen(&self.placement.target,&tab.screen)||button!=Some(capture.button){return;}
+            if !is_live||!capture.matches_screen(&self.placement.target,&tab.screen)||button!=Some(capture.button){return;}
             capture.sample=sample;
             if let TerminalPointerRoute::Report(payload)=terminal_pointer_route(&tab.screen,sample,TerminalPointerAction::ButtonMotion(capture.button),false,capture.control,capture.alt,true){self.send(&payload,cx);}
         }else if button==Some(TerminalPointerButton::Left){
@@ -684,7 +694,7 @@ impl DetachedTerminalView {
                 }
                 if changed{cx.notify();}
             }
-        }else if button.is_none()&&!self.word_selection.as_ref().is_some_and(|s|s.is_dragging()){
+        }else if is_live&&button.is_none()&&!self.word_selection.as_ref().is_some_and(|s|s.is_dragging()){
             if let TerminalPointerRoute::Report(payload)=terminal_pointer_route(&tab.screen,sample,TerminalPointerAction::Motion,modifiers.shift,modifiers.control,modifiers.alt,false){self.send(&payload,cx);}
         }
     }
@@ -764,7 +774,8 @@ impl DetachedTerminalView {
     fn select_word(&mut self,row:usize,column:u16,cx:&mut Context<Self>){
         self.word_selection=self.owner.upgrade().and_then(|owner|{
             let view=owner.read(cx);
-            let index=view.detached_live_index(&self.placement)?;
+            if view.detached_host_window.as_ref()?.placement!=self.placement{return None;}
+            let index=view.detached_index()?;
             let tab=view.terminals.tabs.get(index)?;
             let target=view.terminals.context_target_at(index)?;
             let separators=view.settings_extra_values.get("terminal.wordSeparators").and_then(serde_json::Value::as_str);
@@ -773,15 +784,62 @@ impl DetachedTerminalView {
         cx.notify();
     }
     fn finish_word_selection(&mut self,cx:&mut Context<Self>){
-        let completed=self.word_selection.as_mut().is_some_and(|selection|{
-            if !selection.is_dragging(){return false;}
-            selection.finish();true
-        });
+        let mut completed = false;
+        let mut clear_plain_click = false;
+        if let Some(selection) = self.word_selection.as_mut() {
+            if selection.is_dragging() {
+                selection.finish();
+                if selection.has_explicit_selection() {
+                    completed = true;
+                } else {
+                    clear_plain_click = true;
+                }
+            }
+        }
+        if clear_plain_click {
+            self.word_selection = None;
+            cx.notify();
+            return;
+        }
         let copy=completed&&self.owner.upgrade().is_some_and(|owner|{
             owner.read(cx).settings_extra_values.get("terminal.clipboardOnSelect").and_then(serde_json::Value::as_bool)==Some(true)
         });
-        if copy{self.copy_screen(cx);}
+        if copy{self.copy_selection_only(cx);}
         if completed{cx.notify();}
+    }
+
+    fn has_copyable_selection(&self, cx: &App) -> bool {
+        self.owner.upgrade().is_some_and(|owner| {
+            let view = owner.read(cx);
+            if view.detached_host_window.as_ref().is_none_or(|e| e.placement != self.placement) {
+                return false;
+            }
+            let Some(index) = view.detached_index() else { return false; };
+            let Some(tab) = view.terminals.tabs.get(index) else { return false; };
+            let Some(target) = view.terminals.context_target_at(index) else { return false; };
+            self.word_selection
+                .as_ref()
+                .and_then(|selection| selection.copyable_text(&target, tab.next_cursor, &tab.screen))
+                .is_some()
+        })
+    }
+
+    fn copy_selection_only(&mut self, cx: &mut Context<Self>) -> bool {
+        let text = self.owner.upgrade().and_then(|owner| {
+            let view = owner.read(cx);
+            if view.detached_host_window.as_ref()?.placement != self.placement { return None; }
+            let index = view.detached_index()?;
+            let tab = view.terminals.tabs.get(index)?;
+            let target = view.terminals.context_target_at(index)?;
+            self.word_selection
+                .as_ref()?
+                .copyable_text(&target, tab.next_cursor, &tab.screen)
+        });
+        if let Some(text) = text.filter(|text| !text.is_empty()) {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+            return true;
+        }
+        false
     }
 
     fn copy_screen(&mut self, cx: &mut Context<Self>) {
@@ -791,13 +849,31 @@ impl DetachedTerminalView {
             let tab = view.terminals.tabs.get(index)?;
             if view.detached_host_window.as_ref()?.placement!=self.placement{return None;}
             if let Some(selection)=self.word_selection.as_ref(){
-                let target=view.terminals.context_target_at(index)?;
-                return selection.selected_text_on_screen(&target,tab.next_cursor,&tab.screen);
+                if let Some(target)=view.terminals.context_target_at(index){
+                    if let Some(selected) = selection.copyable_text(&target,tab.next_cursor,&tab.screen) {
+                        return Some(selected);
+                    }
+                }
             }
             Some(tab.screen.contents())
         });
         if let Some(text) = text.filter(|text| !text.is_empty()) {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+        }
+    }
+
+    fn paste_clipboard(&mut self, cx: &mut Context<Self>) {
+        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+            let result = self.owner.upgrade().and_then(|owner| {
+                let view = owner.read(cx);
+                let index = view.detached_live_index(&self.placement)?;
+                Some(terminal_clipboard_payload_on_screen(&view.terminals.tabs[index].screen, &text))
+            });
+            match result {
+                Some(Ok(payload)) => { self.send(&payload, cx); }
+                Some(Err(message)) => { self.feedback = Some(message.into()); cx.notify(); }
+                None => {}
+            }
         }
     }
 
@@ -840,11 +916,27 @@ impl DetachedTerminalView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !window.is_window_active() || !self.input.read(cx).focus_handle(cx).is_focused(window) {
+        let input_focused = self.input.read(cx).focus_handle(cx).is_focused(window);
+        let container_focused = self.focus.is_focused(window);
+        if !window.is_window_active() || (!input_focused && !container_focused) {
             return false;
         }
         let composing = self.input.read(cx).composing();
         let key = &event.keystroke;
+        if !composing
+            && is_terminal_selection_copy_shortcut(
+                &key.key,
+                key.modifiers.control,
+                key.modifiers.shift,
+                key.modifiers.alt,
+                key.modifiers.platform,
+            )
+            && self.copy_selection_only(cx)
+        {
+            self.word_selection = None;
+            cx.notify();
+            return true;
+        }
         if !composing
             && !win_ime::focused_native_text_mode()
             && key.modifiers.shift
@@ -893,21 +985,19 @@ impl DetachedTerminalView {
                 return true;
             }
             TerminalKeyDispatch::Clipboard(TerminalClipboardShortcut::Paste) => {
-                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    let result = self.owner.upgrade().and_then(|owner| {
-                        let view = owner.read(cx);
-                        let index = view.detached_live_index(&self.placement)?;
-                        Some(terminal_clipboard_payload_on_screen(&view.terminals.tabs[index].screen, &text))
-                    });
-                    match result {
-                        Some(Ok(payload)) => { self.send(&payload, cx); }
-                        Some(Err(message)) => { self.feedback = Some(message.into()); cx.notify(); }
-                        None => {}
-                    }
+                if !input_focused {
+                    return false;
                 }
+                self.paste_clipboard(cx);
                 return true;
             }
             TerminalKeyDispatch::Pty => {}
+        }
+        if !input_focused {
+            return false;
+        }
+        if self.word_selection.take().is_some() {
+            cx.notify();
         }
         let Some(encoded) = self.owner.upgrade().and_then(|owner| {
             let view = owner.read(cx);
@@ -947,7 +1037,7 @@ impl Render for DetachedTerminalView {
             && (self.input.read(cx).focus_handle(cx).is_focused(window) || self.focus.is_focused(window));
         let phase = self.cursor_blink.phase(blink, cx, |view| &mut view.cursor_blink);
         let mut rows: Vec<StyledRow> = Vec::new();
-        let mut word_columns=Vec::new();
+        let mut word_columns: Vec<(bool, Option<std::ops::Range<u16>>)> = Vec::new();
         let mut cursor = (0, 0);
         let mut connected = false;
         let mut original_exists = false;
@@ -986,7 +1076,7 @@ impl Render for DetachedTerminalView {
                     rows = tab.screen.styled_rows_with_cursor(&theme, appearance.cursor(phase), view.native_settings.terminal_show_code_block_copy_button);
                     if let Some(selection)=self.word_selection.as_ref().filter(|selection|
                         selection.is_current_on_screen(&self.placement.target,tab.next_cursor,&tab.screen)){
-                        word_columns=(0..rows.len()).map(|index|selection.word_columns(index)).collect::<Vec<_>>();
+                        word_columns=(0..rows.len()).map(|index|(selection.includes_row(index),selection.word_columns(index))).collect::<Vec<_>>();
                     }
                     cursor = tab.screen.cursor();
                     original_exists = true;
@@ -1115,6 +1205,7 @@ impl Render for DetachedTerminalView {
                         gpui::MouseButton::Left,
                         cx.listener(|view, event:&gpui::MouseDownEvent, window, cx| {
                             if event.click_count!=2 && !view.word_selection.as_ref().is_some_and(|s|s.is_dragging()){view.word_selection=None;cx.notify();}
+                            window.prevent_default();
                             window.focus(&view.input.read(cx).focus_handle(cx), cx)
                         }),
                     )
@@ -1146,7 +1237,7 @@ impl Render for DetachedTerminalView {
                             .child(input),
                     )
                     .children(rows.into_iter().enumerate().map(|(index, row)| {
-                        let word=word_columns.get(index).cloned().flatten();
+                        let (line_selected,word)=word_columns.get(index).cloned().unwrap_or_default();
                         let hit=native_terminal_grid_ui::RowHit::default();
                         let mouse_hit=hit.clone();
                         let move_hit=hit.clone();
@@ -1161,7 +1252,9 @@ impl Render for DetachedTerminalView {
                             .flex_shrink_0()
                             .h(px(line_px))
                             .line_height(px(line_px))
+                            .bg(rgb(if line_selected { theme.selection } else { theme.background }))
                             .on_mouse_down(gpui::MouseButton::Left,cx.listener(move|view,event:&gpui::MouseDownEvent,window,cx|{
+                                window.prevent_default();
                                 window.focus(&view.input.read(cx).focus_handle(cx),cx);
                                 if let Some(sample)=mouse_hit.pointer_sample(event.position,index,cell_width,line_px,columns,window.scale_factor()){
                                     view.pointer_down(sample,event.click_count,event.modifiers,cx);
@@ -1203,9 +1296,76 @@ impl Render for DetachedTerminalView {
                                 view.pointer_up(sample,cx);
                             }))
                             .child(native_terminal_grid_ui::row_with_hit(
-                                row, cell_width, line_px, font_size, theme.background, false, appearance,Some(hit),word.map(|range|(range,theme.selection)),
+                                row, cell_width, line_px, font_size, theme.background, line_selected, appearance,Some(hit),word.map(|range|(range,theme.selection)),
                             ))
-                    })),
+                    }))
+                    .context_menu({
+                        let weak = cx.entity().downgrade();
+                        move |mut menu, _window, cx| {
+                            let (has_selection, can_paste) = weak
+                                .upgrade()
+                                .map(|entity| {
+                                    let view = entity.read(cx);
+                                    let can_paste = view.owner.upgrade().is_some_and(|owner| {
+                                        owner.read(cx).detached_live_index(&view.placement).is_some()
+                                    });
+                                    (view.has_copyable_selection(cx), can_paste)
+                                })
+                                .unwrap_or((false, false));
+                            if has_selection {
+                                let copy_weak = weak.clone();
+                                menu = menu.item(
+                                    gpui_kit::component::menu::PopupMenuItem::new(tr(locale, "Copy"))
+                                        .on_click(move |_, _, cx| {
+                                            let _ = copy_weak.update(cx, |view, cx| {
+                                                if view.copy_selection_only(cx) {
+                                                    view.word_selection = None;
+                                                    cx.notify();
+                                                }
+                                            });
+                                        }),
+                                );
+                            }
+                            let screen_weak = weak.clone();
+                            menu = menu.item(
+                                gpui_kit::component::menu::PopupMenuItem::new(tr(
+                                    locale,
+                                    "Copy visible terminal",
+                                ))
+                                .on_click(move |_, _, cx| {
+                                    let _ = screen_weak.update(cx, |view, cx| view.copy_screen(cx));
+                                }),
+                            );
+                            if can_paste {
+                                let paste_weak = weak.clone();
+                                menu = menu.item(
+                                    gpui_kit::component::menu::PopupMenuItem::new(tr(
+                                        locale, "Paste",
+                                    ))
+                                    .on_click(move |_, _, cx| {
+                                        let _ = paste_weak
+                                            .update(cx, |view, cx| view.paste_clipboard(cx));
+                                    }),
+                                );
+                            }
+                            if has_selection {
+                                let clear_weak = weak.clone();
+                                menu = menu.separator().item(
+                                    gpui_kit::component::menu::PopupMenuItem::new(tr(
+                                        locale,
+                                        "Clear selection",
+                                    ))
+                                    .on_click(move |_, _, cx| {
+                                        let _ = clear_weak.update(cx, |view, cx| {
+                                            view.word_selection = None;
+                                            cx.notify();
+                                        });
+                                    }),
+                                );
+                            }
+                            menu
+                        }
+                    }),
             )
     }
 }

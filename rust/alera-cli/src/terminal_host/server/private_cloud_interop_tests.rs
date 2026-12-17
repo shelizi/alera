@@ -158,7 +158,13 @@ async fn until(
         if predicate(actor) {
             return;
         }
-        assert!(Instant::now() < end, "fixture state deadline");
+        assert!(
+            Instant::now() < end,
+            "fixture state deadline (relay state: {}, cloud jobs: {}, gateway: {})",
+            actor.account_push.relay_status["state"],
+            actor.account_push.cloud_jobs,
+            actor.mobile_gateway.is_some()
+        );
         if let Ok(Some(command)) = timeout(Duration::from_millis(100), inbox.recv()).await {
             actor.handle(command).await;
         }
@@ -208,6 +214,18 @@ async fn private_cloud_host_interop_fixture() {
     assert_eq!(actor.account_push.service.base_url(), origin);
     let (tx, mut inbox) = mpsc::unbounded_channel();
     actor.inbox = tx;
+    // The production Relay worker now requires the mobile gateway to be
+    // active. Bind a real, isolated loopback listener rather than bypassing
+    // that consent/access guard or exposing a LAN port.
+    let gateway = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    actor.mobile_gateway = Some(
+        crate::terminal_host::mobile_gateway::spawn_mobile_gateway_accept_loop(
+            gateway,
+            actor.inbox.clone(),
+            actor.next_client_id.clone(),
+            None,
+        ),
+    );
     assert!(!actor.account_push.private_cloud_enabled);
     let enabled = json!({"enabled":true,"expectedOrigin":origin});
     let status = rpc(
@@ -326,7 +344,7 @@ async fn private_cloud_host_interop_fixture() {
     // Process real relay commands with the same dispatcher as the live Host.
     // Count successful authenticated peers, including replacement connections.
     let mut seen = std::collections::HashSet::new();
-    let end = Instant::now() + Duration::from_secs(185);
+    let end = Instant::now() + Duration::from_secs(250);
     let mut preferences_verified = false;
     while !shared.join("mobile-done.json").is_file() {
         if !preferences_verified && shared.join("mobile-preferences-published.json").is_file() {
@@ -369,9 +387,16 @@ async fn private_cloud_host_interop_fixture() {
         "desktop and mobile configuration interop did not complete"
     );
     assert!(
-        seen.len() >= 2,
+        seen.len() >= 4,
         "reconnect did not authenticate a new actor peer"
     );
+    let health = &actor.account_push.relay_status["diagnostics"];
+    assert_eq!(health["outages"], 1);
+    assert_eq!(health["recovered"], 1);
+    assert_eq!(health["recovering"], false);
+    assert!(health["recoveryAttempts"].as_u64().unwrap() >= 1);
+    let runtime_recovery_ms = health["lastRecoveryMillis"].as_u64().unwrap();
+    println!("PRIVATE_HOST_AUTORECOVERY_OK: {} ms", runtime_recovery_ms);
     until(&mut actor, &mut inbox, Duration::from_secs(12), |a| {
         a.clients.values().all(|c| c.relay_client_id.is_none())
     })
@@ -433,9 +458,13 @@ async fn private_cloud_host_interop_fixture() {
     mark(
         &shared,
         "host-done.json",
-        &json!({"authenticatedConnections":seen.len(),"configurationRevisions":3}),
+        &json!({"authenticatedConnections":seen.len(),"configurationRevisions":3,"runtimeRecoveryMs":runtime_recovery_ms}),
     );
     println!(
         "PRIVATE_HOST_OK: reconnect, revoked peer removed, local pairing preserved, signed out"
     );
+    if let Some(gateway) = actor.mobile_gateway.take() {
+        gateway.abort();
+        let _ = gateway.await;
+    }
 }

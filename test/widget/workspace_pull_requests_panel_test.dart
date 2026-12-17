@@ -20,6 +20,7 @@ import 'package:alera/src/shared/infra/git/git_providers.dart';
 import 'package:alera/src/shared/infra/git/git_diff_models.dart';
 import 'package:alera/src/shared/infra/git/git_exception.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -51,6 +52,8 @@ class _PanelWorkbenchController extends WorkbenchController {
         ({int number, String commitOid, String? gitDiffRoot, String parentOid})
       >[];
 
+  final openedBeside = <bool>[];
+
   @override
   WorkbenchState build() => const WorkbenchState();
 
@@ -64,7 +67,10 @@ class _PanelWorkbenchController extends WorkbenchController {
     required String retentionId,
     String? subject,
     String? targetGroupId,
+    bool beside = false,
+    String? originTabId,
   }) async {
+    openedBeside.add(beside);
     openedPullRequestDiffs.add((
       number: pullRequestNumber,
       commitOid: commitOid,

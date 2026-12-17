@@ -107,6 +107,9 @@ class _WorkspaceNativeDocumentPreviewState
   String? _failure;
   bool _busy = false;
   bool _ready = false;
+  // A resize or temporary pause is not a new document load. Keep the
+  // startup controls out of the layout after the first ready response.
+  bool _hasBeenReady = false;
   bool _fullWidth = false;
   int? _id;
   int _generation = 0;
@@ -155,6 +158,7 @@ class _WorkspaceNativeDocumentPreviewState
       _failed = false;
       _failure = null;
       _ready = false;
+      _hasBeenReady = false;
       _fullWidth = false;
       if (oldId != null) unawaited(_close(oldWidget.channel, oldId));
       _configure();
@@ -293,7 +297,12 @@ class _WorkspaceNativeDocumentPreviewState
         _fallback(_failureMessage(status));
       } else {
         final ready = status == 1;
-        if (ready != _ready) setState(() => _ready = ready);
+        if (ready != _ready) {
+          setState(() {
+            _ready = ready;
+            _hasBeenReady = _hasBeenReady || ready;
+          });
+        }
       }
     } catch (_) {
       if (mounted && generation == _generation) {
@@ -316,6 +325,7 @@ class _WorkspaceNativeDocumentPreviewState
       _failed = true;
       _failure = reason;
       _ready = false;
+      _hasBeenReady = false;
     });
   }
 
@@ -369,7 +379,7 @@ class _WorkspaceNativeDocumentPreviewState
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
-              if (!_ready)
+              if (!_hasBeenReady)
                 TextButton(
                   onPressed: () => _fallback('Document preview canceled.'),
                   child: Text(context.tr('Cancel')),
@@ -421,7 +431,7 @@ class _WorkspaceNativeDocumentPreviewState
                     key: _viewport,
                     behavior: HitTestBehavior.opaque,
                     child: Center(
-                      child: _ready
+                      child: _hasBeenReady
                           ? const SizedBox.shrink()
                           : Column(
                               mainAxisSize: MainAxisSize.min,

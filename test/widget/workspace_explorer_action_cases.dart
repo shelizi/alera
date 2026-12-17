@@ -292,6 +292,34 @@ void _registerWorkspaceExplorerActionTests() {
     ]);
   });
 
+  testWidgets('filtered Explorer split click preserves the filter', (
+    tester,
+  ) async {
+    final service = _FakeWorkspaceFileService()
+      ..quickOpenEntries = <String>['src/one.dart', 'src/two.dart'];
+    final opened = <String>[];
+    final beside = <String>[];
+    await _pumpExplorer(
+      tester,
+      service,
+      onOpenFile: opened.add,
+      onOpenFileBeside: beside.add,
+    );
+    await tester.enterText(find.byType(TextField), 'dart');
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.tap(find.text('src/two.dart'));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(beside, ['src/two.dart']);
+    expect(opened, isEmpty);
+    expect(find.text('src/one.dart'), findsOneWidget);
+    expect(find.text('src/two.dart'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('filtered Ctrl multi-selection copies only chosen files', (
     tester,
   ) async {

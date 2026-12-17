@@ -55,6 +55,44 @@ mixin _WorkbenchControllerFileTabs
     preview: preview,
   );
 
+  Future<WorkspaceTabRecord> openFileTabBeside({
+    required Workspace workspace,
+    required String relativePath,
+    bool preview = false,
+    String? originTabId,
+  }) => _tabLayoutOwner.openFileTabBeside(
+    workspace: workspace,
+    relativePath: relativePath,
+    preview: preview,
+    originTabId: originTabId,
+  );
+
+  Future<WorkspaceTabRecord> openMarkdownViewerTabBeside({
+    required Workspace workspace,
+    required String relativePath,
+    String? fragment,
+    String? originTabId,
+    bool preview = false,
+  }) => _tabLayoutOwner.openMarkdownViewerTabBeside(
+    workspace: workspace,
+    relativePath: relativePath,
+    fragment: fragment,
+    originTabId: originTabId,
+    preview: preview,
+  );
+
+  Future<WorkspaceTabRecord> openEditorTabBeside({
+    required Workspace workspace,
+    required String relativePath,
+    bool preview = false,
+    String? originTabId,
+  }) => _tabLayoutOwner.openEditorTabBeside(
+    workspace: workspace,
+    relativePath: relativePath,
+    preview: preview,
+    originTabId: originTabId,
+  );
+
   Future<WorkspaceTabRecord> openGitDiffTab({
     required Workspace workspace,
     String? relativePath,
@@ -63,6 +101,8 @@ mixin _WorkbenchControllerFileTabs
     String? gitDiffRoot,
     String? targetGroupId,
     bool preview = false,
+    bool beside = false,
+    String? originTabId,
   }) => _tabLayoutOwner.openGitDiffTab(
     workspace: workspace,
     relativePath: relativePath,
@@ -71,6 +111,8 @@ mixin _WorkbenchControllerFileTabs
     gitDiffRoot: gitDiffRoot,
     targetGroupId: targetGroupId,
     preview: preview,
+    beside: beside,
+    originTabId: originTabId,
   );
 
   Future<WorkspaceTabRecord> openGitFileRevisionDiffTab({
@@ -134,6 +176,8 @@ mixin _WorkbenchControllerFileTabs
     String? message,
     String? targetGroupId,
     bool preview = false,
+    bool beside = false,
+    String? originTabId,
   }) => _tabLayoutOwner.openGitCommitDiffTab(
     workspace: workspace,
     relativePath: relativePath,
@@ -147,6 +191,8 @@ mixin _WorkbenchControllerFileTabs
     message: message,
     targetGroupId: targetGroupId,
     preview: preview,
+    beside: beside,
+    originTabId: originTabId,
   );
 
   Future<WorkspaceTabRecord> keepPreviewTab(String tabId) =>

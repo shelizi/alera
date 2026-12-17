@@ -33,6 +33,7 @@ final class WorkbenchPullRequestDiffTabOpenCoordinator {
     required String parentOid,
     required String retentionId,
     String? subject,
+    Set<String>? reuseTabIds,
     required WorkbenchPullRequestDiffTabPlacementPlanner planPlacement,
     required WorkbenchPullRequestDiffTabsApplier applyTabs,
     required WorkbenchPullRequestDiffLayoutApplier applyLayout,
@@ -48,6 +49,7 @@ final class WorkbenchPullRequestDiffTabOpenCoordinator {
         parentOid: parentOid,
         retentionId: retentionId,
         subject: subject,
+        reuseTabIds: reuseTabIds,
       );
       final alreadyOpen = previousTabs.any(
         (candidate) => candidate.id == tab.id,

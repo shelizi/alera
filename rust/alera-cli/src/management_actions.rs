@@ -78,6 +78,28 @@ pub(crate) struct AgentInputTarget {
     pub state_started_at: chrono::DateTime<chrono::Utc>,
 }
 
+/// Exact live Terminal identity with any observed Agent state.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TerminalInputTarget {
+    pub workspace: WorkspaceTarget,
+    pub session_id: String,
+    pub tab_id: String,
+    pub session_instance_id: u64,
+    pub provider: Option<String>,
+    pub agent_state: Option<String>,
+    pub conversation_id: Option<String>,
+    pub state_started_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum TerminalInputMode {
+    Type,
+    Submit,
+    Interrupt,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(
     tag = "kind",
@@ -96,6 +118,11 @@ pub(crate) enum ManagementAction {
     },
     AgentMessage {
         target: AgentInputTarget,
+        text: String,
+    },
+    TerminalInput {
+        target: TerminalInputTarget,
+        mode: TerminalInputMode,
         text: String,
     },
 }
@@ -140,6 +167,7 @@ struct Entry {
     queued_at: Option<Instant>,
     phase: Phase,
     result: Option<Value>,
+    authorization_source: Option<&'static str>,
 }
 
 impl Entry {
@@ -166,7 +194,8 @@ impl Entry {
         };
         json!({"actionId":self.id,"turnId":self.turn,"status":phase.as_str(),"action":self.action,
             "expiresInSeconds":if phase==Phase::Pending{TTL.saturating_sub(self.created.elapsed()).as_secs()}else{0},
-            "result":result,"requiresDesktopApproval":true})
+            "result":result,"requiresDesktopApproval":self.authorization_source!=Some("automaticMcp"),
+            "authorizationSource":self.authorization_source})
     }
 }
 
@@ -247,6 +276,7 @@ impl ActionBook {
             queued_at: None,
             phase: Phase::Pending,
             result: None,
+            authorization_source: None,
         };
         let result = entry.wire();
         self.entries.push_back(entry);
@@ -258,6 +288,13 @@ impl ActionBook {
         turn: &str,
         approved: bool,
     ) -> Result<Decision, &'static str> {
+        self.decide_with_source(id, turn, approved, "userReview")
+    }
+
+    pub(crate) fn decide_with_source(
+        &mut self, id: &str, turn: &str, approved: bool,
+        authorization_source: &'static str,
+    ) -> Result<Decision, &'static str> {
         self.expire();
         let e = self
             .entries
@@ -267,6 +304,7 @@ impl ActionBook {
         if e.phase != Phase::Pending {
             return Err("Management action is no longer pending");
         }
+        e.authorization_source = Some(authorization_source);
         if approved {
             e.phase = Phase::Applying;
             Ok(Decision::Apply(e.action.clone()))
@@ -284,7 +322,7 @@ impl ActionBook {
         let valid = match &outcome {
             Outcome::Queued(_) => {
                 e.phase == Phase::Applying
-                    && matches!(&e.action, ManagementAction::AgentMessage { .. })
+                    && matches!(&e.action, ManagementAction::AgentMessage { .. } | ManagementAction::TerminalInput { .. })
             }
             Outcome::Delivered(_) => e.phase == Phase::Queued,
             Outcome::Uncertain(_) => matches!(e.phase, Phase::Applying | Phase::Queued),

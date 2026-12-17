@@ -36,6 +36,16 @@ pub(super) fn normalize_state(
             { Some(AgentPresenceState::Working) }.or(state)
         }
         "grok" => super::normalize_grok(event, name).or(state),
+        "pi" if matches!(name, "session_start" | "ui_prompt_end" | "model_select") => {
+            Some(if event.payload["inputReady"] == true {
+                AgentPresenceState::Done
+            } else {
+                AgentPresenceState::Working
+            })
+        }
+        "pi" if name == "agent_settled" && event.payload["waitingForInput"] == true => {
+            Some(AgentPresenceState::Waiting)
+        }
         _ => state,
     }?;
     Some(state)

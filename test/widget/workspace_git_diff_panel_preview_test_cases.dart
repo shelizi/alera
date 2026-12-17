@@ -1,6 +1,88 @@
 part of 'workspace_git_diff_panel_test.dart';
 
 void _registerWorkspaceGitDiffPanelPreviewTests() {
+  for (final view in [GitDiffViewMode.flat, GitDiffViewMode.tree]) {
+    for (final platform in [TargetPlatform.windows, TargetPlatform.macOS]) {
+      testWidgets(
+        'split diff click preserves selection in $view on $platform',
+        (tester) async {
+          final backend = FakeGitBackend()
+            ..gitRepositoryStateResult = const GitRepositoryState(
+              branch: 'main',
+            )
+            ..gitStatusResult = const GitStatusResult(
+              entries: [
+                GitChangeEntry(
+                  path: 'foo.dart',
+                  area: .unstaged,
+                  status: .modified,
+                ),
+              ],
+            );
+          final opened = <String?>[];
+          final beside =
+              <({String? path, bool preview, WorkspaceGitDiffScope scope})>[];
+          await _pumpPanel(
+            tester,
+            backend: backend,
+            viewMode: view,
+            platform: platform,
+            onOpenGitDiff:
+                ({
+                  area,
+                  relativePath,
+                  gitDiffRoot,
+                  required scope,
+                  bool preview = false,
+                }) async {
+                  opened.add(relativePath);
+                },
+            onOpenGitDiffBeside:
+                ({
+                  area,
+                  relativePath,
+                  gitDiffRoot,
+                  required scope,
+                  bool preview = false,
+                }) async {
+                  beside.add((
+                    path: relativePath,
+                    preview: preview,
+                    scope: scope,
+                  ));
+                },
+          );
+          await tester.pumpAndSettle();
+          final mod = platform == TargetPlatform.macOS
+              ? LogicalKeyboardKey.metaLeft
+              : LogicalKeyboardKey.controlLeft;
+          await tester.sendKeyDownEvent(mod);
+          await tester.tap(find.text('foo.dart'));
+          expect(opened, isEmpty);
+          expect(beside, isEmpty);
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+          await tester.tap(find.text('foo.dart'));
+          await tester.tap(find.byTooltip('All Changes'));
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+          await tester.sendKeyUpEvent(mod);
+          await tester.pumpAndSettle();
+          expect(opened, isEmpty);
+          expect(beside, [
+            (
+              path: 'foo.dart',
+              preview: true,
+              scope: WorkspaceGitDiffScope.file,
+            ),
+            (path: null, preview: false, scope: WorkspaceGitDiffScope.all),
+          ]);
+          await tester.tap(find.text('foo.dart'));
+          await tester.pumpAndSettle();
+          expect(opened, ['foo.dart']);
+        },
+      );
+    }
+  }
+
   testWidgets('tapping a changed file opens a preview diff tab', (
     tester,
   ) async {
@@ -160,9 +242,40 @@ void _registerWorkspaceGitDiffPanelPreviewTests() {
           })
         >[];
 
+    final beside =
+        <
+          ({
+            String? path,
+            String? oldPath,
+            WorkspaceGitDiffScope scope,
+            String? parent,
+            bool preview,
+          })
+        >[];
     await _pumpPanel(
       tester,
       backend: backend,
+      onOpenGitCommitDiffBeside:
+          ({
+            relativePath,
+            oldPath,
+            required scope,
+            gitDiffRoot,
+            required commitOid,
+            parentOid,
+            required compareRef,
+            subject,
+            message,
+            bool preview = false,
+          }) async {
+            beside.add((
+              path: relativePath,
+              oldPath: oldPath,
+              scope: scope,
+              parent: parentOid,
+              preview: preview,
+            ));
+          },
       onOpenGitCommitDiff:
           ({
             relativePath,
@@ -251,5 +364,30 @@ void _registerWorkspaceGitDiffPanelPreviewTests() {
     expect(opened.single.subject, 'Add Feature');
     expect(opened.single.message, 'Add Feature\n\nBody');
     expect(opened.single.preview, isTrue);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.tap(find.textContaining('lib/old.dart -> lib/new.dart'));
+    await tester.tap(find.text('Open All Changes'));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(opened, hasLength(1));
+    expect(beside, [
+      (
+        path: 'lib/new.dart',
+        oldPath: 'lib/old.dart',
+        scope: WorkspaceGitDiffScope.file,
+        parent: 'def987654321',
+        preview: true,
+      ),
+      (
+        path: null,
+        oldPath: null,
+        scope: WorkspaceGitDiffScope.all,
+        parent: 'def987654321',
+        preview: false,
+      ),
+    ]);
   });
 }

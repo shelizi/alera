@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/domain/host_retry_policy.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_retry_window.dart';
+import 'package:alera_mobile/src/features/runtime/domain/host_recovery_metrics.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_health.dart';
 import 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';
 
@@ -53,6 +54,8 @@ class HostConnectionController extends _$HostConnectionController {
   StreamSubscription<(Object, StackTrace?)>? _closeSub;
   Timer? _retryTimer;
   final _retryWindow = HostRetryWindow();
+  final _recovery = HostRecoveryTracker();
+  HostConnectionHealth _lastHealth = const HostConnectionHealth();
   Stopwatch? _healthyFor;
   Timer? _probeTimer;
   Future<void>? _probeTask;
@@ -64,6 +67,7 @@ class HostConnectionController extends _$HostConnectionController {
   Completer<void>? _buildAttempt;
   Future<void>? _connectionAttempt;
   Future<void>? _retirement;
+  TerminalSnapshotRetention? _snapshotRetention;
   int _lifecycleEpoch = 0;
   AppLifecycleState _lifecycleState = .resumed;
   bool _disposed = false;
@@ -149,6 +153,7 @@ class HostConnectionController extends _$HostConnectionController {
       _closeSub = null;
       _client = null;
       _terminalReplayCache?.invalidateSource(client, retire: true);
+      _holdSnapshotRetention(client);
       _retireClient(client, closeSub);
       state = const AsyncLoading<MobileRuntimeClient>();
       unawaited(_recoverAfterRuntimeRestart());
@@ -174,6 +179,8 @@ class HostConnectionController extends _$HostConnectionController {
   }
 
   Future<MobileRuntimeClient> _openClient() async {
+    _recovery.attempting();
+    _recovery.clearLatency();
     _health(const HostConnectionHealth());
     final attempt = ConnectionAttempt();
     _openingAttempt = attempt;
@@ -199,17 +206,22 @@ class HostConnectionController extends _$HostConnectionController {
     await _cancelCloseSubscription(previousCloseSub);
     if (previousClient != null && !identical(previousClient, client)) {
       _terminalReplayCache?.invalidateSource(previousClient, retire: true);
+      _holdSnapshotRetention(previousClient);
       await previousClient.dispose();
     }
+    client.installTerminalSnapshotRetention(_snapshotRetention);
+    _snapshotRetention = null;
     if (_disposed) {
       await client.dispose();
       return;
     }
     if (!client.isConnectionUsable) {
+      _snapshotRetention = client.detachTerminalSnapshotRetention();
       await client.dispose();
       throw const RuntimeConnectionLost();
     }
     _client = client;
+    _recovery.connected();
     _health(
       HostConnectionHealth(
         phase: 'connected',
@@ -242,8 +254,10 @@ class HostConnectionController extends _$HostConnectionController {
     if (_disposed || !identical(_client, client)) {
       return;
     }
+    _recovery.lost();
     _client = null;
     _terminalReplayCache?.invalidateSource(client, retire: true);
+    _holdSnapshotRetention(client);
     final closeSub = _closeSub;
     _healthyFor = null;
     _cancelProbeTimer();
@@ -272,6 +286,8 @@ class HostConnectionController extends _$HostConnectionController {
     _cancelNetworkPathRecovery();
     _healthyFor = null;
     if (next != AppLifecycleState.resumed) {
+      _recovery.clearLatency();
+      _health(_lastHealth);
       if (next == AppLifecycleState.paused) _openingAttempt?.cancel();
       _retryTimer?.cancel();
       _retryTimer = null;
@@ -398,18 +414,24 @@ class HostConnectionController extends _$HostConnectionController {
   Future<void> _probeAndConfirm(MobileRuntimeClient client, int epoch) async {
     _cancelProbeTimer();
     try {
+      var probeElapsed = Stopwatch()..start();
       try {
         await client.probeConnection();
       } on TimeoutException {
         if (!_ownsForegroundClient(client, epoch)) return;
+        _recovery.clearLatency();
+        _health(_lastHealth);
         _healthyFor = null;
         // A single lost or slow status reply is not a dead connection.
         // Confirm once on the same socket before retiring its sessions.
         await Future<void>.delayed(_probeConfirmationDelay);
         if (!_ownsForegroundClient(client, epoch)) return;
+        probeElapsed = Stopwatch()..start();
         await client.probeConnection();
       }
       if (_ownsForegroundClient(client, epoch)) {
+        _recovery.probeSucceeded(probeElapsed.elapsed);
+        _health(_lastHealth);
         final healthy = _healthyFor ??= (Stopwatch()..start());
         if (healthy.elapsed >= _stableConnectionDuration) {
           _retryWindow.healthy();
@@ -419,6 +441,8 @@ class HostConnectionController extends _$HostConnectionController {
       if (!_ownsForegroundClient(client, epoch)) {
         return;
       }
+      _recovery.clearLatency();
+      _health(_lastHealth);
       _healthyFor = null;
       // A rejected RPC is not proof of transport loss. Real socket failures
       // also flow through connectionFailures and retire the client there.
@@ -447,6 +471,7 @@ class HostConnectionController extends _$HostConnectionController {
 
   void _scheduleRetry(Object error, {bool immediate = false}) {
     if (_disposed) return;
+    _recovery.unsuccessful();
     _retryWindow.failed(error, immediate: immediate);
     _retryTimer?.cancel();
     _retryTimer = null;
@@ -526,6 +551,7 @@ class HostConnectionController extends _$HostConnectionController {
     _closeSub = null;
     if (previousClient != null) {
       _terminalReplayCache?.invalidateSource(previousClient, retire: true);
+      _holdSnapshotRetention(previousClient);
       _retireClient(previousClient, previousCloseSub);
     }
     if (!_disposed) {
@@ -552,6 +578,11 @@ class HostConnectionController extends _$HostConnectionController {
       _scheduleRetry(error);
       state = AsyncError(error, stackTrace);
     }
+  }
+
+  void _holdSnapshotRetention(MobileRuntimeClient client) {
+    final retained = client.detachTerminalSnapshotRetention();
+    if (retained != null) _snapshotRetention = retained;
   }
 
   void _retireClient(
@@ -618,11 +649,13 @@ class HostConnectionController extends _$HostConnectionController {
   }
 
   void _health(HostConnectionHealth value) {
+    _lastHealth = value;
+    final observed = value.withDiagnostics(_recovery.snapshot);
     scheduleMicrotask(() {
       if (!_disposed && ref.mounted) {
         ref
             .read(hostConnectionHealthControllerProvider(hostId).notifier)
-            .update(value);
+            .update(observed);
       }
     });
   }

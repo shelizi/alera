@@ -15,6 +15,55 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 #[tokio::test]
+async fn live_preflight_counts_source_and_refuses_missing_nonempty_or_dirty_target(
+) -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let source_path = dir.path().join("source.sqlite");
+    let target_path = dir.path().join("target.sqlite");
+    let missing = dir.path().join("missing.sqlite");
+    let source = SqliteStore::open(&source_path).await?;
+    let account = Uuid::new_v4();
+    source
+        .create_account(account, "preflight@example.test")
+        .await?;
+    source
+        .enroll(account, Role::Runtime, "pc", "PC", &[2; 32], 1)
+        .await?;
+    let inventory = source.migration_inventory().await?;
+    assert_eq!(inventory.rows.len(), 6);
+    assert_eq!(inventory.discarded.len(), 6);
+    assert_eq!(inventory.rows["accounts"], 1);
+    assert_eq!(inventory.rows["relay_devices"], 1);
+    assert_eq!(inventory.discarded["refresh_token_families"], 0);
+    assert!(inspect_sqlite_target(&missing).await.is_err());
+    assert!(!missing.exists());
+    let target = SqliteStore::open(&target_path).await?;
+    target.close().await;
+    let before = std::fs::read(&target_path)?;
+    assert!(inspect_sqlite_target(&target_path).await?);
+    assert_eq!(before, std::fs::read(&target_path)?);
+    let target = SqliteStore::open(&target_path).await?;
+    target
+        .create_account(Uuid::new_v4(), "occupied@example.test")
+        .await?;
+    assert!(!inspect_sqlite_target(&target_path).await?);
+    sqlx::query("UPDATE _sqlx_migrations SET success=0 WHERE version=1")
+        .execute(target.pool())
+        .await?;
+    assert!(inspect_sqlite_target(&target_path).await.is_err());
+    let dirty: bool = sqlx::query_scalar("SELECT success FROM _sqlx_migrations WHERE version=1")
+        .fetch_one(target.pool())
+        .await?;
+    assert!(!dirty);
+    let after = source.migration_inventory().await?;
+    assert_eq!(inventory.rows, after.rows);
+    assert_eq!(inventory.discarded, after.discarded);
+    source.close().await;
+    target.close().await;
+    Ok(())
+}
+
+#[tokio::test]
 #[ignore = "requires disposable PostgreSQL cluster and empty alera_private_migrate database"]
 async fn bidirectional_migration_preserves_persistent_rows_and_requires_new_login(
 ) -> anyhow::Result<()> {
@@ -91,6 +140,7 @@ async fn bidirectional_migration_preserves_persistent_rows_and_requires_new_logi
     let mut url = url::Url::parse(&std::env::var("PRIVATE_TEST_DATABASE_URL")?)?;
     url.set_path("alera_private_migrate");
     let pg = PrivatePostgresStore::init(url.as_str()).await?;
+    assert!(inspect_postgres_target(url.as_str()).await?);
     let preview = sqlite_to_postgres(&from_path, &pg, true).await?;
     assert_eq!(preview.rows["accounts"], 2);
     assert_eq!(preview.rows["relay_devices"], 3);
@@ -102,6 +152,8 @@ async fn bidirectional_migration_preserves_persistent_rows_and_requires_new_logi
         .await?;
     assert_eq!(count, 0);
     let actual = sqlite_to_postgres(&from_path, &pg, false).await?;
+    assert!(!inspect_postgres_target(url.as_str()).await?);
+    assert_eq!(pg.migration_inventory().await?.rows, actual.rows);
     assert_eq!(preview.rows, actual.rows);
     assert_eq!(before, std::fs::read(&from_path)?);
     assert!(sqlite_to_postgres(&from_path, &pg, false).await.is_err());
@@ -134,9 +186,11 @@ async fn bidirectional_migration_preserves_persistent_rows_and_requires_new_logi
     assert_eq!(row, (true, "read".into(), Some(3)));
     let dest = SqliteStore::open(&to_path).await?;
     dest.close().await;
+    assert!(inspect_sqlite_target(&to_path).await?);
     let roundtrip_preview = postgres_to_sqlite(&pg, &to_path, true).await?;
     assert_eq!(roundtrip_preview.rows, actual.rows);
     let restored = postgres_to_sqlite(&pg, &to_path, false).await?;
+    assert!(!inspect_sqlite_target(&to_path).await?);
     assert_eq!(restored.rows, actual.rows);
     assert!(postgres_to_sqlite(&pg, &to_path, false).await.is_err());
     let dest = SqliteStore::open(&to_path).await?;

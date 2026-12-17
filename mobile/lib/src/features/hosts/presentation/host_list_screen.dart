@@ -363,6 +363,20 @@ class const _HostConnectionStatus({
                 .format(context),
           })
         : mobileText(context, 'Unavailable');
+    final rtt = health.diagnostics.lastProbeRtt;
+    final recovery = health.diagnostics.lastRecovery;
+    final diagnosticsLabel = [
+      if (ready && rtt != null)
+        mobileText(context, '{ms} ms RTT', {'ms': rtt.inMilliseconds}),
+      if (ready && recovery != null)
+        mobileText(context, 'Recovered in {seconds}s', {
+          'seconds': (recovery.inMilliseconds / 1000).toStringAsFixed(1),
+        }),
+      if (!ready && health.diagnostics.recovering)
+        mobileText(context, 'Recovery attempts: {count}', {
+          'count': health.diagnostics.recoveryAttempts,
+        }),
+    ].join(' · ');
     return Row(
       children: <Widget>[
         if (connecting)
@@ -378,7 +392,17 @@ class const _HostConnectionStatus({
           ),
         const SizedBox(width: AleraTokens.spaceSm),
         Flexible(
-          child: Text(label, style: Theme.of(context).textTheme.labelSmall),
+          child: Column(
+            crossAxisAlignment: .start,
+            children: [
+              Text(label, style: Theme.of(context).textTheme.labelSmall),
+              if (diagnosticsLabel.isNotEmpty)
+                Text(
+                  diagnosticsLabel,
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+            ],
+          ),
         ),
         if (!connecting && !ready) ...<Widget>[
           const SizedBox(width: AleraTokens.spaceSm),

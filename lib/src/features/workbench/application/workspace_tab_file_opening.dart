@@ -23,6 +23,7 @@ extension WorkspaceTabFileOpening on WorkspaceTabService {
     bool preview = false,
     bool forceNew = false,
     String? replacePreviewTabId,
+    Set<String>? reuseTabIds,
   }) {
     return _openOrCreateFileTab(
       workspaceId: workspaceId,
@@ -31,6 +32,7 @@ extension WorkspaceTabFileOpening on WorkspaceTabService {
       preview: preview,
       forceNew: forceNew,
       replacePreviewTabId: replacePreviewTabId,
+      reuseTabIds: reuseTabIds,
     );
   }
 
@@ -39,6 +41,7 @@ extension WorkspaceTabFileOpening on WorkspaceTabService {
     required String relativePath,
     bool preview = false,
     String? replacePreviewTabId,
+    Set<String>? reuseTabIds,
   }) {
     return _openOrCreateFileTab(
       workspaceId: workspaceId,
@@ -46,6 +49,7 @@ extension WorkspaceTabFileOpening on WorkspaceTabService {
       kind: .pdf,
       preview: preview,
       replacePreviewTabId: replacePreviewTabId,
+      reuseTabIds: reuseTabIds,
     );
   }
 
@@ -55,6 +59,7 @@ extension WorkspaceTabFileOpening on WorkspaceTabService {
     String? fragment,
     bool preview = false,
     String? replacePreviewTabId,
+    Set<String>? reuseTabIds,
   }) async {
     final normalizedPath = _normalizeRelativePath(relativePath);
     if (!isWorkspaceMarkdownFilePath(normalizedPath)) {
@@ -66,6 +71,7 @@ extension WorkspaceTabFileOpening on WorkspaceTabService {
       kind: .markdownViewer,
       preview: preview,
       replacePreviewTabId: replacePreviewTabId,
+      reuseTabIds: reuseTabIds,
     );
     final normalizedFragment = fragment?.trim();
     final nextFragment =
@@ -106,10 +112,14 @@ extension WorkspaceTabFileOpening on WorkspaceTabService {
     bool preview = false,
     bool forceNew = false,
     String? replacePreviewTabId,
+    Set<String>? reuseTabIds,
   }) async {
     final normalizedPath = _normalizeRelativePath(relativePath);
     final existing = await _repository.listWorkspaceTabs(workspaceId);
     for (final tab in forceNew ? const <WorkspaceTabRecord>[] : existing) {
+      if (reuseTabIds != null && !reuseTabIds.contains(tab.id)) {
+        continue;
+      }
       if (tab.isMermanPreview ||
           tab.payload[workspaceTabFilePathPayloadKey] != normalizedPath) {
         continue;
@@ -141,7 +151,12 @@ extension WorkspaceTabFileOpening on WorkspaceTabService {
       return next;
     }
     if (preview) {
-      final replace = _previewTabToReplace(existing, replacePreviewTabId);
+      final replace = _previewTabToReplace(
+        existing,
+        reuseTabIds == null || reuseTabIds.contains(replacePreviewTabId)
+            ? replacePreviewTabId
+            : null,
+      );
       if (replace != null) {
         final next = replace.copyWith(
           kind: kind,

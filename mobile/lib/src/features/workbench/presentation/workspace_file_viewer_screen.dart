@@ -611,9 +611,12 @@ class _WorkspaceFileViewerScreenState
       );
       if (!mounted || chosen == null) return;
       setState(() => _duplicating = true);
-      bool current() =>
-          _isCurrent(generation, source) &&
-          ModalRoute.of(context)?.isCurrent == true;
+      bool current() {
+        if (!mounted) return false;
+        return _isCurrent(generation, source) &&
+            ModalRoute.of(context)?.isCurrent == true;
+      }
+
       final receipt = await duplicateReviewedWorkspaceText(
         observed: preview,
         newName: chosen,
@@ -691,12 +694,15 @@ class _WorkspaceFileViewerScreenState
     final generation = _generation;
     final scope = _scope;
     final source = _source;
-    bool current() =>
-        _previewReady &&
-        _scope == scope &&
-        _isCurrent(generation, source) &&
-        preview.relativePath == widget.relativePath &&
-        ModalRoute.of(context)?.isCurrent == true;
+    bool current() {
+      if (!mounted) return false;
+      return _previewReady &&
+          _scope == scope &&
+          _isCurrent(generation, source) &&
+          preview.relativePath == widget.relativePath &&
+          ModalRoute.of(context)?.isCurrent == true;
+    }
+
     final hash = preview.originalSha256;
     if (source == null ||
         !current() ||

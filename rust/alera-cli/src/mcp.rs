@@ -33,6 +33,13 @@ pub(crate) async fn run(command: McpCommand) -> i32 {
 }
 
 async fn serve(runtime: &RuntimeDirArgs) -> i32 {
+    serve_scoped(runtime, None).await
+}
+
+pub(crate) async fn serve_scoped(
+    runtime: &RuntimeDirArgs,
+    management: Option<(&crate::management_mcp::Auth, bool)>,
+) -> i32 {
     let stdin = io::stdin();
     let mut input = BufReader::new(stdin);
     let mut output = io::stdout();
@@ -41,7 +48,13 @@ async fn serve(runtime: &RuntimeDirArgs) -> i32 {
 
     loop {
         let response = match read_mcp_line(&mut input).await {
-            Ok(Some(McpLine::Data(line))) => dispatch(&line, runtime, &mut client).await,
+            Ok(Some(McpLine::Data(line))) => {
+                if let Some((auth, compat)) = management {
+                    crate::management_mcp::dispatch(&line, runtime, auth, &mut client, compat).await
+                } else {
+                    dispatch(&line, runtime, &mut client).await
+                }
+            }
             Ok(Some(McpLine::Oversized)) => {
                 Some(rpc_error(Value::Null, -32600, "MCP request is too large"))
             }
@@ -523,7 +536,7 @@ fn mcp_settings_catalog() -> Vec<Value> {
     ]
 }
 
-fn supported_tool(name: &str) -> bool {
+pub(crate) fn supported_tool(name: &str) -> bool {
     matches!(
         name,
         "alera.list_projects"
@@ -559,7 +572,90 @@ async fn execute_tool(
     runtime: &RuntimeDirArgs,
     client: &mut Option<RuntimeHostRpcClient>,
 ) -> Result<Value, String> {
-    let result = execute_tool_connected(name, args, runtime, client).await;
+    execute_scoped_tool(name, args, runtime, client, None).await
+}
+
+// Shared tool implementation with an explicit, independently verified
+// management origin. No synthetic Terminal identity is introduced.
+pub(crate) fn management_workspace_argument(name: &str) -> bool {
+    matches!(name, "alera.get_context" | "alera.search_files" | "alera.create_workspace"
+        | "alera.open_git_graph" | "alera.compare_branches" | "alera.search_agents"
+        | "alera.get_agent_activity" | "alera.read_agent_output" | "alera.focus_agent"
+        | "alera.send_agent_message" | "alera.get_agent_message_status"
+        | "alera.update_setting" | "alera.open_settings" | "alera.get_setting")
+}
+
+// Navigation already has a workspaceId field in the ordinary MCP schema,
+// where a Terminal caller can omit it. A global Agent has no such default.
+pub(crate) fn management_requires_workspace(name: &str) -> bool {
+    (management_workspace_argument(name) && name != "alera.get_context")
+        || matches!(name, "alera.open_file" | "alera.reveal_file" |
+            "alera.focus_workspace" | "alera.select_tab")
+}
+
+struct ScopedMcpClient<'a> {
+    inner: &'a mut RuntimeHostRpcClient,
+    management: Option<&'a crate::management_mcp::Auth>,
+    workspace: Option<String>,
+}
+impl std::ops::Deref for ScopedMcpClient<'_> {
+    type Target = RuntimeHostRpcClient;
+    fn deref(&self) -> &Self::Target { self.inner }
+}
+impl std::ops::DerefMut for ScopedMcpClient<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target { self.inner }
+}
+struct McpIdentity {
+    workspace: String,
+    proof: Value,
+}
+impl McpIdentity {
+    fn payload(&self, mut arguments: Value) -> Value {
+        for (key, value) in self.proof.as_object().expect("MCP identity object") {
+            arguments[key] = value.clone();
+        }
+        arguments
+    }
+    fn require_workspace(&self) -> Result<&str, String> {
+        if self.workspace.is_empty() {
+            Err("Specify an exact active workspaceId for this global Agent operation".into())
+        } else {
+            Ok(&self.workspace)
+        }
+    }
+}
+
+async fn scoped_identity(
+    client: &mut ScopedMcpClient<'_>,
+    target: Option<&str>,
+) -> Result<McpIdentity, String> {
+    if let Some(auth) = client.management {
+        let workspace = target.map(str::to_owned).or_else(|| client.workspace.clone()).unwrap_or_default();
+        let mut proof = auth.proof();
+        if !workspace.is_empty() {
+            proof["workspaceId"] = json!(workspace);
+        }
+        let verified = client.request_value("managementMcp.scope", &proof).await.map_err(host_error)?;
+        if verified["authorized"] != true || verified["generation"] != proof["generation"] {
+            return Err("Alera management capability is missing or stale".into());
+        }
+        return Ok(McpIdentity { workspace, proof });
+    }
+    let (session, workspace, capability) = agent_identity(client.inner).await?;
+    Ok(McpIdentity {
+        proof: json!({"sessionId":session,"workspaceId":workspace,"capability":capability}),
+        workspace,
+    })
+}
+
+pub(crate) async fn execute_scoped_tool(
+    name: &str,
+    args: &Value,
+    runtime: &RuntimeDirArgs,
+    client: &mut Option<RuntimeHostRpcClient>,
+    management: Option<&crate::management_mcp::Auth>,
+) -> Result<Value, String> {
+    let result = execute_tool_connected(name, args, runtime, client, management).await;
     if result.is_err() {
         // A Host may have restarted. Reconnect on the next request; do not
         // automatically repeat it, even when later write tools are added.
@@ -573,16 +669,35 @@ async fn execute_tool_connected(
     args: &Value,
     runtime: &RuntimeDirArgs,
     client: &mut Option<RuntimeHostRpcClient>,
+    management: Option<&crate::management_mcp::Auth>,
 ) -> Result<Value, String> {
-    check_keys(name, args)?;
+    let mut validated = args.clone();
+    if management.is_some() && management_workspace_argument(name) {
+        validated.as_object_mut().ok_or("Tool arguments must be an object")?.remove("workspaceId");
+    }
+    check_keys(name, &validated)?;
+    let workspace = if management.is_some() {
+        let workspace = optional_str(args, "workspaceId")?;
+        if management_requires_workspace(name) && workspace.is_none() {
+            return Err("Specify an exact active workspaceId for this global Agent operation".into());
+        }
+        workspace
+    } else {
+        None
+    };
     if client.is_none() {
         *client = RuntimeHostRpcClient::connect(&crate::runtime_dir(runtime))
             .await
             .map_err(|_| "Cannot connect to the authorized Alera runtime host".to_string())?;
     }
-    let client = client
+    let inner = client
         .as_mut()
         .ok_or_else(|| "Alera runtime host is not running; open Alera first".to_string())?;
+    let mut scoped = ScopedMcpClient { inner, management, workspace };
+    let client = &mut scoped;
+    if management.is_some() {
+        scoped_identity(client, None).await?;
+    }
     match name {
         "alera.list_settings" => {
             let query = optional_str(args, "query")?.unwrap_or_default();
@@ -650,7 +765,12 @@ async fn execute_tool_connected(
             )
         }
         "alera.get_context" => {
-            let (_, caller_id, _) = agent_identity(client).await?;
+            let identity = scoped_identity(client, None).await?;
+            if client.management.is_some() && identity.workspace.is_empty() {
+                return Ok(json!({"kind":"managementContext","scope":"allActiveWorkspaces",
+                    "workspaceId":null,"note":"Use list_workspaces to select an explicit target; this Agent is not a Terminal."}));
+            }
+            let caller_id = identity.require_workspace()?.to_owned();
             let workspaces = host_array(client, "workspace.listAll", &json!({})).await?;
             let workspace = workspaces
                 .iter()
@@ -678,7 +798,7 @@ async fn execute_tool_connected(
         "alera.list_tabs" | "alera.search_tabs" | "alera.read_tab" => {
             // Global read access is intentional for a Host-authenticated Alera
             // Agent. It does not grant any foreign Agent/PTY mutation capability.
-            let identity = agent_identity(client).await?;
+            let identity = scoped_identity(client, None).await?;
             global_tab_tool(client, name, args, &identity).await
         }
         "alera.search_files" => {
@@ -730,7 +850,8 @@ async fn execute_tool_connected(
         | "alera.update_setting"
         | "alera.open_settings" => execute_ui_tool(client, name, args).await,
         "alera.send_agent_message" => {
-            let (session, workspace, capability) = agent_identity(client).await?;
+            let identity = scoped_identity(client, None).await?;
+            identity.require_workspace()?;
             let to_handle = required_str(args, "toHandle")?;
             let subject = required_str(args, "subject")?;
             let body = args
@@ -742,31 +863,28 @@ async fn execute_tool_connected(
             client
                 .request_value(
                     "agentControl.send",
-                    &json!({
-                        "sessionId": session, "workspaceId": workspace,
-                        "capability": capability, "toHandle": to_handle,
+                    &identity.payload(json!({
+                        "toHandle": to_handle,
                         "subject": subject, "body": body, "clientMutationId": mutation_id
-                    }),
+                    })),
                 )
                 .await
                 .map_err(host_error)
         }
         "alera.get_agent_message_status" => {
-            let (session, workspace, capability) = agent_identity(client).await?;
+            let identity = scoped_identity(client, None).await?;
+            identity.require_workspace()?;
             let message_id = required_str(args, "messageId")?;
             client
                 .request_value(
                     "agentControl.messageStatus",
-                    &json!({
-                        "sessionId": session, "workspaceId": workspace,
-                        "capability": capability, "messageId": message_id
-                    }),
+                    &identity.payload(json!({"messageId": message_id})),
                 )
                 .await
                 .map_err(host_error)
         }
         "alera.search_agents" => {
-            let (_, workspace, _) = agent_identity(client).await?;
+            let workspace = scoped_identity(client, None).await?.require_workspace()?.to_owned();
             let limit = limit(args)?;
             let query = optional_str(args, "query")?.unwrap_or_default();
             let agents = workspace_agents(client, &workspace).await?;
@@ -796,14 +914,14 @@ async fn execute_tool_connected(
             )
         }
         "alera.get_agent_activity" => {
-            let (_, workspace, _) = agent_identity(client).await?;
+            let workspace = scoped_identity(client, None).await?.require_workspace()?.to_owned();
             let handle = required_str(args, "handle")?;
             let agents = workspace_agents(client, &workspace).await?;
             let agent = find_agent(&agents, &handle)?;
             Ok(json!({"kind": "agentActivity", "agent": agent_fields(agent, true)}))
         }
         "alera.read_agent_output" => {
-            let (_, workspace, _) = agent_identity(client).await?;
+            let workspace = scoped_identity(client, None).await?.require_workspace()?.to_owned();
             let handle = required_str(args, "handle")?;
             let agents = workspace_agents(client, &workspace).await?;
             find_agent(&agents, &handle)?;
@@ -850,11 +968,15 @@ async fn execute_tool_connected(
 }
 
 async fn execute_ui_tool(
-    client: &mut RuntimeHostRpcClient,
+    client: &mut ScopedMcpClient<'_>,
     name: &str,
     args: &Value,
 ) -> Result<Value, String> {
-    let (session, workspace, capability) = agent_identity(client).await?;
+    let identity = scoped_identity(client, args["workspaceId"].as_str()).await?;
+    let workspace = identity.workspace.clone();
+    if name != "alera.__list_native_editor_tabs" {
+        identity.require_workspace()?;
+    }
     let action = match name {
         "alera.open_file" => "open_file",
         "alera.reveal_file" => "reveal_file",
@@ -873,6 +995,9 @@ async fn execute_ui_tool(
         _ => return Err("Unknown MCP UI tool".to_string()),
     };
     let mut arguments = args.as_object().cloned().unwrap_or_default();
+    if client.management.is_some() && management_workspace_argument(name) {
+        arguments.remove("workspaceId");
+    }
     let mut window_id = arguments.remove("windowId");
     if matches!(
         action,
@@ -894,13 +1019,10 @@ async fn execute_ui_tool(
             window_id = Some(json!(window));
         }
     }
-    let mut request = json!({
-        "sessionId": session,
-        "workspaceId": workspace,
-        "capability": capability,
+    let mut request = identity.payload(json!({
         "action": action,
         "arguments": arguments
-    });
+    }));
     if let Some(window_id) = window_id {
         request["windowId"] = window_id;
     }
@@ -929,12 +1051,7 @@ async fn execute_ui_tool(
         let status = client
             .request_value(
                 "uiControl.status",
-                &json!({
-                    "sessionId": session,
-                    "workspaceId": workspace,
-                    "capability": capability,
-                    "requestId": request_id,
-                }),
+                &identity.payload(json!({"requestId": request_id})),
             )
             .await
             .map_err(host_error)?;
@@ -1241,7 +1358,10 @@ async fn resolve_navigation_workspace(
     Ok(target)
 }
 
-async fn caller_workspace(client: &mut RuntimeHostRpcClient) -> Result<String, String> {
+async fn caller_workspace(client: &mut ScopedMcpClient<'_>) -> Result<String, String> {
+    if client.management.is_some() {
+        return Ok(scoped_identity(client, None).await?.require_workspace()?.to_owned());
+    }
     let handle = std::env::var("ALERA_TERMINAL_HANDLE")
         .ok()
         .filter(|value| !value.trim().is_empty())
@@ -1282,7 +1402,7 @@ fn global_tab_metadata(tab: &Value, workspace: &Value) -> Value {
 }
 
 async fn native_editor_window_inventory(
-    client: &mut RuntimeHostRpcClient,
+    client: &mut ScopedMcpClient<'_>,
     window: &str,
     workspaces: &[Value],
 ) -> Result<Vec<(Value, Value)>, String> {
@@ -1335,14 +1455,12 @@ async fn native_editor_window_inventory(
     Ok(items)
 }
 
-async fn registered_mcp_windows(client: &mut RuntimeHostRpcClient) -> Result<Vec<String>, String> {
-    let (session, workspace, capability) = agent_identity(client).await?;
+async fn registered_mcp_windows(client: &mut ScopedMcpClient<'_>) -> Result<Vec<String>, String> {
+    let identity = scoped_identity(client, None).await?;
     let result = client
         .request_value(
             "uiControl.windows",
-            &json!({
-                "sessionId":session,"workspaceId":workspace,"capability":capability
-            }),
+            &identity.payload(json!({})),
         )
         .await
         .map_err(host_error)?;
@@ -1362,7 +1480,7 @@ async fn registered_mcp_windows(client: &mut RuntimeHostRpcClient) -> Result<Vec
 }
 
 async fn global_tab_inventory(
-    client: &mut RuntimeHostRpcClient,
+    client: &mut ScopedMcpClient<'_>,
     args: &Value,
 ) -> Result<(Vec<(Value, Value)>, usize, bool), String> {
     let project = optional_str(args, "projectId")?;
@@ -1604,18 +1722,16 @@ async fn search_indexed_agent_history_tab(
     client: &mut RuntimeHostRpcClient,
     tab: &Value,
     query: &str,
-    identity: &(String, String, String),
+    identity: &McpIdentity,
 ) -> Option<(Option<Value>, u64, u64, u64)> {
-    let (session, workspace, capability) = identity;
     let result = client
         .request_value_with_deadline(
             "agentControl.searchTabAgentHistory",
-            &json!({
-                "sessionId":session,"workspaceId":workspace,"capability":capability,
+            &identity.payload(json!({
                 "tabId":tab["id"],"targetWorkspaceId":tab["workspaceId"],
                 "targetSessionId":tab["payload"]["terminalSessionId"],
                 "conversationId":tab["payload"]["agentTitleConversationId"],"query":query
-            }),
+            })),
             30_000,
         )
         .await
@@ -1727,7 +1843,7 @@ fn editor_page_args(args: &Value) -> Result<(u64, u64), String> {
 }
 
 async fn inspect_global_editor_tab(
-    client: &mut RuntimeHostRpcClient,
+    client: &mut ScopedMcpClient<'_>,
     meta: &Value,
     action: &str,
     arguments: &Value,
@@ -1915,16 +2031,14 @@ async fn search_indexed_terminal_tab(
     client: &mut RuntimeHostRpcClient,
     tab: &Value,
     query: &str,
-    identity: &(String, String, String),
+    identity: &McpIdentity,
 ) -> Option<IndexedTerminalSearch> {
-    let (session, workspace, capability) = identity;
     let result = client
         .request_value(
             "agentControl.searchTabTerminal",
-            &json!({
-                "sessionId":session,"workspaceId":workspace,"capability":capability,
+            &identity.payload(json!({
                 "tabId":tab["id"],"targetWorkspaceId":tab["workspaceId"],"query":query
-            }),
+            })),
         )
         .await
         .ok()?;
@@ -1964,10 +2078,10 @@ async fn search_indexed_terminal_tab(
 }
 
 async fn global_tab_tool(
-    client: &mut RuntimeHostRpcClient,
+    client: &mut ScopedMcpClient<'_>,
     name: &str,
     args: &Value,
-    identity: &(String, String, String),
+    identity: &McpIdentity,
 ) -> Result<Value, String> {
     if name == "alera.read_tab" {
         let id = required_str(args, "tabId")?;

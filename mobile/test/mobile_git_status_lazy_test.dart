@@ -164,113 +164,267 @@ Future<void> _mountPreview(WidgetTester tester, _PreviewHost host) async {
   await tester.pump(const Duration(milliseconds: 100));
 }
 
-void main() {
-  testWidgets('slow preview cannot delay or overwrite the authoritative scan',
-      (tester) async {
-    final preview = Completer<MobileWorkspaceGitStatus>();
-    final host = _PreviewHost()..pendingPreview = preview;
-    await _mountPreview(tester, host);
-    expect(host.previewLoads, 1);
-    expect(host.loads, 1);
-    expect(preview.isCompleted, isFalse);
-    host.pending.complete(MobileWorkspaceGitStatus(items: [], truncated: false));
-    await tester.pumpAndSettle();
-    expect(find.text('Working tree clean'), findsOneWidget);
-    preview.complete(MobileWorkspaceGitStatus(
+class _LiveStatusHost extends _PreviewHost {
+  final changes = StreamController<MobileRuntimeEvent>.broadcast();
+  final pendingRefreshes = <Completer<MobileWorkspaceGitStatus>>[];
+  @override
+  Stream<MobileRuntimeEvent> get events => changes.stream;
+  @override
+  bool get supportsWorkspaceGitStatusPreview => false;
+
+  @override
+  Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(
+    String workspaceId, {
+    bool initial = false,
+  }) {
+    loads++;
+    final request = Completer<MobileWorkspaceGitStatus>();
+    pendingRefreshes.add(request);
+    return request.future;
+  }
+
+  void changed(String workspace) => changes.add(
+    MobileRuntimeEvent('workspaceFilesChanged', {'workspaceId': workspace}),
+  );
+}
+
+MobileWorkspaceGitStatus _changedStatus(String path) =>
+    MobileWorkspaceGitStatus(
       items: [
         MobileWorkspaceGitStatusEntry(
-          relativePath: 'late.txt',
+          relativePath: path,
           status: 'modified',
           staged: true,
           unstaged: false,
         ),
       ],
       truncated: false,
-      recentPreview: true,
-    ));
+    );
+
+void main() {
+  testWidgets('Git retries a failed scan on the next host event', (
+    tester,
+  ) async {
+    final host = _LiveStatusHost();
+    addTearDown(host.changes.close);
+    await _mountPreview(tester, host);
+    host.pendingRefreshes.single.complete(_changedStatus('old.dart'));
+    await tester.pumpAndSettle();
+    Future<void> change() async {
+      host.changed('workspace');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.pump();
+    }
+
+    await change();
+    host.pendingRefreshes[1].completeError(
+      StateError('Transient scan failure'),
+    );
+    await tester.pumpAndSettle();
+    expect(host.loads, 2);
+    expect(find.text('old.dart'), findsOneWidget);
+    await change();
+    expect(host.loads, 3);
+    host.pendingRefreshes[2].complete(_changedStatus('new.dart'));
+    await tester.pumpAndSettle();
+    expect(find.text('new.dart'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Host events refresh Git status and keep old rows disabled', (
+    tester,
+  ) async {
+    final host = _LiveStatusHost();
+    addTearDown(host.changes.close);
+    await _mountPreview(tester, host);
+    host.pendingRefreshes.single.complete(_changedStatus('old.dart'));
+    await tester.pumpAndSettle();
+    expect(find.text('old.dart'), findsOneWidget);
+    host.changed('other');
+    await tester.pump(const Duration(seconds: 1));
+    expect(host.loads, 1);
+    for (var i = 0; i < 1000; i++) {
+      host.changed('workspace');
+    }
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pump();
+    expect(host.loads, 2);
+    expect(find.text('old.dart'), findsOneWidget);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byKey(const ValueKey(('unstage', 'old.dart'))),
+          )
+          .onPressed,
+      isNull,
+    );
+    host.changed('workspace');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(host.loads, 2);
+    host.pendingRefreshes[1].complete(_changedStatus('middle.dart'));
+    await tester.pump();
+    await tester.pump();
+    expect(host.loads, 3);
+    host.pendingRefreshes[2].complete(_changedStatus('new.dart'));
+    await tester.pumpAndSettle();
+    expect(find.text('old.dart'), findsNothing);
+    expect(find.text('middle.dart'), findsNothing);
+    expect(find.text('new.dart'), findsOneWidget);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byKey(const ValueKey(('unstage', 'new.dart'))),
+          )
+          .onPressed,
+      isNotNull,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    host.changed('workspace');
+    await tester.pump(const Duration(seconds: 1));
+    expect(host.loads, 3);
+  });
+
+  testWidgets('slow preview cannot delay or overwrite the authoritative scan', (
+    tester,
+  ) async {
+    final preview = Completer<MobileWorkspaceGitStatus>();
+    final host = _PreviewHost()..pendingPreview = preview;
+    await _mountPreview(tester, host);
+    expect(host.previewLoads, 1);
+    expect(host.loads, 1);
+    expect(preview.isCompleted, isFalse);
+    host.pending.complete(
+      MobileWorkspaceGitStatus(items: [], truncated: false),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Working tree clean'), findsOneWidget);
+    preview.complete(
+      MobileWorkspaceGitStatus(
+        items: [
+          MobileWorkspaceGitStatusEntry(
+            relativePath: 'late.txt',
+            status: 'modified',
+            staged: true,
+            unstaged: false,
+          ),
+        ],
+        truncated: false,
+        recentPreview: true,
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Working tree clean'), findsOneWidget);
     expect(find.text('late.txt'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('recent full preview displays both groups without enabling writes',
-      (tester) async {
-    final host = _PreviewHost()..recent = true;
-    await _mountPreview(tester, host);
-    expect(host.previewLoads, 1);
-    expect(host.loads, 1);
-    expect(find.text('Showing previous changes · Updating…'), findsOneWidget);
-    expect(find.text('previous-untracked.txt'), findsOneWidget);
-    expect(find.text('staged.txt'), findsOneWidget);
-    expect(
-      tester.widget<IconButton>(
-        find.byKey(const ValueKey(('stage', 'previous-untracked.txt'))),
-      ).onPressed,
-      isNull,
-    );
-    expect(
-      tester.widget<IconButton>(
-        find.byKey(const ValueKey(('unstage', 'staged.txt'))),
-      ).onPressed,
-      isNull,
-    );
-    host.pending.complete(MobileWorkspaceGitStatus(items: [], truncated: false));
-    await tester.pumpAndSettle();
-    expect(find.text('previous-untracked.txt'), findsNothing);
-    expect(find.text('staged.txt'), findsNothing);
-    expect(find.text('Working tree clean'), findsOneWidget);
-    expect(host.stages, isEmpty);
-  });
+  testWidgets(
+    'recent full preview displays both groups without enabling writes',
+    (tester) async {
+      final host = _PreviewHost()..recent = true;
+      await _mountPreview(tester, host);
+      expect(host.previewLoads, 1);
+      expect(host.loads, 1);
+      expect(find.text('Showing previous changes · Updating…'), findsOneWidget);
+      expect(find.text('previous-untracked.txt'), findsOneWidget);
+      expect(find.text('staged.txt'), findsOneWidget);
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byKey(const ValueKey(('stage', 'previous-untracked.txt'))),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byKey(const ValueKey(('unstage', 'staged.txt'))),
+            )
+            .onPressed,
+        isNull,
+      );
+      host.pending.complete(
+        MobileWorkspaceGitStatus(items: [], truncated: false),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('previous-untracked.txt'), findsNothing);
+      expect(find.text('staged.txt'), findsNothing);
+      expect(find.text('Working tree clean'), findsOneWidget);
+      expect(host.stages, isEmpty);
+    },
+  );
 
-  testWidgets('empty recent snapshot never claims a verified clean worktree',
-      (tester) async {
-    final host = _PreviewHost()..recent = true..empty = true;
+  testWidgets('empty recent snapshot never claims a verified clean worktree', (
+    tester,
+  ) async {
+    final host = _PreviewHost()
+      ..recent = true
+      ..empty = true;
     await _mountPreview(tester, host);
     expect(find.text('No changes in previous snapshot'), findsOneWidget);
     expect(find.text('Working tree clean'), findsNothing);
     host.pending.completeError(StateError('Full scan unavailable'));
     await tester.pumpAndSettle();
-    expect(find.text('Previous changes · Refresh to enable actions.'), findsOneWidget);
+    expect(
+      find.text('Previous changes · Refresh to enable actions.'),
+      findsOneWidget,
+    );
     expect(find.text('Working tree clean'), findsNothing);
   });
 
-  testWidgets('cold staged preview appears before full scan and disables writes',
-      (tester) async {
-    final host = _PreviewHost();
-    await _mountPreview(tester, host);
-    expect(host.previewLoads, 1);
-    expect(host.loads, 1);
-    expect(find.text('Staged preview · Scanning working tree…'), findsOneWidget);
-    expect(find.text('staged.txt'), findsOneWidget);
-    expect(find.text('Working tree clean'), findsNothing);
-    final action = find.byKey(const ValueKey(('unstage', 'staged.txt')));
-    expect(tester.widget<IconButton>(action).onPressed, isNull);
-    host.pending.complete(MobileWorkspaceGitStatus(
-      items: [
-        MobileWorkspaceGitStatusEntry(
-          relativePath: 'staged.txt',
-          status: 'modified',
-          staged: true,
-          unstaged: true,
+  testWidgets(
+    'cold staged preview appears before full scan and disables writes',
+    (tester) async {
+      final host = _PreviewHost();
+      await _mountPreview(tester, host);
+      expect(host.previewLoads, 1);
+      expect(host.loads, 1);
+      expect(
+        find.text('Staged preview · Scanning working tree…'),
+        findsOneWidget,
+      );
+      expect(find.text('staged.txt'), findsOneWidget);
+      expect(find.text('Working tree clean'), findsNothing);
+      final action = find.byKey(const ValueKey(('unstage', 'staged.txt')));
+      expect(tester.widget<IconButton>(action).onPressed, isNull);
+      host.pending.complete(
+        MobileWorkspaceGitStatus(
+          items: [
+            MobileWorkspaceGitStatusEntry(
+              relativePath: 'staged.txt',
+              status: 'modified',
+              staged: true,
+              unstaged: true,
+            ),
+          ],
+          truncated: false,
         ),
-      ],
-      truncated: false,
-    ));
-    await tester.pumpAndSettle();
-    expect(find.text('Staged preview · Scanning working tree…'), findsNothing);
-    expect(tester.widget<IconButton>(action).onPressed, isNotNull);
-    expect(find.byTooltip('Stage staged.txt'), findsOneWidget);
-    expect(host.previewLoads, 1);
-  });
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Staged preview · Scanning working tree…'),
+        findsNothing,
+      );
+      expect(tester.widget<IconButton>(action).onPressed, isNotNull);
+      expect(find.byTooltip('Stage staged.txt'), findsOneWidget);
+      expect(host.previewLoads, 1);
+    },
+  );
 
-  testWidgets('empty index preview is not a clean worktree receipt',
-      (tester) async {
+  testWidgets('empty index preview is not a clean worktree receipt', (
+    tester,
+  ) async {
     final host = _PreviewHost()..empty = true;
     await _mountPreview(tester, host);
     expect(find.text('No staged changes in preview'), findsOneWidget);
     expect(find.text('Working tree clean'), findsNothing);
-    host.pending.complete(MobileWorkspaceGitStatus(items: [], truncated: false));
+    host.pending.complete(
+      MobileWorkspaceGitStatus(items: [], truncated: false),
+    );
     await tester.pumpAndSettle();
     expect(find.text('No staged changes in preview'), findsNothing);
     expect(find.text('Working tree clean'), findsOneWidget);
@@ -282,7 +436,9 @@ void main() {
     expect(host.previewLoads, 1);
     expect(host.loads, 1);
     expect(find.text('Working tree clean'), findsNothing);
-    host.pending.complete(MobileWorkspaceGitStatus(items: [], truncated: false));
+    host.pending.complete(
+      MobileWorkspaceGitStatus(items: [], truncated: false),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Working tree clean'), findsOneWidget);
   });
@@ -292,11 +448,18 @@ void main() {
     await _mountPreview(tester, host);
     host.pending.completeError(StateError('Full scan failed'));
     await tester.pumpAndSettle();
-    expect(find.text('Staged preview · Full scan failed. Refresh to enable actions.'), findsOneWidget);
     expect(
-      tester.widget<IconButton>(
-        find.byKey(const ValueKey(('unstage', 'staged.txt'))),
-      ).onPressed,
+      find.text(
+        'Staged preview · Full scan failed. Refresh to enable actions.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byKey(const ValueKey(('unstage', 'staged.txt'))),
+          )
+          .onPressed,
       isNull,
     );
     expect(find.text('Working tree clean'), findsNothing);

@@ -20,7 +20,7 @@ use super::host_service_requests::required_non_blank;
 use super::{ServerActor, ServerCommand};
 
 const MAX_ARGV_PROMPT_BYTES: usize = 24_000;
-pub(super) const SUPPORTED_AGENTS: [&str; 12] = [
+pub(super) const SUPPORTED_AGENTS: [&str; 13] = [
     "codex",
     "claude",
     "copilot",
@@ -31,6 +31,7 @@ pub(super) const SUPPORTED_AGENTS: [&str; 12] = [
     "pi",
     "amp",
     "grok",
+    "devin",
     "fx",
     "custom",
 ];
@@ -516,6 +517,20 @@ pub(super) fn plan_command(
             "Amp",
         ),
         "grok" => return plan_grok_command(model, thinking, prompt),
+        "devin" => {
+            let mut arguments = vec![
+                "--print".to_string(),
+                "--permission-mode".to_string(),
+                "auto".to_string(),
+                "--respect-workspace-trust".to_string(),
+                "false".to_string(),
+            ];
+            if selected_model.is_some() {
+                arguments.extend(["--model".to_string(), model.to_string()]);
+            }
+            arguments.push(prompt.to_string());
+            ("devin", arguments, None, "Devin")
+        }
         _ => {
             return Err(HostError::format(
                 "The configured AI Assist agent is unsupported.",

@@ -120,6 +120,27 @@ void main() {
     await disposeSurface(tester);
   });
 
+  testWidgets('resize and pause do not restore startup controls after ready', (
+    tester,
+  ) async {
+    await tester.pumpWidget(surface(path: 'report.docx'));
+    await tick(tester);
+    Map bounds() =>
+        calls.lastWhere((call) => call.method == 'update').arguments as Map;
+    final initial = Map.of(bounds());
+    expect(find.text('Cancel'), findsNothing);
+    for (final status in [0, 2, 0, 1]) {
+      updateResult = status;
+      await tick(tester);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('Cancel'), findsNothing);
+      expect(bounds()['top'], initial['top']);
+      expect(bounds()['bottom'], initial['bottom']);
+      expect(calls.where((call) => call.method == 'open'), hasLength(1));
+    }
+    await disposeSurface(tester);
+  });
+
   test('Office containers are routed directly to native preview', () {
     for (final path in [
       'large.docx',

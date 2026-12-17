@@ -434,6 +434,7 @@ impl ServerActor {
             "mobile.workspaceQuickOpen.stop" => self.stop_mobile_workspace_quick_open(payload),
             "mobile.workspaceContent.cancel" => self.cancel_mobile_workspace_content(client_id, payload),
             "mobile.workspaceFilename.cancel" => self.cancel_mobile_workspace_filename(client_id, payload),
+            "mobile.workspaceWatch.stop" => self.stop_mobile_workspace_watch(client_id, payload),
             "mobile.workspaceLanguage.cancel" => self.cancel_mobile_workspace_language(client_id, payload),
             "mobile.workspaceGit.aiReviewProgress" => self.progress_mobile_git_ai_review(client_id,payload),
             "mobile.workspaceGit.aiReviewCancel" => self.cancel_mobile_git_ai_review(client_id,payload),
@@ -1853,7 +1854,7 @@ pub(super) fn terminal_session_id_from_tab(tab: &WorkspaceTabRecord) -> Option<S
         .map(str::to_string)
 }
 
-fn terminal_read_window(
+pub(super) fn terminal_read_window(
     base_cursor: u64,
     end_cursor: u64,
     cursor: Option<u64>,

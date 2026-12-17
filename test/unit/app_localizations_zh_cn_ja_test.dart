@@ -13,6 +13,14 @@ Locale _system(Locale? locale) =>
     resolveAleraLocale(AppLanguage.system, locale);
 
 void main() {
+  test('beside-open shortcut hint is localized in all shipped languages', () {
+    const key = 'Open in Other Pane';
+    expect(const AleraLocalizations(_en).translate(key), key);
+    expect(const AleraLocalizations(_zhTw).translate(key), '在另一個窗格開啟');
+    expect(const AleraLocalizations(_zhCn).translate(key), '在另一个窗格打开');
+    expect(const AleraLocalizations(_jaJp).translate(key), '別のペインで開く');
+  });
+
   group('Alera locale resolution', () {
     test('explicit languages map to their own locale', () {
       expect(resolveAleraLocale(AppLanguage.english, _zhCn), _en);

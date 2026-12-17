@@ -28,6 +28,8 @@ pub(crate) enum StoreError {
     Db(#[from] sqlx::Error),
     #[error("SQLite migration error: {0}")]
     Migration(#[from] sqlx::migrate::MigrateError),
+    #[error("SQLite migration history error: {0}")]
+    MigrationHistory(#[source] anyhow::Error),
 }
 #[derive(Clone)]
 pub(crate) struct SqliteStore {
@@ -83,7 +85,12 @@ impl SqliteStore {
             .acquire_timeout(Duration::from_secs(5))
             .connect_with(options)
             .await?;
-        sqlx::migrate!("./sqlite_migrations").run(&pool).await?;
+        let mut connection = pool.acquire().await?;
+        let migrator = crate::private_sqlite_migrations::select(&mut connection, false)
+            .await
+            .map_err(StoreError::MigrationHistory)?;
+        drop(connection);
+        migrator.run(&pool).await?;
         Ok(Self { pool })
     }
     pub(crate) async fn close(&self) {

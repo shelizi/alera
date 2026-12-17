@@ -4,5 +4,5 @@ USER root
 # the base image's privileged-port file capability before dropping ALL.
 RUN apk add --no-cache libcap && if [ -n "$(getcap /usr/bin/caddy)" ]; then setcap -r /usr/bin/caddy; fi && mkdir -p /data /config && chown -R 65532:65532 /data /config && chmod 0700 /data /config
 # Bake only non-secret config with fixed mode, independent of host archive umask.
-COPY --chmod=0444 deploy/private/Caddyfile deploy/private/Caddyfile.forwarded deploy/private/Caddyfile.https deploy/private/alera-api.caddy /etc/caddy/
+COPY --chmod=0444 deploy/private/Caddyfile deploy/private/Caddyfile.forwarded deploy/private/Caddyfile.https deploy/private/Caddyfile.admin deploy/private/alera-api.caddy /etc/caddy/
 USER 65532:65532

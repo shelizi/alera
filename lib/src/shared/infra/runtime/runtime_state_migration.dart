@@ -243,13 +243,29 @@ final class RuntimeStateMigration({
     RuntimeStateLegacyRepositories legacy,
   ) async {
     final settings = await legacy.settingsRepository.load();
-    await _runtimeClient.runtimeRequest(
-      'runtimeSettings.update',
-      <String, Object?>{
-        'workspaceDirectory': settings.general.workspaceDirectory,
-        'confirmWorkspaceRemoval': settings.general.confirmWorkspaceRemoval,
-      },
-    );
+    // Classic can first attach after GPUI or CLI already configured this Host.
+    // Seed absent legacy values only; a null local directory must never erase
+    // the Host's selected worktree root. Capture the revision before reading
+    // the metadata so a concurrent settings edit cannot be overwritten.
+    final snapshot = await _runtimeClient.runtimeRequest('runtimeSettings.get');
+    final patch = <String, Object?>{};
+    final directory = settings.general.workspaceDirectory?.trim();
+    if (directory != null &&
+        directory.isNotEmpty &&
+        await _metadataValue('settings.general.workspaceDirectory') == null) {
+      patch['workspaceDirectory'] = directory;
+    }
+    if (await _metadataValue('settings.general.confirmWorkspaceRemoval') ==
+        null) {
+      patch['confirmWorkspaceRemoval'] =
+          settings.general.confirmWorkspaceRemoval;
+    }
+    if (patch.isNotEmpty) {
+      if (snapshot is Map && snapshot['revision'] is int) {
+        patch['expectedRevision'] = snapshot['revision'];
+      }
+      await _runtimeClient.runtimeRequest('runtimeSettings.update', patch);
+    }
     final configs = await legacy.projectConfigRepository.loadAll();
     for (final entry in configs.entries) {
       await _runtimeClient.runtimeRequest(

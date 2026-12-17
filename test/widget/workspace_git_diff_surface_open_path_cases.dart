@@ -220,6 +220,17 @@ void _registerWorkspaceGitDiffSurfaceOpenPathTests() {
     await tester.pump();
 
     expect(controller.openedRelativePaths, <String>['lib/new.dart']);
+    final modifier = Platform.isMacOS
+        ? LogicalKeyboardKey.metaLeft
+        : LogicalKeyboardKey.controlLeft;
+    await tester.sendKeyDownEvent(modifier);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.tap(find.byTooltip('Open file'));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyUpEvent(modifier);
+    await tester.pumpAndSettle();
+    expect(controller.openedBeside, [(path: 'lib/new.dart', origin: 'tab-1')]);
+    expect(controller.openedRelativePaths, <String>['lib/new.dart']);
   });
 
   testWidgets('diff surface scopes nested git roots and opens workspace path', (

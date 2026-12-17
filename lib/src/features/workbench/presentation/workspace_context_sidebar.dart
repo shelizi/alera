@@ -38,11 +38,14 @@ class const WorkspaceContextSidebar({
   final Future<bool> Function(String relativePath)? onFocusSourceControlFolder,
   final VoidCallback? onClearSourceControlRoot,
   required final ValueChanged<String> onOpenFile,
+  final ValueChanged<String>? onOpenFileBeside,
   final ValueChanged<String>? onOpenFilePermanently,
   final ValueChanged<String>? onOpenFileInAlera,
   final ValueChanged<String>? onRevealInExplorer,
   required final OpenGitDiffTabCallback onOpenGitDiff,
   required final OpenGitCommitDiffTabCallback onOpenGitCommitDiff,
+  final OpenGitDiffTabCallback? onOpenGitDiffBeside,
+  final OpenGitCommitDiffTabCallback? onOpenGitCommitDiffBeside,
   final Future<void> Function(String branch)? onSwitchBranch,
   required final ValueChanged<WorkspaceSearchMatchTarget> onOpenSearchMatch,
   final Future<void> Function(WorkspaceReferenceMatch match)? onOpenReference,
@@ -127,6 +130,7 @@ class const WorkspaceContextSidebar({
                             showHiddenFiles: prefs.showHiddenFiles,
                             onShowHiddenFilesChanged: onSetShowHiddenFiles,
                             onOpenFile: onOpenFile,
+                            onOpenFileBeside: onOpenFileBeside,
                             onOpenFilePermanently: onOpenFilePermanently,
                             onOpenFileInAlera: onOpenFileInAlera,
                             focusedSourceControlRoot: focusedSourceControlRoot,
@@ -213,6 +217,10 @@ class const WorkspaceContextSidebar({
                                         onOpenGitDiff: onOpenGitDiff,
                                         onOpenGitCommitDiff:
                                             onOpenGitCommitDiff,
+                                        onOpenGitDiffBeside:
+                                            onOpenGitDiffBeside,
+                                        onOpenGitCommitDiffBeside:
+                                            onOpenGitCommitDiffBeside,
                                         onSwitchBranch: onSwitchBranch,
                                         onOpenFile:
                                             onOpenFilePermanently ?? onOpenFile,

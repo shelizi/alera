@@ -2,12 +2,17 @@
 //! Runtime Host AI Assist settings that Flutter Classic edits.
 //! No Host startup, custom shell commands, arbitrary agent launches, or
 //! repository writes. A live controller stdin pipe is required for cancellation.
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
 #[cfg(windows)]
 use alera_core::child_process::windowless_async_command;
 use alera_core::git::{prepare_staged_commit_prompt, verify_staged_commit_prompt};
+use alera_core::native_ai_assist_contract::{
+    ai_assist_agent_label, ai_assist_default_model, is_supported_built_in_ai_assist_agent,
+};
 use alera_core::process_shell::windowless_async_shell_command;
 use alera_core::runtime::{validate_ai_assist_settings, RuntimeAiAssistSettings};
 use anyhow::{anyhow, bail, Context, Result};
@@ -20,9 +25,20 @@ use crate::runtime_host_client::RuntimeHostRpcClient;
 mod text_actions;
 #[path = "ai_native_settings.rs"]
 mod native_settings;
+#[path = "ai_reading_diff.rs"]
+mod reading;
 
 const MAX_OUTPUT_BYTES: u64 = 64 * 1024;
 const MAX_ERROR_BYTES: u64 = 4096;
+const MAX_ARGV_PROMPT_BYTES: usize = 24_000;
+const PROMPT_PLACEHOLDER: &str = "__ALERA_PROMPT__";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PromptDelivery {
+    Stdin,
+    ArgvPlaceholder,
+    GrokPromptFile { auth_only: bool },
+}
 
 #[derive(Debug, PartialEq, Eq)]
 struct AgentPlan {
@@ -30,6 +46,157 @@ struct AgentPlan {
     args: Vec<String>,
     agent_label: &'static str,
     timeout_seconds: u64,
+    prompt_delivery: PromptDelivery,
+    extra_env: Vec<(String, String)>,
+}
+
+fn env_value<'a>(environment: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {
+    environment.get(key).map(String::as_str).or_else(|| {
+        if cfg!(windows) {
+            environment
+                .iter()
+                .find_map(|(name, value)| name.eq_ignore_ascii_case(key).then_some(value.as_str()))
+        } else {
+            None
+        }
+    })
+}
+
+fn home_dir_for(environment: &BTreeMap<String, String>, env_var: &str, dot_dir: &str) -> Option<PathBuf> {
+    if let Some(value) = env_value(environment, env_var).map(str::trim).filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(value));
+    }
+    let home = env_value(environment, "HOME")
+        .or_else(|| env_value(environment, "USERPROFILE"))
+        .map(PathBuf::from)
+        .or_else(dirs::home_dir)?;
+    Some(home.join(dot_dir))
+}
+
+fn codex_auth_credentials_store(environment: &BTreeMap<String, String>) -> Option<String> {
+    let config_path = home_dir_for(environment, "CODEX_HOME", ".codex")?.join("config.toml");
+    let raw = std::fs::read_to_string(config_path).ok()?;
+    let parsed: toml::Value = toml::from_str(&raw).ok()?;
+    parsed
+        .get("cli_auth_credentials_store")
+        .and_then(toml::Value::as_str)
+        .filter(|value| matches!(*value, "auto" | "file" | "keyring"))
+        .map(str::to_owned)
+}
+
+fn prepare_grok_prompt_env(
+    dir: &Path,
+    environment: &BTreeMap<String, String>,
+    prompt: &str,
+    auth_only: bool,
+) -> Result<PathBuf> {
+    let prompt_path = dir.join("prompt.txt");
+    std::fs::write(&prompt_path, prompt).context("Could not prepare Grok prompt file")?;
+    let grok_home = dir.join("grok-home");
+    std::fs::create_dir_all(&grok_home).context("Could not prepare Grok home directory")?;
+    if let Some(source) = home_dir_for(environment, "GROK_HOME", ".grok") {
+        let files: &[&str] = if auth_only {
+            &["auth.json"]
+        } else {
+            &["auth.json", "config.toml", "managed_config.toml", "requirements.toml"]
+        };
+        for name in files {
+            let source_file = source.join(name);
+            if source_file.is_file() {
+                let _ = std::fs::copy(source_file, grok_home.join(name));
+            }
+        }
+    }
+    Ok(grok_home)
+}
+
+fn bound_argv_prompt(prompt: &str, max_bytes: usize) -> String {
+    if prompt.len() <= max_bytes {
+        return prompt.to_owned();
+    }
+    let suffix = "\n...(truncated to fit CLI argument limit)";
+    let budget = max_bytes.saturating_sub(suffix.len());
+    let mut end = budget.min(prompt.len());
+    while end > 0 && !prompt.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}{suffix}", &prompt[..end])
+}
+
+fn open_code_commit_arguments(model: &str, thinking: Option<&str>, is_v2: bool) -> Vec<String> {
+    let model = match (is_v2, thinking) {
+        (true, Some(level)) => format!(
+            "{}#{level}",
+            model.split_once('#').map_or(model, |(base, _)| base)
+        ),
+        _ => model.to_owned(),
+    };
+    let mut args = vec![
+        "run".into(),
+        "--model".into(),
+        model,
+        "--agent".into(),
+        "build".into(),
+        "--format".into(),
+        "default".into(),
+    ];
+    if !is_v2 {
+        if let Some(level) = thinking {
+            args.extend(["--variant".into(), level.into()]);
+        }
+    }
+    args
+}
+
+fn classify_agent_failure(stderr: &[u8], stdout: &[u8], label: &str) -> String {
+    let raw_err = String::from_utf8_lossy(stderr);
+    let raw_out = String::from_utf8_lossy(stdout);
+    let combined = format!("{raw_err}\n{raw_out}").to_lowercase();
+    if combined.contains("timed out") || combined.contains("timeout") {
+        return format!("{label} timed out; check the model or increase the AI Assist timeout");
+    }
+    if combined.contains("not recognized")
+        || combined.contains("command not found")
+        || combined.contains("no such file or directory")
+        || combined.contains("cannot find the path")
+        || combined.contains("無法辨識")
+        || combined.contains("找不到")
+    {
+        return format!("{label} CLI could not start; verify it is installed and on PATH");
+    }
+    if [
+        "unauthorized",
+        "authentication",
+        "api key",
+        "401",
+        "403",
+        "not logged",
+        "login",
+        "auth expired",
+        "credentials",
+    ]
+    .iter()
+    .any(|word| combined.contains(word))
+    {
+        return format!("{label} authentication failed; verify your login and account permissions");
+    }
+    if ["429", "rate limit", "quota", "insufficient_quota"]
+        .iter()
+        .any(|word| combined.contains(word))
+    {
+        return format!("{label} quota or rate limit reached");
+    }
+    if combined.contains("unknown option")
+        || combined.contains("unknown flag")
+        || combined.contains("unrecognized")
+        || combined.contains("unexpected argument")
+    {
+        return format!("{label} rejected CLI flags; update the {label} CLI or check its version");
+    }
+    if combined.contains("model") {
+        return format!("{label} model request failed; verify the selected model is supported");
+    }
+    format!("{label} failed; verify its login, model, and CLI installation")
 }
 
 fn configured_agent_plan(settings: &RuntimeAiAssistSettings) -> Result<AgentPlan> {
@@ -43,33 +210,64 @@ fn configured_agent_plan(settings: &RuntimeAiAssistSettings) -> Result<AgentPlan
         .unwrap_or(settings.agent.as_str());
     let model = operation
         .and_then(|settings| settings.model.as_deref())
+        .filter(|value| !value.trim().is_empty())
         .or_else(|| {
             settings
                 .selected_model_by_agent
                 .get(agent)
                 .map(String::as_str)
+                .filter(|value| !value.trim().is_empty())
         });
     // Do not attempt to interpret or run custom commands from the profile.
-    // Other registered agents need their own verified read-only adapter.
-    if !matches!(agent, "codex" | "claude") {
-        bail!("Native AI Commit currently supports read-only Codex or Claude only. Select one in Classic AI Assist settings.");
+    if !is_supported_built_in_ai_assist_agent(agent) {
+        bail!("Native AI Assist supports built-in agents only; custom commands are managed in Classic");
     }
     if model.is_some_and(|model| {
-        model.trim().is_empty() || model.len() > 128 || model.chars().any(|c| c.is_control())
+        model.trim().is_empty()
+            || model.len() > 160
+            || model.starts_with('-')
+            || model.chars().any(|c| c.is_control())
     }) {
         bail!("AI Assist model selection is invalid");
     }
+    let effective_model_for_thinking = model.or_else(|| {
+        let default = ai_assist_default_model(agent);
+        (!default.is_empty()).then_some(default)
+    });
     let thinking = settings
         .selected_thinking_by_operation
         .get("commitMessage")
-        .and_then(|values| model.and_then(|model| values.get(model)))
-        .or_else(|| model.and_then(|model| settings.selected_thinking_by_model.get(model)));
-    // Match Classic: send reasoning effort only when the user selected one.
-    let thinking = thinking.map(String::as_str);
-    if thinking.is_some_and(|value| !matches!(value, "low" | "medium" | "high" | "xhigh" | "max")) {
+        .and_then(|values| {
+            effective_model_for_thinking.and_then(|model| values.get(model))
+        })
+        .or_else(|| {
+            effective_model_for_thinking
+                .and_then(|model| settings.selected_thinking_by_model.get(model))
+        })
+        .map(String::as_str)
+        .filter(|value| !value.trim().is_empty());
+    if thinking.is_some_and(|value| {
+        !matches!(
+            value,
+            "off"
+                | "on"
+                | "none"
+                | "minimal"
+                | "low"
+                | "medium"
+                | "high"
+                | "xhigh"
+                | "max"
+                | "default"
+        )
+    }) {
         bail!("AI Assist thinking level is unsupported for Native");
     }
-    let args = match agent {
+    let default_model = ai_assist_default_model(agent);
+    let resolved_model = model.unwrap_or(default_model);
+    let timeout_seconds = settings.timeout_seconds;
+    let mut extra_env = Vec::new();
+    let (program, args, prompt_delivery) = match agent {
         "codex" => {
             let mut args = vec![
                 "exec".into(),
@@ -89,7 +287,7 @@ fn configured_agent_plan(settings: &RuntimeAiAssistSettings) -> Result<AgentPlan
             if let Some(thinking) = thinking {
                 args.extend(["-c".into(), format!("model_reasoning_effort={thinking}")]);
             }
-            args
+            ("codex", args, PromptDelivery::Stdin)
         }
         "claude" => {
             let mut args = vec![
@@ -113,15 +311,151 @@ fn configured_agent_plan(settings: &RuntimeAiAssistSettings) -> Result<AgentPlan
             if let Some(thinking) = thinking {
                 args.extend(["--effort".into(), thinking.into()]);
             }
-            args
+            ("claude", args, PromptDelivery::Stdin)
+        }
+        "copilot" => {
+            let mut args = vec![
+                "--prompt".into(),
+                PROMPT_PLACEHOLDER.into(),
+                "--silent".into(),
+                "--stream".into(),
+                "off".into(),
+                "--no-custom-instructions".into(),
+                "--available-tools=".into(),
+                "--excluded-tools=*".into(),
+                "--disable-builtin-mcps".into(),
+                "--no-ask-user".into(),
+                "--no-auto-update".into(),
+                "--model".into(),
+                resolved_model.into(),
+            ];
+            if let Some(thinking) = thinking {
+                args.extend(["--effort".into(), thinking.into()]);
+            }
+            ("copilot", args, PromptDelivery::ArgvPlaceholder)
+        }
+        "cursor" => {
+            let args = vec![
+                "--print".into(),
+                "--mode".into(),
+                "ask".into(),
+                "--trust".into(),
+                "--output-format".into(),
+                "text".into(),
+                "--model".into(),
+                resolved_model.into(),
+                PROMPT_PLACEHOLDER.into(),
+            ];
+            ("cursor-agent", args, PromptDelivery::ArgvPlaceholder)
+        }
+        "agy" => {
+            let mut args = vec![
+                "--sandbox".into(),
+                "--print-timeout".into(),
+                format!("{timeout_seconds}s"),
+            ];
+            if let Some(model) = model {
+                args.extend(["--model".into(), model.into()]);
+            }
+            ("agy", args, PromptDelivery::Stdin)
+        }
+        "opencode" => (
+            "opencode",
+            open_code_commit_arguments(resolved_model, thinking, false),
+            PromptDelivery::Stdin,
+        ),
+        "opencode2" => (
+            "opencode2",
+            open_code_commit_arguments(resolved_model, thinking, true),
+            PromptDelivery::Stdin,
+        ),
+        "pi" => {
+            let mut args = vec![
+                "--print".into(),
+                "--no-session".into(),
+                "--no-tools".into(),
+                "--no-extensions".into(),
+                "--no-skills".into(),
+                "--no-context-files".into(),
+                "--mode".into(),
+                "text".into(),
+            ];
+            if let Some(model) = model {
+                args.extend(["--model".into(), model.into()]);
+            }
+            if let Some(thinking) = thinking {
+                args.extend(["--thinking".into(), thinking.into()]);
+            }
+            ("pi", args, PromptDelivery::Stdin)
+        }
+        "amp" => {
+            let mut args = vec![
+                "--execute".into(),
+                "--no-notifications".into(),
+                "--no-ide".into(),
+                "--no-jetbrains".into(),
+                "--mode".into(),
+                resolved_model.into(),
+            ];
+            if let Some(thinking) = thinking {
+                args.extend(["--effort".into(), thinking.into()]);
+            }
+            ("amp", args, PromptDelivery::Stdin)
+        }
+        "grok" => {
+            let mut args = vec![
+                "--prompt-file".into(),
+                "prompt.txt".into(),
+                "--output-format".into(),
+                "plain".into(),
+                "--model".into(),
+                resolved_model.into(),
+                "--tools".into(),
+                "".into(),
+                "--no-subagents".into(),
+                "--disable-web-search".into(),
+                "--no-memory".into(),
+                "--max-turns".into(),
+                "1".into(),
+                "--verbatim".into(),
+            ];
+            if let Some(thinking) = thinking.filter(|value| *value != "default") {
+                args.extend(["--effort".into(), thinking.into()]);
+            }
+            ("grok", args, PromptDelivery::GrokPromptFile { auth_only: false })
+        }
+        "devin" => {
+            let mut args = vec![
+                "--print".into(),
+                "--permission-mode".into(),
+                "auto".into(),
+                "--respect-workspace-trust".into(),
+                "false".into(),
+            ];
+            if let Some(model) = model {
+                args.extend(["--model".into(), model.into()]);
+            }
+            args.push(PROMPT_PLACEHOLDER.into());
+            ("devin", args, PromptDelivery::ArgvPlaceholder)
+        }
+        "fx" => {
+            extra_env.push(("FX_PERMISSION_MODE".into(), "ask".into()));
+            extra_env.push(("FX_AUTO_UPGRADE".into(), "0".into()));
+            extra_env.push(("FX_HERDR".into(), "0".into()));
+            if let Some(model) = model {
+                extra_env.push(("FX_MODEL".into(), model.into()));
+            }
+            ("fx", vec!["ask".into(), "--no-save".into()], PromptDelivery::Stdin)
         }
         _ => unreachable!("allowlist enforced"),
     };
     Ok(AgentPlan {
-        program: if agent == "codex" { "codex" } else { "claude" }.into(),
+        program: program.into(),
         args,
-        agent_label: if agent == "codex" { "Codex" } else { "Claude" },
-        timeout_seconds: settings.timeout_seconds,
+        agent_label: ai_assist_agent_label(agent),
+        timeout_seconds,
+        prompt_delivery,
+        extra_env,
     })
 }
 
@@ -199,7 +533,7 @@ async fn call_read_only_agent_with_controller<R: AsyncRead + Unpin>(
 }
 
 async fn call_read_only_agent_raw<R: AsyncRead + Unpin>(
-    plan: AgentPlan,
+    mut plan: AgentPlan,
     prompt: String,
     mut controller: R,
 ) -> Result<String> {
@@ -217,18 +551,66 @@ async fn call_read_only_agent_raw<R: AsyncRead + Unpin>(
     {
         environment.extend(shell_environment);
     }
+    // Preserve Codex's configured auth credentials store when ignoring user config.
+    if plan.program == "codex"
+        && plan.args.iter().any(|arg| arg == "--ignore-user-config")
+        && !plan
+            .args
+            .iter()
+            .any(|arg| arg.starts_with("cli_auth_credentials_store="))
+    {
+        if let Some(store) = codex_auth_credentials_store(&environment) {
+            plan.args.extend([
+                "-c".into(),
+                format!("cli_auth_credentials_store=\"{store}\""),
+            ]);
+        }
+    }
+    let stdin_prompt = match plan.prompt_delivery {
+        PromptDelivery::Stdin => Some(prompt),
+        PromptDelivery::ArgvPlaceholder => {
+            let bounded = bound_argv_prompt(&prompt, MAX_ARGV_PROMPT_BYTES);
+            for arg in &mut plan.args {
+                if arg == PROMPT_PLACEHOLDER {
+                    *arg = bounded.clone();
+                }
+            }
+            None
+        }
+        PromptDelivery::GrokPromptFile { auth_only } => {
+            let grok_home =
+                prepare_grok_prompt_env(isolated_dir.path(), &environment, &prompt, auth_only)?;
+            plan.extra_env.push((
+                "GROK_HOME".into(),
+                grok_home.to_string_lossy().into_owned(),
+            ));
+            None
+        }
+    };
     // Match Classic's resolution of Windows .cmd/.bat Agent launchers.
     let cwd = isolated_dir.path().to_string_lossy();
+    let path_env = env_value(&environment, "PATH").map(str::to_owned);
     let mut command = windowless_async_shell_command(
         &plan.program,
         &plan.args,
         Some(&cwd),
-        environment.get("PATH").map(String::as_str),
+        path_env.as_deref(),
     );
+    command.current_dir(isolated_dir.path());
+    if plan.program == "codex" && plan.args.iter().any(|a| a == "--strict-config") {
+        command.env_clear();
+        environment.retain(|key, _| reading::allowed_env(key));
+    }
+    for (key, value) in &plan.extra_env {
+        environment.insert(key.clone(), value.clone());
+    }
     command
-        .current_dir(isolated_dir.path())
         .envs(environment)
-        .stdin(Stdio::piped())
+        .stdin(if stdin_prompt.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
@@ -251,42 +633,8 @@ async fn call_read_only_agent_raw<R: AsyncRead + Unpin>(
         .context("Configured AI Agent could not be started")?;
     let started = tokio::time::Instant::now();
     let deadline = started + Duration::from_secs(plan.timeout_seconds);
-    // Native holds the CLI stdin write end for the entire operation. Closing
-    // it must interrupt even a child blocked while accepting the prompt.
-    let mut one = [0u8; 1];
-    let disconnected = async {
-        let _ = controller.read(&mut one).await;
-    };
-    tokio::pin!(disconnected);
-    let send = async {
-        let mut input = child
-            .stdin
-            .take()
-            .ok_or_else(|| anyhow!("AI Agent stdin unavailable"))?;
-        input.write_all(prompt.as_bytes()).await?;
-        input.shutdown().await?;
-        Ok::<(), anyhow::Error>(())
-    };
-    enum SendOutcome {
-        Sent(Result<()>),
-        Cancelled,
-    }
-    let sent = tokio::select! {
-        _ = &mut disconnected => SendOutcome::Cancelled,
-        result = tokio::time::timeout(Duration::from_secs(10), send) =>
-            SendOutcome::Sent(result.map_err(|_| anyhow!("AI Agent prompt write timed out")).and_then(|v| v)),
-    };
-    match sent {
-        SendOutcome::Sent(Ok(())) => {}
-        SendOutcome::Cancelled => {
-            terminate_agent_process_tree(&mut child).await;
-            bail!("AI Commit generation cancelled (controller disconnected)");
-        }
-        SendOutcome::Sent(Err(_)) => {
-            terminate_agent_process_tree(&mut child).await;
-            bail!("AI Agent did not accept the staged prompt");
-        }
-    }
+    // Spawn stdout/stderr readers BEFORE writing stdin so a child that emits
+    // diagnostics or exits early never deadlocks on Windows' small pipe buffers.
     let stdout = child
         .stdout
         .take()
@@ -303,7 +651,7 @@ async fn call_read_only_agent_raw<R: AsyncRead + Unpin>(
             .await?;
         Ok::<Vec<u8>, std::io::Error>(bytes)
     });
-    let error_reader = tokio::spawn(async move {
+    let mut error_reader = tokio::spawn(async move {
         let mut bytes = Vec::new();
         stderr
             .take(MAX_ERROR_BYTES + 1)
@@ -311,6 +659,25 @@ async fn call_read_only_agent_raw<R: AsyncRead + Unpin>(
             .await?;
         Ok::<Vec<u8>, std::io::Error>(bytes)
     });
+    let stdin_writer = if let Some(payload) = stdin_prompt {
+        let mut input = child
+            .stdin
+            .take()
+            .ok_or_else(|| anyhow!("AI Agent stdin unavailable"))?;
+        Some(tokio::spawn(async move {
+            let _ = input.write_all(payload.as_bytes()).await;
+            let _ = input.shutdown().await;
+        }))
+    } else {
+        None
+    };
+    // Native holds the CLI stdin write end for the entire operation. Closing
+    // it must interrupt even a child blocked while accepting the prompt.
+    let mut one = [0u8; 1];
+    let disconnected = async {
+        let _ = controller.read(&mut one).await;
+    };
+    tokio::pin!(disconnected);
     enum Completion {
         Cancelled,
         TimedOut,
@@ -321,6 +688,9 @@ async fn call_read_only_agent_raw<R: AsyncRead + Unpin>(
         _ = tokio::time::sleep_until(deadline) => Completion::TimedOut,
         status = child.wait() => Completion::Exited(status),
     };
+    if let Some(writer) = stdin_writer {
+        writer.abort();
+    }
     let result = match completion {
         Completion::Cancelled => {
             terminate_agent_process_tree(&mut child).await;
@@ -351,12 +721,18 @@ async fn call_read_only_agent_raw<R: AsyncRead + Unpin>(
             bail!("AI Commit generation timed out while collecting output");
         }
     };
+    let error_bytes = tokio::time::timeout(Duration::from_millis(500), &mut error_reader)
+        .await
+        .ok()
+        .and_then(|joined| joined.ok())
+        .and_then(|res| res.ok())
+        .unwrap_or_default();
     error_reader.abort();
     if bytes.len() as u64 > MAX_OUTPUT_BYTES {
         bail!("AI Agent output exceeded the 64 KiB limit");
     }
     if !result.success() {
-        bail!("Configured AI Agent failed; verify its login and settings");
+        bail!("{}", classify_agent_failure(&error_bytes, &bytes, plan.agent_label));
     }
     String::from_utf8(bytes).context("AI Agent returned invalid text encoding")
 }
@@ -367,6 +743,7 @@ async fn run_command(command: AiAssistCommand) -> Result<Value> {
     }
     let runtime = crate::runtime_dir(&command.runtime);
     let args = match command.action {
+        AiAssistAction::ReadingDiff { expected_revision, confirm } => return reading::run(&runtime, expected_revision, confirm).await,
         AiAssistAction::CommitMessage(args) => args,
         AiAssistAction::Settings => return native_settings::get(&runtime).await,
         AiAssistAction::SettingsEdit { expected_revision } => return native_settings::edit(&runtime, expected_revision, tokio::io::stdin()).await,
@@ -399,14 +776,11 @@ async fn run_command(command: AiAssistCommand) -> Result<Value> {
     let response = host
         .request_value("runtimeSettings.get", &json!({}))
         .await?;
-    let encoded = response
-        .get("aiTextGeneration")
-        .ok_or_else(|| anyhow!("Classic AI Assist settings are unavailable in the running Host"))?;
-    if encoded.is_null() {
-        bail!("Classic AI Assist settings have not been initialized in the Host");
-    }
-    let settings: RuntimeAiAssistSettings = serde_json::from_value(encoded.clone())
-        .context("Invalid authoritative AI Assist settings")?;
+    let settings: RuntimeAiAssistSettings = match response.get("aiTextGeneration") {
+        Some(value) if !value.is_null() => serde_json::from_value(value.clone())
+            .context("Invalid authoritative AI Assist settings")?,
+        _ => RuntimeAiAssistSettings::default(),
+    };
     let workspace = dunce::canonicalize(&workspace).context("Workspace is unavailable")?;
     generate_reviewed_commit_message(settings, &workspace, &expected_branch, &expected_head, &expected_index, tokio::io::stdin()).await
 }
@@ -549,6 +923,32 @@ mod tests {
     }
 
     #[test]
+    fn settings_support_all_twelve_built_in_agents() {
+        for (agent, expected_program, expected_label) in [
+            ("codex", "codex", "Codex"),
+            ("claude", "claude", "Claude"),
+            ("copilot", "copilot", "GitHub Copilot"),
+            ("cursor", "cursor-agent", "Cursor"),
+            ("agy", "agy", "Antigravity"),
+            ("opencode", "opencode", "OpenCode"),
+            ("opencode2", "opencode2", "OpenCode 2"),
+            ("pi", "pi", "Pi"),
+            ("amp", "amp", "Amp"),
+            ("grok", "grok", "Grok Build"),
+            ("devin", "devin", "Devin"),
+            ("fx", "fx", "fx"),
+        ] {
+            let mut settings = RuntimeAiAssistSettings::default();
+            settings.enabled = true;
+            settings.agent = agent.into();
+            let plan = configured_agent_plan(&settings)
+                .unwrap_or_else(|err| panic!("expected agent {agent} to be supported: {err}"));
+            assert_eq!(plan.program, expected_program);
+            assert_eq!(plan.agent_label, expected_label);
+        }
+    }
+
+    #[test]
     fn output_is_trimmed_and_strips_trailers() {
         let text = clean_message(
             "```\nUpdate API.\n\nWhy this matters\nCo-authored-by: Hidden <h@example.invalid>\n```",
@@ -580,6 +980,8 @@ mod tests {
             ],
             agent_label: "Fixture",
             timeout_seconds,
+            prompt_delivery: PromptDelivery::Stdin,
+            extra_env: Vec::new(),
         }
     }
 

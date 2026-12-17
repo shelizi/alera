@@ -1,0 +1,26 @@
+_version: 2
+"AI Reading Diff":
+  en: "AI Reading Diff"
+  zh-TW: "AI 精簡差異"
+  zh-CN: "AI 精简差异"
+  ja: "AI 差分要約"
+"Send diff":
+  en: "Send diff"
+  zh-TW: "傳送差異"
+  zh-CN: "发送差异"
+  ja: "差分を送信"
+"Original diff":
+  en: "Original diff"
+  zh-TW: "原始差異"
+  zh-CN: "原始差异"
+  ja: "元の差分"
+"Reading diff":
+  en: "Reading diff"
+  zh-TW: "精簡差異"
+  zh-CN: "精简差异"
+  ja: "要約した差分"
+"Selected file diff":
+  en: "Selected file diff"
+  zh-TW: "所選檔案的差異"
+  zh-CN: "所选文件的差异"
+  ja: "選択ファイルの差分"

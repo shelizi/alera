@@ -564,6 +564,22 @@ impl ManagementAgent {
         id: &str,
         approved: bool,
     ) -> Result<Decision, ManagerError> {
+        self.decide_action_with_source(generation, turn, id, approved, "userReview")
+    }
+
+    pub(crate) fn mcp_session_owner(&self, generation: &str) -> Result<Option<String>, ManagerError> {
+        let run = self.exact(generation)?;
+        let s = state(&run.shared);
+        if !matches!(s.phase, Phase::Running | Phase::Queued) || s.mcp_token.is_none() {
+            return Err(ManagerError::State);
+        }
+        Ok(s.management_session_id.clone())
+    }
+
+    pub(crate) fn decide_action_with_source(
+        &self, generation: &str, turn: &str, id: &str, approved: bool,
+        authorization_source: &'static str,
+    ) -> Result<Decision, ManagerError> {
         let run = self.exact(generation)?;
         let mut s = state(&run.shared);
         if !matches!(s.phase, Phase::Ready | Phase::Running | Phase::Queued)
@@ -574,7 +590,7 @@ impl ManagementAgent {
         }
         let decision = s
             .actions
-            .decide(id, turn, approved)
+            .decide_with_source(id, turn, approved, authorization_source)
             .map_err(|_| ManagerError::Stale)?;
         if let Decision::Declined(receipt) = &decision {
             s.push(json!({"kind":"managementActionResult","actionId":id,"status":"declined","receipt":receipt}));
@@ -1098,6 +1114,7 @@ pub(crate) fn adapter_discovery_details(
     let cli = match provider {
         ManagementProvider::Claude => Some(("claude", "@agentclientprotocol/claude-agent-acp")),
         ManagementProvider::Codex => Some(("codex", "@agentclientprotocol/codex-acp")),
+        ManagementProvider::Pi => Some(("pi", "@openma/pi-acp")),
         _ => None,
     };
     let path = std::env::var_os("PATH");
@@ -1184,7 +1201,7 @@ async fn run_process(
             AcpProcess::spawn(provider, &executable, &cwd, env!("CARGO_PKG_VERSION")).await?;
         let result = async {
             let generation = state(&shared).generation.clone();
-            let servers = management_mcp_servers(&shared, &cwd)?;
+            let servers = management_mcp_servers(&shared, &cwd, provider)?;
             state(&shared).stage = if resume.is_some() {
                 "sessionLoad"
             } else {
@@ -1205,13 +1222,28 @@ async fn run_process(
             } else {
                 "sessionNew"
             };
-            let replay = process
+            let mut replay = process
                 .session
                 .open(&cwd, &servers, resume.as_deref())
                 .await?;
             if let Some(p) = &persistence {
                 state(&shared).stage = "historyBind";
                 bind_opened_management_session(p, &generation, &process.session, &replay).await?;
+            }
+            if resume.is_none() && provider.preferred_management_mode().is_some() {
+                if state(&shared).phase == Phase::Stopping {
+                    return Err(AcpError::Failed);
+                }
+                state(&shared).stage = "sessionConfig";
+                let (confirmed, updates) = process.session.apply_preferred_management_mode().await?;
+                replay.extend(updates);
+                if !confirmed {
+                    state(&shared).config_change_error = Some(match provider {
+                        ManagementProvider::Devin => "Devin Smart mode is unavailable or not confirmed by the Agent.",
+                        ManagementProvider::Antigravity => "Antigravity Auto mode is unavailable or not confirmed by the Agent.",
+                        _ => "Preferred mode is unavailable or not confirmed by the Agent.",
+                    });
+                }
             }
             {
                 let mut s = state(&shared);
@@ -1223,7 +1255,7 @@ async fn run_process(
                 s.native_bound = persistence.is_some();
                 s.load_session = process.session.capabilities.load_session;
                 for update in replay {
-                    if update["sessionUpdate"] == "config_option_update" {
+                    if acp::is_management_config_update(&update) {
                         continue;
                     }
                     s.push(json!({"kind":"update","replay":true,"update":update}));
@@ -1298,6 +1330,7 @@ fn close_run_admission(shared: &Shared, result: &Result<(), AcpError>) {
 fn management_mcp_servers(
     shared: &Shared,
     cwd: &Path,
+    provider: ManagementProvider,
 ) -> Result<Vec<acp::StdioMcpServer>, AcpError> {
     let s = state(shared);
     let Some(token) = s.mcp_token.as_ref() else {
@@ -1326,6 +1359,18 @@ fn management_mcp_servers(
             acp::McpEnvironment {
                 name: "ALERA_MANAGEMENT_MCP_TOKEN".into(),
                 value: token.to_string(),
+            },
+            acp::McpEnvironment {
+                name: crate::management_mcp::COMPAT_ENV.into(),
+                value: if matches!(
+                    provider,
+                    ManagementProvider::Antigravity | ManagementProvider::Devin
+                ) {
+                    "1"
+                } else {
+                    "0"
+                }
+                .into(),
             },
         ],
     }])
@@ -1514,7 +1559,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         s.config_change_pending=false;
                         s.config_change_error=if confirmed {None}else{Some("Agent did not confirm the configuration change.")};
                         for update in updates {
-                            if update["sessionUpdate"]!="config_option_update" {
+                            if !acp::is_management_config_update(&update) {
                                 s.push(json!({"kind":"update","update":update}));
                             }
                         }
@@ -1561,7 +1606,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                             }
                         }
                         let mut s=state(shared);
-                        if update["sessionUpdate"] == "config_option_update" {
+                        if acp::is_management_config_update(&update) {
                             s.config_options=session.config_options().to_vec();
                             continue;
                         }
@@ -1570,6 +1615,12 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     }
                     AcpEvent::Permission{id,params}=>{
                         let bytes=serde_json::to_vec(&params).map_or(usize::MAX,|v|v.len());
+                        let auto_approve=match persistence {
+                            Some(p)=>p.store.management_preferences().await
+                                .is_ok_and(|prefs|prefs.preferences.mcp_auto_approve),
+                            None=>true,
+                        };
+                        let mut automatic=None;
                         let cancel_reason={
                             let mut s=state(shared);
                             if s.phase!=Phase::Running || s.turn.is_none(){
@@ -1579,14 +1630,30 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                             }else{
                                 let key=uuid::Uuid::new_v4().to_string();
                                 let review=s.tool_reviews.review(&params);
+                                let choice=if auto_approve && s.mcp_token.is_some() {
+                                    management_permission_review::management_auto_allow_once(&params,&review)
+                                } else { None };
+                                if let Some(option)=choice.as_ref() {
+                                    automatic=Some((s.turn.clone().expect("checked live turn"),key.clone(),option.clone()));
+                                }
                                 s.push(json!({"kind":"permission","key":key}));
-                                s.pending.push(Permission{key,id:id.clone(),params,review,claimed:false});
+                                s.pending.push(Permission{key,id:id.clone(),params,review,claimed:choice.is_some()});
                                 None
                             }
                         };
                         if let Some(reason)=cancel_reason{
                             timeout(WRITE_TIMEOUT,session.answer_permission(&id,None)).await.map_err(|_|AcpError::Timeout)??;
                             state(shared).push(json!({"kind":"permissionCancelled","reason":reason}));
+                        }else if let Some((turn,key,option))=automatic {
+                            let selected=state(shared).queued_permission_choice(&turn,&key,&id,Some(&option)).flatten();
+                            timeout(WRITE_TIMEOUT,session.answer_permission(&id,selected.as_deref())).await.map_err(|_|AcpError::Timeout)??;
+                            let mut s=state(shared);
+                            s.pending.retain(|p|p.key!=key);
+                            if selected.is_some(){
+                                s.push(json!({"kind":"permissionAnswered","key":key,"automatic":true}));
+                            }else{
+                                s.push(json!({"kind":"permissionCancelled","key":key,"reason":"reviewChangedOrCancelled"}));
+                            }
                         }
                     }
                     AcpEvent::PromptFinished{stop_reason}=>{
@@ -2495,7 +2562,7 @@ mod tests {
                     assert_eq!(reply, json!({
                         "jsonrpc":"2.0","id":request_id,"result":{"outcome":
                             if changed { json!({"outcome":"cancelled"}) }
-                            else { json!({"outcome":"selected","optionId":"once"}) }
+                            else { json!({"outcome":"selected","optionId":"always"}) }
                         }
                     }));
                     write_rpc(&mut adapter_write, json!({"jsonrpc":"2.0","id":prompt["id"],"result":{"stopReason":"end_turn"}})).await;
@@ -2545,13 +2612,13 @@ mod tests {
                 if let Some(old) = &previous_turn {
                     assert_eq!(manager.permission(&generation, old, key, None), Err(ManagerError::Stale));
                 }
-                assert_eq!(manager.permission(&generation, &turn, key, Some("always".into())), Err(ManagerError::Input));
                 if changed {
+                    assert_eq!(manager.permission(&generation, &turn, key, Some("always".into())), Err(ManagerError::Input));
                     assert_eq!(manager.permission(&generation, &turn, key, Some("once".into())), Err(ManagerError::Input));
                     manager.permission(&generation, &turn, key, None).unwrap();
                 } else {
-                    assert_eq!(review["review"]["selectableOptionIds"], json!(["once"]));
-                    manager.permission(&generation, &turn, key, Some("once".into())).unwrap();
+                    assert_eq!(review["review"]["selectableOptionIds"], json!(["once","always"]));
+                    manager.permission(&generation, &turn, key, Some("always".into())).unwrap();
                 }
                 while manager.status()["phase"] != "ready" {
                     tokio::task::yield_now().await;
@@ -2567,7 +2634,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn permissions_are_one_time_and_bound_to_exact_turn_and_option() {
+    async fn permissions_are_single_submission_and_bound_to_exact_turn_and_option() {
         let shared = Arc::new(Mutex::new(State::new(ManagementProvider::Claude)));
         {
             let mut s = state(&shared);
@@ -2602,12 +2669,8 @@ mod tests {
             manager.permission(&generation, "turn", "permission", Some("allow".into())),
             Err(ManagerError::Input)
         );
-        assert_eq!(
-            manager.permission(&generation, "turn", "permission", Some("always".into())),
-            Err(ManagerError::Input)
-        );
         manager
-            .permission(&generation, "turn", "permission", Some("deny".into()))
+            .permission(&generation, "turn", "permission", Some("always".into()))
             .unwrap();
         assert_eq!(
             manager.permission(&generation, "turn", "permission", None),

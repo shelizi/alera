@@ -17,6 +17,7 @@ final class WorkbenchPullRequestDiffTabStoreAdapter
     required String parentOid,
     required String retentionId,
     String? subject,
+    Set<String>? reuseTabIds,
   }) {
     return _service.openOrCreateGitPullRequestDiffTab(
       workspaceId: workspaceId,
@@ -26,6 +27,7 @@ final class WorkbenchPullRequestDiffTabStoreAdapter
       parentOid: parentOid,
       retentionId: retentionId,
       subject: subject,
+      reuseTabIds: reuseTabIds,
     );
   }
 

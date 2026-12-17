@@ -26,6 +26,8 @@ impl ServerActor {
         {
             return;
         }
+        // Reuse the generation-validated, coalesced Host watcher signal.
+        self.broadcast_workspace_files_changed(workspace_id);
         for schedule in self.terminal_pulses.schedule(workspace_id, event_sequence) {
             let inbox = self.inbox.clone();
             let session_id = schedule.session_id.clone();
@@ -78,6 +80,7 @@ impl ServerActor {
             return;
         }
         let message = format!("Terminal Pulse watcher stopped: {error}");
+        self.broadcast_workspace_files_changed(workspace_id);
         for change in self.terminal_pulses.fail_workspace(workspace_id) {
             self.broadcast_terminal_pulse_changed(
                 &change.session_id,

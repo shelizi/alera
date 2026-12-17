@@ -35,6 +35,14 @@ impl PreviewAnchor {
     }
     pub fn handle(&self) -> usize { self.hwnd.0 as usize }
     pub fn is_visible(&self) -> bool { self.visible }
+    /// True only after the worker has acknowledged the current clip size.
+    /// Visibility alone is insufficient during a live resize.
+    pub fn has_applied_size(&self, applied: Option<PreviewSize>) -> bool {
+        self.bounds.is_some_and(|rect| applied == Some(PreviewSize {
+            width: rect.right - rect.left,
+            height: rect.bottom - rect.top,
+        }))
+    }
 
     /// Bounds must be contained in the parent's physical client coordinates.
     pub fn position(&mut self, rect: RECT) -> Result<PreviewSize, Unavailable> {

@@ -726,6 +726,30 @@ void main() {
       expect(entry.stateStartedAt, times[3]);
     });
 
+    test('Pi requires explicit input readiness and tracks blocking UI', () {
+      final controller = container.read(agentStatusControllerProvider.notifier);
+      void apply(String name, Map<String, Object?> payload) {
+        controller.applyHookEvent(
+          _event(agentType: .pi, hookEventName: name, payload: payload),
+        );
+      }
+
+      AgentStatusState state() =>
+          container.read(agentStatusControllerProvider)['session-1']!.state;
+      apply('session_start', {});
+      expect(state(), AgentStatusState.working);
+      apply('session_start', {'inputReady': true});
+      expect(state(), AgentStatusState.done);
+      apply('ui_prompt_start', {});
+      expect(state(), AgentStatusState.waiting);
+      apply('agent_settled', {'waitingForInput': true});
+      expect(state(), AgentStatusState.waiting);
+      apply('ui_prompt_end', {'inputReady': false});
+      expect(state(), AgentStatusState.working);
+      apply('ui_prompt_end', {'inputReady': true});
+      expect(state(), AgentStatusState.done);
+    });
+
     test('normalizes Pi prompt, tool, assistant, and done states', () {
       final controller = container.read(agentStatusControllerProvider.notifier);
 

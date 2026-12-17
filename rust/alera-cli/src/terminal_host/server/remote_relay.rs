@@ -19,9 +19,18 @@ impl ServerActor {
             }
             ServerCommand::RelayStatus {
                 generation,
-                payload,
+                mut payload,
             } => {
                 if generation == self.account_push.relay_generation {
+                    if payload["state"] == "connected"
+                        && self.account_push.relay_status["state"] == "connected"
+                        && payload["connectedAt"] == self.account_push.relay_status["connectedAt"]
+                    {
+                        if let Some(activity) = self.account_push.relay_status.get("lastActivityAt")
+                        {
+                            payload["lastActivityAt"] = activity.clone();
+                        }
+                    }
                     self.account_push.relay_status = payload.clone();
                     self.broadcast_authenticated(event("mobileRelayChanged", payload));
                 }

@@ -29,12 +29,82 @@ use uuid::Uuid;
 
 #[path = "private_migration.rs"]
 mod migration;
+#[path = "private_sqlite_backup.rs"]
+mod sqlite_backup;
+#[path = "private_backup_schedule.rs"]
+mod backup_schedule;
+#[path = "private_postgres_backup_tool.rs"]
+mod postgres_backup_tool;
+#[path = "private_postgres_backup.rs"]
+mod postgres_backup;
+#[path = "private_postgres_restore.rs"]
+mod postgres_restore;
+enum BackupSchedule {
+    Sqlite(backup_schedule::Schedule),
+    Postgres(postgres_backup::Schedule),
+}
+impl BackupSchedule {
+    fn health(&self)->backup_health::Tracker {
+        match self {Self::Sqlite(s)=>s.health(),Self::Postgres(s)=>s.health()}
+    }
+    fn spawn(self)->(tokio::sync::oneshot::Sender<()>,tokio::task::JoinHandle<()>) {
+        match self {Self::Sqlite(s)=>s.spawn(),Self::Postgres(s)=>s.spawn()}
+    }
+}
 #[path = "private_store.rs"]
 mod storage;
+#[path = "private_admin_console.rs"]
+mod admin_console;
+#[path = "private_live_diagnostics.rs"]
+mod live_diagnostics;
+#[path = "private_diagnostics_dashboard.rs"]
+mod diagnostics_dashboard;
+#[path = "private_diagnostics_overview.rs"]
+mod diagnostics_overview;
+#[path = "private_resource_health.rs"]
+mod resource_health;
+#[path = "private_backup_health.rs"]
+mod backup_health;
+#[path = "private_web_admin.rs"]
+mod web_admin;
+#[path = "private_settings.rs"]
+mod settings;
+#[path = "private_offline_fence.rs"]
+mod offline_fence;
+#[path = "private_maintenance_jobs.rs"]
+mod maintenance_jobs;
+#[path = "private_maintenance_history.rs"]
+mod maintenance_history;
+#[path = "private_supervisor.rs"]
+mod supervisor;
+#[path = "private_supervisor_profile.rs"]
+mod supervisor_profile;
+#[path = "private_supervisor_recovery.rs"]
+mod supervisor_recovery;
 use storage::PrivateStore;
 
 const HELP: &str = "alera-cloud private init
 alera-cloud private serve
+alera-cloud private status
+alera-cloud private history
+alera-cloud private dashboard <new-html-path>
+alera-cloud private watch (local live terminal)
+alera-cloud private backups
+alera-cloud private manage (local interactive terminal)
+alera-cloud private web-admin (separate operator HTTP listener)
+alera-cloud private maintenance-init (initialize opt-in offline fence)
+alera-cloud private maintenance-status (observational fence status)
+alera-cloud private maintenance-job-status (durable job state, including offline)
+alera-cloud private maintenance-run <job-uuid> confirm-offline-backed-up
+alera-cloud private maintenance-review <job-uuid> confirm-reviewed
+alera-cloud private supervise (opt-in native two-service supervisor)
+alera-cloud private supervisor-status
+alera-cloud private supervisor-restart <generation-uuid> confirm-restart
+alera-cloud private supervisor-maintain <generation-uuid> <job-uuid> confirm-offline-backed-up
+alera-cloud private supervisor-switch <generation-uuid> <job-uuid> confirm-cutover-backed-up
+alera-cloud private supervisor-recover-active <generation-uuid> <active-job-uuid> confirm-reviewed-target
+alera-cloud private supervisor-rollback <generation-uuid> <active-job-uuid> confirm-unopened-isolated
+alera-cloud private supervisor-acknowledge <generation-uuid> confirm-reviewed
 alera-cloud private account-add <email> <google|github> <provider-subject>
 alera-cloud private local-account-add <email> (password from stdin)
 alera-cloud private account-link <account-uuid> <google|github> <provider-subject>
@@ -43,6 +113,11 @@ alera-cloud private devices <account-uuid>
 alera-cloud private device-policy <account-uuid> <runtime|mobile> <device-id> <off|relay|read|full>
 alera-cloud private device-revoke <account-uuid> <runtime|mobile> <device-id>
 alera-cloud private account-revoke <account-uuid>
+alera-cloud private backup-sqlite <new-backup-path>
+alera-cloud private verify-sqlite-backup <backup-path>
+alera-cloud private backup-postgres (configured archive repository)
+alera-cloud private verify-postgres-backup <postgres:snapshot-uuid>
+alera-cloud private restore-sqlite <backup-path> confirm-offline
 alera-cloud private migrate-from-sqlite <source-path> <dry-run|confirm-offline>
 alera-cloud private migrate-from-postgres <dry-run|confirm-offline> (source URL via ALERA_MIGRATION_SOURCE_POSTGRES_URL_FILE)
 
@@ -99,6 +174,9 @@ fn secret_from_sources(
 }
 
 fn optional_value(name: &str) -> anyhow::Result<Option<String>> {
+    if let Some(value) = settings::startup_value(name) {
+        return Ok(Some(value));
+    }
     match env::var(name) {
         Ok(value) => Ok(Some(value).filter(|value| !value.is_empty())),
         Err(env::VarError::NotPresent) => Ok(None),
@@ -206,7 +284,10 @@ async fn init(path: &Path) -> anyhow::Result<()> {
     println!("Private SQLite database initialized.");
     Ok(())
 }
-async fn serve<S: PrivateStore>(store: S) -> anyhow::Result<()> {
+async fn serve<S: PrivateStore>(
+    store: S,
+    backup_schedule: Option<BackupSchedule>,
+) -> anyhow::Result<()> {
     let bind: SocketAddr = env::var("ALERA_BIND")
         .unwrap_or_else(|_| "127.0.0.1:6769".into())
         .parse()
@@ -229,7 +310,8 @@ async fn serve<S: PrivateStore>(store: S) -> anyhow::Result<()> {
         &configured_secret("ALERA_SIGNING_SEED_B64URL")?
             .context("ALERA_SIGNING_SEED_B64URL or its _FILE is required")?,
     )?);
-    let tokens = TokenService::new(signer, issuer, "alera-cloud".into());
+    let tokens = TokenService::new(signer, issuer, "alera-cloud".into())
+        .with_private_access_lifetime(settings::number("ALERA_PRIVATE_ACCESS_TOKEN_SECONDS")? as i64)?;
     let mut providers: Vec<Arc<dyn OAuthProvider>> = Vec::new();
     for (kind, id, secret) in [
         (
@@ -270,20 +352,27 @@ async fn serve<S: PrivateStore>(store: S) -> anyhow::Result<()> {
         Some("local") => true,
         Some(_) => bail!("ALERA_PRIVATE_PROXY_SOURCE must be direct or local"),
     };
+    let monitor = crate::mcp_websocket::RelayMonitor::new(settings::number("ALERA_PRIVATE_SOCKET_LIMIT")? as usize)
+        .with_idle_limit(Duration::from_secs(settings::number("ALERA_PRIVATE_IDLE_SECONDS")?));
     let app = store.router(
         tokens,
         OAuthProviderRegistry::new(providers),
         relay,
         trust_local_proxy,
+        monitor.clone(),
     )?;
     let listener = tokio::net::TcpListener::bind(bind)
         .await
         .with_context(|| format!("bind {bind}"))?;
     store.cleanup().await?;
+    let diagnostics_task = live_diagnostics::Writer::from_env(store.driver(), bind)?
+        .map(|writer| writer.with_backup_health(backup_schedule.as_ref().map(BackupSchedule::health)))
+        .map(|writer| writer.spawn(monitor));
     let maintenance = store.spawn_cleanup();
+    let backup_task = backup_schedule.map(BackupSchedule::spawn);
     tracing::info!(address=%listener.local_addr()?, storage=store.driver().as_str(), "Alera private server listening");
     let listener =
-        crate::private_listener::BoundedListener::new(listener, crate::private_listener::TCP_LIMIT);
+        crate::private_listener::BoundedListener::new(listener, settings::number("ALERA_PRIVATE_TCP_LIMIT")? as usize);
     let result = axum::serve(
         listener,
         app.into_make_service_with_connect_info::<crate::private_listener::PrivatePeer>(),
@@ -292,11 +381,27 @@ async fn serve<S: PrivateStore>(store: S) -> anyhow::Result<()> {
     .await;
     maintenance.abort();
     let _ = maintenance.await;
+    if let Some((stop, task)) = diagnostics_task {
+        let _ = stop.send(());
+        let _ = task.await;
+    }
+    if let Some((stop, task)) = backup_task {
+        let _ = stop.send(());
+        // Do not cancel an in-progress SQLite snapshot on graceful shutdown.
+        let _ = task.await;
+    }
     result?;
     Ok(())
 }
 
 async fn shutdown_signal() {
+    tokio::select! {
+        _ = os_shutdown_signal() => {}
+        _ = supervisor::child_shutdown() => {}
+    }
+}
+
+async fn os_shutdown_signal() {
     #[cfg(unix)]
     {
         if let Ok(mut terminate) =
@@ -334,6 +439,8 @@ async fn add_account<S: PrivateStore>(
 async fn admin<S: PrivateStore>(store: &S, args: &[String]) -> anyhow::Result<serde_json::Value> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
+        ["status"] => admin_console::status(store).await,
+        ["backups"] => admin_console::backups(store.driver()),
         ["account-add", email, provider, subject] => {
             Ok(json!({"accountId":add_account(store,email,provider,subject).await?}))
         }
@@ -404,6 +511,119 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
     }
     let selection = StartupSelection::from_env(true)?;
     selection.require_supported()?;
+    settings::startup()?;
+    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["supervise"] => return supervisor::supervise(selection.driver).await,
+        ["supervisor-status"] => {
+            println!("{}",serde_json::to_string_pretty(&supervisor::status()?)?);
+            return Ok(());
+        }
+        ["supervisor-restart",generation,"confirm-restart"] => {
+            println!("{}",serde_json::to_string_pretty(&supervisor::request(account_id(generation)?,supervisor::Action::Restart)?)?);
+            return Ok(());
+        }
+        ["supervisor-maintain",generation,job,"confirm-offline-backed-up"] => {
+            println!("{}",serde_json::to_string_pretty(&supervisor::request(account_id(generation)?,supervisor::Action::Maintenance{job_id:account_id(job)?})?)?);
+            return Ok(());
+        }
+        ["supervisor-switch",generation,job,"confirm-cutover-backed-up"] => {
+            println!("{}",serde_json::to_string_pretty(&supervisor::request(account_id(generation)?,supervisor::Action::Switch{job_id:account_id(job)?})?)?);
+            return Ok(());
+        }
+        ["supervisor-acknowledge",generation,"confirm-reviewed"] => {
+            println!("{}",serde_json::to_string_pretty(&supervisor::acknowledge(account_id(generation)?)?)?);
+            return Ok(());
+        }
+        ["supervisor-recover-active",generation,target,"confirm-reviewed-target"] => {
+            println!("{}",serde_json::to_string_pretty(&supervisor::recover(account_id(generation)?,account_id(target)?,false).await?)?);
+            return Ok(());
+        }
+        ["supervisor-rollback",generation,target,"confirm-unopened-isolated"] => {
+            println!("{}",serde_json::to_string_pretty(&supervisor::recover(account_id(generation)?,account_id(target)?,true).await?)?);
+            return Ok(());
+        }
+        [command,..] if matches!(*command,"supervise"|"supervisor-status"|"supervisor-restart"|"supervisor-maintain"|"supervisor-switch"|"supervisor-acknowledge"|"supervisor-recover-active"|"supervisor-rollback") => {
+            bail!("invalid supervisor command or confirmation; see private help");
+        }
+        _=>{}
+    }
+    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["maintenance-job-status"] => {
+            let report = match maintenance_jobs::Queue::from_env()? {
+                Some(queue) => queue.status()?,
+                None => json!({"enabled":false,"job":null}),
+            };
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            return Ok(());
+        }
+        ["maintenance-run", id, "confirm-offline-backed-up"] => {
+            let queue = maintenance_jobs::Queue::from_env()?.context("maintenance fence required")?;
+            let report = queue.run(selection.driver, account_id(id)?).await?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            return Ok(());
+        }
+        ["maintenance-run-activate",id,generation,"confirm-cutover-backed-up"] => {
+            let id=account_id(id)?;
+            supervisor::authorize_activation(account_id(generation)?,id)?;
+            let queue=maintenance_jobs::Queue::from_env()?.context("maintenance fence required")?;
+            let report=queue.run_activate(selection.driver,id).await?;
+            println!("{}",serde_json::to_string_pretty(&report)?);
+            return Ok(());
+        }
+        ["maintenance-review", id, "confirm-reviewed"] => {
+            let queue = maintenance_jobs::Queue::from_env()?.context("maintenance fence required")?;
+            let report = queue.review(account_id(id)?)?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            return Ok(());
+        }
+        [command, ..] if matches!(*command,"maintenance-run"|"maintenance-run-activate"|"maintenance-review"|"maintenance-job-status") => {
+            bail!("invalid maintenance command or confirmation; see private help");
+        }
+        _ => {}
+    }
+    if matches!(args.as_slice(), [command] if command == "maintenance-init" || command == "maintenance-status") {
+        let report=if args[0]=="maintenance-init" { offline_fence::initialize()? } else { offline_fence::status()? };
+        println!("{}",serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
+    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["history"] => {
+            let report = live_diagnostics::history_from_env(selection.driver, chrono::Utc::now().timestamp());
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            return Ok(());
+        }
+        ["dashboard", destination] => {
+            diagnostics_dashboard::export(selection.driver, Path::new(destination), chrono::Utc::now().timestamp())?;
+            println!("Private Relay dashboard exported (offline snapshot).");
+            return Ok(());
+        }
+        ["watch"] => return diagnostics_overview::watch(selection.driver).await,
+        _ => {}
+    }
+    // Hold this guard until the command finishes and its store closes.
+    let exclusive = matches!(args.first().map(String::as_str), Some("migrate-from-sqlite" | "migrate-from-postgres" | "restore-sqlite"));
+    let _maintenance_guard = offline_fence::acquire(exclusive)?;
+    let is_service=matches!(args.as_slice(),[command] if command=="serve"||command=="web-admin");
+    supervisor_profile::require_active_environment(selection.driver,is_service)?;
+    if is_service {supervisor::require_service_start()?;}
+    if matches!(args.first().map(String::as_str),Some("backup-postgres"|"verify-postgres-backup")) {
+        ensure!(selection.driver==DatabaseDriver::Postgres,"PostgreSQL backup requires DATABASE_DRIVER=postgres");
+        let report=match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice(){
+            ["backup-postgres"]=>postgres_backup::action("create".into(),None,"BACKUP".into()).await?,
+            ["verify-postgres-backup",id]=>postgres_backup::action("verify".into(),Some((*id).into()),"VERIFY".into()).await?,
+            _=>bail!("invalid PostgreSQL backup command"),
+        };
+        println!("{}",serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
+    if matches!(args.as_slice(), [command] if command == "status" || command == "backups") {
+        let report = read_only_report(selection.driver, &args[0]).await?;
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
+    if matches!(args.as_slice(), [command] if command == "manage") {
+        admin_console::require_terminal()?;
+    }
     // Migration is deliberately an explicit operator command; never a side
     // effect of changing DATABASE_DRIVER. Both servers must be stopped.
     if matches!(
@@ -412,6 +632,26 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
     ) {
         return migrate_storage(selection.driver, &args).await;
     }
+    if matches!(
+        args.first().map(String::as_str),
+        Some("backup-sqlite" | "verify-sqlite-backup" | "restore-sqlite")
+    ) {
+        ensure!(selection.driver == DatabaseDriver::Sqlite, "SQLite backup commands require DATABASE_DRIVER=sqlite");
+        let report = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+            ["backup-sqlite", destination] => {
+                sqlite_backup::backup(&database_path()?, Path::new(destination)).await?
+            }
+            ["verify-sqlite-backup", source] => {
+                sqlite_backup::verify(Path::new(source)).await?
+            }
+            ["restore-sqlite", source, "confirm-offline"] => {
+                sqlite_backup::restore(Path::new(source), &database_path()?).await?
+            }
+            _ => bail!("invalid SQLite backup command; restore requires confirm-offline and a new database path"),
+        };
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
     let initialize = matches!(args.as_slice(),[command] if command=="init");
     match selection.driver {
         DatabaseDriver::Sqlite => {
@@ -419,7 +659,12 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
             if initialize {
                 return init(&path).await;
             }
-            run_with_store(existing_store(&path).await?, &args).await
+            let schedule = if matches!(args.as_slice(), [command] if command == "serve") {
+                backup_schedule::Schedule::from_env(&path)?.map(BackupSchedule::Sqlite)
+            } else {
+                None
+            };
+            run_with_store(existing_store(&path).await?, &args, schedule).await
         }
         DatabaseDriver::Postgres => {
             ensure!(
@@ -434,9 +679,44 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
                 println!("Private PostgreSQL database initialized.");
                 return Ok(());
             }
-            run_with_store(PrivatePostgresStore::open(&url).await?, &args).await
+            if matches!(args.as_slice(), [command] if command == "serve") {
+                ensure!(optional_value("ALERA_SQLITE_BACKUP_DIR")?.is_none(),
+                    "SQLite scheduled backups cannot be used with PostgreSQL");
+            }
+            let schedule=if matches!(args.as_slice(),[command] if command=="serve") {
+                postgres_backup::Schedule::from_env()?.map(BackupSchedule::Postgres)
+            } else {None};
+            run_with_store(PrivatePostgresStore::open(&url).await?, &args, schedule).await
         }
     }
+}
+
+async fn read_only_report(driver: DatabaseDriver, command: &str) -> anyhow::Result<serde_json::Value> {
+    let now = chrono::Utc::now().timestamp();
+    if command == "backups" {
+        return admin_console::backups(driver);
+    }
+    ensure!(command == "status", "invalid report command");
+    let overview = match driver {
+        DatabaseDriver::Sqlite => {
+            let mut connection = sqlite_backup::open(&database_path()?, true).await?;
+            sqlite_backup::migration_version(&mut connection).await?;
+            let report = storage::sqlite_overview(&mut connection, now).await;
+            connection.close().await?;
+            report?
+        }
+        DatabaseDriver::Postgres => {
+            ensure!(optional_value("ALERA_SQLITE_PATH")?.is_none(),
+                "unset ALERA_SQLITE_PATH when using PostgreSQL");
+            let url = configured_secret("DATABASE_URL")?
+                .context("DATABASE_URL or DATABASE_URL_FILE is required")?;
+            let store = PrivatePostgresStore::open_existing(&url).await?;
+            let report = store.overview(now).await;
+            store.close().await;
+            report?
+        }
+    };
+    admin_console::status_report(driver, overview, now).await
 }
 
 async fn migrate_storage(driver: DatabaseDriver, args: &[String]) -> anyhow::Result<()> {
@@ -475,9 +755,17 @@ async fn migrate_storage(driver: DatabaseDriver, args: &[String]) -> anyhow::Res
     Ok(())
 }
 
-async fn run_with_store<S: PrivateStore>(store: S, args: &[String]) -> anyhow::Result<()> {
+async fn run_with_store<S: PrivateStore>(
+    store: S,
+    args: &[String],
+    schedule: Option<BackupSchedule>,
+) -> anyhow::Result<()> {
     let result = if matches!(args,[command] if command=="serve") {
-        serve(store.clone()).await
+        serve(store.clone(), schedule).await
+    } else if matches!(args,[command] if command=="manage") {
+        admin_console::run(&store).await
+    } else if matches!(args,[command] if command=="web-admin") {
+        web_admin::serve(store.clone()).await
     } else {
         admin(&store, args).await.and_then(|value| {
             println!("{}", serde_json::to_string_pretty(&value)?);

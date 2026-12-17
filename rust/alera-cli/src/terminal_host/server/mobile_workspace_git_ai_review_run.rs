@@ -243,6 +243,7 @@ pub(in super::super) fn start(
                 client_id,
                 request_id,
                 operation: MobileWorkspaceFileOperation::WorkspaceGitAiReviewGenerate,
+                changed_workspace: None,
                 result,
             });
             drop(lease);

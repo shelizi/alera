@@ -20,6 +20,14 @@ class WorkspacePanelScope extends InheritedWidget {
       (maybeOf(context)?.isActive() ?? true) &&
       ModalRoute.of(context)?.isCurrent == true;
 
+  /// Build-time visibility dependency, including offstage side-panel pages.
+  static bool watchIsCurrent(BuildContext context) =>
+      (context
+              .dependOnInheritedWidgetOfExactType<WorkspacePanelScope>()
+              ?.isActive() ??
+          true) &&
+      ModalRoute.of(context)?.isCurrent == true;
+
   @override
   bool updateShouldNotify(WorkspacePanelScope oldWidget) =>
       isActive != oldWidget.isActive || onClose != oldWidget.onClose;

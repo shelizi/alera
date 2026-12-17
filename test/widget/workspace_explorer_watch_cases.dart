@@ -38,6 +38,77 @@ void _registerWorkspaceExplorerWatchTests() {
     },
   );
 
+  testWidgets('warm workspace switch renders before blocked disk validation', (
+    tester,
+  ) async {
+    final first = _workspace();
+    final second = _workspace(
+      id: 'workspace-2',
+      path: '/repo/other',
+    ).copyWith(projectId: 'project-2');
+    final service = _FakeWorkspaceFileService()
+      ..childrenByWorkspacePath[first.path] = {
+        '': [_directory('src', hasChildrenHint: true), _file('old.dart')],
+        'src': [_file('src/inside.dart')],
+      }
+      ..childrenByWorkspacePath[second.path] = {
+        '': [_file('other.dart')],
+      };
+    await tester.pumpWidget(
+      _withWorkspaceFiles(
+        service,
+        child: MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 320,
+              height: 480,
+              child: _SwitchingWorkspaceExplorerHarness(
+                first: first,
+                second: second,
+                onOpenFile: (_) {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('src'));
+    await tester.pumpAndSettle();
+    expect(find.text('inside.dart'), findsOneWidget);
+    await tester.tap(find.text('Switch workspace'));
+    await tester.pumpAndSettle();
+    expect(find.text('other.dart'), findsOneWidget);
+
+    final gate = Completer<void>();
+    addTearDown(() {
+      if (!gate.isCompleted) gate.complete();
+    });
+    var validationStarted = false;
+    service.beforeListChildren = (path, relativePath) async {
+      if (path == first.path && relativePath.isEmpty) {
+        validationStarted = true;
+        await gate.future;
+      }
+    };
+    service.childrenByWorkspacePath[first.path]![''] = [_file('new.dart')];
+    await tester.tap(find.text('Switch workspace'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(find.text('old.dart'), findsOneWidget);
+    expect(find.text('inside.dart'), findsOneWidget);
+    expect(find.text('other.dart'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(validationStarted, isTrue);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('new.dart'), findsOneWidget);
+    expect(find.text('old.dart'), findsNothing);
+    expect(find.text('inside.dart'), findsNothing);
+    expect(find.text('src'), findsNothing);
+  });
+
   testWidgets('rapid workspace switching keeps only the latest Explorer', (
     tester,
   ) async {

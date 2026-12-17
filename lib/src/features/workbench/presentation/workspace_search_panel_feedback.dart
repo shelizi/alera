@@ -4,6 +4,7 @@ part of 'workspace_search_panel.dart';
 bool workspaceSearchCanReplaceFile(WorkspaceSearchState state) {
   return state.hasQuery &&
       !state.loading &&
+      !state.resultStale &&
       !state.replacing &&
       (state.result?.totalMatches ?? 0) > 0 &&
       state.result?.truncated != true;

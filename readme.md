@@ -138,6 +138,8 @@ Prefer your own editor? Workspaces, explorer items, changed files, and pull requ
 
 Browse workspace folders in a tree-based explorer with a file filter, a git-ignored toggle, a Windows hidden-items toggle, and inline rename. On Windows, copy and cut share the file clipboard with File Explorer. Quick Open can optionally index git-ignored files. Search and replace across the workspace with regex and include/exclude patterns. Preview Markdown, PDFs, Mermaid diagrams, and images in dedicated tabs, right next to your terminals.
 
+Use Ctrl+Alt+click on Windows/Linux or Cmd+Option+click on macOS to open a file, search match, Git diff, pull request diff, or supported preview action in another workbench pane. The gesture creates a split when necessary and reuses only tabs in the destination pane. Ordinary clicks and Ctrl/Cmd multi-selection keep their existing behavior.
+
 ### 🔀 Visual source control
 
 Review structured diffs side-by-side or unified, with per-file and aggregated views, syntax highlighting, a full-file view, whitespace modes, and an overview ruler. The working-tree side of a side-by-side diff is editable and saves straight to disk. Stage, commit, amend, stash, and discard visually, with AI-powered commit message suggestions. Submodules get lazy read-only status and diff inspection.

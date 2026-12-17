@@ -367,6 +367,15 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
                                 ),
                               );
                             },
+                            onOpenFileBeside: (relativePath) {
+                              unawaited(
+                                controller.openFileTabBeside(
+                                  workspace: workspace,
+                                  relativePath: relativePath,
+                                  preview: false,
+                                ),
+                              );
+                            },
                             onOpenFilePermanently: (relativePath) {
                               unawaited(
                                 _openWorkspaceFile(
@@ -431,6 +440,52 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
                                     preview: preview,
                                   );
                                 },
+                            onOpenGitDiffBeside:
+                                ({
+                                  relativePath,
+                                  area,
+                                  gitDiffRoot,
+                                  required scope,
+                                  preview = false,
+                                }) {
+                                  return controller.openGitDiffTab(
+                                    workspace: workspace,
+                                    relativePath: relativePath,
+                                    area: area,
+                                    scope: scope,
+                                    gitDiffRoot: gitDiffRoot,
+                                    preview: preview,
+                                    beside: true,
+                                  );
+                                },
+                            onOpenGitCommitDiffBeside:
+                                ({
+                                  relativePath,
+                                  oldPath,
+                                  required scope,
+                                  gitDiffRoot,
+                                  required commitOid,
+                                  parentOid,
+                                  required compareRef,
+                                  subject,
+                                  message,
+                                  preview = false,
+                                }) {
+                                  return controller.openGitCommitDiffTab(
+                                    workspace: workspace,
+                                    relativePath: relativePath,
+                                    oldPath: oldPath,
+                                    scope: scope,
+                                    gitDiffRoot: gitDiffRoot,
+                                    commitOid: commitOid,
+                                    parentOid: parentOid,
+                                    compareRef: compareRef,
+                                    subject: subject,
+                                    message: message,
+                                    preview: preview,
+                                    beside: true,
+                                  );
+                                },
                             onOpenSearchMatch: (target) {
                               unawaited(() async {
                                 final result = await ref
@@ -440,16 +495,25 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
                                       relativePath: target.relativePath,
                                       line: target.line,
                                       column: target.column,
+                                      targetOverride: target.beside
+                                          ? CodeOpenTarget.alera
+                                          : null,
                                       openInAlera:
                                           ({
                                             required workspace,
                                             required relativePath,
                                             required preview,
-                                          }) => controller.openEditorTab(
-                                            workspace: workspace,
-                                            relativePath: relativePath,
-                                            preview: preview,
-                                          ),
+                                          }) => target.beside
+                                          ? controller.openEditorTabBeside(
+                                              workspace: workspace,
+                                              relativePath: relativePath,
+                                              preview: preview,
+                                            )
+                                          : controller.openEditorTab(
+                                              workspace: workspace,
+                                              relativePath: relativePath,
+                                              preview: preview,
+                                            ),
                                     );
                                 final tab = result.internalValue;
                                 if (tab == null) return;

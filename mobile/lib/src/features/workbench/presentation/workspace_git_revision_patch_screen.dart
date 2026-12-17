@@ -514,15 +514,12 @@ class const _ChangedFilePicker({
 
 class _ChangedFilePickerState extends State<_ChangedFilePicker> {
   String _query = '';
+  final _fileSearch = MobileGitChangedFileSearch();
   late MobileGitChangedFileStatus _status = widget.initialStatus;
 
   @override
   Widget build(BuildContext context) {
-    final matches = filterMobileGitChangedFiles(
-      widget.files,
-      _query,
-      status: _status,
-    );
+    final matches = _fileSearch.filter(widget.files, _query, status: _status);
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SizedBox(

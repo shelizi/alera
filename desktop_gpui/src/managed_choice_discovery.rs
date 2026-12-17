@@ -34,6 +34,7 @@ pub fn discovery_arguments(
         ("grok", ManagedChoiceKind::Models) => Some(&["models"]),
         ("opencode" | "opencode2", ManagedChoiceKind::Models) => Some(&["models"]),
         ("pi", ManagedChoiceKind::Models) => Some(&["--list-models"]),
+        ("devin", ManagedChoiceKind::Models) => Some(&["models", "list"]),
         ("fx", ManagedChoiceKind::Models) => Some(&["models", "--json"]),
         ("agy", ManagedChoiceKind::Personas) => Some(&["agents"]),
         ("opencode" | "opencode2", ManagedChoiceKind::Personas) => Some(&["agent", "list"]),
@@ -132,6 +133,22 @@ pub fn parse_discovered_choices(
                 && [thinking,images].iter().all(|v|v.eq_ignore_ascii_case("yes") || v.eq_ignore_ascii_case("no")))
                 .then(||format!("{provider}/{model}"))
         }).collect(),
+        ("devin", ManagedChoiceKind::Models) => output
+            .lines()
+            .filter_map(|line| {
+                let rest = line.strip_prefix("  ")?;
+                let id_end = rest.find("  ")?;
+                let id = rest[..id_end].trim();
+                let after = rest[id_end..].trim_start();
+                if id.is_empty()
+                    || !id.as_bytes()[0].is_ascii_alphanumeric()
+                    || !after.contains("  [")
+                {
+                    return None;
+                }
+                Some(id.to_owned())
+            })
+            .collect(),
         ("fx", ManagedChoiceKind::Models) => serde_json::from_str::<Value>(output).ok()
             .and_then(|json|json.get("models").and_then(Value::as_array).map(|rows|
                 rows.iter().filter_map(|row|row.get("id").and_then(Value::as_str).map(|v|v.trim().to_owned())).collect()))
@@ -205,18 +222,28 @@ pub fn discover_choices(
     )
     .stdin(Stdio::null())
     .stdout(Stdio::piped())
-    .stderr(Stdio::null())
+    .stderr(Stdio::piped())
     .spawn()
     .map_err(|_| io::Error::other("Agent discovery could not start"))?;
     let output = child
         .stdout
         .take()
         .ok_or_else(|| io::Error::other("Discovery stdout unavailable"))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| io::Error::other("Discovery stderr unavailable"))?;
     let (output_tx,output_rx) = mpsc::sync_channel(1);
     thread::spawn(move || {
         let mut buffer = Vec::new();
         let result = output.take(MAX_STDOUT_BYTES + 1).read_to_end(&mut buffer).map(|_|buffer);
         let _ = output_tx.send(result);
+    });
+    let (stderr_tx, stderr_rx) = mpsc::sync_channel(1);
+    thread::spawn(move || {
+        let mut buffer = Vec::new();
+        let result = stderr.take(MAX_STDOUT_BYTES + 1).read_to_end(&mut buffer).map(|_| buffer);
+        let _ = stderr_tx.send(result);
     });
     let started = Instant::now();
     let status = loop {
@@ -259,7 +286,17 @@ pub fn discover_choices(
             "Agent discovery output too large",
         ));
     }
-    let result = parse_discovered_choices(&agent.id, kind, &String::from_utf8_lossy(&output));
+    let stdout_text = String::from_utf8_lossy(&output);
+    let mut result = parse_discovered_choices(&agent.id, kind, &stdout_text);
+    if result.is_empty() {
+        if let Ok(Ok(stderr_bytes)) =
+            stderr_rx.recv_timeout(DISCOVERY_TIMEOUT.saturating_sub(started.elapsed()).min(Duration::from_millis(250)))
+        {
+            if stderr_bytes.len() as u64 <= MAX_STDOUT_BYTES {
+                result = parse_discovered_choices(&agent.id, kind, &String::from_utf8_lossy(&stderr_bytes));
+            }
+        }
+    }
     Ok(result)
 }
 
@@ -269,6 +306,18 @@ mod tests {
 
     #[test]
     fn fixed_discovery_commands_match_classic_and_never_enable_login_or_launch() {
+        assert_eq!(
+            discovery_arguments("devin", ManagedChoiceKind::Models),
+            Some(&["models", "list"][..])
+        );
+        assert_eq!(
+            parse_discovered_choices(
+                "devin",
+                ManagedChoiceKind::Models,
+                "Available models:\n  claude-sonnet-4-5  Claude Sonnet 4.5  [default]\n  gpt-5.4  GPT-5.4  [reasoning]\n",
+            ),
+            vec!["claude-sonnet-4-5".to_string(), "gpt-5.4".to_string()]
+        );
         assert_eq!(
             discovery_arguments("agy", ManagedChoiceKind::Models),
             Some(&["models"][..])

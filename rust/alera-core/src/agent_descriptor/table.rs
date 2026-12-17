@@ -247,6 +247,10 @@ const OPENCODE_STATUS: &[AgentStatusNormalizationRule] = &[
     AgentStatusNormalizationRule::new("SessionIdle", AgentStatusState::Done),
 ];
 const PI_STATUS: &[AgentStatusNormalizationRule] = &[
+    AgentStatusNormalizationRule::new("session_start", AgentStatusState::Working),
+    AgentStatusNormalizationRule::new("ui_prompt_start", AgentStatusState::Waiting),
+    AgentStatusNormalizationRule::new("ui_prompt_end", AgentStatusState::Working),
+    AgentStatusNormalizationRule::new("model_select", AgentStatusState::Working),
     AgentStatusNormalizationRule::new("before_agent_start", AgentStatusState::Working),
     AgentStatusNormalizationRule::new("agent_start", AgentStatusState::Working),
     AgentStatusNormalizationRule::new("tool_call", AgentStatusState::Working),

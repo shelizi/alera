@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/domain/host_retry_policy.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_ai_review_screen.dart';
 
@@ -34,6 +35,7 @@ import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_vie
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache_provider.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tab_swipe_region.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/workspace_tab_warm_slot.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_new_tab_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
@@ -60,7 +62,6 @@ part 'workspace_tabs_close.dart';
 part 'workspace_tab_git_history.dart';
 part 'workspace_tab_git_diff.dart';
 part 'workspace_tab_editor.dart';
-part 'workspace_tab_warm_slot.dart';
 
 /// Tabs of one workspace: a horizontally scrollable chip switcher with one
 /// tab visible at a time. Splits stay a desktop concept.
@@ -84,9 +85,12 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
   // The swipe-only settle window fits inside the shared 180ms slide animation.
   // Tapping a chip, opening a deep link or creating a tab attaches immediately.
   static const _swipeAttachDelay = Duration(milliseconds: 140);
-  // At most one additional live, independently leased PTY. Older views use
-  // the existing detached cache / cold paged restore path.
-  static const _warmTabLimit = 2;
+  // The selected terminal plus four recently used ones stay mounted, so
+  // returning to one does not reattach or replay scrollback. A retryable
+  // socket replacement keeps that set and rebinds it in place. Older tabs
+  // use the detached replay cache. An oversized hidden parser and memory
+  // pressure still drop a warm view.
+  static const _warmTabLimit = 5;
   final _warmTabs = <String, String>{};
   MobileTerminalClient? _warmClient;
   Timer? _swipeAttachTimer;
@@ -933,12 +937,11 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                     enabled: tab.payload['agentTitleStatus'] != 'generating',
                     onTap: () => Navigator.of(context).pop('generateTitle'),
                   ),
-                if (tab.isTerminal)
-                  ListTile(
-                    leading: const Icon(Icons.close),
-                    title: const MobileText('Close Tab'),
-                    onTap: () => Navigator.of(context).pop('close'),
-                  ),
+                ListTile(
+                  leading: const Icon(Icons.close),
+                  title: const MobileText('Close Tab'),
+                  onTap: () => Navigator.of(context).pop('close'),
+                ),
                 if (others != null && others.targets.isNotEmpty)
                   ListTile(
                     leading: const Icon(Icons.tab_unselected),
@@ -1241,9 +1244,24 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     final client = clientState is AsyncData && !clientState.isLoading
         ? clientState.value
         : null;
-    if (client == null || !identical(_warmClient, client)) {
-      _warmTabs.clear();
-      _warmClient = client;
+    // A dead socket stays AsyncError until the foreground retry opens the
+    // replacement. Clearing the warm set there detaches every hidden
+    // terminal, so the next visit has to start and replay from scratch.
+    final replacingHost =
+        _warmClient != null &&
+        switch (clientState) {
+          AsyncLoading() => true,
+          AsyncError(:final error) => isRetryableHostFailure(error),
+          AsyncData() =>
+            clientState.isLoading || !identical(clientState.value, _warmClient),
+        };
+    if (client == null) {
+      if (!replacingHost) {
+        _warmTabs.clear();
+        _warmClient = null;
+      }
+    } else {
+      _warmClient ??= client;
     }
     final terminalTabs = {
       for (final tab in liveTabs ?? const <WorkspaceTabSummary>[])
@@ -1270,20 +1288,55 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
           session.running &&
           session.sessionId == tab.terminalSessionId &&
           sessionCounts[session.sessionId] == 1 &&
-          identical(session.replaySource, client) &&
-          (session.portableHistory != null || session.lineHistory != null);
+          identical(session.replaySource, client);
     }
 
-    _warmTabs.removeWhere(
-      (id, sessionId) =>
-          terminalTabs[id]?.terminalSessionId != sessionId ||
-          sessionCounts[sessionId] != 1,
-    );
-    for (final id in _warmTabs.keys.toList()) {
-      if (id == selectedTab?.id) continue;
-      final tab = terminalTabs[id]!;
-      final state = ref.read(terminalSessionControllerProvider(scope.$1, id));
-      if (!eligible(tab, state)) _warmTabs.remove(id);
+    bool retainsWarmFrame(
+      WorkspaceTabSummary tab,
+      AsyncValue<TerminalTabSession> state,
+    ) {
+      if (eligible(tab, state)) return true;
+      final session = state.value;
+      final source = session?.replaySource;
+      return replacingHost &&
+          state is AsyncData &&
+          !state.isLoading &&
+          session != null &&
+          session.running &&
+          session.sessionId == tab.terminalSessionId &&
+          sessionCounts[session.sessionId] == 1 &&
+          source != null &&
+          identical(source, _warmClient);
+    }
+
+    // The tab list reloads with the new socket. An empty in-flight value is
+    // not proof that the warm terminals were closed.
+    if (liveTabs != null) {
+      _warmTabs.removeWhere(
+        (id, sessionId) =>
+            terminalTabs[id]?.terminalSessionId != sessionId ||
+            sessionCounts[sessionId] != 1,
+      );
+      for (final id in _warmTabs.keys.toList()) {
+        if (id == selectedTab?.id) continue;
+        final tab = terminalTabs[id]!;
+        final state = ref.read(terminalSessionControllerProvider(scope.$1, id));
+        if (!retainsWarmFrame(tab, state)) _warmTabs.remove(id);
+      }
+      if (client != null &&
+          _warmClient != null &&
+          !identical(_warmClient, client)) {
+        final previous = _warmClient;
+        final pending = _warmTabs.keys.any((id) {
+          final source = ref
+              .read(terminalSessionControllerProvider(scope.$1, id))
+              .asData
+              ?.value
+              .replaySource;
+          return identical(source, previous);
+        });
+        if (!pending) _warmClient = client;
+      }
     }
     if (tabs is AsyncData &&
         !tabs.isLoading &&
@@ -1375,8 +1428,8 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
         }
       });
     }
-    // While a new tab is still attaching, it has not entered the LRU yet.
-    // Still enforce the single hidden view limit.
+    // A tab that is still attaching has not entered the LRU yet.
+    // Keep the hidden-view cap anyway.
     while (_warmTabs.length - (_warmTabs.containsKey(selectedTab?.id) ? 1 : 0) >
         _warmTabLimit - 1) {
       final oldest = _warmTabs.keys.firstWhere((id) => id != selectedTab?.id);
@@ -1553,7 +1606,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                     children: [
                       for (final id in _warmTabs.keys)
                         if (id != selectedTab?.id)
-                          _WarmWorkspaceTabSlot(
+                          WarmWorkspaceTabSlot(
                             key: ValueKey<Object>((scope, id)),
                             active: false,
                             child: _terminalTab(
@@ -1562,7 +1615,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                               client: client,
                             ),
                           ),
-                      _WarmWorkspaceTabSlot(
+                      WarmWorkspaceTabSlot(
                         key: ValueKey<Object>((scope, selectedTab?.id)),
                         active: true,
                         child: switch (tabs) {

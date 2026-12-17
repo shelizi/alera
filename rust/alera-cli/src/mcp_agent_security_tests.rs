@@ -541,10 +541,18 @@ async fn agent_observations_reject_spoofed_environment_and_foreign_targets() {
             }
             _ => {}
         }
-        let output = tokio::time::timeout(Duration::from_secs(30), command.output())
+        // The global-tabs fixture now exercises many paginated PDF/Git and
+        // multi-window editor requests. Each UI receipt intentionally polls
+        // at the production cadence; a 30s whole-child budget is too tight
+        // on loaded Windows hosts. Keep the short bound for the identity
+        // attack scenarios and a separate finite budget for the large case.
+        let child_budget = Duration::from_secs(if scenario == "global-tabs" { 90 } else { 30 });
+        let started = std::time::Instant::now();
+        let output = tokio::time::timeout(child_budget, command.output())
             .await
-            .unwrap()
+            .unwrap_or_else(|_| panic!("MCP security scenario {scenario} exceeded {child_budget:?}"))
             .unwrap();
+        eprintln!("MCP security scenario {scenario}: {:?}", started.elapsed());
         assert!(
             output.status.success(),
             "{scenario}: {}{}",

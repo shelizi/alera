@@ -16,6 +16,7 @@ import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/buttons/alera_icon_button.dart';
 import 'package:alera/src/design_system/icons/alera_file_icon.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
+import 'package:alera/src/design_system/layout/alera_horizontal_scroll_view.dart';
 import 'package:alera/src/design_system/menus/alera_dropdown_entry.dart';
 import 'package:alera/src/features/agent_profiles/application/local_agent_providers.dart';
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
@@ -27,6 +28,7 @@ import 'package:alera/src/features/workbench/application/workbench_tab_acknowled
 import 'package:alera/src/features/workbench/application/detached_tab_window_service.dart';
 import 'package:alera/src/features/workbench/application/detached_tab_drag_preview.dart';
 import 'package:flutter/foundation.dart';
+import 'package:alera/src/features/keyboard/domain/key_chord.dart';
 import 'package:alera/src/features/workbench/domain/workbench_layout.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
@@ -113,6 +115,15 @@ typedef RenameWorkspaceTabCallback = Future<void> Function({
   required String title,
 });
 typedef OpenWorkspaceFileCallback = Future<void> Function(String relativePath);
+
+enum WorkbenchBesideFileKind { editor, markdown, merman }
+
+typedef OpenWorkbenchFileBesideCallback = Future<void> Function({
+  required String relativePath,
+  required String originTabId,
+  required WorkbenchBesideFileKind kind,
+  String? fragment,
+});
 typedef OpenExternalTerminalCallback = Future<void> Function(
   WorkspaceTabRecord tab,
 );
@@ -256,6 +267,7 @@ class const WorkspaceWorkbenchView({
   final OpenExternalTerminalCallback? onOpenExternalTerminal,
   required final OpenWorkspaceFileCallback onOpenEditor,
   required final OpenWorkspaceFileCallback onOpenMermanPreview,
+  final OpenWorkbenchFileBesideCallback? onOpenFileBeside,
   required final MoveWorkspaceTabCallback onMoveTab,
   required final SplitWorkbenchGroupCallback onSplitGroup,
   required final MergeWorkbenchGroupCallback onMergeGroup,
@@ -351,6 +363,7 @@ class _WorkspaceWorkbenchViewState
             onOpenExternalTerminal: widget.onOpenExternalTerminal,
             onOpenEditor: widget.onOpenEditor,
             onOpenMermanPreview: widget.onOpenMermanPreview,
+            onOpenFileBeside: widget.onOpenFileBeside,
             onMoveTab: widget.onMoveTab,
             onSplitGroup: widget.onSplitGroup,
             onMergeGroup: widget.onMergeGroup,

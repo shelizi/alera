@@ -19,6 +19,49 @@ import 'package:xterm2/xterm.dart';
 
 import 'support/fake_terminal_client.dart';
 
+const _replayPadTitles = ['First', 'Second', 'C', 'D', 'E', 'F'];
+
+Future<void> _scrollToChip(WidgetTester tester, String title) async {
+  final chip = find.widgetWithText(InputChip, title);
+  await tester.scrollUntilVisible(
+    chip,
+    120,
+    scrollable: find.descendant(
+      of: find.byType(AppBar),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Scrollable && widget.axis == Axis.horizontal,
+      ),
+    ),
+  );
+}
+
+Future<void> _selectChip(WidgetTester tester, String title) async {
+  await _scrollToChip(tester, title);
+  await tester.tap(find.widgetWithText(InputChip, title));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tapChip(WidgetTester tester, String title) async {
+  await _scrollToChip(tester, title);
+  await tester.tap(find.widgetWithText(InputChip, title));
+}
+
+/// Visits every other tab so [title] falls out of the warm LRU and the next
+/// open takes the detached replay path.
+Future<void> _evictTab(
+  WidgetTester tester,
+  FakeTerminalClient client,
+  String title,
+) async {
+  final saved = client.attachmentSnapshot;
+  client.attachmentSnapshot = utf8.encode('pad\r\n');
+  for (final pad in _replayPadTitles) {
+    if (pad == title) continue;
+    await _selectChip(tester, pad);
+  }
+  client.attachmentSnapshot = saved;
+}
+
 void main() {
   test('safe history scanner accepts complete display-local VT operations', () {
     expect(
@@ -590,6 +633,8 @@ void main() {
         ..tabs = [
           fakeTab(id: 'a', title: 'First'),
           fakeTab(id: 'b', title: 'Second'),
+          for (final id in ['c', 'd', 'e', 'f'])
+            fakeTab(id: id, title: id.toUpperCase()),
         ];
       addTearDown(client.dispose);
       await tester.pumpWidget(
@@ -620,24 +665,29 @@ void main() {
       final history = '\x1b[32m0123456789 中文😀\x1b[0m\r\n' * 1200;
       client.attachmentSnapshot = utf8.encode(history);
 
-      Future<void> select(String title) async {
-        await tester.tap(find.text(title).hitTestable());
-        await tester.pumpAndSettle();
-      }
+      Future<void> select(String title) => _selectChip(tester, title);
 
       await select('Second');
       final second = terminal();
       expect(second.buffer.getText(), contains('0123456789 中文😀'));
       await select('First');
-      final first = terminal();
-      expect(first, isNot(same(second)));
-      // Only the newly appended historical suffix needs to be parsed.
+      expect(terminal(), isNot(same(second)));
+      final warmAttachments = client.attachments.length;
+      await select('Second');
+      expect(terminal(), same(second));
+      expect(client.attachments.length, warmAttachments);
+      expect(find.text('Cached preview · verifying terminal'), findsNothing);
+      await select('First');
+      // Only the newly appended historical suffix needs to be parsed, and
+      // only after this tab has left the warm set.
       const suffix = 'additional e\u0301 中文😀\r\n';
+      await _evictTab(tester, client, 'Second');
+      await select('First');
       client.attachmentSnapshot = utf8.encode(history + suffix);
       final delayedAttach = Completer<void>();
       client.attachCompletion = delayedAttach.future;
       final attachmentCount = client.attachments.length;
-      await tester.tap(find.text('Second').hitTestable());
+      await _tapChip(tester, 'Second');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 16));
       const previewKey = ValueKey('cached-terminal-preview-text');
@@ -691,27 +741,34 @@ void main() {
         reason: 'no historical or hidden PTY input',
       );
 
-      // Safe, fully drained live bytes become part of the candidate only if
-      // the next snapshot confirms the exact raw prefix.
+      // Safe, fully drained live bytes stay on the mounted parser. A warm
+      // return does not ask the host to confirm them again.
       const live = '\x1b[34mconfirmed live\x1b[0m\r\n';
       client.emitOutput('session-b', Uint8List.fromList(utf8.encode(live)));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 50));
       client.attachmentSnapshot = utf8.encode(history + suffix + live);
-      await select('First');
-      expect(terminal(), same(first));
+      final liveAttachments = client.attachments.length;
+      await select('F');
       await select('Second');
       expect(terminal(), same(second));
+      expect(client.attachments.length, liveAttachments);
       expect(terminal().buffer.getText(), contains('confirmed live'));
 
-      // The same bytes cannot be reused if the Host does not confirm them.
+      // Those bytes remain while the parser stays mounted. Once the view is
+      // evicted, a snapshot that does not confirm them cannot restore them.
       client.emitOutput(
         'session-b',
         Uint8List.fromList(utf8.encode('unconfirmed')),
       );
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 50));
-      await select('First');
+      await select('F');
+      await select('Second');
+      expect(terminal(), same(second));
+      expect(terminal().buffer.getText(), contains('unconfirmed'));
+      client.attachmentSnapshot = utf8.encode(history + suffix + live);
+      await _evictTab(tester, client, 'Second');
       await select('Second');
       expect(terminal(), isNot(same(second)));
       expect(terminal().buffer.getText(), isNot(contains('unconfirmed')));
@@ -729,15 +786,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 50));
       client.attachmentSnapshot = utf8.encode('$history$suffix$live中');
-      await select('First');
+      await _evictTab(tester, client, 'Second');
       await select('Second');
       expect(terminal(), same(afterLive));
       expect(terminal().buffer.getText(), contains('confirmed live'));
       final afterSplit = terminal();
-      await select('First');
+      await _evictTab(tester, client, 'Second');
       final pressureAttach = Completer<void>();
       client.attachCompletion = pressureAttach.future;
-      await tester.tap(find.text('Second').hitTestable());
+      await _tapChip(tester, 'Second');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 16));
       expect(find.byKey(previewKey), findsOneWidget);
@@ -846,6 +903,8 @@ void main() {
       ..tabs = [
         fakeTab(id: 'a', title: 'First'),
         fakeTab(id: 'b', title: 'Second'),
+        for (final id in ['c', 'd', 'e', 'f'])
+          fakeTab(id: id, title: id.toUpperCase()),
       ];
     addTearDown(client.dispose);
     await tester.pumpWidget(
@@ -881,15 +940,17 @@ void main() {
         '\x1b[?25l\x1b[2J\x1b[H'
         "${'\x1b[H\x1b[32mWorking 中文😀\x1b[0m\x1b[K' * 1200}";
     client.attachmentSnapshot = utf8.encode(history);
-    Future<void> select(String title) async {
-      await tester.tap(find.text(title).hitTestable());
-      await tester.pumpAndSettle();
-    }
+    Future<void> select(String title) => _selectChip(tester, title);
 
     await select('Second');
     final original = terminal();
     expect(original.isUsingAltBuffer, isTrue);
     expect(original.mouseMode, MouseMode.upDownScrollDrag);
+    final warmAttachments = client.attachments.length;
+    await select('First');
+    await select('Second');
+    expect(terminal(), same(original));
+    expect(client.attachments.length, warmAttachments);
     // The same CSI and UTF-8 scalar are split at arbitrary wire boundaries.
     const live = '\x1b[4;2H\x1b[31m更新😀\x1b[0m\x1b[K';
     for (final byte in utf8.encode(live)) {
@@ -900,10 +961,10 @@ void main() {
     final suffix = '\x1b[6;1H\x1b[34m完成\x1b[0m';
     final full = history + live + suffix;
     client.attachmentSnapshot = utf8.encode(full);
-    await select('First');
+    await _evictTab(tester, client, 'Second');
     final attach = Completer<void>();
     client.attachCompletion = attach.future;
-    await tester.tap(find.text('Second').hitTestable());
+    await _tapChip(tester, 'Second');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 16));
     final preview = tester
@@ -949,7 +1010,7 @@ void main() {
     client.emitOutput('session-b', Uint8List.fromList([0x1b, 0x5b, 0x33]));
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 50));
-    await select('First');
+    await _evictTab(tester, client, 'Second');
     await select('Second');
     expect(terminal(), isNot(same(original)));
     expect(terminal().buffer.getText(), expected.buffer.getText());
@@ -970,7 +1031,7 @@ void main() {
     // preserving the stream-internal BOM rather than treating it as initial.
     final largeSuffix = "\ufeff${'\x1b[H中文😀\x1b[K' * 5000}";
     client.attachmentSnapshot = utf8.encode(replacement + largeSuffix);
-    await select('First');
+    await _evictTab(tester, client, 'Second');
     await select('Second');
     expect(terminal(), same(replacementTerminal));
     final replacementReference =

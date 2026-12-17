@@ -5,6 +5,7 @@ import 'package:alera/src/design_system/feedback/alera_empty_state.dart';
 import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/features/ai_assist/domain/ai_assist_settings.dart';
+import 'package:alera/src/features/keyboard/domain/key_chord.dart';
 import 'package:alera/src/features/pull_requests/application/pull_request_providers.dart';
 import 'package:alera/src/features/pull_requests/application/workspace_pull_request_controller.dart';
 import 'package:alera/src/features/pull_requests/application/workspace_pull_request_state.dart';
@@ -25,6 +26,7 @@ import 'package:alera/src/features/workbench/application/workspace_file_open_coo
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/projects/domain/project.dart';
 import 'package:alera/src/features/workbench/domain/workbench_view_prefs.dart';
+import 'package:alera/src/features/workbench/domain/workbench_layout.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/shared/git_hosting/application/hosting_provider_resolver.dart';
 import 'package:alera/src/shared/git_hosting/domain/git_hosting_provider.dart';
@@ -232,6 +234,14 @@ class _VisiblePullRequestsPanelState
   }
 
   Future<void> _openDiff(HostedReview review) async {
+    final beside = isOpenBesideModifierPressed(Theme.of(context).platform);
+    final workspace = widget.workspace;
+    final repoPath = widget.repoPath;
+    final gitDiffRoot = widget.gitDiffRoot;
+    final originTabId = ref
+        .read(workbenchControllerProvider)
+        .layoutFor(workspace.id)
+        ?.activeTabId;
     final baseRef = review.baseBranch?.trim() ?? '';
     final headRef = review.headSha?.trim() ?? '';
     if (baseRef.isEmpty || headRef.isEmpty) {
@@ -248,13 +258,13 @@ class _VisiblePullRequestsPanelState
     var handedToWorkbench = false;
     try {
       final remote = preferredHostingRemoteName(
-        await backend.listRemotes(widget.repoPath),
+        await backend.listRemotes(repoPath),
       );
       if (remote == null) {
         throw StateError('The pull request remote could not be resolved.');
       }
       final objects = await backend.fetchHostedReviewRange(
-        path: widget.repoPath,
+        path: repoPath,
         remote: remote,
         baseBranch: baseRef,
         headSha: headRef,
@@ -273,7 +283,7 @@ class _VisiblePullRequestsPanelState
       );
       retainedRange = objects;
       final range = await backend.rangeContext(
-        widget.repoPath,
+        repoPath,
         baseRef: objects.baseOid,
         headRef: objects.headOid,
       );
@@ -282,20 +292,25 @@ class _VisiblePullRequestsPanelState
       if (mergeBase == null || mergeBase.isEmpty) {
         throw StateError('The pull request merge base could not be resolved.');
       }
-      if (!mounted) {
+      if (!mounted ||
+          widget.workspace.id != workspace.id ||
+          widget.repoPath != repoPath ||
+          widget.gitDiffRoot != gitDiffRoot) {
         return;
       }
       handedToWorkbench = true;
       await ref
           .read(workbenchControllerProvider.notifier)
           .openGitPullRequestDiffTab(
-            workspace: widget.workspace,
-            gitDiffRoot: widget.gitDiffRoot,
+            workspace: workspace,
+            gitDiffRoot: gitDiffRoot,
             pullRequestNumber: review.number,
             commitOid: headOid,
             parentOid: mergeBase,
             retentionId: objects.retentionId,
             subject: review.title,
+            beside: beside,
+            originTabId: originTabId,
           );
     } catch (error) {
       if (mounted) {
@@ -309,7 +324,7 @@ class _VisiblePullRequestsPanelState
       if (!handedToWorkbench && retainedRange != null) {
         try {
           await backend.releaseHostedReviewRange(
-            path: widget.repoPath,
+            path: repoPath,
             retentionId: retainedRange.retentionId,
           );
         } catch (_) {

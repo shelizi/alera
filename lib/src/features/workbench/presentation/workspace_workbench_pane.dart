@@ -21,6 +21,7 @@ class const _WorkbenchPane({
   final OpenExternalTerminalCallback? onOpenExternalTerminal,
   required final OpenWorkspaceFileCallback onOpenEditor,
   required final OpenWorkspaceFileCallback onOpenMermanPreview,
+  final OpenWorkbenchFileBesideCallback? onOpenFileBeside,
   required final MoveWorkspaceTabCallback onMoveTab,
   required final SplitWorkbenchGroupCallback onSplitGroup,
   required final MergeWorkbenchGroupCallback onMergeGroup,
@@ -37,6 +38,27 @@ class const _WorkbenchPane({
         if (tabsById[tabId] case final WorkspaceTabRecord tab) tab,
     ];
     final activeTab = _activeTab(group, groupTabs);
+    bool tryOpenBeside(
+      String relativePath,
+      WorkbenchBesideFileKind kind, {
+      String? fragment,
+    }) {
+      final callback = onOpenFileBeside;
+      if (activeTab == null ||
+          callback == null ||
+          !isOpenBesideModifierPressed(Theme.of(context).platform))
+        return false;
+      unawaited(
+        callback(
+          relativePath: relativePath,
+          originTabId: activeTab.id,
+          kind: kind,
+          fragment: fragment,
+        ),
+      );
+      return true;
+    }
+
     // Promote this pane to the workbench's active group whenever any descendant
     // widget (terminal view, tab strip controls, etc.) gains real focus, so
     // keyboard shortcuts like split-right/down act on the focused pane.
@@ -115,22 +137,34 @@ class const _WorkbenchPane({
                         autofocus: layout.activeGroupId == groupId,
                         terminalRuntime: terminalRuntime,
                         mobileDriverPresence: mobileDriverPresence,
-                        onOpenEditorTab: (relativePath) => unawaited(
-                          onOpenEditorTab(
-                            relativePath: relativePath,
-                            targetGroupId: groupId,
-                          ),
-                        ),
-                        onOpenMarkdownViewerTab: (relativePath, fragment) =>
-                            unawaited(
-                              onOpenMarkdownViewerTab(
-                                relativePath: relativePath,
-                                targetGroupId: groupId,
-                                fragment: fragment,
-                              ),
+                        onOpenEditorTab: (relativePath) {
+                          if (tryOpenBeside(relativePath, .editor)) return;
+                          unawaited(
+                            onOpenEditorTab(
+                              relativePath: relativePath,
+                              targetGroupId: groupId,
                             ),
-                        onOpenMermanPreview: (relativePath) =>
-                            unawaited(onOpenMermanPreview(relativePath)),
+                          );
+                        },
+                        onOpenMarkdownViewerTab: (relativePath, fragment) {
+                          if (tryOpenBeside(
+                            relativePath,
+                            .markdown,
+                            fragment: fragment,
+                          ))
+                            return;
+                          unawaited(
+                            onOpenMarkdownViewerTab(
+                              relativePath: relativePath,
+                              targetGroupId: groupId,
+                              fragment: fragment,
+                            ),
+                          );
+                        },
+                        onOpenMermanPreview: (relativePath) {
+                          if (tryOpenBeside(relativePath, .merman)) return;
+                          unawaited(onOpenMermanPreview(relativePath));
+                        },
                       ),
               ),
             ],

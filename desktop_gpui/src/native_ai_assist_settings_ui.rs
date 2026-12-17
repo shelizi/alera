@@ -1,7 +1,11 @@
 //! Revisioned AI Assist settings UI. Uses only the Host-owned projection,
 //! and retains drafts on uncertain writes rather than guessing saved state.
 use super::*;
-use alera_core::native_ai_assist_contract::{NativeAiAssistEdit, NativeAiAssistOperation, NativeAiAssistSnapshot, NativeSummaryModelTestRequest, NativeSummaryModelTestResult, NativeSummaryModelTestStatus, AI_ASSIST_AGENTS};
+use alera_core::native_ai_assist_contract::{
+    is_supported_built_in_ai_assist_agent, NativeAiAssistEdit, NativeAiAssistOperation,
+    NativeAiAssistSnapshot, NativeSummaryModelTestRequest, NativeSummaryModelTestResult,
+    NativeSummaryModelTestStatus, AI_ASSIST_AGENTS,
+};
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 #[path = "native_ai_assist_settings_smoke.rs"]
 pub(crate) mod smoke;
@@ -65,8 +69,8 @@ impl Group {
 
     fn allows_selection(self, agent: Option<&str>, global: &str) -> bool {
         match self {
-            Self::Generation => agent.is_some_and(|agent|agent!="custom" && AI_ASSIST_AGENTS.contains(&agent)),
-            Self::Commit => agent.is_none() || matches!(agent,Some("codex"|"claude")),
+            Self::Generation => agent.is_some_and(is_supported_built_in_ai_assist_agent),
+            Self::Commit => agent.is_none() || agent.is_some_and(is_supported_built_in_ai_assist_agent),
             Self::Operation(operation) => operation.allows_selection(agent,global),
         }
     }
@@ -586,9 +590,9 @@ impl Workbench {
                 let thinking = model.and_then(|m| snapshot.commit_thinking_by_model.get(m)
                     .or_else(|| snapshot.selected_thinking_by_model.get(m))).map(String::as_str).unwrap_or("Provider default");
                 panel = panel.child(div().text_sm().child(format!("Effective agent: {agent} · Model: {} · Reasoning: {thinking}", model.unwrap_or("Provider default"))))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(if matches!(agent,"codex"|"claude") {
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(if is_supported_built_in_ai_assist_agent(agent) {
                         "Native AI Commit uses the staged-only read-only agent adapter."
-                    } else { "Native AI Commit supports Codex or Claude; select an override here." }))
+                    } else { "Native AI Commit supports built-in agents; select an override here." }))
                     .child(div().text_xs().text_color(rgb(MUTED)).child(if snapshot.commit_instructions.is_empty() {
                         "Default commit instructions"
                     } else { "Custom commit instructions configured" }));
@@ -598,7 +602,9 @@ impl Workbench {
             let valid_selection=state.snapshot.as_ref().is_some_and(|s|group.allows_selection(draft.agent.as_deref(),&s.agent));
             let options: Vec<Option<&str>> = match group {
                 Group::Generation => AI_ASSIST_AGENTS.iter().copied().filter(|a| *a!="custom").map(Some).collect(),
-                Group::Commit => vec![None, Some("codex"),Some("claude")],
+                Group::Commit => std::iter::once(None)
+                    .chain(AI_ASSIST_AGENTS.iter().copied().filter(|a| *a != "custom").map(Some))
+                    .collect(),
                 Group::Operation(operation) => {
                     let mut choices = Vec::new();
                     if state.snapshot.as_ref().is_some_and(|s| operation.allows_inheritance(&s.agent)) {
@@ -624,6 +630,7 @@ impl Workbench {
                     Some("pi") => "ai-assist-agent-pi",
                     Some("amp") => "ai-assist-agent-amp",
                     Some("grok") => "ai-assist-agent-grok",
+                    Some("devin") => "ai-assist-agent-devin",
                     _ => "ai-assist-agent-fx",
                 };
                 agents = agents.child(native_components::graph_review_action(probe, supported,

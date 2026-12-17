@@ -13,6 +13,10 @@ extension _WorkspaceGitDiffPanelSelection on _WorkspaceGitDiffPanelState {
     required bool contextMenu,
   }) {
     final keyboard = HardwareKeyboard.instance;
+    final beside =
+        widget.onOpenGitDiffBeside != null &&
+        !entry.isSubmoduleWorktreeOnly &&
+        isOpenBesideModifierPressed(Theme.of(context).platform);
     _setPanelState(() {
       if (contextMenu) {
         _changeSelection.contextSelect(entry.id);
@@ -21,7 +25,8 @@ extension _WorkspaceGitDiffPanelSelection on _WorkspaceGitDiffPanelState {
           entry.id,
           visibleIds: visibleIds,
           shift: keyboard.isShiftPressed,
-          toggle: keyboard.isControlPressed || keyboard.isMetaPressed,
+          toggle:
+              !beside && (keyboard.isControlPressed || keyboard.isMetaPressed),
         );
       }
     });

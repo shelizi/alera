@@ -3,10 +3,51 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-pub const AI_ASSIST_AGENTS: [&str; 12] = [
+pub const AI_ASSIST_AGENTS: [&str; 13] = [
     "codex", "claude", "copilot", "cursor", "agy", "opencode", "opencode2",
-    "pi", "amp", "grok", "fx", "custom",
+    "pi", "amp", "grok", "devin", "fx", "custom",
 ];
+
+pub fn is_supported_built_in_ai_assist_agent(agent: &str) -> bool {
+    agent != "custom" && AI_ASSIST_AGENTS.contains(&agent)
+}
+
+pub fn ai_assist_agent_label(agent: &str) -> &'static str {
+    match agent {
+        "codex" => "Codex",
+        "claude" => "Claude",
+        "copilot" => "GitHub Copilot",
+        "cursor" => "Cursor",
+        "agy" => "Antigravity",
+        "opencode" => "OpenCode",
+        "opencode2" => "OpenCode 2",
+        "pi" => "Pi",
+        "amp" => "Amp",
+        "grok" => "Grok Build",
+        "devin" => "Devin",
+        "fx" => "fx",
+        _ => "Custom Command",
+    }
+}
+
+pub fn is_supported_ai_assist_agent_label(label: &str) -> bool {
+    matches!(
+        label,
+        "Codex"
+            | "Claude"
+            | "Claude Code"
+            | "GitHub Copilot"
+            | "Cursor"
+            | "Antigravity"
+            | "OpenCode"
+            | "OpenCode 2"
+            | "Pi"
+            | "Amp"
+            | "Grok Build"
+            | "Devin"
+            | "fx"
+    )
+}
 
 /// Classic operations exposed by the Native settings editor. Unknown future
 /// operations and their prompts remain outside this projection.
@@ -183,6 +224,7 @@ pub fn ai_assist_default_model(agent: &str) -> &'static str {
         "pi" => "", // inherit Pi's configured model
         "amp" => "smart",
         "grok" => "grok-4.6",
+        "devin" => "",
         "fx" => "",
         _ => "custom",
     }
@@ -279,10 +321,10 @@ pub struct NativeSpeechPlan {
 impl NativeSpeechPlan {
     pub fn valid(&self) -> bool {
         matches!(self.mode.as_str(),"cleanUp"|"summarize")
-            && matches!(self.agent.as_str(),"codex"|"claude"|"pi")
+            && is_supported_built_in_ai_assist_agent(&self.agent)
             && self.model.len()<=256 && !self.model.starts_with('-')
             && self.model.bytes().all(|b|b.is_ascii_alphanumeric()||b"._:/@+-".contains(&b))
-            && (self.agent=="pi"||!self.model.is_empty())
+            && (ai_assist_default_model(&self.agent).is_empty()||!self.model.is_empty())
             && self.thinking.as_ref().is_none_or(|v|matches!(v.as_str(),
                 "off"|"on"|"none"|"minimal"|"low"|"medium"|"high"|"xhigh"|"max"|"default"))
             && (10..=600).contains(&self.timeout_seconds)

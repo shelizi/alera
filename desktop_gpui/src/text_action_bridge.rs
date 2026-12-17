@@ -326,7 +326,9 @@ impl RuntimeCliBridge {
             || result.text.trim().is_empty()
             || result.text.len() > MAX_SELECTION_BYTES
             || result.text.contains('\0')
-            || !matches!(result.agent_label.as_str(), "Codex" | "Claude")
+            || !alera_core::native_ai_assist_contract::is_supported_ai_assist_agent_label(
+                &result.agent_label,
+            )
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -530,6 +532,33 @@ impl RuntimeCliBridge {
 
     // Blocking worker only. Write the frame concurrently with stdout drain,
     // and retain the stdin pipe as a cancellation lease after the write.
+    pub fn reading_diff_plan(&self, revision: i64, prompt: &str, canceled: &AtomicBool) -> io::Result<String> {
+        let mut args = args_for(self.agent_cli_paths().1, None);
+        args.pop();
+        args.extend(["reading-diff".into(), "--expected-revision".into(), revision.to_string().into(), "--confirm".into()]);
+        let bytes = self.text_action_request(args, Some(frame(prompt)?), canceled, Duration::from_secs(650))?;
+        let value: serde_json::Value = serde_json::from_slice(&bytes)?;
+        value["plan"].as_str().map(str::to_owned)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Missing reading diff plan"))
+    }
+
+    pub fn resource_snapshot(&self, expanded: bool) -> io::Result<crate::resource_monitor::Snapshot> {
+        let pid = std::process::id();
+        let mut args = vec![
+            OsString::from("quota"), "--no-start".into(), "--json".into(), "--runtime-dir".into(),
+            self.agent_cli_paths().1.as_os_str().to_owned(), "resources".into(),
+            "--app-pid".into(), pid.to_string().into(),
+        ];
+        if let Some(created) = crate::resource_monitor::creation() {
+            args.extend(["--app-creation".into(), created.to_string().into()]);
+        }
+        if expanded {
+            args.push("--expanded".into());
+        }
+        let bytes = self.text_action_request(args, None, &AtomicBool::new(false), Duration::from_secs(6))?;
+        crate::resource_monitor::parse(&bytes, pid)
+    }
+
     fn text_action_request(
         &self,
         args: Vec<OsString>,

@@ -50,6 +50,53 @@ void main() {
     expect(filterMobileGitChangedFiles(files, 'missing'), isEmpty);
   });
 
+  test(
+    'changed-file memo narrows candidates and resets on replacement comparison',
+    () {
+      final rows = List<MobileWorkspaceGitChangedFile>.unmodifiable(
+        List.generate(
+          200,
+          (i) => MobileWorkspaceGitChangedFile(
+            relativePath: i < 10 ? 'src/target-$i.dart' : 'other/file-$i.dart',
+            status: i == 4 ? 'renamed' : 'modified',
+            oldPath: i == 4 ? 'src/舊檔.dart' : null,
+          ),
+        ),
+      );
+      final search = MobileGitChangedFileSearch();
+      final first = search.filter(rows, 'target');
+      expect(first.length, 10);
+      expect(search.lastScannedRows, 200);
+      expect(search.filter(rows, ' TARGET target '), same(first));
+      expect(search.lastScannedRows, 0);
+      final next = search.filter(rows, 'target renamed 舊檔');
+      expect(next, [rows[4]]);
+      expect(search.lastScannedRows, 10);
+      for (final query in ['src', 'other', '.*', '', 'modified file-199']) {
+        expect(
+          search.filter(rows, query),
+          filterMobileGitChangedFiles(rows, query),
+        );
+      }
+      final replaced = [
+        const MobileWorkspaceGitChangedFile(
+          relativePath: 'new/target.dart',
+          status: 'added',
+        ),
+      ];
+      expect(search.filter(replaced, 'target'), replaced);
+      expect(search.lastScannedRows, 1);
+      expect(search.filter(replaced, ''), same(replaced));
+      final large = [
+        MobileWorkspaceGitChangedFile(
+          relativePath: 'x' * (MobileGitChangedFileSearch.maxCodeUnits + 1),
+          status: 'added',
+        ),
+      ];
+      expect(search.filter(large, 'added'), large);
+      expect(search.cachedCodeUnits, 0);
+    },
+  );
   test('changed file status is an exact filter combined with path search', () {
     const allFiles = [
       ...files,

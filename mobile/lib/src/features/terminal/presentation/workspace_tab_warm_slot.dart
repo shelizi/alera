@@ -1,10 +1,10 @@
-part of 'workspace_tabs_screen.dart';
+import 'package:flutter/widgets.dart';
 
 /// Keep a recently visible terminal's element tree and live parser without
 /// painting it, taking focus, or relaying the selected tab's keyboard-driven
 /// constraint changes to the hidden PTY.
-class _WarmWorkspaceTabSlot extends StatefulWidget {
-  const _WarmWorkspaceTabSlot({
+class WarmWorkspaceTabSlot extends StatefulWidget {
+  const WarmWorkspaceTabSlot({
     super.key,
     required this.active,
     required this.child,
@@ -14,10 +14,10 @@ class _WarmWorkspaceTabSlot extends StatefulWidget {
   final Widget child;
 
   @override
-  State<_WarmWorkspaceTabSlot> createState() => _WarmWorkspaceTabSlotState();
+  State<WarmWorkspaceTabSlot> createState() => _WarmWorkspaceTabSlotState();
 }
 
-class _WarmWorkspaceTabSlotState extends State<_WarmWorkspaceTabSlot> {
+class _WarmWorkspaceTabSlotState extends State<WarmWorkspaceTabSlot> {
   BoxConstraints? _visibleConstraints;
 
   @override

@@ -851,6 +851,7 @@ pub(super) fn start_status(
                 client_id,
                 request_id,
                 operation: MobileWorkspaceFileOperation::WorkspaceLanguageStatus,
+                changed_workspace: None,
                 result,
             });
         },
@@ -1180,6 +1181,7 @@ pub(super) fn start(
                 client_id,
                 request_id,
                 operation: MobileWorkspaceFileOperation::WorkspaceLanguageNavigate,
+                changed_workspace: None,
                 result,
             });
         },

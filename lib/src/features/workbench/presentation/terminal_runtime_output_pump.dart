@@ -13,7 +13,9 @@ abstract interface class _TerminalSessionOutputHost {
   /// Returning null means the chunk was applied synchronously. A future keeps
   /// this pump from dispatching another chunk until the asynchronous emulator
   /// update has completed.
-  Future<Duration>? writeToTerminal(String data);
+  /// Replay and synthetic control writes must not deliver parser-generated
+  /// input or clipboard effects to the current process.
+  Future<Duration>? writeToTerminal(String data, {required bool replaying});
   void advanceRestore(int chars);
   void advancePointerInputCatchUp(int chars);
 }
@@ -266,6 +268,11 @@ class _TerminalSessionOutputPump {
     // a concatenation buffer when a second segment actually fits the budget.
     var firstPart = '';
     StringBuffer? combined;
+    // Preserve the single-segment fast path. Only allocate a run list when
+    // the frame crosses a restore/live boundary; never mute genuine live
+    // replies by concatenating them with historical bytes.
+    var replaying = pending.first.source != _TerminalOutputSource.live;
+    List<({String text, bool replaying})>? completedRuns;
     var written = 0;
     var restoreWritten = 0;
     var liveWritten = 0;
@@ -292,7 +299,16 @@ class _TerminalSessionOutputPump {
         consumed = cutoff - head;
         part = segment.text.substring(head, cutoff);
       }
-      if (written == 0) {
+      final segmentReplaying = segment.source != _TerminalOutputSource.live;
+      if (written > 0 && replaying != segmentReplaying) {
+        (completedRuns ??= []).add((
+          text: combined?.toString() ?? firstPart,
+          replaying: replaying,
+        ));
+        firstPart = part;
+        combined = null;
+        replaying = segmentReplaying;
+      } else if (written == 0) {
         firstPart = part;
       } else {
         (combined ??= StringBuffer(firstPart)).write(part);
@@ -314,10 +330,36 @@ class _TerminalSessionOutputPump {
     final shouldAdapt = adaptBudget && written >= chunkBudget - 1;
     final blockingClock = shouldAdapt ? (Stopwatch()..start()) : null;
     final generation = _writeGeneration;
-    final writeFuture = _host.writeToTerminal(
-      combined?.toString() ?? firstPart,
-    );
-    if (writeFuture == null) {
+    Future<Duration>? writeFuture;
+    void applyRun(String text, bool replaying) {
+      if (generation != _writeGeneration || _host.isDisposed) {
+        return;
+      }
+      final previous = writeFuture;
+      if (previous == null) {
+        writeFuture = _host.writeToTerminal(text, replaying: replaying);
+      } else {
+        // Asynchronous parsers must finish the previous run before the next
+        // one is applied. A replaced snapshot invalidates the whole frame.
+        writeFuture = previous.then((elapsed) async {
+          if (generation != _writeGeneration || _host.isDisposed) {
+            return elapsed;
+          }
+          return elapsed +
+              (await _host.writeToTerminal(text, replaying: replaying) ??
+                  Duration.zero);
+        });
+      }
+    }
+
+    if (completedRuns != null) {
+      for (final run in completedRuns) {
+        applyRun(run.text, run.replaying);
+      }
+    }
+    applyRun(combined?.toString() ?? firstPart, replaying);
+    final pendingWrite = writeFuture;
+    if (pendingWrite == null) {
       _completeWrite(
         generation: generation,
         written: written,
@@ -331,7 +373,7 @@ class _TerminalSessionOutputPump {
     blockingClock?.stop();
     _writeInFlightGeneration = generation;
     unawaited(
-      writeFuture.then(
+      pendingWrite.then(
         (uiApplyTime) => _completeWrite(
           generation: generation,
           written: written,
