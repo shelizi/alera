@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
@@ -8,6 +9,9 @@ import 'package:alera_mobile/src/features/workbench/application/workspace_list_c
 import 'package:alera_mobile/src/features/workbench/presentation/agent_identity_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:logging/logging.dart';
+
+final _logger = Logger('WorkspaceAgentTerminalActions');
 
 Future<void> closeWorkspaceAgentTerminal(
   BuildContext context,
@@ -19,9 +23,12 @@ Future<void> closeWorkspaceAgentTerminal(
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AleraConfirmDialog(
-      title: 'Close Agent Terminal',
-      message: 'Close the ${agentDisplayName(status.agentType)} terminal?',
-      confirmLabel: 'Close',
+      title: mobileText(dialogContext, 'Close Agent Terminal'),
+      message: mobileText(dialogContext, 'Close the {agent} terminal?', {
+        'agent': agentDisplayName(status.agentType),
+      }),
+      confirmLabel: mobileText(dialogContext, 'Close'),
+      cancelLabel: mobileText(dialogContext, 'Cancel'),
     ),
   );
   if (confirmed != true || !context.mounted) {
@@ -58,7 +65,12 @@ Future<void> closeWorkspaceAgentTerminal(
       } else {
         await terminalClient.terminateSession(status.terminalSessionId);
       }
-    } on Object {
+    } on Object catch (error, stackTrace) {
+      _logger.fine(
+        'Ignoring termination error while closing a non-moved Agent terminal.',
+        error,
+        stackTrace,
+      );
       if (tab.payload['lastTerminalTabTransfer'] != null) rethrow;
     }
     final workspaceClient = await ref.read(
@@ -75,10 +87,15 @@ Future<void> closeWorkspaceAgentTerminal(
     }
     ref.invalidate(workspaceListControllerProvider(hostId));
     ref.invalidate(tabsControllerProvider(hostId, workspaceId));
-  } on Object catch (error) {
+  } on Object catch (error, stackTrace) {
+    _logger.warning('Could not close Agent terminal.', error, stackTrace);
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not close agent terminal: $error')),
+        SnackBar(
+          content: MobileText(
+            'Could not close agent terminal. Check the host connection and retry.',
+          ),
+        ),
       );
     }
   }

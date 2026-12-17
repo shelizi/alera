@@ -132,4 +132,10 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - Localized existing terminal/history navigation and status, partial Git stage/restore controls, and new text-file creation. Error notices now give retry guidance while preserving exception details in warning logs. Added 55 templates for a total of 2998.
 - Dart formatting completed for the touched files. No test suites were run in this slice.
 
+
+## Twentieth slice: remaining workbench controls
+
+- Localized attachment sources, Agent-terminal close and workspace selection, and Git merge confirmation labels. Added 4 catalog templates for a total of 3002.
+- Dart formatting completed for the touched files. No test suites were run in this slice.
+
 Remaining work includes a full localization audit and device acceptance.

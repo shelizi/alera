@@ -8411,4 +8411,16 @@ const mobileStrings = <String, List<String>>{
   ],
   'File name': ['檔案名稱', '文件名', 'ファイル名'],
   'Text content': ['文字內容', '文本内容', 'テキスト内容'],
+  'Photo Library': ['相片圖庫', '照片图库', '写真ライブラリ'],
+  'Select Workspace': ['選擇工作區', '选择工作区', 'ワークスペースを選択'],
+  'Close the {agent} terminal?': [
+    '要關閉 {agent} 終端機嗎？',
+    '要关闭 {agent} 终端吗？',
+    '{agent} のターミナルを閉じますか？',
+  ],
+  'Could not close agent terminal. Check the host connection and retry.': [
+    '無法關閉 Agent 終端機。請檢查主機連線後重試。',
+    '无法关闭 Agent 终端。请检查主机连接后重试。',
+    'Agent ターミナルを閉じられませんでした。ホストへの接続を確認して再試行してください。',
+  ],
 };
