@@ -8116,4 +8116,88 @@ const mobileStrings = <String, List<String>>{
     '正则表达式或搜索模式无效。',
     '正規表現または検索パターンが無効です。',
   ],
+  'The draft changed. Reopen the outline.': [
+    '草稿已變更，請重新開啟大綱。',
+    '草稿已更改，请重新打开大纲。',
+    '下書きが変更されました。アウトラインを開き直してください。',
+  ],
+  'The requested line no longer exists.': [
+    '指定的行已不存在。',
+    '请求的行已不存在。',
+    '指定した行は存在しません。',
+  ],
+  'Language navigation requires a valid UTF-8 draft under 256 KiB and a valid caret.':
+      [
+        '語言導覽需要有效的 UTF-8 草稿（小於 256 KiB），且游標位置必須有效。',
+        '语言导航需要有效的 UTF-8 草稿（小于 256 KiB），且光标位置必须有效。',
+        '言語ナビゲーションには、256 KiB 未満の有効な UTF-8 下書きと有効なカーソル位置が必要です。',
+      ],
+  'Update the paired Host for language navigation.': [
+    '請更新已配對的主機，以使用語言導覽。',
+    '请更新已配对的主机，以使用语言导航。',
+    '言語ナビゲーションを使うには、ペアリング済みホストを更新してください。',
+  ],
+  'Language navigation is not approved for this language on the Host.': [
+    '主機尚未核准此語言的語言導覽。',
+    '主机尚未批准此语言的语言导航。',
+    'ホストでこの言語のナビゲーションが許可されていません。',
+  ],
+  'No verified locations. The Host returned partial results.': [
+    '沒有已驗證的位置。主機只回傳部分結果。',
+    '没有已验证的位置。主机只返回了部分结果。',
+    '確認済みの場所がありません。ホストから部分的な結果が返されました。',
+  ],
+  'No language navigation locations found.': [
+    '找不到語言導覽位置。',
+    '未找到语言导航位置。',
+    '言語ナビゲーションの場所が見つかりません。',
+  ],
+  'The draft changed. Run language navigation again.': [
+    '草稿已變更，請重新執行語言導覽。',
+    '草稿已更改，请重新运行语言导航。',
+    '下書きが変更されました。言語ナビゲーションを再実行してください。',
+  ],
+  'Language navigation is not approved on the Host.': [
+    '主機尚未核准語言導覽。',
+    '主机尚未批准语言导航。',
+    'ホストで言語ナビゲーションが許可されていません。',
+  ],
+  'Language navigation failed or became stale. Refresh and retry.': [
+    '語言導覽失敗或結果已過期，請重新整理後再試。',
+    '语言导航失败或结果已过期，请刷新后重试。',
+    '言語ナビゲーションに失敗したか結果が古くなりました。更新して再試行してください。',
+  ],
+  'The target already has an open editor or draft. Return to that editor first.':
+      [
+        '目標檔案已有開啟的編輯器或草稿，請先返回該編輯器。',
+        '目标文件已有打开的编辑器或草稿，请先返回该编辑器。',
+        '対象ファイルはすでにエディターで開かれているか下書きがあります。先にそのエディターに戻ってください。',
+      ],
+  'The target file changed. Run language navigation again.': [
+    '目標檔案已變更，請重新執行語言導覽。',
+    '目标文件已更改，请重新运行语言导航。',
+    '対象ファイルが変更されました。言語ナビゲーションを再実行してください。',
+  ],
+  'The target editor is unavailable or already has an unsaved draft.': [
+    '目標編輯器無法使用，或已有未儲存的草稿。',
+    '目标编辑器不可用，或已有未保存的草稿。',
+    '対象エディターを使用できないか、未保存の下書きがあります。',
+  ],
+  'Edits must remain below 256 KiB.': [
+    '編輯內容必須小於 256 KiB。',
+    '编辑内容必须小于 256 KiB。',
+    '編集内容は 256 KiB 未満にしてください。',
+  ],
+  'File saved': ['檔案已儲存', '文件已保存', 'ファイルを保存しました'],
+  'This file changed on the host. Copy your draft and reopen it before saving.':
+      [
+        '主機上的檔案已變更。請複製草稿並重新開啟檔案，再進行儲存。',
+        '主机上的文件已更改。请复制草稿并重新打开文件，再进行保存。',
+        'ホスト上のファイルが変更されました。下書きをコピーしてファイルを開き直してから保存してください。',
+      ],
+  'Could not save text changes. Autosave is paused. Use Save to retry.': [
+    '無法儲存文字變更，自動儲存已暫停。請使用「儲存」重試。',
+    '无法保存文本更改，自动保存已暂停。请使用“保存”重试。',
+    'テキストの変更を保存できませんでした。自動保存は一時停止中です。「保存」から再試行してください。',
+  ],
 };

@@ -121,4 +121,9 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - Replaced raw section-save and invalid-search error text with localized user messages.
 - Dart formatting completed for six touched Dart files. No test suites were run in this slice.
 
-Remaining work includes the remaining editor UI, a full localization audit, and device acceptance.
+## Eighteenth slice: editor feedback and autosave
+
+- Localized text-editor navigation errors, save outcomes, and autosave/conflict status. Editor snackbars now translate catalog messages; save failures show a localized retry instruction. Added 17 templates for a total of 2943.
+- Dart formatting parsed the catalog and editor screen. No test suites were run in this slice.
+
+Remaining work includes a full localization audit and device acceptance.

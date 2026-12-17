@@ -892,7 +892,9 @@ class _WorkspaceTextEditorScreenState
       _logger.warning('Could not save mobile text edit', error, trace);
       if (mounted) {
         _pauseAutosave();
-        _showError('Save failed: $error');
+        _showError(
+          'Could not save text changes. Autosave is paused. Use Save to retry.',
+        );
       }
     } finally {
       onSavingChanged?.call(false);
@@ -911,7 +913,7 @@ class _WorkspaceTextEditorScreenState
 
   void _showError(String message) {
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+        .showSnackBar(SnackBar(content: Text(mobileText(context, message))));
   }
 
   Future<void> _confirmDiscard() async {
