@@ -20,6 +20,8 @@ use crate::runtime_host_client::RuntimeHostRpcClient;
 mod text_actions;
 #[path = "ai_native_settings.rs"]
 mod native_settings;
+#[path = "ai_reading_diff.rs"]
+mod reading;
 
 const MAX_OUTPUT_BYTES: u64 = 64 * 1024;
 const MAX_ERROR_BYTES: u64 = 4096;
@@ -226,8 +228,12 @@ async fn call_read_only_agent_raw<R: AsyncRead + Unpin>(
         environment.get("PATH").map(String::as_str),
     );
     command
-        .current_dir(isolated_dir.path())
-        .envs(environment)
+        .current_dir(isolated_dir.path());
+    if plan.program == "codex" && plan.args.iter().any(|a| a == "--strict-config") {
+        command.env_clear();
+        environment.retain(|key, _| reading::allowed_env(key));
+    }
+    command.envs(environment)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -367,6 +373,7 @@ async fn run_command(command: AiAssistCommand) -> Result<Value> {
     }
     let runtime = crate::runtime_dir(&command.runtime);
     let args = match command.action {
+        AiAssistAction::ReadingDiff { expected_revision, confirm } => return reading::run(&runtime, expected_revision, confirm).await,
         AiAssistAction::CommitMessage(args) => args,
         AiAssistAction::Settings => return native_settings::get(&runtime).await,
         AiAssistAction::SettingsEdit { expected_revision } => return native_settings::edit(&runtime, expected_revision, tokio::io::stdin()).await,

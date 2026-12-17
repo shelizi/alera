@@ -639,6 +639,15 @@ pub struct AgentQuotaCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum AgentQuotaAction {
+    /// Read the existing Runtime Host's resource monitor without starting it.
+    Resources {
+        #[arg(long)]
+        app_pid: std::num::NonZeroU32,
+        #[arg(long)]
+        app_creation: Option<std::num::NonZeroU64>,
+        #[arg(long)]
+        expanded: bool,
+    },
     /// Read the same Host-owned snapshot used by Classic's status bar.
     Snapshot {
         #[arg(long)]
@@ -650,7 +659,7 @@ pub enum AgentQuotaAction {
     },
     /// Read a bounded, aggregated Host-owned usage summary; never starts Host.
     Usage {
-        /// Only the last 7 or 30 days, including today.
+        /// Only the last 7, 30 or 90 days, including today.
         #[arg(long, default_value_t = 7)]
         days: u8,
     },

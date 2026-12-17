@@ -123,7 +123,7 @@ pub(super) async fn list(runtime: &Path) -> Result<Value> {
     catalog(&settings, &actions)
 }
 
-async fn read_selection<R: AsyncRead + Unpin>(reader: &mut R) -> Result<String> {
+pub(super) async fn read_selection<R: AsyncRead + Unpin>(reader: &mut R) -> Result<String> {
     // The framed data precedes the retained cancellation lease. There is no
     // EOF wait, because EOF after the frame cancels the process.
     let mut header = [0u8; 4];

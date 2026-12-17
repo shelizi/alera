@@ -289,10 +289,10 @@ impl RuntimeCliBridge {
     /// CLI resolves configured accounts inside the Host and strips raw
     /// transcript/model/account details before Native receives the summary.
     pub fn agent_usage_summary(&self, days: u8) -> io::Result<Value> {
-        if days != 7 && days != 30 {
+        if !matches!(days, 7 | 30 | 90) {
             return Err(io::Error::new(
                 ErrorKind::InvalidInput,
-                "Usage period must be 7 or 30 days",
+                "Usage period must be 7, 30 or 90 days",
             ));
         }
         if !self.runtime_dir.join("host.json").is_file()
@@ -3285,10 +3285,12 @@ mod tests {
             bridge.agent_usage_summary(1).unwrap_err().kind(),
             ErrorKind::InvalidInput
         );
-        assert_eq!(
-            bridge.agent_usage_summary(7).unwrap_err().kind(),
-            ErrorKind::NotConnected
-        );
+        for days in [7, 30, 90] {
+            assert_eq!(
+                bridge.agent_usage_summary(days).unwrap_err().kind(),
+                ErrorKind::NotConnected
+            );
+        }
         assert!(!runtime.path().join("runtime-host.json").exists());
     }
 
