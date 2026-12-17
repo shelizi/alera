@@ -326,7 +326,9 @@ impl RuntimeCliBridge {
             || result.text.trim().is_empty()
             || result.text.len() > MAX_SELECTION_BYTES
             || result.text.contains('\0')
-            || !matches!(result.agent_label.as_str(), "Codex" | "Claude")
+            || !alera_core::native_ai_assist_contract::is_supported_ai_assist_agent_label(
+                &result.agent_label,
+            )
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,

@@ -27,13 +27,11 @@ async fn load_settings(
     let response = host
         .request_value("runtimeSettings.get", &json!({}))
         .await?;
-    let settings: RuntimeAiAssistSettings = serde_json::from_value(
-        response
-            .get("aiTextGeneration")
-            .cloned()
-            .unwrap_or(Value::Null),
-    )
-    .map_err(|_| anyhow!("Classic AI Assist settings are unavailable"))?;
+    let settings: RuntimeAiAssistSettings = match response.get("aiTextGeneration") {
+        Some(value) if !value.is_null() => serde_json::from_value(value.clone())
+            .map_err(|_| anyhow!("Classic AI Assist settings are unavailable"))?,
+        _ => RuntimeAiAssistSettings::default(),
+    };
     let actions: RuntimeTextActionsSettings = match response.get("textActions") {
         Some(value) if !value.is_null() => serde_json::from_value(value.clone())
             .map_err(|_| anyhow!("Classic Text Actions settings are unavailable"))?,
@@ -253,17 +251,22 @@ mod tests {
         disabled.enabled = false;
         let mut unsupported = action();
         unsupported.id = "unsupported".into();
-        unsupported.agent_override = Some("grok".into());
+        unsupported.agent_override = Some("custom".into());
+        let mut grok_action = action();
+        grok_action.id = "grok-action".into();
+        grok_action.agent_override = Some("grok".into());
         let data = catalog(
             &settings,
             &RuntimeTextActionsSettings {
-                actions: vec![action(), disabled, unsupported],
+                actions: vec![action(), disabled, unsupported, grok_action],
             },
         )
         .unwrap();
-        assert_eq!(data["actions"].as_array().unwrap().len(), 2);
+        assert_eq!(data["actions"].as_array().unwrap().len(), 3);
         assert_eq!(data["actions"][0]["available"], true);
         assert_eq!(data["actions"][1]["available"], false);
+        assert_eq!(data["actions"][2]["available"], true);
+        assert_eq!(data["actions"][2]["agentLabel"], "Grok Build");
         let serialized = data.to_string();
         assert!(!serialized.contains("PRIVATE"));
         assert!(!serialized.contains("disabled"));

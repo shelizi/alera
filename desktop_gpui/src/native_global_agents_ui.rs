@@ -2089,6 +2089,35 @@ impl Workbench {
             // Zhuyin/IME candidate controls belong to the IME until commit.
             return false;
         }
+        if let Some(shortcut) = alera_gpui_desktop::terminal::terminal_clipboard_shortcut(
+            &event.keystroke.key,
+            event.keystroke.modifiers.control,
+            event.keystroke.modifiers.shift,
+            event.keystroke.modifiers.alt,
+            event.keystroke.modifiers.platform,
+        ) {
+            match shortcut {
+                TerminalClipboardShortcut::Copy => {
+                    if let Some(inspector) = self.global_agent_inspector.as_ref() {
+                        let text = inspector.screen.contents();
+                        if !text.is_empty() {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                        }
+                    }
+                    return true;
+                }
+                TerminalClipboardShortcut::Paste => {
+                    if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                        if let Some(inspector) = self.global_agent_inspector.as_ref() {
+                            if let Ok(payload) = terminal_clipboard_payload_on_screen(&inspector.screen, &text) {
+                                self.enqueue_global_agent_inspector_key(payload, cx);
+                            }
+                        }
+                    }
+                    return true;
+                }
+            }
+        }
         let Some(bytes) = encode_terminal_key(
             &event.keystroke.key,
             event.keystroke.key_char.as_deref(),

@@ -259,10 +259,12 @@ impl RowHit{
     pub(super) fn column(&self,position:gpui::Point<Pixels>,cell_width:f32,columns:u16)->Option<u16>{
         let bounds=self.0.borrow();
         let bounds=bounds.as_ref()?;
-        if position.x<bounds.left() || position.x>=bounds.right()
-            || position.y<bounds.top() || position.y>=bounds.bottom() || cell_width<=0.0 {return None;}
+        if columns == 0 || position.y<bounds.top() || position.y>=bounds.bottom() || cell_width<=0.0 {return None;}
+        if position.x < bounds.left() {
+            return Some(0);
+        }
         let col=(f32::from(position.x-bounds.left())/cell_width).floor() as u16;
-        (col<columns).then_some(col)
+        Some(col.min(columns.saturating_sub(1)))
     }
 }
 

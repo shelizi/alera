@@ -40,11 +40,11 @@ fn work(
             || !s.operations.contains_key(&ReadingDiff)
             || !matches!(
                 s.effective_operation_agent(ReadingDiff),
-                "codex" | "claude" | "pi"
+                "codex" | "claude" | "copilot" | "pi" | "grok"
             )
         {
             return Err(std::io::Error::other(
-                "Enable AI Assist and select Codex, Claude or Pi for Reading Diff",
+                "Enable AI Assist and select Codex, Claude, Copilot, Pi or Grok for Reading Diff",
             ));
         }
         return Ok(Output::Review(bridge, s));

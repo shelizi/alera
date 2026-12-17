@@ -200,7 +200,8 @@ use alera_gpui_desktop::session::{
 };
 use alera_gpui_desktop::sidebar_manual_order::{order_project_groups, SidebarOrderPrefs, SidebarSortContext};
 use alera_gpui_desktop::terminal::{
-    encode_terminal_key, encode_terminal_key_event_on_screen, encode_terminal_key_release_on_screen, raw_key_reply_may_drain,
+    encode_terminal_key, encode_terminal_key_event_on_screen, encode_terminal_key_release_on_screen,
+    is_terminal_selection_copy_shortcut, raw_key_reply_may_drain,
     terminal_focus_payload, TerminalKeyReleaseGate,
     resolve_registered_host_workspace_path, select_registered_host_workspace,
     terminal_clipboard_payload_on_screen, terminal_key_dispatch,
@@ -5340,6 +5341,7 @@ impl Workbench {
                     return;
                 }
                 view.git_ai_generate_loading = false;
+                view.git_ai_prompt_preview = None;
                 match result {
                     Ok(GeneratedAiCommit { text, agent_label, .. })
                         if view.git_commit_input.read(cx).query() == initial_message => {
@@ -10524,6 +10526,10 @@ impl Workbench {
         match route {
             TerminalPointerRoute::Local if button==TerminalPointerButton::Left=>{
                 if clicks==2{self.begin_terminal_word_selection_for_pane(pane,usize::from(sample.row),sample.column,cx);}
+                else if clicks>=3{
+                    self.terminal_line_selection=TerminalLineSelection::begin_line(target,tab.next_cursor,&tab.screen,usize::from(sample.row));
+                    cx.notify();
+                }
                 else{
                     self.terminal_line_selection=TerminalLineSelection::begin_pointer(target,tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column,modifiers.alt);
                     cx.notify();
@@ -10706,15 +10712,25 @@ impl Workbench {
     fn finish_terminal_line_selection(&mut self, cx: &mut Context<Self>) {
         self.terminal_drag_edge_pane=None;
         let mut completed = false;
+        let mut clear_plain_click = false;
         if let Some(selection) = self.terminal_line_selection.as_mut() {
             if selection.is_dragging() {
                 selection.finish();
-                completed = true;
+                if selection.has_explicit_selection() {
+                    completed = true;
+                } else {
+                    clear_plain_click = true;
+                }
             }
         }
+        if clear_plain_click {
+            self.terminal_line_selection = None;
+            cx.notify();
+            return;
+        }
         if completed {
-            // Same opt-in as Classic. Identity/stale-output checks remain in
-            // copy_primary_terminal_text, so a changed Host frame cannot
+            // Same opt-in as Classic. Identity checks remain in
+            // copy_terminal_text_for_pane, so a recycled Host handle cannot
             // leak an old selection into the OS clipboard.
             if self
                 .settings_extra_values
@@ -10723,7 +10739,7 @@ impl Workbench {
                 == Some(true)
             {
                 // The selection can belong to either split Pane. Use the
-                // exact Host identity/cursor instead of copying primary by default.
+                // exact Host identity instead of copying primary by default.
                 let pane = self.terminal_line_selection.as_ref().and_then(|selection| {
                     [PaneSlot::Primary, PaneSlot::Secondary]
                         .into_iter()
@@ -10735,7 +10751,7 @@ impl Workbench {
                                         .zip(self.terminals.tabs.get(i))
                                 })
                                 .is_some_and(|(target, tab)| {
-                                    selection.is_current_on_screen(&target, tab.next_cursor,&tab.screen)
+                                    selection.copyable_text(&target, tab.next_cursor, &tab.screen).is_some()
                                 })
                         })
                 });
@@ -10791,6 +10807,45 @@ impl Workbench {
             .into_any_element()
     }
 
+    fn has_copyable_terminal_selection_for_pane(&self, pane: PaneSlot) -> bool {
+        if self.terminals.view_mode != TerminalViewMode::Screen {
+            return false;
+        }
+        self.terminal_index_in_pane(pane)
+            .and_then(|i| {
+                self.terminals
+                    .context_target_at(i)
+                    .zip(self.terminals.tabs.get(i))
+            })
+            .is_some_and(|(target, tab)| {
+                self.terminal_line_selection
+                    .as_ref()
+                    .and_then(|selection| selection.copyable_text(&target, tab.next_cursor, &tab.screen))
+                    .is_some()
+            })
+    }
+
+    fn paste_clipboard_into_terminal_pane(&mut self, pane: PaneSlot, cx: &mut Context<Self>) {
+        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+            let result = self.terminal_index_in_pane(pane).and_then(|index| {
+                Some(terminal_clipboard_payload_on_screen(
+                    &self.terminals.tabs.get(index)?.screen,
+                    &text,
+                ))
+            });
+            match result {
+                Some(Ok(payload)) => {
+                    self.enqueue_terminal_text_for_pane(pane, payload, cx);
+                }
+                Some(Err(message)) => {
+                    self.terminals.status = message.into();
+                    cx.notify();
+                }
+                None => {}
+            }
+        }
+    }
+
     fn copy_terminal_text_for_pane(
         &mut self,
         pane: PaneSlot,
@@ -10807,14 +10862,14 @@ impl Workbench {
             cx.notify();
             return;
         };
-        let text = if let Some(selection) = self.terminal_line_selection.as_ref().filter(|s| {
-            self.terminals.view_mode == TerminalViewMode::Screen
-                && s.is_current_on_screen(&target, tab.next_cursor,&tab.screen)
+        let text = if let Some(selected) = self.terminal_line_selection.as_ref().and_then(|s| {
+            (self.terminals.view_mode == TerminalViewMode::Screen)
+                .then(|| s.copyable_text(&target, tab.next_cursor, &tab.screen))
+                .flatten()
         }) {
-            selection.selected_text_on_screen(&target,tab.next_cursor,&tab.screen).unwrap_or_default()
+            selected
         } else if selected_only {
-            self.terminals.status =
-                "Select VT rows first; old selection cannot copy after Host output changes".into();
+            self.terminals.status = "Select terminal text first to copy selection".into();
             cx.notify();
             return;
         } else if self.terminals.view_mode == TerminalViewMode::Screen {
@@ -11068,18 +11123,24 @@ impl Workbench {
         event: &gpui::KeyDownEvent,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.mixed_panes.has_secondary() {
+        let pane_is_live = if self.mixed_panes.has_secondary() {
             let Some(target) = self.mixed_panes.focused_host_target_for_input(pane) else {
                 return false;
             };
-            if !self.terminals.context_target_is_live(target)
-                || self.terminals.index_for_context(target) != self.terminals.active_tab
-            {
+            let Some(index) = self.terminals.index_for_context(target) else {
+                return false;
+            };
+            if Some(index) != self.terminals.active_tab {
                 return false;
             }
+            self.terminals.context_target_is_live(target)
         } else if pane != PaneSlot::Primary {
             return false;
-        }
+        } else {
+            self.terminal_index_in_pane(pane)
+                .and_then(|i| self.terminals.context_target_at(i))
+                .is_some_and(|target| self.terminals.context_target_is_live(&target))
+        };
         // The focused Native IME sink owns provisional Zhuyin text.
         // Both panes must block raw PTY keys and clipboard shortcuts while
         // candidate selection is composing; committed text comes through TSF.
@@ -11087,6 +11148,21 @@ impl Workbench {
             PaneSlot::Primary => self.terminal_input.read(cx).composing(),
             PaneSlot::Secondary => self.secondary_terminal_input.read(cx).composing(),
         };
+        if !composing
+            && is_terminal_selection_copy_shortcut(
+                &event.keystroke.key,
+                event.keystroke.modifiers.control,
+                event.keystroke.modifiers.shift,
+                event.keystroke.modifiers.alt,
+                event.keystroke.modifiers.platform,
+            )
+            && self.has_copyable_terminal_selection_for_pane(pane)
+        {
+            self.copy_terminal_text_for_pane(pane, true, cx);
+            self.terminal_line_selection = None;
+            cx.notify();
+            return true;
+        }
         if !composing
             && !win_ime::focused_native_text_mode()
             && event.keystroke.modifiers.shift
@@ -11115,19 +11191,19 @@ impl Workbench {
                 return true;
             }
             TerminalKeyDispatch::Clipboard(TerminalClipboardShortcut::Paste) => {
-                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    let result = self.terminal_index_in_pane(pane).and_then(|index| {
-                        Some(terminal_clipboard_payload_on_screen(&self.terminals.tabs.get(index)?.screen, &text))
-                    });
-                    match result {
-                        Some(Ok(payload)) => { self.enqueue_terminal_text_for_pane(pane, payload, cx); }
-                        Some(Err(message)) => { self.terminals.status = message.into(); cx.notify(); }
-                        None => {}
-                    }
+                if !pane_is_live {
+                    return false;
                 }
+                self.paste_clipboard_into_terminal_pane(pane, cx);
                 return true;
             }
             TerminalKeyDispatch::Pty => {}
+        }
+        if !pane_is_live {
+            return false;
+        }
+        if self.terminal_line_selection.take().is_some() {
+            cx.notify();
         }
         self.send_terminal_key(pane, event, cx)
     }
@@ -12549,10 +12625,10 @@ impl Workbench {
     fn focus_mixed_terminal_pane(&mut self,pane:PaneSlot,cx:&mut Context<Self>)->bool {
         if !self.mixed_panes.has_secondary(){return pane==PaneSlot::Primary;}
         let Some(WorkbenchTabIdentity::Host(target))=self.mixed_panes.active_in(pane).cloned()else{return false;};
-        if !self.terminals.context_target_is_live(&target){return false;}
         let Some(index)=self.terminals.index_for_context(&target)else{return false;};
+        let is_live = self.terminals.context_target_is_live(&target);
         let changed=self.terminals.active_tab!=Some(index)||self.mixed_panes.focused_pane()!=pane;
-        if changed&&!self.allow_terminal_handoff(cx){return false;}
+        if changed&&is_live&&!self.allow_terminal_handoff(cx){return false;}
         self.mixed_panes.focus_pane(pane);
         if changed {
             self.terminal_key_release_gate.clear();
@@ -12565,7 +12641,9 @@ impl Workbench {
         self.active_git_compare_tab=None;
         self.active_branch_range_tab=None;
         self.center_view=CenterView::Terminal;
-        self.refresh_terminal_output(cx);
+        if is_live {
+            self.refresh_terminal_output(cx);
+        }
         self.save_mixed_pane_layout(cx);
         cx.notify();
         true
@@ -18030,6 +18108,10 @@ impl Render for Workbench {
                                                         )
                                                 },
                                             ))
+                                            .context_menu(Self::kit_terminal_context_menu(
+                                                cx.entity().downgrade(),
+                                                PaneSlot::Primary,
+                                            ))
                                     } else {
                                         div()
                                             .id("terminal-output-scroll")
@@ -18076,6 +18158,10 @@ impl Render for Workbench {
                                             .text_size(px(terminal_font_size))
                                             .child(terminal_input)
                                             .child(self.render_terminal_transcript(primary_transcript_target, "primary-transcript", cx))
+                                            .context_menu(Self::kit_terminal_context_menu(
+                                                cx.entity().downgrade(),
+                                                PaneSlot::Primary,
+                                            ))
                                             })
                                             .child(if let Some((title, transcript_target, preview_stamp, preview_selected_rows, styled_rows)) = terminal_secondary_output {
                                                 let focus_target=transcript_target.clone();
@@ -18492,7 +18578,7 @@ impl Render for Workbench {
                                                         this.drop_sidebar_path(drag, PaneSlot::Secondary, false, window, cx);
                                                     }))
                                                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                                                        if !mixed_secondary_host.as_ref().is_some_and(|t|this.mixed_panes.active_in(PaneSlot::Secondary)==Some(&WorkbenchTabIdentity::Host(t.clone()))&&this.terminals.context_target_is_live(t))
+                                                        if !mixed_secondary_host.as_ref().is_some_and(|t|this.mixed_panes.active_in(PaneSlot::Secondary)==Some(&WorkbenchTabIdentity::Host(t.clone()))&&this.terminals.index_for_context(t).is_some())
                                                             ||!this.focus_mixed_terminal_pane(PaneSlot::Secondary,cx){
                                                             window.prevent_default();cx.stop_propagation();return;
                                                         }
@@ -18509,8 +18595,7 @@ impl Render for Workbench {
                                                     .on_mouse_up_out(gpui::MouseButton::Right,cx.listener(|this,_,_,cx|{this.terminal_pointer_release(PaneSlot::Secondary,None,TerminalPointerButton::Right,cx);}))
                                                     .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, _, cx| {
                                                         let authorized = mixed_secondary_key_target.as_ref().is_some_and(|target| {
-                                                            this.terminals.context_target_is_live(target)
-                                                                && this.terminals.index_for_context(target) == this.terminals.active_tab
+                                                            this.terminals.index_for_context(target) == this.terminals.active_tab
                                                         });
                                                         if authorized && this.send_terminal_key_for_pane(PaneSlot::Secondary, event, cx) {
                                                             cx.stop_propagation();
@@ -18618,6 +18703,10 @@ impl Render for Workbench {
                                                             .child(preview)
                                                             .into_any_element()
                                                     })
+                                                    .context_menu(Self::kit_terminal_context_menu(
+                                                        cx.entity().downgrade(),
+                                                        PaneSlot::Secondary,
+                                                    ))
                                                     .into_any_element())
                                                     .children(self.render_terminal_corner_tools(PaneSlot::Secondary, cx))
                                                     .into_any_element()

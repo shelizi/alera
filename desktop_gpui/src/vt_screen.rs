@@ -1000,6 +1000,11 @@ impl VtScreen {
         self.styled_rows_inner(None, true, CursorPresentation::block(1.0))
     }
 
+    pub fn visible_line_wraps(&self, row: usize) -> bool {
+        let top = -(self.scrollback_offset() as i32);
+        self.line_wraps(top + row as i32)
+    }
+
     /// Select a word using the physical VT cell under the pointer, not a
     /// UTF-8 byte or character offset. Include visible soft-wrapped rows,
     /// but never return an apparently complete word cut by the viewport.

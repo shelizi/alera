@@ -67,12 +67,105 @@ fn plan(s: &NativeAiAssistSnapshot, revision: i64) -> Result<AgentPlan> {
             .get(m)
             .or_else(|| s.selected_thinking_by_model.get(m))
     });
-    let (label,args)=match agent{
-"codex"=>("Codex",vec!["exec","--ephemeral","--skip-git-repo-check","--ignore-user-config","--ignore-rules","--strict-config","-c","default_permissions=\"alera_diff_only\"","-c","permissions.alera_diff_only={filesystem={\":minimal\"=\"read\",\":workspace_roots\"=\"read\"},network={enabled=false}}","-c","approval_policy=\"never\"","-c","shell_environment_policy.inherit=\"none\"","-c","web_search=\"disabled\""]),
-"claude"=>("Claude",vec!["-p","--output-format","text","--permission-mode","plan","--safe-mode","--restricted","--strict-mcp-config","--mcp-config",r#"{"mcpServers":{}}"#,"--tools","","--no-chrome","--no-session-persistence"]),
-"pi"=>("Pi",vec!["--print","--no-session","--no-tools","--no-extensions","--no-skills","--no-context-files","--mode","text"]),
-_=>bail!("Unsupported reading agent")
-};
+    let (program, label, args, prompt_delivery) = match agent {
+        "codex" => (
+            "codex",
+            "Codex",
+            vec![
+                "exec",
+                "--ephemeral",
+                "--skip-git-repo-check",
+                "--ignore-user-config",
+                "--ignore-rules",
+                "--strict-config",
+                "-c",
+                "default_permissions=\"alera_diff_only\"",
+                "-c",
+                "permissions.alera_diff_only={filesystem={\":minimal\"=\"read\",\":workspace_roots\"=\"read\"},network={enabled=false}}",
+                "-c",
+                "approval_policy=\"never\"",
+                "-c",
+                "shell_environment_policy.inherit=\"none\"",
+                "-c",
+                "web_search=\"disabled\"",
+            ],
+            PromptDelivery::Stdin,
+        ),
+        "claude" => (
+            "claude",
+            "Claude",
+            vec![
+                "-p",
+                "--output-format",
+                "text",
+                "--permission-mode",
+                "plan",
+                "--safe-mode",
+                "--restricted",
+                "--strict-mcp-config",
+                "--mcp-config",
+                r#"{"mcpServers":{}}"#,
+                "--tools",
+                "",
+                "--no-chrome",
+                "--no-session-persistence",
+            ],
+            PromptDelivery::Stdin,
+        ),
+        "copilot" => (
+            "copilot",
+            "GitHub Copilot",
+            vec![
+                "--prompt",
+                PROMPT_PLACEHOLDER,
+                "--silent",
+                "--stream",
+                "off",
+                "--no-custom-instructions",
+                "--available-tools=",
+                "--excluded-tools=*",
+                "--disable-builtin-mcps",
+                "--no-ask-user",
+                "--no-auto-update",
+            ],
+            PromptDelivery::ArgvPlaceholder,
+        ),
+        "pi" => (
+            "pi",
+            "Pi",
+            vec![
+                "--print",
+                "--no-session",
+                "--no-tools",
+                "--no-extensions",
+                "--no-skills",
+                "--no-context-files",
+                "--mode",
+                "text",
+            ],
+            PromptDelivery::Stdin,
+        ),
+        "grok" => (
+            "grok",
+            "Grok Build",
+            vec![
+                "--prompt-file",
+                "prompt.txt",
+                "--output-format",
+                "plain",
+                "--tools",
+                "",
+                "--no-subagents",
+                "--disable-web-search",
+                "--no-memory",
+                "--max-turns",
+                "1",
+                "--verbatim",
+            ],
+            PromptDelivery::GrokPromptFile { auth_only: true },
+        ),
+        _ => bail!("Unsupported reading agent"),
+    };
     let mut args: Vec<String> = args.into_iter().map(String::from).collect();
     if agent == "codex" {
         #[cfg(windows)]
@@ -97,35 +190,48 @@ _=>bail!("Unsupported reading agent")
             args.extend(["--disable".into(), feature.into()]);
         }
     }
-    if let Some(m) = model {
-        if m.len() > 160
-            || m.starts_with('-')
-            || !m
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"_-.:/".contains(&c))
-        {
-            bail!("Invalid model");
+    let resolved_model = match model {
+        Some(m) => {
+            if m.len() > 160
+                || m.starts_with('-')
+                || !m
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"_-.:/+@".contains(&c))
+            {
+                bail!("Invalid model");
+            }
+            Some(m)
         }
+        None => {
+            let default = ai_assist_default_model(agent);
+            (!default.is_empty() && matches!(agent, "copilot" | "grok")).then_some(default)
+        }
+    };
+    if let Some(m) = resolved_model {
         args.extend(["--model".into(), m.into()]);
     }
     if let Some(t) = thinking {
         if !matches!(
             t.as_str(),
-            "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
+            "off" | "on" | "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "default"
         ) {
             bail!("Invalid reasoning effort");
         }
         match agent {
             "codex" => args.extend(["-c".into(), format!("model_reasoning_effort={t}")]),
-            "claude" => args.extend(["--effort".into(), t.clone()]),
-            _ => args.extend(["--thinking".into(), t.clone()]),
+            "claude" | "copilot" => args.extend(["--effort".into(), t.clone()]),
+            "grok" if t != "default" => args.extend(["--effort".into(), t.clone()]),
+            "pi" => args.extend(["--thinking".into(), t.clone()]),
+            _ => {}
         }
     }
     Ok(AgentPlan {
-        program: agent.into(),
+        program: program.into(),
         args,
         agent_label: label,
         timeout_seconds: s.timeout_seconds.clamp(10, 600),
+        prompt_delivery,
+        extra_env: Vec::new(),
     })
 }
 pub(super) async fn run(runtime: &std::path::Path, revision: i64, confirm: bool) -> Result<Value> {
@@ -158,7 +264,8 @@ mod tests {
         assert!(plan(&s, 8).is_err());
         s.enabled = false;
         assert!(plan(&s, 9).is_err());
-        assert!(plan(&settings("copilot"), 9).is_err());
+        assert!(plan(&settings("copilot"), 9).is_ok());
+        assert!(plan(&settings("grok"), 9).is_ok());
     }
     #[test]
     fn bounds_launch_arguments() {
@@ -169,6 +276,8 @@ mod tests {
             ("pi", "--no-tools"),
             ("claude", "--strict-mcp-config"),
             ("codex", "--strict-config"),
+            ("copilot", "--disable-builtin-mcps"),
+            ("grok", "--prompt-file"),
         ] {
             let p = plan(&settings(agent), 9).unwrap();
             assert_eq!(p.program, agent);
