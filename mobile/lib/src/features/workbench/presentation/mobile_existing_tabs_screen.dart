@@ -1,26 +1,39 @@
 import 'dart:async';
+import 'dart:math';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/design_system/icons/alera_icons.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
+import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_history.dart';
+import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
-import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
+import 'package:alera_mobile/src/features/terminal/application/mobile_pending_agent_opens.dart';
+import 'package:alera_mobile/src/features/terminal/application/tabs_controller.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
+import 'package:alera_mobile/src/features/terminal/application/workspace_tab_visit_cache.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/cross_project_tabs_screen.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_existing_tabs.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_existing_tabs_provider.dart';
-import 'package:alera_mobile/src/features/workbench/application/mobile_search_index.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_list_visit_cache.dart';
-import 'package:alera_mobile/src/features/workbench/presentation/mobile_list_visit_view.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_search_index.dart';
+import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/agent_identity_icon.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/agent_run_state_indicator.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/host_section_activity.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tabs_agent_dialog.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_list_visit_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
+
+part 'mobile_existing_tabs_actions.dart';
 
 class const MobileExistingTabsScreen({
   super.key,
@@ -37,6 +50,8 @@ class _MobileExistingTabsScreenState
   static final _logger = Logger('MobileExistingTabsScreen');
   final _query = TextEditingController();
   bool _opening = false;
+  bool _mutating = false;
+  bool _choosingAgent = false;
   bool? _sectionActive;
   List<MobileExistingTabEntry>? _indexedEntries;
   MobileSearchIndex<MobileExistingTabEntry>? _searchIndex;
@@ -72,6 +87,10 @@ class _MobileExistingTabsScreenState
       _indexedEntries = null;
       _searchIndex = null;
       _query.clear();
+      if (oldWidget.hostId != widget.hostId) {
+        _mutating = false;
+        _choosingAgent = false;
+      }
     }
   }
 
@@ -96,7 +115,7 @@ class _MobileExistingTabsScreenState
   }
 
   Future<void> _open(MobileExistingTabEntry entry) async {
-    if (_opening) return;
+    if (_opening || _mutating) return;
     _opening = true;
     final messenger = ScaffoldMessenger.of(context);
     try {
@@ -144,26 +163,60 @@ class _MobileExistingTabsScreenState
               tab.contextOwner?.conversationId != located.conversationId)) {
         throw StateError('The verified Agent activation changed.');
       }
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => WorkspaceTabsScreen(
-            hostId: widget.hostId,
-            workspace: entry.workspace,
-            initialTabId: tab.id,
-            initialTerminalSessionId: tab.terminalSessionId,
-            initialAgentConversationId: located?.conversationId,
-            selectFallbackTab: false,
+      if (located != null) {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => WorkspaceTabsScreen(
+              hostId: widget.hostId,
+              workspace: entry.workspace,
+              initialTabId: tab.id,
+              initialTerminalSessionId: tab.terminalSessionId,
+              initialAgentConversationId: located.conversationId,
+              selectFallbackTab: false,
+            ),
           ),
-        ),
-      );
-      if (mounted) {
-        final provider = mobileExistingTabsProvider(widget.hostId);
-        if (located != null) {
-          ref.invalidate(provider);
-        } else {
-          await ref
-              .read(provider.notifier)
-              .refreshChanges(visitedWorkspaceId: entry.workspace.id);
+        );
+        if (mounted) {
+          ref.invalidate(mobileExistingTabsProvider(widget.hostId));
+        }
+      } else {
+        final currentEntries =
+            ref
+                .read(mobileExistingTabsProvider(widget.hostId))
+                .value
+                ?.entries ??
+            const <MobileExistingTabEntry>[];
+        final verifiedEntry = MobileExistingTabEntry(
+          workspace: entry.workspace,
+          tab: tab,
+          projectName: entry.projectName,
+          agent: entry.agent,
+          activityAt: entry.activityAt,
+        );
+        final initialEntries = <MobileExistingTabEntry>[
+          for (final item in currentEntries)
+            if (item.tab.id == tab.id) verifiedEntry else item,
+          if (!currentEntries.any((item) => item.tab.id == tab.id))
+            verifiedEntry,
+        ];
+        final visited = <String>{entry.workspace.id};
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => CrossProjectTabsScreen(
+              hostId: widget.hostId,
+              initialEntries: initialEntries,
+              initialTabId: tab.id,
+              initialTerminalSessionId: tab.terminalSessionId,
+              onWorkspaceVisited: visited.add,
+            ),
+          ),
+        );
+        if (mounted) {
+          unawaited(
+            ref
+                .read(mobileExistingTabsProvider(widget.hostId).notifier)
+                .refreshChanges(visitedWorkspaceIds: visited),
+          );
         }
       }
     } on Object catch (error, stackTrace) {
@@ -203,6 +256,10 @@ class _MobileExistingTabsScreenState
         !catalog.isLoading &&
         !value.refreshing;
     final historical = widget.historyLocation != null;
+    final canOpenAgent =
+        !historical &&
+        workspaceSource is MobileAgentTerminalClient &&
+        (workspaceSource as MobileAgentTerminalClient).supportsAgentTerminals;
     final showList =
         sameSources && !catalog.hasError && (!historical || verified);
     final cacheSource =
@@ -226,6 +283,15 @@ class _MobileExistingTabsScreenState
       appBar: AppBar(
         title: const Text('Find Existing Tab'),
         actions: [
+          if (!historical)
+            IconButton(
+              key: const ValueKey('existing-tabs-new-agent'),
+              tooltip: mobileText(context, 'New Agent'),
+              onPressed: canOpenAgent && !_opening && !_mutating
+                  ? () => unawaited(_newAgent())
+                  : null,
+              icon: const Icon(Icons.add),
+            ),
           IconButton(
             tooltip: 'Refresh terminals',
             onPressed: catalog.isLoading || value?.refreshing == true
@@ -238,6 +304,7 @@ class _MobileExistingTabsScreenState
       body: SafeArea(
         child: Column(
           children: [
+            if (_mutating) const LinearProgressIndicator(minHeight: 2),
             if (widget.historyLocation != null)
               const Padding(
                 padding: EdgeInsets.all(AleraTokens.space12),
@@ -308,8 +375,6 @@ class _MobileExistingTabsScreenState
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             ),
-                            if (!verified)
-                              const LinearProgressIndicator(minHeight: 2),
                             if (failed > 0)
                               Padding(
                                 padding: const EdgeInsets.symmetric(
@@ -322,85 +387,154 @@ class _MobileExistingTabsScreenState
                                 ),
                               ),
                             Expanded(
-                              child: MobileListViewport(
-                                key: ValueKey((
-                                  widget.hostId,
-                                  workspaceSource,
-                                  terminalSource,
-                                  historical,
-                                  viewKey,
-                                )),
-                                scope: (
-                                  widget.hostId,
-                                  MobileListKind.terminals,
-                                ),
-                                source: cacheSource,
-                                viewKey: viewKey,
-                                verified: verified && !historical,
-                                labels:
-                                    matches.length >
-                                        MobileListVisitCache.maxLabels
-                                    ? null
-                                    : [
-                                        for (final entry in matches)
-                                          MobileListLabel(
-                                            title: entry.tab.displayTitle,
-                                          ),
-                                      ],
-                                builder: (scroll) => RefreshIndicator(
-                                  onRefresh: refresh,
-                                  child: ListView.builder(
-                                    controller: scroll,
-                                    findChildIndexCallback: (key) =>
-                                        key is ValueKey
-                                        ? keys[key.value]
-                                        : null,
-                                    physics:
-                                        const AlwaysScrollableScrollPhysics(),
-                                    itemCount: matches.isEmpty
-                                        ? 1
-                                        : matches.length,
-                                    itemBuilder: (context, index) {
-                                      if (matches.isEmpty) {
-                                        return AleraEmptyState(
-                                          title: 'No matching terminals',
-                                          message: 'Search existing registered tabs, not private provider history.',
-                                        );
-                                      }
-                                      final entry = matches[index];
-                                      final agent = entry.agent;
-                                      return ListTile(
-                                        key: ValueKey(entry.tab.id),
-                                        leading: agent == null
-                                            ? const Icon(Icons.terminal)
-                                            : AgentIdentityIcon(
-                                                agentType: agent.agentType,
-                                                size: AleraTokens.space24,
+                              child: Stack(
+                                children: <Widget>[
+                                  MobileListViewport(
+                                    key: ValueKey((
+                                      widget.hostId,
+                                      workspaceSource,
+                                      terminalSource,
+                                      historical,
+                                      viewKey,
+                                    )),
+                                    scope: (
+                                      widget.hostId,
+                                      MobileListKind.terminals,
+                                    ),
+                                    source: cacheSource,
+                                    viewKey: viewKey,
+                                    verified: verified && !historical,
+                                    labels:
+                                        matches.length >
+                                            MobileListVisitCache.maxLabels
+                                        ? null
+                                        : [
+                                            for (final entry in matches)
+                                              MobileListLabel(
+                                                title: entry.tab.displayTitle,
                                               ),
-                                        title: Text(
-                                          entry.tab.displayTitle,
-                                          maxLines: 1,
-                                          overflow: .ellipsis,
-                                        ),
-                                        subtitle: Text(
-                                          '${entry.projectName} / ${entry.workspace.name}',
-                                          maxLines: 1,
-                                          overflow: .ellipsis,
-                                        ),
-                                        trailing: agent == null
-                                            ? const Icon(
-                                                AleraIcons.chevronRight,
-                                              )
-                                            : AgentRunStateIndicator(
-                                                status: agent,
-                                              ),
-                                        onTap: verified
-                                            ? () => _open(entry)
+                                          ],
+                                    builder: (scroll) => RefreshIndicator(
+                                      onRefresh: refresh,
+                                      child: ListView.builder(
+                                        controller: scroll,
+                                        findChildIndexCallback: (key) =>
+                                            key is ValueKey
+                                            ? keys[key.value]
                                             : null,
-                                      );
-                                    },
+                                        physics:
+                                            const AlwaysScrollableScrollPhysics(),
+                                        itemCount: matches.isEmpty
+                                            ? 1
+                                            : matches.length,
+                                        itemBuilder: (context, index) {
+                                          if (matches.isEmpty) {
+                                            return AleraEmptyState(
+                                              title: 'No matching terminals',
+                                              message: 'Search existing registered tabs, not private provider history.',
+                                            );
+                                          }
+                                          final entry = matches[index];
+                                          final agent = entry.agent;
+                                          final canAct =
+                                              (historical
+                                                  ? verified
+                                                  : sameSources &&
+                                                        catalog is AsyncData &&
+                                                        !catalog.isLoading) &&
+                                              !_opening &&
+                                              !_mutating;
+                                          return GestureDetector(
+                                            key: ValueKey(entry.tab.id),
+                                            onSecondaryTap:
+                                                !historical && canAct
+                                                ? () => unawaited(
+                                                    _showEntryActions(
+                                                      entry,
+                                                      canOpenAgent:
+                                                          canOpenAgent,
+                                                    ),
+                                                  )
+                                                : null,
+                                            child: ListTile(
+                                              leading: agent == null
+                                                  ? const Icon(Icons.terminal)
+                                                  : AgentIdentityIcon(
+                                                      agentType:
+                                                          agent.agentType,
+                                                      size: AleraTokens.space24,
+                                                    ),
+                                              title: Text(
+                                                entry.tab.displayTitle,
+                                                maxLines: 1,
+                                                overflow: .ellipsis,
+                                              ),
+                                              subtitle: Text(
+                                                '${entry.projectName} / ${entry.workspace.name}',
+                                                maxLines: 1,
+                                                overflow: .ellipsis,
+                                              ),
+                                              trailing: Row(
+                                                mainAxisSize: .min,
+                                                children: <Widget>[
+                                                  if (agent != null)
+                                                    AgentRunStateIndicator(
+                                                      status: agent,
+                                                    ),
+                                                  if (!historical)
+                                                    IconButton(
+                                                      key: ValueKey(
+                                                        'existing-tab-close-${entry.tab.id}',
+                                                      ),
+                                                      tooltip: mobileText(
+                                                        context,
+                                                        'Close Tab',
+                                                      ),
+                                                      icon: const Icon(
+                                                        Icons.close,
+                                                        size:
+                                                            AleraTokens.space20,
+                                                      ),
+                                                      onPressed: canAct
+                                                          ? () => unawaited(
+                                                              _closeTab(entry),
+                                                            )
+                                                          : null,
+                                                    )
+                                                  else if (agent == null)
+                                                    const Icon(
+                                                      AleraIcons.chevronRight,
+                                                    ),
+                                                ],
+                                              ),
+                                              onTap: canAct
+                                                  ? () => _open(entry)
+                                                  : null,
+                                              onLongPress: !historical && canAct
+                                                  ? () => unawaited(
+                                                      _showEntryActions(
+                                                        entry,
+                                                        canOpenAgent:
+                                                            canOpenAgent,
+                                                      ),
+                                                    )
+                                                  : null,
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
                                   ),
-                                ),
+                                  if (!verified)
+                                    const Positioned(
+                                      top: 0,
+                                      left: 0,
+                                      right: 0,
+                                      child: LinearProgressIndicator(
+                                        minHeight: AleraTokens.strokeSm,
+                                      ),
+                                    ),
+                                ],
                               ),
                             ),
                           ],

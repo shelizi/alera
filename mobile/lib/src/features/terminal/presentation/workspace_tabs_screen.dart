@@ -34,6 +34,7 @@ import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_vie
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache_provider.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tab_swipe_region.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/workspace_tab_warm_slot.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_new_tab_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
@@ -60,7 +61,6 @@ part 'workspace_tabs_close.dart';
 part 'workspace_tab_git_history.dart';
 part 'workspace_tab_git_diff.dart';
 part 'workspace_tab_editor.dart';
-part 'workspace_tab_warm_slot.dart';
 
 /// Tabs of one workspace: a horizontally scrollable chip switcher with one
 /// tab visible at a time. Splits stay a desktop concept.
@@ -1553,7 +1553,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                     children: [
                       for (final id in _warmTabs.keys)
                         if (id != selectedTab?.id)
-                          _WarmWorkspaceTabSlot(
+                          WarmWorkspaceTabSlot(
                             key: ValueKey<Object>((scope, id)),
                             active: false,
                             child: _terminalTab(
@@ -1562,7 +1562,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                               client: client,
                             ),
                           ),
-                      _WarmWorkspaceTabSlot(
+                      WarmWorkspaceTabSlot(
                         key: ValueKey<Object>((scope, selectedTab?.id)),
                         active: true,
                         child: switch (tabs) {

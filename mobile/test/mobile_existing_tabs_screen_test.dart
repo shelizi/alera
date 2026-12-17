@@ -1,14 +1,19 @@
+import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
+import 'package:alera_mobile/src/features/terminal/application/mobile_pending_agent_opens.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tabs_screen.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_terminal_client.dart';
@@ -17,31 +22,120 @@ const workspaceA = WorkspaceSummary(
   id: 'a',
   projectId: 'p',
   name: 'Editor',
+  branch: 'feat/editor',
   path: '/repo/editor',
 );
 const workspaceB = WorkspaceSummary(
   id: 'b',
   projectId: 'p',
   name: 'Runtime',
+  branch: 'feat/runtime',
   path: '/repo/runtime',
 );
+const workspaceC = WorkspaceSummary(
+  id: 'c',
+  projectId: 'p2',
+  name: 'API',
+  branch: 'main',
+  path: '/backend/api',
+);
 
-class _CatalogClient extends FakeTerminalClient {
+class _CatalogClient extends FakeTerminalClient
+    implements MobileAgentTerminalClient, MobileObservedTabRemoval {
+  List<ProjectSummary> projects = const [
+    ProjectSummary(id: 'p', name: 'Alera', repoPath: '/repo'),
+  ];
+  List<WorkspaceSummary> workspaces = const [workspaceA, workspaceB];
+  List<AgentPresenceSummary> presence = const [];
+  @override
+  bool supportsAgentTerminals = true;
+  MobileAgentTerminalCatalog agentCatalog = const MobileAgentTerminalCatalog(
+    installed: [
+      MobileAgentTerminalChoice(
+        id: 'claude',
+        name: 'Claude Code',
+        agentType: 'claude',
+        kind: MobileAgentTerminalKind.installed,
+      ),
+      MobileAgentTerminalChoice(
+        id: 'codex',
+        name: 'Codex',
+        agentType: 'codex',
+        kind: MobileAgentTerminalKind.installed,
+      ),
+    ],
+    profiles: [
+      MobileAgentTerminalChoice(
+        id: 'profile-review',
+        name: 'Reviewer',
+        agentType: 'claude',
+        kind: MobileAgentTerminalKind.profile,
+      ),
+    ],
+  );
+  final openedAgents =
+      <
+        ({
+          String workspaceId,
+          MobileAgentTerminalChoice choice,
+          String mutationId,
+        })
+      >[];
+  final removedObservedTabIds = <String>[];
+  int _nextAgentTab = 1;
+
   @override
   Future<WorkspaceSidebarSnapshot> workspaceSidebarSnapshot() async =>
-      const WorkspaceSidebarSnapshot(
-        projects: [ProjectSummary(id: 'p', name: 'Alera', repoPath: '/repo')],
-        workspaces: [workspaceA, workspaceB],
-        tags: [],
-        activity: {},
-        viewPrefs: MobileViewPrefs(),
+      WorkspaceSidebarSnapshot(
+        projects: projects,
+        workspaces: workspaces,
+        tags: const [],
+        activity: const {},
+        viewPrefs: const MobileViewPrefs(),
         confirmWorkspaceRemoval: true,
+        agentPresence: presence,
       );
 
   @override
   Future<List<WorkspaceTabSummary>> listTabs(String workspaceId) async {
     calls.add('listTabs $workspaceId');
     return tabs.where((tab) => tab.workspaceId == workspaceId).toList();
+  }
+
+  @override
+  Future<MobileAgentTerminalCatalog> listAgentTerminalChoices() async {
+    calls.add('listAgentTerminalChoices');
+    return agentCatalog;
+  }
+
+  @override
+  Future<AgentProfileLaunchResult> openAgentTerminal({
+    required String workspaceId,
+    required MobileAgentTerminalChoice choice,
+    required String clientMutationId,
+  }) async {
+    openedAgents.add((
+      workspaceId: workspaceId,
+      choice: choice,
+      mutationId: clientMutationId,
+    ));
+    final tabId = 'agent-new-${_nextAgentTab++}';
+    tabs = [
+      ...tabs,
+      fakeTab(id: tabId, title: choice.name, workspaceId: workspaceId),
+    ];
+    emitEvent('workspaceTabsChanged', payload: {'workspaceId': workspaceId});
+    return AgentProfileLaunchResult(tabId: tabId, agentType: choice.agentType);
+  }
+
+  @override
+  Future<void> removeObservedTab(WorkspaceTabSummary tab) async {
+    removedObservedTabIds.add(tab.id);
+    await removeTab(tab.id);
+    emitEvent(
+      'workspaceTabsChanged',
+      payload: {'workspaceId': tab.workspaceId},
+    );
   }
 }
 
@@ -56,6 +150,9 @@ Future<void> _mountScreen(
       overrides: [
         terminalClientProvider('host-1').overrideWith((ref) async => client),
         workspaceClientProvider('host-1').overrideWith((ref) async => client),
+        mobilePendingAgentOpensProvider.overrideWithValue(
+          MobilePendingAgentOpens(),
+        ),
       ],
       child: MaterialApp(home: child),
     ),
@@ -64,6 +161,10 @@ Future<void> _mountScreen(
 }
 
 void main() {
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
+  });
+
   testWidgets(
     'catalog search is local and opening verifies the selected tab again',
     (tester) async {
@@ -124,6 +225,143 @@ void main() {
       );
       expect(client.attachments, isEmpty);
       expect(find.text('Replacement'), findsOneWidget);
+    },
+  );
+
+  testWidgets('close X button confirms and closes a tab across projects', (
+    tester,
+  ) async {
+    final client = _CatalogClient()
+      ..tabs = [
+        fakeTab(id: 'one', title: 'Editor changes', workspaceId: 'a'),
+        fakeTab(id: 'two', title: 'Runtime optimization', workspaceId: 'b'),
+      ];
+    await _mountScreen(
+      tester,
+      client,
+      const MobileExistingTabsScreen(hostId: 'host-1'),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('existing-tab-close-one')));
+    await tester.pumpAndSettle();
+    expect(find.text('Close Tab'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(client.removedObservedTabIds, isEmpty);
+    expect(find.text('Editor changes'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('existing-tab-close-one')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Close'));
+    await tester.pumpAndSettle();
+
+    expect(client.calls, contains('terminate session-one'));
+    expect(client.removedObservedTabIds, ['one']);
+    expect(find.text('Editor changes'), findsNothing);
+    expect(find.text('Runtime optimization'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'new agent dialog lets user choose project, worktree and agent type',
+    (tester) async {
+      final client = _CatalogClient()
+        ..projects = const [
+          ProjectSummary(id: 'p', name: 'Alera', repoPath: '/repo'),
+          ProjectSummary(id: 'p2', name: 'Backend', repoPath: '/backend'),
+        ]
+        ..workspaces = const [workspaceA, workspaceB, workspaceC]
+        ..tabs = [
+          fakeTab(id: 'one', title: 'Editor changes', workspaceId: 'a'),
+        ];
+      await _mountScreen(
+        tester,
+        client,
+        const MobileExistingTabsScreen(hostId: 'host-1'),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('existing-tabs-new-agent')));
+      await tester.pumpAndSettle();
+      expect(find.text('New Agent'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('existing-tabs-agent-project')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Alera').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('existing-tabs-agent-worktree')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Runtime (feat/runtime)'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('existing-tabs-agent-type')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Claude Code'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Open Agent'));
+      await tester.pumpAndSettle();
+
+      expect(client.openedAgents, hasLength(1));
+      expect(client.openedAgents.single.workspaceId, 'b');
+      expect(client.openedAgents.single.choice.id, 'claude');
+      expect(find.byType(WorkspaceTabsScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'long-press and secondary tap on an existing agent tab can open another agent in its worktree',
+    (tester) async {
+      final client = _CatalogClient()
+        ..presence = const [
+          AgentPresenceSummary(
+            terminalSessionId: 'session-two',
+            workspaceId: 'b',
+            tabId: 'two',
+            agentType: 'claude',
+            state: 'waiting',
+          ),
+        ]
+        ..tabs = [
+          fakeTab(id: 'one', title: 'Editor changes', workspaceId: 'a'),
+          fakeTab(id: 'two', title: 'Claude Runtime', workspaceId: 'b'),
+        ];
+      await _mountScreen(
+        tester,
+        client,
+        const MobileExistingTabsScreen(hostId: 'host-1'),
+      );
+
+      await tester.tap(
+        find.text('Claude Runtime'),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Open Agent in This Worktree'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      await tester.longPress(find.text('Claude Runtime'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open Agent in This Worktree'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alera / Runtime (feat/runtime)'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('worktree-agent-choice-installed-codex')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(client.openedAgents, hasLength(1));
+      expect(client.openedAgents.single.workspaceId, 'b');
+      expect(client.openedAgents.single.choice.id, 'codex');
+      expect(find.byType(WorkspaceTabsScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 }

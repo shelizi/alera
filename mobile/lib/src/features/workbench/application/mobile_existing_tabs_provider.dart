@@ -31,7 +31,10 @@ class MobileExistingTabs extends _$MobileExistingTabs {
     return session.read(forceFull: true);
   }
 
-  Future<void> refreshChanges({String? visitedWorkspaceId}) async {
+  Future<void> refreshChanges({
+    String? visitedWorkspaceId,
+    Iterable<String>? visitedWorkspaceIds,
+  }) async {
     final session = _session;
     final current = state.value;
     if (session == null ||
@@ -44,6 +47,11 @@ class MobileExistingTabs extends _$MobileExistingTabs {
       return;
     }
     if (visitedWorkspaceId != null) session.markWorkspace(visitedWorkspaceId);
+    if (visitedWorkspaceIds != null) {
+      for (final id in visitedWorkspaceIds) {
+        session.markWorkspace(id);
+      }
+    }
     final pending = session.pending;
     if (pending != null) return pending;
     if (!session.hasChanges) return;
