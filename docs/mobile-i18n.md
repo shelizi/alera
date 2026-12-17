@@ -144,4 +144,9 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - Localized project browsing, selection/sleep/removal, cloning, remote folder selection, and project configuration. Replaced thrown-error text with actionable localized notices while retaining exception logs. Added 70 templates for a total of 3072.
 - Dart formatting completed for the touched files. No test suites were run in this slice.
 
+## Twenty-second slice: chat editing and queue localization
+
+- Localized message editing, queued-message controls, and history-edit status, including attachment counts and recovery guidance. Dynamic server error details remain visible. Added 26 templates for a total of 3098.
+- Dart formatting completed for the touched files. No test suites were run in this slice.
+
 Remaining work includes a full localization audit and device acceptance.

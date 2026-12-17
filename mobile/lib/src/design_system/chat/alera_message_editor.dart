@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app/localization/mobile_localizations.dart';
 import '../../app/theme/alera_tokens.dart';
 
 class AleraMessageEditor extends StatefulWidget {
@@ -61,7 +62,7 @@ class _AleraMessageEditorState extends State<AleraMessageEditor> {
   Widget build(BuildContext context) => PopScope(
     canPop: !_saving,
     child: AlertDialog(
-      title: const Text('Edit Message'),
+      title: const MobileText('Edit Message'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -73,16 +74,24 @@ class _AleraMessageEditorState extends State<AleraMessageEditor> {
               enabled: !_saving,
               minLines: 3,
               maxLines: 8,
-              decoration: const InputDecoration(labelText: 'Message'),
+              decoration: InputDecoration(
+                labelText: mobileText(context, 'Message'),
+              ),
             ),
             if (widget.attachmentCount > 0)
               Text(
-                '${widget.attachmentCount} attached ${widget.attachmentCount == 1 ? 'item' : 'items'} will be preserved.',
+                mobileText(
+                  context,
+                  widget.attachmentCount == 1
+                      ? '{count} attachment will be preserved.'
+                      : '{count} attachments will be preserved.',
+                  {'count': widget.attachmentCount},
+                ),
               ),
             if (widget.restartsHistory)
               const Padding(
                 padding: EdgeInsets.only(top: AleraTokens.space12),
-                child: Text(
+                child: const MobileText(
                   'Saving stops the active turn and replaces this message and all later responses. Files and actions already performed are not undone. Queued messages remain paused.',
                 ),
               ),
@@ -90,7 +99,7 @@ class _AleraMessageEditorState extends State<AleraMessageEditor> {
               Padding(
                 padding: const EdgeInsets.only(top: AleraTokens.space8),
                 child: Text(
-                  _error!,
+                  mobileText(context, _error!),
                   style: TextStyle(color: AleraTokens.error),
                 ),
               ),
@@ -100,16 +109,19 @@ class _AleraMessageEditorState extends State<AleraMessageEditor> {
       actions: [
         TextButton(
           onPressed: _saving ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: const MobileText('Cancel'),
         ),
         FilledButton(
           onPressed: _saving ? null : _save,
           child: Text(
-            _saving
-                ? 'Saving'
-                : widget.restartsHistory
-                ? 'Save And Restart'
-                : 'Save Message',
+            mobileText(
+              context,
+              _saving
+                  ? 'Saving'
+                  : widget.restartsHistory
+                  ? 'Save And Restart'
+                  : 'Save Message',
+            ),
           ),
         ),
       ],
