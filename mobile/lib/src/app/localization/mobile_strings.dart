@@ -7579,4 +7579,301 @@ const mobileStrings = <String, List<String>>{
     '文件列表可能已过期。',
     'ファイル一覧が最新でない可能性があります。',
   ],
+  'Workspace restored': ['工作區已還原', '工作区已恢复', 'ワークスペースを復元しました'],
+  'Restore not confirmed. Refresh the workspace list and retry.': [
+    '尚未確認還原結果，請重新整理工作區清單後重試。',
+    '尚未确认恢复结果，请刷新工作区列表后重试。',
+    '復元結果を確認できません。ワークスペース一覧を更新して再試行してください。',
+  ],
+  'Refresh archive': ['重新整理封存清單', '刷新归档列表', 'アーカイブ一覧を更新'],
+  'Search archived workspaces': ['搜尋封存的工作區', '搜索已归档的工作区', 'アーカイブ済みワークスペースを検索'],
+  '{count} of {total} archived workspaces': [
+    '顯示 {total} 個封存工作區中的 {count} 個',
+    '显示 {total} 个已归档工作区中的 {count} 个',
+    'アーカイブ済み {total} 件中 {count} 件',
+  ],
+  'Update the Host to restore workspaces from mobile.': [
+    '請更新主機以從手機還原工作區。',
+    '请更新主机以从手机恢复工作区。',
+    'モバイルからワークスペースを復元するにはホストを更新してください。',
+  ],
+  'Could not load archive. Retry': [
+    '無法載入封存清單，請重試',
+    '无法加载归档列表，请重试',
+    'アーカイブを読み込めません。再試行',
+  ],
+  'No archived workspaces': ['沒有封存的工作區', '没有已归档的工作区', 'アーカイブ済みワークスペースはありません'],
+  'No matching workspaces': ['沒有符合的工作區', '没有匹配的工作区', '一致するワークスペースがありません'],
+  'Reuse Existing Branch': ['重用現有分支', '复用现有分支', '既存ブランチを再利用'],
+  'Existing Branch': ['現有分支', '现有分支', '既存ブランチ'],
+  'Source Branch': ['來源分支', '来源分支', '元のブランチ'],
+  'Select Branch': ['選擇分支', '选择分支', 'ブランチを選択'],
+  'Search Branches': ['搜尋分支', '搜索分支', 'ブランチを検索'],
+  'Branch Name': ['分支名稱', '分支名称', 'ブランチ名'],
+  'Advanced': ['進階', '高级', '詳細設定'],
+  'Display Name (Optional)': ['顯示名稱（選填）', '显示名称（选填）', '表示名（任意）'],
+  'Parent Workspace': ['上層工作區', '父工作区', '親ワークスペース'],
+  'No Parent': ['沒有上層工作區', '无父工作区', '親なし'],
+  'Search Workspaces': ['搜尋工作區', '搜索工作区', 'ワークスペースを検索'],
+  'Creating': ['建立中', '创建中', '作成中'],
+  'Create Workspace': ['建立工作區', '创建工作区', 'ワークスペースを作成'],
+  'Could not load branches: {error}': [
+    '無法載入分支：{error}',
+    '无法加载分支：{error}',
+    'ブランチを読み込めません：{error}',
+  ],
+  'Workspace created, but setup could not start': [
+    '工作區已建立，但無法啟動初始設定',
+    '工作区已创建，但无法启动初始设置',
+    'ワークスペースを作成しましたが、セットアップを開始できませんでした',
+  ],
+  'Workspace created with setup warnings': [
+    '工作區已建立，初始設定有警告',
+    '工作区已创建，初始设置有警告',
+    'ワークスペースを作成しましたが、セットアップに警告があります',
+  ],
+  'Workspace created, but parent link failed': [
+    '工作區已建立，但無法連結上層工作區',
+    '工作区已创建，但无法关联父工作区',
+    'ワークスペースを作成しましたが、親との関連付けに失敗しました',
+  ],
+  'Workspace created': ['工作區已建立', '工作区已创建', 'ワークスペースを作成しました'],
+  'Delete Workspace': ['刪除工作區', '删除工作区', 'ワークスペースを削除'],
+  'This workspace has {count} linked descendant. They will be unlinked, not deleted.':
+      [
+        '此工作區有 {count} 個已連結的下層工作區，將解除連結並保留。',
+        '此工作区有 {count} 个已关联的下层工作区，将解除关联并保留。',
+        'このワークスペースには関連付けられた子孫が {count} 件あります。関連付けを解除し、削除はしません。',
+      ],
+  'This workspace has {count} linked descendants. They will be unlinked, not deleted.':
+      [
+        '此工作區有 {count} 個已連結的下層工作區，將解除連結並保留。',
+        '此工作区有 {count} 个已关联的下层工作区，将解除关联并保留。',
+        'このワークスペースには関連付けられた子孫が {count} 件あります。関連付けを解除し、削除はしません。',
+      ],
+  'The Alera-created branch will also be deleted.': [
+    'Alera 建立的分支也會刪除。',
+    'Alera 创建的分支也会删除。',
+    'Alera が作成したブランチも削除されます。',
+  ],
+  'The existing branch will be preserved.': [
+    '現有分支會保留。',
+    '现有分支会保留。',
+    '既存ブランチは保持されます。',
+  ],
+  'Order not confirmed. Reopen the editor to load the latest Host order.': [
+    '尚未確認排序結果，請重新開啟排序介面以載入主機最新順序。',
+    '尚未确认排序结果，请重新打开排序界面以加载主机最新顺序。',
+    '並び順を確認できません。エディターを開き直してホストの最新の順序を読み込んでください。',
+  ],
+  'Drag handles or use the arrows to reorder. Existing project, section and parent relationships stay unchanged.':
+      [
+        '拖曳把手或使用箭頭調整順序，現有專案、區段及上層關係保持不變。',
+        '拖动把手或使用箭头调整顺序，现有项目、分区及父级关系保持不变。',
+        'ハンドルをドラッグするか矢印で並べ替えます。既存のプロジェクト、セクション、親との関連付けは維持されます。',
+      ],
+  'Move {name} up': ['將 {name} 上移', '将 {name} 上移', '{name} を上へ移動'],
+  'Move {name} down': ['將 {name} 下移', '将 {name} 下移', '{name} を下へ移動'],
+  'Sleep Workspace?': ['要讓工作區進入休眠嗎？', '要让工作区进入休眠吗？', 'ワークスペースをスリープしますか？'],
+  'This closes all tabs and terminal sessions for "{name}". The workspace, branch, and files will be preserved.':
+      [
+        '將關閉「{name}」所有分頁與終端機工作階段，工作區、分支及檔案會保留。',
+        '将关闭“{name}”所有标签页与终端会话，工作区、分支及文件会保留。',
+        '「{name}」のすべてのタブとターミナルセッションを閉じます。ワークスペース、ブランチ、ファイルは保持されます。',
+      ],
+  'Sleep': ['休眠', '休眠', 'スリープ'],
+  'Workspace Tags': ['工作區標籤', '工作区标签', 'ワークスペースのタグ'],
+  'Delete Tag': ['刪除標籤', '删除标签', 'タグを削除'],
+  'New Tag': ['新增標籤', '新建标签', '新しいタグ'],
+  'Apply Tags': ['套用標籤', '应用标签', 'タグを適用'],
+  'Delete "{name}" from all workspaces?': [
+    '要從所有工作區刪除「{name}」嗎？',
+    '要从所有工作区删除“{name}”吗？',
+    'すべてのワークスペースから「{name}」を削除しますか？',
+  ],
+  'Tag Name': ['標籤名稱', '标签名称', 'タグ名'],
+  'Unpin Workspace': ['取消釘選工作區', '取消固定工作区', 'ワークスペースのピン留めを解除'],
+  'Pin Workspace': ['釘選工作區', '固定工作区', 'ワークスペースをピン留め'],
+  'Pin Workspace Tree': ['釘選工作區樹狀結構', '固定工作区树', 'ワークスペースツリーをピン留め'],
+  'Unpin Workspace Tree': ['取消釘選工作區樹狀結構', '取消固定工作区树', 'ワークスペースツリーのピン留めを解除'],
+  'Manage Tags': ['管理標籤', '管理标签', 'タグを管理'],
+  'Set Parent Workspace': ['設定上層工作區', '设置父工作区', '親ワークスペースを設定'],
+  'Clear Parent Workspace': ['清除上層工作區', '清除父工作区', '親ワークスペースを解除'],
+  'Set Section': ['設定區段', '设置分区', 'セクションを設定'],
+  'Clear Section': ['清除區段', '清除分区', 'セクションを解除'],
+  'Open in Browser': ['在瀏覽器開啟', '在浏览器中打开', 'ブラウザーで開く'],
+  'Copy Path': ['複製路徑', '复制路径', 'パスをコピー'],
+  'Browse Files': ['瀏覽檔案', '浏览文件', 'ファイルを参照'],
+  'Source Control': ['原始碼控制', '源代码管理', 'ソース管理'],
+  'Archive Workspace': ['封存工作區', '归档工作区', 'ワークスペースをアーカイブ'],
+  'Workspace path copied': ['已複製工作區路徑', '已复制工作区路径', 'ワークスペースのパスをコピーしました'],
+  'Archive Workspace?': ['要封存工作區嗎？', '要归档工作区吗？', 'ワークスペースをアーカイブしますか？'],
+  'Close all tabs and terminals in "{name}" and move it to Archived Workspaces. The workspace, branch, files, tags and section are preserved.':
+      [
+        '將關閉「{name}」的所有分頁與終端機並移至封存工作區。工作區、分支、檔案、標籤及區段會保留。',
+        '将关闭“{name}”的所有标签页与终端并移至已归档工作区。工作区、分支、文件、标签及分区会保留。',
+        '「{name}」のすべてのタブとターミナルを閉じ、アーカイブ済みワークスペースに移動します。ワークスペース、ブランチ、ファイル、タグ、セクションは保持されます。',
+      ],
+  'Archive': ['封存', '归档', 'アーカイブ'],
+  'Workspace archived': ['工作區已封存', '工作区已归档', 'ワークスペースをアーカイブしました'],
+  'Workspace action failed: {error}': [
+    '工作區操作失敗：{error}',
+    '工作区操作失败：{error}',
+    'ワークスペースの操作に失敗しました：{error}',
+  ],
+  'Removing {name}': ['正在移除 {name}', '正在移除 {name}', '{name} を削除中'],
+  'Removed {name}': ['已移除 {name}', '已移除 {name}', '{name} を削除しました'],
+  'Rename Workspace': ['重新命名工作區', '重命名工作区', 'ワークスペースの名前を変更'],
+  'Workspace Name': ['工作區名稱', '工作区名称', 'ワークスペース名'],
+  'Restored': ['已還原', '已恢复', '復元済み'],
+  'Unable to list text recovery files.': [
+    '無法列出文字檔備份。',
+    '无法列出文本文件备份。',
+    'テキストバックアップを一覧表示できません。',
+  ],
+  'Unable to list native recovery items.': [
+    '無法列出原生復原項目。',
+    '无法列出原生恢复项。',
+    'ネイティブ復元項目を一覧表示できません。',
+  ],
+  'Select at most {limit} recovery items.': [
+    '最多選取 {limit} 個復原項目。',
+    '最多选择 {limit} 个恢复项。',
+    '復元項目は最大 {limit} 件まで選択できます。',
+  ],
+  'Select only one backup for each path. Restore overlapping folders and files separately.':
+      [
+        '每個路徑僅能選取一份備份。請分開還原路徑重疊的資料夾與檔案。',
+        '每个路径只能选择一份备份。请分别恢复路径重叠的文件夹与文件。',
+        '各パスにつきバックアップは 1 件のみ選択してください。重複するフォルダーとファイルは個別に復元してください。',
+      ],
+  'Selected {count} of {total} restorable items. Overlapping paths and the {limit}-item limit are respected.':
+      [
+        '已選取 {total} 個可復原項目中的 {count} 個，並遵守路徑重疊及 {limit} 個項目的限制。',
+        '已选择 {total} 个可恢复项中的 {count} 个，并遵守路径重叠及 {limit} 个项的限制。',
+        '復元可能な {total} 件中 {count} 件を選択しました。パスの重複と {limit} 件の上限を考慮しています。',
+      ],
+  'Restore overlapping paths separately.': [
+    '請分開還原重疊的路徑。',
+    '请分别恢复重叠的路径。',
+    '重複するパスは個別に復元してください。',
+  ],
+  'Restore {count} items?': [
+    '要還原 {count} 個項目嗎？',
+    '要恢复 {count} 个项吗？',
+    '{count} 件を復元しますか？',
+  ],
+  'Restore each item to its original path. Existing files will not be overwritten. The Host checks each backup before restoration.':
+      [
+        '將各項目還原至原始路徑，不會覆寫現有檔案。主機會在還原前檢查每份備份。',
+        '将各项恢复至原始路径，不会覆盖现有文件。主机会在恢复前检查每份备份。',
+        '各項目を元のパスに復元します。既存ファイルは上書きされません。復元前にホストが各バックアップを確認します。',
+      ],
+  'If a request fails, the remaining items will not be attempted. Completed restores are not rolled back.':
+      [
+        '若要求失敗，將停止還原剩餘項目，已完成的還原不會回復。',
+        '若请求失败，将停止恢复剩余项，已完成的恢复不会回滚。',
+        '要求が失敗すると残りの項目は処理されません。完了した復元はロールバックされません。',
+      ],
+  'Cross-volume restoration verifies file contents before retiring the backup. ACLs, timestamps and filesystem metadata may differ.':
+      [
+        '跨磁碟區還原會先驗證檔案內容，再移除備份。ACL、時間戳記及檔案系統中繼資料可能不同。',
+        '跨卷恢复会先验证文件内容，再移除备份。ACL、时间戳及文件系统元数据可能不同。',
+        'ボリュームをまたぐ復元ではバックアップを削除する前にファイル内容を検証します。ACL、タイムスタンプ、ファイルシステムのメタデータが異なる場合があります。',
+      ],
+  'Native recovery': ['原生復原', '原生恢复', 'ネイティブ復元'],
+  'Text backup': ['文字檔備份', '文本文件备份', 'テキストバックアップ'],
+  'Recovery list changed. No items restored. Review the refreshed list.': [
+    '復原清單已變更，未還原任何項目。請檢查更新後的清單。',
+    '恢复列表已更改，未恢复任何项。请检查刷新后的列表。',
+    '復元一覧が変わりました。項目は復元されていません。更新された一覧を確認してください。',
+  ],
+  'Cannot verify the recovery list. No items restored.': [
+    '無法驗證復原清單，未還原任何項目。',
+    '无法验证恢复列表，未恢复任何项。',
+    '復元一覧を検証できません。項目は復元されていません。',
+  ],
+  'Restore results': ['還原結果', '恢复结果', '復元結果'],
+  '{count} of {total} restored': [
+    '已還原 {total} 個項目中的 {count} 個',
+    '已恢复 {total} 个项中的 {count} 个',
+    '{total} 件中 {count} 件を復元済み',
+  ],
+  'A restore was blocked. Its backup was retained.': [
+    '有一項還原遭阻擋，備份仍保留。',
+    '有一项恢复遭阻止，备份仍保留。',
+    '復元がブロックされました。バックアップは保持されています。',
+  ],
+  '1 not confirmed. Refresh and check the original path before trying again.': [
+    '1 個項目尚未確認，請重新整理並確認原始路徑後再試。',
+    '1 个项尚未确认，请刷新并确认原始路径后再试。',
+    '1 件が未確認です。更新して元のパスを確認してから再試行してください。',
+  ],
+  'Cross-volume copy': ['跨磁碟區複製', '跨卷复制', 'ボリュームをまたぐコピー'],
+  'Cleanup may be incomplete. Inspect: {path}': [
+    '清理可能未完成，請檢查：{path}',
+    '清理可能未完成，请检查：{path}',
+    'クリーンアップが不完全な可能性があります。確認先：{path}',
+  ],
+  'Restore this folder?': ['要還原此資料夾嗎？', '要恢复此文件夹吗？', 'このフォルダーを復元しますか？'],
+  'Restore this file?': ['要還原此檔案嗎？', '要恢复此文件吗？', 'このファイルを復元しますか？'],
+  'Restore this text file?': ['要還原此文字檔嗎？', '要恢复此文本文件吗？', 'このテキストファイルを復元しますか？'],
+  'Restore {path} to the original folder? An existing path will not be overwritten. The recovery item is retained if restoration is blocked.':
+      [
+        '要將 {path} 還原至原始資料夾嗎？不會覆寫現有路徑。若還原遭阻擋，復原項目仍會保留。',
+        '要将 {path} 恢复至原始文件夹吗？不会覆盖现有路径。若恢复遭阻止，恢复项仍会保留。',
+        '{path} を元のフォルダーに復元しますか？既存パスは上書きされません。復元がブロックされた場合は復元項目を保持します。',
+      ],
+  'Cross-volume restoration verifies the copy before retiring the backup. Original ACLs, timestamps and filesystem metadata may differ.':
+      [
+        '跨磁碟區還原會先驗證副本，再移除備份。原始 ACL、時間戳記及檔案系統中繼資料可能不同。',
+        '跨卷恢复会先验证副本，再移除备份。原始 ACL、时间戳及文件系统元数据可能不同。',
+        'ボリュームをまたぐ復元ではバックアップを削除する前にコピーを検証します。元の ACL、タイムスタンプ、ファイルシステムのメタデータが異なる場合があります。',
+      ],
+  'The original cleanup may be incomplete. The Host will not discard unreviewed data.':
+      [
+        '原始清理可能未完成。主機不會丟棄未經檢查的資料。',
+        '原始清理可能未完成。主机不会丢弃未经检查的数据。',
+        '元のクリーンアップが不完全な可能性があります。ホストは未確認のデータを破棄しません。',
+      ],
+  'Restored {path}': ['已還原 {path}', '已恢复 {path}', '{path} を復元しました'],
+  'Restore blocked: a file already exists at this path.': [
+    '還原遭阻擋：此路徑已有檔案。',
+    '恢复遭阻止：此路径已有文件。',
+    '復元がブロックされました：このパスには既にファイルがあります。',
+  ],
+  'Restore not confirmed. Refresh and check the original path before retrying.':
+      [
+        '尚未確認還原結果，請重新整理並確認原始路徑後再試。',
+        '尚未确认恢复结果，请刷新并确认原始路径后再试。',
+        '復元結果を確認できません。更新して元のパスを確認してから再試行してください。',
+      ],
+  'Exit recovery selection': ['離開復原項目選取模式', '退出恢复项选择模式', '復元項目の選択を終了'],
+  'Select restorable items': ['選取可還原項目', '选择可恢复项', '復元可能な項目を選択'],
+  'Select recovery items': ['選取復原項目', '选择恢复项', '復元項目を選択'],
+  'Refresh recovered files': ['重新整理復原檔案', '刷新恢复文件', '復元ファイルを更新'],
+  'Unable to list recovery files: {error}': [
+    '無法列出復原檔案：{error}',
+    '无法列出恢复文件：{error}',
+    '復元ファイルを一覧表示できません：{error}',
+  ],
+  'Stored on the paired host, outside the workspace. No automatic purge or permanent-delete control.':
+      [
+        '儲存於配對主機的工作區之外，沒有自動清除或永久刪除控制項。',
+        '存储于配对主机的工作区之外，没有自动清除或永久删除控件。',
+        '関連付けられたホストのワークスペース外に保存されます。自動消去や完全削除の操作はありません。',
+      ],
+  'Files and folders: limit {limit} items / {size} MiB.': [
+    '檔案與資料夾：上限 {limit} 個項目／{size} MiB。',
+    '文件与文件夹：上限 {limit} 个项／{size} MiB。',
+    'ファイルとフォルダー：上限 {limit} 件／{size} MiB。',
+  ],
+  'Text backups: limit {limit} files / {size} MiB.': [
+    '文字檔備份：上限 {limit} 個檔案／{size} MiB。',
+    '文本文件备份：上限 {limit} 个文件／{size} MiB。',
+    'テキストバックアップ：上限 {limit} ファイル／{size} MiB。',
+  ],
+  'No recoverable files': ['沒有可復原的檔案', '没有可恢复的文件', '復元可能なファイルがありません'],
+  'Restore selected': ['還原選取項目', '恢复选中项', '選択項目を復元'],
+  'Select {path}': ['選取 {path}', '选择 {path}', '{path} を選択'],
 };

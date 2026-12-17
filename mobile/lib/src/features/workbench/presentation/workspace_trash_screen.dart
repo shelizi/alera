@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
@@ -155,11 +156,11 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
     });
   }
 
-  void _notice(String message) {
+  void _notice(String message,[Map<String,Object?> values=const {}]) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(SnackBar(content: MobileText(message, values:values)));
   }
 
   bool _scopeCurrent(_RecoverySnapshot snapshot, Future<_RecoverySnapshot> original) =>
@@ -197,7 +198,7 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
       return;
     }
     if (_selected.length >= _maxRecoveryBatch) {
-      _notice('Select at most $_maxRecoveryBatch recovery items.');
+      _notice('Select at most {limit} recovery items.',{'limit':_maxRecoveryBatch});
       return;
     }
     if (_chosen(snapshot).any((other) => _overlappingRecovery(other, item))) {
@@ -226,7 +227,7 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
       }
     });
     if (selected.length < available.length) {
-      _notice('Selected ${selected.length} of ${available.length} restorable items. Overlapping paths and the $_maxRecoveryBatch-item limit are respected.');
+      _notice('Selected {count} of {total} restorable items. Overlapping paths and the {limit}-item limit are respected.',{'count':selected.length,'total':available.length,'limit':_maxRecoveryBatch});
     }
   }
 
@@ -270,30 +271,30 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
       final accepted = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
-          title: Text('Restore ${selected.length} items?'),
+          title: MobileText('Restore {count} items?',values:{'count':selected.length}),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Restore each item to its original path. Existing files will not be overwritten. The Host checks each backup before restoration.'),
+              const MobileText('Restore each item to its original path. Existing files will not be overwritten. The Host checks each backup before restoration.'),
               const SizedBox(height: 8),
-              const Text('If a request fails, the remaining items will not be attempted. Completed restores are not rolled back.'),
+              const MobileText('If a request fails, the remaining items will not be attempted. Completed restores are not rolled back.'),
               if (crossVolume && selected.any((item) => item.isNative)) ...[
                 const SizedBox(height: 8),
-                const Text('Cross-volume restoration verifies file contents before retiring the backup. ACLs, timestamps and filesystem metadata may differ.'),
+                const MobileText('Cross-volume restoration verifies file contents before retiring the backup. ACLs, timestamps and filesystem metadata may differ.'),
               ],
               for (final item in selected) ...[
                 const Divider(),
                 SelectableText('/${item.relativePath}'),
-                Text(_itemDetails(item), style: Theme.of(dialog).textTheme.bodySmall),
-                Text(item.isNative ? 'Native recovery' : 'Text backup'),
+                Text(_itemDetails(dialog,item), style: Theme.of(dialog).textTheme.bodySmall),
+                MobileText(item.isNative ? 'Native recovery' : 'Text backup'),
               ],
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.of(dialog).pop(true), child: const Text('Restore')),
+            TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: const MobileText('Cancel')),
+            FilledButton(onPressed: () => Navigator.of(dialog).pop(true), child: const MobileText('Restore')),
           ],
         ),
       );
@@ -355,18 +356,18 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
     await showDialog<void>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('Restore results'),
+        title: const MobileText('Restore results'),
         scrollable: true,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('$completed of ${selected.length} restored'),
+            MobileText('{count} of {total} restored',values:{'count':completed,'total':selected.length}),
             if (outcomes.contains(_RestoreOutcome.blocked))
-              const Text('A restore was blocked. Its backup was retained.'),
+              const MobileText('A restore was blocked. Its backup was retained.'),
             if (outcomes.contains(_RestoreOutcome.uncertain))
-              const Text('1 not confirmed. Refresh and check the original path before trying again.'),
-            if (unattempted > 0) Text('$unattempted not attempted'),
+              const MobileText('1 not confirmed. Refresh and check the original path before trying again.'),
+            if(unattempted>0)MobileText('{count} not attempted',values:{'count':unattempted}),
             for (var i = 0; i < selected.length; i++)
               ListTile(
                 dense: true,
@@ -377,21 +378,21 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
                   _RestoreOutcome.notAttempted => Icons.remove_circle_outline,
                 }),
                 title: Text('/${selected[i].relativePath}'),
-                subtitle: Text(_restoreOutcomeLabel(outcomes[i])),
+                subtitle: MobileText(_restoreOutcomeLabel(outcomes[i])),
               ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dialog).pop(), child: const Text('Done')),
+          TextButton(onPressed: () => Navigator.of(dialog).pop(), child: const MobileText('Done')),
         ],
       ),
     );
   }
 
-  String _itemDetails(MobileWorkspaceTrashEntry item) =>
-      '${item.isDirectory ? '${item.entryCount} entries · ' : ''}${item.sizeBytes} bytes · ${DateTime.fromMillisecondsSinceEpoch(item.deletedAtMs).toLocal()}'
-      '${item.copyBased ? '\nCross-volume copy' : ''}'
-      '${item.sourceCleanupPending ? '\nCleanup may be incomplete. Inspect: ${item.quarantineRelativePath}' : ''}';
+  String _itemDetails(BuildContext context,MobileWorkspaceTrashEntry item) => [
+      '${item.isDirectory ? "${mobileText(context,'{count} entries',{'count':item.entryCount})} · " : ""}${mobileText(context,'{count} bytes',{'count':item.sizeBytes})} · ${DateTime.fromMillisecondsSinceEpoch(item.deletedAtMs).toLocal()}',
+      if(item.copyBased) mobileText(context,'Cross-volume copy'),
+      if(item.sourceCleanupPending)mobileText(context,'Cleanup may be incomplete. Inspect: {path}',{'path':item.quarantineRelativePath}),].join('\n');
 
 
   MobileRuntimeClient? _currentClient() {
@@ -419,22 +420,22 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
         context: context,
         builder: (context) => AlertDialog(
           scrollable: true,
-          title: Text(item.isDirectory
+          title: MobileText(item.isDirectory
               ? 'Restore this folder?'
               : item.isNative ? 'Restore this file?' : 'Restore this text file?'),
           content: Text(
-            'Restore ${item.relativePath} to the original folder? An existing path will not be overwritten. The recovery item is retained if restoration is blocked.'
-            '${crossVolume ? '\n\nCross-volume restoration verifies the copy before retiring the backup. Original ACLs, timestamps and filesystem metadata may differ.' : ''}'
-            '${item.sourceCleanupPending ? '\n\nThe original cleanup may be incomplete. The Host will not discard unreviewed data.' : ''}',
+            [mobileText(context,'Restore {path} to the original folder? An existing path will not be overwritten. The recovery item is retained if restoration is blocked.',{'path':item.relativePath}),
+            if(crossVolume) mobileText(context,'Cross-volume restoration verifies the copy before retiring the backup. Original ACLs, timestamps and filesystem metadata may differ.'),
+            if(item.sourceCleanupPending)mobileText(context,'The original cleanup may be incomplete. The Host will not discard unreviewed data.')].join('\n\n'),
           ),
           actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Restore'),
+              child: const MobileText('Restore'),
             ),
           ],
         ),
@@ -449,20 +450,20 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
       await _restoreItem(client, item, crossVolume: crossVolume);
       if (!mounted || !identical(_currentClient(), client)) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Restored ${item.relativePath}')),
+        SnackBar(content: MobileText('Restored {path}',values:{'path':item.relativePath})),
       );
     } on MobileRuntimeConflictException catch (error, trace) {
       _logger.warning('Recovery path already occupied', error, trace);
       if (mounted && identical(_currentClient(), client)) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Restore blocked: a file already exists at this path.')),
+          const SnackBar(content: MobileText('Restore blocked: a file already exists at this path.')),
         );
       }
     } on Object catch (error, trace) {
       _logger.warning('Could not restore workspace item', error, trace);
       if (mounted && identical(_currentClient(), client)) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Restore not confirmed. Refresh and check the original path before retrying.')),
+          const SnackBar(content: MobileText('Restore not confirmed. Refresh and check the original path before retrying.')),
         );
       }
     } finally {
@@ -508,10 +509,10 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
           },
           child: Scaffold(
             appBar: AppBar(
-              title: Text(_selecting ? '${_selected.length} selected' : 'Recoverable files'),
+              title: MobileText(_selecting ? '{count} selected' : 'Recoverable files',values:{'count':_selected.length}),
               leading: _selecting
                   ? IconButton(
-                      tooltip: 'Exit recovery selection',
+                      tooltip: mobileText(context,'Exit recovery selection'),
                       icon: const Icon(Icons.close),
                       onPressed: _busy ? null : _exitSelection,
                     )
@@ -519,18 +520,18 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
               actions: [
                 if (_selecting)
                   IconButton(
-                    tooltip: 'Select restorable items',
+                    tooltip: mobileText(context,'Select restorable items'),
                     icon: const Icon(Icons.select_all),
                     onPressed: canSelect ? () => _selectRestorable(data) : null,
                   )
                 else ...[
                   IconButton(
-                    tooltip: 'Select recovery items',
+                    tooltip: mobileText(context,'Select recovery items'),
                     icon: const Icon(Icons.checklist),
                     onPressed: canSelect ? () => _beginSelection(data) : null,
                   ),
                   IconButton(
-                    tooltip: 'Refresh recovered files',
+                    tooltip: mobileText(context,'Refresh recovered files'),
                     icon: const Icon(Icons.refresh),
                     onPressed: _busy ? null : _refresh,
                   ),
@@ -548,7 +549,7 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
                         ? Center(
                             child: Padding(
                               padding: AleraTokens.contentPadding,
-                              child: Text('Unable to list recovery files: ${snapshot.error ?? connection.error}'),
+                              child: MobileText('Unable to list recovery files: {error}',values:{'error':snapshot.error??connection.error}),
                             ),
                           )
                         : data == null
@@ -558,18 +559,18 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
                               Padding(
                                 padding: AleraTokens.contentPadding,
                                 child: Text(
-                                  'Stored on the paired host, outside the workspace. No automatic purge or permanent-delete control.'
-                                  '${data.native == null ? '' : '\nFiles and folders: limit ${data.native!.limit} items / ${data.native!.capacityBytes ~/ (1024 * 1024)} MiB.'}'
-                                  '${data.text == null ? '' : '\nText backups: limit ${data.text!.limit} files / ${data.text!.capacityBytes ~/ (1024 * 1024)} MiB.'}',
+                                  [mobileText(context,'Stored on the paired host, outside the workspace. No automatic purge or permanent-delete control.'),
+                                  if(data.native!=null)mobileText(context,'Files and folders: limit {limit} items / {size} MiB.',{'limit':data.native!.limit,'size':data.native!.capacityBytes~/(1024*1024)}),
+                                  if(data.text!=null)mobileText(context,'Text backups: limit {limit} files / {size} MiB.',{'limit':data.text!.limit,'size':data.text!.capacityBytes~/(1024*1024)})].join('\n'),
                                   style: Theme.of(context).textTheme.bodySmall,
                                 ),
                               ),
                               for (final error in data.errors)
-                                ListTile(leading: const Icon(Icons.error_outline), title: Text(error)),
+                                ListTile(leading: const Icon(Icons.error_outline), title: MobileText(error)),
                               if (items.isEmpty && data.errors.isEmpty)
                                 const ListTile(
                                   leading: Icon(Icons.delete_outline),
-                                  title: Text('No recoverable files'),
+                                  title: MobileText('No recoverable files'),
                                 ),
                               for (final item in items)
                                 ListTile(
@@ -578,7 +579,7 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
                                   leading: _selecting
                                       ? Checkbox(
                                           value: _selected.contains(_recoveryKey(item)),
-                                          semanticLabel: 'Select ${item.relativePath}',
+                                          semanticLabel: mobileText(context,'Select {path}',{'path':item.relativePath}),
                                           onChanged: !_busy && _canBatchRestore(data.client, item)
                                               ? (_) => _toggleSelection(data, item) : null,
                                         )
@@ -586,7 +587,7 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
                                   title: Text(
                                     item.relativePath, maxLines: 2, overflow: TextOverflow.ellipsis,
                                   ),
-                                  subtitle: Text(_itemDetails(item), maxLines: item.sourceCleanupPending ? 6 : 3),
+                                  subtitle: Text(_itemDetails(context,item), maxLines: item.sourceCleanupPending ? 6 : 3),
                                   onTap: _selecting && !_busy && _canBatchRestore(data.client, item)
                                       ? () => _toggleSelection(data, item) : null,
                                   onLongPress: !_busy && _canBatchRestore(data.client, item)
@@ -599,7 +600,7 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
                                       : TextButton(
                                           onPressed: !_busy && _canRestoreRecovery(data.client, item)
                                               ? () => _restore(data, item) : null,
-                                          child: const Text('Restore'),
+                                          child: const MobileText('Restore'),
                                         ),
                                 ),
                             ],
@@ -617,7 +618,7 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Text('${_selected.length} selected · max $_maxRecoveryBatch',
+                          MobileText('{count} selected · max {limit}',values:{'count':_selected.length,'limit':_maxRecoveryBatch},
                               key: const ValueKey('recovery-selection-count')),
                           FilledButton.icon(
                             key: const ValueKey('recovery-batch-restore'),
@@ -625,7 +626,7 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
                                 selected.length == _selected.length
                                 ? () => _restoreBatch(data) : null,
                             icon: const Icon(Icons.restore_from_trash_outlined),
-                            label: const Text('Restore selected'),
+                            label: const MobileText('Restore selected'),
                           ),
                         ],
                       ),

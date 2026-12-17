@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
@@ -38,14 +39,15 @@ class _ArchivedWorkspacesScreenState
           ),
         );
       } else {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Workspace restored')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: MobileText('Workspace restored')),
+        );
       }
     } on Object {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
+            content: MobileText(
               'Restore not confirmed. Refresh the workspace list and retry.',
             ),
           ),
@@ -106,10 +108,10 @@ class _ArchivedWorkspacesScreenState
         data?.supportsMutations == true;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Archived Workspaces'),
+        title: const MobileText('Archived Workspaces'),
         actions: [
           IconButton(
-            tooltip: 'Refresh archive',
+            tooltip: mobileText(context, 'Refresh archive'),
             onPressed: _pendingId == null ? _refresh : null,
             icon: const Icon(Icons.refresh),
           ),
@@ -124,16 +126,20 @@ class _ArchivedWorkspacesScreenState
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   AleraSearchField(
-                    hintText: 'Search archived workspaces',
+                    hintText: mobileText(context, 'Search archived workspaces'),
                     dense: true,
                     onChanged: (value) => setState(() => _query = value),
                   ),
                   const SizedBox(height: AleraTokens.space8),
                   Text(
-                    '${matches.length} of ${all.length} archived workspaces',
+                    mobileText(
+                      context,
+                      '{count} of {total} archived workspaces',
+                      {'count': matches.length, 'total': all.length},
+                    ),
                   ),
                   if (data != null && !canRestore)
-                    const Text(
+                    const MobileText(
                       'Update the Host to restore workspaces from mobile.',
                     ),
                 ],
@@ -146,7 +152,9 @@ class _ArchivedWorkspacesScreenState
                   ? Center(
                       child: TextButton(
                         onPressed: _refresh,
-                        child: const Text('Could not load archive. Retry'),
+                        child: const MobileText(
+                          'Could not load archive. Retry',
+                        ),
                       ),
                     )
                   : RefreshIndicator(
@@ -158,7 +166,7 @@ class _ArchivedWorkspacesScreenState
                           if (matches.isEmpty) {
                             return Padding(
                               padding: AleraTokens.contentPadding,
-                              child: Text(
+                              child: MobileText(
                                 all.isEmpty
                                     ? 'No archived workspaces'
                                     : 'No matching workspaces',
@@ -199,7 +207,7 @@ class _ArchivedWorkspacesScreenState
                               onPressed: canRestore && _pendingId == null
                                   ? () => _restore(workspace, open: false)
                                   : null,
-                              child: const Text('Restore'),
+                              child: const MobileText('Restore'),
                             ),
                           );
                         },

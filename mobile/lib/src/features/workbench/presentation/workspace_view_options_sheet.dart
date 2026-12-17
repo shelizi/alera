@@ -86,10 +86,7 @@ class const _WorkspaceViewOptions({
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => ManualSidebarOrderScreen(
-          title: mobileText(
-            context,
-            projects ? 'Project Order' : 'Workspace Order',
-          ),
+          title: projects ? 'Project Order' : 'Workspace Order',
           items: items,
           onSave: (ids) => controller.saveManualOrder(
             projects: projects,

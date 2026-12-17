@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/section_picker_sheet.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -80,7 +81,7 @@ Future<void> showWorkspaceActionsSheet(
                 children: <Widget>[
                   ListTile(
                     leading: const Icon(AleraIcons.edit, size: 20),
-                    title: const Text('Rename'),
+                    title: const MobileText('Rename'),
                     onTap: () =>
                         Navigator.of(context).pop(_WorkspaceAction.rename),
                   ),
@@ -89,7 +90,7 @@ Future<void> showWorkspaceActionsSheet(
                       workspace.isPinned ? AleraIcons.pinOff : AleraIcons.pin,
                       size: 20,
                     ),
-                    title: Text(
+                    title: MobileText(
                       workspace.isPinned ? 'Unpin Workspace' : 'Pin Workspace',
                     ),
                     onTap: () => Navigator.of(context).pop(
@@ -101,26 +102,26 @@ Future<void> showWorkspaceActionsSheet(
                   if (hasDescendants)
                     ListTile(
                       leading: const Icon(AleraIcons.pin, size: 20),
-                      title: const Text('Pin Workspace Tree'),
+                      title: const MobileText('Pin Workspace Tree'),
                       onTap: () =>
                           Navigator.of(context).pop(_WorkspaceAction.pinTree),
                     ),
                   if (hasDescendants)
                     ListTile(
                       leading: const Icon(AleraIcons.pinOff, size: 20),
-                      title: const Text('Unpin Workspace Tree'),
+                      title: const MobileText('Unpin Workspace Tree'),
                       onTap: () =>
                           Navigator.of(context).pop(_WorkspaceAction.unpinTree),
                     ),
                   ListTile(
                     leading: const Icon(AleraIcons.tag, size: 20),
-                    title: const Text('Manage Tags'),
+                    title: const MobileText('Manage Tags'),
                     onTap: () =>
                         Navigator.of(context).pop(_WorkspaceAction.tags),
                   ),
                   ListTile(
                     leading: const Icon(AleraIcons.link, size: 20),
-                    title: const Text('Set Parent Workspace'),
+                    title: const MobileText('Set Parent Workspace'),
                     onTap: () =>
                         Navigator.of(context)
                             .pop(_WorkspaceAction.configureParent),
@@ -128,7 +129,7 @@ Future<void> showWorkspaceActionsSheet(
                   if (workspace.hasParent)
                     ListTile(
                       leading: const Icon(AleraIcons.close, size: 20),
-                      title: const Text('Clear Parent Workspace'),
+                      title: const MobileText('Clear Parent Workspace'),
                       onTap: () =>
                           Navigator.of(context)
                               .pop(_WorkspaceAction.unlinkParent),
@@ -136,33 +137,33 @@ Future<void> showWorkspaceActionsSheet(
                   if (data.supportsSections)
                     ListTile(
                       leading: const Icon(AleraIcons.folder, size: 20),
-                      title: const Text('Set Section'),
+                      title: const MobileText('Set Section'),
                       onTap: () =>
                           Navigator.pop(context, _WorkspaceAction.setSection),
                     ),
                   if (data.supportsSections && workspace.sectionId != null)
                     ListTile(
                       leading: const Icon(AleraIcons.folderOff, size: 20),
-                      title: const Text('Clear Section'),
+                      title: const MobileText('Clear Section'),
                       onTap: () =>
                           Navigator.pop(context, _WorkspaceAction.clearSection),
                     ),
                   ListTile(
                     leading: const Icon(AleraIcons.external, size: 20),
-                    title: const Text('Open in Browser'),
+                    title: const MobileText('Open in Browser'),
                     onTap: () =>
                         Navigator.of(context)
                             .pop(_WorkspaceAction.openRepository),
                   ),
                   ListTile(
                     leading: const Icon(AleraIcons.copy, size: 20),
-                    title: const Text('Copy Path'),
+                    title: const MobileText('Copy Path'),
                     onTap: () =>
                         Navigator.of(context).pop(_WorkspaceAction.copyPath),
                   ),
                   ListTile(
                     leading: const Icon(AleraIcons.gitBranch, size: 20),
-                    title: const Text('Open Another Branch'),
+                    title: const MobileText('Open Another Branch'),
                     onTap: () =>
                         Navigator.of(context).pop(_WorkspaceAction.openBranch),
                   ),
@@ -176,7 +177,7 @@ Future<void> showWorkspaceActionsSheet(
                       ))
                     ListTile(
                       leading: const Icon(Icons.swap_horiz, size: 20),
-                      title: const Text('Switch Branch in Place'),
+                      title: const MobileText('Switch Branch in Place'),
                       onTap: () =>
                           Navigator.of(context)
                               .pop(_WorkspaceAction.switchBranch),
@@ -184,7 +185,7 @@ Future<void> showWorkspaceActionsSheet(
                   if (data.supportsWorkspaceFiles)
                     ListTile(
                       leading: const Icon(AleraIcons.folderOpen, size: 20),
-                      title: const Text('Browse Files'),
+                      title: const MobileText('Browse Files'),
                       onTap: () =>
                           Navigator.of(context)
                               .pop(_WorkspaceAction.browseFiles),
@@ -192,14 +193,14 @@ Future<void> showWorkspaceActionsSheet(
                   if (data.supportsWorkspaceGitStatus)
                     ListTile(
                       leading: const Icon(AleraIcons.gitBranch, size: 20),
-                      title: const Text('Source Control'),
+                      title: const MobileText('Source Control'),
                       onTap: () =>
                           Navigator.of(context)
                               .pop(_WorkspaceAction.sourceControl),
                     ),
                   ListTile(
                     leading: const Icon(AleraIcons.theme, size: 20),
-                    title: const Text('Sleep'),
+                    title: const MobileText('Sleep'),
                     onTap: () =>
                         Navigator.of(context).pop(_WorkspaceAction.sleep),
                   ),
@@ -208,7 +209,7 @@ Future<void> showWorkspaceActionsSheet(
                       data.supportsWorkspaceArchive)
                     ListTile(
                       leading: const Icon(Icons.archive_outlined, size: 20),
-                      title: const Text('Archive Workspace'),
+                      title: const MobileText('Archive Workspace'),
                       onTap: () =>
                           Navigator.of(context).pop(_WorkspaceAction.archive),
                     ),
@@ -219,7 +220,7 @@ Future<void> showWorkspaceActionsSheet(
                         size: 20,
                         color: Theme.of(context).colorScheme.error,
                       ),
-                      title: Text(
+                      title: MobileText(
                         'Remove',
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.error,
@@ -294,7 +295,7 @@ Future<void> showWorkspaceActionsSheet(
         await Clipboard.setData(ClipboardData(text: workspace.path));
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Workspace path copied')),
+            const SnackBar(content: MobileText('Workspace path copied')),
           );
         }
       case _WorkspaceAction.openBranch:
@@ -370,20 +371,25 @@ Future<void> showWorkspaceActionsSheet(
       case _WorkspaceAction.archive:
         final confirmed = await showDialog<bool>(
           context: context,
-          builder: (_) => AleraConfirmDialog(
-            title: 'Archive Workspace?',
-            message:
-                'Close all tabs and terminals in "${workspace.name}" and move it to Archived Workspaces. The workspace, branch, files, tags and section are preserved.',
-            confirmLabel: 'Archive',
+          builder: (context) => AleraConfirmDialog(
+            title: mobileText(context, 'Archive Workspace?'),
+            message: mobileText(
+              context,
+              'Close all tabs and terminals in "{name}" and move it to Archived Workspaces. The workspace, branch, files, tags and section are preserved.',
+              {'name': workspace.name},
+            ),
+
+            confirmLabel: mobileText(context, 'Archive'),
+            cancelLabel: mobileText(context, 'Cancel'),
             destructive: true,
           ),
         );
         if (confirmed == true && context.mounted) {
           await controller.archiveWorkspace(workspace);
           if (context.mounted) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(const SnackBar(content: Text('Workspace archived')));
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: MobileText('Workspace archived')),
+            );
           }
         }
       case _WorkspaceAction.delete:
@@ -392,7 +398,12 @@ Future<void> showWorkspaceActionsSheet(
   } on Object catch (error) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Workspace action failed: $error')),
+        SnackBar(
+          content: MobileText(
+            'Workspace action failed: {error}',
+            values: {'error': error},
+          ),
+        ),
       );
     }
   }
@@ -518,12 +529,20 @@ Future<void> _confirmAndDelete(
     return;
   }
   final messenger = ScaffoldMessenger.of(context);
-  messenger.showSnackBar(SnackBar(content: Text('Removing ${workspace.name}')));
+  messenger.showSnackBar(
+    SnackBar(
+      content: MobileText('Removing {name}', values: {'name': workspace.name}),
+    ),
+  );
   await controller.deleteWorkspace(
     workspace.id,
     deleteBranch: decision.deleteBranch,
   );
-  messenger.showSnackBar(SnackBar(content: Text('Removed ${workspace.name}')));
+  messenger.showSnackBar(
+    SnackBar(
+      content: MobileText('Removed {name}', values: {'name': workspace.name}),
+    ),
+  );
 }
 
 Future<String?> _promptForWorkspaceName(
@@ -536,23 +555,25 @@ Future<String?> _promptForWorkspaceName(
     return await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Rename Workspace'),
+        title: const MobileText('Rename Workspace'),
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Workspace Name'),
+          decoration: InputDecoration(
+            labelText: mobileText(context, 'Workspace Name'),
+          ),
         ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
+            child: const MobileText('Cancel'),
           ),
           FilledButton(
             onPressed: () {
               final value = controller.text.trim();
               if (value.isNotEmpty) Navigator.of(context).pop(value);
             },
-            child: const Text('Rename'),
+            child: const MobileText('Rename'),
           ),
         ],
       ),

@@ -109,4 +109,10 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - Preserved the live Quick Open index refresh and lazy Git comparison list while retaining the localized labels and narrow-screen layout. Integrated 19 additional catalog templates (18 from main plus the stale file-list notice), for 2751 total.
 - Merge validation: 60 Dart files passed targeted analysis and 352 regression tests passed.
 
-Remaining work includes other workspace management and recovery screens, remaining editor and search UI, a full localization audit, and device acceptance.
+## Sixteenth slice: workspace management and recovery
+
+- Localized creation, archive and restoration, sleep, deletion, rename, tag management, manual ordering, workspace action menus and recoverable files, including batch confirmation and results. Added 110 templates for a total of 2861.
+- Changing the locale while the sleep confirmation is open updates the labels and preserves the selected workspace. Confirmation remains explicit.
+- All 130 tests across seven suites passed. Final targeted analysis passed for 13 Dart files. The sleep and order suites passed again (11 tests).
+
+Remaining work includes section and parent pickers, remaining editor and search UI, a full localization audit, and device acceptance.

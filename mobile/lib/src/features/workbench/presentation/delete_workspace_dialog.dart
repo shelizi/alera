@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_dialog.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
@@ -38,7 +39,7 @@ class const _DeleteWorkspaceDialog({
           mainAxisSize: .min,
           crossAxisAlignment: .start,
           children: <Widget>[
-            Text('Delete Workspace', style: theme.textTheme.titleMedium),
+            MobileText('Delete Workspace', style: theme.textTheme.titleMedium),
             const SizedBox(height: AleraTokens.space12),
             Text(workspace.name, style: theme.textTheme.titleSmall),
             if (workspace.branch != null) ...<Widget>[
@@ -53,16 +54,21 @@ class const _DeleteWorkspaceDialog({
             if (descendants > 0) ...<Widget>[
               const SizedBox(height: AleraTokens.spaceMd),
               Text(
-                'This workspace has $descendants linked '
-                '${descendants == 1 ? 'descendant' : 'descendants'}. They will '
-                'be unlinked, not deleted.',
+                mobileText(
+                  context,
+                  descendants == 1
+                      ? 'This workspace has {count} linked descendant. They will be unlinked, not deleted.'
+                      : 'This workspace has {count} linked descendants. They will be unlinked, not deleted.',
+                  {'count': descendants},
+                ),
+
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: AleraTokens.warning,
                 ),
               ),
             ],
             const SizedBox(height: AleraTokens.spaceMd),
-            Text(
+            MobileText(
               deleteBranch
                   ? 'The Alera-created branch will also be deleted.'
                   : 'The existing branch will be preserved.',
@@ -76,7 +82,7 @@ class const _DeleteWorkspaceDialog({
                 Expanded(
                   child: TextButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Cancel'),
+                    child: const MobileText('Cancel'),
                   ),
                 ),
                 const SizedBox(width: AleraTokens.space8),
@@ -89,7 +95,7 @@ class const _DeleteWorkspaceDialog({
                     onPressed: () => Navigator.of(
                       context,
                     ).pop(DeleteWorkspaceDecision(deleteBranch: deleteBranch)),
-                    child: const Text('Delete'),
+                    child: const MobileText('Delete'),
                   ),
                 ),
               ],

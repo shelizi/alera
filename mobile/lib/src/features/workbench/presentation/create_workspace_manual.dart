@@ -10,8 +10,8 @@ extension _CreateWorkspaceManualForm on _CreateWorkspaceScreenState {
             children: <Widget>[
               AleraDropdownField<String>(
                 value: _projectId,
-                labelText: 'Project',
-                hintText: 'Select Project',
+                labelText: mobileText(context, 'Project'),
+                hintText: mobileText(context, 'Select Project'),
                 entries: <AleraDropdownFieldEntry<String>>[
                   for (final project in _orderedProjects)
                     AleraDropdownFieldEntry<String>(
@@ -21,7 +21,7 @@ extension _CreateWorkspaceManualForm on _CreateWorkspaceScreenState {
                 ],
                 enabled: !_creating,
                 filterable: true,
-                filterHintText: 'Search Projects',
+                filterHintText: mobileText(context, 'Search Projects'),
                 onChanged: _selectProject,
               ),
               const SizedBox(height: AleraTokens.spaceLg),
@@ -38,7 +38,7 @@ extension _CreateWorkspaceManualForm on _CreateWorkspaceScreenState {
                           );
                         });
                       },
-                title: const Text('Reuse Existing Branch'),
+                title: const MobileText('Reuse Existing Branch'),
               ),
               const SizedBox(height: AleraTokens.spaceSm),
               if (_loadingBranches)
@@ -47,9 +47,9 @@ extension _CreateWorkspaceManualForm on _CreateWorkspaceScreenState {
                 AleraDropdownField<String>(
                   value: _sourceBranch,
                   labelText: _reuseExistingBranch
-                      ? 'Existing Branch'
-                      : 'Source Branch',
-                  hintText: 'Select Branch',
+                      ? mobileText(context, 'Existing Branch')
+                      : mobileText(context, 'Source Branch'),
+                  hintText: mobileText(context, 'Select Branch'),
                   entries: [
                     for (final branch
                         in _reuseExistingBranch
@@ -62,7 +62,7 @@ extension _CreateWorkspaceManualForm on _CreateWorkspaceScreenState {
                   ],
                   enabled: !_creating,
                   filterable: true,
-                  filterHintText: 'Search Branches',
+                  filterHintText: mobileText(context, 'Search Branches'),
                   onChanged: (value) => _update(() => _sourceBranch = value),
                 ),
               if (!_reuseExistingBranch) ...[
@@ -71,28 +71,30 @@ extension _CreateWorkspaceManualForm on _CreateWorkspaceScreenState {
                   controller: _branch,
                   enabled: !_creating,
                   onChanged: (_) => _update(() {}),
-                  decoration: const InputDecoration(labelText: 'Branch Name'),
+                  decoration: InputDecoration(
+                    labelText: mobileText(context, 'Branch Name'),
+                  ),
                 ),
               ],
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
-                title: const Text('Advanced'),
+                title: const MobileText('Advanced'),
                 children: [
                   TextField(
                     controller: _name,
                     enabled: !_creating,
-                    decoration: const InputDecoration(
-                      labelText: 'Display Name (Optional)',
+                    decoration: InputDecoration(
+                      labelText: mobileText(context, 'Display Name (Optional)'),
                     ),
                   ),
                   const SizedBox(height: AleraTokens.spaceLg),
                   AleraDropdownField<String?>(
                     value: _parentWorkspaceId,
-                    labelText: 'Parent Workspace',
+                    labelText: mobileText(context, 'Parent Workspace'),
                     entries: [
-                      const AleraDropdownFieldEntry<String?>(
+                      AleraDropdownFieldEntry<String?>(
                         value: null,
-                        label: 'No Parent',
+                        label: mobileText(context, 'No Parent'),
                       ),
                       for (final workspace in _orderedParentWorkspaces)
                         AleraDropdownFieldEntry<String?>(
@@ -102,7 +104,7 @@ extension _CreateWorkspaceManualForm on _CreateWorkspaceScreenState {
                     ],
                     enabled: !_creating,
                     filterable: true,
-                    filterHintText: 'Search Workspaces',
+                    filterHintText: mobileText(context, 'Search Workspaces'),
                     onChanged: (value) =>
                         _update(() => _parentWorkspaceId = value),
                   ),
@@ -111,7 +113,13 @@ extension _CreateWorkspaceManualForm on _CreateWorkspaceScreenState {
               if (_error != null) ...<Widget>[
                 const SizedBox(height: AleraTokens.spaceMd),
                 Text(
-                  _error!,
+                  _branchLoadFailed
+                      ? mobileText(
+                          context,
+                          'Could not load branches: {error}',
+                          {'error': _error},
+                        )
+                      : _error!,
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ],
@@ -132,7 +140,7 @@ extension _CreateWorkspaceManualForm on _CreateWorkspaceScreenState {
                       ),
                     )
                   : const Icon(Icons.add),
-              label: Text(_creating ? 'Creating' : 'Create Workspace'),
+              label: MobileText(_creating ? 'Creating' : 'Create Workspace'),
             ),
           ),
         ),
