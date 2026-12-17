@@ -8200,4 +8200,215 @@ const mobileStrings = <String, List<String>>{
     '无法保存文本更改，自动保存已暂停。请使用“保存”重试。',
     'テキストの変更を保存できませんでした。自動保存は一時停止中です。「保存」から再試行してください。',
   ],
+  'Open verified saved Tab': ['開啟已驗證的已儲存分頁', '打开已验证的已保存标签页', '確認済みの保存済みタブを開く'],
+  'Opening the terminal may resume its stopped provider process. Continue only if you want to open the original saved Tab.':
+      [
+        '開啟終端機可能會重新啟動已停止的 Provider 程序。只有在確定要開啟原始儲存分頁時才繼續。',
+        '打开终端可能会重新启动已停止的提供方进程。确定要打开原保存标签页时再继续。',
+        'ターミナルを開くと停止中のプロバイダープロセスが再開される場合があります。保存済みタブを開く場合のみ続行してください。',
+      ],
+  'Could not open terminal. Check the host connection and retry.': [
+    '無法開啟終端機。請檢查主機連線後重試。',
+    '无法打开终端。请检查主机连接后重试。',
+    'ターミナルを開けませんでした。ホストへの接続を確認して再試行してください。',
+  ],
+  'Refresh terminals': ['重新整理終端機', '刷新终端', 'ターミナルを更新'],
+  'Showing only the verified historical Tab. Opening is a separate action.': [
+    '目前只顯示已驗證的歷史分頁。開啟分頁需另行操作。',
+    '目前仅显示已验证的历史标签页。打开标签页需要另行操作。',
+    '確認済みの履歴タブのみ表示しています。開く操作は別途必要です。',
+  ],
+  'Search title, agent, project, workspace': [
+    '搜尋標題、代理程式、專案或工作區',
+    '搜索标题、代理、项目或工作区',
+    'タイトル、エージェント、プロジェクト、ワークスペースを検索',
+  ],
+  'Could not load terminals': ['無法載入終端機', '无法加载终端', 'ターミナルを読み込めませんでした'],
+  'Check the host connection and retry.': [
+    '請檢查主機連線後重試。',
+    '请检查主机连接后重试。',
+    'ホストへの接続を確認して再試行してください。',
+  ],
+  'No matching terminals': ['找不到符合的終端機', '没有匹配的终端', '一致するターミナルがありません'],
+  'Search registered tabs only. Private provider history is not included.': [
+    '只搜尋已登錄的分頁，不包含私人 Provider 歷史記錄。',
+    '仅搜索已注册的标签页，不包含私有提供方历史记录。',
+    '登録済みのタブのみ検索します。プロバイダーの非公開履歴は含まれません。',
+  ],
+  '{count} terminals · {workspaces} workspaces checked': [
+    '{count} 個終端機 · 已檢查 {workspaces} 個工作區',
+    '{count} 个终端 · 已检查 {workspaces} 个工作区',
+    '{count} 件のターミナル · {workspaces} 件のワークスペースを確認',
+  ],
+  '{count} workspaces could not be checked. Pull to refresh.': [
+    '有 {count} 個工作區無法檢查。下拉即可重新整理。',
+    '有 {count} 个工作区无法检查。下拉即可刷新。',
+    '{count} 件のワークスペースを確認できませんでした。下に引いて更新してください。',
+  ],
+  'Could not close tab. Check the host connection and retry.': [
+    '無法關閉分頁。請檢查主機連線後重試。',
+    '无法关闭标签页。请检查主机连接后重试。',
+    'タブを閉じられませんでした。ホストへの接続を確認して再試行してください。',
+  ],
+  'This file already has an unsaved editor draft. Return to that editor.': [
+    '此檔案已有未儲存的編輯草稿，請返回該編輯器。',
+    '此文件已有未保存的编辑草稿，请返回该编辑器。',
+    'このファイルには未保存の編集下書きがあります。エディターに戻ってください。',
+  ],
+  'This block cannot be split safely. Select the whole change block.': [
+    '無法安全拆分此區塊，請選取整個變更區塊。',
+    '无法安全拆分此块，请选择整个更改块。',
+    'このブロックを安全に分割できません。変更ブロック全体を選択してください。',
+  ],
+  'Choose one line to {verb}': [
+    '選擇一行以{verb}',
+    '选择一行以{verb}',
+    '{verb}する行を 1 行選択',
+  ],
+  'Change line {line}': ['第 {line} 行變更', '更改第 {line} 行', '{line} 行目を変更'],
+  'Before: {text}': ['變更前：{text}', '更改前：{text}', '変更前：{text}'],
+  'After: {text}': ['變更後：{text}', '更改后：{text}', '変更後：{text}'],
+  'The selected line changed. Refresh before continuing.': [
+    '選取的行已變更，請重新整理後再繼續。',
+    '所选行已更改，请刷新后再继续。',
+    '選択した行が変更されました。続行する前に更新してください。',
+  ],
+  'change block': ['變更區塊', '更改块', '変更ブロック'],
+  'selected line': ['選取的行', '选中的行', '選択した行'],
+  '{verb} {target}?': [
+    '要{verb}{target}嗎？',
+    '要{verb}{target}吗？',
+    '{target}を{verb}しますか？',
+  ],
+  '{removed} removed · {added} added lines': [
+    '移除 {removed} 行 · 新增 {added} 行',
+    '移除 {removed} 行 · 添加 {added} 行',
+    '削除 {removed} 行 · 追加 {added} 行',
+  ],
+  'Only the Git index will change. The working file and other staged changes are preserved.':
+      [
+        '只會變更 Git 索引，工作檔案和其他已暫存的變更都會保留。',
+        '只会更改 Git 索引，工作文件和其他已暂存的更改都会保留。',
+        'Git インデックスのみ変更します。作業ファイルとほかのステージ済み変更は保持されます。',
+      ],
+  'The file has an unsaved editor draft. Review again.': [
+    '此檔案有未儲存的編輯草稿，請重新檢查。',
+    '此文件有未保存的编辑草稿，请重新检查。',
+    'このファイルには未保存の編集下書きがあります。もう一度確認してください。',
+  ],
+  'Selected change staged.': ['已暫存選取的變更。', '已暂存所选更改。', '選択した変更をステージしました。'],
+  'Selected change unstaged.': [
+    '已取消暫存選取的變更。',
+    '已取消暂存所选更改。',
+    '選択した変更のステージを解除しました。',
+  ],
+  'Could not confirm the Git index update. Refresh before retrying.': [
+    '無法確認 Git 索引是否更新，請重新整理後再試。',
+    '无法确认 Git 索引是否更新，请刷新后重试。',
+    'Git インデックスの更新を確認できません。更新してから再試行してください。',
+  ],
+  'Unable to review selected change. Refresh and retry.': [
+    '無法檢查選取的變更，請重新整理後再試。',
+    '无法检查所选更改，请刷新后重试。',
+    '選択した変更を確認できません。更新して再試行してください。',
+  ],
+  'Only complete UTF-8 working files up to 256 KiB can be edited.': [
+    '只能編輯完整的 UTF-8 工作檔案，大小上限為 256 KiB。',
+    '只能编辑完整的 UTF-8 工作文件，大小上限为 256 KiB。',
+    '完全な UTF-8 作業ファイルのみ編集できます（上限 256 KiB）。',
+  ],
+  'The working diff changed. Review the refreshed diff before editing.': [
+    '工作區差異已變更，請先檢查更新後的差異再編輯。',
+    '工作区差异已更改，请先检查更新后的差异再编辑。',
+    '作業差分が変更されました。編集前に更新後の差分を確認してください。',
+  ],
+  'Full-file diff is incomplete. Use the text editor instead.': [
+    '完整檔案差異不完整，請改用文字編輯器。',
+    '完整文件差异不完整，请改用文本编辑器。',
+    'ファイル全体の差分が不完全です。テキストエディターを使用してください。',
+  ],
+  'This replacement has unequal line counts. Restore the whole change block instead.':
+      [
+        '此取代內容的行數不相等，請改為還原整個變更區塊。',
+        '此替换内容的行数不相等，请改为恢复整个更改块。',
+        'この置換は行数が一致しません。変更ブロック全体を復元してください。',
+      ],
+  'Choose a line to restore to draft': [
+    '選擇要還原至草稿的行',
+    '选择要恢复到草稿的行',
+    '下書きに復元する行を選択',
+  ],
+  'Current: {text}': ['目前：{text}', '当前：{text}', '現在：{text}'],
+  'Restore: {text}': ['還原為：{text}', '恢复为：{text}', '復元：{text}'],
+  'Remove this added line': ['移除此新增行', '移除此新增行', 'この追加行を削除'],
+  'Selected line restored to draft': [
+    '已將選取的行還原至草稿',
+    '已将所选行恢复到草稿',
+    '選択した行を下書きに復元しました',
+  ],
+  'Change block restored to draft': [
+    '已將變更區塊還原至草稿',
+    '已将更改块恢复到草稿',
+    '変更ブロックを下書きに復元しました',
+  ],
+  'The index or working diff changed. Copy your draft and prepare restoration again.':
+      [
+        '索引或工作區差異已變更，請複製草稿並重新準備還原。',
+        '索引或工作区差异已更改，请复制草稿并重新准备恢复。',
+        'インデックスまたは作業差分が変更されました。下書きをコピーして復元をやり直してください。',
+      ],
+  'Unable to open the current working file. Refresh the diff and retry.': [
+    '無法開啟目前的工作檔案，請重新整理差異後再試。',
+    '无法打开当前工作文件，请刷新差异后重试。',
+    '現在の作業ファイルを開けません。差分を更新して再試行してください。',
+  ],
+  'Unable to load Git diff': ['無法載入 Git 差異', '无法加载 Git 差异', 'Git 差分を読み込めません'],
+  'Use one valid file name, without path separators.': [
+    '請輸入有效的單一檔名，不可包含路徑分隔符號。',
+    '请输入有效的单个文件名，不可包含路径分隔符。',
+    'パス区切りを含まない有効なファイル名を 1 つ入力してください。',
+  ],
+  'Only UTF-8 text up to 256 KiB, without NUL characters.': [
+    '只能建立不含 NUL 字元且大小不超過 256 KiB 的 UTF-8 文字檔。',
+    '只能创建不含 NUL 字符且大小不超过 256 KiB 的 UTF-8 文本文件。',
+    'NUL 文字を含まない、256 KiB 以下の UTF-8 テキストのみ作成できます。',
+  ],
+  'Create new file on host?': [
+    '要在主機上建立新檔案嗎？',
+    '要在主机上创建新文件吗？',
+    'ホストに新しいファイルを作成しますか？',
+  ],
+  'Create {path}? A file with the same name will not be replaced.': [
+    '要建立 {path} 嗎？不會取代同名檔案。',
+    '要创建 {path} 吗？不会替换同名文件。',
+    '{path} を作成しますか？同名ファイルは置き換えません。',
+  ],
+  'This filename already exists on the host. Choose another.': [
+    '主機上已有同名檔案，請改用其他名稱。',
+    '主机上已有同名文件，请使用其他名称。',
+    '同じ名前のファイルがホストにあります。別の名前を指定してください。',
+  ],
+  'Create failed. Check the host connection and retry.': [
+    '建立失敗。請檢查主機連線後重試。',
+    '创建失败。请检查主机连接后重试。',
+    '作成できませんでした。ホストへの接続を確認して再試行してください。',
+  ],
+  'Discard new file draft?': [
+    '要捨棄新檔案草稿嗎？',
+    '要丢弃新文件草稿吗？',
+    '新しいファイルの下書きを破棄しますか？',
+  ],
+  'The filename and unsaved text will be lost.': [
+    '檔名與未儲存的文字都會遺失。',
+    '文件名和未保存的文本都将丢失。',
+    'ファイル名と未保存のテキストは失われます。',
+  ],
+  'Create text file': ['建立文字檔', '创建文本文件', 'テキストファイルを作成'],
+  'Folder: /{path} · no overwrites · max 256 KiB': [
+    '資料夾：/{path} · 不覆寫 · 上限 256 KiB',
+    '文件夹：/{path} · 不覆盖 · 上限 256 KiB',
+    'フォルダー：/{path} · 上書きなし · 最大 256 KiB',
+  ],
+  'File name': ['檔案名稱', '文件名', 'ファイル名'],
+  'Text content': ['文字內容', '文本内容', 'テキスト内容'],
 };

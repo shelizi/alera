@@ -262,7 +262,7 @@ class _WorkspaceReplacePreviewScreenState
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Undo'),
+              child: const MobileText('Undo'),
             ),
           ],
         ),

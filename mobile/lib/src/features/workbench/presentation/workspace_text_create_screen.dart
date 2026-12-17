@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
@@ -64,18 +65,22 @@ class _WorkspaceTextCreateScreenState
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Create new file on host?'),
+        title: const MobileText('Create new file on host?'),
         content: Text(
-          'Create $relativePath? A file with the same name will not be replaced.',
+          mobileText(
+            context,
+            'Create {path}? A file with the same name will not be replaced.',
+            {'path': relativePath},
+          ),
         ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+            child: const MobileText('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Create'),
+            child: const MobileText('Create'),
           ),
         ],
       ),
@@ -101,7 +106,8 @@ class _WorkspaceTextCreateScreenState
       }
     } on Object catch (error, trace) {
       _logger.warning('Mobile file creation failed', error, trace);
-      if (mounted) _showError('Create failed: $error');
+      if (mounted)
+        _showError('Create failed. Check the host connection and retry.');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -109,7 +115,7 @@ class _WorkspaceTextCreateScreenState
 
   void _showError(String message) {
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+        .showSnackBar(SnackBar(content: Text(mobileText(context, message))));
   }
 
   Future<void> _confirmDiscard() async {
@@ -119,16 +125,18 @@ class _WorkspaceTextCreateScreenState
       final discard = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Discard new file draft?'),
-          content: const Text('The filename and unsaved text will be lost.'),
+          title: const MobileText('Discard new file draft?'),
+          content: const MobileText(
+            'The filename and unsaved text will be lost.',
+          ),
           actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Keep editing'),
+              child: const MobileText('Keep editing'),
             ),
             FilledButton(
               onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Discard'),
+              child: const MobileText('Discard'),
             ),
           ],
         ),
@@ -152,7 +160,7 @@ class _WorkspaceTextCreateScreenState
     },
     child: Scaffold(
       appBar: AppBar(
-        title: const Text('New text file'),
+        title: const MobileText('New text file'),
         actions: <Widget>[
           if (_saving)
             const Padding(
@@ -161,7 +169,7 @@ class _WorkspaceTextCreateScreenState
             )
           else
             IconButton(
-              tooltip: 'Create text file',
+              tooltip: mobileText(context, 'Create text file'),
               icon: const Icon(Icons.note_add_outlined),
               onPressed: _create,
             ),
@@ -174,7 +182,11 @@ class _WorkspaceTextCreateScreenState
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Text(
-                'Folder: /${widget.directory} · no overwrites · max 256 KiB',
+                mobileText(
+                  context,
+                  'Folder: /{path} · no overwrites · max 256 KiB',
+                  {'path': widget.directory},
+                ),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 8),
@@ -182,10 +194,10 @@ class _WorkspaceTextCreateScreenState
                 controller: _name,
                 readOnly: _saving,
                 textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
-                  labelText: 'File name',
+                decoration: InputDecoration(
+                  label: const MobileText('File name'),
                   hintText: 'notes.md',
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                 ),
                 onChanged: (_) => setState(() {}),
               ),
@@ -201,10 +213,10 @@ class _WorkspaceTextCreateScreenState
                   textAlignVertical: TextAlignVertical.top,
                   style: Theme.of(context).textTheme.bodyMedium
                       ?.copyWith(fontFamily: AleraTokens.monoFontFamily),
-                  decoration: const InputDecoration(
-                    labelText: 'Text content',
+                  decoration: InputDecoration(
+                    label: const MobileText('Text content'),
                     alignLabelWithHint: true,
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
                   ),
                   onChanged: (_) => setState(() {}),
                 ),

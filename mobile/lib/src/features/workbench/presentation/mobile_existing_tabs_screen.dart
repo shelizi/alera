@@ -123,10 +123,14 @@ class _MobileExistingTabsScreenState
       if (located != null) {
         final approved = await showDialog<bool>(
           context: context,
-          builder: (_) => const AleraConfirmDialog(
-            title: 'Open verified saved Tab',
-            message: 'Opening the terminal may resume its stopped provider process. Continue only if you want to open the original saved Tab.',
-            confirmLabel: 'Open Tab',
+          builder: (dialogContext) => AleraConfirmDialog(
+            title: mobileText(dialogContext, 'Open verified saved Tab'),
+            message: mobileText(
+              dialogContext,
+              'Opening the terminal may resume its stopped provider process. Continue only if you want to open the original saved Tab.',
+            ),
+            confirmLabel: mobileText(dialogContext, 'Open Tab'),
+            cancelLabel: mobileText(dialogContext, 'Cancel'),
           ),
         );
         if (!mounted || approved != true) return;
@@ -223,7 +227,11 @@ class _MobileExistingTabsScreenState
       _logger.warning('Could not open existing terminal.', error, stackTrace);
       if (messenger.mounted) {
         messenger.showSnackBar(
-          SnackBar(content: Text('Could not open terminal: $error')),
+          SnackBar(
+            content: MobileText(
+              'Could not open terminal. Check the host connection and retry.',
+            ),
+          ),
         );
       }
     } finally {
@@ -281,7 +289,7 @@ class _MobileExistingTabsScreenState
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Find Existing Tab'),
+        title: const MobileText('Find Existing Tab'),
         actions: [
           if (!historical)
             IconButton(
@@ -293,7 +301,7 @@ class _MobileExistingTabsScreenState
               icon: const Icon(Icons.add),
             ),
           IconButton(
-            tooltip: 'Refresh terminals',
+            tooltip: mobileText(context, 'Refresh terminals'),
             onPressed: catalog.isLoading || value?.refreshing == true
                 ? null
                 : refresh,
@@ -308,7 +316,7 @@ class _MobileExistingTabsScreenState
             if (widget.historyLocation != null)
               const Padding(
                 padding: EdgeInsets.all(AleraTokens.space12),
-                child: Text(
+                child: MobileText(
                   'Showing only the verified historical Tab. Opening is a separate action.',
                 ),
               ),
@@ -317,18 +325,24 @@ class _MobileExistingTabsScreenState
                 padding: const EdgeInsets.all(AleraTokens.space12),
                 child: AleraSearchField(
                   controller: _query,
-                  hintText: 'Search title, agent, project, workspace',
+                  hintText: mobileText(
+                    context,
+                    'Search title, agent, project, workspace',
+                  ),
                   dense: true,
                 ),
               ),
             Expanded(
               child: catalog.hasError
                   ? AleraEmptyState(
-                      title: 'Could not load terminals',
-                      message: catalog.error.toString(),
+                      title: mobileText(context, 'Could not load terminals'),
+                      message: mobileText(
+                        context,
+                        'Check the host connection and retry.',
+                      ),
                       action: FilledButton(
                         onPressed: refresh,
-                        child: const Text('Retry'),
+                        child: const MobileText('Retry'),
                       ),
                     )
                   : showList
@@ -371,7 +385,14 @@ class _MobileExistingTabsScreenState
                                 vertical: AleraTokens.space4,
                               ),
                               child: Text(
-                                '${matches.length} terminals · ${value.scannedWorkspaces} workspaces checked',
+                                mobileText(
+                                  context,
+                                  '{count} terminals · {workspaces} workspaces checked',
+                                  {
+                                    'count': matches.length,
+                                    'workspaces': value.scannedWorkspaces,
+                                  },
+                                ),
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             ),
@@ -381,7 +402,11 @@ class _MobileExistingTabsScreenState
                                   horizontal: AleraTokens.space12,
                                 ),
                                 child: Text(
-                                  '$failed workspaces could not be checked. Pull to refresh.',
+                                  mobileText(
+                                    context,
+                                    '{count} workspaces could not be checked. Pull to refresh.',
+                                    {'count': failed},
+                                  ),
                                   style: Theme.of(context).textTheme.bodySmall
                                       ?.copyWith(color: AleraTokens.warning),
                                 ),
@@ -430,8 +455,14 @@ class _MobileExistingTabsScreenState
                                         itemBuilder: (context, index) {
                                           if (matches.isEmpty) {
                                             return AleraEmptyState(
-                                              title: 'No matching terminals',
-                                              message: 'Search existing registered tabs, not private provider history.',
+                                              title: mobileText(
+                                                context,
+                                                'No matching terminals',
+                                              ),
+                                              message: mobileText(
+                                                context,
+                                                'Search registered tabs only. Private provider history is not included.',
+                                              ),
                                             );
                                           }
                                           final entry = matches[index];

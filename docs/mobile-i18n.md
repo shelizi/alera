@@ -126,4 +126,10 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - Localized text-editor navigation errors, save outcomes, and autosave/conflict status. Editor snackbars now translate catalog messages; save failures show a localized retry instruction. Added 17 templates for a total of 2943.
 - Dart formatting parsed the catalog and editor screen. No test suites were run in this slice.
 
+
+## Nineteenth slice: workbench localization audit
+
+- Localized existing terminal/history navigation and status, partial Git stage/restore controls, and new text-file creation. Error notices now give retry guidance while preserving exception details in warning logs. Added 55 templates for a total of 2998.
+- Dart formatting completed for the touched files. No test suites were run in this slice.
+
 Remaining work includes a full localization audit and device acceptance.
