@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_markdown_preview.dart';
 import 'package:flutter/material.dart';
@@ -90,7 +91,7 @@ class _MobileMarkdownDocumentState extends State<MobileMarkdownDocument> {
         if (widget.fragment?.trim().isNotEmpty == true && anchor == null)
           Padding(
             padding: const EdgeInsets.only(bottom: AleraTokens.space8),
-            child: Text(
+            child: MobileText(
               widget.truncated
                   ? 'Saved heading is not present in the loaded preview.'
                   : 'Saved heading is not present in this document.',

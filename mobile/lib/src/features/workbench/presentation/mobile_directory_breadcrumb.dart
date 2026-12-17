@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:flutter/material.dart';
 
@@ -46,7 +47,7 @@ class MobileDirectoryBreadcrumb extends StatelessWidget {
                         maxWidth: AleraTokens.tabTitleMaxWidthEditor,
                       ),
                       child: Text(
-                        i == 0 ? 'Root' : parts[i - 1],
+                        i == 0 ? mobileText(context, 'Root') : parts[i - 1],
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.labelLarge,
                       ),
@@ -73,7 +74,7 @@ class MobileDirectoryBreadcrumb extends StatelessWidget {
                         maxWidth: AleraTokens.tabTitleMaxWidthEditor,
                       ),
                       child: Text(
-                        i == 0 ? 'Root' : parts[i - 1],
+                        i == 0 ? mobileText(context, 'Root') : parts[i - 1],
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),

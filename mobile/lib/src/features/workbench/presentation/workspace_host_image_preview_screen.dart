@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_thumbnail_loader.dart';
@@ -28,7 +29,8 @@ class WorkspaceHostImagePreviewScreen extends ConsumerStatefulWidget {
       _WorkspaceHostImagePreviewScreenState();
 }
 
-class _WorkspaceHostImagePreviewScreenState extends ConsumerState<WorkspaceHostImagePreviewScreen> {
+class _WorkspaceHostImagePreviewScreenState
+    extends ConsumerState<WorkspaceHostImagePreviewScreen> {
   late Future<MobileWorkspaceThumbnail> _pending;
   final _transform = TransformationController();
 
@@ -39,7 +41,8 @@ class _WorkspaceHostImagePreviewScreenState extends ConsumerState<WorkspaceHostI
   }
 
   Future<MobileWorkspaceThumbnail> _read() => loadHostWorkspaceThumbnail(
-    widget.entry, widget.preview,
+    widget.entry,
+    widget.preview,
     maxEdge: 768,
     isCurrent: () => mounted && widget.isCurrent(),
   );
@@ -65,14 +68,16 @@ class _WorkspaceHostImagePreviewScreenState extends ConsumerState<WorkspaceHostI
         actions: [
           if (widget.onExport != null)
             IconButton(
-              tooltip: 'Download / export file',
+              tooltip: mobileText(context, 'Download / export file'),
               icon: const Icon(Icons.download),
               onPressed: widget.isCurrent() ? widget.onExport : null,
             ),
           IconButton(
-            tooltip: 'Reset image zoom',
+            tooltip: mobileText(context, 'Reset image zoom'),
             icon: const Icon(Icons.fit_screen_outlined),
-            onPressed: widget.isCurrent() ? () => _transform.value = Matrix4.identity() : null,
+            onPressed: widget.isCurrent()
+                ? () => _transform.value = Matrix4.identity()
+                : null,
           ),
         ],
       ),
@@ -81,7 +86,11 @@ class _WorkspaceHostImagePreviewScreenState extends ConsumerState<WorkspaceHostI
           future: _pending,
           builder: (context, snapshot) {
             if (!widget.isCurrent()) {
-              return const Center(child: Text('Connection or folder changed. Reopen the image.'));
+              return const Center(
+                child: MobileText(
+                  'Connection or folder changed. Reopen the image.',
+                ),
+              );
             }
             if (snapshot.connectionState != ConnectionState.done) {
               return const Center(child: CircularProgressIndicator());
@@ -93,9 +102,14 @@ class _WorkspaceHostImagePreviewScreenState extends ConsumerState<WorkspaceHostI
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text('Image preview unavailable. Refresh the folder if the file changed.'),
+                      const MobileText(
+                        'Image preview unavailable. Refresh the folder if the file changed.',
+                      ),
                       const SizedBox(height: 8),
-                      OutlinedButton(onPressed: _retry, child: const Text('Retry preview')),
+                      OutlinedButton(
+                        onPressed: _retry,
+                        child: const MobileText('Retry preview'),
+                      ),
                     ],
                   ),
                 ),
@@ -108,22 +122,31 @@ class _WorkspaceHostImagePreviewScreenState extends ConsumerState<WorkspaceHostI
                 Expanded(
                   child: InteractiveViewer(
                     transformationController: _transform,
-                    minScale: 1, maxScale: 5,
+                    minScale: 1,
+                    maxScale: 5,
                     child: Center(
                       child: Image.memory(
                         image.bytes,
                         key: const ValueKey('large-host-image-preview'),
                         fit: BoxFit.contain,
-                        errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined),
+                        errorBuilder: (_, _, _) =>
+                            const Icon(Icons.broken_image_outlined),
                       ),
                     ),
                   ),
                 ),
                 Padding(
                   padding: const EdgeInsets.all(12),
-                  child: Text('${image.width} × ${image.height} px · ${image.mimeType}\nReduced Host preview, not the original image.',
+                  child: MobileText(
+                    '{width} × {height} px · {type}\nReduced Host preview, not the original image.',
+                    values: {
+                      'width': image.width,
+                      'height': image.height,
+                      'type': image.mimeType,
+                    },
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ),
               ],
             );

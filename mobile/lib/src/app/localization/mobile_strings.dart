@@ -7048,4 +7048,102 @@ const mobileStrings = <String, List<String>>{
     '送信済みの要求は、この画面を離れた後に完了する場合があります。',
   ],
   'Send to desktop': ['傳送至桌面', '发送到桌面', 'デスクトップに送信'],
+  'Copy line': ['複製此行', '复制此行', '行をコピー'],
+  'Search covers only the first 512 KiB of this file.': [
+    '僅搜尋此檔案開頭的 512 KiB。',
+    '仅搜索此文件开头的 512 KiB。',
+    'このファイルの先頭 512 KiB のみ検索します。',
+  ],
+  'Only the first 5,000 matches are shown. Refine your search.': [
+    '僅顯示前 5,000 筆結果，請縮小搜尋範圍。',
+    '仅显示前 5,000 个结果，请缩小搜索范围。',
+    '最初の 5,000 件のみ表示します。検索条件を絞り込んでください。',
+  ],
+  'Could not read local outline.': [
+    '無法讀取本機程式大綱。',
+    '无法读取本地代码大纲。',
+    'ローカルアウトラインを読み込めませんでした。',
+  ],
+  'Draft is too large for local outline.': [
+    '草稿過大，無法產生本機程式大綱。',
+    '草稿过大，无法生成本地代码大纲。',
+    '下書きが大きすぎるため、ローカルアウトラインを作成できません。',
+  ],
+  'No local declarations found.': ['找不到本機宣告。', '未找到本地声明。', 'ローカルの宣言が見つかりません。'],
+  'No matching symbols.': ['沒有符合的符號。', '没有匹配的符号。', '一致するシンボルがありません。'],
+  'Close outline': ['關閉大綱', '关闭大纲', 'アウトラインを閉じる'],
+  'Approximate declarations in this draft, not LSP symbols.': [
+    '依草稿內容推測的宣告，未使用 LSP 符號。',
+    '根据草稿内容推断的声明，未使用 LSP 符号。',
+    '下書きから推定した宣言です。LSP のシンボルは使用していません。',
+  ],
+  'Filter symbols': ['篩選符號', '筛选符号', 'シンボルを絞り込む'],
+  '{count} symbols': ['{count} 個符號', '{count} 个符号', 'シンボル {count} 件'],
+  '{count} symbols · First 1,000 only': [
+    '{count} 個符號 · 僅列出前 1,000 個',
+    '{count} 个符号 · 仅列出前 1,000 个',
+    'シンボル {count} 件 · 先頭 1,000 件のみ',
+  ],
+  '{kind} · Line {line}': [
+    '{kind} · 第 {line} 行',
+    '{kind} · 第 {line} 行',
+    '{kind} · {line} 行目',
+  ],
+  'heading': ['標題', '标题', '見出し'],
+  'The search result no longer matches the current file. Search again or open the current file.':
+      [
+        '搜尋結果已與目前檔案不符，請重新搜尋或開啟目前檔案。',
+        '搜索结果与当前文件不符，请重新搜索或打开当前文件。',
+        '検索結果が現在のファイルと一致しません。再検索するか、現在のファイルを開いてください。',
+      ],
+  'The review line is unavailable in the current file preview. Open the current file to inspect it.':
+      [
+        '目前的檔案預覽沒有這一行，請開啟目前檔案查看。',
+        '当前文件预览中没有该审查行，请打开当前文件查看。',
+        '現在のプレビューにレビュー対象の行がありません。現在のファイルを開いて確認してください。',
+      ],
+  'Open current file': ['開啟目前檔案', '打开当前文件', '現在のファイルを開く'],
+  'Current file · Line {line}': [
+    '目前檔案 · 第 {line} 行',
+    '当前文件 · 第 {line} 行',
+    '現在のファイル · {line} 行目',
+  ],
+  'Open full file': ['開啟完整檔案', '打开完整文件', 'ファイル全体を開く'],
+  'Edit at review line': ['從審查行開始編輯', '从审查行开始编辑', 'レビュー行から編集'],
+  'Edit at match': ['從符合處開始編輯', '从匹配处开始编辑', '一致箇所から編集'],
+  'Review line in the current working file; content may differ from the PR revision.':
+      [
+        '這是目前工作檔案中的審查行，內容可能與 PR 版本不同。',
+        '这是当前工作文件中的审查行，内容可能与 PR 版本不同。',
+        '現在の作業ファイルのレビュー行です。PR のリビジョンと内容が異なる場合があります。',
+      ],
+  'Reset image zoom': ['重設圖片縮放', '重置图片缩放', '画像のズームをリセット'],
+  'Connection or folder changed. Reopen the image.': [
+    '連線或資料夾已變更，請重新開啟圖片。',
+    '连接或文件夹已更改，请重新打开图片。',
+    '接続またはフォルダーが変わりました。画像を開き直してください。',
+  ],
+  'Image preview unavailable. Refresh the folder if the file changed.': [
+    '無法預覽圖片。若檔案已變更，請重新整理資料夾。',
+    '无法预览图片。如果文件已更改，请刷新文件夹。',
+    '画像をプレビューできません。ファイルが変更された場合はフォルダーを更新してください。',
+  ],
+  'Retry preview': ['重試預覽', '重试预览', 'プレビューを再試行'],
+  '{width} × {height} px · {type}\nReduced Host preview, not the original image.':
+      [
+        '{width} × {height} px · {type}\n主機提供的縮小預覽，並非原圖。',
+        '{width} × {height} px · {type}\n主机提供的缩小预览，并非原图。',
+        '{width} × {height} px · {type}\nホストで縮小したプレビューです。元の画像とは異なります。',
+      ],
+  'Root': ['根目錄', '根目录', 'ルート'],
+  'Saved heading is not present in the loaded preview.': [
+    '載入的預覽中找不到已儲存的標題。',
+    '加载的预览中找不到已保存的标题。',
+    '読み込んだプレビューに保存済みの見出しがありません。',
+  ],
+  'Saved heading is not present in this document.': [
+    '此文件中找不到已儲存的標題。',
+    '此文档中找不到已保存的标题。',
+    'この文書に保存済みの見出しがありません。',
+  ],
 };

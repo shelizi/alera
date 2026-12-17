@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_search.dart';
@@ -102,7 +103,10 @@ class _MobileWorkspaceTextFindScreenState
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Line ${hit.lineNumber}, column ${hit.column}'),
+        title: MobileText(
+          'Line {line}, column {column}',
+          values: {'line': hit.lineNumber, 'column': hit.column},
+        ),
         content: SingleChildScrollView(
           child: SelectableText.rich(
             _span(context, hit, contextLength: 512),
@@ -120,11 +124,11 @@ class _MobileWorkspaceTextFindScreenState
               );
               if (context.mounted) Navigator.pop(context);
             },
-            child: const Text('Copy line'),
+            child: const MobileText('Copy line'),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
+            child: const MobileText('Close'),
           ),
         ],
       ),
@@ -132,11 +136,11 @@ class _MobileWorkspaceTextFindScreenState
   }
 
   String get _count {
-    if (_query.text.isEmpty) return 'Enter text to find';
+    if (_query.text.isEmpty) return mobileText(context, 'Enter text to find');
     if (!isValidMobileWorkspaceTextQuery(_query.text)) {
-      return 'Enter at most 256 code units on one line';
+      return mobileText(context, 'Enter at most 256 code units on one line');
     }
-    if (_result.hits.isEmpty) return 'No matches';
+    if (_result.hits.isEmpty) return mobileText(context, 'No matches');
     final suffix = _result.limited ? '+' : '';
     return '${_selected + 1} / ${_result.hits.length}$suffix';
   }
@@ -148,7 +152,7 @@ class _MobileWorkspaceTextFindScreenState
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     _rowHeight = 92 * scale.clamp(1.0, 4.0);
     return Scaffold(
-      appBar: AppBar(title: const Text('Find in file')),
+      appBar: AppBar(title: const MobileText('Find in file')),
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -165,7 +169,7 @@ class _MobileWorkspaceTextFindScreenState
             if (widget.truncated)
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                child: Text(
+                child: MobileText(
                   'Search covers only the first 512 KiB of this file.',
                 ),
               ),
@@ -177,13 +181,13 @@ class _MobileWorkspaceTextFindScreenState
                     child: AleraSearchField(
                       controller: _query,
                       focusNode: _focus,
-                      hintText: 'Find text',
+                      hintText: mobileText(context, 'Find text'),
                       autofocus: true,
                       onChanged: (_) => _search(),
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Match case',
+                    tooltip: mobileText(context, 'Match case'),
                     isSelected: _caseSensitive,
                     icon: const Icon(Icons.text_fields),
                     onPressed: () {
@@ -206,12 +210,12 @@ class _MobileWorkspaceTextFindScreenState
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Previous match',
+                    tooltip: mobileText(context, 'Previous match'),
                     icon: const Icon(Icons.keyboard_arrow_up),
                     onPressed: _result.hits.isEmpty ? null : () => _move(-1),
                   ),
                   IconButton(
-                    tooltip: 'Next match',
+                    tooltip: mobileText(context, 'Next match'),
                     icon: const Icon(Icons.keyboard_arrow_down),
                     onPressed: _result.hits.isEmpty ? null : () => _move(1),
                   ),
@@ -221,7 +225,7 @@ class _MobileWorkspaceTextFindScreenState
             if (_result.limited)
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                child: Text(
+                child: MobileText(
                   'Only the first 5,000 matches are shown. Refine your search.',
                 ),
               ),
@@ -253,7 +257,14 @@ class _MobileWorkspaceTextFindScreenState
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Line ${hit.lineNumber} · Column ${hit.column}',
+                                mobileText(
+                                  context,
+                                  'Line {line} · Column {column}',
+                                  {
+                                    'line': hit.lineNumber,
+                                    'column': hit.column,
+                                  },
+                                ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: style,

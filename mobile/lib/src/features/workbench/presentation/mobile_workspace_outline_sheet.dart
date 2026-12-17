@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_outline.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_syntax.dart';
@@ -74,13 +75,13 @@ class _MobileWorkspaceOutlineSheetState
                       child: Row(
                         children: [
                           Expanded(
-                            child: Text(
+                            child: MobileText(
                               'Local outline',
                               style: Theme.of(context).textTheme.titleLarge,
                             ),
                           ),
                           IconButton(
-                            tooltip: 'Close outline',
+                            tooltip: mobileText(context, 'Close outline'),
                             icon: const Icon(Icons.close),
                             onPressed: () => Navigator.pop(context),
                           ),
@@ -94,7 +95,7 @@ class _MobileWorkspaceOutlineSheetState
                         horizontal: 16,
                         vertical: 4,
                       ),
-                      child: Text(
+                      child: MobileText(
                         'Approximate declarations in this draft, not LSP symbols.',
                       ),
                     ),
@@ -107,7 +108,7 @@ class _MobileWorkspaceOutlineSheetState
                       ),
                       child: AleraSearchField(
                         controller: _query,
-                        hintText: 'Filter symbols',
+                        hintText: mobileText(context, 'Filter symbols'),
                         onChanged: (_) => setState(() {}),
                       ),
                     ),
@@ -120,7 +121,7 @@ class _MobileWorkspaceOutlineSheetState
                             ? const CircularProgressIndicator()
                             : Padding(
                                 padding: const EdgeInsets.all(12),
-                                child: Text(
+                                child: MobileText(
                                   message,
                                   textAlign: TextAlign.center,
                                 ),
@@ -135,7 +136,13 @@ class _MobileWorkspaceOutlineSheetState
                           vertical: 4,
                         ),
                         child: Text(
-                          '${rows.length} symbols${result.limited ? ' · First 1,000 only' : ''}',
+                          mobileText(
+                            context,
+                            result.limited
+                                ? '{count} symbols · First 1,000 only'
+                                : '{count} symbols',
+                            {'count': rows.length},
+                          ),
                         ),
                       ),
                     ),
@@ -155,7 +162,12 @@ class _MobileWorkspaceOutlineSheetState
                             overflow: TextOverflow.ellipsis,
                           ),
                           subtitle: Text(
-                            '${symbol.kind} · Line ${symbol.line}',
+                            mobileText(context, '{kind} · Line {line}', {
+                              'kind': symbol.kind == 'heading'
+                                  ? mobileText(context, 'heading')
+                                  : symbol.kind,
+                              'line': symbol.line,
+                            }),
                           ),
                           onTap: () => Navigator.pop(context, symbol),
                         );

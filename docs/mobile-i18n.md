@@ -92,4 +92,10 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - Switching to Japanese after submitting an out-of-range line updates the error without clearing the input. Correcting the line to the upper bound clears the error.
 - All 158 tests across six suites passed. Targeted analysis passed for seven Dart files.
 
-Remaining work includes file details, transfer screens, viewer and editor actions, and device acceptance.
+## Fourteenth slice: file viewer and navigation components
+
+- Confirmed that file details, upload, export and the viewer already use the catalog. Localized in-file search, the local outline, content locations, Host image previews, directory breadcrumbs and Markdown heading warnings. Added 30 templates for a total of 2618.
+- Switching from English to Japanese preserves the search query and second match. Next match wraps to the first result after the switch.
+- All 153 tests across eight suites passed. Targeted analysis passed for nine Dart files. The viewer suite passed again after removing unrelated formatting changes.
+
+Remaining work includes directory selection, batch operations, ZIP workflows, media playback and device acceptance.

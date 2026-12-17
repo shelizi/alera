@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_text_find_screen.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
@@ -226,6 +228,46 @@ Future<void> _chooseCopyDestination(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'file search preserves the query and selected match across locales',
+    (tester) async {
+      final language = ValueNotifier<Locale>(const Locale('en'));
+      addTearDown(language.dispose);
+      await tester.pumpWidget(
+        ValueListenableBuilder<Locale>(
+          valueListenable: language,
+          builder: (_, value, _) => MaterialApp(
+            locale: value,
+            supportedLocales: const [Locale('en'), Locale('ja')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: const MobileWorkspaceTextFindScreen(
+              relativePath: 'src/{line}.dart',
+              text: 'needle\nneedle',
+              truncated: false,
+            ),
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(EditableText), 'needle');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Next match'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 2'), findsOneWidget);
+      language.value = const Locale('ja');
+      await tester.pumpAndSettle();
+      expect(find.text('ファイル内を検索'), findsOneWidget);
+      expect(find.text('2 行 · 1 列'), findsOneWidget);
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+        'needle',
+      );
+      expect(find.text('2 / 2'), findsOneWidget);
+      await tester.tap(find.byTooltip('次の一致'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 2'), findsOneWidget);
+    },
+  );
+
   test('review line selection preserves CRLF, blank lines and UTF-16 offsets', () {
     const preview = MobileWorkspaceTextPreview(
       relativePath: 'src/a.txt', text: '😀\r\n\r\nlast\n', isText: true,

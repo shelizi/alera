@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_content_location.dart';
@@ -60,7 +61,7 @@ class _MobileWorkspaceContentLocationViewState
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
+              MobileText(
                 widget.hit != null
                     ? 'The search result no longer matches the current file. Search again or open the current file.'
                     : 'The review line is unavailable in the current file preview. Open the current file to inspect it.',
@@ -68,7 +69,7 @@ class _MobileWorkspaceContentLocationViewState
               ),
               TextButton(
                 onPressed: widget.openFile,
-                child: const Text('Open current file'),
+                child: const MobileText('Open current file'),
               ),
             ],
           ),
@@ -97,21 +98,26 @@ class _MobileWorkspaceContentLocationViewState
               Expanded(
                 child: Text(
                   hit == null
-                      ? 'Current file · Line $line'
-                      : 'Line ${hit.line} · Column ${hit.column}',
+                      ? mobileText(context, 'Current file · Line {line}', {
+                          'line': line,
+                        })
+                      : mobileText(context, 'Line {line} · Column {column}', {
+                          'line': hit.line,
+                          'column': hit.column,
+                        }),
                   key: const ValueKey('located-content-position'),
                 ),
               ),
               IconButton(
-                tooltip: 'Open full file',
+                tooltip: mobileText(context, 'Open full file'),
                 onPressed: widget.openFile,
                 icon: const Icon(Icons.description_outlined),
               ),
               if (widget.editSelection != null)
                 IconButton(
                   tooltip: hit == null
-                      ? 'Edit at review line'
-                      : 'Edit at match',
+                      ? mobileText(context, 'Edit at review line')
+                      : mobileText(context, 'Edit at match'),
                   onPressed: () => widget.editSelection!(selection),
                   icon: const Icon(Icons.edit_outlined),
                 ),
@@ -121,7 +127,7 @@ class _MobileWorkspaceContentLocationViewState
         if (hit == null)
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            child: Text(
+            child: MobileText(
               'Review line in the current working file; content may differ from the PR revision.',
             ),
           ),
