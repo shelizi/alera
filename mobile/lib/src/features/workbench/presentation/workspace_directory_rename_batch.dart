@@ -117,7 +117,7 @@ class _BatchRenameDialogState extends State<_BatchRenameDialog> {
         maxLength: number ? 6 : 255,
         keyboardType: number ? TextInputType.number : TextInputType.text,
         inputFormatters: number ? [FilteringTextInputFormatter.digitsOnly] : null,
-        decoration: InputDecoration(labelText: label, counterText: ''),
+        decoration: InputDecoration(labelText: mobileText(context,label), counterText: ''),
         onChanged: (text) => setState(() => change(text)),
       );
 
@@ -132,7 +132,7 @@ class _BatchRenameDialogState extends State<_BatchRenameDialog> {
     final changed = plan.where((item) => item.changed).length;
     final problems = plan.where((item) => item.problem != null).length;
     return AlertDialog(
-      title: const Text('Batch rename'),
+      title: const MobileText('Batch rename'),
       scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -142,11 +142,11 @@ class _BatchRenameDialogState extends State<_BatchRenameDialog> {
             key: const ValueKey('batch-rename-mode'),
             initialValue: _mode,
             isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Rename rule'),
+            decoration: InputDecoration(labelText: mobileText(context,'Rename rule')),
             items: const [
-              DropdownMenuItem(value: _RenameMode.affixes, child: Text('Prefix / suffix')),
-              DropdownMenuItem(value: _RenameMode.numbering, child: Text('Numbering')),
-              DropdownMenuItem(value: _RenameMode.replace, child: Text('Replace text')),
+              DropdownMenuItem(value: _RenameMode.affixes, child: MobileText('Prefix / suffix')),
+              DropdownMenuItem(value: _RenameMode.numbering, child: MobileText('Numbering')),
+              DropdownMenuItem(value: _RenameMode.replace, child: MobileText('Replace text')),
             ],
             onChanged: (mode) {
               if (mode != null) setState(() => _mode = mode);
@@ -159,13 +159,13 @@ class _BatchRenameDialogState extends State<_BatchRenameDialog> {
             _field('batch-rename-start', 'Start number', _start, (value) => _start = value, number: true),
             _field('batch-rename-digits', 'Minimum digits', _digits, (value) => _digits = value, number: true),
             _field('batch-rename-separator', 'Separator', _separator, (value) => _separator = value),
-            const Text('Numbers follow the preview order.'),
+            const MobileText('Numbers follow the preview order.'),
           ] else ...[
             _field('batch-rename-find', 'Find text', _find, (value) => _find = value),
             _field('batch-rename-replace', 'Replace with', _replace, (value) => _replace = value),
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Ignore case'),
+              title: const MobileText('Ignore case'),
               value: _ignoreCase,
               onChanged: (value) => setState(() => _ignoreCase = value ?? false),
             ),
@@ -174,32 +174,32 @@ class _BatchRenameDialogState extends State<_BatchRenameDialog> {
             CheckboxListTile(
               key: const ValueKey('batch-rename-extension'),
               contentPadding: EdgeInsets.zero,
-              title: const Text('Keep file extensions'),
+              title: const MobileText('Keep file extensions'),
               value: _keepExtension,
               onChanged: (value) => setState(() => _keepExtension = value ?? true),
             ),
           const Divider(),
-          Text('$changed to rename · ${plan.length - changed} unchanged · $problems conflicts',
+Text(mobileText(context,'{changed} to rename · {unchanged} unchanged · {conflicts} conflicts',{'changed':changed,'unchanged':plan.length-changed,'conflicts':problems}),
               key: const ValueKey('batch-rename-summary')),
           const SizedBox(height: 4),
-          const Text('Preview (loaded names only). The Host checks all destinations before execution.'),
+          const MobileText('Preview (loaded names only). The Host checks all destinations before execution.'),
           for (final item in plan) ...[
             const Divider(),
             Text(item.entry.name, key: ValueKey('batch-rename-from-${item.entry.relativePath}')),
-            Text(item.changed ? '→ ${item.name}' : 'Unchanged',
+Text(item.changed ? '→ ${item.name}' : mobileText(context,'Unchanged'),
                 key: ValueKey('batch-rename-to-${item.entry.relativePath}')),
             if (item.problem != null)
-              Text(item.problem!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              MobileText(item.problem!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ],
         ],
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const MobileText('Cancel')),
         FilledButton(
           onPressed: changed == 0 || problems != 0 ? null : () => Navigator.of(context).pop(
             List<_RenamePlanItem>.unmodifiable(plan.where((item) => item.changed)),
           ),
-          child: const Text('Review'),
+          child: const MobileText('Review'),
         ),
       ],
     );
@@ -228,7 +228,7 @@ Future<_BatchPrepared> _prepareBatchRename(
   }
   return _BatchPrepared(
     source: entry.relativePath, destination: item.destination,
-    details: '${reviewed.sizeBytes} bytes',
+details:'{count} bytes',detailValues:{'count':reviewed.sizeBytes},
     execute: () async {
       final receipt = await client.renameWorkspaceRegularFile(reviewed);
       if (receipt != item.destination) throw StateError('Unexpected rename receipt.');

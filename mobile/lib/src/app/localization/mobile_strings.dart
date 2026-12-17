@@ -7146,4 +7146,385 @@ const mobileStrings = <String, List<String>>{
     '此文档中找不到已保存的标题。',
     'この文書に保存済みの見出しがありません。',
   ],
+  'Folder listing changed. Refresh to retry.': [
+    '資料夾清單已變更，請重新整理後重試。',
+    '文件夹清单已变更，请刷新後重试。',
+    'フォルダー一覧が変わりました。更新して再試行してください。',
+  ],
+  'Connection or folder changed. Close and reopen this dialog.': [
+    '連線或資料夾已變更，請關閉並重新開啟此視窗。',
+    '连线或文件夹已变更，请关闭并重新开启此视窗。',
+    '接続またはフォルダーが変わりました。このダイアログを開き直してください。',
+  ],
+  'Unexpected folder response. Refresh to check the host.': [
+    '資料夾回應不符預期，請重新整理以確認主機狀態。',
+    '文件夹响应不符预期，请刷新以确认主机状态。',
+    '予期しないフォルダー応答です。更新してホストを確認してください。',
+  ],
+  'Choose destination folder': ['選擇目的資料夾', '选择目的文件夹', '保存先フォルダーを選択'],
+  'Load more folders': ['載入更多資料夾', '加载更多文件夹', 'さらにフォルダーを読み込む'],
+  'No subfolders': ['沒有子資料夾', '没有子文件夹', 'サブフォルダーがありません'],
+  'Select this folder': ['選擇此資料夾', '选择此文件夹', 'このフォルダーを選択'],
+  'This is the current folder. Choose a different destination.': [
+    '這是目前的資料夾，請選擇其他目的地。',
+    '这是当前的文件夹，请选择其他目的地。',
+    '現在のフォルダーです。別の保存先を選択してください。',
+  ],
+  'The host never overwrites an existing file.': [
+    '主機不會覆寫現有檔案。',
+    '主机不会覆盖现有文件。',
+    'ホストは既存のファイルを上書きしません。',
+  ],
+  'Destination: {path}': ['目的地：{path}', '目的地：{path}', '保存先：{path}'],
+  'ZIP result is unconfirmed. Refresh the original Host.': [
+    '尚未確認 ZIP 建立結果，請重新整理原本的主機。',
+    '尚未确认 ZIP 创建结果，请刷新原本的主机。',
+    'ZIP の作成結果を確認できません。元のホストを更新してください。',
+  ],
+  'Host or selection changed. Reopen ZIP creation.': [
+    '主機或選取項目已變更，請重新開啟 ZIP 建立畫面。',
+    '主机或选取项已变更，请重新开启 ZIP 创建画面。',
+    'ホストまたは選択内容が変わりました。ZIP 作成画面を開き直してください。',
+  ],
+  'Selection and destination reviewed. Confirm to create the ZIP on Host.': [
+    '已檢查選取項目與目的地，請確認在主機建立 ZIP。',
+    '已检查选取项与目的地，请确认在主机创建 ZIP。',
+    '選択内容と保存先を確認しました。ホストで ZIP を作成してください。',
+  ],
+  'Destination already exists. Choose another ZIP name.': [
+    '目的地已存在，請選擇其他 ZIP 名稱。',
+    '目的地已存在，请选择其他 ZIP 名称。',
+    '保存先が既に存在します。別の ZIP 名を選択してください。',
+  ],
+  'Selection or destination changed. Review again.': [
+    '選取項目或目的地已變更，請重新檢查。',
+    '选取项或目的地已变更，请重新检查。',
+    '選択内容または保存先が変わりました。再確認してください。',
+  ],
+  'Could not review ZIP. Check the selection, destination and size limits.': [
+    '無法檢查 ZIP，請確認選取項目、目的地與大小限制。',
+    '无法检查 ZIP，请确认选取项、目的地与大小限制。',
+    'ZIP を確認できません。選択内容、保存先、サイズ制限を確認してください。',
+  ],
+  'ZIP created on Host. Original files are unchanged.': [
+    '已在主機建立 ZIP，原始檔案保持不變。',
+    '已在主机创建 ZIP，原始文件保持不变。',
+    'ホストで ZIP を作成しました。元のファイルに変更はありません。',
+  ],
+  'ZIP result is unconfirmed. Return to Explorer and refresh before retrying.':
+      [
+        '尚未確認 ZIP 建立結果，請返回檔案總管並重新整理後再試。',
+        '尚未确认 ZIP 创建结果，请返回文件总管并刷新後再试。',
+        'ZIP の作成結果を確認できません。エクスプローラーに戻って更新してから再試行してください。',
+      ],
+  'Includes eligible hidden files': [
+    '包含符合條件的隱藏檔案',
+    '包含符合条件的隐藏文件',
+    '対象となる隠しファイルを含む',
+  ],
+  'Excludes hidden files': ['排除隱藏檔案', '排除隐藏文件', '隠しファイルを除外'],
+  'Save archive in': ['壓縮檔儲存位置', '压缩档保存位置', 'アーカイブの保存先'],
+  'ZIP filename': ['ZIP 檔名', 'ZIP 文件名', 'ZIP ファイル名'],
+  'Use a .zip name outside the selected folders': [
+    '請使用 .zip 檔名，且目的地須在所選資料夾之外',
+    '请使用 .zip 文件名，且目的地须在所选文件夹之外',
+    '選択フォルダーの外に .zip 名を指定してください',
+  ],
+  'Up to 50 selected items, 1,024 entries and 256 MiB. Existing files are never replaced.':
+      [
+        '最多選取 50 個項目、包含 1,024 個項目及 256 MiB。不會覆寫現有檔案。',
+        '最多选取 50 个项、包含 1,024 个项及 256 MiB。不会覆盖现有文件。',
+        '選択は最大 50 件、内容は最大 1,024 項目、256 MiB です。既存ファイルは上書きしません。',
+      ],
+  'View ZIP contents': ['檢視 ZIP 內容', '查看 ZIP 内容', 'ZIP の内容を表示'],
+  'Compressing and verifying on Host…': [
+    '正在主機壓縮與驗證…',
+    '正在主机压缩与验证…',
+    'ホストで圧縮・検証中…',
+  ],
+  'Review ZIP': ['檢查 ZIP', '检查 ZIP', 'ZIP を確認'],
+  'Create ZIP': ['建立 ZIP', '创建 ZIP', 'ZIP を作成'],
+  'Extraction result is unconfirmed. Refresh the original Host.': [
+    '尚未確認解壓縮結果，請重新整理原本的主機。',
+    '尚未确认解压结果，请刷新原本的主机。',
+    '展開結果を確認できません。元のホストを更新してください。',
+  ],
+  'Host or folder changed. Reopen the ZIP.': [
+    '主機或資料夾已變更，請重新開啟 ZIP。',
+    '主机或文件夹已变更，请重新开启 ZIP。',
+    'ホストまたはフォルダーが変わりました。ZIP を開き直してください。',
+  ],
+  'Could not inspect ZIP. Unsupported, changed, corrupt or unsafe archives are refused.':
+      [
+        '無法檢查 ZIP。不支援、已變更、損毀或不安全的壓縮檔將被拒絕。',
+        '无法检查 ZIP。不支持、已变更、损毁或不安全的压缩档将被拒绝。',
+        'ZIP を検査できません。非対応、変更済み、破損または安全でないアーカイブは拒否されます。',
+      ],
+  'Reviewed destination is free. Confirm to extract the complete ZIP into a new folder.':
+      [
+        '已確認目的地可用，請確認將完整 ZIP 解壓縮至新資料夾。',
+        '已确认目的地可用，请确认将完整 ZIP 解压至新文件夹。',
+        '保存先が空いていることを確認しました。ZIP 全体を新規フォルダーに展開してください。',
+      ],
+  'Destination already exists. Choose a different folder name.': [
+    '目的地已存在，請選擇其他資料夾名稱。',
+    '目的地已存在，请选择其他文件夹名称。',
+    '保存先が既に存在します。別のフォルダー名を選択してください。',
+  ],
+  'Could not review destination. Inspect the ZIP again if it changed.': [
+    '無法檢查目的地。若 ZIP 已變更，請重新檢查 ZIP。',
+    '无法检查目的地。若 ZIP 已变更，请重新检查 ZIP。',
+    '保存先を確認できません。ZIP が変わった場合は再検査してください。',
+  ],
+  'ZIP extracted. The source archive was kept.': [
+    'ZIP 已解壓縮，原始壓縮檔已保留。',
+    'ZIP 已解压，原始压缩档已保留。',
+    'ZIP を展開しました。元のアーカイブは保持されました。',
+  ],
+  'Extraction result is not confirmed. Return to Explorer and refresh before retrying.':
+      [
+        '尚未確認解壓縮結果，請返回檔案總管重新整理後再試。',
+        '尚未确认解压结果，请返回文件总管刷新後再试。',
+        '展開結果を確認できません。エクスプローラーに戻って更新してから再試行してください。',
+      ],
+  'ZIP preview': ['ZIP 預覽', 'ZIP 预览', 'ZIP プレビュー'],
+  'Extract into a new folder': ['解壓縮至新資料夾', '解压至新文件夹', '新規フォルダーに展開'],
+  'Enter a safe new folder name': [
+    '輸入有效的新資料夾名稱',
+    '输入有效的新文件夹名称',
+    '有効な新規フォルダー名を入力してください',
+  ],
+  'Existing files and folders are never replaced. The ZIP source is preserved.':
+      [
+        '不會覆寫現有檔案或資料夾，原始 ZIP 會保留。',
+        '不会覆盖现有文件或文件夹，原始 ZIP 会保留。',
+        '既存のファイルやフォルダーは上書きされません。元の ZIP は保持されます。',
+      ],
+  'Inspect again': ['重新檢查', '重新检查', '再検査'],
+  'Extracting and verifying on Host…': [
+    '正在主機解壓縮與驗證…',
+    '正在主机解压与验证…',
+    'ホストで展開・検証中…',
+  ],
+  'Inspect ZIP': ['檢查 ZIP', '检查 ZIP', 'ZIP を検査'],
+  'Extract ZIP': ['解壓縮 ZIP', '解压 ZIP', 'ZIP を展開'],
+  'Media stream interrupted. Refresh the folder or retry.': [
+    '媒體串流已中斷，請重新整理資料夾或重試。',
+    '媒体流式传输已中断，请刷新文件夹或重试。',
+    'メディアストリームが中断しました。フォルダーを更新するか再試行してください。',
+  ],
+  'Media could not be loaded. Refresh the folder if it changed, or try a supported codec.':
+      [
+        '無法載入媒體。若檔案已變更，請重新整理資料夾，或嘗試支援的編解碼器。',
+        '无法加载媒体。若文件已变更，请刷新文件夹，或尝试支持的编解码器。',
+        'メディアを読み込めません。フォルダーが変わった場合は更新するか、対応コーデックを試してください。',
+      ],
+  'Preview cancelled.': ['已取消預覽。', '已取消预览。', 'プレビューをキャンセルしました。'],
+  'Playback unavailable for this media.': [
+    '此媒體無法播放。',
+    '此媒体无法播放。',
+    'このメディアは再生できません。',
+  ],
+  'Buffering media…': ['正在緩衝媒體…', '正在缓冲媒体…', 'メディアをバッファリング中…'],
+  'Pause': ['暫停', '暂停', '一時停止'],
+  'Play': ['播放', '播放', '再生'],
+  'The device cannot decode this video.': [
+    '裝置無法解碼此影片。',
+    '装置无法解码此影片。',
+    '端末でこの動画をデコードできません。',
+  ],
+  'Media playback is available on Android and iOS.': [
+    'Android 與 iOS 支援媒體播放。',
+    'Android 与 iOS 支持媒体播放。',
+    'メディア再生は Android と iOS で利用できます。',
+  ],
+  'Media streaming is limited to 1 GiB per file.': [
+    '媒體串流每個檔案最多 1 GiB。',
+    '媒体流式传输每个文件最多 1 GiB。',
+    'メディアストリーミングは 1 ファイルあたり最大 1 GiB です。',
+  ],
+  'This file cannot be previewed.': [
+    '無法預覽此檔案。',
+    '无法预览此文件。',
+    'このファイルはプレビューできません。',
+  ],
+  'Preparing media stream…': ['正在準備媒體串流…', '正在准备媒体流式传输…', 'メディアストリームを準備中…'],
+  'Preparing player…': ['正在準備播放器…', '正在准备播放器…', 'プレーヤーを準備中…'],
+  'Streams only the requested parts of this file from the Host. Playback does not start automatically.':
+      [
+        '僅從主機串流要求的檔案片段，不會自動開始播放。',
+        '仅从主机流式传输要求的文件片段，不会自动开始播放。',
+        'ホストから要求された部分だけをストリーミングします。自動再生は行いません。',
+      ],
+  'Downloads this file to a temporary preview on your device. Playback does not start automatically.':
+      [
+        '將檔案下載至裝置的暫存預覽，不會自動開始播放。',
+        '将文件下载至装置的临时预览，不会自动开始播放。',
+        '端末に一時プレビューをダウンロードします。自動再生は行いません。',
+      ],
+  'Load preview': ['載入預覽', '加载预览', 'プレビューを読み込む'],
+  'Connection or folder changed. Reopen the media.': [
+    '連線或資料夾已變更，請重新開啟媒體。',
+    '连线或文件夹已变更，请重新开启媒体。',
+    '接続またはフォルダーが変わりました。メディアを開き直してください。',
+  ],
+  'Streaming from Host · no complete local file': [
+    '從主機串流 · 無完整本機檔案',
+    '从主机流式传输 · 无完整本机文件',
+    'ホストからストリーミング中 · 完全なローカルファイルなし',
+  ],
+  'Temporary local preview': ['本機暫存預覽', '本机临时预览', '一時ローカルプレビュー'],
+  'Start: 0–999999; digits: 1–6.': [
+    '起始值：0–999999；位數：1–6。',
+    '起始值：0–999999；位数：1–6。',
+    '開始値：0–999999、桁数：1–6。',
+  ],
+  'Enter text to find.': ['輸入要搜尋的文字。', '输入要搜索的文字。', '検索文字列を入力してください。'],
+  'Invalid or too long filename.': ['檔名無效或過長。', '文件名无效或过长。', 'ファイル名が無効か長すぎます。'],
+  'Case-only rename is not supported.': [
+    '不支援僅變更大小寫的重新命名。',
+    '不支持仅变更大小写的重命名。',
+    '大文字と小文字のみの名前変更は非対応です。',
+  ],
+  'Name already exists.': ['名稱已存在。', '名称已存在。', '名前が既に存在します。'],
+  'Duplicate destination.': ['目的地重複。', '目的地重复。', '保存先が重複しています。'],
+  'Batch rename': ['批次重新命名', '批次重命名', '一括名前変更'],
+  'Rename rule': ['重新命名規則', '重命名规则', '名前変更ルール'],
+  'Prefix / suffix': ['前綴／後綴', '前缀／後缀', '接頭辞／接尾辞'],
+  'Numbering': ['編號', '编号', '連番'],
+  'Replace text': ['取代文字', '替换文字', 'テキストを置換'],
+  'Prefix': ['前綴', '前缀', '接頭辞'],
+  'Suffix': ['後綴', '後缀', '接尾辞'],
+  'Start number': ['起始編號', '起始编号', '開始番号'],
+  'Minimum digits': ['最少位數', '最少位数', '最小桁数'],
+  'Separator': ['分隔符號', '分隔符号', '区切り文字'],
+  'Numbers follow the preview order.': [
+    '編號依預覽順序排列。',
+    '编号依预览顺序排列。',
+    '番号はプレビューの順序に従います。',
+  ],
+  'Ignore case': ['忽略大小寫', '忽略大小写', '大文字と小文字を区別しない'],
+  'Keep file extensions': ['保留副檔名', '保留副文件名', '拡張子を保持'],
+  'Preview (loaded names only). The Host checks all destinations before execution.':
+      [
+        '預覽僅包含已載入的名稱。主機會在執行前檢查所有目的地。',
+        '预览仅包含已加载的名称。主机会在执行前检查所有目的地。',
+        'プレビューは読み込み済みの名前のみです。実行前にホストがすべての保存先を確認します。',
+      ],
+  '{count} selected items': [
+    '已選取 {count} 個項目',
+    '已选取 {count} 个项',
+    '{count} 件選択済み',
+  ],
+  'Original size: {size}': ['原始大小：{size}', '原始大小：{size}', '元のサイズ：{size}'],
+  'Expanded size: {size}': ['解壓縮大小：{size}', '解压大小：{size}', '展開サイズ：{size}'],
+  'Created: /{path} · {size}': [
+    '已建立：/{path} · {size}',
+    '已创建：/{path} · {size}',
+    '作成済み：/{path} · {size}',
+  ],
+  'Created: /{path}': ['已建立：/{path}', '已创建：/{path}', '作成済み：/{path}'],
+  'Duration: {duration}': ['長度：{duration}', '长度：{duration}', '再生時間：{duration}'],
+  'Downloading preview… {percent}%': [
+    '正在下載預覽… {percent}%',
+    '正在下载预览… {percent}%',
+    'プレビューをダウンロード中… {percent}%',
+  ],
+  '{changed} to rename · {unchanged} unchanged · {conflicts} conflicts': [
+    '{changed} 個待重新命名 · {unchanged} 個不變 · {conflicts} 個衝突',
+    '{changed} 个待重命名 · {unchanged} 个不变 · {conflicts} 个冲突',
+    '{changed} 件変更予定 · {unchanged} 件変更なし · {conflicts} 件競合',
+  ],
+  '{action} {count} items?': [
+    '要對 {count} 個項目執行「{action}」嗎？',
+    '要对 {count} 个项执行「{action}」吗？',
+    '{count} 件に「{action}」を実行しますか？',
+  ],
+  'Items will be recoverable on the Host. No existing path will be overwritten.':
+      [
+        '項目可在主機上復原，不會覆寫任何現有路徑。',
+        '项可在主机上恢复，不会覆盖任何现有路径。',
+        '項目はホストで復元できます。既存パスは上書きされません。',
+      ],
+  'Destination folder: /{path}. No existing path will be overwritten.': [
+    '目的資料夾：/{path}。不會覆寫任何現有路徑。',
+    '目的文件夹：/{path}。不会覆盖任何现有路径。',
+    '保存先：/{path}。既存パスは上書きされません。',
+  ],
+  'Move requires the same filesystem.': [
+    '移動需要在同一個檔案系統內進行。',
+    '移动需要在同一个文件系统内进行。',
+    '移動には同一ファイルシステムが必要です。',
+  ],
+  'Only the listed changed names will be renamed. Unchanged items are skipped.':
+      [
+        '僅重新命名清單中有變更的項目，略過未變更的項目。',
+        '仅重命名清单中有变更的项，略过未变更的项。',
+        '変更対象の名前のみ変更し、未変更の項目はスキップします。',
+      ],
+  'Cross-volume recovery verifies a complete copy first. ACLs, timestamps and filesystem metadata may differ.':
+      [
+        '跨磁碟區復原會先驗證完整副本。ACL、時間戳記與檔案系統中繼資料可能不同。',
+        '跨卷恢复会先验证完整副本。ACL、时间戳记与文件系统元数据可能不同。',
+        'ボリュームをまたぐ復元では完全なコピーを先に検証します。ACL、タイムスタンプ、ファイルシステムのメタデータが異なる場合があります。',
+      ],
+  'Copies preserve file bytes, not all original filesystem metadata.': [
+    '複製會保留檔案位元組，但不一定保留所有原始檔案系統中繼資料。',
+    '复制会保留文件字节，但不一定保留所有原始文件系统元数据。',
+    'コピーではファイルのバイト列を保持しますが、すべてのメタデータの保持は保証されません。',
+  ],
+  'Items are processed one at a time. If a request fails, remaining items are not attempted. Completed items are not rolled back.':
+      [
+        '逐一處理項目。若要求失敗，將停止處理剩餘項目，已完成的項目不會復原。',
+        '逐一处理项。若要求失败，将停止处理剩余项，已完成的项不会恢复。',
+        '項目を順番に処理します。失敗した場合は残りを処理せず、完了済みの項目をロールバックしません。',
+      ],
+  'To: /{path}': ['至：/{path}', '至：/{path}', '宛先：/{path}'],
+  'Batch review failed. No items were changed. Check the source and destination.':
+      [
+        '批次檢查失敗，未變更任何項目。請確認來源與目的地。',
+        '批次检查失败，未变更任何项。请确认来源与目的地。',
+        '一括確認に失敗しました。項目は変更されていません。移動元と保存先を確認してください。',
+      ],
+  '{action} results': ['{action}結果', '{action}结果', '{action}の結果'],
+  '{confirmed} of {total} confirmed': [
+    '已確認 {total} 個項目中的 {confirmed} 個',
+    '已确认 {total} 个项中的 {confirmed} 个',
+    '{total} 件中 {confirmed} 件を確認済み',
+  ],
+  '1 not confirmed. Refresh before trying again.': [
+    '1 個項目尚未確認，請重新整理後再試。',
+    '1 个项尚未确认，请刷新後再试。',
+    '1 件が未確認です。更新してから再試行してください。',
+  ],
+  '{count} not attempted': ['{count} 個尚未處理', '{count} 个尚未处理', '{count} 件未実行'],
+  'Not confirmed': ['尚未確認', '尚未确认', '未確認'],
+  'Not attempted': ['尚未處理', '尚未处理', '未実行'],
+  '{count} entries': ['{count} 個項目', '{count} 个项', '{count} 項目'],
+  '{count} entries · {bytes} bytes': [
+    '{count} 個項目 · {bytes} 位元組',
+    '{count} 个项 · {bytes} 字节',
+    '{count} 項目 · {bytes} バイト',
+  ],
+  '{count} items selected. Open a destination folder and tap Paste here.': [
+    '已選取 {count} 個項目。開啟目的資料夾並點選「貼在這裡」。',
+    '已选取 {count} 个项。开启目的文件夹并点选「贴在这里」。',
+    '{count} 件を選択しました。保存先フォルダーを開き、「ここに貼り付け」を押してください。',
+  ],
+  'Cannot review {path}. No files were changed.': [
+    '無法檢查 {path}，未變更任何檔案。',
+    '无法检查 {path}，未变更任何文件。',
+    '{path} を確認できません。ファイルは変更されていません。',
+  ],
+  'Select at most {limit} items per batch.': [
+    '每批最多選取 {limit} 個項目。',
+    '每批最多选取 {limit} 个项。',
+    '一括選択は最大 {limit} 件です。',
+  ],
+  'Batch limited to {limit} loaded items.': [
+    '每批最多處理 {limit} 個已載入項目。',
+    '每批最多处理 {limit} 个已加载项。',
+    '一括処理は読み込み済みの {limit} 件までです。',
+  ],
+  'Media': ['媒體', '媒体', 'メディア'],
 };

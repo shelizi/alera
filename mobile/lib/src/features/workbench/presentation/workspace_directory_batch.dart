@@ -45,11 +45,13 @@ class _BatchPrepared {
     required this.destination,
     required this.details,
     required this.execute,
+    required this.detailValues,
   });
   final String source;
   final String destination;
   final String details;
   final Future<void> Function() execute;
+  final Map<String,Object?> detailValues;
 }
 
 Future<_ExplorerClipboard> _selectBatchSource(
@@ -138,7 +140,7 @@ Future<_BatchPrepared> _prepareBatchDestination(
     }
     return _BatchPrepared(
       source: selected.relativePath, destination: destination,
-      details: '${review.entryCount} entries${review.totalBytes == null ? '' : ' · ${review.totalBytes} bytes'}',
+details: review.totalBytes==null?'{count} entries':'{count} entries · {bytes} bytes',detailValues:{'count':review.entryCount,'bytes':review.totalBytes},
       execute: () async {
         final receipt = selected.cut
             ? await client.relocateWorkspaceDirectory(review)
@@ -160,7 +162,7 @@ Future<_BatchPrepared> _prepareBatchDestination(
     throw StateError('File destination review changed.');
   }
   return _BatchPrepared(
-    source: selected.relativePath, destination: destination, details: '${review.sizeBytes} bytes',
+source: selected.relativePath, destination: destination, details:'{count} bytes',detailValues:{'count':review.sizeBytes},
     execute: () async {
       final receipt = selected.cut
           ? await client.moveWorkspaceRegularFile(review)
@@ -181,7 +183,7 @@ Future<_BatchPrepared> _prepareBatchRecovery(
     throw StateError('Recovery review changed.');
   }
   return _BatchPrepared(
-    source: entry.relativePath, destination: 'Recovery', details: '${review.entryCount} entries · ${review.sizeBytes} bytes',
+source: entry.relativePath, destination:'Recovery',details:'{count} entries · {bytes} bytes',detailValues:{'count':review.entryCount,'bytes':review.sizeBytes},
     execute: () async {
       final receipt = await client.moveWorkspaceNativeToTrash(review, allowCrossVolume: crossVolume);
       if (!receipt.isNative || receipt.relativePath != review.relativePath ||

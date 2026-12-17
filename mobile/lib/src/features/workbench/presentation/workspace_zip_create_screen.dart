@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_picker_screen.dart';
@@ -221,7 +222,10 @@ class _WorkspaceZipCreateScreenState
         child: Column(
           children: [
             ListTile(
-              title: Text('ZIP contents · ${review.entries.length} entries'),
+              title: MobileText(
+                'ZIP contents · {count} entries',
+                values: {'count': review.entries.length},
+              ),
             ),
             const Divider(height: 1),
             Expanded(
@@ -261,7 +265,7 @@ class _WorkspaceZipCreateScreenState
     return PopScope(
       canPop: !_creating,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Create ZIP on Host')),
+        appBar: AppBar(title: const MobileText('Create ZIP on Host')),
         body: SafeArea(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -272,10 +276,12 @@ class _WorkspaceZipCreateScreenState
                   children: [
                     const Icon(Icons.folder_zip_outlined, size: 48),
                     Text(
-                      '${widget.selection.roots.length} selected items',
+                      mobileText(context, '{count} selected items', {
+                        'count': widget.selection.roots.length,
+                      }),
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
-                    Text(
+                    MobileText(
                       widget.selection.showHidden
                           ? 'Includes eligible hidden files'
                           : 'Excludes hidden files',
@@ -296,7 +302,7 @@ class _WorkspaceZipCreateScreenState
                             : Text(_size(entry.sizeBytes)),
                       ),
                     const Divider(),
-                    const Text('Save archive in'),
+                    const MobileText('Save archive in'),
                     TextButton.icon(
                       onPressed: _editable ? _pickFolder : null,
                       icon: const Icon(Icons.folder_open_outlined),
@@ -307,9 +313,12 @@ class _WorkspaceZipCreateScreenState
                       controller: _name,
                       enabled: _editable,
                       decoration: InputDecoration(
-                        labelText: 'ZIP filename',
+                        labelText: mobileText(context, 'ZIP filename'),
                         errorText: destination == null
-                            ? 'Use a .zip name outside the selected folders'
+                            ? mobileText(
+                                context,
+                                'Use a .zip name outside the selected folders',
+                              )
                             : null,
                         border: const OutlineInputBorder(),
                       ),
@@ -324,30 +333,44 @@ class _WorkspaceZipCreateScreenState
                         child: SelectableText('/$destination'),
                       ),
                     const SizedBox(height: 8),
-                    const Text(
+                    const MobileText(
                       'Up to 50 selected items, 1,024 entries and 256 MiB. Existing files are never replaced.',
                     ),
                     if (review != null) ...[
                       const Divider(),
                       Text(
-                        '${review.fileCount} files · ${review.folderCount} folders',
+                        mobileText(
+                          context,
+                          '{files} files · {folders} folders',
+                          {
+                            'files': review.fileCount,
+                            'folders': review.folderCount,
+                          },
+                        ),
                       ),
-                      Text('Original size: ${_size(review.expandedBytes)}'),
+                      Text(
+                        mobileText(context, 'Original size: {size}', {
+                          'size': _size(review.expandedBytes),
+                        }),
+                      ),
                       OutlinedButton.icon(
                         onPressed: _busy ? null : () => _inventory(review),
                         icon: const Icon(Icons.list),
-                        label: const Text('View ZIP contents'),
+                        label: const MobileText('View ZIP contents'),
                       ),
                     ],
                     if (_busy) const LinearProgressIndicator(),
                     if (_notice != null)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: Text(_notice!),
+                        child: MobileText(_notice!),
                       ),
                     if (_receipt != null)
                       SelectableText(
-                        'Created: /${_receipt!.destination} · ${_size(_receipt!.sizeBytes)}',
+                        mobileText(context, 'Created: /{path} · {size}', {
+                          'path': _receipt!.destination,
+                          'size': _size(_receipt!.sizeBytes),
+                        }),
                       ),
                   ],
                 ),
@@ -359,10 +382,10 @@ class _WorkspaceZipCreateScreenState
                         onPressed: _busy
                             ? null
                             : () => Navigator.of(context).pop(),
-                        child: const Text('Done'),
+                        child: const MobileText('Done'),
                       )
                     : _creating
-                    ? const Text(
+                    ? const MobileText(
                         'Compressing and verifying on Host…',
                         textAlign: TextAlign.center,
                       )
@@ -373,13 +396,13 @@ class _WorkspaceZipCreateScreenState
                             ? _reviewSelection
                             : null,
                         icon: const Icon(Icons.fact_check_outlined),
-                        label: const Text('Review ZIP'),
+                        label: const MobileText('Review ZIP'),
                       )
                     : FilledButton.icon(
                         key: const ValueKey('workspace-zip-create-confirm'),
                         onPressed: _editable ? _create : null,
                         icon: const Icon(Icons.folder_zip_outlined),
-                        label: const Text('Create ZIP'),
+                        label: const MobileText('Create ZIP'),
                       ),
               ),
             ],

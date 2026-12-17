@@ -98,4 +98,10 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - Switching from English to Japanese preserves the search query and second match. Next match wraps to the first result after the switch.
 - All 153 tests across eight suites passed. Targeted analysis passed for nine Dart files. The viewer suite passed again after removing unrelated formatting changes.
 
-Remaining work includes directory selection, batch operations, ZIP workflows, media playback and device acceptance.
+## Fifteenth slice: directory selection, batch operations, ZIP and media
+
+- Localized the destination folder picker, batch rename, batch review and results, ZIP creation and extraction, and media playback. Confirmed that batch upload already uses the catalog. Added 114 templates for a total of 2732.
+- At 320 logical pixels and 1.25 text scaling, switching from English to Japanese preserves the reviewed ZIP destination and an archive name containing literal braces. The fake client receives one review and one creation with the exact original filename.
+- All 138 tests across seven suites passed. Targeted analysis passed for ten Dart files.
+
+Remaining work includes other workspace management and recovery screens, remaining editor and search UI, a full localization audit, and device acceptance.

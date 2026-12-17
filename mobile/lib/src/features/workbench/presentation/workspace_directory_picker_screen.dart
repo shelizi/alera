@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
@@ -201,7 +202,7 @@ class _WorkspaceDirectoryPickerScreenState
             _verified = false;
             _folders = [];
           }
-          _error = error.toString();
+          _error = error is FormatException ? error.message : error.toString();
         });
       }
     } finally {
@@ -337,10 +338,10 @@ class _WorkspaceDirectoryPickerScreenState
       },
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Choose destination folder'),
+          title: const MobileText('Choose destination folder'),
           leading: _directory.isNotEmpty
               ? IconButton(
-                  tooltip: 'Parent folder',
+                  tooltip: mobileText(context, 'Parent folder'),
                   onPressed: () => _navigate(_parent),
                   icon: const Icon(Icons.arrow_upward),
                 )
@@ -348,12 +349,12 @@ class _WorkspaceDirectoryPickerScreenState
           actions: [
             if (canCreateFolder)
               IconButton(
-                tooltip: 'New folder',
+                tooltip: mobileText(context, 'New folder'),
                 icon: const Icon(Icons.create_new_folder_outlined),
                 onPressed: _loading || _creatingFolder ? null : _createFolder,
               ),
             IconButton(
-              tooltip: 'Refresh Folder',
+              tooltip: mobileText(context, 'Refresh Folder'),
               onPressed: () => _load(reset: true),
               icon: const Icon(Icons.refresh),
             ),
@@ -372,7 +373,7 @@ class _WorkspaceDirectoryPickerScreenState
               if (_loading && folders.isNotEmpty && !verified)
                 Padding(
                   padding: AleraTokens.contentPadding,
-                  child: Text(
+                  child: MobileText(
                     'Checking folder… · Cached read-only list',
                     key: const ValueKey('mobile-destination-cache-verifying'),
                     style: Theme.of(context).textTheme.labelSmall,
@@ -423,7 +424,12 @@ class _WorkspaceDirectoryPickerScreenState
                       if (_error != null || connection.hasError) {
                         return ListTile(
                           leading: const Icon(Icons.error_outline),
-                          title: Text(_error ?? connection.error.toString()),
+                          title: Text(
+                            mobileText(
+                              context,
+                              _error ?? connection.error.toString(),
+                            ),
+                          ),
                           trailing: const Icon(Icons.refresh),
                           onTap: () => _load(reset: !verified || !_more),
                         );
@@ -431,12 +437,14 @@ class _WorkspaceDirectoryPickerScreenState
                       if (verified && _more) {
                         return ListTile(
                           leading: const Icon(Icons.expand_more),
-                          title: const Text('Load more folders'),
+                          title: const MobileText('Load more folders'),
                           onTap: () => _load(reset: false),
                         );
                       }
                       if (verified && folders.isEmpty) {
-                        return const ListTile(title: Text('No subfolders'));
+                        return const ListTile(
+                          title: MobileText('No subfolders'),
+                        );
                       }
                       return const SizedBox.shrink();
                     },
@@ -452,7 +460,9 @@ class _WorkspaceDirectoryPickerScreenState
                     Tooltip(
                       message: destination,
                       child: Text(
-                        'Destination: $destination',
+                        mobileText(context, 'Destination: {path}', {
+                          'path': destination,
+                        }),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -461,9 +471,9 @@ class _WorkspaceDirectoryPickerScreenState
                     FilledButton.icon(
                       onPressed: canSelect ? _select : null,
                       icon: const Icon(Icons.drive_file_move_outline),
-                      label: const Text('Select this folder'),
+                      label: const MobileText('Select this folder'),
                     ),
-                    Text(
+                    MobileText(
                       !widget.allowSourceDirectory &&
                               _directory == widget.sourceDirectory
                           ? 'This is the current folder. Choose a different destination.'

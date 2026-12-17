@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_media_preview.dart';
@@ -304,7 +305,7 @@ class _WorkspaceMediaPreviewScreenState
         if (buffering) ...[
           const LinearProgressIndicator(),
           const SizedBox(height: 6),
-          const Text(
+          const MobileText(
             'Buffering media…',
             key: ValueKey('workspace-media-buffering'),
           ),
@@ -340,7 +341,7 @@ class _WorkspaceMediaPreviewScreenState
         ),
         IconButton.filled(
           iconSize: 32,
-          tooltip: playing ? 'Pause' : 'Play',
+          tooltip: mobileText(context, playing ? 'Pause' : 'Play'),
           onPressed: _current ? () => unawaited(_control(toggle)) : null,
           icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
         ),
@@ -363,7 +364,9 @@ class _WorkspaceMediaPreviewScreenState
             ),
             if (player.duration case final duration?)
               Text(
-                'Duration: ${_time(duration)}',
+                mobileText(context, 'Duration: {duration}', {
+                  'duration': _time(duration),
+                }),
                 key: const ValueKey('workspace-media-duration'),
               ),
             _controls(
@@ -395,7 +398,7 @@ class _WorkspaceMediaPreviewScreenState
     builder: (context, value, _) {
       if (value.hasError) {
         return const Center(
-          child: Text('The device cannot decode this video.'),
+          child: MobileText('The device cannot decode this video.'),
         );
       }
       return Column(
@@ -418,7 +421,9 @@ class _WorkspaceMediaPreviewScreenState
                     value.size.height > 0)
                   '${value.size.width.round()} × ${value.size.height.round()} px',
                 if (value.duration > Duration.zero)
-                  'Duration: ${_time(value.duration)}',
+                  mobileText(context, 'Duration: {duration}', {
+                    'duration': _time(value.duration),
+                  }),
               ].join(' · '),
               textAlign: TextAlign.center,
               key: const ValueKey('workspace-media-duration'),
@@ -467,14 +472,18 @@ class _WorkspaceMediaPreviewScreenState
               size: 64,
             ),
             const SizedBox(height: 12),
-            Text('$size MiB · ${_format?.extension.toUpperCase() ?? 'Media'}'),
+            Text(
+              '$size MiB · ${_format?.extension.toUpperCase() ?? mobileText(context, 'Media')}',
+            ),
             const SizedBox(height: 8),
             if (!_supportedPlatform)
-              const Text('Media playback is available on Android and iOS.')
+              const MobileText(
+                'Media playback is available on Android and iOS.',
+              )
             else if (widget.entry.sizeBytes > maxWorkspaceMediaStreamBytes)
-              const Text('Media streaming is limited to 1 GiB per file.')
+              const MobileText('Media streaming is limited to 1 GiB per file.')
             else if (widget.entry.sizeBytes <= 0 || _format == null)
-              const Text('This file cannot be previewed.')
+              const MobileText('This file cannot be previewed.')
             else if (_loading) ...[
               LinearProgressIndicator(
                 value: _usesStreaming
@@ -484,14 +493,17 @@ class _WorkspaceMediaPreviewScreenState
               const SizedBox(height: 8),
               Text(
                 _usesStreaming
-                    ? 'Preparing media stream…'
+                    ? mobileText(context, 'Preparing media stream…')
                     : _received == widget.entry.sizeBytes
-                    ? 'Preparing player…'
-                    : 'Downloading preview… ${(_received * 100 / widget.entry.sizeBytes).floor()}%',
+                    ? mobileText(context, 'Preparing player…')
+                    : mobileText(context, 'Downloading preview… {percent}%', {
+                        'percent': (_received * 100 / widget.entry.sizeBytes)
+                            .floor(),
+                      }),
               ),
-              TextButton(onPressed: _cancel, child: const Text('Cancel')),
+              TextButton(onPressed: _cancel, child: const MobileText('Cancel')),
             ] else ...[
-              Text(
+              MobileText(
                 _usesStreaming
                     ? 'Streams only the requested parts of this file from the Host. Playback does not start automatically.'
                     : 'Downloads this file to a temporary preview on your device. Playback does not start automatically.',
@@ -502,10 +514,13 @@ class _WorkspaceMediaPreviewScreenState
                 key: const ValueKey('load-workspace-media-preview'),
                 onPressed: _current ? _load : null,
                 icon: const Icon(Icons.play_circle_outline),
-                label: Text(_error == null ? 'Load preview' : 'Retry preview'),
+                label: MobileText(
+                  _error == null ? 'Load preview' : 'Retry preview',
+                ),
               ),
             ],
-            if (_error != null) Text(_error!, textAlign: TextAlign.center),
+            if (_error != null)
+              MobileText(_error!, textAlign: TextAlign.center),
           ],
         ),
       ),
@@ -525,7 +540,7 @@ class _WorkspaceMediaPreviewScreenState
         actions: [
           if (widget.onExport != null)
             IconButton(
-              tooltip: 'Download / export file',
+              tooltip: mobileText(context, 'Download / export file'),
               icon: const Icon(Icons.download),
               onPressed: _current && !_loading
                   ? () async {
@@ -539,7 +554,9 @@ class _WorkspaceMediaPreviewScreenState
       body: SafeArea(
         child: !_current
             ? const Center(
-                child: Text('Connection or folder changed. Reopen the media.'),
+                child: MobileText(
+                  'Connection or folder changed. Reopen the media.',
+                ),
               )
             : Column(
                 children: [
@@ -552,10 +569,10 @@ class _WorkspaceMediaPreviewScreenState
                   ),
                   if (_ready) ...[
                     if (_error != null)
-                      Text(_error!, textAlign: TextAlign.center),
+                      MobileText(_error!, textAlign: TextAlign.center),
                     Padding(
                       padding: const EdgeInsets.all(12),
-                      child: Text(
+                      child: MobileText(
                         _usesStreaming
                             ? 'Streaming from Host · no complete local file'
                             : 'Temporary local preview',

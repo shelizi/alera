@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
@@ -268,7 +269,10 @@ class _WorkspaceZipPreviewScreenState
         child: Column(
           children: [
             ListTile(
-              title: Text('ZIP contents · ${inventory.entries.length} entries'),
+              title: MobileText(
+                'ZIP contents · {count} entries',
+                values: {'count': inventory.entries.length},
+              ),
             ),
             const Divider(height: 1),
             Expanded(
@@ -312,11 +316,11 @@ class _WorkspaceZipPreviewScreenState
       canPop: !_extracting,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('ZIP preview'),
+          title: const MobileText('ZIP preview'),
           actions: [
             if (widget.onExport != null)
               IconButton(
-                tooltip: 'Download / export file',
+                tooltip: mobileText(context, 'Download / export file'),
                 icon: const Icon(Icons.file_download_outlined),
                 onPressed: _current && !_busy ? () => widget.onExport!() : null,
               ),
@@ -344,23 +348,34 @@ class _WorkspaceZipPreviewScreenState
                     if (_notice != null)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: Text(_notice!),
+                        child: MobileText(_notice!),
                       ),
                     if (inventory != null) ...[
                       const SizedBox(height: 12),
                       Text(
-                        '${inventory.fileCount} files · ${inventory.folderCount} folders',
+                        mobileText(
+                          context,
+                          '{files} files · {folders} folders',
+                          {
+                            'files': inventory.fileCount,
+                            'folders': inventory.folderCount,
+                          },
+                        ),
                       ),
-                      Text('Expanded size: ${_size(inventory.expandedBytes)}'),
+                      Text(
+                        mobileText(context, 'Expanded size: {size}', {
+                          'size': _size(inventory.expandedBytes),
+                        }),
+                      ),
                       OutlinedButton.icon(
                         onPressed: _busy
                             ? null
                             : () => _showInventory(inventory),
                         icon: const Icon(Icons.list),
-                        label: const Text('View ZIP contents'),
+                        label: const MobileText('View ZIP contents'),
                       ),
                       const Divider(),
-                      const Text('Extract into a new folder'),
+                      const MobileText('Extract into a new folder'),
                       TextButton.icon(
                         onPressed: _editable ? _chooseDirectory : null,
                         icon: const Icon(Icons.folder_open_outlined),
@@ -371,9 +386,12 @@ class _WorkspaceZipPreviewScreenState
                         controller: _name,
                         enabled: _editable,
                         decoration: InputDecoration(
-                          labelText: 'New folder name',
+                          labelText: mobileText(context, 'New folder name'),
                           errorText: destination == null
-                              ? 'Enter a safe new folder name'
+                              ? mobileText(
+                                  context,
+                                  'Enter a safe new folder name',
+                                )
                               : null,
                           border: const OutlineInputBorder(),
                         ),
@@ -387,16 +405,21 @@ class _WorkspaceZipPreviewScreenState
                         SelectableText('/$destination'),
                       ],
                       const SizedBox(height: 8),
-                      const Text(
+                      const MobileText(
                         'Existing files and folders are never replaced. The ZIP source is preserved.',
                       ),
                       if (_editable)
                         TextButton(
                           onPressed: _inspect,
-                          child: const Text('Inspect again'),
+                          child: const MobileText('Inspect again'),
                         ),
                     ],
-                    if (_created != null) SelectableText('Created: /$_created'),
+                    if (_created != null)
+                      SelectableText(
+                        mobileText(context, 'Created: /{path}', {
+                          'path': _created,
+                        }),
+                      ),
                   ],
                 ),
               ),
@@ -407,10 +430,10 @@ class _WorkspaceZipPreviewScreenState
                         onPressed: _busy
                             ? null
                             : () => Navigator.of(context).pop(),
-                        child: const Text('Done'),
+                        child: const MobileText('Done'),
                       )
                     : _extracting
-                    ? const Text(
+                    ? const MobileText(
                         'Extracting and verifying on Host…',
                         textAlign: TextAlign.center,
                       )
@@ -418,7 +441,7 @@ class _WorkspaceZipPreviewScreenState
                     ? FilledButton.icon(
                         onPressed: _editable ? _inspect : null,
                         icon: const Icon(Icons.fact_check_outlined),
-                        label: const Text('Inspect ZIP'),
+                        label: const MobileText('Inspect ZIP'),
                       )
                     : reviewed == null
                     ? FilledButton.icon(
@@ -426,12 +449,12 @@ class _WorkspaceZipPreviewScreenState
                             ? _reviewDestination
                             : null,
                         icon: const Icon(Icons.checklist),
-                        label: const Text('Review destination'),
+                        label: const MobileText('Review destination'),
                       )
                     : FilledButton.icon(
                         onPressed: _editable ? _extract : null,
                         icon: const Icon(Icons.folder_zip_outlined),
-                        label: const Text('Extract ZIP'),
+                        label: const MobileText('Extract ZIP'),
                       ),
               ),
             ],

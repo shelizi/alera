@@ -5,6 +5,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_zip_create_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -102,12 +103,15 @@ Future<void> _mount(
   WidgetTester tester,
   _Client client,
   bool Function() current,
-  VoidCallback mutation,
-) async {
+  VoidCallback mutation, {
+  ValueNotifier<Locale>? language,
+}) async {
   tester.view.physicalSize = const Size(320, 740);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
+  final locale = language ?? ValueNotifier<Locale>(const Locale('en'));
+  if (language == null) addTearDown(locale.dispose);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -115,19 +119,25 @@ Future<void> _mount(
           (_) => _Connection(client),
         ),
       ],
-      child: MaterialApp(
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(1.25)),
-          child: child!,
-        ),
-        home: WorkspaceZipCreateScreen(
-          hostId: 'host',
-          workspaceId: 'ws',
-          selection: sample.selection(),
-          client: client,
-          isCurrent: current,
-          onMutationAttempted: mutation,
+      child: ValueListenableBuilder<Locale>(
+        valueListenable: locale,
+        builder: (_, value, _) => MaterialApp(
+          locale: value,
+          supportedLocales: const [Locale('en'), Locale('ja')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(1.25)),
+            child: child!,
+          ),
+          home: WorkspaceZipCreateScreen(
+            hostId: 'host',
+            workspaceId: 'ws',
+            selection: sample.selection(),
+            client: client,
+            isCurrent: current,
+            onMutationAttempted: mutation,
+          ),
         ),
       ),
     ),
@@ -162,6 +172,33 @@ Future<void> _name(WidgetTester tester, String value) async {
 }
 
 void main() {
+  testWidgets('language switch preserves reviewed ZIP and exact name', (
+    tester,
+  ) async {
+    final client = _Client()..conflict = false;
+    final language = ValueNotifier<Locale>(const Locale('en'));
+    addTearDown(language.dispose);
+    var mutations = 0;
+    await _mount(
+      tester,
+      client,
+      () => true,
+      () => mutations++,
+      language: language,
+    );
+    await _name(tester, 'archive-{count}.zip');
+    await _tap(tester, find.text('Review ZIP'));
+    expect(client.reviews, [('source', 'archive-{count}.zip')]);
+    language.value = const Locale('ja');
+    await tester.pumpAndSettle();
+    expect(find.text('ZIP を作成'), findsOneWidget);
+    expect(client.reviews.length, 1);
+    expect(client.creates, isEmpty);
+    await _tap(tester, find.text('ZIP を作成'));
+    expect(client.creates, ['source/archive-{count}.zip']);
+    expect(mutations, 1);
+  });
+
   testWidgets(
     '320dp ZIP creation reviews conflicts, destination folder and inventory before confirmation',
     (tester) async {

@@ -1180,7 +1180,7 @@ class _WorkspaceDirectoryBrowserScreenState
       return;
     }
     if (!_selectedPaths.contains(entry.relativePath) && _selectedPaths.length >= _maxExplorerBatch) {
-      _copyNotice('Select at most $_maxExplorerBatch items per batch.');
+      _copyNotice(mobileText(context, 'Select at most {limit} items per batch.', {'limit': _maxExplorerBatch}));
       return;
     }
     setState(() {
@@ -1207,7 +1207,7 @@ class _WorkspaceDirectoryBrowserScreenState
       }
     });
     if (_items.length > _maxExplorerBatch && _selectedPaths.length == _maxExplorerBatch) {
-      _copyNotice('Batch limited to $_maxExplorerBatch loaded items.');
+      _copyNotice(mobileText(context, 'Batch limited to {limit} loaded items.', {'limit': _maxExplorerBatch}));
     }
   }
 
@@ -1256,13 +1256,15 @@ class _WorkspaceDirectoryBrowserScreenState
         _selecting = false;
         _selectedPaths.clear();
       });
-      _copyNotice(
-        '${items.length} items selected. Open a destination folder and tap Paste here.',
+      if (mounted) {
+        _copyNotice(
+        mobileText(context, '{count} items selected. Open a destination folder and tap Paste here.', {'count': items.length}),
       );
+      }
     } on Object catch (error, trace) {
       _logger.warning('Batch source review failed', error, trace);
       if (current()) {
-        _copyNotice('Cannot review $reviewing. No files were changed.');
+        if (mounted) { _copyNotice(mobileText(context, 'Cannot review {path}. No files were changed.', {'path': reviewing})); }
       }
     } finally {
       _pasteDialogOpen = false;
@@ -1406,7 +1408,7 @@ class _WorkspaceDirectoryBrowserScreenState
       final accepted = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
-          title: Text('$verb ${prepared.length} items?'),
+          title: MobileText('{action} {count} items?', values: {'action': mobileText(dialog, verb), 'count': prepared.length}),
           scrollable: true,
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1414,25 +1416,25 @@ class _WorkspaceDirectoryBrowserScreenState
             children: [
               Text(
                 action == _BatchAction.recovery
-                    ? 'Items will be recoverable on the Host. No existing path will be overwritten.'
-                    : 'Destination folder: /$directory. No existing path will be overwritten.',
+                    ? mobileText(dialog, 'Items will be recoverable on the Host. No existing path will be overwritten.')
+                    : mobileText(dialog, 'Destination folder: /{path}. No existing path will be overwritten.', {'path': directory}),
               ),
               if (action == _BatchAction.move)
-                const Text('Move requires the same filesystem.'),
+                const MobileText('Move requires the same filesystem.'),
               if (action == _BatchAction.rename)
-                const Text(
+                const MobileText(
                   'Only the listed changed names will be renamed. Unchanged items are skipped.',
                 ),
               if (action == _BatchAction.recovery && crossVolume)
-                const Text(
+                const MobileText(
                   'Cross-volume recovery verifies a complete copy first. ACLs, timestamps and filesystem metadata may differ.',
                 ),
               if (action == _BatchAction.copy)
-                const Text(
+                const MobileText(
                   'Copies preserve file bytes, not all original filesystem metadata.',
                 ),
               const SizedBox(height: 8),
-              const Text(
+              const MobileText(
                 'Items are processed one at a time. If a request fails, remaining items are not attempted. Completed items are not rolled back.',
               ),
               const SizedBox(height: 8),
@@ -1440,8 +1442,8 @@ class _WorkspaceDirectoryBrowserScreenState
                 const Divider(),
                 Text('/${item.source}'),
                 if (action != _BatchAction.recovery)
-                  Text('To: /${item.destination}'),
-                Text(item.details, style: Theme.of(dialog).textTheme.bodySmall),
+                  MobileText('To: /{path}', values: {'path': item.destination}),
+                MobileText(item.details, values: item.detailValues, style: Theme.of(dialog).textTheme.bodySmall),
               ],
             ],
           ),
@@ -1452,7 +1454,7 @@ class _WorkspaceDirectoryBrowserScreenState
             ),
             FilledButton(
               onPressed: () => Navigator.of(dialog).pop(true),
-              child: Text(verb),
+              child: MobileText(verb),
             ),
           ],
         ),
@@ -1479,9 +1481,11 @@ class _WorkspaceDirectoryBrowserScreenState
     } on Object catch (error, trace) {
       _logger.warning('Batch review unavailable', error, trace);
       if (current()) {
-        _copyNotice(
-          'Batch review failed. No items were changed. Check the source and destination.',
+        if (mounted) {
+          _copyNotice(
+          mobileText(context, 'Batch review failed. No items were changed. Check the source and destination.'),
         );
+        }
       }
     } finally {
       _pasteDialogOpen = false;
@@ -1509,16 +1513,16 @@ class _WorkspaceDirectoryBrowserScreenState
     await showDialog<void>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text('$verb results'),
+        title: MobileText('{action} results', values: {'action': mobileText(dialog, verb)}),
         scrollable: true,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('$confirmed of ${prepared.length} confirmed'),
+            MobileText('{confirmed} of {total} confirmed', values: {'confirmed': confirmed, 'total': prepared.length}),
             if (uncertain != null)
-              const Text('1 not confirmed. Refresh before trying again.'),
-            if (notAttempted > 0) Text('$notAttempted not attempted'),
+              const MobileText('1 not confirmed. Refresh before trying again.'),
+            if (notAttempted > 0) MobileText('{count} not attempted', values: {'count': notAttempted}),
             for (var i = 0; i < prepared.length; i++)
               ListTile(
                 dense: true,
@@ -1531,7 +1535,7 @@ class _WorkspaceDirectoryBrowserScreenState
                       : Icons.remove_circle_outline,
                 ),
                 title: Text('/${prepared[i].source}'),
-                subtitle: Text(
+                subtitle: MobileText(
                   i < confirmed
                       ? 'Completed'
                       : i == uncertain
