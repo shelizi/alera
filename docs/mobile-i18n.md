@@ -115,4 +115,10 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - Changing the locale while the sleep confirmation is open updates the labels and preserves the selected workspace. Confirmation remains explicit.
 - All 130 tests across seven suites passed. Final targeted analysis passed for 13 Dart files. The sleep and order suites passed again (11 tests).
 
-Remaining work includes section and parent pickers, remaining editor and search UI, a full localization audit, and device acceptance.
+## Seventeenth slice: workspace selection and search replacement
+
+- Localized parent workspace selection, section assignment/creation/deletion and errors, content-search failure states, and replacement preview, apply and undo confirmation/results. Added 65 templates for a total of 2926.
+- Replaced raw section-save and invalid-search error text with localized user messages.
+- Dart formatting completed for six touched Dart files. No test suites were run in this slice.
+
+Remaining work includes the remaining editor UI, a full localization audit, and device acceptance.

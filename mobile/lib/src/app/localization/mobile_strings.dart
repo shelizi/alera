@@ -7876,4 +7876,244 @@ const mobileStrings = <String, List<String>>{
   'No recoverable files': ['沒有可復原的檔案', '没有可恢复的文件', '復元可能なファイルがありません'],
   'Restore selected': ['還原選取項目', '恢复选中项', '選択項目を復元'],
   'Select {path}': ['選取 {path}', '选择 {path}', '{path} を選択'],
+  'Select Parent Workspace': ['選擇上層工作區', '选择父工作区', '親ワークスペースを選択'],
+  'No eligible parents': ['沒有可選的上層工作區', '没有可选的父工作区', '選択可能な親ワークスペースがありません'],
+  'Search Sections': ['搜尋區段', '搜索分区', 'セクションを検索'],
+  'No Section': ['無區段', '无分区', 'セクションなし'],
+  'New Section': ['新增區段', '新建分区', '新しいセクション'],
+  'Section Name': ['區段名稱', '分区名称', 'セクション名'],
+  'Saving...': ['儲存中…', '保存中…', '保存中…'],
+  'Delete Section': ['刪除區段', '删除分区', 'セクションを削除'],
+  'Delete Section?': ['要刪除區段嗎？', '要删除分区吗？', 'セクションを削除しますか？'],
+  'Delete "{name}"? Its workspaces will be preserved and moved to Others.': [
+    '要刪除「{name}」嗎？其中的工作區會保留並移至「其他」。',
+    '要删除“{name}”吗？其中的工作区会保留并移至“其他”。',
+    '「{name}」を削除しますか？ワークスペースは保持され、「その他」に移動します。',
+  ],
+  'Could not delete section: {error}': [
+    '無法刪除區段：{error}',
+    '无法删除分区：{error}',
+    'セクションを削除できません：{error}',
+  ],
+  'Could not prepare replacements.': [
+    '無法準備取代內容。',
+    '无法准备替换内容。',
+    '置換を準備できませんでした。',
+  ],
+  'Apply verified replacements?': [
+    '要套用已驗證的取代內容嗎？',
+    '要应用已验证的替换内容吗？',
+    '検証済みの置換を適用しますか？',
+  ],
+  'Write {count} changes in {total} files. Files changed since preview will be skipped. {issues} unverified files are excluded. Cancellation stops after the current file; saved files are not rolled back.':
+      [
+        '將在 {total} 個檔案中寫入 {count} 項變更。預覽後已變更的檔案會略過，{issues} 個未驗證檔案不會處理。取消後會完成目前檔案，已儲存的檔案不會回復。',
+        '将在 {total} 个文件中写入 {count} 项更改。预览后已更改的文件会跳过，{issues} 个未验证文件不会处理。取消后会完成当前文件，已保存的文件不会回滚。',
+        '{total} ファイルに {count} 件の変更を書き込みます。プレビュー後に変更されたファイルと未検証の {issues} 件はスキップします。キャンセル後も現在のファイルは完了し、保存済みファイルはロールバックされません。',
+      ],
+  'Undo saved replacements?': [
+    '要復原已儲存的取代內容嗎？',
+    '要撤销已保存的替换内容吗？',
+    '保存済みの置換を元に戻しますか？',
+  ],
+  'Restore {count} confirmed saved files. Files edited since replacement are skipped. Unconfirmed writes are not undone. Cancel stops after the current restore.':
+      [
+        '還原已確認儲存的 {count} 個檔案。取代後又經編輯的檔案會略過，未確認的寫入不會復原。取消後會完成目前的還原。',
+        '恢复已确认保存的 {count} 个文件。替换后又编辑过的文件会跳过，未确认的写入不会撤销。取消后会完成当前恢复。',
+        '保存を確認済みの {count} ファイルを復元します。置換後に編集されたファイルと未確認の書き込みは対象外です。キャンセル後も現在の復元は完了します。',
+      ],
+  'Saved': ['已儲存', '已保存', '保存済み'],
+  'Conflict — file changed, skipped': [
+    '發生衝突：檔案已變更，已略過',
+    '发生冲突：文件已更改，已跳过',
+    '競合：ファイルが変更されたためスキップしました',
+  ],
+  'Write unconfirmed — search again before retrying': [
+    '寫入結果未確認，請重新搜尋後再試',
+    '写入结果未确认，请重新搜索后重试',
+    '書き込み結果を確認できません。再試行前に検索してください',
+  ],
+  'Return to search for fresh results.': [
+    '請返回搜尋以取得最新結果。',
+    '请返回搜索以获取最新结果。',
+    '検索に戻って最新の結果を取得してください。',
+  ],
+  'Only loaded matches are available. Search is partial; more matches may exist.':
+      [
+        '只能使用已載入的符合項目。搜尋結果不完整，可能還有其他項目。',
+        '只能使用已加载的匹配项。搜索结果不完整，可能还有其他结果。',
+        '読み込み済みの一致のみ選択できます。検索結果は不完全で、ほかにも一致がある場合があります。',
+      ],
+  'Select loaded matches or entire file groups.': [
+    '選取已載入的符合項目或整個檔案群組。',
+    '选择已加载的匹配项或整个文件组。',
+    '読み込み済みの一致またはファイルグループ全体を選択してください。',
+  ],
+  'Preview only — no files are written.': [
+    '僅供預覽，不會寫入檔案。',
+    '仅供预览，不会写入文件。',
+    'プレビューのみです。ファイルには書き込みません。',
+  ],
+  'Review before writing.': ['寫入前請先檢查。', '写入前请先检查。', '書き込み前に確認してください。'],
+  'Expand regex captures': ['展開正規表示式擷取群組', '展开正则表达式捕获组', '正規表現のキャプチャを展開'],
+  'Capture metadata unavailable for these results. Update the Host or use literal replacement.':
+      [
+        '這些結果沒有擷取群組中繼資料。請更新主機或使用字面取代。',
+        '这些结果没有捕获组元数据。请更新主机或使用字面替换。',
+        'これらの結果にはキャプチャ情報がありません。ホストを更新するか、リテラル置換を使用してください。',
+      ],
+  'Replacement is literal.': [
+    '取代內容會以字面文字處理。',
+    '替换内容按字面文本处理。',
+    '置換文字はリテラルとして扱われます。',
+  ],
+  'Only the reviewed match ranges will be replaced.': [
+    '只會取代已檢查的符合範圍。',
+    '只会替换已检查的匹配范围。',
+    '確認済みの一致範囲のみ置換します。',
+  ],
+  'Empty text deletes selected matches': [
+    '留空會刪除選取的符合文字',
+    '留空会删除选中的匹配文本',
+    '空欄にすると選択した一致を削除します',
+  ],
+  'Select all loaded': ['選取所有已載入項目', '选择所有已加载项', '読み込み済みをすべて選択'],
+  'Select at most 32 files per preview.': [
+    '每次預覽最多選取 32 個檔案。',
+    '每次预览最多选择 32 个文件。',
+    'プレビューごとに選択できるファイルは最大 32 件です。',
+  ],
+  'Use single-line UTF-8 replacement text up to 512 bytes.': [
+    '請使用單行 UTF-8 取代文字，最多 512 位元組。',
+    '请使用单行 UTF-8 替换文本，最多 512 字节。',
+    '置換文字は 1 行の UTF-8 で最大 512 バイトです。',
+  ],
+  'Preview cancelled. Finishing current read…': [
+    '已取消預覽，正在完成目前的讀取…',
+    '已取消预览，正在完成当前读取…',
+    'プレビューをキャンセルしました。現在の読み取りを完了しています…',
+  ],
+  'Cancel preview': ['取消預覽', '取消预览', 'プレビューをキャンセル'],
+  'Preview selected replacements': ['預覽選取的取代內容', '预览选中的替换内容', '選択した置換をプレビュー'],
+  'Replace preview': ['取代預覽', '替换预览', '置換のプレビュー'],
+  'Selected snapshots verified. No files written.': [
+    '已驗證選取檔案快照，尚未寫入任何檔案。',
+    '已验证所选文件快照，尚未写入任何文件。',
+    '選択したスナップショットを検証しました。ファイルはまだ書き込まれていません。',
+  ],
+  'Stopping after current write…': [
+    '目前寫入完成後停止…',
+    '当前写入完成后停止…',
+    '現在の書き込み後に停止します…',
+  ],
+  'Cancel remaining restores': ['取消剩餘還原', '取消剩余恢复', '残りの復元をキャンセル'],
+  'Cancel remaining writes': ['取消剩餘寫入', '取消剩余写入', '残りの書き込みをキャンセル'],
+  'Only the selected loaded search results were checked.': [
+    '只檢查了選取且已載入的搜尋結果。',
+    '只检查了选中且已加载的搜索结果。',
+    '選択済みの読み込み結果のみ確認しました。',
+  ],
+  'Before/after fragments show each selected change independently.': [
+    '前後片段會分別顯示每項選取的變更。',
+    '前后片段会分别显示每项选中的更改。',
+    '変更前後の断片を各選択項目ごとに表示します。',
+  ],
+  'Undo saved files': ['復原已儲存的檔案', '撤销已保存的文件', '保存済みファイルを元に戻す'],
+  'Undo is available while this preview is open.': [
+    '此預覽開啟期間可以復原。',
+    '此预览打开期间可以撤销。',
+    'このプレビューを開いている間は元に戻せます。',
+  ],
+  'Apply verified replacements': ['套用已驗證的取代內容', '应用已验证的替换内容', '検証済みの置換を適用'],
+  'Back to selection': ['返回選取畫面', '返回选择页面', '選択画面に戻る'],
+  'Could not load sections.': ['無法載入區段。', '无法加载分区。', 'セクションを読み込めませんでした。'],
+  'Could not save section changes.': [
+    '無法儲存區段變更。',
+    '无法保存分区更改。',
+    'セクションの変更を保存できませんでした。',
+  ],
+  'Enter a unique section name other than Others.': [
+    '請輸入不重複且不叫「其他」的區段名稱。',
+    '请输入不重复且不叫“其他”的分区名称。',
+    '「その他」以外の重複しないセクション名を入力してください。',
+  ],
+  'Search failed. Retry when the host is available.': [
+    '搜尋失敗。主機恢復連線後請重試。',
+    '搜索失败。主机恢复连接后请重试。',
+    '検索に失敗しました。ホストに接続できる状態で再試行してください。',
+  ],
+  'Page unavailable. Retry or restart the search.': [
+    '無法載入此頁，請重試或重新搜尋。',
+    '无法加载此页，请重试或重新搜索。',
+    'ページを読み込めません。再試行するか検索をやり直してください。',
+  ],
+  'Could not write replacement files.': [
+    '無法寫入取代後的檔案。',
+    '无法写入替换后的文件。',
+    '置換後のファイルを書き込めませんでした。',
+  ],
+  'Could not restore saved files.': [
+    '無法還原已儲存的檔案。',
+    '无法恢复已保存的文件。',
+    '保存済みファイルを復元できませんでした。',
+  ],
+  '{matches} matches in {files} files selected': [
+    '已選取 {matches} 個符合項目，分布於 {files} 個檔案',
+    '已选择 {matches} 个匹配项，分布于 {files} 个文件',
+    '一致 {matches} 件、ファイル {files} 件を選択',
+  ],
+  'Checking file snapshots ({completed}/{total})': [
+    '正在檢查檔案快照（{completed}/{total}）',
+    '正在检查文件快照（{completed}/{total}）',
+    'ファイルのスナップショットを確認中（{completed}/{total}）',
+  ],
+  '{saved} saved · {conflicts} conflicts · {unconfirmed} unconfirmed · {notAttempted} not attempted.':
+      [
+        '{saved} 個已儲存 · {conflicts} 個衝突 · {unconfirmed} 個未確認 · {notAttempted} 個未處理。',
+        '{saved} 个已保存 · {conflicts} 个冲突 · {unconfirmed} 个未确认 · {notAttempted} 个未执行。',
+        '保存済み {saved} 件 · 競合 {conflicts} 件 · 未確認 {unconfirmed} 件 · 未実行 {notAttempted} 件。',
+      ],
+  '{restored} restored · {conflicts} conflicts · {unconfirmed} unconfirmed · {notAttempted} not attempted.':
+      [
+        '{restored} 個已還原 · {conflicts} 個衝突 · {unconfirmed} 個未確認 · {notAttempted} 個未處理。',
+        '{restored} 个已恢复 · {conflicts} 个冲突 · {unconfirmed} 个未确认 · {notAttempted} 个未执行。',
+        '復元済み {restored} 件 · 競合 {conflicts} 件 · 未確認 {unconfirmed} 件 · 未実行 {notAttempted} 件。',
+      ],
+  'Line {line} · Column {column} · Unchanged': [
+    '第 {line} 行 · 第 {column} 欄 · 未變更',
+    '第 {line} 行 · 第 {column} 列 · 未更改',
+    '{line} 行 · {column} 列 · 変更なし',
+  ],
+  '(delete)': ['（刪除）', '（删除）', '（削除）'],
+  '{changes} changes in {files} verified files': [
+    '{files} 個已驗證檔案中有 {changes} 項變更',
+    '{files} 个已验证文件中有 {changes} 项更改',
+    '検証済み {files} ファイルに {changes} 件の変更',
+  ],
+  '{files} files could not be verified. Preview is incomplete; no files written.':
+      [
+        '有 {files} 個檔案無法驗證。預覽不完整，尚未寫入任何檔案。',
+        '有 {files} 个文件无法验证。预览不完整，尚未写入任何文件。',
+        '{files} ファイルを検証できませんでした。プレビューは未完了で、ファイルは書き込まれていません。',
+      ],
+  'Restoring ({completed}/{total})': [
+    '正在還原（{completed}/{total}）',
+    '正在恢复（{completed}/{total}）',
+    '復元中（{completed}/{total}）',
+  ],
+  'Applying ({completed}/{total})': [
+    '正在套用（{completed}/{total}）',
+    '正在应用（{completed}/{total}）',
+    '適用中（{completed}/{total}）',
+  ],
+  '{changed}/{total} changes · {original} → {new} bytes': [
+    '{changed}/{total} 項變更 · {original} → {new} 位元組',
+    '{changed}/{total} 项更改 · {original} → {new} 字节',
+    '{changed}/{total} 件の変更 · {original} → {new} バイト',
+  ],
+  'Invalid regular expression or search pattern.': [
+    '正規表示式或搜尋模式無效。',
+    '正则表达式或搜索模式无效。',
+    '正規表現または検索パターンが無効です。',
+  ],
 };

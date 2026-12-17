@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
@@ -50,7 +51,7 @@ Future<String?> showParentPickerSheet(
         children: <Widget>[
           Padding(
             padding: AleraTokens.contentPadding,
-            child: Text(
+            child: MobileText(
               'Select Parent Workspace',
               style: Theme.of(context).textTheme.titleMedium,
             ),
@@ -58,7 +59,7 @@ Future<String?> showParentPickerSheet(
           if (candidates.isEmpty)
             Padding(
               padding: AleraTokens.contentPadding,
-              child: Text(
+              child: MobileText(
                 'No eligible parents',
                 style: Theme.of(context).textTheme.bodyMedium,
               ),

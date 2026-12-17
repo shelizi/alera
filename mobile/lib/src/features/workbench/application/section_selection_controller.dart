@@ -130,7 +130,7 @@ class SectionSelectionController extends _$SectionSelectionController {
           current.copyWith(
             sections: refreshed,
             saving: false,
-            error: '$error',
+            error: 'Could not save section changes.',
             selected:
                 creating ||
                     refreshed.any((section) => section.id == current.selected)

@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_rows.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_view_prefs_controller.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_section_header.dart';
@@ -51,7 +52,7 @@ class _SectionPicker extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
+                MobileText(
                   'Set Section',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
@@ -60,12 +61,12 @@ class _SectionPicker extends ConsumerWidget {
                   selection.when(
                     data: (_) => const SizedBox.shrink(),
                     loading: () => const LinearProgressIndicator(),
-                    error: (error, _) => Column(
+                    error: (_, _) => Column(
                       children: [
-                        Text('$error'),
+                        const MobileText('Could not load sections.'),
                         TextButton(
                           onPressed: () => ref.invalidate(provider),
-                          child: const Text('Retry'),
+                          child: const MobileText('Retry'),
                         ),
                       ],
                     ),
@@ -74,22 +75,22 @@ class _SectionPicker extends ConsumerWidget {
                   AleraDropdownField<String>(
                     value: current.selected,
                     enabled: !current.saving,
-                    labelText: 'Section',
+                    labelText: mobileText(context, 'Section'),
                     filterable: true,
-                    filterHintText: 'Search Sections',
+                    filterHintText: mobileText(context, 'Search Sections'),
                     entries: [
-                      const AleraDropdownFieldEntry(
+                      AleraDropdownFieldEntry(
                         value: '',
-                        label: 'No Section',
+                        label: mobileText(context, 'No Section'),
                       ),
                       for (final section in current.sections)
                         AleraDropdownFieldEntry(
                           value: section.id,
                           label: section.name,
                         ),
-                      const AleraDropdownFieldEntry(
+                      AleraDropdownFieldEntry(
                         value: '__new__',
-                        label: 'New Section',
+                        label: mobileText(context, 'New Section'),
                       ),
                     ],
                     onChanged: controller.select,
@@ -99,8 +100,8 @@ class _SectionPicker extends ConsumerWidget {
                     TextFormField(
                       initialValue: current.name,
                       enabled: !current.saving,
-                      decoration: const InputDecoration(
-                        labelText: 'Section Name',
+                      decoration: InputDecoration(
+                        labelText: mobileText(context, 'Section Name'),
                       ),
                       onChanged: controller.nameChanged,
                     ),
@@ -108,7 +109,7 @@ class _SectionPicker extends ConsumerWidget {
                   if (current.error.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: AleraTokens.space12),
-                      child: Text(
+                      child: MobileText(
                         current.error,
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.error,
@@ -124,7 +125,7 @@ class _SectionPicker extends ConsumerWidget {
                       onPressed: current?.saving == true
                           ? null
                           : () => Navigator.pop(context),
-                      child: const Text('Cancel'),
+                      child: const MobileText('Cancel'),
                     ),
                     const SizedBox(width: AleraTokens.space8),
                     FilledButton(
@@ -135,7 +136,7 @@ class _SectionPicker extends ConsumerWidget {
                                 Navigator.pop(context);
                               }
                             },
-                      child: Text(
+                      child: MobileText(
                         current?.saving == true ? 'Saving...' : 'Save',
                       ),
                     ),
@@ -160,7 +161,7 @@ Future<void> showSectionActionsSheet(
     context: context,
     builder: (context) => SafeArea(
       child: ListTile(
-        title: const Text('Delete Section'),
+        title: const MobileText('Delete Section'),
         onTap: () => Navigator.pop(context, true),
       ),
     ),
@@ -169,18 +170,22 @@ Future<void> showSectionActionsSheet(
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('Delete Section?'),
+      title: const MobileText('Delete Section?'),
       content: Text(
-        'Delete "${section.name}"? Its workspaces will be preserved and moved to Others.',
+        mobileText(
+          context,
+          'Delete "{name}"? Its workspaces will be preserved and moved to Others.',
+          {'name': section.name},
+        ),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
+          child: const MobileText('Cancel'),
         ),
         FilledButton(
           onPressed: () => Navigator.pop(context, true),
-          child: const Text('Delete Section'),
+          child: const MobileText('Delete Section'),
         ),
       ],
     ),
@@ -193,7 +198,13 @@ Future<void> showSectionActionsSheet(
   } catch (error) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not delete section: $error')),
+        SnackBar(
+          content: Text(
+            mobileText(context, 'Could not delete section: {error}', {
+              'error': error.toString(),
+            }),
+          ),
+        ),
       );
     }
   }
@@ -211,7 +222,7 @@ class MobileCustomSectionHeader extends ConsumerWidget {
   final bool supportsSections;
   @override
   Widget build(BuildContext context, WidgetRef ref) => MobileSectionHeader(
-    label: row.section?.name ?? 'Others',
+    label: row.section?.name ?? mobileText(context, 'Others'),
     icon: AleraIcons.folder,
     count: row.count,
     collapsed: row.collapsed,
