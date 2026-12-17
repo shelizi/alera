@@ -1002,3 +1002,56 @@ fn comparison_discovery_cancels_at_each_checkpoint_without_partial_snapshots() {
     assert_eq!(std::fs::read(repo.path().join("index")).unwrap(), index);
     assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "dirty sentinel\n");
 }
+
+#[test]
+fn diff_all_and_raw_diff_cover_all_changed_files_and_keep_file_headers() {
+    use std::sync::atomic::AtomicBool;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let repo = Repository::init(root).unwrap();
+    let sig = git2::Signature::now("Test", "test@example.invalid").unwrap();
+    let commit = |files: &[(&str, &str)]| {
+        let mut tree = repo.treebuilder(None).unwrap();
+        for (name, body) in files {
+            tree.insert(name, repo.blob(body.as_bytes()).unwrap(), 0o100644)
+                .unwrap();
+        }
+        let tree = repo.find_tree(tree.write().unwrap()).unwrap();
+        let parent = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
+        let parents = parent.iter().collect::<Vec<_>>();
+        repo.commit(Some("HEAD"), &sig, &sig, "fixture", &tree, &parents)
+            .unwrap()
+    };
+    commit(&[("a.txt", "one\n"), ("b.txt", "two\n")]);
+    let head = commit(&[("a.txt", "one-updated\n"), ("b.txt", "two-updated\n")]);
+    let snapshot = compare_commit_files(root, &head.to_string()).unwrap();
+    assert_eq!(snapshot.files.len(), 2);
+
+    let cancel = AtomicBool::new(false);
+    let preview = diff_all_compared_files_cancellable(root, &snapshot, &cancel).unwrap();
+    assert!(preview.contains("diff --git a/a.txt b/a.txt"));
+    assert!(preview.contains("diff --git a/b.txt b/b.txt"));
+    assert!(preview.contains("+one-updated"));
+    assert!(preview.contains("+two-updated"));
+
+    let projection = CommittedFileProjection::differences_all(&preview);
+    assert!(!projection.full_deferred);
+    let split = projection.split_rows.as_ref().unwrap();
+    assert!(split
+        .iter()
+        .any(|row| row.label.as_deref() == Some("diff --git a/a.txt b/a.txt")));
+    assert!(split
+        .iter()
+        .any(|row| row.label.as_deref() == Some("diff --git a/b.txt b/b.txt")));
+
+    let raw_all = raw_compared_diff_cancellable(root, &snapshot, None, &cancel).unwrap();
+    let raw_all_str = std::str::from_utf8(&raw_all).unwrap();
+    assert!(raw_all_str.starts_with("diff --git "));
+    assert!(raw_all_str.contains("a.txt") && raw_all_str.contains("b.txt"));
+
+    let raw_one = raw_compared_diff_cancellable(root, &snapshot, Some(0), &cancel).unwrap();
+    let raw_one_str = std::str::from_utf8(&raw_one).unwrap();
+    assert!(raw_one_str.starts_with("diff --git "));
+    assert!(raw_one_str.contains("a.txt"));
+    assert!(!raw_one_str.contains("diff --git a/b.txt"));
+}

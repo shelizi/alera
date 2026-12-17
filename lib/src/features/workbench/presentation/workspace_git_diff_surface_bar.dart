@@ -53,13 +53,15 @@ class const _GitDiffBar({
                 readingDiffReady ||
                 readingDiffBusy) ...<Widget>[
               AleraIconButton(
-                tooltip: readingDiffBusy
-                    ? 'Cancel Reading Diff'
-                    : readingDiffReady
-                    ? showingReadingDiff
-                          ? 'Show Original Diff'
-                          : 'Show Reading Diff'
-                    : 'Generate Reading Diff',
+                tooltip: context.tr(
+                  readingDiffBusy
+                      ? 'Cancel Reading Diff'
+                      : readingDiffReady
+                      ? showingReadingDiff
+                            ? 'Show Original Diff'
+                            : 'Show Reading Diff'
+                      : 'Generate Reading Diff',
+                ),
                 icon: readingDiffBusy
                     ? AleraIcons.cancel
                     : showingReadingDiff
@@ -76,7 +78,7 @@ class const _GitDiffBar({
                   !readingDiffBusy) ...<Widget>[
                 const SizedBox(width: AleraTokens.space2),
                 AleraIconButton(
-                  tooltip: 'Regenerate Reading Diff',
+                  tooltip: context.tr('Regenerate Reading Diff'),
                   icon: AleraIcons.refresh,
                   onPressed: onRegenerateReadingDiff,
                 ),
@@ -85,7 +87,7 @@ class const _GitDiffBar({
             ],
             if (onCodeReview != null) ...<Widget>[
               AleraIconButton(
-                tooltip: 'Code Review',
+                tooltip: context.tr('Code Review'),
                 icon: Icons.fact_check_outlined,
                 onPressed: onCodeReview,
               ),
@@ -150,7 +152,7 @@ class const _GitDiffBar({
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
                   AleraIconButton(
-                    tooltip: 'Previous Difference',
+                    tooltip: context.tr('Previous Difference'),
                     icon: AleraIcons.arrowUp,
                     onPressed: navigation.canPrevious
                         ? () => navigation.navigate(-1)
@@ -162,7 +164,7 @@ class const _GitDiffBar({
                       style: Theme.of(context).textTheme.labelSmall,
                     ),
                   AleraIconButton(
-                    tooltip: 'Next Difference',
+                    tooltip: context.tr('Next Difference'),
                     icon: AleraIcons.arrowDown,
                     onPressed: navigation.canNext
                         ? () => navigation.navigate(1)
@@ -205,15 +207,17 @@ class const _GitDiffBar({
             ),
             const SizedBox(width: AleraTokens.space2),
             AleraIconButton(
-              tooltip: onOpenFile == null
-                  ? 'File is not available in working tree'
-                  : 'Open file',
+              tooltip: context.tr(
+                onOpenFile == null
+                    ? 'File is not available in working tree'
+                    : 'Open file',
+              ),
               icon: AleraIcons.external,
               onPressed: onOpenFile,
             ),
             const SizedBox(width: AleraTokens.space2),
             AleraIconButton(
-              tooltip: 'Refresh',
+              tooltip: context.tr('Refresh'),
               icon: AleraIcons.refresh,
               onPressed: onRefresh,
             ),

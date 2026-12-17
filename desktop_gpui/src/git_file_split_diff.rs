@@ -4,7 +4,7 @@
 use alera_core::{git_intraline::paired_byte_ranges, git_line_alignment::align_changed_lines};
 use std::mem;
 
-const MAX_DIFF_BYTES: usize = 128 * 1024 + 160;
+const MAX_DIFF_BYTES: usize = 256 * 1024 + 160;
 const MAX_ROWS: usize = 8192;
 const MAX_CELL_CHARS: usize = 2048;
 /// The same virtual-row ceiling applies to the full-file projection: if the
@@ -169,6 +169,7 @@ pub fn align_git_file_patch(patch: &str) -> GitSplitDiffView {
         out.clipped = true;
         return out;
     }
+    let multi_file = patch.match_indices("diff --git ").take(2).count() > 1;
     let (mut old_number, mut new_number) = (None::<usize>, None::<usize>);
     let mut removed = Vec::new();
     let mut added = Vec::new();
@@ -190,7 +191,8 @@ pub fn align_git_file_patch(patch: &str) -> GitSplitDiffView {
         if !in_hunk {
             // Git metadata (paths, hashes and ---/+++ markers) is not a file
             // line and must never acquire a fake old/new line number.
-            if line.starts_with("Binary files ")
+            if (multi_file && line.starts_with("diff --git "))
+                || line.starts_with("Binary files ")
                 || line.starts_with("No differences ")
                 || line.starts_with("… ")
                 || line.starts_with("Diff unavailable")
@@ -256,6 +258,8 @@ pub fn align_git_file_patch(patch: &str) -> GitSplitDiffView {
                 out.rows.push(GitSplitDiffRow::label(
                     "Combined-parent diff is not supported by this two-column viewer",
                 ));
+            } else if multi_file {
+                out.rows.push(GitSplitDiffRow::label(line));
             }
             old_number = None;
             new_number = None;

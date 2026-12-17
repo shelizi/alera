@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 part 'alera_localizations_dynamic.dart';
 part 'alera_localizations_dynamic_ja.dart';
 part 'alera_localizations_dynamic_zh_cn.dart';
+part 'alera_localizations_code_review.dart';
 part 'alera_localizations_git_history.dart';
 part 'alera_localizations_sidebar_reorder.dart';
 part 'alera_localizations_tab_menu.dart';
@@ -218,6 +219,7 @@ class AleraLocalizations {
     ..._traditionalChineseAgents,
     ..._traditionalChineseSettings,
     ..._traditionalChineseGitHistory,
+    ..._traditionalChineseCodeReview,
   };
 
   static const Map<String, String> _simplifiedChinese = <String, String>{
@@ -260,6 +262,7 @@ class AleraLocalizations {
     ..._simplifiedChineseAgents,
     ..._simplifiedChineseSettings,
     ..._simplifiedChineseGitHistory,
+    ..._simplifiedChineseCodeReview,
     ..._simplifiedChineseParity1,
     ..._simplifiedChineseParity2,
   };
@@ -304,6 +307,7 @@ class AleraLocalizations {
     ..._japaneseAgents,
     ..._japaneseSettings,
     ..._japaneseGitHistory,
+    ..._japaneseCodeReview,
     ..._japaneseParity1,
     ..._japaneseParity2,
   };

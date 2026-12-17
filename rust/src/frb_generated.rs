@@ -3984,12 +3984,14 @@ fn wire__crate__api__reading_diff__prepare_classic_code_review_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_diff = <Vec<u8>>::sse_decode(&mut deserializer);
             let api_prompt_limit = <u32>::sse_decode(&mut deserializer);
+            let api_locale = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::api::reading_diff::ReadingDiffError>((move || {
                     let output_ok = crate::api::reading_diff::prepare_classic_code_review(
                         api_diff,
                         api_prompt_limit,
+                        api_locale,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })(

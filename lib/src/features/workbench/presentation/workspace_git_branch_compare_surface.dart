@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
 import 'package:alera/src/features/workbench/application/mcp_git_diff_snapshot.dart';
@@ -272,7 +273,7 @@ class _WorkspaceGitBranchCompareSurfaceState
       relativeRoot: root,
     );
     return widget.tab.copyWith(
-      title: entry?.path ?? 'All changes',
+      title: entry?.path ?? context.tr('All changes'),
       payload: <String, Object?>{
         ...widget.tab.payload,
         workspaceTabGitDiffSourcePayloadKey: WorkspaceGitDiffSource.commit.key,
@@ -321,7 +322,9 @@ class _WorkspaceGitBranchCompareSurfaceState
                 ),
               ),
               Text(
-                '${entries.length} files',
+                context.trTemplate('{count} files', <String, String>{
+                  'count': '${entries.length}',
+                }),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(width: AleraTokens.space8),
@@ -334,7 +337,7 @@ class _WorkspaceGitBranchCompareSurfaceState
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.refresh, size: 16),
-                  label: const Text('Update Comparison'),
+                  label: Text(context.tr('Update Comparison')),
                 ),
             ],
           ),
@@ -351,10 +354,14 @@ class _WorkspaceGitBranchCompareSurfaceState
         if (_loading)
           const Expanded(child: Center(child: CircularProgressIndicator()))
         else if (snapshot == null)
-          const Expanded(child: Center(child: Text('Comparison unavailable.')))
+          Expanded(
+            child: Center(child: Text(context.tr('Comparison unavailable.'))),
+          )
         else if (entries.isEmpty)
-          const Expanded(
-            child: Center(child: Text('No changes in this comparison.')),
+          Expanded(
+            child: Center(
+              child: Text(context.tr('No changes in this comparison.')),
+            ),
           )
         else
           Expanded(
@@ -362,7 +369,7 @@ class _WorkspaceGitBranchCompareSurfaceState
               builder: (context, constraints) {
                 final tree = _buildNavigator(visible);
                 final details = selected == null && !_showAllChanges
-                    ? const Center(child: Text('Select a changed file.'))
+                    ? Center(child: Text(context.tr('Select a changed file.')))
                     : WorkspaceGitDiffSurface(
                         key: ValueKey<String>(
                           '${snapshot.summary.commitOid}:${snapshot.summary.parentOid}:${_showAllChanges ? 'all' : 'file:${selected?.path}'}',
@@ -415,7 +422,7 @@ class _WorkspaceGitBranchCompareSurfaceState
           visualDensity: VisualDensity.compact,
           selected: _showAllChanges,
           leading: const Icon(Icons.compare_arrows, size: 18),
-          title: const Text('All changes'),
+          title: Text(context.tr('All changes')),
           onTap: () => setState(() {
             _showAllChanges = true;
             _cache.showAllChanges = true;
@@ -425,11 +432,11 @@ class _WorkspaceGitBranchCompareSurfaceState
           padding: const EdgeInsets.all(AleraTokens.space8),
           child: TextField(
             key: const ValueKey<String>('branch-compare-file-filter'),
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               isDense: true,
-              hintText: 'Filter changed files',
-              prefixIcon: Icon(Icons.search, size: 18),
-              border: OutlineInputBorder(),
+              hintText: context.tr('Filter changed files'),
+              prefixIcon: const Icon(Icons.search, size: 18),
+              border: const OutlineInputBorder(),
             ),
             onChanged: (value) => setState(() => _query = value),
           ),

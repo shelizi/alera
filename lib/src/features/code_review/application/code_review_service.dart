@@ -17,8 +17,9 @@ typedef CodeReviewPatchLoader = Future<Uint8List> Function(
 );
 typedef CodeReviewCompilerFactory = Future<CodeReviewCompilerSession> Function(
   Uint8List diff,
-  int promptLimit,
-);
+  int promptLimit, {
+  String? locale,
+});
 
 /// Narrow injectable port. Production owns a Rust immutable review snapshot.
 /// Test doubles exercise orchestration; native contract tests exercise the
@@ -38,11 +39,13 @@ final class _NativeCompilerSession implements CodeReviewCompilerSession {
 
   static Future<CodeReviewCompilerSession> open(
     Uint8List diff,
-    int promptLimit,
-  ) async {
+    int promptLimit, {
+    String? locale,
+  }) async {
     final session = await rust.prepareClassicCodeReview(
       diff: diff,
       promptLimit: promptLimit,
+      locale: locale,
     );
     try {
       return _NativeCompilerSession(session, await session.metadata());
@@ -181,6 +184,7 @@ final class CodeReviewService {
       compiler = await _compilerFactory(
         Uint8List.fromList(raw),
         spec.maxPromptBytes.clamp(16384, 1024 * 1024),
+        locale: request.responseLocale,
       );
       final meta = compiler.metadata;
       if (meta.rawBytes != raw.length ||
@@ -220,6 +224,7 @@ final class CodeReviewService {
     preparation.agentType.name,
     preparation.model,
     preparation.effort,
+    preparation.request.responseLocale,
   ]);
 
   CodeReviewResult? cached(CodeReviewPreparation preparation) {

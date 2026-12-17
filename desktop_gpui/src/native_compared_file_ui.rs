@@ -1,8 +1,9 @@
 use alera_gpui_desktop::{
     git_branch_compare::{BranchFileComparison, ComparedFile},
+    native_i18n::{tr, UiLocale},
     visual_tokens::{MUTED, TEXT},
 };
-use crate::native_components::{icon_button, UiIcon};
+use crate::native_components::{icon, icon_button, UiIcon};
 use gpui::{div, prelude::*, px, rgb, App, Window};
 use gpui_kit::component::list::ListItem;
 use std::{rc::Rc, sync::Arc};
@@ -264,6 +265,46 @@ thread_local! {
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 pub(super) fn smoke_picker_original_bounds(index: usize) -> Option<gpui::Bounds<gpui::Pixels>> {
     PICKER_ORIGINAL_BOUNDS.with(|recorded| recorded.borrow().get(&format!("committed-picker-row-{index}")).copied())
+}
+
+/// Top entry of the committed comparison file switcher for viewing all changed
+/// files together in one diff or AI review pass.
+pub(super) fn compared_all_files_row(
+    id: impl Into<gpui::ElementId>,
+    count: usize,
+    selected: bool,
+    locale: UiLocale,
+    on_select: impl Fn(&mut Window, &mut App) + 'static,
+) -> ListItem {
+    let label = format!("{} ({count})", tr(locale, "All changes"));
+    ListItem::new(id)
+        .w_full()
+        .min_w_0()
+        .flex_shrink_0()
+        .h(px(COMPARED_FILE_ROW_HEIGHT))
+        .px_2()
+        .py_0()
+        .selected(selected)
+        .accessibility_label(label.clone())
+        .child(
+            div()
+                .w_full()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(icon(UiIcon::GitCompare, 14., if selected { TEXT } else { MUTED }))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_xs()
+                        .text_color(rgb(if selected { TEXT } else { MUTED }))
+                        .child(label),
+                ),
+        )
+        .on_click(move |_, window, cx| on_select(window, cx))
 }
 
 /// Shared Kit row; the enclosing viewport revalidates the snapshot on every

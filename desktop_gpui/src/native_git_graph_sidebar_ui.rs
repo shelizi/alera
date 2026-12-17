@@ -267,6 +267,7 @@ impl Workbench {
         self.git_graph_selected_commit = Some(key.oid.clone());
         self.git_branch_compare_loading = false;
         self.git_graph_compare_center = true;
+        self.git_graph_compare_all = false;
         self.git_graph_compare_selected = None;
         self.reset_center_branch_patch();
         self.git_graph_compare_scope = key.scope.clone();

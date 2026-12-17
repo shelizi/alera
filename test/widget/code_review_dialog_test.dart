@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/features/ai_assist/application/ai_assist_agent_runner.dart';
 import 'package:alera/src/features/ai_assist/application/ai_assist_errors.dart';
 import 'package:alera/src/features/ai_assist/domain/ai_assist_settings.dart';
@@ -10,6 +11,7 @@ import 'package:alera/src/features/code_review/presentation/code_review_dialog.d
 import 'package:alera/src/features/reading_diff/domain/reading_diff_models.dart';
 import 'package:alera/src/rust/api/reading_diff.dart' as rust;
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _request = ReadingDiffRequest(
@@ -121,7 +123,7 @@ CodeReviewService _service(
     onLoad?.call(request);
     return Uint8List.fromList(utf8.encode(_patch));
   },
-  compilerFactory: (diff, _) async => _FixtureCompiler(diff),
+  compilerFactory: (diff, _, {String? locale}) async => _FixtureCompiler(diff),
 );
 
 void main() {
@@ -265,4 +267,78 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test('forwards responseLocale to compiler and scopes cache by locale', () async {
+    final runner = _Runner();
+    final seenLocales = <String?>[];
+    final service = CodeReviewService(
+      runner: runner,
+      loadPatch: (_) async => Uint8List.fromList(utf8.encode(_patch)),
+      compilerFactory: (diff, _, {String? locale}) async {
+        seenLocales.add(locale);
+        return _FixtureCompiler(diff);
+      },
+    );
+    const zhTwRequest = ReadingDiffRequest(
+      workspacePath: '/repo',
+      commitOid: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      parentOid: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+      filePath: 'src/a.dart',
+      settings: AiAssistSettings(),
+      responseLocale: 'zh-TW',
+    );
+    const jaRequest = ReadingDiffRequest(
+      workspacePath: '/repo',
+      commitOid: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      parentOid: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+      filePath: 'src/a.dart',
+      settings: AiAssistSettings(),
+      responseLocale: 'ja',
+    );
+    final first = await service.prepare(zhTwRequest);
+    await service.generate(first, runId: service.newRunId());
+    final second = await service.prepare(jaRequest);
+    expect(seenLocales, ['zh-TW', 'ja']);
+    expect(service.cached(first), isNotNull);
+    expect(service.cached(second), isNull);
+  });
+
+  testWidgets('review dialog localizes UI copy in Traditional Chinese', (
+    tester,
+  ) async {
+    final runner = _Runner();
+    final service = _service(runner);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh', 'TW'),
+        supportedLocales: supportedAleraLocales,
+        localizationsDelegates: const [
+          AleraLocalizationsDelegate(),
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        home: Scaffold(
+          body: CodeReviewDialog(
+            service: service,
+            request: const ReadingDiffRequest(
+              workspacePath: '/repo',
+              commitOid: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+              parentOid: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+              settings: AiAssistSettings(),
+              responseLocale: 'zh-TW',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('AI 程式碼審查'), findsOneWidget);
+    expect(find.text('所有變更檔案'), findsOneWidget);
+    expect(find.text('執行審查'), findsOneWidget);
+    await tester.tap(find.text('執行審查'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 項審查結果'), findsOneWidget);
+    expect(find.text('高 · Guard removed'), findsOneWidget);
+    expect(find.text('src/a.dart:5 (變更後)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

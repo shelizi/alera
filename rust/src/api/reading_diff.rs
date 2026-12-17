@@ -1,6 +1,6 @@
 use alera_core::reading_diff;
 use alera_core::reading_diff::committed_review::{
-    prepare_committed_review, PreparedReview, ReviewKind, CODE_REVIEW_SCHEMA,
+    prepare_committed_review_with_locale, PreparedReview, ReviewKind, CODE_REVIEW_SCHEMA,
     MAX_REVIEW_REPLY_BYTES,
 };
 
@@ -60,13 +60,15 @@ pub struct ClassicCodeReviewMetadata {
 pub fn prepare_classic_code_review(
     diff: Vec<u8>,
     prompt_limit: u32,
+    locale: Option<String>,
 ) -> Result<ClassicCodeReviewSession, ReadingDiffError> {
     Ok(ClassicCodeReviewSession {
-        prepared: prepare_committed_review(
+        prepared: prepare_committed_review_with_locale(
             diff,
             ReviewKind::CodeReview,
             prompt_limit as usize,
             "",
+            locale.as_deref(),
         )?,
     })
 }

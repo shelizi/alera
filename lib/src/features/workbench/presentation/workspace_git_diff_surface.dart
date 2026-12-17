@@ -566,6 +566,14 @@ class _WorkspaceGitDiffSurfaceState
     return true;
   }
 
+  String _activeResponseLocaleTag() {
+    final l10n = context.aleraLocalizations;
+    if (l10n.isTraditionalChinese) return 'zh-TW';
+    if (l10n.isSimplifiedChinese) return 'zh-CN';
+    if (l10n.isJapanese) return 'ja';
+    return 'en';
+  }
+
   ReadingDiffRequest _readingDiffRequest({bool ignoreCache = false}) {
     final scope = widget.tab.gitDiffScope;
     final sourceControlScope = _sourceControlScope;
@@ -583,6 +591,7 @@ class _WorkspaceGitDiffSurfaceState
       area: scope == WorkspaceGitDiffScope.file ? widget.tab.gitDiffArea : null,
       commitOid: _isCommitBackedDiff ? widget.tab.gitDiffCommitOid : null,
       parentOid: _isCommitBackedDiff ? widget.tab.gitDiffParentOid : null,
+      responseLocale: _activeResponseLocaleTag(),
       ignoreCache: ignoreCache,
     );
   }

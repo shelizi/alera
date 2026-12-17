@@ -7,6 +7,8 @@ use std::path::{Component, Path, PathBuf};
 
 const MAX_FILES: usize = 128;
 const MAX_PREVIEW_BYTES: usize = 48 * 1024;
+const MAX_ALL_PREVIEW_BYTES: usize = 256 * 1024;
+const MAX_RAW_AI_DIFF_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompareDirection {
@@ -909,6 +911,195 @@ fn diff_compared_file_checked(
     Ok(result)
 }
 
+fn comparison_trees<'repo>(
+    repo: &'repo Repository,
+    comparison: &BranchFileComparison,
+) -> Result<(Option<git2::Tree<'repo>>, git2::Tree<'repo>), String> {
+    let source =
+        if comparison.basis == ComparisonBasis::CommitParent && comparison.source_oid.is_empty() {
+            None
+        } else {
+            Some(
+                repo.find_commit(
+                    Oid::from_str(&comparison.source_oid)
+                        .map_err(|_| "Invalid comparison source ID")?,
+                )
+                .and_then(|commit| commit.tree())
+                .map_err(|error| error.to_string())?,
+            )
+        };
+    let target = repo
+        .find_commit(
+            Oid::from_str(&comparison.target_oid).map_err(|_| "Invalid comparison target ID")?,
+        )
+        .and_then(|commit| commit.tree())
+        .map_err(|error| error.to_string())?;
+    Ok((source, target))
+}
+
+fn full_comparison_diff<'repo>(
+    repo: &'repo Repository,
+    source: Option<&git2::Tree<'_>>,
+    target: &git2::Tree<'_>,
+    check: &impl Fn() -> Result<(), String>,
+) -> Result<git2::Diff<'repo>, String> {
+    let mut options = DiffOptions::new();
+    options.context_lines(3);
+    let mut diff = repo
+        .diff_tree_to_tree(source, Some(target), Some(&mut options))
+        .map_err(|error| error.to_string())?;
+    check()?;
+    if diff.deltas().len() <= 512 {
+        let mut find = DiffFindOptions::new();
+        find.renames(true).rename_limit(200);
+        diff.find_similar(Some(&mut find))
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(diff)
+}
+
+/// Show a bounded multi-file patch across all changed files in the pinned
+/// immutable comparison, never touching the working tree or index.
+pub fn diff_all_compared_files_cancellable(
+    root: &Path,
+    comparison: &BranchFileComparison,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<String, String> {
+    let cancelled = || cancel.load(std::sync::atomic::Ordering::Acquire);
+    let check = || {
+        if cancelled() {
+            Err("Committed preview cancelled".to_owned())
+        } else {
+            Ok(())
+        }
+    };
+    check()?;
+    if comparison.files.is_empty() {
+        return Ok(String::new());
+    }
+    let repo = repo_at(root)?;
+    let (source, target) = comparison_trees(&repo, comparison)?;
+    check()?;
+    let diff = full_comparison_diff(&repo, source.as_ref(), &target, &check)?;
+    check()?;
+    let mut result = format!(
+        "{}\nAll changes ({})\n\n",
+        comparison.title(),
+        comparison.files.len()
+    );
+    let mut truncated = false;
+    let printed = diff.print(DiffFormat::Patch, |_, _, line| {
+        if cancelled() {
+            return false;
+        }
+        if result.len() >= MAX_ALL_PREVIEW_BYTES {
+            truncated = true;
+            return true;
+        }
+        if matches!(line.origin(), '+' | '-' | ' ') {
+            result.push(line.origin());
+        }
+        let content = String::from_utf8_lossy(line.content());
+        let room = MAX_ALL_PREVIEW_BYTES.saturating_sub(result.len());
+        let mut boundary = room.min(content.len());
+        while !content.is_char_boundary(boundary) {
+            boundary -= 1;
+        }
+        result.push_str(&content[..boundary]);
+        truncated |= boundary < content.len();
+        true
+    });
+    check()?;
+    printed.map_err(|error| error.to_string())?;
+    if truncated {
+        result.push_str("\n... preview truncated");
+    }
+    Ok(result)
+}
+
+/// Build the exact raw unified diff (no UI header prefix, up to 4 MiB) for AI
+/// Reading Diff or AI Code Review on either one selected file or all files.
+pub fn raw_compared_diff_cancellable(
+    root: &Path,
+    comparison: &BranchFileComparison,
+    index: Option<usize>,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<Vec<u8>, String> {
+    let cancelled = || cancel.load(std::sync::atomic::Ordering::Acquire);
+    let check = || {
+        if cancelled() {
+            Err("Committed preview cancelled".to_owned())
+        } else {
+            Ok(())
+        }
+    };
+    check()?;
+    let selected = match index {
+        Some(idx) => {
+            let item = comparison
+                .files
+                .get(idx)
+                .ok_or("Comparison file index is stale")?;
+            for path in [item.old_path.as_deref(), item.new_path.as_deref()]
+                .into_iter()
+                .flatten()
+            {
+                if !safe_git_path(path) {
+                    return Err("Unsafe Git comparison path".into());
+                }
+            }
+            Some(item)
+        }
+        None => None,
+    };
+    let repo = repo_at(root)?;
+    let (source, target) = comparison_trees(&repo, comparison)?;
+    check()?;
+    let diff = if let Some(selected) = selected {
+        if let Some(narrow) = scoped_file_diff(&repo, source.as_ref(), &target, selected)? {
+            narrow
+        } else {
+            full_comparison_diff(&repo, source.as_ref(), &target, &check)?
+        }
+    } else {
+        full_comparison_diff(&repo, source.as_ref(), &target, &check)?
+    };
+    check()?;
+    if let Some(selected) = selected {
+        if !diff.deltas().any(|delta| matches_delta(selected, &delta)) {
+            return Err("Comparison file changed; refresh before preview".into());
+        }
+    }
+    let mut out = Vec::new();
+    let mut exceeded = false;
+    let printed = diff.print(DiffFormat::Patch, |delta, _, line| {
+        if cancelled() {
+            return false;
+        }
+        if let Some(selected) = selected {
+            if !matches_delta(selected, &delta) {
+                return true;
+            }
+        }
+        let extra = usize::from(matches!(line.origin(), '+' | '-' | ' ')) + line.content().len();
+        if out.len().saturating_add(extra) > MAX_RAW_AI_DIFF_BYTES {
+            exceeded = true;
+            return false;
+        }
+        if matches!(line.origin(), '+' | '-' | ' ') {
+            out.push(line.origin() as u8);
+        }
+        out.extend_from_slice(line.content());
+        true
+    });
+    check()?;
+    if exceeded {
+        return Err("Committed diff exceeds 4 MiB; select individual files.".into());
+    }
+    printed.map_err(|error| error.to_string())?;
+    Ok(out)
+}
+
 const MAX_FULL_FILE_BYTES: usize = 256 * 1024;
 const MAX_PAGED_FULL_FILE_BYTES: usize = 4 * 1024 * 1024;
 
@@ -1087,6 +1278,15 @@ impl CommittedFileProjection {
             full_error: truncated.then(|| "Git patch was truncated; full-file preview is unavailable".into()),
             ..Self::default()
         }
+    }
+
+    /// Multi-file projection across all changed files. Full-file blob expansion
+    /// is single-file only and intentionally stays unavailable here.
+    pub fn differences_all(patch: &str) -> Self {
+        let mut projection = Self::differences(patch);
+        projection.full_deferred = false;
+        projection.full_error = None;
+        projection
     }
 
     /// Upgrade the existing immutable changed-row projection. Arc clones

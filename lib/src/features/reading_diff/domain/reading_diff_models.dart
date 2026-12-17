@@ -15,6 +15,7 @@ class const ReadingDiffRequest({
   final String? commitOid,
   final String? parentOid,
   final String? baseRef,
+  final String? responseLocale,
   final bool ignoreCache = false,
 });
 

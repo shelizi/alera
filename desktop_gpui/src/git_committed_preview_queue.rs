@@ -13,6 +13,7 @@ pub struct CommittedPreviewRequest {
     pub root: PathBuf,
     pub snapshot: Arc<BranchFileComparison>,
     pub index: usize,
+    pub all_files: bool,
     pub center: bool,
     pub original: bool,
     pub full: bool,
@@ -38,6 +39,7 @@ impl CommittedPreviewRequest {
             root,
             snapshot,
             index,
+            all_files: false,
             center,
             original,
             full: false,
@@ -48,13 +50,37 @@ impl CommittedPreviewRequest {
         }
     }
 
+    pub fn new_all(
+        generation: u64,
+        ticket: u64,
+        root: PathBuf,
+        snapshot: Arc<BranchFileComparison>,
+        center: bool,
+    ) -> Self {
+        Self {
+            generation,
+            ticket,
+            root,
+            snapshot,
+            index: 0,
+            all_files: true,
+            center,
+            original: false,
+            full: false,
+            page: None,
+            search_page: false,
+            change_ordinal: None,
+            cancel: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
     pub fn with_full(mut self, full: bool) -> Self {
-        self.full = self.center && !self.original && full;
+        self.full = self.center && !self.original && !self.all_files && full;
         self
     }
 
     pub fn with_page(mut self, page: usize) -> Self {
-        if self.center && !self.original {
+        if self.center && !self.original && !self.all_files {
             self.full = true;
             self.page = Some(page);
         }
@@ -106,6 +132,7 @@ impl CommittedPreviewRequest {
         ticket: u64,
         snapshot: &Arc<BranchFileComparison>,
         index: usize,
+        all_files: bool,
         center: bool,
         original: bool,
     ) -> bool {
@@ -113,7 +140,8 @@ impl CommittedPreviewRequest {
             && self.generation == generation
             && self.ticket == ticket
             && Arc::ptr_eq(&self.snapshot, snapshot)
-            && self.index == index
+            && self.all_files == all_files
+            && (all_files || self.index == index)
             && self.center == center
             && self.original == original
     }
@@ -141,7 +169,20 @@ impl CommittedPreviewQueue {
         self.running
             .iter()
             .chain(self.pending.iter())
-            .any(|request| request.matches(generation, ticket, snapshot, index, center, original))
+            .any(|request| request.matches(generation, ticket, snapshot, index, false, center, original))
+    }
+
+    pub fn contains_all(
+        &self,
+        generation: u64,
+        ticket: u64,
+        snapshot: &Arc<BranchFileComparison>,
+        center: bool,
+    ) -> bool {
+        self.running
+            .iter()
+            .chain(self.pending.iter())
+            .any(|request| request.matches(generation, ticket, snapshot, 0, true, center, false))
     }
 
     /// Explicit page navigation owns the viewport until its worker finishes.

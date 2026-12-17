@@ -87,6 +87,7 @@ class ReadingDiffService({
       preparation: compiler,
       customInstructions: instructions,
       maxBytes: promptLimit - readingDiffRepairReserveBytes,
+      responseLocale: request.responseLocale,
     );
     if (oversizedChunk != null) {
       throw AiAssistException(
@@ -101,6 +102,7 @@ class ReadingDiffService({
       effort: effort,
       instructions: instructions,
       customCommand: request.settings.customCommand,
+      responseLocale: request.responseLocale,
       rawDiff: rawDiff,
     );
     return ReadingDiffPreparation(
@@ -159,6 +161,7 @@ class ReadingDiffService({
           customInstructions: preparation.request.settings.instructionsFor(
             .readingDiff,
           ),
+          responseLocale: preparation.request.responseLocale,
         );
         var plan = await _runPlan(preparation, lane, chunk.index, prompt);
         rust.ReadingDiffCompileResult result;
@@ -344,6 +347,7 @@ Future<String> buildReadingDiffCacheKey({
   required String? effort,
   required String instructions,
   required String customCommand,
+  String? responseLocale,
   required List<int> rawDiff,
 }) {
   final identity = jsonEncode(<String, Object?>{
@@ -354,6 +358,8 @@ Future<String> buildReadingDiffCacheKey({
     'effort': effort,
     'instructions': instructions,
     'customCommand': agentType == null ? customCommand.trim() : null,
+    if (responseLocale != null && responseLocale.isNotEmpty)
+      'responseLocale': responseLocale,
   });
   return Isolate.run(() => _hashReadingDiffCacheKey(identity, rawDiff));
 }

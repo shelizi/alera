@@ -11,12 +11,14 @@ Future<int?> firstOversizedReadingDiffPromptChunk({
   required rust.ReadingDiffPreparation preparation,
   required String customInstructions,
   required int maxBytes,
+  String? responseLocale,
 }) {
   return Isolate.run(
     () => _firstOversizedReadingDiffPromptChunk(
       preparation: preparation,
       customInstructions: customInstructions,
       maxBytes: maxBytes,
+      responseLocale: responseLocale,
     ),
   );
 }
@@ -25,12 +27,14 @@ int? _firstOversizedReadingDiffPromptChunk({
   required rust.ReadingDiffPreparation preparation,
   required String customInstructions,
   required int maxBytes,
+  String? responseLocale,
 }) {
   for (final chunk in preparation.chunks) {
     final prompt = buildReadingDiffPrompt(
       preparation: preparation,
       chunk: chunk,
       customInstructions: customInstructions,
+      responseLocale: responseLocale,
     );
     if (utf8.encode(prompt).length > maxBytes) {
       return chunk.index.toInt();
@@ -39,11 +43,45 @@ int? _firstOversizedReadingDiffPromptChunk({
   return null;
 }
 
+String? readingDiffResponseLanguageInstruction(String? localeTag) {
+  final raw = localeTag?.trim();
+  if (raw == null || raw.isEmpty) {
+    return null;
+  }
+  final normalized = raw.replaceAll('_', '-').toLowerCase();
+  final parts = normalized.split('-');
+  final language = parts.first;
+  if (language == 'zh') {
+    final secondary = parts.length > 1 ? parts[1] : '';
+    if (secondary == 'hans' ||
+        secondary == 'cn' ||
+        secondary == 'sg' ||
+        secondary == 'my') {
+      return 'Write all natural-language text (such as the summary) in Simplified Chinese (简体中文). Keep JSON keys, coordinates, file paths, and code identifiers exact.';
+    }
+    return 'Write all natural-language text (such as the summary) in Traditional Chinese (繁體中文). Keep JSON keys, coordinates, file paths, and code identifiers exact.';
+  }
+  if (language == 'ja') {
+    return 'Write all natural-language text (such as the summary) in Japanese (日本語). Keep JSON keys, coordinates, file paths, and code identifiers exact.';
+  }
+  if (language == 'en') {
+    return 'Write all natural-language text (such as the summary) in English. Keep JSON keys, coordinates, file paths, and code identifiers exact.';
+  }
+  return null;
+}
+
 String buildReadingDiffPrompt({
   required rust.ReadingDiffPreparation preparation,
   required rust.ReadingDiffChunk chunk,
   required String customInstructions,
+  String? responseLocale,
 }) {
+  final languageInstruction = readingDiffResponseLanguageInstruction(
+    responseLocale,
+  );
+  final languageLine = languageInstruction == null
+      ? ''
+      : '\n$languageInstruction';
   return '''
 You are preparing a non-applicable reading diff. Return only one JSON object matching the supplied schema.
 
@@ -61,7 +99,7 @@ The original numbered unified diff below is immutable. Line numbers before `|` a
 - fold: inclusive ranges of at least two rows within one hunk and one diff marker;
 - summary: one concise sentence describing the behavioral change.
 
-Never remove or alter file headers, hunk headers, rename/copy metadata, mode metadata, binary markers, no-newline markers, or format-patch trailers. Keep moved code symmetric. Keep Python decorators, suite owners, delimiter boundaries, and definitions needed by retained rows. Imports are elided deterministically by Alera and do not need plan entries. Prefer retaining uncertain lines. The Rust compiler rejects invented text and is the final authority.
+Never remove or alter file headers, hunk headers, rename/copy metadata, mode metadata, binary markers, no-newline markers, or format-patch trailers. Keep moved code symmetric. Keep Python decorators, suite owners, delimiter boundaries, and definitions needed by retained rows. Imports are elided deterministically by Alera and do not need plan entries. Prefer retaining uncertain lines. The Rust compiler rejects invented text and is the final authority.$languageLine
 
 <user_instructions>
 ${customInstructions.trim().isEmpty ? '(none)' : customInstructions.trim()}

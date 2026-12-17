@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
 import 'package:alera/src/features/ai_assist/application/ai_assist_errors.dart';
 import 'package:alera/src/features/code_review/application/code_review_service.dart';
@@ -98,7 +99,7 @@ class _CodeReviewDialogState extends State<CodeReviewDialog> {
       }
     } on AiAssistCanceledException {
       if (mounted && _runId == runId) {
-        setState(() => _error = 'Code Review canceled.');
+        setState(() => _error = context.tr('Code Review canceled.'));
       }
     } catch (error) {
       if (mounted && _runId == runId) {
@@ -131,13 +132,21 @@ class _CodeReviewDialogState extends State<CodeReviewDialog> {
 
   String _message(Object error) => error is AiAssistException
       ? error.message
-      : 'Could not prepare or generate Code Review.';
+      : context.tr('Could not prepare or generate Code Review.');
+
+  String _severityLabel(BuildContext context, CodeReviewSeverity severity) =>
+      switch (severity) {
+        CodeReviewSeverity.critical => context.tr('Critical'),
+        CodeReviewSeverity.high => context.tr('High'),
+        CodeReviewSeverity.medium => context.tr('Medium'),
+        CodeReviewSeverity.low => context.tr('Low'),
+      };
 
   @override
   Widget build(BuildContext context) {
     final preparation = _preparation;
     final result = _result;
-    final scope = widget.request.filePath ?? 'All changed files';
+    final scope = widget.request.filePath ?? context.tr('All changed files');
     final height = MediaQuery.sizeOf(context).height;
     final visible =
         result?.findings
@@ -147,7 +156,7 @@ class _CodeReviewDialogState extends State<CodeReviewDialog> {
             .toList(growable: false) ??
         const <CodeReviewFinding>[];
     return AlertDialog(
-      title: const Text('AI Code Review'),
+      title: Text(context.tr('AI Code Review')),
       content: SizedBox(
         width: 720,
         height: (height * 0.62).clamp(160.0, 560.0),
@@ -164,24 +173,26 @@ class _CodeReviewDialogState extends State<CodeReviewDialog> {
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
                   const SizedBox(height: 8),
-                  const Text(
-                    'Review uses the original committed diff, not the current working tree or condensed preview. '
-                    'The selected Agent receives the diff only. It does not modify code. '
-                    'Binary and metadata-only changes are not reviewed, and findings require human verification.',
+                  Text(
+                    context.tr(
+                      'Review uses the original committed diff, not the current working tree or condensed preview. '
+                      'The selected Agent receives the diff only. It does not modify code. '
+                      'Binary and metadata-only changes are not reviewed, and findings require human verification.',
+                    ),
                   ),
                   if (preparation != null) ...[
                     const SizedBox(height: 8),
                     Text(
                       '${agentDisplayName(preparation.agentType)} · '
-                      '${preparation.model.isEmpty ? 'Agent default' : preparation.model} · '
-                      '${preparation.chunks.length} chunks · '
+                      '${preparation.model.isEmpty ? context.tr('Agent default') : preparation.model} · '
+                      '${preparation.chunks.length} ${context.tr('chunks')} · '
                       '${(preparation.rawBytes / 1024).toStringAsFixed(1)} KiB',
                     ),
                   ],
                   if (_preparing) ...[
                     const SizedBox(height: 12),
                     const LinearProgressIndicator(),
-                    const Text('Preparing committed diff…'),
+                    Text(context.tr('Preparing committed diff...')),
                   ],
                   if (_running && preparation != null) ...[
                     const SizedBox(height: 12),
@@ -190,8 +201,14 @@ class _CodeReviewDialogState extends State<CodeReviewDialog> {
                     ),
                     Text(
                       _canceling
-                          ? 'Canceling…'
-                          : 'Reviewed $_completed / ${preparation.chunks.length} chunks',
+                          ? context.tr('Canceling...')
+                          : context.trTemplate(
+                              'Reviewed {completed} / {total} chunks',
+                              <String, String>{
+                                'completed': '$_completed',
+                                'total': '${preparation.chunks.length}',
+                              },
+                            ),
                     ),
                   ],
                   if (_error != null) ...[
@@ -207,35 +224,41 @@ class _CodeReviewDialogState extends State<CodeReviewDialog> {
                       !_preparing &&
                       !_running &&
                       _error == null)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 12),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
                       child: Text(
-                        'Select Run review to send the diff to the configured Agent.',
+                        context.tr(
+                          'Select Run review to send the diff to the configured Agent.',
+                        ),
                       ),
                     ),
                   if (result != null) ...[
                     const Divider(),
                     Text(
-                      '${result.findings.length} findings${_cached ? ' · Cached' : ''}',
+                      '${context.trTemplate('{count} findings', <String, String>{'count': '${result.findings.length}'})}'
+                      '${_cached ? ' · ${context.tr('Cached')}' : ''}',
                       style: Theme.of(context).textTheme.titleSmall,
                     ),
                     if (result.skippedChunks > 0)
                       Text(
-                        '${result.skippedChunks} chunks without textual changes were skipped.',
+                        context.trTemplate(
+                          '{count} chunks without textual changes were skipped.',
+                          <String, String>{'count': '${result.skippedChunks}'},
+                        ),
                       ),
                     if (result.findings.isNotEmpty)
                       Wrap(
                         spacing: 6,
                         children: [
                           ChoiceChip(
-                            label: const Text('All'),
+                            label: Text(context.tr('All')),
                             selected: _severity == null,
                             onSelected: (_) => setState(() => _severity = null),
                           ),
                           for (final severity in CodeReviewSeverity.values)
                             ChoiceChip(
                               label: Text(
-                                '${severity.name} '
+                                '${_severityLabel(context, severity)} '
                                 '(${result.findings.where((item) => item.severity == severity).length})',
                               ),
                               selected: _severity == severity,
@@ -245,9 +268,11 @@ class _CodeReviewDialogState extends State<CodeReviewDialog> {
                         ],
                       ),
                     if (result.findings.isEmpty)
-                      const Text(
-                        'No actionable findings were returned for the reviewed textual diff. '
-                        'This is not a guarantee that the changes are defect-free.',
+                      Text(
+                        context.tr(
+                          'No actionable findings were returned for the reviewed textual diff. '
+                          'This is not a guarantee that the changes are defect-free.',
+                        ),
                       ),
                   ],
                 ],
@@ -265,7 +290,7 @@ class _CodeReviewDialogState extends State<CodeReviewDialog> {
                   children: [
                     const SizedBox(height: 12),
                     Text(
-                      'Review summaries',
+                      context.tr('Review summaries'),
                       style: Theme.of(context).textTheme.titleSmall,
                     ),
                     for (final summary in result.summaries)
@@ -282,12 +307,12 @@ class _CodeReviewDialogState extends State<CodeReviewDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
+          child: Text(context.tr('Close')),
         ),
         if (_running)
           TextButton(
             onPressed: _canceling ? null : _cancel,
-            child: const Text('Cancel review'),
+            child: Text(context.tr('Cancel review')),
           )
         else if (!_preparing)
           FilledButton(
@@ -298,10 +323,10 @@ class _CodeReviewDialogState extends State<CodeReviewDialog> {
                   ),
             child: Text(
               preparation == null
-                  ? 'Retry preparation'
+                  ? context.tr('Retry preparation')
                   : result == null
-                  ? 'Run review'
-                  : 'Run again',
+                  ? context.tr('Run review')
+                  : context.tr('Run again'),
             ),
           ),
       ],
@@ -317,6 +342,16 @@ class _FindingTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final anchor = finding.anchor;
+    final severityLabel = switch (finding.severity) {
+      CodeReviewSeverity.critical => context.tr('Critical'),
+      CodeReviewSeverity.high => context.tr('High'),
+      CodeReviewSeverity.medium => context.tr('Medium'),
+      CodeReviewSeverity.low => context.tr('Low'),
+    };
+    final sideLabel = switch (anchor.side) {
+      CodeReviewSide.before => context.tr('before'),
+      CodeReviewSide.after => context.tr('after'),
+    };
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 4),
       child: Padding(
@@ -325,12 +360,12 @@ class _FindingTile extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${finding.severity.name.toUpperCase()} · ${finding.title}',
+              '${severityLabel.toUpperCase()} · ${finding.title}',
               style: Theme.of(context).textTheme.titleSmall,
             ),
             const SizedBox(height: 4),
             SelectableText(
-              '${anchor.path}:${anchor.line} (${anchor.side.name})',
+              '${anchor.path}:${anchor.line} ($sideLabel)',
               style: Theme.of(context).textTheme.labelMedium
                   ?.copyWith(fontFamily: 'JetBrains Mono'),
             ),
@@ -342,7 +377,7 @@ class _FindingTile extends StatelessWidget {
               style: const TextStyle(fontFamily: 'JetBrains Mono'),
             ),
             const SizedBox(height: 6),
-            SelectableText('Suggested fix: ${finding.suggestion}'),
+            SelectableText('${context.tr('Suggested fix')}: ${finding.suggestion}'),
           ],
         ),
       ),

@@ -13,9 +13,11 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 Future<ClassicCodeReviewSession> prepareClassicCodeReview({
   required List<int> diff,
   required int promptLimit,
+  String? locale,
 }) => RustLib.instance.api.crateApiReadingDiffPrepareClassicCodeReview(
   diff: diff,
   promptLimit: promptLimit,
+  locale: locale,
 );
 
 Future<Uint8List> gitReadingDiffPatch({

@@ -9,7 +9,7 @@ use alera_gpui_desktop::git_file_split_diff::{
     align_git_file_patch, project_unified_patch, FullFilePageInfo, GitSplitDiffView,
 };
 use alera_gpui_desktop::native_i18n::tr;
-use crate::native_compared_file_ui::{compared_file_row, matches_comparison_snapshot, ComparedFileAction, ComparedFileStatus, CommittedFilePickerResults};
+use crate::native_compared_file_ui::{compared_all_files_row, compared_file_row, matches_comparison_snapshot, ComparedFileAction, ComparedFileStatus, CommittedFilePickerResults};
 
 /// Parsed once by the comparison background reader; uniform-list renders
 /// these owned rows without rescanning the Git patch on every GPUI frame.
@@ -77,6 +77,13 @@ impl CenterBranchPatch {
         }
     }
 
+    fn differences_all(patch: &str) -> Self {
+        Self {
+            projection: CommittedFileProjection::differences_all(patch),
+            ..Self::from_rows(parse_center_branch_patch_rows(patch))
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn with_full(patch: &str, full: Result<GitSplitDiffView, String>) -> Self {
         Self::differences(patch).upgrade_full(full)
@@ -128,18 +135,25 @@ impl CachedGraphPreview {
         request: &alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewRequest,
         base: Option<(String, Arc<CenterBranchPatch>)>,
     ) -> Result<Arc<Self>, String> {
-        use alera_gpui_desktop::git_branch_compare::{diff_compared_file_cancellable, full_compared_file_indexed_preview, original_compared_file};
+        use alera_gpui_desktop::git_branch_compare::{
+            diff_all_compared_files_cancellable, diff_compared_file_cancellable,
+            full_compared_file_indexed_preview, original_compared_file,
+        };
         request.check()?;
         let (text, mut patch) = if let Some((text, patch)) = base {
             (text, (*patch).clone())
         } else {
-            let text = if request.original {
+            let text = if request.all_files {
+                diff_all_compared_files_cancellable(&request.root, &request.snapshot, request.cancellation())
+            } else if request.original {
                 original_compared_file(&request.root, &request.snapshot, request.index)
             } else {
                 diff_compared_file_cancellable(&request.root, &request.snapshot, request.index, request.cancellation())
             }?;
             request.check()?;
-            let patch = if request.center && !request.original {
+            let patch = if request.center && request.all_files {
+                CenterBranchPatch::differences_all(&text)
+            } else if request.center && !request.original {
                 CenterBranchPatch::differences(&text)
             } else if request.center {
                 CenterBranchPatch::parse(&text)
@@ -149,7 +163,7 @@ impl CachedGraphPreview {
             (text, patch)
         };
         request.check()?;
-        if request.full && (patch.full_deferred() || request.page.is_some()) {
+        if !request.all_files && request.full && (patch.full_deferred() || request.page.is_some()) {
             let full = match (request.page, patch.full_index.as_ref()) {
                 (Some(page), Some(index)) => index.page(page, || request.check()).map(|preview| (preview, Some(index.clone()))),
                 _ => full_compared_file_indexed_preview(
@@ -216,6 +230,7 @@ impl CachedGraphPreview {
 
 type PickerCurrent = dyn Fn(&Workbench) -> bool;
 type PickerAction = dyn Fn(&mut Workbench, usize, ComparedFileAction, &mut Context<Workbench>);
+type PickerAllAction = dyn Fn(&mut Workbench, &mut Context<Workbench>);
 
 /// Shared status menu for the inline navigator and the modal picker.
 /// Its state is scoped to one navigator instance, not the workbench.
@@ -223,17 +238,19 @@ pub(super) fn compared_file_status_menu(
     id: impl Into<gpui::ElementId>, status: Rc<std::cell::Cell<ComparedFileStatus>>,
     cx: &mut Context<Workbench>,
 ) -> gpui::AnyElement {
+    let locale = cx.entity().read(cx).settings_menu_locale;
     let owner = cx.entity().downgrade();
-    native_components::select_trigger(id, status.get().label(), false)
+    native_components::select_trigger(id, tr(locale, status.get().label()), false)
         .compact().min_w_0().w_full().h(px(28.))
-        .tooltip("Filter changed files by Git status")
+        .tooltip(tr(locale, "Filter changed files by Git status"))
         .dropdown_menu(move |mut menu, _, _| {
             for choice in ComparedFileStatus::OPTIONS {
                 let status = status.clone();
                 let owner = owner.clone();
+                let text = tr(locale, choice.label());
                 let label = if status.get() == choice {
-                    format!("✓ {}", choice.label())
-                } else { choice.label().to_owned() };
+                    format!("✓ {text}")
+                } else { text };
                 menu = menu.item(gpui_kit::component::menu::PopupMenuItem::new(label)
                     .on_click(move |_,_,cx| {
                         if status.replace(choice) != choice {
@@ -256,7 +273,8 @@ pub(super) struct InlineComparedFileFilter {
 
 impl InlineComparedFileFilter {
     pub(super) fn new(cx: &mut Context<Workbench>) -> Rc<Self> {
-        let input = cx.new(|cx| QuickOpenInput::with_placeholder("Filter changed files", cx));
+        let locale = cx.entity().read(cx).settings_menu_locale;
+        let input = cx.new(|cx| QuickOpenInput::with_placeholder(tr(locale, "Filter changed files"), cx));
         cx.observe(&input, |_,_,cx|cx.notify()).detach();
         Rc::new(Self { input, status: Default::default(), results: Default::default() })
     }
@@ -283,11 +301,12 @@ impl InlineComparedFileFilter {
     }
 
     pub(super) fn controls(&self, scope: &str, count: usize, total: usize, cx: &mut Context<Workbench>) -> gpui::AnyElement {
+        let locale = cx.entity().read(cx).settings_menu_locale;
         native_git_compare_viewport::compare_toolbar_row(scope, &["search","status","count"])
             .flex().flex_col().gap_1().px_1().py_1().min_w_0().flex_shrink_0()
             .child(self.input.clone())
             .child(compared_file_status_menu(scope.to_owned(),self.status.clone(),cx))
-            .child(div().px_1().text_xs().text_color(rgb(MUTED)).child(format!("{count} / {total} files")))
+            .child(div().px_1().text_xs().text_color(rgb(MUTED)).child(format!("{count} / {total} {}", tr(locale, "files"))))
             .into_any_element()
     }
 }
@@ -296,8 +315,10 @@ pub(super) struct CommittedFilePicker {
     pub(super) input: Entity<QuickOpenInput>,
     snapshot: Arc<BranchFileComparison>,
     initial: Option<usize>,
+    show_all: bool,
     current: Box<PickerCurrent>,
     action: Box<PickerAction>,
+    all_action: Box<PickerAllAction>,
     results: std::cell::RefCell<CommittedFilePickerResults>,
     status: Rc<std::cell::Cell<ComparedFileStatus>>,
     scroll: UniformListScrollHandle,
@@ -388,13 +409,29 @@ impl Workbench {
         true
     }
 
+    pub(super) fn choose_committed_picker_all(
+        &mut self, picker: &Rc<CommittedFilePicker>, window: &mut Window, cx: &mut Context<Self>,
+    ) {
+        if !self.committed_picker_is_active(picker) || !(picker.current)(self)
+            || !window.has_active_dialog(cx)
+            || !picker.input.update(cx, |input, cx| input.form_action_ready(window, cx))
+        {
+            return;
+        }
+        self.dismiss_committed_file_picker(picker, cx);
+        window.close_dialog(cx);
+        (picker.all_action)(self, cx);
+        cx.notify();
+    }
+
     /// Narrow panes use a real dialog with the same virtualized Kit file
     /// rows as the inline navigator. Capture the immutable snapshot and
     /// revalidate the owning comparison on every mouse/keyboard action.
     pub(super) fn open_committed_file_picker(
-        &mut self, snapshot: Arc<BranchFileComparison>, selected: Option<usize>,
+        &mut self, snapshot: Arc<BranchFileComparison>, selected: Option<usize>, show_all: bool,
         current: impl Fn(&Self) -> bool + 'static,
         action: impl Fn(&mut Self, usize, ComparedFileAction, &mut Context<Self>) + 'static,
+        on_all: impl Fn(&mut Self, &mut Context<Self>) + 'static,
         window: &mut Window, cx: &mut Context<Self>,
     ) {
         if snapshot.files.is_empty() || !current(self) || window.has_active_dialog(cx) { return; }
@@ -403,7 +440,8 @@ impl Workbench {
         let input = cx.new(|cx| QuickOpenInput::with_placeholder(tr(locale, "Search changed files"), cx));
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
         let picker = Rc::new(CommittedFilePicker {
-            input, snapshot, initial: selected, current: Box::new(current), action: Box::new(action),
+            input, snapshot, initial: selected, show_all, current: Box::new(current),
+            action: Box::new(action), all_action: Box::new(on_all),
             results: Default::default(), status: Default::default(), scroll: UniformListScrollHandle::new(),
             focus_pending: std::cell::Cell::new(true),
         });
@@ -459,8 +497,16 @@ impl Workbench {
                                 })
                             }).collect::<Vec<_>>()
                     })).track_scroll(&picker.scroll).size_full().min_h_0();
-                native_git_compare_viewport::compare_toolbar_row("committed-file-picker", &["search", "status", "count", "list"])
+                let all_picker = picker.clone();
+                let all_owner = cx.entity().downgrade();
+                let all_row = compared_all_files_row("committed-file-picker-all", total, picker.show_all, locale, move |window, cx| {
+                    let _ = all_owner.update(cx, |view, cx| {
+                        view.choose_committed_picker_all(&all_picker, window, cx);
+                    });
+                });
+                native_git_compare_viewport::compare_toolbar_row("committed-file-picker", &["all", "search", "status", "count", "list"])
                     .h(px(height)).w_full().p_2().min_h_0().flex().flex_col().gap_2()
+                    .child(div().border_b_1().border_color(rgb(BORDER)).child(all_row))
                     .child(picker.input.clone())
                     .child(compared_file_status_menu("committed-file-picker-status",picker.status.clone(),cx))
                     .child(div().text_xs().text_color(rgb(MUTED)).child(format!("{count} / {total}")))
@@ -626,6 +672,7 @@ impl Workbench {
         &self, snapshot: Arc<BranchFileComparison>, center: bool, cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let generation = self.workspace_generation;
+        let show_all = center && self.git_graph_compare_all;
         let selected_index = self.git_graph_compare_selected;
         let count = snapshot.files.len();
         let scroll = if center { &self.git_graph_compare_files_scroll } else { &self.git_sidebar_compare_files_scroll };
@@ -640,7 +687,7 @@ impl Workbench {
                     .map(|(index, file)| {
                         let row_snapshot = snapshot.clone();
                         let owner = cx.entity().downgrade();
-                        compared_file_row(index, file, selected_index == Some(index), center,
+                        compared_file_row(index, file, !show_all && selected_index == Some(index), center,
                             move |action, _, cx| {
                                 let _ = owner.update(cx, |view, cx| {
                                     if !view.compared_file_snapshot_is_current(generation, &row_snapshot, center, index) {
@@ -659,6 +706,7 @@ impl Workbench {
     pub(super) fn close_center_branch_compare(&mut self, cx: &mut Context<Self>) {
         self.advance_git_diff_request();
         self.git_graph_compare_center = false;
+        self.git_graph_compare_all = false;
         self.git_graph_compare_selected = None;
         self.reset_center_branch_patch();
         self.git_branch_compare_loading = false;
@@ -699,6 +747,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let comparison = self.git_branch_comparison.clone();
+        let show_all = self.git_graph_compare_all;
         let selected_index = self.git_graph_compare_selected;
         let loading = self.git_branch_compare_loading;
         let preview_loading = self.git_diff_loading;
@@ -706,28 +755,33 @@ impl Workbench {
         let previous_patch = patch.clone();
         let next_patch = patch.clone();
         let generation = self.workspace_generation;
+        let locale = self.settings_menu_locale;
         let compact = self.mixed_panes.has_secondary() || pane_width < 720.;
         let summary = comparison
             .as_ref()
             .map(|c| {
                 if c.basis == ComparisonBasis::CommitParent {
-                    return format!("{} | {} files | read-only", c.title(), c.files.len());
+                    return format!("{} | {} {} | {}", c.title(), c.files.len(), tr(locale, "files"), tr(locale, "Read-only"));
                 }
                 format!(
-                    "{} | {} ahead / {} behind | {} files | read-only",
+                    "{} | {} {} / {} {} | {} {} | {}",
                     c.title(),
                     c.ahead,
+                    tr(locale, "ahead"),
                     c.behind,
-                    c.files.len()
+                    tr(locale, "behind"),
+                    c.files.len(),
+                    tr(locale, "files"),
+                    tr(locale, "Read-only")
                 )
             })
             .unwrap_or_else(|| {
                 if loading {
-                    "Loading committed comparison...".to_owned()
+                    tr(locale, "Loading immutable comparison...")
                 } else {
                     self.git_diff
                         .clone()
-                        .unwrap_or_else(|| "No comparison selected".into())
+                        .unwrap_or_else(|| tr(locale, "No comparison selected"))
                 }
             });
         let selected_branch = comparison.as_ref().filter(|c| matches!(c.basis,ComparisonBasis::BranchTips|ComparisonBasis::MergeBase)).map(|c| c.selected_branch.clone());
@@ -738,38 +792,53 @@ impl Workbench {
         let file_count = comparison.as_ref().map_or(0, |c| c.files.len());
         let inline_files = native_compared_file_ui::committed_files_inline(pane_width);
         let picker_snapshot = comparison.clone();
+        let all_snapshot = comparison.clone();
+        let all_owner = cx.entity().downgrade();
+        let all_row = (file_count > 0 && inline_files).then(|| {
+            compared_all_files_row("git-center-compare-all", file_count, show_all, locale, move |_, cx| {
+                let Some(expected) = all_snapshot.clone() else { return; };
+                let _ = all_owner.update(cx, |view, cx| {
+                    if view.comparison_snapshot_is_current(generation, &expected, true) {
+                        view.preview_git_compared_all(cx);
+                    }
+                });
+            })
+        });
         let list = comparison.as_ref().filter(|_| inline_files).map(|snapshot| self.render_compared_file_list(snapshot.clone(), true, cx))
             .unwrap_or_else(|| div().into_any_element());
         let reverse_snapshot = comparison.clone();
         let ticket = self.git_diff_request;
         let owner = CompareViewportOwner::Graph(ticket);
-        let ready = has_comparison && !preview_loading && !loading && selected_index.is_some();
-        let (full, split) = patch.displayed_modes(self.git_graph_compare_full, self.git_graph_compare_split);
-        let full_available = ready && (patch.projection.full_rows.is_some() || patch.full_deferred());
-        let full_loading = ready && patch.full_deferred() && self.git_graph_compare_full
+        let ready = has_comparison && !preview_loading && !loading && (selected_index.is_some() || show_all);
+        let (full, split) = patch.displayed_modes(!show_all && self.git_graph_compare_full, self.git_graph_compare_split);
+        let full_available = !show_all && ready && (patch.projection.full_rows.is_some() || patch.full_deferred());
+        let full_loading = !show_all && ready && patch.full_deferred() && self.git_graph_compare_full
             && comparison.as_ref().zip(selected_index).is_some_and(|(snapshot, index)| {
                 self.git_graph_preview_queue.contains(generation, ticket, snapshot, index, true, false)
             });
-        let page_info = (ready && full).then_some(patch.full_page).flatten();
+        let page_info = (!show_all && ready && full).then_some(patch.full_page).flatten();
         let page_loading = page_info.is_some()
             && comparison.as_ref().zip(selected_index).is_some_and(|(snapshot, index)| {
                 self.git_graph_preview_queue.contains(generation, ticket, snapshot, index, true, false)
             });
         let page_patch = patch.clone();
-        let full_selected = full || full_loading;
+        let full_selected = !show_all && (full || full_loading);
         let split_available = ready && (full || patch.projection.split_rows.is_some());
         let (reading_bar, reading_body) = if ready { self.center_reading_ui(true,cx) } else { (None,None) };
         let reading_visible = reading_body.is_some();
         let shared_patch = if ready && !reading_visible {
             self.render_committed_projection(&patch, full, split, owner, !inline_files, window, cx)
         } else { None };
-        let locale = self.settings_menu_locale;
         let full_patch = patch.clone();
         let split_patch = patch.clone();
-        let mode_notice = ready.then(|| patch.projection.full_error.clone()).flatten();
-        let file_label = selected_index.and_then(|index| comparison.as_ref()?.files.get(index)).map(|file| file.display_path());
-        let patch_count = if has_comparison && shared_patch.is_none() { patch.rows.len() } else { 0 };
-        let hunk_count = if has_comparison && shared_patch.is_none() { patch.hunks.len() } else { 0 };
+        let mode_notice = (!show_all && ready).then(|| patch.projection.full_error.clone()).flatten();
+        let file_label = if show_all {
+            Some(format!("{} ({file_count})", tr(locale, "All changes")))
+        } else {
+            selected_index.and_then(|index| comparison.as_ref()?.files.get(index)).map(|file| file.display_path())
+        };
+        let patch_count = if has_comparison && !reading_visible && shared_patch.is_none() { patch.rows.len() } else { 0 };
+        let hunk_count = if has_comparison && !reading_visible && shared_patch.is_none() { patch.hunks.len() } else { 0 };
         let active_hunk = self.git_graph_compare_hunk.filter(|index| *index < hunk_count).map_or(0, |index| index + 1);
         let previous_available = patch.hunk_target(self.git_graph_compare_hunk, false).is_some();
         let next_available = patch.hunk_target(self.git_graph_compare_hunk, true).is_some();
@@ -848,12 +917,10 @@ impl Workbench {
                         .py_2()
                         .text_xs()
                         .text_color(rgb(MUTED))
-                        .child("No changed files in this comparison"),
+                        .child(tr(locale, "No changed files")),
                 )
             })
-            .when_some(reading_bar, |panel,bar| panel.child(bar))
-            .when_some(reading_body, |panel,body| panel.child(body))
-            .when(!reading_visible, |panel| panel.child(
+            .child(
                 div().flex().flex_1().min_h_0().min_w_0()
                     .when(file_count > 0 && inline_files, |panel| panel.child(
                         div().id("git-center-compare-files")
@@ -861,8 +928,9 @@ impl Workbench {
                             .max_w(gpui::relative(if compact { 0.32 } else { 0.4 }))
                             .flex_shrink_0().min_h_0().flex().flex_col()
                             .border_r_1().border_color(rgb(BORDER))
+                            .when_some(all_row, |panel, row| panel.child(div().border_b_1().border_color(rgb(BORDER)).child(row)))
                             .child(div().h(px(28.)).flex_shrink_0().px_2().flex().items_center()
-                                .text_xs().text_color(rgb(MUTED)).child(format!("Changed files ({file_count})")))
+                                .text_xs().text_color(rgb(MUTED)).child(format!("{} ({file_count})", tr(locale, "Changed files"))))
                             .child(div().flex_1().min_h_0().min_w_0().child(list))
                     ))
                     .child(
@@ -881,17 +949,19 @@ impl Workbench {
                                 .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(TEXT))
                                     .child(file_label.unwrap_or_default()))
                                 .child(icon_button(
-                                    "git-graph-file-picker", UiIcon::List, "Search and filter changed files", false,
+                                    "git-graph-file-picker", UiIcon::List, tr(locale, "Search changed files"), false,
                                 ).w(px(24.)).h(px(24.)).flex_shrink_0()
                                     .on_click(cx.listener(move |view, _, window, cx| {
                                         let Some(snapshot) = picker_snapshot.clone() else { return; };
                                         let expected = snapshot.clone();
-                                        view.open_committed_file_picker(snapshot, selected_index,
+                                        view.open_committed_file_picker(snapshot, selected_index, show_all,
                                             move |view| view.comparison_snapshot_is_current(generation, &expected, true),
                                             |view, index, action, cx| match action {
                                                 ComparedFileAction::Preview => view.preview_git_compared_file(index, false, cx),
                                                 ComparedFileAction::Original => view.open_git_compared_original_tab(index, cx),
-                                            }, window, cx);
+                                            },
+                                            |view, cx| view.preview_git_compared_all(cx),
+                                            window, cx);
                                     })))
                                 .child(icon_button(
                                     "git-graph-content-toggle",
@@ -926,125 +996,128 @@ impl Workbench {
                                 }))))
                         )
                     })
-                    .when_some(page_info, |pane, page| {
-                        let expected = page_patch.clone();
-                        pane.child(self.render_committed_page_controls("graph", &page_patch, page, page_loading,
-                            move |view, target, cx| view.request_graph_full_page(target, &expected, generation, ticket, cx), cx))
-                    })
-                    .when(full_loading && page_info.is_none(), |pane| {
-                        pane.child(div().px_2().py_1().text_xs().text_color(rgb(MUTED))
-                            .child(tr(locale, "Loading full file...")))
-                    })
-                    .when_some(mode_notice, |pane, notice| {
-                        pane.child(div().px_2().py_1().text_xs().text_color(rgb(MUTED))
-                            .child(format!("Full file unavailable: {notice}")))
-                    })
-                    .when_some(shared_patch, |pane, content| pane.child(content))
-                    .when(!preview_loading && hunk_count > 0, |pane| {
-                        pane.child(
-                            div()
-                                .h(px(30.0))
-                                .flex_shrink_0()
-                                .px_3()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .border_b_1()
-                                .border_color(rgb(BORDER))
-                                .child(div().text_xs().text_color(rgb(MUTED))
-                                    .child(format!("Hunk {active_hunk}/{hunk_count}")))
-                                .child(icon_button(
-                                    "git-center-compare-prev-hunk",
-                                    UiIcon::ChevronUp,
-                                    "Previous committed comparison hunk",
-                                    false,
-                                ).disabled(!previous_available).on_click(cx.listener(move |this, _, _, cx| {
-                                    this.jump_center_branch_compare_hunk(&previous_patch, generation, ticket, false, cx);
-                                })))
-                                .child(icon_button(
-                                    "git-center-compare-next-hunk",
-                                    UiIcon::ChevronDown,
-                                    "Next committed comparison hunk",
-                                    false,
-                                ).disabled(!next_available).on_click(cx.listener(move |this, _, _, cx| {
-                                    this.jump_center_branch_compare_hunk(&next_patch, generation, ticket, true, cx);
-                                }))),
-                        )
-                    })
-                    .when(preview_loading && !loading, |pane| {
-                        pane.child(
-                            div()
-                                .px_3()
-                                .py_1()
-                                .text_xs()
-                                .text_color(rgb(MUTED))
-                                .child("Loading immutable file patch..."),
-                        )
-                    })
-                    .when(!preview_loading && selected_index.is_none(), |pane| {
-                        pane.child(
-                            div()
-                                .px_3()
-                                .py_1()
-                                .text_xs()
-                                .text_color(rgb(MUTED))
-                                .child("Select a changed file to inspect its committed patch"),
-                        )
-                    })
-                    .when(!preview_loading && patch_count > 0, |pane| {
-                        pane.child(
-                            gpui::uniform_list(
-                                "git-center-compare-virtual-lines",
-                                patch_count,
-                                cx.processor(move |view, range: std::ops::Range<usize>, _, _| {
-                                    if view.workspace_generation != generation
-                                        || !view.git_graph_compare_center || !view.git_history_tab_open
-                                        || view.git_diff_loading || view.git_branch_comparison.is_none()
-                                        || !Arc::ptr_eq(&view.git_graph_compare_patch, &patch)
-                                    {
-                                        return Vec::new();
-                                    }
-                                    range
-                                        .filter_map(|index| patch.rows.get(index))
-                                        .map(|line| {
-                                            div()
-                                                .h(px(21.0))
-                                                .px_2()
-                                                .flex()
-                                                .items_center()
-                                                .gap_1()
-                                                .font_family("JetBrains Mono")
-                                                .text_xs()
-                                                .whitespace_nowrap()
-                                                .when(line.hunk.is_some(), |row| {
-                                                    row.bg(rgb(0x28364a))
-                                                })
-                                                .child(div().w(px(44.0)).flex_shrink_0()
-                                                    .text_color(rgb(MUTED))
-                                                    .child(line.old.map_or_else(String::new, |n| n.to_string())))
-                                                .child(div().w(px(44.0)).flex_shrink_0()
-                                                    .text_color(rgb(MUTED))
-                                                    .child(line.new.map_or_else(String::new, |n| n.to_string())))
-                                                .child(div().min_w_0()
-                                                    .text_color(rgb(native_action_dialog_ui::git_patch_line_color(
-                                                        &line.text,
-                                                    )))
-                                                    .child(line.text.clone()))
-                                                .into_any_element()
-                                        })
-                                        .collect::<Vec<_>>()
-                                }),
+                    .when_some(reading_bar, |pane, bar| pane.child(bar))
+                    .when_some(reading_body, |pane, body| pane.child(body))
+                    .when(!reading_visible, |pane| pane
+                        .when_some(page_info, |pane, page| {
+                            let expected = page_patch.clone();
+                            pane.child(self.render_committed_page_controls("graph", &page_patch, page, page_loading,
+                                move |view, target, cx| view.request_graph_full_page(target, &expected, generation, ticket, cx), cx))
+                        })
+                        .when(full_loading && page_info.is_none(), |pane| {
+                            pane.child(div().px_2().py_1().text_xs().text_color(rgb(MUTED))
+                                .child(tr(locale, "Loading full file...")))
+                        })
+                        .when_some(mode_notice, |pane, notice| {
+                            pane.child(div().px_2().py_1().text_xs().text_color(rgb(MUTED))
+                                .child(format!("{}: {notice}", tr(locale, "Full file unavailable"))))
+                        })
+                        .when_some(shared_patch, |pane, content| pane.child(content))
+                        .when(!preview_loading && hunk_count > 0, |pane| {
+                            pane.child(
+                                div()
+                                    .h(px(30.0))
+                                    .flex_shrink_0()
+                                    .px_3()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .border_b_1()
+                                    .border_color(rgb(BORDER))
+                                    .child(div().text_xs().text_color(rgb(MUTED))
+                                        .child(format!("{} {active_hunk}/{hunk_count}", tr(locale, "Hunk"))))
+                                    .child(icon_button(
+                                        "git-center-compare-prev-hunk",
+                                        UiIcon::ChevronUp,
+                                        tr(locale, "Previous hunk"),
+                                        false,
+                                    ).disabled(!previous_available).on_click(cx.listener(move |this, _, _, cx| {
+                                        this.jump_center_branch_compare_hunk(&previous_patch, generation, ticket, false, cx);
+                                    })))
+                                    .child(icon_button(
+                                        "git-center-compare-next-hunk",
+                                        UiIcon::ChevronDown,
+                                        tr(locale, "Next hunk"),
+                                        false,
+                                    ).disabled(!next_available).on_click(cx.listener(move |this, _, _, cx| {
+                                        this.jump_center_branch_compare_hunk(&next_patch, generation, ticket, true, cx);
+                                    }))),
                             )
-                            .flex_1()
-                            .min_h_0()
-                            .w_full()
-                            .px_2()
-                            .py_1()
-                            .track_scroll(&self.git_graph_compare_scroll),
-                        )
-                    }),
+                        })
+                        .when(preview_loading && !loading, |pane| {
+                            pane.child(
+                                div()
+                                    .px_3()
+                                    .py_1()
+                                    .text_xs()
+                                    .text_color(rgb(MUTED))
+                                    .child(tr(locale, "Loading file differences...")),
+                            )
+                        })
+                        .when(!preview_loading && !show_all && selected_index.is_none(), |pane| {
+                            pane.child(
+                                div()
+                                    .px_3()
+                                    .py_1()
+                                    .text_xs()
+                                    .text_color(rgb(MUTED))
+                                    .child(tr(locale, "Select a changed file to inspect its committed patch")),
+                            )
+                        })
+                        .when(!preview_loading && patch_count > 0, |pane| {
+                            pane.child(
+                                gpui::uniform_list(
+                                    "git-center-compare-virtual-lines",
+                                    patch_count,
+                                    cx.processor(move |view, range: std::ops::Range<usize>, _, _| {
+                                        if view.workspace_generation != generation
+                                            || !view.git_graph_compare_center || !view.git_history_tab_open
+                                            || view.git_diff_loading || view.git_branch_comparison.is_none()
+                                            || !Arc::ptr_eq(&view.git_graph_compare_patch, &patch)
+                                        {
+                                            return Vec::new();
+                                        }
+                                        range
+                                            .filter_map(|index| patch.rows.get(index))
+                                            .map(|line| {
+                                                div()
+                                                    .h(px(21.0))
+                                                    .px_2()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap_1()
+                                                    .font_family("JetBrains Mono")
+                                                    .text_xs()
+                                                    .whitespace_nowrap()
+                                                    .when(line.hunk.is_some(), |row| {
+                                                        row.bg(rgb(0x28364a))
+                                                    })
+                                                    .child(div().w(px(44.0)).flex_shrink_0()
+                                                        .text_color(rgb(MUTED))
+                                                        .child(line.old.map_or_else(String::new, |n| n.to_string())))
+                                                    .child(div().w(px(44.0)).flex_shrink_0()
+                                                        .text_color(rgb(MUTED))
+                                                        .child(line.new.map_or_else(String::new, |n| n.to_string())))
+                                                    .child(div().min_w_0()
+                                                        .text_color(rgb(native_action_dialog_ui::git_patch_line_color(
+                                                            &line.text,
+                                                        )))
+                                                        .child(line.text.clone()))
+                                                    .into_any_element()
+                                            })
+                                            .collect::<Vec<_>>()
+                                    }),
+                                )
+                                .flex_1()
+                                .min_h_0()
+                                .w_full()
+                                .px_2()
+                                .py_1()
+                                .track_scroll(&self.git_graph_compare_scroll),
+                            )
+                        }))
                 )
-            ))
+            )
             .into_any_element()
     }
 }

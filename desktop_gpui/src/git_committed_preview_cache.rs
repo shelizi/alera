@@ -15,6 +15,7 @@ struct Entry<T> {
 pub struct CommittedPreviewCache<T> {
     scope: Option<(u64, Arc<BranchFileComparison>)>,
     entries: VecDeque<Entry<T>>,
+    all_preview: Option<Arc<T>>,
     bytes: usize,
     max_entries: usize,
     max_bytes: usize,
@@ -31,6 +32,7 @@ impl<T> CommittedPreviewCache<T> {
         Self {
             scope: None,
             entries: VecDeque::new(),
+            all_preview: None,
             bytes: 0,
             max_entries,
             max_bytes,
@@ -40,6 +42,7 @@ impl<T> CommittedPreviewCache<T> {
     pub fn clear(&mut self) {
         self.scope = None;
         self.entries.clear();
+        self.all_preview = None;
         self.bytes = 0;
     }
 
@@ -55,11 +58,37 @@ impl<T> CommittedPreviewCache<T> {
         self.scope = Some((generation, snapshot.clone()));
     }
 
+    fn valid_scope(&self, generation: u64, snapshot: &Arc<BranchFileComparison>) -> bool {
+        self.scope.as_ref().is_some_and(|(current, expected)| {
+            *current == generation && Arc::ptr_eq(expected, snapshot)
+        })
+    }
+
     fn valid(&self, generation: u64, snapshot: &Arc<BranchFileComparison>, index: usize) -> bool {
-        index < snapshot.files.len()
-            && self.scope.as_ref().is_some_and(|(current, expected)| {
-                *current == generation && Arc::ptr_eq(expected, snapshot)
-            })
+        index < snapshot.files.len() && self.valid_scope(generation, snapshot)
+    }
+
+    pub fn get_all(
+        &self,
+        generation: u64,
+        snapshot: &Arc<BranchFileComparison>,
+    ) -> Option<Arc<T>> {
+        self.valid_scope(generation, snapshot)
+            .then(|| self.all_preview.clone())
+            .flatten()
+    }
+
+    pub fn insert_all(
+        &mut self,
+        generation: u64,
+        snapshot: &Arc<BranchFileComparison>,
+        value: Arc<T>,
+    ) -> bool {
+        if !self.valid_scope(generation, snapshot) {
+            return false;
+        }
+        self.all_preview = Some(value);
+        true
     }
 
     /// Read-only view of the exact immutable comparison's resident previews.

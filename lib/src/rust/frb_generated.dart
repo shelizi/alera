@@ -623,6 +623,7 @@ abstract class RustLibApi extends BaseApi {
   Future<ClassicCodeReviewSession> crateApiReadingDiffPrepareClassicCodeReview({
     required List<int> diff,
     required int promptLimit,
+    String? locale,
   });
 
   Future<ReadingDiffPreparation> crateApiReadingDiffPrepareReadingDiff({
@@ -4682,6 +4683,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Future<ClassicCodeReviewSession> crateApiReadingDiffPrepareClassicCodeReview({
     required List<int> diff,
     required int promptLimit,
+    String? locale,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -4689,6 +4691,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_prim_u_8_loose(diff, serializer);
           sse_encode_u_32(promptLimit, serializer);
+          sse_encode_opt_String(locale, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -4702,7 +4705,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_reading_diff_error,
         ),
         constMeta: kCrateApiReadingDiffPrepareClassicCodeReviewConstMeta,
-        argValues: [diff, promptLimit],
+        argValues: [diff, promptLimit, locale],
         apiImpl: this,
       ),
     );
@@ -4711,7 +4714,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiReadingDiffPrepareClassicCodeReviewConstMeta =>
       const TaskConstMeta(
         debugName: "prepare_classic_code_review",
-        argNames: ["diff", "promptLimit"],
+        argNames: ["diff", "promptLimit", "locale"],
       );
 
   @override

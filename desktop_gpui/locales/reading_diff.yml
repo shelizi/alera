@@ -4,11 +4,21 @@ _version: 2
   zh-TW: "AI 精簡差異"
   zh-CN: "AI 精简差异"
   ja: "AI 差分要約"
+"AI Code Review":
+  en: "AI Code Review"
+  zh-TW: "AI 程式碼審查"
+  zh-CN: "AI 代码审查"
+  ja: "AI コードレビュー"
 "Send diff":
   en: "Send diff"
   zh-TW: "傳送差異"
   zh-CN: "发送差异"
   ja: "差分を送信"
+"Run review":
+  en: "Run review"
+  zh-TW: "執行審查"
+  zh-CN: "运行审查"
+  ja: "レビューを実行"
 "Original diff":
   en: "Original diff"
   zh-TW: "原始差異"
@@ -19,8 +29,288 @@ _version: 2
   zh-TW: "精簡差異"
   zh-CN: "精简差异"
   ja: "要約した差分"
+"Code review":
+  en: "Code review"
+  zh-TW: "程式碼審查"
+  zh-CN: "代码审查"
+  ja: "コードレビュー"
+"Clear":
+  en: "Clear"
+  zh-TW: "清除"
+  zh-CN: "清除"
+  ja: "クリア"
+"Loading...":
+  en: "Loading..."
+  zh-TW: "載入中..."
+  zh-CN: "加载中..."
+  ja: "読み込み中..."
 "Selected file diff":
   en: "Selected file diff"
   zh-TW: "所選檔案的差異"
   zh-CN: "所选文件的差异"
   ja: "選択ファイルの差分"
+"All changes":
+  en: "All changes"
+  zh-TW: "全部"
+  zh-CN: "全部"
+  ja: "すべて"
+"All":
+  en: "All"
+  zh-TW: "全部"
+  zh-CN: "全部"
+  ja: "すべて"
+"Findings":
+  en: "Findings"
+  zh-TW: "審查結果"
+  zh-CN: "审查结果"
+  ja: "指摘事項"
+"Critical":
+  en: "Critical"
+  zh-TW: "嚴重"
+  zh-CN: "严重"
+  ja: "重大"
+"High":
+  en: "High"
+  zh-TW: "高"
+  zh-CN: "高"
+  ja: "高"
+"Medium":
+  en: "Medium"
+  zh-TW: "中"
+  zh-CN: "中"
+  ja: "中"
+"Low":
+  en: "Low"
+  zh-TW: "低"
+  zh-CN: "低"
+  ja: "低"
+"before":
+  en: "before"
+  zh-TW: "變更前"
+  zh-CN: "变更前"
+  ja: "変更前"
+"after":
+  en: "after"
+  zh-TW: "變更後"
+  zh-CN: "变更后"
+  ja: "変更後"
+"Suggested fix":
+  en: "Suggested fix"
+  zh-TW: "建議修正"
+  zh-CN: "建议修复"
+  ja: "修正案"
+"Review summaries":
+  en: "Review summaries"
+  zh-TW: "審查摘要"
+  zh-CN: "审查摘要"
+  ja: "レビュー要約"
+"Skipped chunks without textual changes":
+  en: "Skipped chunks without textual changes"
+  zh-TW: "已略過無文字變更的區塊"
+  zh-CN: "已跳过无文本变更的分块"
+  ja: "テキスト変更のないチャンクをスキップしました"
+"Review uses the original committed diff. Binary and metadata-only changes are not reviewed, and findings require human verification.":
+  en: "Review uses the original committed diff. Binary and metadata-only changes are not reviewed, and findings require human verification."
+  zh-TW: "審查會使用原始已提交差異。二進位與僅中繼資料的變更不會進行審查，所有結果皆須人工確認。"
+  zh-CN: "审查使用原始已提交差异。二进制和仅元数据的变更不会被审查，所有结果均需人工确认。"
+  ja: "レビューには元のコミット差分を使用します。バイナリやメタデータのみの変更は対象外で、結果は人の確認が必要です。"
+"No actionable findings were returned for the reviewed textual diff.":
+  en: "No actionable findings were returned for the reviewed textual diff."
+  zh-TW: "此文字差異未回報需要處理的問題。"
+  zh-CN: "此文本差异未报告需要处理的问题。"
+  ja: "レビューしたテキスト差分では対応が必要な指摘は見つかりませんでした。"
+"No findings match the selected severity.":
+  en: "No findings match the selected severity."
+  zh-TW: "沒有符合所選嚴重程度的結果。"
+  zh-CN: "没有符合所选严重程度的结果。"
+  ja: "選択した重大度に一致する指摘はありません。"
+"Compare Branches":
+  en: "Compare Branches"
+  zh-TW: "比較分支"
+  zh-CN: "比较分支"
+  ja: "ブランチを比較"
+"Compare":
+  en: "Compare"
+  zh-TW: "比較"
+  zh-CN: "比较"
+  ja: "比較"
+"Base branch":
+  en: "Base branch"
+  zh-TW: "基準分支"
+  zh-CN: "基准分支"
+  ja: "ベースブランチ"
+"Compare branch":
+  en: "Compare branch"
+  zh-TW: "比較分支"
+  zh-CN: "比较分支"
+  ja: "比較ブランチ"
+"Select base branch":
+  en: "Select base branch"
+  zh-TW: "選擇基準分支"
+  zh-CN: "选择基准分支"
+  ja: "ベースブランチを選択"
+"Select compare branch":
+  en: "Select compare branch"
+  zh-TW: "選擇比較分支"
+  zh-CN: "选择比较分支"
+  ja: "比較ブランチを選択"
+"Search local or remote branches...":
+  en: "Search local or remote branches..."
+  zh-TW: "搜尋本機或遠端分支..."
+  zh-CN: "搜索本地或远程分支..."
+  ja: "ローカルまたはリモートブランチを検索..."
+"Swap base and compare branches":
+  en: "Swap base and compare branches"
+  zh-TW: "交換基準與比較分支"
+  zh-CN: "交换基准与比较分支"
+  ja: "ベースと比較ブランチを入れ替える"
+"Compare changes on the target branch since its merge base with the base branch (A...B).":
+  en: "Compare changes on the target branch since its merge base with the base branch (A...B)."
+  zh-TW: "比較目標分支自與基準分支的共同祖先以來的變更（A...B）。"
+  zh-CN: "比较目标分支自与基准分支的共同祖先以来的变更（A...B）。"
+  ja: "ベースブランチとのマージベース以降のターゲットブランチの変更を比較します（A...B）。"
+"Choose different branches.":
+  en: "Choose different branches."
+  zh-TW: "請選擇兩個不同的分支。"
+  zh-CN: "请选择两个不同的分支。"
+  ja: "異なるブランチを選択してください。"
+"No matching branches":
+  en: "No matching branches"
+  zh-TW: "沒有符合的分支"
+  zh-CN: "没有匹配的分支"
+  ja: "一致するブランチがありません"
+"Git Graph context changed. Reopen Compare Branches.":
+  en: "Git Graph context changed. Reopen Compare Branches."
+  zh-TW: "Git Graph 內容已變更，請重新開啟比較分支。"
+  zh-CN: "Git Graph 上下文已变更，请重新打开比较分支。"
+  ja: "Git Graph のコンテキストが変更されました。ブランチ比較を開き直してください。"
+"At least two existing branches are required":
+  en: "At least two existing branches are required"
+  zh-TW: "至少需要兩個現有分支"
+  zh-CN: "至少需要两个现有分支"
+  ja: "既存のブランチが 2 つ以上必要です"
+"Close comparison":
+  en: "Close comparison"
+  zh-TW: "關閉比較"
+  zh-CN: "关闭比较"
+  ja: "比較を閉じる"
+"Comparison closed":
+  en: "Comparison closed"
+  zh-TW: "比較已關閉"
+  zh-CN: "比较已关闭"
+  ja: "比較は閉じられました"
+"Loading immutable comparison...":
+  en: "Loading immutable comparison..."
+  zh-TW: "正在載入比較..."
+  zh-CN: "正在加载比较..."
+  ja: "比較を読み込み中..."
+"Loading file differences...":
+  en: "Loading file differences..."
+  zh-TW: "正在載入檔案差異..."
+  zh-CN: "正在加载文件差异..."
+  ja: "ファイル差分を読み込み中..."
+"No changed files":
+  en: "No changed files"
+  zh-TW: "沒有變更的檔案"
+  zh-CN: "没有变更的文件"
+  ja: "変更されたファイルはありません"
+"No textual differences":
+  en: "No textual differences"
+  zh-TW: "沒有文字差異"
+  zh-CN: "没有文本差异"
+  ja: "テキストの差分はありません"
+"No comparison selected":
+  en: "No comparison selected"
+  zh-TW: "未選擇比較"
+  zh-CN: "未选择比较"
+  ja: "比較が選択されていません"
+"Full file unavailable":
+  en: "Full file unavailable"
+  zh-TW: "無法顯示完整檔案"
+  zh-CN: "无法显示完整文件"
+  ja: "ファイル全体を表示できません"
+"Committed differences - read-only":
+  en: "Committed differences - read-only"
+  zh-TW: "已提交差異 - 唯讀"
+  zh-CN: "已提交差异 - 只读"
+  ja: "コミット済み差分 - 読み取り専用"
+"Hunk":
+  en: "Hunk"
+  zh-TW: "區塊"
+  zh-CN: "差异块"
+  ja: "ハンク"
+"Previous hunk":
+  en: "Previous hunk"
+  zh-TW: "上一個區塊"
+  zh-CN: "上一个差异块"
+  ja: "前のハンク"
+"Next hunk":
+  en: "Next hunk"
+  zh-TW: "下一個區塊"
+  zh-CN: "下一个差异块"
+  ja: "次のハンク"
+"files":
+  en: "files"
+  zh-TW: "個檔案"
+  zh-CN: "个文件"
+  ja: "件のファイル"
+"ahead":
+  en: "ahead"
+  zh-TW: "領先"
+  zh-CN: "领先"
+  ja: "先行"
+"behind":
+  en: "behind"
+  zh-TW: "落後"
+  zh-CN: "落后"
+  ja: "遅延"
+"Filter changed files":
+  en: "Filter changed files"
+  zh-TW: "篩選變更檔案"
+  zh-CN: "筛选变更文件"
+  ja: "変更ファイルを絞り込み"
+"Filter changed files by Git status":
+  en: "Filter changed files by Git status"
+  zh-TW: "依 Git 狀態篩選變更檔案"
+  zh-CN: "按 Git 状态筛选变更文件"
+  ja: "Git ステータスで変更ファイルを絞り込み"
+"All statuses":
+  en: "All statuses"
+  zh-TW: "所有狀態"
+  zh-CN: "所有状态"
+  ja: "すべてのステータス"
+"Added (A)":
+  en: "Added (A)"
+  zh-TW: "新增 (A)"
+  zh-CN: "新增 (A)"
+  ja: "追加 (A)"
+"Modified (M)":
+  en: "Modified (M)"
+  zh-TW: "修改 (M)"
+  zh-CN: "修改 (M)"
+  ja: "変更 (M)"
+"Deleted (D)":
+  en: "Deleted (D)"
+  zh-TW: "刪除 (D)"
+  zh-CN: "删除 (D)"
+  ja: "削除 (D)"
+"Renamed (R)":
+  en: "Renamed (R)"
+  zh-TW: "重新命名 (R)"
+  zh-CN: "重命名 (R)"
+  ja: "名前変更 (R)"
+"Copied (C)":
+  en: "Copied (C)"
+  zh-TW: "複製 (C)"
+  zh-CN: "复制 (C)"
+  ja: "コピー (C)"
+"Type changed (T)":
+  en: "Type changed (T)"
+  zh-TW: "類型變更 (T)"
+  zh-CN: "类型变更 (T)"
+  ja: "種類変更 (T)"
+"Select a changed file to inspect its committed patch":
+  en: "Select a changed file to inspect its committed patch"
+  zh-TW: "請選擇變更檔案或「全部」以檢視差異"
+  zh-CN: "请选择变更文件或“全部”以查看差异"
+  ja: "変更ファイルまたは「すべて」を選択して差分を表示します"
