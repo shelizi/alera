@@ -933,12 +933,11 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                     enabled: tab.payload['agentTitleStatus'] != 'generating',
                     onTap: () => Navigator.of(context).pop('generateTitle'),
                   ),
-                if (tab.isTerminal)
-                  ListTile(
-                    leading: const Icon(Icons.close),
-                    title: const MobileText('Close Tab'),
-                    onTap: () => Navigator.of(context).pop('close'),
-                  ),
+                ListTile(
+                  leading: const Icon(Icons.close),
+                  title: const MobileText('Close Tab'),
+                  onTap: () => Navigator.of(context).pop('close'),
+                ),
                 if (others != null && others.targets.isNotEmpty)
                   ListTile(
                     leading: const Icon(Icons.tab_unselected),

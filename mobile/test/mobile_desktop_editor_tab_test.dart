@@ -16,6 +16,7 @@ import 'package:alera_mobile/src/features/workbench/domain/mobile_editor_autosav
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_text_editor_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -811,6 +812,106 @@ void main() {
       );
       expect(files.reads, ['src/a.dart']);
       expect(terminal.attachments, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'selected file tab shows close button and closes without terminating a PTY',
+    (tester) async {
+      final files = _Files();
+      final terminal = await _mount(tester, files);
+      final editorChip = tester.widget<InputChip>(
+        find.byKey(const ValueKey('workspace-tab-chip-editor')),
+      );
+      final termChip = tester.widget<InputChip>(
+        find.byKey(const ValueKey('workspace-tab-chip-term')),
+      );
+      expect(editorChip.onDeleted, isNotNull);
+      expect(termChip.onDeleted, isNull);
+
+      await tester.tap(find.byTooltip('Close Tab'));
+      await tester.pumpAndSettle();
+      expect(find.text('Close Tab'), findsOneWidget);
+      expect(find.text('Unsaved changes will be lost.'), findsNothing);
+      await tester.tap(find.widgetWithText(FilledButton, 'Close'));
+      await tester.pumpAndSettle();
+
+      expect(terminal.calls, contains('removeTab editor'));
+      expect(
+        terminal.calls.where((call) => call.startsWith('terminate ')),
+        isEmpty,
+      );
+      expect(
+        find.byKey(const ValueKey('workspace-tab-chip-editor')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'long-press and secondary tap on file tab offer Close Tab and clear local draft',
+    (tester) async {
+      final files = _Files();
+      final terminal = await _mount(tester, files);
+      await tester.enterText(_field, 'unsaved edit');
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Unsaved file edits'), findsOneWidget);
+
+      await _select(tester, 'Terminal');
+      final editorChip = tester.widget<InputChip>(
+        find.byKey(const ValueKey('workspace-tab-chip-editor')),
+      );
+      expect(editorChip.onDeleted, isNull);
+
+      await tester.tap(
+        find.byKey(const ValueKey('workspace-tab-chip-editor')),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Close Tab'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      await tester.longPress(
+        find.byKey(const ValueKey('workspace-tab-chip-editor')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Close Tab'));
+      await tester.pumpAndSettle();
+      expect(find.text('Unsaved changes will be lost.'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('workspace-tab-chip-editor')),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('Unsaved file edits'), findsOneWidget);
+
+      await tester.longPress(
+        find.byKey(const ValueKey('workspace-tab-chip-editor')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Close Tab'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Close'));
+      await tester.pumpAndSettle();
+
+      expect(terminal.calls, contains('removeTab editor'));
+      expect(
+        terminal.calls.where((call) => call.startsWith('terminate ')),
+        isEmpty,
+      );
+      expect(
+        find.byKey(const ValueKey('workspace-tab-chip-editor')),
+        findsNothing,
+      );
+      expect(find.byTooltip('Unsaved file edits'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Leave with unsaved files?'), findsNothing);
+      expect(find.text('Open workspace'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

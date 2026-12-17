@@ -188,6 +188,7 @@ class const _TabChip({
     final colors = theme.colorScheme;
     return GestureDetector(
       onLongPress: readOnly ? null : () => onActions(tab),
+      onSecondaryTap: readOnly ? null : () => onActions(tab),
       child: InputChip(
         key: ValueKey('workspace-tab-chip-${tab.id}'),
         // Selection must remain distinct from the Agent's run-state avatar,
@@ -258,9 +259,7 @@ class const _TabChip({
         onSelected: interactive && !readOnly ? (_) => onSelect(tab) : null,
         // Only the open tab offers Close: on an unselected chip the target sits
         // next to the one that selects it, and the two are a thumb-width apart.
-        onDeleted: !readOnly && tab.isTerminal && selected
-            ? () => onClose(tab)
-            : null,
+        onDeleted: !readOnly && selected ? () => onClose(tab) : null,
         deleteButtonTooltipMessage: mobileText(context, 'Close Tab'),
       ),
     );

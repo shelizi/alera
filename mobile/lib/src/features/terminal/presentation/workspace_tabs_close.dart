@@ -227,11 +227,29 @@ extension _WorkspaceTabsClose on _WorkspaceTabsScreenState {
     if (!mounted || _closingTabs || _savingEditors.isNotEmpty) return;
     final scope = _scope;
     final epoch = _scopeEpoch;
+    final hasUnsavedEditorDraft =
+        tab.kind == 'editor' &&
+        _editorDrafts.keys.any(
+          (key) =>
+              key.host == scope.$1 &&
+              key.workspace == scope.$2 &&
+              key.tab == tab.id,
+        );
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const MobileText('Close Tab'),
-        content: Text(tab.displayTitle),
+        content: hasUnsavedEditorDraft
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(tab.displayTitle),
+                  const SizedBox(height: AleraTokens.spaceSm),
+                  const MobileText('Unsaved changes will be lost.'),
+                ],
+              )
+            : Text(tab.displayTitle),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -244,7 +262,10 @@ extension _WorkspaceTabsClose on _WorkspaceTabsScreenState {
         ],
       ),
     );
-    if (confirmed != true || !_sameScope(scope, epoch)) {
+    if (confirmed != true ||
+        !_sameScope(scope, epoch) ||
+        _closingTabs ||
+        _savingEditors.isNotEmpty) {
       return;
     }
     final tabsController = ref.read(
@@ -254,12 +275,28 @@ extension _WorkspaceTabsClose on _WorkspaceTabsScreenState {
       final closed = await tabsController.closeTab(tab);
       if (!closed || !_sameScope(scope, epoch)) return;
       _drafts.remove(tab.id);
+      final removedEditorDraft = _editorDrafts.keys.any(
+        (key) =>
+            key.host == scope.$1 &&
+            key.workspace == scope.$2 &&
+            key.tab == tab.id,
+      );
+      if (removedEditorDraft) {
+        _editorDrafts.removeWhere(
+          (key, _) =>
+              key.host == scope.$1 &&
+              key.workspace == scope.$2 &&
+              key.tab == tab.id,
+        );
+      }
       _visits.forgetTab(scope, tab.id);
       if (_rememberedSelection?.tabId == tab.id) _rememberedSelection = null;
       _replayCache.invalidateTabs([_cacheKey(tab.id)]);
-      if (mounted && _selectedTabId == tab.id) {
+      if (mounted && (_selectedTabId == tab.id || removedEditorDraft)) {
         setState(() {
-          _selectedTabId = null;
+          if (_selectedTabId == tab.id) {
+            _selectedTabId = null;
+          }
         });
       }
     } on Object catch (error, stackTrace) {

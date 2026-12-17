@@ -111,7 +111,12 @@ class _GraphRuntime implements MobileRuntimeClient {
   }) async {
     expect(savedBranchSupported, isTrue);
     expect(savedRef, 'feature/topic');
-    requests.add((workspaceId, MobileGitBranchScope.all, 'saved:$savedRef', limit));
+    requests.add((
+      workspaceId,
+      MobileGitBranchScope.all,
+      'saved:$savedRef',
+      limit,
+    ));
     final pending = nextSaved;
     nextSaved = null;
     if (pending != null) return pending.future;
@@ -161,13 +166,14 @@ class _GraphRuntime implements MobileRuntimeClient {
 /// beyond the original page instead of merely repainting the first 60.
 class _PagedSavedGraphRuntime extends _GraphRuntime {
   _PagedSavedGraphRuntime({required this.refreshSupported})
-      : super(savedBranchSupported: true);
+    : super(savedBranchSupported: true);
 
   final bool refreshSupported;
   final refreshBases = <MobileWorkspaceGitHistory>[];
   final pageOffsets = <int>[];
   static const selected = MobileGitSelectedBranch(
-    name: 'feature/topic', remote: false,
+    name: 'feature/topic',
+    remote: false,
   );
   static String oid(int n) => n.toRadixString(16).padLeft(40, '0');
   static MobileWorkspaceGitCommit row(int n) => MobileWorkspaceGitCommit(
@@ -197,7 +203,9 @@ class _PagedSavedGraphRuntime extends _GraphRuntime {
       paged: true,
       refs: [
         MobileWorkspaceGitRef(
-          name: selected.name, remote: false, commitId: all.first.id,
+          name: selected.name,
+          remote: false,
+          commitId: all.first.id,
         ),
       ],
       commits: List.unmodifiable(all.sublist(offset, end)),
@@ -220,7 +228,12 @@ class _PagedSavedGraphRuntime extends _GraphRuntime {
     int limit = 60,
   }) async {
     expect(savedRef, selected.name);
-    requests.add((workspaceId, MobileGitBranchScope.all, 'saved:$savedRef', limit));
+    requests.add((
+      workspaceId,
+      MobileGitBranchScope.all,
+      'saved:$savedRef',
+      limit,
+    ));
     final pending = nextSaved;
     nextSaved = null;
     return pending != null ? pending.future : page(limit: limit);
@@ -236,7 +249,10 @@ class _PagedSavedGraphRuntime extends _GraphRuntime {
   }) async {
     if (selectedBranch == null) {
       return super.loadWorkspaceGitHistoryPage(
-        workspaceId, scope: scope, limit: limit, cursor: cursor,
+        workspaceId,
+        scope: scope,
+        limit: limit,
+        cursor: cursor,
       );
     }
     expect(selectedBranch.matches(selected), isTrue);
@@ -257,7 +273,12 @@ class _PagedSavedGraphRuntime extends _GraphRuntime {
     expect(savedRef, selected.name);
     expect(previous.snapshot?.count, previous.commits.length);
     refreshBases.add(previous);
-    requests.add((workspaceId, MobileGitBranchScope.all, 'refresh:$savedRef', limit));
+    requests.add((
+      workspaceId,
+      MobileGitBranchScope.all,
+      'refresh:$savedRef',
+      limit,
+    ));
     final pending = nextSaved;
     nextSaved = null;
     return pending != null ? pending.future : previous;
@@ -973,162 +994,171 @@ void main() {
   });
 
   for (final savedBranchSupported in [false, true]) {
-  testWidgets(
-    'desktop Git Graph opens in the tab strip without attaching a PTY (saved branch: $savedBranchSupported)',
-    (tester) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final runtime = _GraphRuntime(savedBranchSupported: savedBranchSupported);
-      final samples = <Map<String, Object?>>[];
-      final perf = MobileGitHistoryPerf(
-        nowUs: () => tester.binding.clock.now().microsecondsSinceEpoch,
-        emit: samples.add,
-      );
-      final client = _GraphTabClient()
-        ..tabs = [
-          fakeTab(id: 'term', title: 'Terminal'),
-          const WorkspaceTabSummary(
-            id: 'graph',
-            workspaceId: 'workspace-1',
-            kind: 'gitHistory',
-            title: 'Commit Graph',
-            payload: {},
-          ),
-          const WorkspaceTabSummary(
-            id: 'branch',
-            workspaceId: 'workspace-1',
-            kind: 'gitHistory',
-            title: 'Saved branch',
-            payload: {
-              'gitHistoryAllBranches': false,
-              'gitHistorySelectedRef': 'feature/topic',
-            },
-          ),
-          const WorkspaceTabSummary(
-            id: 'file',
-            workspaceId: 'workspace-1',
-            kind: 'gitHistory',
-            title: 'File history',
-            payload: {'gitHistoryFilePath': 'src/main.dart'},
-          ),
-        ];
-      addTearDown(client.dispose);
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            terminalClientProvider('host-1')
-                .overrideWith((ref) async => client),
-            workspaceClientProvider('host-1')
-                .overrideWith((ref) async => client),
-            hostConnectionControllerProvider.overrideWith2(
-              (_) => _GraphConnection(runtime),
+    testWidgets(
+      'desktop Git Graph opens in the tab strip without attaching a PTY (saved branch: $savedBranchSupported)',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final runtime = _GraphRuntime(
+          savedBranchSupported: savedBranchSupported,
+        );
+        final samples = <Map<String, Object?>>[];
+        final perf = MobileGitHistoryPerf(
+          nowUs: () => tester.binding.clock.now().microsecondsSinceEpoch,
+          emit: samples.add,
+        );
+        final client = _GraphTabClient()
+          ..tabs = [
+            fakeTab(id: 'term', title: 'Terminal'),
+            const WorkspaceTabSummary(
+              id: 'graph',
+              workspaceId: 'workspace-1',
+              kind: 'gitHistory',
+              title: 'Commit Graph',
+              payload: {},
             ),
-            mobileGitHistoryPerfProvider.overrideWithValue(perf),
-          ],
-          child: const MaterialApp(
-            home: WorkspaceTabsScreen(
-              hostId: 'host-1',
-              initialTabId: 'graph',
-              selectFallbackTab: false,
-              workspace: WorkspaceSummary(
-                id: 'workspace-1',
-                projectId: 'project-1',
-                name: 'Workspace',
-                path: '/repo',
+            const WorkspaceTabSummary(
+              id: 'branch',
+              workspaceId: 'workspace-1',
+              kind: 'gitHistory',
+              title: 'Saved branch',
+              payload: {
+                'gitHistoryAllBranches': false,
+                'gitHistorySelectedRef': 'feature/topic',
+              },
+            ),
+            const WorkspaceTabSummary(
+              id: 'file',
+              workspaceId: 'workspace-1',
+              kind: 'gitHistory',
+              title: 'File history',
+              payload: {'gitHistoryFilePath': 'src/main.dart'},
+            ),
+          ];
+        addTearDown(client.dispose);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              terminalClientProvider('host-1')
+                  .overrideWith((ref) async => client),
+              workspaceClientProvider('host-1')
+                  .overrideWith((ref) async => client),
+              hostConnectionControllerProvider.overrideWith2(
+                (_) => _GraphConnection(runtime),
+              ),
+              mobileGitHistoryPerfProvider.overrideWithValue(perf),
+            ],
+            child: const MaterialApp(
+              home: WorkspaceTabsScreen(
+                hostId: 'host-1',
+                initialTabId: 'graph',
+                selectFallbackTab: false,
+                workspace: WorkspaceSummary(
+                  id: 'workspace-1',
+                  projectId: 'project-1',
+                  name: 'Workspace',
+                  path: '/repo',
+                ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(WorkspaceGitHistoryScreen), findsOneWidget);
-      expect(find.byType(TerminalTabView), findsNothing);
-      expect(find.text('A real commit'), findsOneWidget);
-      expect(runtime.requests, [
-        ('workspace-1', MobileGitBranchScope.all, null, 60),
-      ]);
-      expect(client.attachments, isEmpty);
-      expect(find.text('2/4'), findsOneWidget);
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(WorkspaceGitHistoryScreen), findsOneWidget);
+        expect(find.byType(TerminalTabView), findsNothing);
+        expect(find.text('A real commit'), findsOneWidget);
+        expect(runtime.requests, [
+          ('workspace-1', MobileGitBranchScope.all, null, 60),
+        ]);
+        expect(client.attachments, isEmpty);
+        expect(find.text('2/4'), findsOneWidget);
 
-      // Controlled per-client delay on the actual Graph widget path.
-      runtime.readDelay = const Duration(milliseconds: 200);
-      samples.clear();
-      // Graph navigation uses the title to avoid stealing graph lane panning.
-      await tester.timedDragFrom(
-        tester.getCenter(find.text('Workspace')),
-        const Offset(-110, 0),
-        const Duration(milliseconds: 500),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('3/4'), findsOneWidget);
-      expect(runtime.requests.skip(1), [
-        if (savedBranchSupported)
-          ('workspace-1', MobileGitBranchScope.all, 'saved:feature/topic', 60)
-        else ...[
-          ('workspace-1', MobileGitBranchScope.all, null, 1),
-          ('workspace-1', MobileGitBranchScope.all, 'feature/topic', 60),
-        ],
-      ]);
-      expect(find.text('A real commit'), findsOneWidget);
-      expect(client.attachments, isEmpty);
+        // Controlled per-client delay on the actual Graph widget path.
+        runtime.readDelay = const Duration(milliseconds: 200);
+        samples.clear();
+        // Graph navigation uses the title to avoid stealing graph lane panning.
+        await tester.timedDragFrom(
+          tester.getCenter(find.text('Workspace')),
+          const Offset(-110, 0),
+          const Duration(milliseconds: 500),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('3/4'), findsOneWidget);
+        expect(runtime.requests.skip(1), [
+          if (savedBranchSupported)
+            ('workspace-1', MobileGitBranchScope.all, 'saved:feature/topic', 60)
+          else ...[
+            ('workspace-1', MobileGitBranchScope.all, null, 1),
+            ('workspace-1', MobileGitBranchScope.all, 'feature/topic', 60),
+          ],
+        ]);
+        expect(find.text('A real commit'), findsOneWidget);
+        expect(client.attachments, isEmpty);
 
-      final measured = samples.single;
-      expect(measured['entry'], 'graphOpen');
-      expect(measured['outcome'], 'ok');
-      expect(measured['clientCalls'], savedBranchSupported ? 1 : 2);
-      expect(measured['clientWaitUs'], savedBranchSupported ? 200000 : 400000);
-      expect(measured['firstFrameCached'], isFalse);
-      expect(measured['firstFrameUs'], measured['freshFrameUs']);
-      expect(measured['freshFrameUs'] as int,
-          greaterThanOrEqualTo(savedBranchSupported ? 200000 : 400000));
-      debugPrint('Saved graph cold controlled timing (modern=$savedBranchSupported): $measured');
-      runtime.readDelay = null;
+        final measured = samples.single;
+        expect(measured['entry'], 'graphOpen');
+        expect(measured['outcome'], 'ok');
+        expect(measured['clientCalls'], savedBranchSupported ? 1 : 2);
+        expect(
+          measured['clientWaitUs'],
+          savedBranchSupported ? 200000 : 400000,
+        );
+        expect(measured['firstFrameCached'], isFalse);
+        expect(measured['firstFrameUs'], measured['freshFrameUs']);
+        expect(
+          measured['freshFrameUs'] as int,
+          greaterThanOrEqualTo(savedBranchSupported ? 200000 : 400000),
+        );
+        debugPrint(
+          'Saved graph cold controlled timing (modern=$savedBranchSupported): $measured',
+        );
+        runtime.readDelay = null;
 
-      await tester.timedDragFrom(
-        tester.getCenter(find.text('Workspace')),
-        const Offset(-110, 0),
-        const Duration(milliseconds: 500),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.textContaining('File history and nested repository graphs'),
-        findsOneWidget,
-      );
-      expect(
-        runtime.requests.length,
-        savedBranchSupported ? 2 : 3,
-        reason: 'do not substitute repository history for file history',
-      );
-      expect(client.attachments, isEmpty);
+        await tester.timedDragFrom(
+          tester.getCenter(find.text('Workspace')),
+          const Offset(-110, 0),
+          const Duration(milliseconds: 500),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('File history and nested repository graphs'),
+          findsOneWidget,
+        );
+        expect(
+          runtime.requests.length,
+          savedBranchSupported ? 2 : 3,
+          reason: 'do not substitute repository history for file history',
+        );
+        expect(client.attachments, isEmpty);
 
-      await tester.ensureVisible(find.text('Terminal'));
-      await tester.tap(find.text('Terminal'));
-      await tester.pumpAndSettle();
-      expect(find.byType(TerminalTabView), findsOneWidget);
-      expect(client.attachments.map((item) => item.tabId), ['term']);
-      await tester.ensureVisible(find.text('Commit Graph'));
-      await tester.tap(find.text('Commit Graph'));
-      await tester.pumpAndSettle();
-      expect(find.byType(WorkspaceGitHistoryScreen), findsOneWidget);
-      expect(find.byType(TerminalTabView), findsNothing);
-      expect(client.attachments.map((item) => item.tabId), ['term']);
-      expect(runtime.requests.last, (
-        'workspace-1',
-        MobileGitBranchScope.all,
-        null,
-        60,
-      ));
-      expect(
-        client.calls.where((call) => call.startsWith('terminate ')),
-        isEmpty,
-      );
+        await tester.ensureVisible(find.text('Terminal'));
+        await tester.tap(find.text('Terminal'));
+        await tester.pumpAndSettle();
+        expect(find.byType(TerminalTabView), findsOneWidget);
+        expect(client.attachments.map((item) => item.tabId), ['term']);
+        await tester.ensureVisible(find.text('Commit Graph'));
+        await tester.tap(find.text('Commit Graph'));
+        await tester.pumpAndSettle();
+        expect(find.byType(WorkspaceGitHistoryScreen), findsOneWidget);
+        expect(find.byType(TerminalTabView), findsNothing);
+        expect(client.attachments.map((item) => item.tabId), ['term']);
+        expect(runtime.requests.last, (
+          'workspace-1',
+          MobileGitBranchScope.all,
+          null,
+          60,
+        ));
+        expect(
+          client.calls.where((call) => call.startsWith('terminate ')),
+          isEmpty,
+        );
 
-      await tester.pumpWidget(const SizedBox.shrink());
-      expect(tester.takeException(), isNull);
-    },
-  );
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   for (final outcome in [
@@ -1139,7 +1169,9 @@ void main() {
     'connection replaced before revisit',
     'connection replaced during revisit',
   ]) {
-    testWidgets('saved graph revisit revalidates once ($outcome)', (tester) async {
+    testWidgets('saved graph revisit revalidates once ($outcome)', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -1156,11 +1188,16 @@ void main() {
       final client = _GraphTabClient()
         ..tabs = [
           const WorkspaceTabSummary(
-            id: 'graph', workspaceId: 'workspace-1', kind: 'gitHistory',
-            title: 'All Graph', payload: {},
+            id: 'graph',
+            workspaceId: 'workspace-1',
+            kind: 'gitHistory',
+            title: 'All Graph',
+            payload: {},
           ),
           const WorkspaceTabSummary(
-            id: 'branch', workspaceId: 'workspace-1', kind: 'gitHistory',
+            id: 'branch',
+            workspaceId: 'workspace-1',
+            kind: 'gitHistory',
             title: 'Saved branch',
             payload: {
               'gitHistoryAllBranches': false,
@@ -1172,20 +1209,27 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            terminalClientProvider('host-1').overrideWith((ref) async => client),
-            workspaceClientProvider('host-1').overrideWith((ref) async => client),
+            terminalClientProvider('host-1')
+                .overrideWith((ref) async => client),
+            workspaceClientProvider('host-1')
+                .overrideWith((ref) async => client),
             hostConnectionControllerProvider.overrideWith2(
-              (_) => _GraphConnection(runtime, currentClient: () => activeRuntime),
+              (_) =>
+                  _GraphConnection(runtime, currentClient: () => activeRuntime),
             ),
             mobileGitReadCacheProvider.overrideWithValue(cache),
             mobileGitHistoryPerfProvider.overrideWithValue(perf),
           ],
           child: const MaterialApp(
             home: WorkspaceTabsScreen(
-              hostId: 'host-1', initialTabId: 'branch', selectFallbackTab: false,
+              hostId: 'host-1',
+              initialTabId: 'branch',
+              selectFallbackTab: false,
               workspace: WorkspaceSummary(
-                id: 'workspace-1', projectId: 'project-1',
-                name: 'Workspace', path: '/repo',
+                id: 'workspace-1',
+                projectId: 'project-1',
+                name: 'Workspace',
+                path: '/repo',
               ),
             ),
           ),
@@ -1196,6 +1240,8 @@ void main() {
         ('workspace-1', MobileGitBranchScope.all, 'saved:feature/topic', 60),
       ]);
       expect(find.text('A real commit'), findsOneWidget);
+      await tester.ensureVisible(find.text('All Graph'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('All Graph'));
       await tester.pumpAndSettle();
       expect(runtime.requests.length, 2);
@@ -1206,6 +1252,7 @@ void main() {
         activeRuntime = _GraphRuntime(savedBranchSupported: true);
         container.invalidate(hostConnectionControllerProvider('host-1'));
       }
+
       if (outcome == 'connection replaced before revisit') {
         replaceConnection();
         await tester.pumpAndSettle();
@@ -1218,13 +1265,18 @@ void main() {
       if (outcome == 'expired') {
         now = now.add(const Duration(minutes: 6));
       }
+      await tester.ensureVisible(find.text('Saved branch'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Saved branch'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump();
       expect(requestRuntime.requests.length, expectedRequests);
       expect(requestRuntime.requests.last, (
-        'workspace-1', MobileGitBranchScope.all, 'saved:feature/topic', 60,
+        'workspace-1',
+        MobileGitBranchScope.all,
+        'saved:feature/topic',
+        60,
       ));
       final screen = find.byType(WorkspaceGitHistoryScreen);
       State? previewState;
@@ -1236,15 +1288,23 @@ void main() {
       } else {
         expect(screen, findsOneWidget);
         expect(find.text('A real commit'), findsOneWidget);
-        expect(find.text('Showing previous history · Updating…'), findsOneWidget);
+        expect(
+          find.text('Showing previous history · Updating…'),
+          findsOneWidget,
+        );
         previewState = tester.state(screen);
         expect(
-          tester.widgetList<IgnorePointer>(
-            find.ancestor(of: screen, matching: find.byType(IgnorePointer)),
-          ).any((widget) => widget.ignoring),
+          tester
+              .widgetList<IgnorePointer>(
+                find.ancestor(of: screen, matching: find.byType(IgnorePointer)),
+              )
+              .any((widget) => widget.ignoring),
           isTrue,
         );
-        await tester.tap(find.byTooltip('Refresh Git History'), warnIfMissed: false);
+        await tester.tap(
+          find.byTooltip('Refresh Git History'),
+          warnIfMissed: false,
+        );
         await tester.pump();
         expect(requestRuntime.requests.length, expectedRequests);
       }
@@ -1254,10 +1314,12 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         expect(screen, findsNothing);
         expect(find.text('A real commit'), findsNothing);
-        pending.complete(requestRuntime._page(
-          MobileGitBranchScope.all,
-          const MobileGitSelectedBranch(name: 'feature/topic', remote: false),
-        ));
+        pending.complete(
+          requestRuntime._page(
+            MobileGitBranchScope.all,
+            const MobileGitSelectedBranch(name: 'feature/topic', remote: false),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(find.textContaining('connection changed'), findsOneWidget);
         final failed = samples.single;
@@ -1273,17 +1335,21 @@ void main() {
         await tester.pump();
         expect(screen, findsNothing);
         expect(activeRuntime.requests.length, beforeRetry + 1);
-        retry.complete(activeRuntime._page(
-          MobileGitBranchScope.all,
-          const MobileGitSelectedBranch(name: 'feature/topic', remote: false),
-        ));
+        retry.complete(
+          activeRuntime._page(
+            MobileGitBranchScope.all,
+            const MobileGitSelectedBranch(name: 'feature/topic', remote: false),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(screen, findsOneWidget);
         expect(find.text('A real commit'), findsOneWidget);
         expect(activeRuntime.requests.length, beforeRetry + 1);
         expect(requestRuntime.requests.length, expectedRequests);
       } else if (outcome == 'missing') {
-        pending.completeError(StateError('Saved Git branch is missing or ambiguous.'));
+        pending.completeError(
+          StateError('Saved Git branch is missing or ambiguous.'),
+        );
         await tester.pumpAndSettle();
         expect(find.textContaining('missing or ambiguous'), findsOneWidget);
         final failed = samples.single;
@@ -1296,41 +1362,71 @@ void main() {
         runtime.nextSaved = retry;
         await tester.tap(find.text('Retry'));
         await tester.pump();
-        expect(screen, findsNothing, reason: 'invalid branch cache is discarded');
+        expect(
+          screen,
+          findsNothing,
+          reason: 'invalid branch cache is discarded',
+        );
         expect(runtime.requests.length, 4);
-        retry.complete(runtime._page(
-          MobileGitBranchScope.all,
-          const MobileGitSelectedBranch(name: 'feature/topic', remote: false),
-        ));
+        retry.complete(
+          runtime._page(
+            MobileGitBranchScope.all,
+            const MobileGitSelectedBranch(name: 'feature/topic', remote: false),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(find.text('A real commit'), findsOneWidget);
       } else {
         final remote = outcome == 'changed branch';
-        pending.complete(MobileWorkspaceGitHistory(
-          branch: 'main', branchScope: 'all', paged: true, truncated: false,
-          selectedBranch: MobileGitSelectedBranch(name: 'feature/topic', remote: remote),
-          refs: [
-            MobileWorkspaceGitRef(name: 'feature/topic', commitId: 'def', remote: remote),
-          ],
-          commits: const [
-            MobileWorkspaceGitCommit(
-              id: 'def', summary: 'New verified commit', message: 'New verified commit',
-              author: 'Author', timestamp: 11, parents: [],
+        pending.complete(
+          MobileWorkspaceGitHistory(
+            branch: 'main',
+            branchScope: 'all',
+            paged: true,
+            truncated: false,
+            selectedBranch: MobileGitSelectedBranch(
+              name: 'feature/topic',
+              remote: remote,
             ),
-          ],
-        ));
+            refs: [
+              MobileWorkspaceGitRef(
+                name: 'feature/topic',
+                commitId: 'def',
+                remote: remote,
+              ),
+            ],
+            commits: const [
+              MobileWorkspaceGitCommit(
+                id: 'def',
+                summary: 'New verified commit',
+                message: 'New verified commit',
+                author: 'Author',
+                timestamp: 11,
+                parents: [],
+              ),
+            ],
+          ),
+        );
         await tester.pumpAndSettle();
         expect(find.text('New verified commit'), findsOneWidget);
         expect(find.text('A real commit'), findsNothing);
         expect(find.text('Showing previous history · Updating…'), findsNothing);
-        expect(tester.widget<WorkspaceGitHistoryScreen>(screen).initialBranch!.remote, remote);
+        expect(
+          tester
+              .widget<WorkspaceGitHistoryScreen>(screen)
+              .initialBranch!
+              .remote,
+          remote,
+        );
         if (previewState != null) {
           expect(identical(tester.state(screen), previewState), !remote);
         }
         expect(
-          tester.widgetList<IgnorePointer>(
-            find.ancestor(of: screen, matching: find.byType(IgnorePointer)),
-          ).any((widget) => widget.ignoring),
+          tester
+              .widgetList<IgnorePointer>(
+                find.ancestor(of: screen, matching: find.byType(IgnorePointer)),
+              )
+              .any((widget) => widget.ignoring),
           isFalse,
         );
         expect(requestRuntime.requests.length, expectedRequests);
@@ -1346,7 +1442,9 @@ void main() {
         } else {
           expect(measured['firstFrameUs'], measured['freshFrameUs']);
         }
-        debugPrint('Saved graph revisit controlled timing ($outcome): $measured');
+        debugPrint(
+          'Saved graph revisit controlled timing ($outcome): $measured',
+        );
       }
       await tester.pumpWidget(const SizedBox.shrink());
       expect(tester.takeException(), isNull);
@@ -1354,12 +1452,16 @@ void main() {
   }
 
   for (final outcome in ['unchanged', 'advanced', 'legacy']) {
-    testWidgets('saved graph preserves loaded page depth ($outcome)', (tester) async {
+    testWidgets('saved graph preserves loaded page depth ($outcome)', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final runtime = _PagedSavedGraphRuntime(refreshSupported: outcome != 'legacy');
+      final runtime = _PagedSavedGraphRuntime(
+        refreshSupported: outcome != 'legacy',
+      );
       final cache = MobileGitReadCache();
       final samples = <Map<String, Object?>>[];
       final perf = MobileGitHistoryPerf(
@@ -1367,17 +1469,24 @@ void main() {
         emit: samples.add,
       );
       const MobileGitReadKey key = (
-        host: 'host-1', workspace: 'workspace-1', view: 'history',
+        host: 'host-1',
+        workspace: 'workspace-1',
+        view: 'history',
         perspective: ('savedBranch', 'feature/topic', 60),
       );
       final client = _GraphTabClient()
         ..tabs = [
           const WorkspaceTabSummary(
-            id: 'graph', workspaceId: 'workspace-1', kind: 'gitHistory',
-            title: 'All Graph', payload: {},
+            id: 'graph',
+            workspaceId: 'workspace-1',
+            kind: 'gitHistory',
+            title: 'All Graph',
+            payload: {},
           ),
           const WorkspaceTabSummary(
-            id: 'branch', workspaceId: 'workspace-1', kind: 'gitHistory',
+            id: 'branch',
+            workspaceId: 'workspace-1',
+            kind: 'gitHistory',
             title: 'Saved branch',
             payload: {
               'gitHistoryAllBranches': false,
@@ -1389,8 +1498,10 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            terminalClientProvider('host-1').overrideWith((ref) async => client),
-            workspaceClientProvider('host-1').overrideWith((ref) async => client),
+            terminalClientProvider('host-1')
+                .overrideWith((ref) async => client),
+            workspaceClientProvider('host-1')
+                .overrideWith((ref) async => client),
             hostConnectionControllerProvider.overrideWith2(
               (_) => _GraphConnection(runtime),
             ),
@@ -1399,10 +1510,14 @@ void main() {
           ],
           child: const MaterialApp(
             home: WorkspaceTabsScreen(
-              hostId: 'host-1', initialTabId: 'branch', selectFallbackTab: false,
+              hostId: 'host-1',
+              initialTabId: 'branch',
+              selectFallbackTab: false,
               workspace: WorkspaceSummary(
-                id: 'workspace-1', projectId: 'project-1',
-                name: 'Workspace', path: '/repo',
+                id: 'workspace-1',
+                projectId: 'project-1',
+                name: 'Workspace',
+                path: '/repo',
               ),
             ),
           ),
@@ -1427,26 +1542,41 @@ void main() {
       expect(runtime.pageOffsets, [60]);
       expect(runtime.requests.length, 2);
       // Return to the top so the delayed preview and new tip are observable.
-      for (var i = 0; i < 100 && find.text('Paged commit 79').evaluate().isEmpty; i++) {
+      for (
+        var i = 0;
+        i < 100 && find.text('Paged commit 79').evaluate().isEmpty;
+        i++
+      ) {
         await tester.drag(view, const Offset(0, 500));
         await tester.pump(const Duration(milliseconds: 50));
       }
       await tester.pumpAndSettle();
       expect(find.text('Paged commit 79'), findsOneWidget);
+      await tester.ensureVisible(find.text('All Graph'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('All Graph'));
       await tester.pumpAndSettle();
       final before = runtime.requests.length;
       final pending = Completer<MobileWorkspaceGitHistory>();
       runtime.nextSaved = pending;
       samples.clear();
+      await tester.ensureVisible(find.text('Saved branch'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Saved branch'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump();
       final screen = find.byType(WorkspaceGitHistoryScreen);
       expect(screen, findsOneWidget);
-      expect(tester.widget<WorkspaceGitHistoryScreen>(screen)
-          .initialHistory!.history.commits.length, 80);
+      expect(
+        tester
+            .widget<WorkspaceGitHistoryScreen>(screen)
+            .initialHistory!
+            .history
+            .commits
+            .length,
+        80,
+      );
       expect(find.text('Paged commit 79'), findsOneWidget);
       expect(samples, isEmpty);
       expect(runtime.requests.length, before + 1);
@@ -1457,12 +1587,18 @@ void main() {
       } else {
         expect(runtime.refreshBases.single, same(previous));
         expect(runtime.requests.last.$3, 'refresh:feature/topic');
-        pending.complete(outcome == 'advanced'
-            ? runtime.page(limit: 81, advanced: true)
-            : previous);
+        pending.complete(
+          outcome == 'advanced'
+              ? runtime.page(limit: 81, advanced: true)
+              : previous,
+        );
       }
       await tester.pumpAndSettle();
-      final expected = outcome == 'legacy' ? 60 : outcome == 'advanced' ? 81 : 80;
+      final expected = outcome == 'legacy'
+          ? 60
+          : outcome == 'advanced'
+          ? 81
+          : 80;
       expect(cached()!.commits.length, expected);
       expect(cached()!.snapshot!.count, expected);
       if (outcome != 'legacy') {
@@ -1473,7 +1609,10 @@ void main() {
       expect(samples.single['clientCalls'], 1);
       expect(samples.single['firstFrameCached'], isTrue);
       expect(samples.single['firstFrameUs'] as int, lessThan(300000));
-      expect(samples.single['freshFrameUs'] as int, greaterThanOrEqualTo(300000));
+      expect(
+        samples.single['freshFrameUs'] as int,
+        greaterThanOrEqualTo(300000),
+      );
       expect(find.text('Showing previous history · Updating…'), findsNothing);
       debugPrint('Saved graph depth ($outcome): ${samples.single}');
       await tester.pumpWidget(const SizedBox.shrink());
