@@ -1,0 +1,76 @@
+_version: 2
+"Review supported local preferences without syncing.":
+  en: "Review supported local preferences without syncing."
+  zh-TW: "檢視支援的本機偏好設定，不進行同步。"
+  zh-CN: "查看支持的本地偏好设置，不进行同步。"
+  ja: "同期せずに対応するローカル設定を確認します。"
+"Review local preferences":
+  en: "Review local preferences"
+  zh-TW: "檢視本機偏好設定"
+  zh-CN: "查看本地偏好设置"
+  ja: "ローカル設定を確認"
+"General preferences":
+  en: "General preferences"
+  zh-TW: "一般偏好設定"
+  zh-CN: "常规偏好设置"
+  ja: "一般設定"
+"Terminal display preferences":
+  en: "Terminal display preferences"
+  zh-TW: "終端顯示偏好設定"
+  zh-CN: "终端显示偏好设置"
+  ja: "ターミナル表示設定"
+"Editor preferences":
+  en: "Editor preferences"
+  zh-TW: "編輯器偏好設定"
+  zh-CN: "编辑器偏好设置"
+  ja: "エディター設定"
+"Saved locally":
+  en: "Saved locally"
+  zh-TW: "已在本機儲存"
+  zh-CN: "已在本地保存"
+  ja: "ローカルに保存済み"
+"Using defaults":
+  en: "Using defaults"
+  zh-TW: "使用預設值"
+  zh-CN: "使用默认值"
+  ja: "既定値を使用"
+"Not reported":
+  en: "Not reported"
+  zh-TW: "未回報"
+  zh-CN: "未报告"
+  ja: "報告なし"
+"Reading local preferences…":
+  en: "Reading local preferences…"
+  zh-TW: "正在讀取本機偏好設定…"
+  zh-CN: "正在读取本地偏好设置…"
+  ja: "ローカル設定を読み込み中…"
+"Local preference status is unavailable.":
+  en: "Local preference status is unavailable."
+  zh-TW: "無法取得本機偏好設定狀態。"
+  zh-CN: "无法获取本地偏好设置状态。"
+  ja: "ローカル設定の状態を取得できません。"
+"Update or start the local Runtime Host to review preferences.":
+  en: "Update or start the local Runtime Host to review preferences."
+  zh-TW: "請更新或啟動本機 Runtime Host，再檢視偏好設定。"
+  zh-CN: "请更新或启动本地 Runtime Host，再查看偏好设置。"
+  ja: "設定を確認するにはローカルの Runtime Host を更新または起動してください。"
+"Private Cloud is configured on this Host.":
+  en: "Private Cloud is configured on this Host."
+  zh-TW: "此 Host 已設定私有雲端。"
+  zh-CN: "此 Host 已配置私有云。"
+  ja: "この Host にはプライベートクラウドが設定されています。"
+"Private Cloud is not configured on this Host.":
+  en: "Private Cloud is not configured on this Host."
+  zh-TW: "此 Host 尚未設定私有雲端。"
+  zh-CN: "此 Host 尚未配置私有云。"
+  ja: "この Host にはプライベートクラウドが設定されていません。"
+"Local Host did not report Private Cloud status.":
+  en: "Local Host did not report Private Cloud status."
+  zh-TW: "本機 Host 未回報私有雲端狀態。"
+  zh-CN: "本地 Host 未报告私有云状态。"
+  ja: "ローカルの Host からプライベートクラウドの状態が報告されていません。"
+"This review reads local preference counts only. GPUI does not upload, download, or apply Cloud configuration.":
+  en: "This review reads local preference counts only. GPUI does not upload, download, or apply Cloud configuration."
+  zh-TW: "此檢視只讀取本機偏好設定的數量。GPUI 不會上傳、下載或套用雲端設定。"
+  zh-CN: "此视图只读取本地偏好设置的数量。GPUI 不会上传、下载或应用云端设置。"
+  ja: "この画面はローカル設定の件数のみを読み取ります。GPUI はクラウド設定のアップロード、ダウンロード、適用を行いません。"

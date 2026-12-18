@@ -177,11 +177,10 @@ macro_rules! group {
 pub const SECTIONS: &[SettingsSection] = &[
     SettingsSection {
         id: "configurationSync", title: "Configuration Sync", icon: "↻",
-        description: "Review, download and upload configuration across your devices.",
+        description: "Review supported local preferences without syncing.",
         nav_group: SettingsNavGroup::Preferences, show_group_chips: false,
         groups: &[group!("Configuration Sync" => [
-            row!("Configuration Sync", "Review configuration across devices.", Action),
-            row!("Upload configuration", "Upload and merge configuration.", Action),
+            row!("Configuration Sync", "Review supported local preferences without syncing.", Action),
         ])],
     },
     SettingsSection {
@@ -534,10 +533,12 @@ mod shared_row_tests {
             assert_eq!(settings_operational_action(section, title), Some(action));
             assert_eq!(settings_row_support(section, title), SettingsRowSupport::OperationalAction);
         }
-        assert_eq!(
-            totals.read_only, 7,
-            "safety and disabled cloud rows must not gain write controls"
-        );
+        assert_eq!(totals.read_only, 6, "safety rows must not gain write controls");
+        let configuration = section("configurationSync").unwrap();
+        let counts = settings_support_counts(configuration);
+        assert_eq!(counts.total(), 1, "no placeholder Cloud action");
+        assert_eq!(counts.read_only, 1, "the local Configuration Sync review is read-only");
+        assert_eq!(settings_operational_action("configurationSync", "Upload configuration"), None);
         assert_eq!(totals.unavailable, 0, "Every catalog row has a real control or an explicit read-only policy");
         assert_eq!(
             settings_support_counts(section("editor").unwrap()).editable,
@@ -735,7 +736,7 @@ pub fn settings_row_support(section: &str, title: &str) -> SettingsRowSupport {
         ("application", "Confirm Project Removal")
         | ("application", "Confirm Workspace Removal")
         | ("account", "Mobile Push") | ("account", "Runtime Ownership")
-        | ("configurationSync", "Configuration Sync" | "Upload configuration")
+        | ("configurationSync", "Configuration Sync")
         | ("application", "Send Crash Reports") => SettingsRowSupport::ReadOnly,
         _ => SettingsRowSupport::Unavailable,
     }

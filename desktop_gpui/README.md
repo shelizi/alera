@@ -470,3 +470,13 @@ Select **Execution Plans** in the status bar while a registered workspace is ope
 In Agent Usage, select **Load Usage Profiles** for the selected period. The running same-user local Runtime Host supplies bounded profile totals via the app-authenticated bridge; an older or unavailable Host falls back to the existing provider summary without displaying guessed profile totals. Default and numbered profile names do not disclose identity. Numbers describe the local profile order for that result, not an account ID. Missing, partial, empty and unpriced data are distinguished. Profile estimates use already-cached prices or provider records; this action does not download pricing, start a Host, call an agent, persist the response, or send usage elsewhere.
 
 Local Agent Usage can also group recorded tokens and known estimated costs by a closed public model-family list. Custom or unrecognized identifiers remain in a provider's Other/Unknown bucket; model rows do not represent distinct session counts. The model breakdown stays local and uses cached pricing only.
+
+### Configuration Sync: local review only
+
+In Settings → Configuration Sync, **Review local preferences** reads the existing
+local Host's saved/default/unreported preference counts across allowlisted
+General, Terminal display and Editor fields. It does not read or send a Cloud
+document and does not retain preference values. Missing fields on older Hosts
+are not treated as defaults. The optional Cloud-configured indicator is local
+Host metadata, not an online/account or sync-state check. GPUI does not upload,
+download or apply Cloud configuration from this page.

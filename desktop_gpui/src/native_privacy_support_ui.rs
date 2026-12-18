@@ -1,9 +1,11 @@
 //! Portable-build policy is visible, not an ineffective cloud toggle.
 use super::*;
+use alera_gpui_desktop::configuration_review::{ConfigurationReviewRequest, LocalConfigurationReview, ReviewStatus};
 use alera_gpui_desktop::github_star::{self,StarStatus};
 
 #[derive(Default)]
 pub(super) struct PrivacySupportUi{
+    configuration_review: ConfigurationReviewRequest,
     policy_busy:bool,
     policy:Option<(Option<bool>,Option<bool>)>,
     policy_failed:bool,
@@ -31,26 +33,81 @@ impl Workbench{
         }).detach();
     }
 
-    pub(super) fn render_configuration_policy(&self,title:&str,cx:&mut Context<Self>)->gpui::AnyElement{
-        let state=&self.privacy_support_ui;
-        let status=match state.policy.as_ref().and_then(|p|p.0){
-            Some(false)=>"Self-hosted Cloud is not configured on the Runtime Host.",
-            Some(true)=>"Self-hosted Cloud is configured. GPUI sync controls are not connected yet.",
-            None if state.policy_busy=>"Checking local Runtime Host…",
-            None if state.policy_failed=>"Host offline or unavailable. Cloud sync is not available in this desktop.",
-            None=>"Cloud policy not reported by this Host. Cloud sync is not available in this desktop.",
+    pub(super) fn leave_configuration_review(&mut self) {
+        self.privacy_support_ui.configuration_review.close();
+    }
+
+    fn refresh_configuration_review(&mut self, cx: &mut Context<Self>) {
+        if self.settings_section.as_deref() != Some("configurationSync") {
+            return;
+        }
+        let ticket = self.privacy_support_ui.configuration_review.begin();
+        let Some(bridge) = self.runtime_bridge.clone().or_else(|| RuntimeCliBridge::discover().ok()) else {
+            self.privacy_support_ui.configuration_review.finish(ticket, None);
+            cx.notify();
+            return;
         };
-        div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-            .child(div().text_sm().child(tr(self.settings_menu_locale,title)))
-            .child(div().text_sm().child(status))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(if title=="Upload configuration"{
-                "GPUI does not upload configuration. Use Classic configuration sync with an explicitly configured self-hosted Cloud and bound account."
-            }else{
-                "GPUI uses shared local settings; its cloud review interface is not wired yet. Self-hosted configuration review requires a compatible Host and bound account."
-            }))
-            .child(native_components::compact_action(format!("privacy-refresh-{title}"),"Refresh Host Status",!state.policy_busy)
-                .on_click(cx.listener(|view,_,_,cx|view.refresh_privacy_policy(cx))))
-            .into_any_element()
+        cx.notify();
+        cx.spawn(async move |owner, cx| {
+            let review = cx.background_spawn(async move {
+                let snapshot = bridge.desktop_settings_snapshot().ok()?;
+                // Both methods use the existing authenticated/no-start local
+                // CLI; neither contacts or changes the configured Cloud.
+                let configured = bridge.privacy_policy_snapshot().ok().and_then(|policy| policy.0);
+                LocalConfigurationReview::from_presence(&snapshot, configured)
+            }).await;
+            let _ = owner.update(cx, |view, cx| {
+                if view.settings_section.as_deref() == Some("configurationSync")
+                    && view.privacy_support_ui.configuration_review.finish(ticket, review)
+                {
+                    cx.notify();
+                }
+            });
+        }).detach();
+    }
+
+    pub(super) fn render_configuration_policy(&self, title: &str, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        let review = &self.privacy_support_ui.configuration_review.status;
+        let mut panel = div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
+            .child(div().text_sm().child(tr(locale, title)))
+            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,
+                "This review reads local preference counts only. GPUI does not upload, download, or apply Cloud configuration.")))
+            .child(native_components::compact_action(
+                "configuration-review-local",
+                tr(locale, if matches!(review, ReviewStatus::Idle) { "Review local preferences" } else { "Refresh" }),
+                !matches!(review, ReviewStatus::Loading),
+            ).on_click(cx.listener(|view, _, _, cx| view.refresh_configuration_review(cx))));
+
+        match review {
+            ReviewStatus::Idle => {}
+            ReviewStatus::Loading => {
+                panel = panel.child(div().text_sm().child(tr(locale, "Reading local preferences…")));
+            }
+            ReviewStatus::Unavailable => {
+                panel = panel.child(div().text_sm().child(tr(locale, "Local preference status is unavailable.")))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,
+                        "Update or start the local Runtime Host to review preferences.")));
+            }
+            ReviewStatus::Ready(review) => {
+                let cloud = match review.cloud_configured {
+                    Some(true) => "Private Cloud is configured on this Host.",
+                    Some(false) => "Private Cloud is not configured on this Host.",
+                    None => "Local Host did not report Private Cloud status.",
+                };
+                panel = panel.child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, cloud)));
+                for domain in review.domains {
+                    let counts = format!("{}: {}  ·  {}: {}  ·  {}: {}",
+                        tr(locale, "Saved locally"), domain.saved,
+                        tr(locale, "Using defaults"), domain.reported - domain.saved,
+                        tr(locale, "Not reported"), domain.supported - domain.reported);
+                    panel = panel.child(div().flex().flex_col()
+                        .child(div().text_sm().child(tr(locale, domain.label)))
+                        .child(div().text_xs().text_color(rgb(MUTED)).child(counts)));
+                }
+            }
+        }
+        panel.into_any_element()
     }
 
     pub(super) fn render_crash_report_policy(&self,cx:&mut Context<Self>)->gpui::AnyElement{

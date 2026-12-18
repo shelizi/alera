@@ -457,6 +457,7 @@ impl Workbench {
                         view.cancel_keyboard_recording();
                         view.leave_dictation_settings(cx);
                         view.leave_mobile_pairing_settings();
+                        view.leave_configuration_review();
                         view.settings_section = None;
                         view.settings_kit_dialog_open = false;
                         cx.notify();
@@ -1266,6 +1267,7 @@ impl Workbench {
             if self.settings_section.is_none(){self.cancel_local_dictation(cx);}
             self.leave_dictation_settings(cx);
             self.leave_mobile_pairing_settings();
+            self.leave_configuration_review();
         }
         self.settings_section = Some(section.to_owned());
         let query = self.settings_menu_search.read(cx).query().to_owned();
@@ -1277,7 +1279,6 @@ impl Workbench {
         self.settings_catalog_scroll.scroll_to_item(scroll_target);
         match section {
             "application" => { self.refresh_workspace_directory(cx); self.refresh_privacy_policy(cx); }
-            "configurationSync" => self.refresh_privacy_policy(cx),
             "account" => {
                 self.refresh_account_mobile(true, cx);
                 self.refresh_private_cloud(cx);
@@ -1305,6 +1306,7 @@ impl Workbench {
         self.cancel_keyboard_recording();
         self.leave_dictation_settings(cx);
         self.leave_mobile_pairing_settings();
+        self.leave_configuration_review();
         self.settings_section = None;
         self.settings_kit_dialog_open = false;
         window.close_dialog(cx);
