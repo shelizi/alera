@@ -1167,6 +1167,8 @@ mod tests {
             "before",
             "after",
             "Show in diff",
+            "Back to review",
+            "The previous review is no longer available.",
             "The exact review line is not available in this preview.",
             "Suggested fix",
             "Review summaries",

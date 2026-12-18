@@ -7,7 +7,7 @@ use crate::native_git_compare_viewport::CompareViewportOwner;
 use alera_gpui_desktop::{
     git_branch_compare::{raw_compared_diff_cancellable, BranchFileComparison},
     native_i18n::{tr, UiLocale},
-    reading_diff::{finding_file_index, generate, generate_code_review, ReviewMode as AiMode, ReviewResultSlots},
+    reading_diff::{finding_file_index, generate, generate_code_review, ReviewMode as AiMode, ReviewResultSlots, ScopedReviewReturn},
     runtime_bridge::RuntimeCliBridge,
     visual_tokens::{AGENT_BLOCKED, BORDER, MUTED, PANEL, TEXT},
 };
@@ -30,6 +30,8 @@ enum AiResult {
     CodeReview(Arc<ReviewResult>),
 }
 
+type ReviewReturn = ScopedReviewReturn<BranchFileComparison, (Arc<ReviewResult>, Option<Severity>)>;
+
 pub(crate) struct Reading {
     stop: Arc<AtomicBool>,
     pending: bool,
@@ -41,6 +43,7 @@ pub(crate) struct Reading {
     severity_filter: Option<Severity>,
     failure: Option<String>,
     finding_jump: Option<Anchor>,
+    review_return: Option<Arc<ReviewReturn>>,
 }
 
 impl Default for Reading {
@@ -56,6 +59,7 @@ impl Default for Reading {
             severity_filter: None,
             failure: None,
             finding_jump: None,
+            review_return: None,
         }
     }
 }
@@ -220,6 +224,14 @@ impl Workbench {
             self.review_location_unavailable(target, ticket, cx);
             return;
         };
+        let return_review = if index.is_none() {
+            self.reading_state(target, ticket).and_then(|state| {
+                let (revision, locale, AiResult::CodeReview(review)) = state.results.entry(AiMode::CodeReview)? else { return None; };
+                Some(Arc::new(ReviewReturn::new(&snapshot, revision, locale, (review.clone(), state.severity_filter))))
+            })
+        } else {
+            None
+        };
         let state = match target {
             Target::Graph => {
                 self.git_graph_compare_full = false;
@@ -248,8 +260,106 @@ impl Workbench {
         // A later comparison selection drops the per-ticket state and this pending jump.
         state.show = false;
         state.finding_jump = Some(anchor);
+        if return_review.is_some() {
+            state.review_return = return_review;
+        }
         state.failure = None;
         cx.notify();
+    }
+
+    fn review_target_active(&self, target: Target) -> bool {
+        match target {
+            Target::Graph => self.git_graph_center_open,
+            Target::Range(instance) => self.active_branch_range_tab == Some(instance),
+            Target::File => false,
+        }
+    }
+
+    fn return_to_review(
+        &mut self, target: Target, ticket: u64, saved: Arc<ReviewReturn>, cx: &mut Context<Self>,
+    ) {
+        let generation = self.workspace_generation;
+        let locale = self.settings_menu_locale.tag();
+        if !self.review_target_active(target) {
+            return;
+        }
+        let Some((AiSource::Committed { snapshot, index: Some(_), .. }, _, _)) = self.reading_source(target, ticket) else { return; };
+        let Some(state) = self.reading_state(target, ticket) else { return; };
+        if state.pending || state.review.is_some() || !saved.matches(&snapshot, locale)
+            || !state.review_return.as_ref().is_some_and(|current| Arc::ptr_eq(current, &saved))
+        {
+            return;
+        }
+        state.clear_request();
+        state.pending = true;
+        let stop = state.stop.clone();
+        cx.notify();
+        cx.spawn(async move |view, cx| {
+            // Check current local settings, never call the agent or reload the reviewed patch.
+            let worker = stop.clone();
+            let output = cx.background_spawn(async move {
+                work(None, AiMode::CodeReview, None, locale, &worker)
+            }).await;
+            view.update(cx, |view, cx| {
+                if view.workspace_generation != generation {
+                    return;
+                }
+                let active = view.review_target_active(target);
+                let matching_locale = view.settings_menu_locale.tag() == locale;
+                let matching_source = matches!(view.reading_source(target, ticket),
+                    Some((AiSource::Committed { snapshot: current, index: Some(_), .. }, _, _))
+                        if Arc::ptr_eq(&snapshot, &current));
+                let unavailable = tr(view.settings_menu_locale, "The previous review is no longer available.");
+                let Some(state) = view.reading_state(target, ticket)
+                    .filter(|state| Arc::ptr_eq(&state.stop, &stop))
+                    .filter(|state| state.review_return.as_ref().is_some_and(|current| Arc::ptr_eq(current, &saved)))
+                else { return; };
+                state.clear_request();
+                if !active || !matching_locale || !matching_source {
+                    state.review_return = None;
+                    cx.notify();
+                    return;
+                }
+                let available = match output {
+                    Ok(Output::Review(_, settings)) => saved.result(&snapshot, settings.revision, locale)
+                        .map(|(review, filter)| (settings.revision, review.clone(), *filter)),
+                    _ => None,
+                };
+                let Some((revision, review, filter)) = available else {
+                    state.review_return = None;
+                    state.failure = Some(unavailable);
+                    cx.notify();
+                    return;
+                };
+                // Load the original All Changes view first. Install only in its new ticket,
+                // not in the outgoing file state, even while the preview is loading.
+                let destination = match target {
+                    Target::Graph => {
+                        view.preview_git_compared_all(cx);
+                        (view.git_diff_request != ticket && view.git_graph_compare_all
+                            && view.git_graph_compare_selected.is_none()
+                            && view.git_branch_comparison.as_ref().is_some_and(|current| Arc::ptr_eq(current, &snapshot)))
+                            .then_some(&mut view.git_reading)
+                    }
+                    Target::Range(id) => {
+                        view.load_branch_range_all(id, cx);
+                        view.git_branch_range_tabs.iter_mut()
+                            .find(|tab| tab.instance == id && tab.file_request != ticket && tab.show_all
+                                && tab.selected.is_none()
+                                && tab.snapshot.as_ref().is_some_and(|current| Arc::ptr_eq(current, &snapshot)))
+                            .map(|tab| &mut tab.reading)
+                    }
+                    Target::File => None,
+                };
+                if let Some(state) = destination {
+                    state.mode = AiMode::CodeReview;
+                    state.results.put(AiMode::CodeReview, revision, locale, AiResult::CodeReview(review));
+                    state.severity_filter = filter;
+                    state.show = true;
+                    cx.notify();
+                }
+            }).ok();
+        }).detach();
     }
 
     fn review_location_unavailable(&mut self, target: Target, ticket: u64, cx: &mut Context<Self>) {
@@ -508,6 +618,20 @@ impl Workbench {
             .border_color(rgb(BORDER))
             .text_xs();
 
+        if !state.pending && !confirm {
+            if let AiSource::Committed { snapshot, index: Some(_), .. } = &source {
+                if let Some(saved) = state.review_return.as_ref().filter(|saved| saved.matches(snapshot, locale.tag())) {
+                    let saved = saved.clone();
+                    bar = bar.child(
+                        native_components::action_button(("reading-back-to-review", key),
+                            tr(locale, "Back to review"), false, false)
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.return_to_review(target, ticket, saved.clone(), cx);
+                            })),
+                    );
+                }
+            }
+        }
         if !state.pending {
             if confirm {
                 let active_mode = state.mode;
@@ -654,6 +778,7 @@ impl Workbench {
                     {
                         if !t.pending && t.review.is_none() {
                             t.results.clear(t.mode);
+                            t.review_return = None;
                         }
                         t.clear_request();
                         t.show = t.current_result().is_some();

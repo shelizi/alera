@@ -454,6 +454,29 @@ impl ReviewMode {
     }
 }
 
+/// A single reviewed comparison to return to, tied to the original live snapshot.
+pub struct ScopedReviewReturn<S, T> {
+    snapshot: std::sync::Weak<S>,
+    revision: i64,
+    locale: &'static str,
+    result: T,
+}
+
+impl<S, T> ScopedReviewReturn<S, T> {
+    pub fn new(snapshot: &std::sync::Arc<S>, revision: i64, locale: &'static str, result: T) -> Self {
+        Self { snapshot: std::sync::Arc::downgrade(snapshot), revision, locale, result }
+    }
+
+    pub fn matches(&self, snapshot: &std::sync::Arc<S>, locale: &'static str) -> bool {
+        self.locale == locale && self.snapshot.upgrade()
+            .is_some_and(|expected| std::sync::Arc::ptr_eq(&expected, snapshot))
+    }
+
+    pub fn result(&self, snapshot: &std::sync::Arc<S>, revision: i64, locale: &'static str) -> Option<&T> {
+        (self.revision == revision && self.matches(snapshot, locale)).then_some(&self.result)
+    }
+}
+
 pub struct ReviewResultSlots<T> {
     slots: [Option<(i64, &'static str, T)>; 2],
 }
@@ -481,6 +504,10 @@ impl<T> ReviewResultSlots<T> {
                 *entry = None;
             }
         }
+    }
+
+    pub fn entry(&self, mode: ReviewMode) -> Option<(i64, &'static str, &T)> {
+        self.slots[mode.index()].as_ref().map(|(revision, locale, result)| (*revision, *locale, result))
     }
 
     pub fn clear(&mut self, mode: ReviewMode) {

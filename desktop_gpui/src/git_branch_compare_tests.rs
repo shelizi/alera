@@ -1185,6 +1185,25 @@ fn reviewed_diverged_branch_payload_and_deleted_anchor_are_immutable() {
     let unified = crate::git_file_split_diff::project_unified_patch(one, &rows).unwrap();
     let unified_row = crate::reading_diff::finding_unified_row(&unified, finding).unwrap();
     assert_eq!(unified[unified_row].cell.line, 1);
+
+    // Back to review uses the already reviewed All Changes result, never a
+    // new agent request or a lookalike snapshot with a different lifetime.
+    let snapshot = std::sync::Arc::new(range);
+    let original = std::sync::Arc::new(review);
+    let retained = crate::reading_diff::ScopedReviewReturn::new(
+        &snapshot, 7, "en", (original.clone(), Some(alera_core::reading_diff::committed_review::Severity::High)),
+    );
+    let (returned, filter) = retained.result(&snapshot, 7, "en").unwrap();
+    assert!(std::sync::Arc::ptr_eq(returned, &original));
+    assert_eq!(*filter, Some(alera_core::reading_diff::committed_review::Severity::High));
+    assert!(retained.result(&snapshot, 8, "en").is_none());
+    assert!(retained.result(&snapshot, 7, "ja").is_none());
+    let replacement = std::sync::Arc::new((*snapshot).clone());
+    assert!(retained.result(&replacement, 7, "en").is_none());
+    let weak_snapshot = std::sync::Arc::downgrade(&snapshot);
+    drop(snapshot);
+    assert!(weak_snapshot.upgrade().is_none());
+    assert_eq!(calls, 1);
     assert_eq!(repo.head().unwrap().target(), Some(base));
     assert_eq!(std::fs::read(repo.path().join("index")).unwrap(), index_before);
     assert_eq!(
