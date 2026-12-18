@@ -37,6 +37,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         .ok_or_else(|| anyhow!("Invalid management payload"))?;
     let (allowed, session, live): (&[&str], bool, bool) = match method {
         "sessions" => (&["includeArchived"], false, false),
+        "usageProfiles" => (&["days"], false, false),
         "preferences" | "providers" => (&[], false, false),
         "probeProvider" => (&["provider", "expectedRevision"], false, false),
         "attention" => (&[], false, false),
@@ -107,6 +108,11 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         ),
         _ => return Err(anyhow!("Unsupported management method")),
     };
+    if method == "usageProfiles"
+        && !payload["days"].as_u64().is_some_and(|days| matches!(days, 7 | 30 | 90))
+    {
+        return Err(anyhow!("Invalid usage period"));
+    }
     if fields.keys().any(|key| !allowed.contains(&key.as_str()))
         || (session && !canonical_uuid(&payload["managementSessionId"]))
         || (live && !canonical_uuid(&payload["generation"]))
@@ -152,14 +158,12 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
             return Err(anyhow!("Replayed management envelope"));
         }
         previous = id;
-        let deadline = if method == "actionDecision" {
-            180_000
-        } else {
-            15_000
+        let (request_type, deadline) = match method {
+            "usageProfiles" => ("agentUsage.nativeProfiles".to_owned(), 90_000),
+            "actionDecision" => (format!("managementAgent.{method}"), 180_000),
+            _ => (format!("managementAgent.{method}"), 15_000),
         };
-        match client
-            .request_value_with_deadline(&format!("managementAgent.{method}"), payload, deadline)
-            .await
+        match client.request_value_with_deadline(&request_type, payload, deadline).await
         {
             Ok(result) => send(&mut output, &json!({"id":id,"result":result})).await?,
             Err(_) => {
@@ -179,6 +183,15 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_usage_profiles_accepts_only_exact_period() {
+        let envelope = |payload| json!({"id": 1, "method": "usageProfiles", "payload": payload});
+        assert!(validate(&envelope(json!({"days": 30}))).is_ok());
+        assert!(validate(&envelope(json!({"days": 31}))).is_err());
+        assert!(validate(&envelope(json!({"days": 7, "accountId": "private"}))).is_err());
+        assert!(validate(&envelope(json!({}))).is_err());
+    }
+
     #[test]
     fn management_native_relay_only_accepts_named_exact_scope() {
         let session = uuid::Uuid::new_v4().to_string();

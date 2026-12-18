@@ -461,3 +461,6 @@ The new frontend intentionally uses a **separate Cargo workspace** so that produ
 ## Performance verification before broader migration
 
 Measure 10k/100k file entries using virtualized rows, 100k-line text (scroll/paint), PTY output stress, Git diff redraw and startup/idle CPU + RSS. Include Windows DirectWrite, macOS IME, HiDPI/multi-monitor and Linux X11/Wayland coverage. This preview is not a performance claim.
+
+### Local Agent Usage Profiles
+In Agent Usage, select **Load Usage Profiles** for the selected period. The running same-user local Runtime Host supplies bounded profile totals via the app-authenticated bridge; an older or unavailable Host falls back to the existing provider summary without displaying guessed profile totals. Default and numbered profile names do not disclose identity. Numbers describe the local profile order for that result, not an account ID. Missing, partial, empty and unpriced data are distinguished. Profile estimates use already-cached prices or provider records; this action does not download pricing, start a Host, call an agent, persist the response, or send usage elsewhere.

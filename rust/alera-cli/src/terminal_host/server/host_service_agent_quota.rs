@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 use alera_core::runtime::{RuntimeAgentQuotaSettings, RuntimeStore};
 use serde_json::{json, Value};
 
-use crate::agent_quota::{fetch_agent_quotas, fetch_agent_usage, fetch_claude_tui};
+use crate::agent_quota::{
+    fetch_agent_quotas, fetch_agent_usage, fetch_claude_tui, fetch_native_usage_profiles,
+};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::{error_response, event, ok_response};
 
@@ -14,7 +16,8 @@ use super::host_service_agent_quota_partial::{
     apply_partial_quota_update, optional_quota_text, quota_fetch_payload,
 };
 use super::host_service_requests::required_non_blank;
-use super::{ServerActor, ServerCommand};
+use super::client_delivery::LocalClientRole;
+use super::{ClientKind, ServerActor, ServerCommand};
 
 const AGENT_QUOTA_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
 
@@ -66,6 +69,64 @@ impl ServerActor {
                     }))
                     .await
                     .map_err(|error| HostError::state(error.to_string()))
+                }
+                .await;
+                let _ = inbox.send(ServerCommand::HostToolFinished {
+                    client_id,
+                    request_id,
+                    result,
+                    operation_id: None,
+                    skill: None,
+                });
+            },
+        )?;
+        Ok(())
+    }
+
+    pub(super) fn start_native_usage_profiles_request(
+        &mut self,
+        client_id: u64,
+        request_id: i64,
+        payload: &Value,
+    ) -> HostResult<()> {
+        if !self.clients.get(&client_id).is_some_and(|client| {
+            client.authenticated
+                && client.kind == ClientKind::Local
+                && client.local_role == LocalClientRole::App
+        }) {
+            return Err(HostError::unauthorized(
+                "Usage profiles require an authenticated local Alera App.",
+            ));
+        }
+        let days = payload
+            .as_object()
+            .filter(|fields| fields.len() == 1)
+            .and_then(|fields| fields.get("days"))
+            .and_then(Value::as_u64)
+            .filter(|days| matches!(days, 7 | 30 | 90))
+            .ok_or_else(|| HostError::format("Usage period must be 7, 30 or 90 days"))?;
+        let end = chrono::Local::now().date_naive();
+        let start = end - chrono::Duration::days(days as i64 - 1);
+        let settings_query = AgentQuotaSettingsQuery::new(&self.runtime_store);
+        let inbox = self.inbox.clone();
+        self.deferred_admission.schedule(
+            DeferredRequestClass::Bulk,
+            "agentUsage.nativeProfiles",
+            Some(client_id),
+            async move {
+                let result = async {
+                    let settings = settings_query.load().await.map_err(|_| {
+                        HostError::state("Local usage profiles could not be read.")
+                    })?;
+                    fetch_native_usage_profiles(json!({
+                        "sinceDay": start.to_string(),
+                        "untilDay": end.to_string(),
+                        "includeGrok": true,
+                        "claudeDefaultEnabled": settings.claude_default_show_in_usage,
+                        "claudeProfiles": settings.claude_profiles_for_usage(),
+                    }))
+                    .await
+                    .map_err(|_| HostError::state("Local usage profiles could not be read."))
                 }
                 .await;
                 let _ = inbox.send(ServerCommand::HostToolFinished {
@@ -477,5 +538,43 @@ mod tests {
 
         assert_eq!(settings.enabled_providers, vec!["codex"]);
         assert!(!settings.claude_default_enabled);
+    }
+}
+
+#[cfg(test)]
+mod native_usage_profile_tests {
+    use super::*;
+    use crate::terminal_host::client::ClientHandle;
+    use crate::terminal_host::host_error::OutcomeClass;
+    use crate::terminal_host::server::actor_test_harness::{mobile_client, test_actor};
+    use crate::terminal_host::server::ClientState;
+    use std::collections::HashMap;
+
+    #[tokio::test]
+    async fn native_usage_profiles_rejects_non_app_and_non_period_inputs_before_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, _app_rx) = ClientHandle::test_channels();
+        let (cli, _cli_rx) = ClientHandle::test_channels();
+        let (mobile, _mobile_rx) = ClientHandle::test_channels();
+        let mut actor = test_actor(
+            &dir,
+            HashMap::from([
+                (1, ClientState::local(app, true)),
+                (2, ClientState::local(cli, false)),
+                (3, mobile_client(mobile, "synthetic-phone")),
+            ]),
+            HashMap::new(),
+        )
+        .await;
+        for client in [2, 3] {
+            assert_eq!(
+                actor.start_native_usage_profiles_request(client, 1, &json!({"days": 7}))
+                    .unwrap_err().outcome_class(),
+                OutcomeClass::Unauthorized
+            );
+        }
+        for invalid in [json!({"days": 6}), json!({"days": 30, "accountId": "synthetic"}), json!({})] {
+            assert!(actor.start_native_usage_profiles_request(1, 1, &invalid).is_err());
+        }
     }
 }

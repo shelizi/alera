@@ -8,6 +8,7 @@ use alera_gpui_desktop::agent_quota::{
 };
 use alera_gpui_desktop::agent_status_visual::{AgentStateSummary, AgentVisualState};
 use alera_gpui_desktop::native_i18n::tr;
+use alera_gpui_desktop::usage_profiles::{parse_usage_profiles, UsageProfilePanelState, UsageProfileStatus};
 use alera_gpui_desktop::visual_tokens::{AGENT_WORKING, FAINT};
 use gpui_kit::component::{hover_card::HoverCard, popover::Popover, progress::Progress, spinner::Spinner, Sizable as _};
 use std::io;
@@ -1141,6 +1142,7 @@ impl Workbench {
         if self.quota_usage_days != days {
             self.quota_usage_summary = None;
         }
+        self.quota_usage_profiles.close();
         self.quota_usage_days = days;
         self.quota_usage_loading = true;
         self.quota_usage_error = None;
@@ -1245,6 +1247,7 @@ impl Workbench {
                     view.quota_popover_open = true;
                     view.quota_popover_account = Some(click_key.clone());
                     view.quota_usage_open = false;
+                    view.quota_usage_profiles.close();
                     cx.notify();
                 }));
             // The standard HoverCard owns pointer dwell, delayed dismissal
@@ -1289,6 +1292,7 @@ impl Workbench {
                 view.quota_popover_open = *open;
                 view.quota_popover_account = None;
                 view.quota_usage_open = false;
+                view.quota_usage_profiles.close();
                 cx.notify();
             }))
             .when(pinned, |popup| popup.child(if self.quota_usage_open {
@@ -1339,6 +1343,98 @@ impl Workbench {
                             })),
                     ),
             )
+            .into_any_element()
+    }
+
+    fn load_native_usage_profiles(&mut self, cx: &mut Context<Self>) {
+        let days = self.quota_usage_days;
+        let ticket = self.quota_usage_profiles.open();
+        let bridge = self.runtime_bridge.clone();
+        cx.notify();
+        cx.spawn(async move |view, cx| {
+            let result = cx.background_spawn(async move {
+                let relay = bridge?.management_relay();
+                let response = relay
+                    .request("usageProfiles", serde_json::json!({"days": days}))
+                    .ok()?;
+                parse_usage_profiles(response, days).ok()
+            }).await;
+            let _ = view.update(cx, |view, cx| {
+                if view.quota_usage_open && view.quota_usage_days == days
+                    && view.quota_usage_profiles.finish(ticket, result)
+                {
+                    cx.notify();
+                }
+            });
+        }).detach();
+    }
+
+    fn native_usage_profiles(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        let state = &self.quota_usage_profiles.state;
+        let opened = !matches!(state, UsageProfilePanelState::Closed);
+        div()
+            .flex().flex_col().items_start().gap_1()
+            .child(
+                native_components::compact_action(
+                    "native-usage-profiles-toggle",
+                    tr(locale, if opened { "Hide Usage Profiles" } else { "Load Usage Profiles" }),
+                    !self.quota_usage_loading || opened,
+                ).on_click(cx.listener(|view, _, _, cx| {
+                    if !matches!(view.quota_usage_profiles.state, UsageProfilePanelState::Closed) {
+                        view.quota_usage_profiles.close();
+                        cx.notify();
+                    } else if view.quota_usage_open && !view.quota_usage_loading {
+                        view.load_native_usage_profiles(cx);
+                    }
+                })),
+            )
+            .when(matches!(state, UsageProfilePanelState::Loading), |panel| {
+                panel.child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Loading Usage Profiles")))
+            })
+            .when(matches!(state, UsageProfilePanelState::Unavailable), |panel| {
+                panel.child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Local usage profiles unavailable")))
+                    .child(native_components::compact_action("native-usage-profiles-retry", tr(locale, "Refresh"), true)
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            if view.quota_usage_open && matches!(view.quota_usage_profiles.state, UsageProfilePanelState::Unavailable) {
+                                view.load_native_usage_profiles(cx);
+                            }
+                        })))
+            })
+            .when_some(match state { UsageProfilePanelState::Loaded(data) => Some(data), _ => None }, |panel, data| {
+                panel
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(format!("{} / {}", data.since_day, data.until_day)))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Numbers follow the local profile order for this result.")))
+                    .when(data.profiles.is_empty(), |panel| panel.child(div().text_xs().child(tr(locale, "No local usage profiles"))))
+                    .children(data.profiles.iter().map(|row| {
+                        let label = if row.slot == 0 {
+                            tr(locale, "Default Usage Profile").to_owned()
+                        } else {
+                            format!("{} {}", tr(locale, "Usage Profile"), row.slot)
+                        };
+                        let metrics = match row.status {
+                            UsageProfileStatus::Missing | UsageProfileStatus::Unavailable =>
+                                tr(locale, "Profile data unavailable").to_owned(),
+                            UsageProfileStatus::Ok | UsageProfileStatus::Partial =>
+                                format!("{} {} · {} {}",
+                                    tr(locale, "Usage Tokens"), row.tokens,
+                                    tr(locale, "Sessions"), row.sessions),
+                        };
+                        let cost = matches!(row.status, UsageProfileStatus::Ok | UsageProfileStatus::Partial)
+                            .then(|| format!("{} USD {:.2} · {} {}",
+                                tr(locale, "Known Estimated Cost"), row.known_cost_usd,
+                                tr(locale, "Unpriced Records"), row.unpriced_records));
+                        div().w_full().p_2().rounded_sm().bg(rgb(PANEL)).flex().flex_col().gap_1()
+                            .child(div().flex().items_center().gap_2()
+                                .child(quota_provider_icon(row.provider.id(), 16.0))
+                                .child(format!("{} · {label}", row.provider.label())))
+                            .child(div().text_xs().text_color(rgb(MUTED)).child(metrics))
+                            .children(cost.map(|label| div().text_xs().text_color(rgb(MUTED)).child(label)))
+                            .when(row.status == UsageProfileStatus::Partial, |card| {
+                                card.child(div().text_xs().text_color(rgb(AGENT_WAITING)).child(tr(locale, "Profile data is incomplete")))
+                            })
+                    }))
+            })
             .into_any_element()
     }
 
@@ -1398,6 +1494,7 @@ impl Workbench {
                         native_components::compact_action("native-usage-back-to-quotas", tr(locale, "Quotas"), true)
                             .on_click(cx.listener(|view, _, _, cx| {
                                 view.quota_usage_open = false;
+                                view.quota_usage_profiles.close();
                                 view.quota_popover_account = None;
                                 cx.notify();
                             })),
@@ -1406,6 +1503,7 @@ impl Workbench {
                         native_components::compact_action("native-usage-close", "×", true).tooltip("Close")
                             .on_click(cx.listener(|view, _, _, cx| {
                                 view.quota_usage_open = false;
+                                view.quota_usage_profiles.close();
                                 view.quota_popover_open = false;
                                 view.quota_popover_account = None;
                                 view.quota_hover_target = None;
@@ -1476,6 +1574,7 @@ impl Workbench {
                                 .child(tr(locale, "No usage data loaded")),
                         )
                     })
+                    .child(self.native_usage_profiles(cx))
                     .children(summary.into_iter().map(|usage| {
                         let has_usage = usage.total_tokens > 0;
                         let activity = self.usage_activity(&usage);
@@ -1719,6 +1818,7 @@ impl Workbench {
                             view.quota_hover_target = None;
                             view.quota_popover_open = true;
                             view.quota_usage_open = true;
+                            view.quota_usage_profiles.close();
                             view.quota_popover_account = None;
                             view.refresh_agent_usage(view.quota_usage_days, cx);
                         })),

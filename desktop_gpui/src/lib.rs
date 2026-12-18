@@ -6,6 +6,7 @@ pub mod agent_navigation_queue;
 pub mod ai_assist_model_discovery;
 pub mod agent_profiles;
 pub mod agent_quota;
+pub mod usage_profiles;
 mod agent_runtime_bridge;
 pub mod agent_status_notifications;
 pub mod agent_status_visual;

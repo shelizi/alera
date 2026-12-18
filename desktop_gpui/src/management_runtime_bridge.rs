@@ -114,10 +114,10 @@ impl RelayProcess {
         frame.push(b'\n');
         self.stdin.write_all(&frame)?;
         self.stdin.flush()?;
-        let timeout = if method == "actionDecision" {
-            Duration::from_secs(190)
-        } else {
-            Duration::from_secs(20)
+        let timeout = match method {
+            "actionDecision" => Duration::from_secs(190),
+            "usageProfiles" => Duration::from_secs(100),
+            _ => Duration::from_secs(20),
         };
         let response = self
             .responses

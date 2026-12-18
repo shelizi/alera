@@ -465,7 +465,7 @@ include!("agent_quota/plans.rs");
 include!("agent_quota/quota_snapshot.rs");
 include!("agent_quota/opencode.rs");
 mod usage;
-pub(crate) use usage::fetch_agent_usage;
+pub(crate) use usage::{fetch_agent_usage, fetch_native_usage_profiles};
 
 fn numeric(value: &Value) -> Option<f64> {
     value
