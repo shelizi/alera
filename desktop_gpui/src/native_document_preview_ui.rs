@@ -10,7 +10,7 @@ use windows::Win32::Foundation::{HWND, RECT};
 struct Target {
     root: PathBuf,
     path: PathBuf,
-    generation: u64,
+    route: alera_gpui_desktop::model::NativePreviewRoute,
 }
 
 struct Live {
@@ -156,11 +156,26 @@ impl Drop for Surface {
 
 impl Workbench {
     fn native_document_target(&self) -> Option<Target> {
+        let route = self.model.native_preview_route(self.workspace_generation, PaneSlot::Primary)?;
+        let tab = self.model.native_preview_for_route(self.workspace_generation, route)?;
         Some(Target {
             root: self.model.root().to_path_buf(),
-            path: self.model.active_native_document()?.to_path_buf(),
-            generation: self.workspace_generation,
+            path: tab.path.clone(),
+            route,
         })
+    }
+
+    fn visible_native_document_target(&self) -> Option<Target> {
+        (!self.git_original_active && (self.explorer_preview_active || self.mixed_tabs.entries().is_empty()))
+            .then(|| self.native_document_target())
+            .flatten()
+    }
+
+    /// Both the renderer owning this route and its visible selection must
+    /// still match when deferred native worker/toolbar actions arrive.
+    fn native_document_action_is_current(&self, target: &Target) -> bool {
+        self.visible_native_document_target().as_ref() == Some(target)
+            && self.native_document_preview.borrow().desired.as_ref() == Some(target)
     }
     /// Keep the native child hidden under application overlays. Kit dialogs
     /// and sheets use the same main HWND, so ordinary z-order cannot cover it.
@@ -215,10 +230,11 @@ impl Workbench {
     }
 
     fn fallback_native_document(&mut self, target: &Target, reason: Unavailable, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.explorer_preview_active || self.native_document_target().as_ref() != Some(target) {
+        if !self.native_document_action_is_current(target)
+            || !self.model.close_native_preview_route(self.workspace_generation, target.route)
+        {
             return;
         }
-        if let Some(index) = self.model.active_tab() { self.model.close_tab(index); }
         self.explorer_preview_active = !self.model.tabs().is_empty();
         self.native_document_preview.borrow_mut().prepare(None, true);
         // Preserve the established explicit platform-open confirmation and
@@ -228,12 +244,13 @@ impl Workbench {
     }
 
     fn cancel_native_document(&mut self, target: &Target, cx: &mut Context<Self>) {
-        if !self.explorer_preview_active || self.native_document_target().as_ref() != Some(target) {
-            return;
-        }
         // Closing the tab immediately hides its anchor and requests worker
         // cancellation; never launch Office or close any other document.
-        if let Some(index) = self.model.active_tab() { self.model.close_tab(index); }
+        if !self.native_document_action_is_current(target)
+            || !self.model.close_native_preview_route(self.workspace_generation, target.route)
+        {
+            return;
+        }
         self.explorer_preview_active = !self.model.tabs().is_empty();
         self.native_document_preview.borrow_mut().prepare(None, true);
         cx.notify();
@@ -254,6 +271,7 @@ impl Workbench {
             else if live_ready { "Native document preview" }
             else { "Loading native document preview…" };
         let cancel_target = target.clone();
+        let width_target = target.clone();
         let find_panel = self.render_document_find(&target, cx);
         let width = centered_document_width(&target.path);
         let full_width = surface.borrow().full_width;
@@ -274,7 +292,8 @@ impl Workbench {
                 div().flex().justify_end().px_3().py_1().child(
                     native_components::compact_action("native-document-preview-width",
                         if full_width { "Center preview" } else { "Fit preview to width" }, true)
-                        .on_click(cx.listener(|view, _, _, cx| {
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            if !view.native_document_action_is_current(&width_target) { return; }
                             let mut surface = view.native_document_preview.borrow_mut();
                             surface.full_width = !surface.full_width;
                             drop(surface);
@@ -351,7 +370,7 @@ fn monitor(surface: SharedSurface, owner: gpui::WeakEntity<Workbench>, window: &
                 let (flags, selected) = {
                     let view = entity.read(cx);
                     (view.native_document_blocked_flags(),
-                        view.explorer_preview_active.then(|| view.native_document_target()).flatten())
+                        view.visible_native_document_target())
                 };
                 let blocked = flags || window_overlay_active(window, cx);
                 let (desired, changed, status, applied, failed, running, search_changed) = {
