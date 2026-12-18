@@ -7,6 +7,30 @@ use super::orchestration_validation::{optional_string, require_string, state_err
 use super::ServerActor;
 
 impl ServerActor {
+    pub(super) async fn native_execution_plans(&self, client_id: u64, payload: &Value) -> HostResult<Value> {
+        use super::client_delivery::LocalClientRole;
+        use super::ClientKind;
+        if !self.clients.get(&client_id).is_some_and(|client| {
+            client.authenticated && client.kind == ClientKind::Local && client.local_role == LocalClientRole::App
+        }) {
+            return Err(HostError::unauthorized("Execution plans require an authenticated local Alera App."));
+        }
+        if !crate::terminal_host::valid_native_execution_workspace(payload) {
+            return Err(HostError::format("Invalid execution plans workspace"));
+        }
+        let workspace = require_string(payload, "workspace")?;
+        let (draft, approved, rejected) = self.runtime_store
+            .native_execution_policy_counts(&workspace).await.map_err(state_error)?
+            .ok_or_else(|| HostError::state("Execution plans workspace is unavailable."))?;
+        Ok(json!({
+            "kind": "nativeExecutionPlansV1",
+            "workspace": workspace,
+            "draft": draft,
+            "approved": approved,
+            "rejected": rejected,
+        }))
+    }
+
     pub(super) async fn orchestration_run_list(&mut self, payload: &Value) -> HostResult<Value> {
         let workspace = optional_string(payload, "workspace");
         // Explicit opt-in: older CLI clients continue to receive the full
@@ -135,6 +159,42 @@ mod snapshot_tests {
     use crate::terminal_host::server::actor_test_harness::test_actor;
     use crate::terminal_host::session::Session;
     use std::collections::{HashMap, HashSet};
+
+    #[tokio::test]
+    async fn native_execution_plans_are_local_app_only_and_aggregate_exact_workspace() {
+        use crate::terminal_host::client::ClientHandle;
+        use crate::terminal_host::host_error::OutcomeClass;
+        use crate::terminal_host::server::{ClientState, actor_test_harness::mobile_client};
+        let dir = tempfile::tempdir().unwrap();
+        let (app, _app_rx) = ClientHandle::test_channels();
+        let (cli, _cli_rx) = ClientHandle::test_channels();
+        let (mobile, _mobile_rx) = ClientHandle::test_channels();
+        let mut actor = test_actor(&dir, HashMap::from([
+            (1, ClientState::local(app, true)),
+            (2, ClientState::local(cli, false)),
+            (3, mobile_client(mobile, "synthetic")),
+        ]), HashMap::new()).await;
+        for workspace in ["one", "two", "empty"] {
+            sqlx::query("INSERT INTO workspaces(id,instanceId,hostId,projectId,name,path,createdAt,updatedAt,kind,status) VALUES (?1,?1,'h','p','Synthetic','private path','now','now','directory','active')")
+                .bind(workspace).execute(actor.runtime_store.pool()).await.unwrap();
+        }
+        for (id, workspace, status) in [("a","one","draft"),("b","one","approved"),("c","two","rejected"),("d","one","none")] {
+            sqlx::query("INSERT INTO orchestrationCoordinatorRuns(id,spec,status,workspace_id,execution_policy_status,execution_policy) VALUES (?,'private specification','completed',?,?,'private policy details')")
+                .bind(id).bind(workspace).bind(status).execute(actor.runtime_store.pool()).await.unwrap();
+        }
+        let method = "orchestration.nativeExecutionPlans";
+        for client in [2,3] {
+            assert_eq!(actor.handle_orchestration_request(client, 1, method, &json!({"workspace":"one"}))
+                .await.unwrap_err().outcome_class(), OutcomeClass::Unauthorized);
+        }
+        for invalid in [json!({}), json!({"workspace":"one","limit":10}),json!({"workspace":"one;" }),json!({"workspace":"missing"})] {
+            assert!(actor.handle_orchestration_request(1, 1, method, &invalid).await.is_err());
+        }
+        assert_eq!(actor.handle_orchestration_request(1, 1, method, &json!({"workspace":"one"})).await.unwrap(),
+            Some(json!({"kind":"nativeExecutionPlansV1","workspace":"one","draft":1,"approved":1,"rejected":0})));
+        assert_eq!(actor.native_execution_plans(1, &json!({"workspace":"empty"})).await.unwrap(),
+            json!({"kind":"nativeExecutionPlansV1","workspace":"empty","draft":0,"approved":0,"rejected":0}));
+    }
 
     #[tokio::test]
     async fn run_policy_summary_opt_in_matches_detail_and_preserves_legacy_list() {

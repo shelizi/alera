@@ -38,6 +38,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
     let (allowed, session, live): (&[&str], bool, bool) = match method {
         "sessions" => (&["includeArchived"], false, false),
         "usageProfiles" => (&["days", "includeModels"], false, false),
+        "executionPlans" => (&["workspace"], false, false),
         "preferences" | "providers" => (&[], false, false),
         "probeProvider" => (&["provider", "expectedRevision"], false, false),
         "attention" => (&[], false, false),
@@ -108,6 +109,9 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         ),
         _ => return Err(anyhow!("Unsupported management method")),
     };
+    if method == "executionPlans" && !crate::terminal_host::valid_native_execution_workspace(payload) {
+        return Err(anyhow!("Invalid execution plans workspace"));
+    }
     if method == "usageProfiles"
         && (!payload["days"].as_u64().is_some_and(|days| matches!(days, 7 | 30 | 90))
             || (fields.contains_key("includeModels") && payload["includeModels"].as_bool() != Some(true)))
@@ -161,6 +165,7 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
         previous = id;
         let (request_type, deadline) = match method {
             "usageProfiles" => ("agentUsage.nativeProfiles".to_owned(), 90_000),
+            "executionPlans" => ("orchestration.nativeExecutionPlans".to_owned(), 15_000),
             "actionDecision" => (format!("managementAgent.{method}"), 180_000),
             _ => (format!("managementAgent.{method}"), 15_000),
         };
@@ -184,6 +189,16 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_execution_plans_allowlist_rejects_wildcard_and_mutation_fields() {
+        let envelope = |payload| json!({"id":1,"method":"executionPlans","payload":payload});
+        assert!(validate(&envelope(json!({"workspace":"workspace-1"}))).is_ok());
+        for payload in [json!({}),json!({"workspace":"*"}),json!({"workspace":"one","approve":true}),json!({"workspace":"a".repeat(129)})] {
+            assert!(validate(&envelope(payload)).is_err());
+        }
+        assert!(validate(&json!({"id":1,"method":"runPolicyApprove","payload":{"workspace":"one"}})).is_err());
+    }
+
     #[test]
     fn native_usage_profiles_accepts_only_exact_period() {
         let envelope = |payload| json!({"id": 1, "method": "usageProfiles", "payload": payload});

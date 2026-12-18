@@ -1,0 +1,51 @@
+_version: 2
+"Refresh to review the current workspace.":
+  en: "Refresh to review the current workspace."
+  zh-TW: "重新整理以查看目前工作區。"
+  zh-CN: "刷新以查看当前工作区。"
+  ja: "更新して現在のワークスペースを確認してください。"
+"Execution Plans":
+  en: "Execution Plans"
+  zh-TW: "執行計畫"
+  zh-CN: "执行计划"
+  ja: "実行計画"
+"Execution Plans (read-only)":
+  en: "Execution Plans (read-only)"
+  zh-TW: "執行計畫（唯讀）"
+  zh-CN: "执行计划（只读）"
+  ja: "実行計画（読み取り専用）"
+"Reading execution plans…":
+  en: "Reading execution plans…"
+  zh-TW: "正在讀取執行計畫…"
+  zh-CN: "正在读取执行计划…"
+  ja: "実行計画を取得中…"
+"Open a registered workspace to see its execution plans.":
+  en: "Open a registered workspace to see its execution plans."
+  zh-TW: "開啟已註冊的工作區即可查看執行計畫。"
+  zh-CN: "打开已注册的工作区即可查看执行计划。"
+  ja: "登録済みのワークスペースを開くと実行計画を確認できます。"
+"Execution plans are unavailable from the local Host.":
+  en: "Execution plans are unavailable from the local Host."
+  zh-TW: "無法從本機 Host 讀取執行計畫。"
+  zh-CN: "无法从本机 Host 读取执行计划。"
+  ja: "ローカル Host から実行計画を取得できません。"
+"No execution plans in this workspace.":
+  en: "No execution plans in this workspace."
+  zh-TW: "這個工作區沒有執行計畫。"
+  zh-CN: "此工作区没有执行计划。"
+  ja: "このワークスペースに実行計画はありません。"
+"Draft plans":
+  en: "Draft plans"
+  zh-TW: "草稿計畫"
+  zh-CN: "草稿计划"
+  ja: "下書きの計画"
+"Approved plans":
+  en: "Approved plans"
+  zh-TW: "核准的計畫"
+  zh-CN: "已批准的计划"
+  ja: "承認済みの計画"
+"Rejected plans":
+  en: "Rejected plans"
+  zh-TW: "拒絕的計畫"
+  zh-CN: "已拒绝的计划"
+  ja: "却下された計画"

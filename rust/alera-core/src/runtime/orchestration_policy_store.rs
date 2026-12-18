@@ -53,6 +53,22 @@ impl RuntimeStore {
         row.map(policy_snapshot_from_row).transpose()
     }
 
+    /// The local desktop summary never reads policy text, specifications,
+    /// commands, timestamps or run identifiers from SQLite.
+    pub async fn native_execution_policy_counts(&self, workspace_id: &str) -> Result<Option<(i64, i64, i64)>> {
+        Ok(sqlx::query_as::<_, (i64, i64, i64)>(sqlx::AssertSqlSafe(format!(
+            "SELECT COUNT(CASE WHEN execution_policy_status = 'draft' THEN 1 END),
+                    COUNT(CASE WHEN execution_policy_status = 'approved' THEN 1 END),
+                    COUNT(CASE WHEN execution_policy_status = 'rejected' THEN 1 END)
+             FROM orchestrationCoordinatorRuns
+             WHERE {REVIEWABLE_POLICY_PREDICATE} AND workspace_id = ?1
+             HAVING EXISTS (SELECT 1 FROM workspaces WHERE id = ?1 AND archivedAt IS NULL)"
+        )))
+        .bind(workspace_id)
+        .fetch_optional(self.pool())
+        .await?)
+    }
+
     /// A single ordered read of the policy-bearing runs, including finished
     /// runs and rejected policies just as the legacy review screen did.
     pub async fn list_orchestration_run_policies(

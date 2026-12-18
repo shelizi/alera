@@ -46,5 +46,14 @@ pub(crate) mod restart;
 pub(crate) mod runtime_build_info;
 pub(crate) mod runtime_owner;
 pub mod server;
+
+/// Exact, named workspace scope for the native local Execution Plans read.
+pub(crate) fn valid_native_execution_workspace(payload: &serde_json::Value) -> bool {
+    payload.as_object().filter(|fields| fields.len() == 1)
+        .and_then(|fields| fields.get("workspace"))
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|key| !key.is_empty() && key.len() <= 128
+            && key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')))
+}
 pub mod session;
 pub mod sleep_detector;

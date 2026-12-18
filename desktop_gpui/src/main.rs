@@ -69,6 +69,7 @@ mod native_remote_hosts_ui;
 mod native_quota_settings_ui;
 mod native_skill_install_ui;
 mod native_privacy_support_ui;
+mod native_execution_plans_ui;
 mod native_automations_ui;
 mod native_whisper_models_ui;
 mod native_private_cloud_ui;
@@ -1396,6 +1397,7 @@ struct Workbench {
     quota_settings_ui: native_quota_settings_ui::QuotaSettingsUi,
     skill_install_ui: native_skill_install_ui::SkillInstallUi,
     privacy_support_ui: native_privacy_support_ui::PrivacySupportUi,
+    execution_plans: alera_gpui_desktop::execution_plans::ExecutionPlansPanel,
     automations_ui: native_automations_ui::AutomationsUi,
     native_scrollback_busy: bool,
     native_scrollback_status: String,
@@ -8205,6 +8207,7 @@ impl Workbench {
         self.mcp_host_workspaces.clear();
         self.mcp_host_workspaces_loading = false;
         self.mcp_host_workspaces_request = self.mcp_host_workspaces_request.wrapping_add(1);
+        self.execution_plans.close();
         self.workspace_generation = self.workspace_generation.wrapping_add(1);
         self.project_settings_request = self.project_settings_request.wrapping_add(1);
         self.project_settings_mutation_request =
@@ -19902,6 +19905,7 @@ impl Render for Workbench {
                         )
                     })
                     .child(self.resource_chip(cx))
+                    .child(self.execution_plans_chip(cx))
                     .child(self.render_native_quota_status(cx))
                     .child(self.render_status_branch_popover(
                         format!("{} · {}", branch, NATIVE_APP_NAME),
@@ -19915,6 +19919,7 @@ impl Render for Workbench {
             })
             .children(self.management_panel.clone())
             .when(self.monitor.open, |root| root.child(self.resource_panel(window, cx)))
+            .when(self.execution_plans.is_open(), |root| root.child(self.execution_plans_panel(window, cx)))
     }
 }
 
@@ -20793,6 +20798,7 @@ fn main() {
                             quota_settings_ui: native_quota_settings_ui::QuotaSettingsUi::new(cx),
                             skill_install_ui: Default::default(),
                             privacy_support_ui: Default::default(),
+                            execution_plans: Default::default(),
                             automations_ui: native_automations_ui::AutomationsUi::new(cx),
                             native_scrollback_busy: false,
                             native_scrollback_status: String::new(),

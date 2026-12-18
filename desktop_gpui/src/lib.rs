@@ -65,6 +65,7 @@ pub mod model;
 #[cfg(windows)]
 pub mod native_file_clipboard;
 pub mod native_i18n;
+pub mod execution_plans;
 pub mod native_language_server;
 pub mod native_language_worker;
 pub mod native_classic_language_import;

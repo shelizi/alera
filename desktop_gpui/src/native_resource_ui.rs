@@ -74,6 +74,9 @@ impl Workbench {
 
     fn toggle_resources(&mut self, cx: &mut Context<Self>) {
         self.monitor.open = !self.monitor.open;
+        if self.monitor.open {
+            self.execution_plans.close();
+        }
         self.refresh_resources(cx);
         cx.notify();
     }

@@ -462,6 +462,10 @@ The new frontend intentionally uses a **separate Cargo workspace** so that produ
 
 Measure 10k/100k file entries using virtualized rows, 100k-line text (scroll/paint), PTY output stress, Git diff redraw and startup/idle CPU + RSS. Include Windows DirectWrite, macOS IME, HiDPI/multi-monitor and Linux X11/Wayland coverage. This preview is not a performance claim.
 
+### Local Execution Plans overview
+
+Select **Execution Plans** in the status bar while a registered workspace is open. The read-only panel shows the counts of draft, approved and rejected plans for that workspace, not run history, plan content or individual executions. Refresh to read the current local snapshot. An unregistered workspace, an unavailable/older Host, and a registered workspace without plans are distinct. The existing local App bridge cannot approve, reject, or run a plan through this view.
+
 ### Local Agent Usage Profiles
 In Agent Usage, select **Load Usage Profiles** for the selected period. The running same-user local Runtime Host supplies bounded profile totals via the app-authenticated bridge; an older or unavailable Host falls back to the existing provider summary without displaying guessed profile totals. Default and numbered profile names do not disclose identity. Numbers describe the local profile order for that result, not an account ID. Missing, partial, empty and unpriced data are distinguished. Profile estimates use already-cached prices or provider records; this action does not download pricing, start a Host, call an agent, persist the response, or send usage elsewhere.
 
