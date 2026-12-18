@@ -1,9 +1,11 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/projects/domain/project_management_models.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:logging/logging.dart';
 
 class const ProjectSetupScreen({
   super.key,
@@ -15,6 +17,7 @@ class const ProjectSetupScreen({
 }
 
 class _ProjectSetupScreenState extends ConsumerState<ProjectSetupScreen> {
+  static final _logger = Logger('ProjectSetupScreen');
   final List<_CopyRuleDraft> _copyRules = <_CopyRuleDraft>[];
   final TextEditingController _commandsController = TextEditingController();
   final TextEditingController _promptAppendController = TextEditingController();
@@ -58,13 +61,14 @@ class _ProjectSetupScreenState extends ConsumerState<ProjectSetupScreen> {
       setState(() {
         _provider = effective.config.gitHostingProvider;
         _origin = effective.origin;
-        _loadError = effective.error;
+        _loadError = effective.error == null ? null : 'Could not load repository project configuration. Review the file or use an override.';
         _loading = false;
       });
-    } on Object catch (error) {
+    } on Object catch (error, stackTrace) {
+      _logger.warning('Could not load project setup.', error, stackTrace);
       if (!mounted) return;
       setState(() {
-        _loadError = error.toString();
+        _loadError = 'Could not load project setup. Check the host connection and retry.';
         _loading = false;
       });
     }
@@ -84,12 +88,16 @@ class _ProjectSetupScreenState extends ConsumerState<ProjectSetupScreen> {
         _origin = 'uiOverride';
         _saving = false;
       });
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Project setup saved')));
-    } on Object catch (error) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: MobileText('Project setup saved')),
+      );
+    } on Object catch (error, stackTrace) {
+      _logger.warning('Could not update project setup.', error, stackTrace);
       if (!mounted) return;
       setState(() => _saving = false);
-      _showError(error.toString());
+      _showError(
+        'Could not update project setup. Check the host connection and retry.',
+      );
     }
   }
 
@@ -106,10 +114,13 @@ class _ProjectSetupScreenState extends ConsumerState<ProjectSetupScreen> {
         _loading = true;
       });
       await _load();
-    } on Object catch (error) {
+    } on Object catch (error, stackTrace) {
+      _logger.warning('Could not update project setup.', error, stackTrace);
       if (!mounted) return;
       setState(() => _saving = false);
-      _showError(error.toString());
+      _showError(
+        'Could not update project setup. Check the host connection and retry.',
+      );
     }
   }
 
@@ -153,13 +164,13 @@ class _ProjectSetupScreenState extends ConsumerState<ProjectSetupScreen> {
 
   void _showError(String message) {
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+        .showSnackBar(SnackBar(content: Text(mobileText(context, message))));
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Project Setup')),
+      appBar: AppBar(title: const MobileText('Project Setup')),
       body: SafeArea(
         child: _loading
             ? const Center(child: CircularProgressIndicator())
@@ -183,20 +194,20 @@ class _ProjectSetupScreenState extends ConsumerState<ProjectSetupScreen> {
                   if (_loadError != null) ...<Widget>[
                     const SizedBox(height: AleraTokens.spaceMd),
                     Text(
-                      _loadError!,
+                      mobileText(context, _loadError!),
                       style: const TextStyle(color: AleraTokens.error),
                     ),
                   ],
                   const SizedBox(height: AleraTokens.spaceXl),
                   Text(
-                    'Git Hosting Provider',
+                    mobileText(context, 'Git Hosting Provider'),
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: AleraTokens.spaceSm),
                   DropdownButtonFormField<String?>(
                     initialValue: _provider,
                     items: const <DropdownMenuItem<String?>>[
-                      DropdownMenuItem(value: null, child: Text('Auto')),
+                      DropdownMenuItem(value: null, child: MobileText('Auto')),
                       DropdownMenuItem(value: 'github', child: Text('GitHub')),
                       DropdownMenuItem(
                         value: 'azureDevops',
@@ -208,7 +219,7 @@ class _ProjectSetupScreenState extends ConsumerState<ProjectSetupScreen> {
                   ),
                   const SizedBox(height: AleraTokens.spaceXl),
                   Text(
-                    'New Workspace Prompt Append',
+                    mobileText(context, 'New Workspace Prompt Append'),
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: AleraTokens.spaceSm),
@@ -216,8 +227,11 @@ class _ProjectSetupScreenState extends ConsumerState<ProjectSetupScreen> {
                     controller: _promptAppendController,
                     minLines: 3,
                     maxLines: 6,
-                    decoration: const InputDecoration(
-                      hintText: 'Add project-specific agent instructions',
+                    decoration: InputDecoration(
+                      hintText: mobileText(
+                        context,
+                        'Add project-specific agent instructions',
+                      ),
                     ),
                   ),
                   const SizedBox(height: AleraTokens.spaceXl),
@@ -225,7 +239,7 @@ class _ProjectSetupScreenState extends ConsumerState<ProjectSetupScreen> {
                     children: <Widget>[
                       Expanded(
                         child: Text(
-                          'Copy Rules',
+                          mobileText(context, 'Copy Rules'),
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                       ),
@@ -233,12 +247,12 @@ class _ProjectSetupScreenState extends ConsumerState<ProjectSetupScreen> {
                         onPressed: () =>
                             setState(() => _copyRules.add(.empty())),
                         icon: const Icon(Icons.add),
-                        tooltip: 'Add Copy Rule',
+                        tooltip: mobileText(context, 'Add Copy Rule'),
                       ),
                     ],
                   ),
                   if (_copyRules.isEmpty)
-                    const Text(
+                    const MobileText(
                       'No copy rules',
                       style: TextStyle(color: AleraTokens.foregroundMuted),
                     )
@@ -256,7 +270,7 @@ class _ProjectSetupScreenState extends ConsumerState<ProjectSetupScreen> {
                       ),
                   const SizedBox(height: AleraTokens.spaceXl),
                   Text(
-                    'Setup Commands',
+                    mobileText(context, 'Setup Commands'),
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: AleraTokens.spaceSm),
@@ -267,19 +281,19 @@ class _ProjectSetupScreenState extends ConsumerState<ProjectSetupScreen> {
                     style: const TextStyle(
                       fontFamily: AleraTokens.monoFontFamily,
                     ),
-                    decoration: const InputDecoration(
-                      hintText: 'One command per line',
+                    decoration: InputDecoration(
+                      hintText: mobileText(context, 'One command per line'),
                     ),
                   ),
                   const SizedBox(height: AleraTokens.spaceXl),
                   FilledButton(
                     onPressed: _saving ? null : _save,
-                    child: const Text('Save Override'),
+                    child: const MobileText('Save Override'),
                   ),
                   const SizedBox(height: AleraTokens.spaceSm),
                   OutlinedButton(
                     onPressed: _saving ? null : _useRepoFile,
-                    child: const Text('Use Repo File'),
+                    child: const MobileText('Use Repo File'),
                   ),
                 ],
               ),
@@ -327,16 +341,20 @@ class const _CopyRuleEditor({
           children: <Widget>[
             TextField(
               controller: draft.from,
-              decoration: const InputDecoration(labelText: 'Copy From'),
+              decoration: InputDecoration(
+                labelText: mobileText(context, 'Copy From'),
+              ),
             ),
             const SizedBox(height: AleraTokens.spaceSm),
             TextField(
               controller: draft.to,
-              decoration: const InputDecoration(labelText: 'Copy To Optional'),
+              decoration: InputDecoration(
+                labelText: mobileText(context, 'Copy To Optional'),
+              ),
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Overwrite Existing'),
+              title: const MobileText('Overwrite Existing'),
               value: draft.overwrite,
               onChanged: (value) {
                 draft.overwrite = value;
@@ -348,7 +366,7 @@ class const _CopyRuleEditor({
               child: TextButton.icon(
                 onPressed: onRemove,
                 icon: const Icon(Icons.delete_outline),
-                label: const Text('Remove Rule'),
+                label: const MobileText('Remove Rule'),
               ),
             ),
           ],
@@ -379,7 +397,7 @@ class const _SourceBadge({required final String origin})
             horizontal: AleraTokens.spaceMd,
             vertical: AleraTokens.spaceSm,
           ),
-          child: Text(label),
+          child: Text(mobileText(context, label)),
         ),
       ),
     );

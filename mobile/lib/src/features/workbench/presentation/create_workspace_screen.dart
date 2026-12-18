@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_dropdown_field.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_selection_order.dart';
@@ -35,6 +36,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
   bool _loadingBranches = false;
   bool _creating = false;
   String? _error;
+  bool _branchLoadFailed = false;
 
   List<ProjectSummary> get _orderedProjects => sortProjectsForSelection(
     widget.projects.where((project) => project.supportsLinkedWorkspaces),
@@ -123,6 +125,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
       _parentWorkspaceId = null;
       _loadingBranches = true;
       _error = null;
+      _branchLoadFailed = false;
     });
     try {
       final client = await ref.read(
@@ -141,7 +144,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
     } on Object catch (error) {
       if (mounted && _projectId == projectId) {
         setState(() {
-          _error = 'Could not load branches: $error';
+          _error = error.toString();
+          _branchLoadFailed = true;
         });
       }
     } finally {
@@ -170,6 +174,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
     setState(() {
       _creating = true;
       _error = null;
+      _branchLoadFailed = false;
     });
     try {
       final name = _name.text.trim();
@@ -223,13 +228,13 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
         ? 'Workspace created, but parent link failed'
         : 'Workspace created';
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+        .showSnackBar(SnackBar(content: MobileText(message)));
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('New Workspace')),
+      appBar: AppBar(title: const MobileText('New Workspace')),
       body: SafeArea(child: _buildForm(context)),
     );
   }

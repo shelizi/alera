@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:crypto/crypto.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
@@ -15,6 +16,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patc
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_text_editor_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:logging/logging.dart';
 
 /// Shared working-tree patch pane. Scope/connection changes replace the entire
 /// state; a same-scope refresh retains the viewer until the Host answers.
@@ -69,6 +71,7 @@ class MobileWorkingTreePatchPane extends ConsumerStatefulWidget {
 }
 
 class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
+  static final _logger = Logger('MobileWorkingTreePatchPane');
   late final _cache = ref.read(mobileGitReadCacheProvider);
   late Future<MobileWorkspaceFileDiff> _read;
   MobileWorkspaceFileDiff? _initial;
@@ -109,8 +112,9 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
 
     void notice(String message) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(message)));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(mobileText(context, message))));
       }
     }
 
@@ -122,7 +126,7 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
       return;
     }
     final stage = area == .unstaged;
-    final verb = stage ? 'Stage' : 'Unstage';
+    final verb = mobileText(context, stage ? 'Stage' : 'Unstage');
     setState(() => _openingEditor = true);
     var applying = false;
     try {
@@ -161,7 +165,11 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
               children: [
                 Padding(
                   padding: const EdgeInsets.all(12),
-                  child: Text('Choose one line to ${verb.toLowerCase()}'),
+                  child: Text(
+                    mobileText(context, 'Choose one line to {verb}', {
+                      'verb': verb,
+                    }),
+                  ),
                 ),
                 Expanded(
                   child: ListView.builder(
@@ -169,11 +177,21 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
                     itemBuilder: (context, i) {
                       final choice = review.choices[i];
                       return ListTile(
-                        title: Text('Change line ${i + 1}'),
+                        title: Text(
+                          mobileText(context, 'Change line {line}', {
+                            'line': i + 1,
+                          }),
+                        ),
                         subtitle: Text(
                           [
-                            if (choice.before case final text?) 'Before: $text',
-                            if (choice.after case final text?) 'After: $text',
+                            if (choice.before case final text?)
+                              mobileText(context, 'Before: {text}', {
+                                'text': text,
+                              }),
+                            if (choice.after case final text?)
+                              mobileText(context, 'After: {text}', {
+                                'text': text,
+                              }),
                           ].join('\n'),
                           maxLines: 5,
                           overflow: TextOverflow.ellipsis,
@@ -214,7 +232,13 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
         context: context,
         builder: (context) => AlertDialog(
           title: Text(
-            '$verb ${choice == null ? 'change block' : 'selected line'}?',
+            mobileText(context, '{verb} {target}?', {
+              'verb': verb,
+              'target': mobileText(
+                context,
+                choice == null ? 'change block' : 'selected line',
+              ),
+            }),
           ),
           content: SingleChildScrollView(
             child: Column(
@@ -225,14 +249,23 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
                 const SizedBox(height: 8),
                 if (choice == null)
                   Text(
-                    '${review.removedCount} removed · ${review.addedCount} added lines',
+                    mobileText(
+                      context,
+                      '{removed} removed · {added} added lines',
+                      {
+                        'removed': review.removedCount,
+                        'added': review.addedCount,
+                      },
+                    ),
                   )
                 else ...[
-                  if (choice.before case final text?) Text('Before: $text'),
-                  if (choice.after case final text?) Text('After: $text'),
+                  if (choice.before case final text?)
+                    Text(mobileText(context, 'Before: {text}', {'text': text})),
+                  if (choice.after case final text?)
+                    Text(mobileText(context, 'After: {text}', {'text': text})),
                 ],
                 const SizedBox(height: 8),
-                const Text(
+                const MobileText(
                   'Only the Git index will change. The working file and other staged changes are preserved.',
                 ),
               ],
@@ -241,7 +274,7 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
@@ -269,7 +302,12 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
         notifySaved?.call();
         notice(stage ? 'Selected change staged.' : 'Selected change unstaged.');
       }
-    } on Object catch (error) {
+    } on Object catch (error, stackTrace) {
+      _logger.warning(
+        'Could not review or apply a partial Git change.',
+        error,
+        stackTrace,
+      );
       if (applying) {
         _cache.invalidateWorkingTree(key.host, key.workspace);
         if (current()) {
@@ -280,7 +318,7 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
           );
         }
       } else if (current()) {
-        notice('Unable to review selected change: $error');
+        notice('Unable to review selected change. Refresh and retry.');
       }
     } finally {
       if (mounted) {
@@ -371,8 +409,9 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
 
     void notice(String message) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(message)));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(mobileText(context, message))));
       }
     }
 
@@ -475,21 +514,29 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
                 children: [
                   const Padding(
                     padding: EdgeInsets.all(12),
-                    child: Text('Choose a line to restore to draft'),
+                    child: MobileText('Choose a line to restore to draft'),
                   ),
                   Expanded(
                     child: ListView.builder(
                       itemCount: plan.selectableLines,
                       itemBuilder: (context, index) => ListTile(
-                        title: Text('Change line ${index + 1}'),
+                        title: Text(
+                          mobileText(context, 'Change line {line}', {
+                            'line': index + 1,
+                          }),
+                        ),
                         subtitle: Text(
                           [
                             if (plan.newLine(index) case final next?)
-                              'Current: $next',
+                              mobileText(context, 'Current: {text}', {
+                                'text': next,
+                              }),
                             if (plan.oldLine(index) case final previous?)
-                              'Restore: $previous',
+                              mobileText(context, 'Restore: {text}', {
+                                'text': previous,
+                              }),
                             if (plan.oldLine(index) == null)
-                              'Remove this added line',
+                              mobileText(context, 'Remove this added line'),
                           ].join('\n'),
                           maxLines: 5,
                           overflow: TextOverflow.ellipsis,
@@ -511,9 +558,12 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
           }
         }
         restored = plan.restore(lineIndex: lineIndex);
-        restoreDescription = singleLine
-            ? 'Selected line restored to draft'
-            : 'Change block restored to draft';
+        restoreDescription = mobileText(
+          context,
+          singleLine
+              ? 'Selected line restored to draft'
+              : 'Change block restored to draft',
+        );
         restoreSnapshot = complete;
       }
       if (blocked?.call(path) == true) {
@@ -575,9 +625,23 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
         setState(() => _start(initial: false));
         notifySaved?.call();
       }
-    } on FormatException catch (error) {
-      if (current()) notice(error.message);
-    } on Object {
+    } on FormatException catch (error, stackTrace) {
+      _logger.warning(
+        'Could not open working text from the Git diff.',
+        error,
+        stackTrace,
+      );
+      if (current()) {
+        notice(
+          'Unable to open the current working file. Refresh the diff and retry.',
+        );
+      }
+    } on Object catch (error, stackTrace) {
+      _logger.warning(
+        'Could not open working text from the Git diff.',
+        error,
+        stackTrace,
+      );
       if (current()) {
         notice(
           'Unable to open the current working file. Refresh the diff and retry.',
@@ -627,7 +691,12 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
       discardOnError: true,
     );
     // Observe a synchronous failure before FutureBuilder subscribes.
-    _read.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    _read.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {
+        _logger.warning('Could not load Git diff.', error, stackTrace);
+      },
+    );
   }
 
   @override
@@ -643,12 +712,12 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '${widget.errorPrefix}: ${snapshot.error}',
+                mobileText(context, widget.errorPrefix),
                 textAlign: TextAlign.center,
               ),
               TextButton.icon(
                 icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
+                label: const MobileText('Retry'),
                 onPressed: () => setState(() => _start(initial: false)),
               ),
             ],
@@ -663,7 +732,7 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
             const LinearProgressIndicator(minHeight: 2),
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Text(
+              child: MobileText(
                 'Showing cached diff · Updating…',
                 style: Theme.of(context).textTheme.bodySmall,
               ),

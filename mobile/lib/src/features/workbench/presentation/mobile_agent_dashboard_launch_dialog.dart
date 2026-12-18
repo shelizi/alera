@@ -51,9 +51,9 @@ Future<DashboardAgentLaunchRequest?> showDashboardAgentLaunchDialog(
               AleraDropdownField<String>(
                 value: workspaceId,
                 labelText: mobileText(context, 'Workspace'),
-                hintText: 'Select Workspace',
+                hintText: mobileText(context, 'Select Workspace'),
                 filterable: true,
-                filterHintText: 'Search Workspaces',
+                filterHintText: mobileText(context, 'Search Workspaces'),
                 entries: [
                   for (final workspace in workspaces)
                     AleraDropdownFieldEntry(

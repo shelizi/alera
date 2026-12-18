@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/design_system/menus/alera_action_sheet.dart';
 import 'package:flutter/material.dart';
 
@@ -18,22 +19,22 @@ Future<PromptAttachmentSource?> showPromptAttachmentSheet(
     context,
     entries: <AleraActionSheetEntry<PromptAttachmentSource>>[
       if (allowPhotoLibrary)
-        const AleraActionSheetEntry<PromptAttachmentSource>(
+        AleraActionSheetEntry<PromptAttachmentSource>(
           value: .photoLibrary,
-          label: 'Photo Library',
-          leading: Icon(Icons.image_outlined),
+          label: mobileText(context, 'Photo Library'),
+          leading: const Icon(Icons.image_outlined),
         ),
       if (allowFiles)
-        const AleraActionSheetEntry<PromptAttachmentSource>(
+        AleraActionSheetEntry<PromptAttachmentSource>(
           value: .files,
-          label: 'Files',
-          leading: Icon(Icons.attach_file),
+          label: mobileText(context, 'Files'),
+          leading: const Icon(Icons.attach_file),
         ),
       if (allowWorkspaceFile)
-        const AleraActionSheetEntry<PromptAttachmentSource>(
+        AleraActionSheetEntry<PromptAttachmentSource>(
           value: .workspaceFile,
-          label: 'Workspace File',
-          leading: Icon(Icons.folder_open_outlined),
+          label: mobileText(context, 'Workspace File'),
+          leading: const Icon(Icons.folder_open_outlined),
         ),
     ],
   );

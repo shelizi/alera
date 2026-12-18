@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:flutter/material.dart';
 
 typedef ManualSidebarItem = ({String id, String name, String subtitle});
@@ -70,11 +71,11 @@ class _ManualSidebarOrderScreenState extends State<ManualSidebarOrderScreen> {
     canPop: !_saving,
     child: Scaffold(
       appBar: AppBar(
-        title: Text(widget.title),
+        title: MobileText(widget.title),
         actions: [
           TextButton(
             onPressed: _saving || _failed || !_changed ? null : _save,
-            child: const Text('Save'),
+            child: const MobileText('Save'),
           ),
         ],
       ),
@@ -85,13 +86,13 @@ class _ManualSidebarOrderScreenState extends State<ManualSidebarOrderScreen> {
             if (_failed)
               const Padding(
                 padding: EdgeInsets.all(12),
-                child: Text(
+                child: MobileText(
                   'Order not confirmed. Reopen the editor to load the latest Host order.',
                 ),
               ),
             const Padding(
               padding: EdgeInsets.all(12),
-              child: Text(
+              child: MobileText(
                 'Drag handles or use the arrows to reorder. Existing project, section and parent relationships stay unchanged.',
               ),
             ),
@@ -119,14 +120,18 @@ class _ManualSidebarOrderScreenState extends State<ManualSidebarOrderScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         IconButton(
-                          tooltip: 'Move ${item.name} up',
+                          tooltip: mobileText(context, 'Move {name} up', {
+                            'name': item.name,
+                          }),
                           onPressed: _saving || index == 0
                               ? null
                               : () => _move(index, index - 1),
                           icon: const Icon(Icons.keyboard_arrow_up),
                         ),
                         IconButton(
-                          tooltip: 'Move ${item.name} down',
+                          tooltip: mobileText(context, 'Move {name} down', {
+                            'name': item.name,
+                          }),
                           onPressed: _saving || index == _items.length - 1
                               ? null
                               : () => _move(index, index + 1),

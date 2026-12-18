@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
+
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
@@ -14,6 +16,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patc
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_working_tree_patch_pane.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_revision_patch_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -246,6 +249,7 @@ Future<_GitTabs> _mount(
   List<WorkspaceTabSummary> tabs, {
   Size size = const Size(390, 844),
   double textScale = 1,
+  ValueNotifier<Locale>? locale,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -253,6 +257,27 @@ Future<_GitTabs> _mount(
   addTearDown(tester.view.resetDevicePixelRatio);
   final client = _GitTabs()..tabs = tabs;
   addTearDown(client.dispose);
+  Widget app(Locale? language) => MaterialApp(
+    locale: language,
+    supportedLocales: mobileSupportedLocales,
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context)
+          .copyWith(textScaler: TextScaler.linear(textScale)),
+      child: child!,
+    ),
+    home: WorkspaceTabsScreen(
+      hostId: 'host-1',
+      initialTabId: tabs.first.id,
+      selectFallbackTab: false,
+      workspace: const WorkspaceSummary(
+        id: 'workspace-1',
+        projectId: 'project-1',
+        name: 'Workspace',
+        path: '/repo',
+      ),
+    ),
+  );
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -262,24 +287,12 @@ Future<_GitTabs> _mount(
           (_) => _Connection(runtime),
         ),
       ],
-      child: MaterialApp(
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(textScale)),
-          child: child!,
-        ),
-        home: WorkspaceTabsScreen(
-          hostId: 'host-1',
-          initialTabId: tabs.first.id,
-          selectFallbackTab: false,
-          workspace: const WorkspaceSummary(
-            id: 'workspace-1',
-            projectId: 'project-1',
-            name: 'Workspace',
-            path: '/repo',
-          ),
-        ),
-      ),
+      child: locale == null
+          ? app(null)
+          : ValueListenableBuilder<Locale>(
+              valueListenable: locale,
+              builder: (_, language, _) => app(language),
+            ),
     ),
   );
   await tester.pump();
@@ -491,6 +504,55 @@ void main() {
     },
   );
 
+  testWidgets('locale changes preserve the open diff picker and exact area', (
+    tester,
+  ) async {
+    final runtime = _GitRuntime();
+    final locale = ValueNotifier(const Locale('en'));
+    addTearDown(locale.dispose);
+    await _mount(tester, runtime, [
+      _tab('all', 'All Changes', {'gitDiffScope': 'all'}),
+    ], locale: locale);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Open workspace panel'), findsOneWidget);
+    final baseline = List.of(runtime.areas);
+    expect(baseline.single, (
+      'workspace-1',
+      'src/a.dart',
+      MobileGitDiffArea.unstaged,
+      false,
+    ));
+    await _tap(tester, find.widgetWithText(TextButton, 'src/a.dart'));
+    Finder field(String hint) => find.widgetWithText(TextField, hint);
+    await tester.enterText(field('Search changed files or areas'), 'src/a');
+    await tester.pumpAndSettle();
+    for (final (language, hint, staged) in const [
+      (Locale('zh', 'TW'), '搜尋異動檔案或區段', '已暫存'),
+      (Locale('zh', 'CN'), '搜索变更文件或区段', '已暂存'),
+      (Locale('ja'), '変更ファイルまたは区分を検索', 'ステージ済み'),
+    ]) {
+      locale.value = language;
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field(hint)).controller!.text, 'src/a');
+      expect(runtime.areas, baseline);
+      final chosen = find.widgetWithText(ListTile, staged);
+      expect(chosen, findsOneWidget);
+      expect(tester.widget<ListTile>(chosen).selected, isFalse);
+    }
+    await tester.enterText(field('変更ファイルまたは区分を検索'), 'ステージ済み');
+    await tester.pumpAndSettle();
+    expect(find.byType(ListTile), findsOneWidget);
+    await _tap(tester, find.widgetWithText(ListTile, 'ステージ済み'));
+    expect(runtime.areas, [
+      ...baseline,
+      ('workspace-1', 'src/a.dart', MobileGitDiffArea.staged, false),
+    ]);
+    expect(find.byTooltip('次の変更区分'), findsOneWidget);
+    expect(find.byTooltip('ワークスペースパネルを開く'), findsOneWidget);
+    expect(_patch(tester), contains('staged src/a.dart'));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'refresh retains exact selected area and mounted patch until validated',
     (tester) async {
@@ -631,7 +693,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(MobileGitPatchView), findsNothing);
-      expect(find.textContaining('Git patch does not match'), findsOneWidget);
+      expect(find.text('Cannot load Git patch'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Retry'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -869,7 +932,8 @@ void main() {
         false,
       ));
       expect(find.byType(MobileGitPatchView), findsNothing);
-      expect(find.textContaining('Git patch does not match'), findsOneWidget);
+      expect(find.text('Cannot load Git patch'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Retry'), findsOneWidget);
       runtime.scoped = false;
       final container = ProviderScope.containerOf(
         tester.element(find.byType(WorkspaceTabsScreen)),

@@ -712,8 +712,14 @@ class _WorkspaceContentSearchScreenState
           () => _error =
               error is MobileRuntimeConflictException &&
                   error.code == 'workspace_content_pattern_invalid'
-              ? error.message
-              : 'Search failed. Retry when the host is available.',
+              ? mobileText(
+                  context,
+                  'Invalid regular expression or search pattern.',
+                )
+              : mobileText(
+                  context,
+                  'Search failed. Retry when the host is available.',
+                ),
         );
       }
     } finally {
@@ -733,7 +739,10 @@ class _WorkspaceContentSearchScreenState
     } on Object {
       if (_current(generation)) {
         setState(
-          () => _error = 'Page unavailable. Retry or restart the search.',
+          () => _error = mobileText(
+            context,
+            'Page unavailable. Retry or restart the search.',
+          ),
         );
       }
     } finally {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app/localization/mobile_localizations.dart';
 import '../../app/theme/alera_tokens.dart';
 
 class AleraHistoryEditStatus extends StatelessWidget {
@@ -31,7 +32,10 @@ class AleraHistoryEditStatus extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(message, style: Theme.of(context).textTheme.bodySmall),
+          Text(
+            mobileText(context, message),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
           if (error != null)
             Text(
               error!,
@@ -45,7 +49,10 @@ class AleraHistoryEditStatus extends StatelessWidget {
             TextButton(
               onPressed: onRetry,
               child: Text(
-                phase == 'uncertain' ? 'Check Delivery' : 'Retry Correction',
+                mobileText(
+                  context,
+                  phase == 'uncertain' ? 'Check Delivery' : 'Retry Correction',
+                ),
               ),
             ),
         ],

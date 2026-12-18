@@ -11,6 +11,12 @@ Mobile now resolves English, Traditional Chinese, Simplified Chinese and Japanes
 
 The mobile translation catalog is `mobile/lib/src/app/localization/mobile_strings.dart`, an authored English source-template map with ordered zh-TW, zh-CN and ja-JP values, mirroring the shared management dictionary convention. `MobileText` and `mobileText` translate only explicit UI templates; insert user/provider values once through named placeholders. Missing translations intentionally fall back to the English source. The mobile localization tests check nonempty four-language entries, placeholder parity, and literal localization calls on the migrated screens. They do not imply complete coverage of every app screen.
 
+## Automation detail and policy
+
+- Automation detail actions, prompt preview, empty and fallback labels, tag editing, and the policy dialog use the four-locale catalog. Automation names, prompt bodies, variable names, and raw Host results retain their original values.
+- The catalog list, state filters and cards, run/pause decisions, and import/export dialogs and feedback are localized. The raw state/value tokens, user text and JSON stay unchanged across locales.
+- The automation editor translates labels, policy and schedule options, target fallbacks, and validation in place. Stored state, selected schedule and target IDs, typed prompts, and Host names are unchanged.
+
 ## Second slice: workspace and file navigation
 
 - Workspace section navigation, list grouping, sorting, pin/active labels, view options and row controls.
@@ -109,4 +115,62 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - Preserved the live Quick Open index refresh and lazy Git comparison list while retaining the localized labels and narrow-screen layout. Integrated 19 additional catalog templates (18 from main plus the stale file-list notice), for 2751 total.
 - Merge validation: 60 Dart files passed targeted analysis and 352 regression tests passed.
 
-Remaining work includes other workspace management and recovery screens, remaining editor and search UI, a full localization audit, and device acceptance.
+## Sixteenth slice: workspace management and recovery
+
+- Localized creation, archive and restoration, sleep, deletion, rename, tag management, manual ordering, workspace action menus and recoverable files, including batch confirmation and results. Added 110 templates for a total of 2861.
+- Changing the locale while the sleep confirmation is open updates the labels and preserves the selected workspace. Confirmation remains explicit.
+- All 130 tests across seven suites passed. Final targeted analysis passed for 13 Dart files. The sleep and order suites passed again (11 tests).
+
+## Seventeenth slice: workspace selection and search replacement
+
+- Localized parent workspace selection, section assignment/creation/deletion and errors, content-search failure states, and replacement preview, apply and undo confirmation/results. Added 65 templates for a total of 2926.
+- Replaced raw section-save and invalid-search error text with localized user messages.
+- Dart formatting completed for six touched Dart files. No test suites were run in this slice.
+
+## Eighteenth slice: editor feedback and autosave
+
+- Localized text-editor navigation errors, save outcomes, and autosave/conflict status. Editor snackbars now translate catalog messages; save failures show a localized retry instruction. Added 17 templates for a total of 2943.
+- Dart formatting parsed the catalog and editor screen. No test suites were run in this slice.
+
+
+## Nineteenth slice: workbench localization audit
+
+- Localized existing terminal/history navigation and status, partial Git stage/restore controls, and new text-file creation. Error notices now give retry guidance while preserving exception details in warning logs. Added 55 templates for a total of 2998.
+- Dart formatting completed for the touched files. No test suites were run in this slice.
+
+
+## Twentieth slice: remaining workbench controls
+
+- Localized attachment sources, Agent-terminal close and workspace selection, and Git merge confirmation labels. Added 4 catalog templates for a total of 3002.
+- Dart formatting completed for the touched files. No test suites were run in this slice.
+
+
+## Twenty-first slice: project management localization
+
+- Localized project browsing, selection/sleep/removal, cloning, remote folder selection, and project configuration. Replaced thrown-error text with actionable localized notices while retaining exception logs. Added 70 templates for a total of 3072.
+- Dart formatting completed for the touched files. No test suites were run in this slice.
+
+## Twenty-second slice: chat editing and queue localization
+
+- Localized message editing, queued-message controls, and history-edit status, including attachment counts and recovery guidance. Dynamic server error details remain visible. Added 26 templates for a total of 3098.
+- Dart formatting completed for the touched files. No test suites were run in this slice.
+
+## Twenty-third slice: shared search and dropdown localization
+
+- Localized default search fields, clear control, filtered select title, and empty-result state. Added 2 templates for a total of 3100.
+- Dart formatting completed for the touched files. No test suites were run in this slice.
+
+## Scheduled slice: mobile workspace panel and Git diff
+
+- Localized workspace-panel controls and fallback states plus the desktop-tab Git diff shown on mobile: area and context controls, retry/status/error text, and the changed-file picker. Search can match the localized area label without changing the original area value, path or selection.
+
+## Scheduled slice 6: editor and workspace draft reconciliation
+
+- Localized visible Find and Replace guard messages and workspace-creation rejection while retaining Host error text as a substitution. Kept the editor’s internal save exceptions internal rather than adding unused dictionary entries.
+- Localized the in-progress review-tab closure text. Mounted locale tests verify that switching languages neither reruns workspace creation nor applies a stale replacement.
+
+Remaining work includes a full localization audit and device acceptance.
+
+## Legacy tab recovery and verification copy
+
+The editor and Git Graph tab wrappers translate unavailable/error/Retry copy without rewriting the original error detail. Cached read-only list verification uses localized human scope names without touching cache identity or actionable state. Regex capture help renders its four literal syntax tokens via template values; locale changes preserve the replacement draft and expansion toggle. The literal localization-call catalog check now scans the whole mobile library rather than a list of already migrated files. This is a catalog coverage guard, not a proof that all uses of plain Flutter Text are localized.

@@ -8,6 +8,8 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_content_search_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_replace_preview_screen.dart';
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -250,13 +252,22 @@ void main() {
         'names': {'word': 1},
       }, text),
     );
+    final locale = ValueNotifier<Locale>(const Locale('en'));
+    addTearDown(locale.dispose);
+    final screen = WorkspaceReplacePreviewScreen(
+      hits: [item],
+      partialSearch: false,
+      regexSearch: true,
+      read: (path) async => snapshot(path, text),
+    );
     await tester.pumpWidget(
-      MaterialApp(
-        home: WorkspaceReplacePreviewScreen(
-          hits: [item],
-          partialSearch: false,
-          regexSearch: true,
-          read: (path) async => snapshot(path, text),
+      ValueListenableBuilder<Locale>(
+        valueListenable: locale,
+        builder: (_, value, _) => MaterialApp(
+          locale: value,
+          supportedLocales: mobileSupportedLocales,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: screen,
         ),
       ),
     );
@@ -266,6 +277,24 @@ void main() {
       isTrue,
     );
     await tester.enterText(field, r'$2-$1');
+    for (final (language, wording) in [
+      (const Locale('zh', 'TW'), '完整比對'),
+      (const Locale('zh', 'CN'), '完整匹配'),
+      (const Locale('ja'), '一致全体'),
+      (const Locale('en'), 'whole match'),
+    ]) {
+      locale.value = language;
+      await tester.pumpAndSettle();
+      final hint = tester.widget<SwitchListTile>(find.byType(SwitchListTile));
+      final help = find.textContaining(wording);
+      expect(help, findsOneWidget);
+      for (final token in [r'$0', r'$1', r'${name}', r'$$']) {
+        expect(tester.widget<Text>(help).data, contains(token));
+      }
+      expect(hint.value, isTrue);
+      expect(tester.widget<TextField>(field).controller?.text, r'$2-$1');
+    }
+
     await tester.ensureVisible(find.text('Select all loaded'));
     await tester.tap(find.text('Select all loaded'));
     await tester.pump();

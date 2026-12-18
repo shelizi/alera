@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/automations/domain/mobile_automation.dart';
 import 'package:alera_mobile/src/features/automations/infra/mobile_runtime_automation_repository.dart';
@@ -31,11 +32,11 @@ class const MobileAutomationDetailSheet({
             ),
             Text(automation.promptTemplate),
             const SizedBox(height: AleraTokens.spaceSm),
-            Text(
+            MobileText(
               'Prompt Preview',
               style: Theme.of(context).textTheme.titleMedium,
             ),
-            SelectableText(_promptPreview(automation)),
+            SelectableText(_promptPreview(context, automation)),
             const SizedBox(height: AleraTokens.spaceMd),
             Wrap(
               spacing: AleraTokens.spaceSm,
@@ -44,27 +45,27 @@ class const MobileAutomationDetailSheet({
                 OutlinedButton.icon(
                   onPressed: () => unawaited(_clone(context)),
                   icon: const Icon(Icons.copy),
-                  label: const Text('Clone'),
+                  label: const MobileText('Clone'),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => unawaited(_showTemplates(context)),
                   icon: const Icon(Icons.description_outlined),
-                  label: const Text('Templates'),
+                  label: const MobileText('Templates'),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => unawaited(_editTags(context)),
                   icon: const Icon(Icons.sell_outlined),
-                  label: const Text('Tags'),
+                  label: const MobileText('Tags'),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => unawaited(_editPolicies(context)),
                   icon: const Icon(Icons.policy_outlined),
-                  label: const Text('Policies'),
+                  label: const MobileText('Policies'),
                 ),
               ],
             ),
             const SizedBox(height: AleraTokens.spaceMd),
-            Text(
+            MobileText(
               'Effective Policy',
               style: Theme.of(context).textTheme.titleMedium,
             ),
@@ -73,31 +74,43 @@ class const MobileAutomationDetailSheet({
                 title: Text(entry.key),
                 subtitle: Text('${entry.value}'),
               ),
-            Text('Audit', style: Theme.of(context).textTheme.titleMedium),
+            MobileText('Audit', style: Theme.of(context).textTheme.titleMedium),
             for (final event in detail.audit)
               ListTile(
                 dense: true,
-                title: Text('${event['action'] ?? 'Changed'}'),
+                title: Text(
+                  event['action']?.toString() ?? mobileText(context, 'Changed'),
+                ),
                 subtitle: Text('${event['createdAt'] ?? ''}'),
               ),
-            Text('Timeline', style: Theme.of(context).textTheme.titleMedium),
+            MobileText(
+              'Timeline',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
             for (final occurrence in detail.occurrences.take(5))
               ListTile(
                 title: Text(
-                  '${occurrence['localTime'] ?? occurrence['scheduledAt'] ?? 'Upcoming'}',
+                  (occurrence['localTime'] ?? occurrence['scheduledAt'])
+                          ?.toString() ??
+                      mobileText(context, 'Upcoming'),
                 ),
               ),
-            Text('Runs', style: Theme.of(context).textTheme.titleMedium),
+            MobileText('Runs', style: Theme.of(context).textTheme.titleMedium),
             for (final run in detail.runs)
               ListTile(
-                title: Text('${run['status'] ?? 'Unknown'}'),
+                title: Text(
+                  run['status']?.toString() ?? mobileText(context, 'Unknown'),
+                ),
                 subtitle: Text('${run['summary'] ?? run['error'] ?? ''}'),
                 trailing: _isActive(run['status'])
                     ? Wrap(
                         children: <Widget>[
                           if (run['status'] == 'waitingForUser')
                             IconButton(
-                              tooltip: 'Resume Waiting Run',
+                              tooltip: mobileText(
+                                context,
+                                'Resume Waiting Run',
+                              ),
                               icon: const Icon(Icons.play_arrow),
                               onPressed: () => unawaited(
                                 _setWaiting(context, run, waiting: false),
@@ -105,12 +118,15 @@ class const MobileAutomationDetailSheet({
                             ),
                           if (run['status'] == 'waitingForUser')
                             IconButton(
-                              tooltip: 'Extend Waiting Run',
+                              tooltip: mobileText(
+                                context,
+                                'Extend Waiting Run',
+                              ),
                               icon: const Icon(Icons.more_time),
                               onPressed: () => unawaited(_extend(context, run)),
                             ),
                           IconButton(
-                            tooltip: 'Cancel',
+                            tooltip: mobileText(context, 'Cancel'),
                             icon: const Icon(Icons.cancel_outlined),
                             onPressed: () => unawaited(_cancel(context, run)),
                           ),
@@ -124,7 +140,7 @@ class const MobileAutomationDetailSheet({
                   await repository.approve(automation.id, automation.revision);
                   onChanged();
                 },
-                child: const Text('Approve Revision'),
+                child: const MobileText('Approve Revision'),
               ),
             FilledButton(
               onPressed: () async {
@@ -140,7 +156,7 @@ class const MobileAutomationDetailSheet({
                   onChanged();
                 }
               },
-              child: const Text('Edit'),
+              child: const MobileText('Edit'),
             ),
             OutlinedButton(
               onPressed: () async {
@@ -154,7 +170,7 @@ class const MobileAutomationDetailSheet({
                 }
                 onChanged();
               },
-              child: const Text('Cancel Active Runs'),
+              child: const MobileText('Cancel Active Runs'),
             ),
             OutlinedButton(
               onPressed: () async {
@@ -166,7 +182,9 @@ class const MobileAutomationDetailSheet({
                 onChanged();
                 if (context.mounted) Navigator.pop(context);
               },
-              child: Text(automation.state == 'trashed' ? 'Restore' : 'Trash'),
+              child: MobileText(
+                automation.state == 'trashed' ? 'Restore' : 'Trash',
+              ),
             ),
           ],
         ),
@@ -202,18 +220,21 @@ class const MobileAutomationDetailSheet({
       if (!context.mounted) return;
       final selected = await showDialog<Map<String, Object?>>(
         context: context,
-        builder: (_) => AlertDialog(
-          title: const Text('Automation Templates'),
+        builder: (dialogContext) => AlertDialog(
+          title: const MobileText('Automation Templates'),
           content: SizedBox(
             width: 420,
             child: templates.isEmpty
-                ? const Text('No templates are saved.')
+                ? const MobileText('No templates are saved.')
                 : ListView(
                     shrinkWrap: true,
                     children: <Widget>[
                       for (final template in templates)
                         ListTile(
-                          title: Text('${template['name'] ?? 'Template'}'),
+                          title: Text(
+                            template['name']?.toString() ??
+                                mobileText(dialogContext, 'Template'),
+                          ),
                           subtitle: Text('${template['promptTemplate'] ?? ''}'),
                           onTap: () => Navigator.pop(context, <String, Object?>{
                             for (final entry in template.entries)
@@ -256,23 +277,26 @@ class const MobileAutomationDetailSheet({
     try {
       final value = await showDialog<String>(
         context: context,
-        builder: (_) => AlertDialog(
-          title: const Text('Automation Tags'),
+        builder: (dialogContext) => AlertDialog(
+          title: const MobileText('Automation Tags'),
           content: TextField(
             controller: controller,
-            decoration: const InputDecoration(
-              labelText: 'Tag Ids',
-              helperText: 'Use comma-separated existing tag ids.',
+            decoration: InputDecoration(
+              labelText: mobileText(dialogContext, 'Tag IDs'),
+              helperText: mobileText(
+                dialogContext,
+                'Use comma-separated existing tag IDs.',
+              ),
             ),
           ),
           actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, controller.text),
-              child: const Text('Save'),
+              child: const MobileText('Save'),
             ),
           ],
         ),
@@ -301,7 +325,10 @@ class const MobileAutomationDetailSheet({
     if (profileId == null && projectId == null) {
       _show(
         context,
-        'No target profile or project policy is available.',
+        mobileText(
+          context,
+          'No target profile or project policy is available.',
+        ),
         error: true,
       );
       return;
@@ -387,7 +414,11 @@ class const MobileAutomationDetailSheet({
   Future<void> _cancel(BuildContext context, Map<String, Object?> run) async {
     final identity = _targetIdentity(run);
     if (identity.isEmpty) {
-      _show(context, 'The run target identity is missing.', error: true);
+      _show(
+        context,
+        mobileText(context, 'The run target identity is missing.'),
+        error: true,
+      );
       return;
     }
     try {
@@ -405,7 +436,11 @@ class const MobileAutomationDetailSheet({
   }) async {
     final identity = _targetIdentity(run);
     if (identity.isEmpty) {
-      _show(context, 'The run target identity is missing.', error: true);
+      _show(
+        context,
+        mobileText(context, 'The run target identity is missing.'),
+        error: true,
+      );
       return;
     }
     try {
@@ -430,7 +465,7 @@ class const MobileAutomationDetailSheet({
   }
 }
 
-String _promptPreview(MobileAutomation automation) {
+String _promptPreview(BuildContext context, MobileAutomation automation) {
   const known = <String>{
     'automation.id',
     'automation.name',
@@ -462,7 +497,9 @@ String _promptPreview(MobileAutomation automation) {
     },
   );
   if (invalid.isNotEmpty) {
-    return 'Unknown prompt variable: ${invalid.toSet().join(', ')}';
+    return mobileText(context, 'Unknown prompt variable: {variables}', {
+      'variables': invalid.toSet().join(', '),
+    });
   }
   return rendered;
 }

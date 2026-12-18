@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:flutter/material.dart';
@@ -20,14 +21,14 @@ Future<void> showWorkspaceTagsSheet(
           builder: (context, values, _) => Column(
             mainAxisSize: .min,
             children: <Widget>[
-              const ListTile(title: Text('Workspace Tags')),
+              const ListTile(title: MobileText('Workspace Tags')),
               const Divider(height: 1),
               for (final tag in data.tags)
                 CheckboxListTile(
                   value: values.contains(tag.id),
                   title: Text(tag.name),
                   secondary: IconButton(
-                    tooltip: 'Delete Tag',
+                    tooltip: mobileText(context, 'Delete Tag'),
                     icon: const Icon(Icons.delete_outline),
                     onPressed: () =>
                         Navigator.of(context).pop(_TagAction.delete(tag.id)),
@@ -40,13 +41,13 @@ Future<void> showWorkspaceTagsSheet(
                 ),
               ListTile(
                 leading: const Icon(Icons.add),
-                title: const Text('New Tag'),
+                title: const MobileText('New Tag'),
                 onTap: () =>
                     Navigator.of(context).pop(const _TagAction.create()),
               ),
               ListTile(
                 leading: const Icon(Icons.check),
-                title: const Text('Apply Tags'),
+                title: const MobileText('Apply Tags'),
                 onTap: () =>
                     Navigator.of(context).pop(const _TagAction.apply()),
               ),
@@ -86,16 +87,19 @@ Future<bool> _confirmTagDeletion(BuildContext context, String name) async {
   return await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Delete Tag'),
-          content: Text('Delete "$name" from all workspaces?'),
+          title: const MobileText('Delete Tag'),
+          content: MobileText(
+            'Delete "{name}" from all workspaces?',
+            values: {'name': name},
+          ),
           actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Delete'),
+              child: const MobileText('Delete'),
             ),
           ],
         ),
@@ -109,23 +113,25 @@ Future<String?> _promptForTagName(BuildContext context) async {
     return await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('New Tag'),
+        title: const MobileText('New Tag'),
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Tag Name'),
+          decoration: InputDecoration(
+            labelText: mobileText(context, 'Tag Name'),
+          ),
         ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
+            child: const MobileText('Cancel'),
           ),
           FilledButton(
             onPressed: () {
               final value = controller.text.trim();
               if (value.isNotEmpty) Navigator.of(context).pop(value);
             },
-            child: const Text('Create'),
+            child: const MobileText('Create'),
           ),
         ],
       ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app/localization/mobile_localizations.dart';
 import '../../app/theme/alera_tokens.dart';
 import '../icons/alera_icons.dart';
 
@@ -79,18 +80,32 @@ class _AleraMessageQueueState extends State<AleraMessageQueue> {
             children: [
               Expanded(
                 child: Text(
-                  '${widget.messages.length} Queued${widget.paused ? ' · Paused' : ''}',
+                  mobileText(
+                    context,
+                    widget.paused
+                        ? '{count} queued · Paused'
+                        : '{count} queued',
+                    {'count': widget.messages.length},
+                  ),
                   style: Theme.of(context).textTheme.labelSmall,
                 ),
               ),
               if (widget.onTogglePaused != null)
                 TextButton(
                   onPressed: widget.onTogglePaused,
-                  child: Text(widget.paused ? 'Resume Queue' : 'Pause Queue'),
+                  child: Text(
+                    mobileText(
+                      context,
+                      widget.paused ? 'Resume Queue' : 'Pause Queue',
+                    ),
+                  ),
                 ),
               if (widget.messages.length > 3)
                 IconButton(
-                  tooltip: _expanded ? 'Collapse Queue' : 'Expand Queue',
+                  tooltip: mobileText(
+                    context,
+                    _expanded ? 'Collapse Queue' : 'Expand Queue',
+                  ),
                   onPressed: () => setState(() => _expanded = !_expanded),
                   icon: Icon(
                     _expanded ? AleraIcons.chevronUp : AleraIcons.chevronDown,
@@ -112,7 +127,7 @@ class _AleraMessageQueueState extends State<AleraMessageQueue> {
           if (widget.messages.any((message) => message.status == 'uncertain'))
             TextButton(
               onPressed: widget.onReconcile,
-              child: const Text('Check Delivery'),
+              child: const MobileText('Check Delivery'),
             ),
         ],
       ),
@@ -139,7 +154,9 @@ class _AleraMessageQueueState extends State<AleraMessageQueue> {
               child: Tooltip(
                 message: row.text,
                 child: Text(
-                  row.text.isEmpty ? 'Attachment' : row.text,
+                  row.text.isEmpty
+                      ? mobileText(context, 'Attachment')
+                      : row.text,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -158,19 +175,22 @@ class _AleraMessageQueueState extends State<AleraMessageQueue> {
                   ? () => _run(row.id, widget.onSteer)
                   : null,
               icon: Icon(AleraIcons.steer, size: AleraTokens.space12),
-              label: Text(pending ? 'Sending' : 'Steer'),
+              label: Text(mobileText(context, pending ? 'Sending' : 'Steer')),
             ),
             IconButton(
-              tooltip: 'Remove Queued Message',
+              tooltip: mobileText(context, 'Remove Queued Message'),
               onPressed: editable ? () => _run(row.id, widget.onRemove) : null,
               icon: const Icon(AleraIcons.delete, size: AleraTokens.space16),
             ),
             PopupMenuButton<String>(
-              tooltip: 'Message Actions',
+              tooltip: mobileText(context, 'Message Actions'),
               enabled: editable,
               onSelected: (_) => _run(row.id, widget.onEdit),
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'edit', child: Text('Edit Message')),
+              itemBuilder: (menuContext) => [
+                PopupMenuItem(
+                  value: 'edit',
+                  child: Text(mobileText(menuContext, 'Edit Message')),
+                ),
               ],
               icon: const Icon(AleraIcons.more, size: AleraTokens.space16),
             ),

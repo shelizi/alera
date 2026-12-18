@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_content_groups.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_replace_preview.dart';
@@ -138,7 +139,11 @@ class _WorkspaceReplacePreviewScreenState
       if (_scroll.hasClients) _scroll.jumpTo(0);
       setState(() => _preview = result);
     } on Object {
-      if (current()) setState(() => _error = 'Could not prepare replacements.');
+      if (current()) {
+        setState(
+          () => _error = mobileText(context, 'Could not prepare replacements.'),
+        );
+      }
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -166,21 +171,26 @@ class _WorkspaceReplacePreviewScreenState
       confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Apply verified replacements?'),
+          title: const MobileText('Apply verified replacements?'),
           content: Text(
-            'Write ${preview.changedCount} changes in $_writeTotal files. '
-            'Files changed since preview will be skipped. '
-            '${preview.issues.length} unverified files are excluded. '
-            'Cancellation stops after the current file; saved files are not rolled back.',
+            mobileText(
+              context,
+              'Write {count} changes in {total} files. Files changed since preview will be skipped. {issues} unverified files are excluded. Cancellation stops after the current file; saved files are not rolled back.',
+              {
+                'count': preview.changedCount,
+                'total': _writeTotal,
+                'issues': preview.issues.length,
+              },
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Apply'),
+              child: const MobileText('Apply'),
             ),
           ],
         ),
@@ -208,8 +218,15 @@ class _WorkspaceReplacePreviewScreenState
         },
       );
       if (mounted) setState(() => _outcomes = outcomes);
-    } on FormatException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+    } on FormatException catch (_) {
+      if (mounted) {
+        setState(
+          () => _error = mobileText(
+            context,
+            'Could not write replacement files.',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _applying = false);
     }
@@ -232,21 +249,22 @@ class _WorkspaceReplacePreviewScreenState
       confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Undo saved replacements?'),
+          title: const MobileText('Undo saved replacements?'),
           content: Text(
-            'Restore $_savedCount confirmed saved files. '
-            'Files edited since replacement are skipped. '
-            'Unconfirmed writes are not undone. '
-            'Cancel stops after the current restore.',
+            mobileText(
+              context,
+              'Restore {count} confirmed saved files. Files edited since replacement are skipped. Unconfirmed writes are not undone. Cancel stops after the current restore.',
+              {'count': _savedCount},
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Undo'),
+              child: const MobileText('Undo'),
             ),
           ],
         ),
@@ -277,8 +295,12 @@ class _WorkspaceReplacePreviewScreenState
         },
       );
       if (mounted) setState(() => _undoOutcomes = outcomes);
-    } on FormatException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+    } on FormatException catch (_) {
+      if (mounted) {
+        setState(
+          () => _error = mobileText(context, 'Could not restore saved files.'),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -290,11 +312,19 @@ class _WorkspaceReplacePreviewScreenState
   }
 
   String _outcomeLabel(MobileReplaceWriteStatus status) => switch (status) {
-    MobileReplaceWriteStatus.saved => 'Saved',
-    MobileReplaceWriteStatus.conflict => 'Conflict — file changed, skipped',
-    MobileReplaceWriteStatus.unconfirmed =>
+    MobileReplaceWriteStatus.saved => mobileText(context, 'Saved'),
+    MobileReplaceWriteStatus.conflict => mobileText(
+      context,
+      'Conflict — file changed, skipped',
+    ),
+    MobileReplaceWriteStatus.unconfirmed => mobileText(
+      context,
       'Write unconfirmed — search again before retrying',
-    MobileReplaceWriteStatus.notAttempted => 'Not attempted',
+    ),
+    MobileReplaceWriteStatus.notAttempted => mobileText(
+      context,
+      'Not attempted',
+    ),
   };
 
   Widget _writeSummary() {
@@ -302,11 +332,7 @@ class _WorkspaceReplacePreviewScreenState
     int count(MobileReplaceWriteStatus status) =>
         outcomes.where((item) => item.status == status).length;
     return Text(
-      '${count(MobileReplaceWriteStatus.saved)} saved · '
-      '${count(MobileReplaceWriteStatus.conflict)} conflicts · '
-      '${count(MobileReplaceWriteStatus.unconfirmed)} unconfirmed · '
-      '${count(MobileReplaceWriteStatus.notAttempted)} not attempted. '
-      'Return to search for fresh results.',
+      '${mobileText(context, '{saved} saved · {conflicts} conflicts · {unconfirmed} unconfirmed · {notAttempted} not attempted.', {'saved': count(MobileReplaceWriteStatus.saved), 'conflicts': count(MobileReplaceWriteStatus.conflict), 'unconfirmed': count(MobileReplaceWriteStatus.unconfirmed), 'notAttempted': count(MobileReplaceWriteStatus.notAttempted)})} ${mobileText(context, 'Return to search for fresh results.')}',
       key: const ValueKey('workspace-replace-write-summary'),
     );
   }
@@ -316,10 +342,16 @@ class _WorkspaceReplacePreviewScreenState
     int count(MobileReplaceWriteStatus status) =>
         outcomes.where((item) => item.status == status).length;
     return Text(
-      '${count(MobileReplaceWriteStatus.saved)} restored · '
-      '${count(MobileReplaceWriteStatus.conflict)} conflicts · '
-      '${count(MobileReplaceWriteStatus.unconfirmed)} unconfirmed · '
-      '${count(MobileReplaceWriteStatus.notAttempted)} not attempted.',
+      mobileText(
+        context,
+        '{restored} restored · {conflicts} conflicts · {unconfirmed} unconfirmed · {notAttempted} not attempted.',
+        {
+          'restored': count(MobileReplaceWriteStatus.saved),
+          'conflicts': count(MobileReplaceWriteStatus.conflict),
+          'unconfirmed': count(MobileReplaceWriteStatus.unconfirmed),
+          'notAttempted': count(MobileReplaceWriteStatus.notAttempted),
+        },
+      ),
       key: const ValueKey('workspace-replace-undo-summary'),
     );
   }
@@ -337,13 +369,13 @@ class _WorkspaceReplacePreviewScreenState
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        MobileText(
           widget.partialSearch
               ? 'Only loaded matches are available. Search is partial; more matches may exist.'
               : 'Select loaded matches or entire file groups.',
         ),
         const SizedBox(height: 6),
-        Text(
+        MobileText(
           widget.write == null
               ? 'Preview only — no files are written.'
               : 'Review before writing.',
@@ -351,9 +383,15 @@ class _WorkspaceReplacePreviewScreenState
         if (widget.regexSearch && _captureAvailable)
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Expand regex captures'),
-            subtitle: const Text(
-              r'$0 whole match · $1 group · ${name} named group · $$ literal dollar',
+            title: const MobileText('Expand regex captures'),
+            subtitle: const MobileText(
+              '{whole} whole match · {group} group · {named} named group · {dollar} literal dollar',
+              values: {
+                'whole': r'$0',
+                'group': r'$1',
+                'named': r'${name}',
+                'dollar': r'$$',
+              },
             ),
             value: _expandCaptures,
             onChanged: _working
@@ -364,13 +402,13 @@ class _WorkspaceReplacePreviewScreenState
                   }),
           )
         else if (widget.regexSearch)
-          const Text(
+          const MobileText(
             'Capture metadata unavailable for these results. Update the Host or use literal replacement.',
           )
         else
-          const Text('Replacement is literal.'),
+          const MobileText('Replacement is literal.'),
         const SizedBox(height: 6),
-        const Text('Only the reviewed match ranges will be replaced.'),
+        const MobileText('Only the reviewed match ranges will be replaced.'),
         const SizedBox(height: 12),
         TextField(
           key: const ValueKey('workspace-replace-literal'),
@@ -378,9 +416,12 @@ class _WorkspaceReplacePreviewScreenState
           enabled: !_working,
           maxLines: 1,
           inputFormatters: [LengthLimitingTextInputFormatter(512)],
-          decoration: const InputDecoration(
-            labelText: 'Replace with',
-            hintText: 'Empty text deletes selected matches',
+          decoration: InputDecoration(
+            labelText: mobileText(context, 'Replace with'),
+            hintText: mobileText(
+              context,
+              'Empty text deletes selected matches',
+            ),
           ),
           onChanged: (_) => setState(() => _error = null),
         ),
@@ -397,7 +438,7 @@ class _WorkspaceReplacePreviewScreenState
                         _setSelected(i, true);
                       }
                     }),
-              child: const Text('Select all loaded'),
+              child: const MobileText('Select all loaded'),
             ),
             TextButton(
               onPressed: _working || _selected.isEmpty
@@ -406,18 +447,23 @@ class _WorkspaceReplacePreviewScreenState
                       _selected.clear();
                       _counts.clear();
                     }),
-              child: const Text('Clear selection'),
+              child: const MobileText('Clear selection'),
             ),
           ],
         ),
         Text(
-          '${_selected.length} matches in ${_counts.length} files selected',
+          mobileText(context, '{matches} matches in {files} files selected', {
+            'matches': _selected.length,
+            'files': _counts.length,
+          }),
           key: const ValueKey('workspace-replace-selected-count'),
         ),
         if (_counts.length > maxMobileReplacePreviewFiles)
-          const Text('Select at most 32 files per preview.'),
+          const MobileText('Select at most 32 files per preview.'),
         if (!validMobileReplaceLiteral(_replacement.text))
-          const Text('Use single-line UTF-8 replacement text up to 512 bytes.'),
+          const MobileText(
+            'Use single-line UTF-8 replacement text up to 512 bytes.',
+          ),
         if (_error != null) Text(_error!),
         if (_working) ...[
           const SizedBox(height: 8),
@@ -426,8 +472,15 @@ class _WorkspaceReplacePreviewScreenState
           ),
           Text(
             _cancelled
-                ? 'Preview cancelled. Finishing current read…'
-                : 'Checking file snapshots ($_completed/${_counts.length})',
+                ? mobileText(
+                    context,
+                    'Preview cancelled. Finishing current read…',
+                  )
+                : mobileText(
+                    context,
+                    'Checking file snapshots ({completed}/{total})',
+                    {'completed': _completed, 'total': _counts.length},
+                  ),
           ),
         ],
         const SizedBox(height: 8),
@@ -435,7 +488,7 @@ class _WorkspaceReplacePreviewScreenState
           onPressed: _working
               ? (_cancelled ? null : _cancel)
               : (_valid ? _prepare : null),
-          child: Text(
+          child: MobileText(
             _working ? 'Cancel preview' : 'Preview selected replacements',
           ),
         ),
@@ -519,7 +572,12 @@ class _WorkspaceReplacePreviewScreenState
       onChanged: _working
           ? null
           : (value) => setState(() => _setSelected(index, value == true)),
-      title: Text('Line ${hit.line} · Column ${hit.column}'),
+      title: Text(
+        mobileText(context, 'Line {line} · Column {column}', {
+          'line': hit.line,
+          'column': hit.column,
+        }),
+      ),
       subtitle: Text(
         '${hit.before}${hit.matched}${hit.after}',
         maxLines: 2,
@@ -562,13 +620,24 @@ class _WorkspaceReplacePreviewScreenState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Line ${change.hit.line} · Column ${change.hit.column}${change.changed ? '' : ' · Unchanged'}',
+            change.changed
+                ? mobileText(context, 'Line {line} · Column {column}', {
+                    'line': change.hit.line,
+                    'column': change.hit.column,
+                  })
+                : mobileText(
+                    context,
+                    'Line {line} · Column {column} · Unchanged',
+                    {'line': change.hit.line, 'column': change.hit.column},
+                  ),
             style: Theme.of(context).textTheme.bodySmall,
           ),
           line('− ', excerpt.matched, colors.error),
           line(
             '+ ',
-            change.replacement.isEmpty ? '(delete)' : change.replacement,
+            change.replacement.isEmpty
+                ? mobileText(context, '(delete)')
+                : change.replacement,
             colors.primary,
           ),
         ],
@@ -592,7 +661,7 @@ class _WorkspaceReplacePreviewScreenState
     return PopScope(
       canPop: !_applying,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Replace preview')),
+        appBar: AppBar(title: const MobileText('Replace preview')),
         body: SafeArea(
           child: CustomScrollView(
             controller: _scroll,
@@ -612,16 +681,27 @@ class _WorkspaceReplacePreviewScreenState
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${preview.changedCount} changes in ${preview.files.length} verified files',
+                          mobileText(
+                            context,
+                            '{changes} changes in {files} verified files',
+                            {
+                              'changes': preview.changedCount,
+                              'files': preview.files.length,
+                            },
+                          ),
                           key: const ValueKey(
                             'workspace-replace-preview-count',
                           ),
                         ),
                         if (!_applying && _outcomes == null)
-                          Text(
+                          MobileText(
                             preview.complete
                                 ? 'Selected snapshots verified. No files written.'
-                                : '${preview.issues.length} files could not be verified. Preview is incomplete; no files written.',
+                                : mobileText(
+                                    context,
+                                    '{files} files could not be verified. Preview is incomplete; no files written.',
+                                    {'files': preview.issues.length},
+                                  ),
                           ),
                         if (_outcomes != null) _writeSummary(),
                         if (_undoOutcomes != null) _undoSummary(),
@@ -632,16 +712,33 @@ class _WorkspaceReplacePreviewScreenState
                           ),
                           Text(
                             _stopWrites
-                                ? 'Stopping after current write…'
+                                ? mobileText(
+                                    context,
+                                    'Stopping after current write…',
+                                  )
                                 : _undoing
-                                ? 'Restoring ($_writeCompleted/$_writeTotal)'
-                                : 'Applying ($_writeCompleted/$_writeTotal)',
+                                ? mobileText(
+                                    context,
+                                    'Restoring ({completed}/{total})',
+                                    {
+                                      'completed': _writeCompleted,
+                                      'total': _writeTotal,
+                                    },
+                                  )
+                                : mobileText(
+                                    context,
+                                    'Applying ({completed}/{total})',
+                                    {
+                                      'completed': _writeCompleted,
+                                      'total': _writeTotal,
+                                    },
+                                  ),
                           ),
                           TextButton(
                             onPressed: _stopWrites
                                 ? null
                                 : () => setState(() => _stopWrites = true),
-                            child: Text(
+                            child: MobileText(
                               _undoing
                                   ? 'Cancel remaining restores'
                                   : 'Cancel remaining writes',
@@ -649,10 +746,10 @@ class _WorkspaceReplacePreviewScreenState
                           ),
                         ],
                         if (widget.partialSearch)
-                          const Text(
+                          const MobileText(
                             'Only the selected loaded search results were checked.',
                           ),
-                        const Text(
+                        const MobileText(
                           'Before/after fragments show each selected change independently.',
                         ),
                         if (!_applying &&
@@ -660,9 +757,9 @@ class _WorkspaceReplacePreviewScreenState
                             _undoOutcomes == null) ...[
                           OutlinedButton(
                             onPressed: _undo,
-                            child: const Text('Undo saved files'),
+                            child: const MobileText('Undo saved files'),
                           ),
-                          const Text(
+                          const MobileText(
                             'Undo is available while this preview is open.',
                           ),
                         ],
@@ -672,11 +769,13 @@ class _WorkspaceReplacePreviewScreenState
                               onPressed: preview.changedCount > 0
                                   ? _apply
                                   : null,
-                              child: const Text('Apply verified replacements'),
+                              child: const MobileText(
+                                'Apply verified replacements',
+                              ),
                             ),
                           TextButton(
                             onPressed: _backToSelection,
-                            child: const Text('Back to selection'),
+                            child: const MobileText('Back to selection'),
                           ),
                         ],
                       ],
@@ -714,7 +813,7 @@ class _WorkspaceReplacePreviewScreenState
                         title: Text(outcome.file.relativePath),
                         subtitle: Text(
                           outcome.status == MobileReplaceWriteStatus.saved
-                              ? 'Restored'
+                              ? mobileText(context, 'Restored')
                               : _outcomeLabel(outcome.status),
                         ),
                       );
@@ -731,7 +830,16 @@ class _WorkspaceReplacePreviewScreenState
                             .surfaceContainerLow,
                         title: Text(file.relativePath),
                         subtitle: Text(
-                          '${file.changedCount}/${file.changes.length} changes · ${file.originalBytes} → ${file.newBytes} bytes',
+                          mobileText(
+                            context,
+                            '{changed}/{total} changes · {original} → {new} bytes',
+                            {
+                              'changed': file.changedCount,
+                              'total': file.changes.length,
+                              'original': file.originalBytes,
+                              'new': file.newBytes,
+                            },
+                          ),
                         ),
                       );
                     }

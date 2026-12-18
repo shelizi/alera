@@ -13,7 +13,9 @@ import 'package:alera_mobile/src/features/terminal/application/terminal_accessor
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_compose_bar.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_view.dart';
+import 'package:alera_mobile/src/features/workbench/application/prompt_attachment_providers.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera_mobile/src/features/workbench/infra/prompt_image_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,7 +25,131 @@ import 'support/fake_ai_dictation_settings.dart';
 import 'support/fake_terminal_client.dart';
 import 'support/memory_accessory_layout_repository.dart';
 
+class _UnsupportedPhotoPicker implements PromptImagePicker {
+  int attempts = 0;
+
+  @override
+  Future<List<PromptImageFile>> pickImages() async {
+    attempts++;
+    return [
+      PromptImageFile(
+        name: 'not-an-image.txt',
+        sizeBytes: 7,
+        openRead: () => throw StateError('Unsupported image must not be read'),
+      ),
+    ];
+  }
+}
+
 void main() {
+  testWidgets('localizes terminal attachment format feedback and Retry', (
+    tester,
+  ) async {
+    final client = FakeTerminalClient()
+      ..tabs = <WorkspaceTabSummary>[fakeTab(id: 'tab-1', title: 'Terminal 1')];
+    final picker = _UnsupportedPhotoPicker();
+    final locale = ValueNotifier<Locale>(const Locale('en'));
+    final messenger = GlobalKey<ScaffoldMessengerState>();
+    addTearDown(client.dispose);
+    addTearDown(locale.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          terminalClientProvider('host-1').overrideWith((ref) async => client),
+          workspaceClientProvider('host-1').overrideWith((ref) async => client),
+          promptImagePickerProvider.overrideWithValue(picker),
+          appLifecycleControllerProvider.overrideWith(
+            _ComposerLifecycleController.new,
+          ),
+          accessoryLayoutRepositoryProvider.overrideWithValue(
+            MemoryAccessoryLayoutRepository(),
+          ),
+        ],
+        child: ValueListenableBuilder<Locale>(
+          valueListenable: locale,
+          builder: (_, value, _) => MaterialApp(
+            scaffoldMessengerKey: messenger,
+            locale: value,
+            supportedLocales: mobileSupportedLocales,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: Scaffold(
+              body: Consumer(
+                builder: (_, ref, _) {
+                  // The workspace route resolves capability before mounting
+                  // the terminal composer, independent of the terminal RPC.
+                  final workspace = ref.watch(
+                    workspaceClientProvider('host-1'),
+                  );
+                  if (workspace.value == null) return const SizedBox.shrink();
+                  return const TerminalTabView(
+                    hostId: 'host-1',
+                    workspaceId: 'workspace-1',
+                    tabId: 'tab-1',
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final (language, attachment, photo, hint, retry) in [
+      (
+        const Locale('en'),
+        'Add Attachment',
+        'Photo Library',
+        'Choose PNG, JPEG, GIF, or WebP images to continue.',
+        'Retry',
+      ),
+      (
+        const Locale('zh', 'TW'),
+        '新增附件',
+        '相片圖庫',
+        '請選擇 PNG、JPEG、GIF 或 WebP 圖片。',
+        '重試',
+      ),
+      (
+        const Locale('zh', 'CN'),
+        '添加附件',
+        '照片图库',
+        '请选择 PNG、JPEG、GIF 或 WebP 图片。',
+        '重试',
+      ),
+      (
+        const Locale('ja', 'JP'),
+        '添付ファイルを追加',
+        '写真ライブラリ',
+        'PNG、JPEG、GIF、WebP のいずれかの画像を選択してください。',
+        '再試行',
+      ),
+    ]) {
+      locale.value = language;
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip(attachment));
+      // The composer shows an indeterminate spinner while the source sheet
+      // is open; advancing the route animation suffices.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text(photo));
+      await tester.pumpAndSettle();
+      expect(find.text(hint), findsOneWidget);
+      expect(find.text(retry), findsOneWidget);
+      final priorAttempts = picker.attempts;
+      await tester.tap(find.text(retry));
+      await tester.pumpAndSettle();
+      expect(picker.attempts, priorAttempts + 1);
+      expect(client.writes, isEmpty);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
+      messenger.currentState!.clearSnackBars();
+      await tester.pumpAndSettle();
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('locale change retains attached terminal and unsent draft', (
     tester,
   ) async {

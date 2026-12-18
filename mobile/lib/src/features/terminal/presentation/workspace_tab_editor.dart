@@ -121,7 +121,7 @@ class _DesktopEditorTabState extends ConsumerState<_DesktopEditorTab> {
       return const Center(
         child: Padding(
           padding: AleraTokens.contentPadding,
-          child: Text(
+          child: MobileText(
             'External, untitled and special editor tabs are not available on mobile.',
             textAlign: TextAlign.center,
           ),
@@ -150,12 +150,14 @@ class _DesktopEditorTabState extends ConsumerState<_DesktopEditorTab> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'Could not open file: ${snapshot.error}',
+                    mobileText(context, 'Could not open file: {error}', {
+                      'error': snapshot.error.toString(),
+                    }),
                     textAlign: TextAlign.center,
                   ),
                   TextButton.icon(
                     icon: const Icon(Icons.refresh),
-                    label: const Text('Retry'),
+                    label: const MobileText('Retry'),
                     onPressed: () => setState(() => _file = _read()),
                   ),
                 ],

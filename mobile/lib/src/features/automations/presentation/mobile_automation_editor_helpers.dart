@@ -17,7 +17,7 @@ Widget _buildMobileAutomationEditor(
         child: Column(
           crossAxisAlignment: .stretch,
           children: <Widget>[
-            Text(
+            MobileText(
               state.widget.initial == null
                   ? 'New Automation'
                   : 'Edit Automation',
@@ -28,6 +28,7 @@ Widget _buildMobileAutomationEditor(
             state._field(state._slug, 'Slug'),
             state._field(state._description, 'Description', maxLines: 3),
             _choiceField(
+              context,
               state._project,
               'Project (Optional)',
               state.widget.options?.projects
@@ -61,6 +62,7 @@ Widget _buildMobileAutomationEditor(
               ),
             ],
             _choiceField(
+              context,
               state._workspace,
               'Workspace',
               state.widget.options?.workspaces
@@ -81,6 +83,7 @@ Widget _buildMobileAutomationEditor(
             ], (value) => state._refresh(() => state._targetKind = value!)),
             if (state._targetKind != 'existingTab')
               _choiceField(
+                context,
                 state._profile,
                 'Agent Profile',
                 state.widget.options?.profiles
@@ -95,6 +98,7 @@ Widget _buildMobileAutomationEditor(
               ),
             if (state._targetKind == 'existingTab') ...<Widget>[
               _choiceField(
+                context,
                 state._tab,
                 'Tab',
                 state.widget.options?.tabsFor(state._workspace.text.trim()) ??
@@ -148,20 +152,21 @@ Widget _buildMobileAutomationEditor(
             state._field(state._circuitOpen, 'Circuit Open (Seconds)'),
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Notify On Success'),
+              title: const MobileText('Notify On Success'),
               value: state._notifySuccess,
               onChanged: (value) =>
                   state._refresh(() => state._notifySuccess = value),
             ),
             if (state._error case final error?)
-              Text(
-                error,
+              MobileText(
+                error.source,
+                values: error.values,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             const SizedBox(height: AleraTokens.spaceSm),
             FilledButton(
               onPressed: state._save,
-              child: const Text('Save Automation'),
+              child: const MobileText('Save Automation'),
             ),
           ],
         ),
@@ -229,7 +234,7 @@ String _string(Object? value, String fallback) {
   return text.isEmpty ? fallback : text;
 }
 
-String? _promptTemplateError(String template) {
+_AutomationEditorError? _promptTemplateError(String template) {
   const known = <String>{
     'automation.id',
     'automation.name',
@@ -248,23 +253,33 @@ String? _promptTemplateError(String template) {
     final start = template.indexOf('{{', cursor);
     if (start < 0) {
       if (template.indexOf('}}', cursor) >= 0) {
-        return 'Prompt template contains an unmatched closing delimiter.';
+        return (
+          source: 'Prompt template contains an unmatched closing delimiter.',
+          values: const {},
+        );
       }
       return null;
     }
     final end = template.indexOf('}}', start + 2);
     if (end < 0) {
-      return 'Prompt template contains an unterminated variable.';
+      return (
+        source: 'Prompt template contains an unterminated variable.',
+        values: const {},
+      );
     }
     final variable = template.substring(start + 2, end).trim();
     if (!known.contains(variable)) {
-      return 'Unknown prompt variable: {{$variable}}';
+      return (
+        source: 'Unknown prompt variable: {variables}',
+        values: {'variables': '{{$variable}}'},
+      );
     }
     cursor = end + 2;
   }
 }
 
 Widget _choiceField(
+  BuildContext context,
   TextEditingController controller,
   String label,
   List<MobileAutomationChoice> choices, {
@@ -273,25 +288,30 @@ Widget _choiceField(
 }) {
   final current = controller.text.trim();
   final hasCurrent = choices.any((choice) => choice.id == current);
-  final visibleChoices = <MobileAutomationChoice>[
-    ...choices,
-    if (current.isNotEmpty && !hasCurrent)
-      MobileAutomationChoice(id: current, label: '$current (Current)'),
-  ];
+  final showCurrent = current.isNotEmpty && !hasCurrent;
   return Padding(
     padding: const EdgeInsets.only(bottom: AleraTokens.spaceSm),
     child: DropdownButtonFormField<String>(
-      initialValue: current.isEmpty
-          ? (optional ? '' : null)
-          : hasCurrent || visibleChoices.any((choice) => choice.id == current)
-          ? current
-          : null,
-      decoration: InputDecoration(labelText: label),
+      initialValue: current.isEmpty ? (optional ? '' : null) : current,
+      isExpanded: true,
+      decoration: InputDecoration(labelText: mobileText(context, label)),
       items: <DropdownMenuItem<String>>[
         if (optional)
-          const DropdownMenuItem<String>(value: '', child: Text('None')),
-        for (final choice in visibleChoices)
-          DropdownMenuItem<String>(value: choice.id, child: Text(choice.label)),
+          const DropdownMenuItem<String>(value: '', child: MobileText('None')),
+        for (final choice in choices)
+          DropdownMenuItem<String>(
+            value: choice.id,
+            child: Text(choice.label, overflow: TextOverflow.ellipsis),
+          ),
+        if (showCurrent)
+          DropdownMenuItem<String>(
+            value: current,
+            child: MobileText(
+              '{id} (Current)',
+              values: {'id': current},
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
       ],
       onChanged: (value) {
         controller.text = value ?? '';

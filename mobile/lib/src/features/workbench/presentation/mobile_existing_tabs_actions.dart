@@ -124,9 +124,8 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
       if (messenger.mounted) {
         messenger.showSnackBar(
           SnackBar(
-            content: MobileText(
-              'Could not close tab: {error}',
-              values: {'error': error},
+            content: const MobileText(
+              'Could not close tab. Check the host connection and retry.',
             ),
           ),
         );

@@ -1,4 +1,8 @@
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_creation_result.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
@@ -15,6 +19,7 @@ Future<void> _pump(
   WidgetTester tester,
   FakeTerminalClient client, {
   List<WorkspaceSummary> workspaces = const [],
+  ValueNotifier<Locale>? locale,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -22,17 +27,23 @@ Future<void> _pump(
         workspaceClientProvider('host-1').overrideWith((ref) async => client),
         terminalClientProvider('host-1').overrideWith((ref) async => client),
       ],
-      child: MaterialApp(
-        home: CreateWorkspaceScreen(
-          hostId: 'host-1',
-          projects: const [
-            ProjectSummary(
-              id: 'project-1',
-              name: 'Alera',
-              repoPath: '/repo/alera',
-            ),
-          ],
-          workspaces: workspaces,
+      child: ValueListenableBuilder<Locale>(
+        valueListenable: locale ?? const AlwaysStoppedAnimation(Locale('en')),
+        builder: (_, language, _) => MaterialApp(
+          locale: language,
+          supportedLocales: mobileSupportedLocales,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: CreateWorkspaceScreen(
+            hostId: 'host-1',
+            projects: const [
+              ProjectSummary(
+                id: 'project-1',
+                name: 'Alera',
+                repoPath: '/repo/alera',
+              ),
+            ],
+            workspaces: workspaces,
+          ),
         ),
       ),
     ),
@@ -48,7 +59,59 @@ AleraDropdownField<String> _field(WidgetTester tester, String label) =>
       ),
     );
 
+class _RejectedWorkspaceClient extends FakeTerminalClient {
+  @override
+  Future<WorkspaceCreationResult> createManagedWorkspace({
+    required String projectId,
+    required String branch,
+    String? sourceBranch,
+    bool reuseExistingBranch = false,
+    String? name,
+    String? parentWorkspaceId,
+  }) async {
+    calls.add('createWorkspace $projectId $branch $sourceBranch');
+    throw StateError('Rejected branch {name}: $branch');
+  }
+}
+
 void main() {
+  testWidgets(
+    'workspace rejection switches locales without resending a request',
+    (tester) async {
+      final locale = ValueNotifier(const Locale('en'));
+      addTearDown(locale.dispose);
+      final client = _RejectedWorkspaceClient()..projectBranches = ['main'];
+      addTearDown(client.dispose);
+      await _pump(tester, client, locale: locale);
+      const branch = 'feature/rejected';
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Branch Name'),
+        branch,
+      );
+      await tester.pump();
+      await tester.tap(find.text('Create Workspace'));
+      await tester.pumpAndSettle();
+      for (final language in mobileSupportedLocales) {
+        locale.value = language;
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            translateMobile(language, 'Could not create workspace: {error}', {
+              'error': 'Bad state: Rejected branch {name}: $branch',
+            }),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text(branch), findsOneWidget);
+        expect(
+          client.calls.where((call) => call.startsWith('createWorkspace')),
+          ['createWorkspace project-1 $branch main'],
+        );
+      }
+      expect(find.byType(WorkspaceTabsScreen), findsNothing);
+    },
+  );
+
   testWidgets('manual form opens directly without an agent or extra step', (
     tester,
   ) async {

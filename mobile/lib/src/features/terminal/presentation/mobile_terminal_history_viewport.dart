@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:flutter/material.dart';
 
 import '../domain/mobile_terminal_history_projection.dart';
@@ -116,7 +117,7 @@ class _MobileTerminalHistoryViewportState
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => widget.window.retryAt(index),
-                child: const Text('Tap to retry history', maxLines: 1),
+                child: const MobileText('Tap to retry history', maxLines: 1),
               );
             }
             return const SizedBox.shrink();

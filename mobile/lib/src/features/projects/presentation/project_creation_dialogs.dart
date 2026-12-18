@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/projects/presentation/remote_directory_picker_screen.dart';
 import 'package:flutter/material.dart';
@@ -23,15 +24,15 @@ Future<AddProjectChoice?> showAddProjectSheet(BuildContext context) {
           children: <Widget>[
             ListTile(
               leading: const Icon(Icons.create_new_folder_outlined),
-              title: const Text('Existing Folder'),
-              subtitle: const Text('Register a folder from this host'),
+              title: const MobileText('Existing Folder'),
+              subtitle: const MobileText('Register a folder from this host'),
               onTap: () =>
                   Navigator.of(context).pop(AddProjectChoice.existingFolder),
             ),
             ListTile(
               leading: const Icon(Icons.cloud_download_outlined),
-              title: const Text('Clone From URL'),
-              subtitle: const Text('Clone and register a Git repository'),
+              title: const MobileText('Clone From URL'),
+              subtitle: const MobileText('Clone and register a Git repository'),
               onTap: () =>
                   Navigator.of(context).pop(AddProjectChoice.cloneRepository),
             ),
@@ -50,7 +51,7 @@ Future<String?> showOptionalProjectNameDialog(
   return showDialog<String>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('Add Project'),
+      title: const MobileText('Add Project'),
       content: Column(
         mainAxisSize: .min,
         crossAxisAlignment: .stretch,
@@ -68,9 +69,12 @@ Future<String?> showOptionalProjectNameDialog(
           TextField(
             controller: controller,
             autofocus: true,
-            decoration: const InputDecoration(
-              labelText: 'Project Name Optional',
-              helperText: 'Leave empty to use the folder name',
+            decoration: InputDecoration(
+              labelText: mobileText(context, 'Project Name Optional'),
+              helperText: mobileText(
+                context,
+                'Leave empty to use the folder name',
+              ),
             ),
           ),
         ],
@@ -78,11 +82,11 @@ Future<String?> showOptionalProjectNameDialog(
       actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: const MobileText('Cancel'),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-          child: const Text('Add Project'),
+          child: const MobileText('Add Project'),
         ),
       ],
     ),
@@ -114,7 +118,7 @@ class _CloneProjectDialogState extends State<CloneProjectDialog> {
       MaterialPageRoute<String>(
         builder: (_) => RemoteDirectoryPickerScreen(
           hostId: widget.hostId,
-          actionLabel: 'Choose Destination',
+          actionLabel: mobileText(context, 'Choose Destination'),
         ),
       ),
     );
@@ -150,7 +154,7 @@ class _CloneProjectDialogState extends State<CloneProjectDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Clone From URL'),
+      title: const MobileText('Clone From URL'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: .min,
@@ -160,18 +164,22 @@ class _CloneProjectDialogState extends State<CloneProjectDialog> {
               autofocus: true,
               keyboardType: .url,
               onChanged: (_) => _deriveDirectory(),
-              decoration: const InputDecoration(labelText: 'Git URL'),
+              decoration: InputDecoration(
+                labelText: mobileText(context, 'Git URL'),
+              ),
             ),
             const SizedBox(height: AleraTokens.spaceMd),
             TextField(
               controller: _directoryController,
-              decoration: const InputDecoration(labelText: 'Folder Name'),
+              decoration: InputDecoration(
+                labelText: mobileText(context, 'Folder Name'),
+              ),
             ),
             const SizedBox(height: AleraTokens.spaceMd),
             TextField(
               controller: _nameController,
-              decoration: const InputDecoration(
-                labelText: 'Project Name Optional',
+              decoration: InputDecoration(
+                labelText: mobileText(context, 'Project Name Optional'),
               ),
             ),
             const SizedBox(height: AleraTokens.spaceMd),
@@ -179,7 +187,7 @@ class _CloneProjectDialogState extends State<CloneProjectDialog> {
               onPressed: _chooseParent,
               icon: const Icon(Icons.folder_open_outlined),
               label: Text(
-                _parentPath ?? 'Choose Destination',
+                _parentPath ?? mobileText(context, 'Choose Destination'),
                 overflow: .ellipsis,
               ),
             ),
@@ -189,9 +197,12 @@ class _CloneProjectDialogState extends State<CloneProjectDialog> {
       actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: const MobileText('Cancel'),
         ),
-        FilledButton(onPressed: _submit, child: const Text('Start Clone')),
+        FilledButton(
+          onPressed: _submit,
+          child: const MobileText('Start Clone'),
+        ),
       ],
     );
   }
