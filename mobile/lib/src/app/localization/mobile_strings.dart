@@ -9048,4 +9048,46 @@ const mobileStrings = <String, List<String>>{
     'ワークスペースを作成できませんでした: {error}',
   ],
   'Closing reviewed tabs…': ['正在關閉已確認的分頁…', '正在关闭已确认的标签页…', '確認済みのタブを閉じています…'],
+  'External, untitled and special editor tabs are not available on mobile.': [
+    '手機版不支援外部、未命名或特殊編輯器分頁。',
+    '手机版不支持外部、未命名或特殊编辑器标签页。',
+    'モバイルでは外部、無題、特殊なエディタータブは利用できません。',
+  ],
+  'Could not open file: {error}': [
+    '無法開啟檔案：{error}',
+    '无法打开文件：{error}',
+    'ファイルを開けませんでした：{error}',
+  ],
+  'Could not open Git Graph: {error}': [
+    '無法開啟 Git 圖譜：{error}',
+    '无法打开 Git 图谱：{error}',
+    'Git グラフを開けませんでした：{error}',
+  ],
+  'Checking workspaces… · Cached read-only list': [
+    '正在確認工作區… · 唯讀快取清單',
+    '正在检查工作区… · 只读缓存列表',
+    'ワークスペースを確認中… · 読み取り専用キャッシュ一覧',
+  ],
+  'Checking projects… · Cached read-only list': [
+    '正在確認專案… · 唯讀快取清單',
+    '正在检查项目… · 只读缓存列表',
+    'プロジェクトを確認中… · 読み取り専用キャッシュ一覧',
+  ],
+  'Checking agents… · Cached read-only list': [
+    '正在確認代理… · 唯讀快取清單',
+    '正在检查代理… · 只读缓存列表',
+    'エージェントを確認中… · 読み取り専用キャッシュ一覧',
+  ],
+  'Checking terminals… · Cached read-only list': [
+    '正在確認終端… · 唯讀快取清單',
+    '正在检查终端… · 只读缓存列表',
+    'ターミナルを確認中… · 読み取り専用キャッシュ一覧',
+  ],
+
+  '{whole} whole match · {group} group · {named} named group · {dollar} literal dollar':
+      [
+        '{whole} 完整比對 · {group} 群組 · {named} 命名群組 · {dollar} 美元符號字元',
+        '{whole} 完整匹配 · {group} 捕获组 · {named} 命名组 · {dollar} 美元符号字符',
+        '{whole} 一致全体 · {group} グループ · {named} 名前付きグループ · {dollar} ドル記号そのもの',
+      ],
 };

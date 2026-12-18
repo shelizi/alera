@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_list_visit_cache.dart';
 import 'package:flutter/material.dart';
@@ -86,7 +87,16 @@ class const MobileCachedListPreview({
         Padding(
           padding: AleraTokens.contentPadding,
           child: Text(
-            'Checking ${scope.$2.name}… · Cached read-only list',
+            mobileText(context, switch (scope.$2) {
+              MobileListKind.workspaces =>
+                'Checking workspaces… · Cached read-only list',
+              MobileListKind.projects =>
+                'Checking projects… · Cached read-only list',
+              MobileListKind.agents =>
+                'Checking agents… · Cached read-only list',
+              MobileListKind.terminals =>
+                'Checking terminals… · Cached read-only list',
+            }),
             key: const ValueKey('mobile-list-cache-verifying'),
             style: Theme.of(context).textTheme.labelSmall,
           ),

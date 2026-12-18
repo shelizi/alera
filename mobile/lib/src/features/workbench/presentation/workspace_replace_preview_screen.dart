@@ -139,10 +139,11 @@ class _WorkspaceReplacePreviewScreenState
       if (_scroll.hasClients) _scroll.jumpTo(0);
       setState(() => _preview = result);
     } on Object {
-      if (current())
+      if (current()) {
         setState(
           () => _error = mobileText(context, 'Could not prepare replacements.'),
         );
+      }
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -218,13 +219,14 @@ class _WorkspaceReplacePreviewScreenState
       );
       if (mounted) setState(() => _outcomes = outcomes);
     } on FormatException catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => _error = mobileText(
             context,
             'Could not write replacement files.',
           ),
         );
+      }
     } finally {
       if (mounted) setState(() => _applying = false);
     }
@@ -294,10 +296,11 @@ class _WorkspaceReplacePreviewScreenState
       );
       if (mounted) setState(() => _undoOutcomes = outcomes);
     } on FormatException catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => _error = mobileText(context, 'Could not restore saved files.'),
         );
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -381,8 +384,14 @@ class _WorkspaceReplacePreviewScreenState
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const MobileText('Expand regex captures'),
-            subtitle: const Text(
-              r'$0 whole match · $1 group · ${name} named group · $$ literal dollar',
+            subtitle: const MobileText(
+              '{whole} whole match · {group} group · {named} named group · {dollar} literal dollar',
+              values: {
+                'whole': r'$0',
+                'group': r'$1',
+                'named': r'${name}',
+                'dollar': r'$$',
+              },
             ),
             value: _expandCaptures,
             onChanged: _working

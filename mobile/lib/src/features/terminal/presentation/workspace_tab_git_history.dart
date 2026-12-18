@@ -59,21 +59,27 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
         savedRef == 'HEAD') {
       return null;
     }
-    final client = ref.read(
-      hostConnectionControllerProvider(widget.hostId),
-    ).asData?.value;
+    final client = ref
+        .read(hostConnectionControllerProvider(widget.hostId))
+        .asData
+        ?.value;
     if (client == null || !client.supportsWorkspaceGitSavedBranchHistory) {
       return null;
     }
     final key = _savedBranchKey(savedRef);
-    final history = ref.read(mobileGitReadCacheProvider)
+    final history = ref
+        .read(mobileGitReadCacheProvider)
         .peek<MobileWorkspaceGitHistory>(key, client);
     final branch = history?.selectedBranch;
-    if (history == null || branch == null || !history.paged ||
-        history.unchanged || history.branchScope != 'all' ||
+    if (history == null ||
+        branch == null ||
+        !history.paged ||
+        history.unchanged ||
+        history.branchScope != 'all' ||
         history.selectedTag != null ||
         (savedRef != branch.name &&
-            savedRef != '${branch.remote ? 'refs/remotes/' : 'refs/heads/'}${branch.name}')) {
+            savedRef !=
+                '${branch.remote ? 'refs/remotes/' : 'refs/heads/'}${branch.name}')) {
       return null;
     }
     final mergedFilter = payload['gitHistoryMergedBranchVisibility'];
@@ -105,16 +111,18 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
     // Only the matching cache entry can paint while this request is pending.
     // The child waits on the same resolver, not a second Host read.
     // Map errors to null for the child; the parent shows the original error.
-    _previewRevalidation = _preview == null ? null : future.then<MobileGitInitialHistory?>(
-      (result) {
-        if (identical(_perspective, future)) _preview = null;
-        return result.initialHistory;
-      },
-      onError: (Object error, StackTrace trace) {
-        if (identical(_perspective, future)) _preview = null;
-        return null;
-      },
-    );
+    _previewRevalidation = _preview == null
+        ? null
+        : future.then<MobileGitInitialHistory?>(
+            (result) {
+              if (identical(_perspective, future)) _preview = null;
+              return result.initialHistory;
+            },
+            onError: (Object error, StackTrace trace) {
+              if (identical(_perspective, future)) _preview = null;
+              return null;
+            },
+          );
   }
 
   Future<_GraphPerspective> _resolve(MobileGitHistoryTiming? timing) async {
@@ -164,7 +172,8 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
         final previousBranch = previous?.selectedBranch;
         // Resolve the saved name again before confirming its cached prefix.
         // A moved or ambiguous shorthand must not reuse another branch.
-        final refreshBase = previous != null &&
+        final refreshBase =
+            previous != null &&
                 previous.paged &&
                 !previous.unchanged &&
                 previous.branchScope == 'all' &&
@@ -205,7 +214,10 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
             widget.hostId != key.host ||
             widget.workspace.id != key.workspace ||
             !identical(
-              ref.read(hostConnectionControllerProvider(key.host)).asData?.value,
+              ref
+                  .read(hostConnectionControllerProvider(key.host))
+                  .asData
+                  ?.value,
               client,
             ) ||
             history.selectedBranch == null) {
@@ -238,7 +250,10 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
           );
         }
         final match = matches.single;
-        branch = MobileGitSelectedBranch(name: match.name, remote: match.remote);
+        branch = MobileGitSelectedBranch(
+          name: match.name,
+          remote: match.remote,
+        );
       }
       scope = MobileGitBranchScope.all;
     } else if (!client.supportsWorkspaceGitBranchHistory &&
@@ -258,16 +273,18 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
   Widget build(BuildContext context) {
     // The resolver may outlive the transition from another tab. Keep the
     // auto-disposed connection alive until the history child takes over.
-    final client = ref.watch(
-      hostConnectionControllerProvider(widget.hostId),
-    ).asData?.value;
+    final client = ref
+        .watch(hostConnectionControllerProvider(widget.hostId))
+        .asData
+        ?.value;
     return FutureBuilder<_GraphPerspective>(
       future: _perspective,
       builder: (context, snapshot) {
         final waiting = snapshot.connectionState != ConnectionState.done;
         final preview = _preview;
-        if (waiting && (preview == null ||
-            !identical(preview.initialHistory?.source, client))) {
+        if (waiting &&
+            (preview == null ||
+                !identical(preview.initialHistory?.source, client))) {
           return const Center(child: CircularProgressIndicator());
         }
         if (!waiting && snapshot.hasError) {
@@ -280,12 +297,14 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
                   const Icon(Icons.account_tree_outlined),
                   const SizedBox(height: 12),
                   Text(
-                    'Could not open Git Graph: ${snapshot.error}',
+                    mobileText(context, 'Could not open Git Graph: {error}', {
+                      'error': snapshot.error.toString(),
+                    }),
                     textAlign: TextAlign.center,
                   ),
                   TextButton.icon(
                     icon: const Icon(Icons.refresh),
-                    label: const Text('Retry'),
+                    label: const MobileText('Retry'),
                     onPressed: () => setState(_beginResolve),
                   ),
                 ],

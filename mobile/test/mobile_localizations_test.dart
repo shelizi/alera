@@ -187,166 +187,34 @@ void main() {
     );
   });
 
-  test('localized literal calls in migrated screens are present in the catalog', () {
-    final files = [
-      'lib/src/features/hosts/presentation/host_list_screen.dart',
-      'lib/src/features/settings/presentation/app_settings_screen.dart',
-      'lib/src/features/settings/presentation/mobile_language_tile.dart',
-      'lib/src/features/settings/presentation/mobile_editor_settings_tile.dart',
-      'lib/src/features/settings/presentation/mobile_editor_theme_tile.dart',
-      'lib/src/features/settings/presentation/mobile_editor_autosave_tile.dart',
-      'lib/src/features/automations/presentation/automations_screen.dart',
-      'lib/src/features/automations/presentation/mobile_automation_detail_widgets.dart',
-      'lib/src/features/automations/presentation/mobile_automation_editor.dart',
-      'lib/src/features/automations/presentation/mobile_automation_editor_helpers.dart',
-      'lib/src/features/automations/presentation/mobile_automation_widgets.dart',
-      'lib/src/features/workbench/presentation/workspace_hosted_reviews_screen.dart',
-      'lib/src/features/workbench/presentation/mobile_hosted_review_comment_dialog.dart',
-      'lib/src/features/workbench/presentation/mobile_hosted_review_task_body.dart',
-      'lib/src/features/workbench/presentation/runtime_workspaces_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_row_widgets.dart',
-      'lib/src/features/workbench/presentation/workspace_row_trays.dart',
-      'lib/src/features/workbench/presentation/workspace_view_options_sheet.dart',
-      'lib/src/features/workbench/presentation/workspace_directory_browser_screen.dart',
-      'lib/src/features/workbench/presentation/archived_workspaces_screen.dart',
-      'lib/src/features/workbench/presentation/create_workspace_manual.dart',
-      'lib/src/features/workbench/presentation/create_workspace_screen.dart',
-      'lib/src/features/workbench/presentation/delete_workspace_dialog.dart',
-      'lib/src/features/workbench/presentation/manual_sidebar_order_screen.dart',
-      'lib/src/features/workbench/presentation/sleep_workspace_dialog.dart',
-      'lib/src/features/workbench/presentation/workspace_tags_sheet.dart',
-      'lib/src/features/workbench/presentation/workspace_actions_sheet.dart',
-      'lib/src/features/workbench/presentation/workspace_trash_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_directory_picker_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_zip_create_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_zip_preview_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_media_preview_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_directory_batch.dart',
-      'lib/src/features/workbench/presentation/workspace_directory_rename_batch.dart',
-      'lib/src/features/workbench/presentation/workspace_directory_view_sheet.dart',
-      'lib/src/features/workbench/presentation/workspace_directory_places_sheet.dart',
-      'lib/src/features/workbench/presentation/workspace_content_search_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_search_history_sheet.dart',
-      'lib/src/features/workbench/presentation/workspace_search_result_browser.dart',
-      'lib/src/features/workbench/presentation/workspace_file_viewer_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_text_editor_screen.dart',
-      'lib/src/features/workbench/presentation/mobile_workspace_editor_find_bar.dart',
-      'lib/src/features/workbench/presentation/workspace_file_diff_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_git_revision_patch_screen.dart',
-      'lib/src/features/workbench/presentation/mobile_git_patch_view.dart',
-      'lib/src/features/workbench/presentation/workspace_git_history_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_git_stash_manager_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_git_stash_preview_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_git_stash_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_git_status_screen.dart',
-      'lib/src/features/terminal/presentation/terminal_accessory_bar.dart',
-      'lib/src/features/terminal/presentation/terminal_compose_bar.dart',
-      'lib/src/features/terminal/presentation/terminal_compose_history_screen.dart',
-      'lib/src/features/terminal/presentation/terminal_draft_editor_screen.dart',
-      'lib/src/features/terminal/presentation/terminal_output_search_screen.dart',
-      'lib/src/features/terminal/presentation/terminal_shortcut_palette.dart',
-      'lib/src/features/terminal/presentation/terminal_tab_state_widgets.dart',
-      'lib/src/features/terminal/presentation/terminal_tab_view.dart',
-      'lib/src/features/terminal/presentation/workspace_new_tab_sheet.dart',
-      'lib/src/features/terminal/presentation/workspace_panel_search.dart',
-      'lib/src/features/terminal/presentation/workspace_side_panel.dart',
-      'lib/src/features/terminal/presentation/workspace_tab_navigator_screen.dart',
-      'lib/src/features/terminal/presentation/workspace_tab_strip.dart',
-      'lib/src/features/terminal/presentation/workspace_tabs_close.dart',
-      'lib/src/features/terminal/presentation/workspace_tabs_screen.dart',
-      'lib/src/features/workbench/presentation/mobile_agent_context_screen.dart',
-      'lib/src/features/workbench/presentation/mobile_agent_dashboard_launch_dialog.dart',
-      'lib/src/features/workbench/presentation/mobile_agent_dashboard_screen.dart',
-      'lib/src/features/workbench/presentation/mobile_agent_history_screen.dart',
-      'lib/src/features/hosts/presentation/pair_host_screen.dart',
-      'lib/src/features/hosts/presentation/pairing/pairing_confirm_card.dart',
-      'lib/src/features/hosts/presentation/pairing/pairing_manual_entry_sheet.dart',
-      'lib/src/features/hosts/presentation/pairing/pairing_scanner_view.dart',
-      'lib/src/features/hosts/presentation/rename_host_dialog.dart',
-      'lib/src/features/accounts/presentation/accounts_screen.dart',
-      'lib/src/features/accounts/presentation/cloud_account_card.dart',
-      'lib/src/features/accounts/presentation/cloud_server_dialog.dart',
-      'lib/src/features/updater/presentation/mobile_update_prompt.dart',
-      'lib/src/features/settings/presentation/host_settings_screen.dart',
-      'lib/src/features/settings/presentation/host_general_parity_tiles.dart',
-      'lib/src/features/settings/presentation/host_agent_tools_section.dart',
-      'lib/src/features/runtime/presentation/host_dashboard_screen.dart',
-      'lib/src/design_system/forms/alera_rename_dialog.dart',
-      'lib/src/features/terminal/presentation/mobile_terminal_display_screen.dart',
-      'lib/src/features/terminal/presentation/terminal_keys_settings_screen.dart',
-      'lib/src/features/terminal/presentation/custom_key_dialog.dart',
-      'lib/src/features/ai_dictation/presentation/mobile_ai_dictation_settings_screen.dart',
-      'lib/src/features/ai_dictation/presentation/mobile_ai_dictation_provider_settings.dart',
-      'lib/src/features/ai_dictation/presentation/mobile_ai_dictation_settings_controls.dart',
-      'lib/src/features/ai_dictation/presentation/mobile_ai_dictation_settings_models.dart',
-      'lib/src/features/ai_dictation/presentation/mobile_ai_dictation_control.dart',
-      'lib/src/features/ai_dictation/presentation/mobile_ai_dictation_review_bar.dart',
-      'lib/src/features/quotas/presentation/agent_quotas_screen.dart',
-      'lib/src/features/quotas/presentation/quota_hosts_settings_screen.dart',
-      'lib/src/features/quotas/presentation/quota_settings_screen.dart',
-      'lib/src/features/quotas/presentation/claude_quota_profile_dialog.dart',
-      'lib/src/features/quotas/presentation/quota_status_pill.dart',
-      'lib/src/features/quotas/presentation/home_quotas_section.dart',
-      'lib/src/features/configuration_sync/presentation/configuration_sync_screen.dart',
-      'lib/src/features/diagnostics/presentation/diagnostics_screen.dart',
-      'lib/src/design_system/configuration/alera_configuration_review.dart',
-      'lib/src/features/workbench/presentation/workspace_git_sync_screen.dart',
-      'lib/src/features/workbench/presentation/mobile_workspace_text_find_screen.dart',
-      'lib/src/features/workbench/presentation/mobile_workspace_outline_sheet.dart',
-      'lib/src/features/workbench/presentation/mobile_workspace_content_location_view.dart',
-      'lib/src/features/workbench/presentation/workspace_host_image_preview_screen.dart',
-      'lib/src/features/workbench/presentation/mobile_directory_breadcrumb.dart',
-      'lib/src/features/workbench/presentation/mobile_markdown_document.dart',
-      'lib/src/features/workbench/presentation/mobile_workspace_go_to_line_dialog.dart',
-      'lib/src/features/workbench/presentation/mobile_create_folder_dialog.dart',
-      'lib/src/features/workbench/presentation/workspace_file_picker_sheet.dart',
-      'lib/src/features/workbench/presentation/desktop_file_navigation_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_git_checkout_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_git_refs_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_git_integration_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_git_archive_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_git_ai_review_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_git_commit_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_nested_git_commit_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_nested_git_file_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_nested_git_recovery_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_nested_git_integration_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_nested_git_scope_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_git_branch_manager_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_nested_git_history_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_nested_git_remote_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_nested_git_tag_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_nested_git_remote_tag_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_nested_git_stash_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_git_compare_screen.dart',
-      'lib/src/features/workbench/presentation/mobile_git_changed_file_status_filter.dart',
-      'lib/src/features/workbench/presentation/workspace_file_upload_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_file_export_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_branch_switch.dart',
-      'lib/src/features/workbench/presentation/workspace_nested_git_conflict_editor.dart',
-      'lib/src/features/workbench/presentation/workspace_branch_picker.dart',
-      'lib/src/features/workbench/presentation/workspace_batch_upload_screen.dart',
-      'lib/src/features/workbench/presentation/mobile_language_navigation_sheet.dart',
-      'lib/src/features/workbench/presentation/workspace_file_details_sheet.dart',
-      'lib/src/features/workbench/presentation/workspace_git_blame_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_git_file_latest_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_git_file_history_screen.dart',
-      'lib/src/features/workbench/presentation/workspace_git_file_compare_screen.dart',
-      'lib/src/features/workbench/presentation/mobile_agent_dashboard_batch_screen.dart',
-      'lib/src/features/workbench/presentation/mobile_agent_history_recovery_screen.dart',
-    ];
-    final call = RegExp(
-      r"MobileText\(\s*'((?:\\.|[^'\\])+)'|mobileText\(\s*context,\s*'((?:\\.|[^'\\])+)'",
-    );
-    for (final file in files) {
-      for (final match in call.allMatches(File(file).readAsStringSync())) {
-        final key = (match.group(1) ?? match.group(2)!)
-            .replaceAll(r'\n', '\n')
-            .replaceAll(r"\'", "'");
-        expect(mobileStrings.containsKey(key), isTrue, reason: '$file: $key');
+  test(
+    'localized literal calls throughout the app are present in the catalog',
+    () {
+      final files =
+          Directory('lib')
+              .listSync(recursive: true, followLinks: false)
+              .whereType<File>()
+              .where((file) => file.path.endsWith('.dart'))
+              .toList()
+            ..sort((a, b) => a.path.compareTo(b.path));
+      expect(files, isNotEmpty);
+      final call = RegExp(
+        r"MobileText\(\s*'((?:\\.|[^'\\])+)'|mobileText\(\s*context,\s*'((?:\\.|[^'\\])+)'",
+      );
+      for (final file in files) {
+        for (final match in call.allMatches(file.readAsStringSync())) {
+          final key = (match.group(1) ?? match.group(2)!)
+              .replaceAll(r'\n', '\n')
+              .replaceAll(r"\'", "'");
+          expect(
+            mobileStrings.containsKey(key),
+            isTrue,
+            reason: '${file.path}: $key',
+          );
+        }
       }
-    }
-  });
+    },
+  );
 
   test('device language persists through repository recreation; invalid values follow system', () async {
     final prefs = SharedPreferencesAsync();

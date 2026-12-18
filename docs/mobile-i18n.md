@@ -170,3 +170,7 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - Localized the in-progress review-tab closure text. Mounted locale tests verify that switching languages neither reruns workspace creation nor applies a stale replacement.
 
 Remaining work includes a full localization audit and device acceptance.
+
+## Legacy tab recovery and verification copy
+
+The editor and Git Graph tab wrappers translate unavailable/error/Retry copy without rewriting the original error detail. Cached read-only list verification uses localized human scope names without touching cache identity or actionable state. Regex capture help renders its four literal syntax tokens via template values; locale changes preserve the replacement draft and expansion toggle. The literal localization-call catalog check now scans the whole mobile library rather than a list of already migrated files. This is a catalog coverage guard, not a proof that all uses of plain Flutter Text are localized.
