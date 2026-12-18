@@ -217,6 +217,9 @@ impl Workbench {
         self.global_agent_history_open = false;
         self.center_view = CenterView::Editor;
         window.focus(&self.explorer_keyboard_focus, cx);
+        if self.mixed_panes.has_secondary() && self.mixed_panes.tabs_in(PaneSlot::Primary).is_empty() {
+            self.persist_preview_selection_change(false, cx);
+        }
         cx.notify();
         true
     }
@@ -237,6 +240,7 @@ impl Workbench {
         }
         self.explorer_preview_active = !self.model.tabs().is_empty();
         self.native_document_preview.borrow_mut().prepare(None, true);
+        self.persist_preview_selection_change(true, cx);
         // Preserve the established explicit platform-open confirmation and
         // workspace generation check rather than automatically launching Office.
         self.offer_default_application(target.path.clone(), reason.message().into(), window, cx);
@@ -253,6 +257,7 @@ impl Workbench {
         }
         self.explorer_preview_active = !self.model.tabs().is_empty();
         self.native_document_preview.borrow_mut().prepare(None, true);
+        self.persist_preview_selection_change(true, cx);
         cx.notify();
     }
 

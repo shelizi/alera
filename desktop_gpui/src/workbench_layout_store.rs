@@ -34,6 +34,13 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
+fn primary_preview_key_is_safe(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 4096
+        && !value.chars().any(char::is_control)
+        && Path::new(value).components().all(|part| matches!(part, std::path::Component::Normal(_)))
+}
+
 const MAX_LAYOUT_BYTES: u64 = 64 * 1024;
 const MAX_SAVED_HOST_PANE_TABS: usize = crate::terminal::MAX_OPEN_TABS;
 const MAX_SAVED_HOST_ID_BYTES: usize = 256;
@@ -149,6 +156,10 @@ pub struct SavedWorkbenchLayoutV1 {
     pub primary_active_host: Option<SavedWorkbenchHostTab>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secondary_active_host: Option<SavedWorkbenchHostTab>,
+    /// Display hint for a kept Primary preview with a Terminal sibling.
+    /// Must match the independently restored preview; never opens a file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary_kept_preview: Option<String>,
     /// Inert, workspace-local Git History tab state; not a Host or Git writer.
     #[serde(default, skip_serializing_if = "is_false")]
     pub git_history_tab_open: bool,
@@ -175,6 +186,12 @@ pub struct SavedWorkbenchLayoutV1 {
 }
 
 impl SavedWorkbenchLayoutV1 {
+    /// Apply the hint only to the exact already-restored workspace preview.
+    pub fn owns_restored_primary_preview(&self, restored: Option<&str>) -> bool {
+        self.split_enabled
+            && self.primary_kept_preview.as_deref().is_some_and(|wanted| restored == Some(wanted))
+    }
+
     /// Parse a V1 layout document. Malformed JSON, missing fields, invalid
     /// enum values and unknown versions are rejected; the returned record
     /// is normalized.
@@ -273,6 +290,13 @@ impl SavedWorkbenchLayoutV1 {
             }
             pane => pane,
         };
+        let primary_kept_preview = self.primary_kept_preview.clone().filter(|key| {
+            self.split_enabled
+                && primary_hosts.is_empty()
+                && primary_editors.is_empty()
+                && !secondary_hosts.is_empty()
+                && primary_preview_key_is_safe(key)
+        });
         Self {
             version: self.version,
             split_enabled: self.split_enabled,
@@ -289,6 +313,7 @@ impl SavedWorkbenchLayoutV1 {
             secondary_hosts,
             primary_active_host,
             secondary_active_host,
+            primary_kept_preview,
             git_history_tab_open: self.git_history_tab_open,
             git_history_tab_secondary: self.git_history_tab_open
                 && self.split_enabled
@@ -385,6 +410,51 @@ mod tests {
     use super::*;
     use std::fs;
 
+    #[test]
+    fn preview_split_hint_matches_only_the_independently_restored_kept_preview() {
+        use crate::{model::WorkbenchModel, session::PreviewSessionStore};
+        let workspace = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let mut preview = WorkbenchModel::new(workspace.path()).unwrap();
+        let path = preview.root().join("read-only.md");
+        fs::write(&path, "# keep separate").unwrap();
+        assert!(preview.preview_path(&path));
+        let ticket = preview.transient_preview_ticket(preview.active_tab().unwrap()).unwrap();
+        assert!(preview.keep_preview_open(ticket));
+        let session = PreviewSessionStore::new(data.path());
+        session.save(&preview).unwrap();
+
+        let mut layout = sample();
+        layout.primary_editors.clear();
+        layout.primary_active_editor = None;
+        layout.secondary_editors.clear();
+        layout.secondary_active_editor = None;
+        layout.secondary_hosts = vec![SavedWorkbenchHostTab::new("host", "workspace", "tab")];
+        layout.primary_kept_preview = Some("read-only.md".into());
+        let saved = SavedWorkbenchLayoutV1::from_json(&layout.to_json().unwrap()).unwrap();
+        assert!(!saved.owns_restored_primary_preview(None));
+        assert!(!saved.owns_restored_primary_preview(Some("different.md")));
+        let mut reopened = WorkbenchModel::new(workspace.path()).unwrap();
+        assert_eq!(session.restore(&mut reopened).unwrap(), 1);
+        let active = reopened.active_document().unwrap();
+        assert!(!active.transient);
+        assert!(saved.owns_restored_primary_preview(
+            active.path.strip_prefix(reopened.root()).unwrap().to_str()
+        ));
+        assert_eq!(saved.focused_pane, SavedWorkbenchPane::Secondary);
+        assert_eq!(saved.secondary_hosts.len(), 1);
+        fs::remove_file(path).unwrap();
+        let mut missing = WorkbenchModel::new(workspace.path()).unwrap();
+        assert_eq!(session.restore(&mut missing).unwrap(), 0);
+        assert!(missing.active_document().is_none());
+
+        layout.primary_kept_preview = Some("../outside.md".into());
+        assert!(SavedWorkbenchLayoutV1::from_json(&layout.to_json().unwrap()).unwrap().primary_kept_preview.is_none());
+        layout.primary_kept_preview = Some("read-only.md".into());
+        layout.split_enabled = false;
+        assert!(SavedWorkbenchLayoutV1::from_json(&layout.to_json().unwrap()).unwrap().primary_kept_preview.is_none());
+    }
+
     fn sample() -> SavedWorkbenchLayoutV1 {
         SavedWorkbenchLayoutV1 {
             version: WORKBENCH_LAYOUT_VERSION,
@@ -402,6 +472,7 @@ mod tests {
             secondary_hosts: Vec::new(),
             primary_active_host: None,
             secondary_active_host: None,
+            primary_kept_preview: None,
             git_history_tab_open: false,
             git_history_tab_secondary: false,
             git_history_tab_pinned: false,

@@ -7469,6 +7469,25 @@ impl Workbench {
         cx.notify();
     }
 
+    fn persist_preview_selection_change(&mut self, closed: bool, cx: &mut Context<Self>) {
+        self.persist_session();
+        if !self.mixed_panes.has_secondary() {
+            return;
+        }
+        if closed
+            && self.model.tabs().is_empty()
+            && self.mixed_panes.tabs_in(PaneSlot::Primary).is_empty()
+            && self.split_input_handoff_ready(cx)
+        {
+            // With its last visible document closed, Primary no longer has
+            // any content. Bring the existing sibling home without closing it.
+            self.unsplit_mixed_panes(cx);
+            self.refresh_terminal_split_output(cx);
+        } else {
+            self.save_mixed_pane_layout(cx);
+        }
+    }
+
     fn persist_session(&mut self) {
         if self.startup_preview_restore_pending {
             return;
@@ -10237,11 +10256,6 @@ impl Workbench {
             return None;
         }
         self.sync_mixed_tabs(cx);
-        if !self.host_pane_target_is_current(target) {
-            self.terminals.status = "Pane changed before Host attachment completed".into();
-            cx.notify();
-            return None;
-        }
         let active = self
             .terminals
             .active_tab
@@ -10252,6 +10266,16 @@ impl Workbench {
             return None;
         }
         let identity = WorkbenchTabIdentity::Host(active);
+        if !target.still_valid_after_host_arrival(
+            self.workspace_generation,
+            &self.mixed_panes,
+            &identity,
+        ) || !target.accepts_visible_preview(self.exposed_legacy_preview_ticket())
+        {
+            self.terminals.status = "Pane changed before Host attachment completed".into();
+            cx.notify();
+            return None;
+        }
         let pane = target.pane();
         let positioned = if target.is_new_split() {
             target.place_new_split(self.workspace_generation, &identity, previous_primary.as_ref(), &mut self.mixed_panes)
@@ -10268,6 +10292,14 @@ impl Workbench {
             return None;
         }
         self.mixed_tabs.select(&identity);
+        if self.mixed_panes.tabs_in(PaneSlot::Primary).is_empty() {
+            if let Some(ticket) = target.preview_ticket() {
+                // Explicitly keeping a visible document beside a new
+                // Terminal makes it recoverable like a regular kept preview.
+                self.model.keep_preview_open(ticket);
+                self.persist_session();
+            }
+        }
         self.save_mixed_pane_layout(cx);
         self.refresh_terminal_split_output(cx);
         // Explicit Attach can happen just after the last Host pin read.
@@ -11576,6 +11608,14 @@ impl Workbench {
         }
     }
 
+    fn kept_primary_preview_key(&self) -> Option<&str> {
+        let preview = self.model.active_document()?;
+        if preview.transient {
+            return None;
+        }
+        preview.path.strip_prefix(self.model.root()).ok()?.to_str()
+    }
+
     fn save_mixed_pane_layout(&mut self, cx: &Context<Self>) {
         // Do not overwrite saved Host/Editor pane assignments before the
         // first authenticated Host inventory restores their previews.
@@ -11670,6 +11710,11 @@ impl Workbench {
                 .mixed_panes
                 .active_in(PaneSlot::Secondary)
                 .and_then(&host_for),
+            primary_kept_preview: (self.mixed_panes.has_secondary()
+                && self.mixed_panes.tabs_in(PaneSlot::Primary).is_empty()
+                && self.exposed_legacy_preview_ticket().is_some())
+                .then(|| self.kept_primary_preview_key().map(str::to_owned))
+                .flatten(),
             git_history_tab_open: self.git_history_tab_open,
             git_history_tab_secondary: self
                 .mixed_panes
@@ -11798,6 +11843,9 @@ impl Workbench {
                     .set_status(format!("Previous preview session unavailable: {error}"));
             }
         }
+        if self.mixed_layout_restore.as_ref().is_some_and(|saved| saved.primary_kept_preview.is_some()) {
+            self.apply_restored_mixed_panes(cx);
+        }
         trace_native_startup(startup_started, "preview_session_restored");
         cx.notify();
     }
@@ -11890,6 +11938,12 @@ impl Workbench {
         let Some(saved) = self.mixed_layout_restore.take() else {
             return;
         };
+        if self.startup_preview_restore_pending && saved.primary_kept_preview.is_some() {
+            // A display hint cannot bring back a file. Wait for session
+            // restoration to validate and recover that exact preview.
+            self.mixed_layout_restore = Some(saved);
+            return;
+        }
         // The first render happens before the asynchronous authenticated Host
         // list. Wait for TerminalLayout to restore its preview identities;
         // otherwise this one-shot layout would discard secondary Host slots.
@@ -12056,6 +12110,17 @@ impl Workbench {
             } else {
                 self.mixed_panes.focus_pane(PaneSlot::Secondary);
             }
+        }
+        if self.mixed_panes.has_secondary()
+            && self.mixed_panes.tabs_in(PaneSlot::Primary).is_empty()
+            && matches!(
+                self.mixed_panes.active_in(PaneSlot::Secondary),
+                Some(WorkbenchTabIdentity::Host(_))
+            )
+            && saved.owns_restored_primary_preview(self.kept_primary_preview_key())
+        {
+            self.explorer_preview_active = true;
+            self.center_view = CenterView::Editor;
         }
         // Restore the focused Graph only after legacy Host/Editor active-tab
         // restoration, or those later activations can steal its saved pane.
@@ -17619,7 +17684,7 @@ impl Render for Workbench {
                                                                     this.center_view = CenterView::Editor;
                                                                     window.focus(&this.explorer_keyboard_focus, cx);
                                                                 }
-                                                                this.persist_session();
+                                                                this.persist_preview_selection_change(false, cx);
                                                                 cx.notify();
                                                             }));
                                                         chip.context_menu(Self::kit_legacy_preview_menu(

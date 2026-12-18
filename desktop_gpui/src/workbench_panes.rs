@@ -159,6 +159,29 @@ impl PaneAttachGuard {
         Some(guard)
     }
 
+    /// A visible read-only preview may be the only real Primary surface.
+    /// Reserve its sibling without inserting a fake mixed tab.
+    pub fn capture_preview_only_split(
+        generation: u64,
+        direction: PaneDirection,
+        layout: &WorkbenchPaneLayout,
+        preview_ticket: u64,
+    ) -> Option<Self> {
+        if layout.has_secondary() || !layout.primary.is_empty() {
+            return None;
+        }
+        Some(Self {
+            generation,
+            pane: PaneSlot::Secondary,
+            anchor: None,
+            new_split: Some(NewSplitReservation {
+                direction,
+                topology_revision: layout.topology_revision,
+                preview_ticket: Some(preview_ticket),
+            }),
+        })
+    }
+
     pub fn preview_ticket(&self) -> Option<u64> {
         self.new_split.as_ref().and_then(|split| split.preview_ticket)
     }
@@ -183,7 +206,7 @@ impl PaneAttachGuard {
         let Some(reservation) = &self.new_split else {
             return false;
         };
-        if !self.still_valid(generation, layout)
+        if !self.still_valid_after_host_arrival(generation, layout, identity)
             || !matches!(identity, WorkbenchTabIdentity::Host(_))
             || self.anchor.as_ref() == Some(identity)
             || !layout.primary.contains(identity)
@@ -209,16 +232,44 @@ impl PaneAttachGuard {
     }
 
     pub fn still_valid(&self, generation: u64, layout: &WorkbenchPaneLayout) -> bool {
+        self.still_valid_with_arrival(generation, layout, None)
+    }
+
+    /// Reconciliation stages the confirmed Host in Primary before moving it.
+    /// A preview-only reservation admits only that exact otherwise-empty
+    /// Primary, never a tab independently opened while the Host was starting.
+    pub fn still_valid_after_host_arrival(
+        &self,
+        generation: u64,
+        layout: &WorkbenchPaneLayout,
+        arrival: &WorkbenchTabIdentity,
+    ) -> bool {
+        self.still_valid_with_arrival(generation, layout, Some(arrival))
+    }
+
+    fn still_valid_with_arrival(
+        &self,
+        generation: u64,
+        layout: &WorkbenchPaneLayout,
+        arrival: Option<&WorkbenchTabIdentity>,
+    ) -> bool {
         if generation != self.generation {
             return false;
         }
         if let Some(reservation) = &self.new_split {
             return reservation.topology_revision == layout.topology_revision
                 && !layout.has_secondary()
-                && self
-                    .anchor
-                    .as_ref()
-                    .is_some_and(|anchor| layout.primary.contains(anchor));
+                && match self.anchor.as_ref() {
+                    Some(anchor) => layout.primary.contains(anchor),
+                    None if reservation.preview_ticket.is_some() => match arrival {
+                        None => layout.primary.is_empty(),
+                        Some(arrival @ WorkbenchTabIdentity::Host(_)) => {
+                            layout.primary.as_slice() == std::slice::from_ref(arrival)
+                        }
+                        Some(_) => false,
+                    },
+                    None => false,
+                };
         }
         if self.pane == PaneSlot::Primary {
             return true;
@@ -1301,6 +1352,58 @@ mod tests {
             preview.active_tab().and_then(|index| preview.preview_tab_ticket(index))
         ), "same path reopened has a different ticket");
         assert_eq!(std::fs::read(&path).unwrap(), b"synthetic read-only preview");
+    }
+
+    #[test]
+    fn preview_only_split_accepts_only_the_exact_arrival_and_leaves_preview_intact() {
+        use PaneDirection::*;
+        let workspace = tempfile::tempdir().unwrap();
+        let mut preview = crate::model::WorkbenchModel::new(workspace.path()).unwrap();
+        let path = preview.root().join("read-only.md");
+        std::fs::write(&path, "# read-only").unwrap();
+        assert!(preview.preview_path(&path));
+        let ticket = preview.preview_tab_ticket(preview.active_tab().unwrap()).unwrap();
+        let arrived = host("confirmed");
+        let unrelated = host("unrelated");
+        for (direction, axis, reverse) in [
+            (Right, PaneAxis::Horizontal, false),
+            (Down, PaneAxis::Vertical, false),
+            (Left, PaneAxis::Horizontal, true),
+            (Up, PaneAxis::Vertical, true),
+        ] {
+            let mut panes = WorkbenchPaneLayout::new();
+            let guard = PaneAttachGuard::capture_preview_only_split(8, direction, &panes, ticket).unwrap();
+            assert!(guard.still_valid(8, &panes));
+            assert!(!guard.still_valid(9, &panes));
+            assert!(!guard.accepts_visible_preview(None));
+            assert!(!guard.accepts_visible_preview(Some(ticket + 1)));
+            assert!(!panes.has_secondary(), "request alone never creates a pane");
+
+            panes.reconcile(&[unrelated.clone(), arrived.clone()]);
+            assert!(!guard.still_valid(8, &panes));
+            assert!(!guard.place_new_split(8, &arrived, None, &mut panes));
+            panes.reconcile(std::slice::from_ref(&arrived));
+            assert!(!guard.place_new_split(8, &unrelated, None, &mut panes));
+            assert!(guard.accepts_visible_preview(Some(ticket)));
+            assert!(guard.place_new_split(8, &arrived, None, &mut panes));
+            expect(&panes, PaneSlot::Primary, &[]);
+            expect(&panes, PaneSlot::Secondary, std::slice::from_ref(&arrived));
+            assert_eq!(panes.focused_pane(), PaneSlot::Secondary);
+            assert_eq!(panes.axis(), axis);
+            assert_eq!(panes.secondary_first(), reverse);
+            assert_eq!(preview.active_document().unwrap().content, "# read-only");
+
+            panes.close_secondary();
+            expect(&panes, PaneSlot::Primary, std::slice::from_ref(&arrived));
+            assert_eq!(panes.focused_pane(), PaneSlot::Primary);
+            assert!(!guard.still_valid(8, &panes));
+        }
+
+        preview.close_tab(preview.active_tab().unwrap());
+        assert!(preview.preview_path(&path));
+        let reopened = preview.preview_tab_ticket(preview.active_tab().unwrap()).unwrap();
+        assert_ne!(ticket, reopened);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "# read-only");
     }
 
     #[test]
