@@ -1184,8 +1184,14 @@ mod tests {
         let classic_terminal_extended = include_str!(
             "../../lib/src/features/settings/domain/terminal_theme_extended_palette.dart"
         );
-        let classic_editor_catalog =
+        let classic_editor_export =
             include_str!("../../lib/src/features/settings/domain/editor_syntax_theme_catalog.dart");
+        assert!(
+            classic_editor_export.contains("export 'package:alera_editor_theme/alera_editor_theme.dart';"),
+            "Classic editor themes must still use the shared package"
+        );
+        let classic_editor_catalog =
+            include_str!("../../packages/alera_editor_theme/lib/alera_editor_theme.dart");
 
         let expected_terminal_count = 1
             + classic_terminal_base.matches("_hexTheme(").count()
