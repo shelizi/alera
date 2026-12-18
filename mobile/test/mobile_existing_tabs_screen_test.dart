@@ -201,7 +201,12 @@ void main() {
       ];
       await tester.tap(find.text('Runtime optimization'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Could not open terminal:'), findsOneWidget);
+      expect(
+        find.text(
+          'Could not open terminal. Check the host connection and retry.',
+        ),
+        findsOneWidget,
+      );
       expect(client.attachments, isEmpty);
       expect(client.calls.where((call) => call == 'listTabs b').length, 2);
     },

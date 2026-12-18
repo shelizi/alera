@@ -642,7 +642,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(files.saves, hasLength(1));
       expect(
-        find.textContaining('Host did not confirm the exact saved file'),
+        find.text(
+          'Could not save text changes. Autosave is paused. Use Save to retry.',
+        ),
         findsOneWidget,
       );
       await tester.pump(const Duration(seconds: 3));
@@ -778,7 +780,9 @@ void main() {
       await tester.pumpAndSettle();
       await _save(tester);
       expect(
-        find.textContaining('Host did not confirm the exact saved file'),
+        find.text(
+          'Could not save text changes. Autosave is paused. Use Save to retry.',
+        ),
         findsOneWidget,
       );
       expect(_draft(tester).text, 'not confirmed');

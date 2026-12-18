@@ -106,8 +106,9 @@ class _WorkspaceTextCreateScreenState
       }
     } on Object catch (error, trace) {
       _logger.warning('Mobile file creation failed', error, trace);
-      if (mounted)
+      if (mounted) {
         _showError('Create failed. Check the host connection and retry.');
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }

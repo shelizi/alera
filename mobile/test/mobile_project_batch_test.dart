@@ -151,7 +151,7 @@ void main() {
       expect(find.text('Sleep 2 selected'), findsOneWidget);
       await tester.tap(find.text('Sleep 2 selected'));
       await tester.pumpAndSettle();
-      expect(find.text('Sleep 2 Projects?'), findsOneWidget);
+      expect(find.text('Sleep 2 projects?'), findsOneWidget);
       expect(find.textContaining('3 active workspaces'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();

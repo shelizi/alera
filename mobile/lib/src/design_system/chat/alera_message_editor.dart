@@ -91,7 +91,7 @@ class _AleraMessageEditorState extends State<AleraMessageEditor> {
             if (widget.restartsHistory)
               const Padding(
                 padding: EdgeInsets.only(top: AleraTokens.space12),
-                child: const MobileText(
+                child: MobileText(
                   'Saving stops the active turn and replaces this message and all later responses. Files and actions already performed are not undone. Queued messages remain paused.',
                 ),
               ),

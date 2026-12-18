@@ -144,7 +144,7 @@ void main() {
       expect(container.read(provider).requireValue.selected, '');
       expect(
         container.read(provider).requireValue.error,
-        contains('Section no longer exists'),
+        equals('Could not save section changes.'),
       );
       client.fail = false;
       expect(await controller.save(), isTrue);

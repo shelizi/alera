@@ -212,7 +212,7 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
       if (main == null) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: const MobileText(
+            content: MobileText(
               'No active default workspace for this project.',
             ),
           ),
@@ -422,9 +422,7 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
                               const SliverFillRemaining(
                                 hasScrollBody: false,
                                 child: Center(
-                                  child: const MobileText(
-                                    'No matching projects',
-                                  ),
+                                  child: MobileText('No matching projects'),
                                 ),
                               )
                             else
@@ -902,7 +900,7 @@ class const _UnsupportedState() extends StatelessWidget {
   Widget build(BuildContext context) => const Center(
     child: Padding(
       padding: AleraTokens.contentPadding,
-      child: const MobileText(
+      child: MobileText(
         'Update the Alera runtime to manage projects from mobile.',
         textAlign: .center,
       ),
@@ -918,9 +916,9 @@ class const _EmptyProjects() extends StatelessWidget {
       children: <Widget>[
         Icon(Icons.create_new_folder_outlined, size: AleraTokens.emptyIcon),
         SizedBox(height: AleraTokens.spaceLg),
-        const MobileText('No projects'),
+        MobileText('No projects'),
         SizedBox(height: AleraTokens.spaceSm),
-        const MobileText('Add a folder or clone a repository'),
+        MobileText('Add a folder or clone a repository'),
       ],
     ),
   );

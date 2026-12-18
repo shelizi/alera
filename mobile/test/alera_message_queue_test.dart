@@ -84,7 +84,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('2 attached items will be preserved.'), findsOneWidget);
+      expect(find.text('2 attachments will be preserved.'), findsOneWidget);
     },
   );
 }

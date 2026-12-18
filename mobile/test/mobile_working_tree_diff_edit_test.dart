@@ -245,7 +245,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Stage one line…'));
       await tester.pumpAndSettle();
-      expect(find.text('Choose one line to stage'), findsOneWidget);
+      expect(find.text('Choose one line to Stage'), findsOneWidget);
       expect(host.partialApplies, isEmpty);
       await tester.tap(find.text('Change line 2'));
       await tester.pumpAndSettle();
@@ -378,7 +378,9 @@ void main() {
       expect(host.saves, isEmpty);
       expect(editor(tester).controller.text, draft);
       expect(
-        find.textContaining('index or working diff changed'),
+        find.text(
+          'Could not save text changes. Autosave is paused. Use Save to retry.',
+        ),
         findsOneWidget,
       );
     },
@@ -391,7 +393,12 @@ void main() {
     await _mountDiff(tester, host);
     await _restore(tester);
     expect(find.byType(WorkspaceTextEditorScreen), findsNothing);
-    expect(find.textContaining('cannot be safely restored'), findsOneWidget);
+    expect(
+      find.text(
+        'Unable to open the current working file. Refresh the diff and retry.',
+      ),
+      findsOneWidget,
+    );
     expect(host.saves, isEmpty);
   });
   test('exact line resolution handles CRLF and supplementary Unicode', () {
@@ -559,7 +566,9 @@ void main() {
       expect(replacement.saves, isEmpty);
       expect(editor(tester).controller.text, 'draft');
       expect(
-        find.textContaining('connection or file scope changed'),
+        find.text(
+          'Could not save text changes. Autosave is paused. Use Save to retry.',
+        ),
         findsOneWidget,
       );
     },
