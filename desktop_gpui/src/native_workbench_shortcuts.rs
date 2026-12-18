@@ -144,6 +144,52 @@ impl Workbench {
         self.create_host_terminal_targeted(target, None, Some(window.window_handle()), cx);
     }
 
+    /// The legacy read-only preview overlays Primary; it isn't a mixed tab.
+    /// Only expose a split when the selected preview has a real, live group.
+    pub(super) fn exposed_legacy_preview_ticket(&self) -> Option<u64> {
+        if !self.explorer_preview_active
+            || self.git_original_active
+            || self.center_git_diff_source.is_some()
+            || self.center_git_conflict.is_some()
+        {
+            return None;
+        }
+        self.model.active_tab().and_then(|index| self.model.preview_tab_ticket(index))
+    }
+
+    fn preview_split_origin(&self, generation: u64, ticket: u64, cx: &App) -> Option<&WorkbenchTabIdentity> {
+        if self.workspace_generation != generation || self.exposed_legacy_preview_ticket() != Some(ticket) {
+            return None;
+        }
+        let origin = self.mixed_panes.active_in(PaneSlot::Primary)?;
+        (matches!(origin, WorkbenchTabIdentity::Editor { .. } | WorkbenchTabIdentity::Host(_))
+            && self.can_request_directional_split(origin, cx))
+            .then_some(origin)
+    }
+
+    pub(super) fn can_split_legacy_preview(&self, generation: u64, ticket: u64, cx: &App) -> bool {
+        !self.global_agent_maximized && self.preview_split_origin(generation, ticket, cx).is_some()
+    }
+
+    pub(super) fn request_legacy_preview_split(
+        &mut self,
+        generation: u64,
+        ticket: u64,
+        direction: PaneDirection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(target) = self.preview_split_origin(generation, ticket, cx).and_then(|origin| {
+            PaneAttachGuard::capture_preview_split(generation, origin, direction, &self.mixed_panes, ticket)
+        }).filter(|_| !self.global_agent_maximized && self.workbench_shortcut_ready(window, cx))
+        else {
+            self.model.set_status(tr(self.settings_menu_locale, "Two-pane split unavailable"));
+            cx.notify();
+            return;
+        };
+        self.create_host_terminal_targeted(target, None, Some(window.window_handle()), cx);
+    }
+
     pub(super) fn directional_split_shortcut(
         &mut self,
         direction: PaneDirection,
@@ -152,6 +198,12 @@ impl Workbench {
     ) {
         if !self.workbench_shortcut_ready(window, cx) || self.global_agent_maximized {
             return;
+        }
+        if self.mixed_panes.focused_pane() == PaneSlot::Primary {
+            if let Some(ticket) = self.exposed_legacy_preview_ticket() {
+                self.request_legacy_preview_split(self.workspace_generation, ticket, direction, window, cx);
+                return;
+            }
         }
         if let Some(origin) = self
             .mixed_panes

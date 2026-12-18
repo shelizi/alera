@@ -385,6 +385,7 @@ on the GPUI thread, which requires profiling before full-scale adoption.
   (experimental, not production).
 - Up to 24 read-only file preview tabs: reuse, activate, close and reload without writing the source. Right-click a preview tab (including a supported native PDF/Office preview) to open its file with the system default application or reveal it in the file manager, without changing the active pane or converting the preview into an editor. The same menu can show file history or compare the clicked preview with HEAD or a selected local branch, only for a normal file in the active Git worktree.
 - Explorer refresh button and folder-up navigation.
+- With an active read-only preview over a live Primary editor or terminal group, right-click its selected preview tab to split left/right/up/down. The preview stays in its original group and focus goes to the newly confirmed Host terminal. No split is offered for a preview-only group or an existing split; stale preview selections cannot receive a delayed terminal placement.
 - Persistent read-only preview navigation and last-workspace recovery.
   On Windows, native document preview workers and actions bind to the selected
   tab instance in the primary viewport. Reopening the same path creates a new

@@ -96,6 +96,7 @@ impl PaneDirection {
 struct NewSplitReservation {
     direction: PaneDirection,
     topology_revision: u64,
+    preview_ticket: Option<u64>,
 }
 
 /// Capture the destination pane for a menu or pending Host RPC. A secondary
@@ -140,8 +141,30 @@ impl PaneAttachGuard {
             new_split: Some(NewSplitReservation {
                 direction,
                 topology_revision: layout.topology_revision,
+                preview_ticket: None,
             }),
         })
+    }
+
+    /// Couple a real Primary group anchor to its current read-only overlay.
+    pub fn capture_preview_split(
+        generation: u64,
+        origin: &WorkbenchTabIdentity,
+        direction: PaneDirection,
+        layout: &WorkbenchPaneLayout,
+        preview_ticket: u64,
+    ) -> Option<Self> {
+        let mut guard = Self::capture_split(generation, origin, direction, layout)?;
+        guard.new_split.as_mut()?.preview_ticket = Some(preview_ticket);
+        Some(guard)
+    }
+
+    pub fn preview_ticket(&self) -> Option<u64> {
+        self.new_split.as_ref().and_then(|split| split.preview_ticket)
+    }
+
+    pub fn accepts_visible_preview(&self, current: Option<u64>) -> bool {
+        self.preview_ticket().is_none_or(|ticket| current == Some(ticket))
     }
 
     pub fn is_new_split(&self) -> bool {
@@ -1238,6 +1261,46 @@ mod tests {
                 "a collapsed split does not reauthorize an old create"
             );
         }
+    }
+
+    #[test]
+    fn preview_split_keeps_exact_overlay_ticket_and_requires_a_live_mixed_anchor() {
+        let anchor = editor(1, 1);
+        let terminal = host("new-terminal");
+        let mut panes = WorkbenchPaneLayout::new();
+        assert!(PaneAttachGuard::capture_preview_split(8, &anchor, PaneDirection::Right, &panes, 4).is_none());
+        let dir = tempfile::tempdir().unwrap();
+        let mut preview = crate::model::WorkbenchModel::new(dir.path()).unwrap();
+        let path = preview.root().join("fixture.pdf");
+        std::fs::write(&path, b"synthetic read-only preview").unwrap();
+        assert!(preview.open_native_document(&path));
+        let ticket = preview.preview_tab_ticket(preview.active_tab().unwrap()).unwrap();
+
+        panes.reconcile(&[anchor.clone()]);
+        let guard = PaneAttachGuard::capture_preview_split(
+            8, &anchor, PaneDirection::Right, &panes, ticket,
+        ).unwrap();
+        assert!(!panes.has_secondary(), "a failed Host create leaves no pane");
+        assert!(guard.accepts_visible_preview(Some(ticket)));
+        assert!(!guard.accepts_visible_preview(None));
+        assert!(!guard.still_valid(9, &panes));
+
+        panes.reconcile(&[anchor.clone(), terminal.clone()]);
+        assert!(guard.place_new_split(8, &terminal, Some(&anchor), &mut panes));
+        assert_eq!(panes.active_in(PaneSlot::Primary), Some(&anchor));
+        assert_eq!(panes.active_in(PaneSlot::Secondary), Some(&terminal));
+        assert_eq!(panes.focused_pane(), PaneSlot::Secondary);
+        assert_eq!(preview.active_native_document(), Some(path.as_path()));
+        assert!(guard.accepts_visible_preview(
+            preview.active_tab().and_then(|index| preview.preview_tab_ticket(index))
+        ), "deferred focus checks the original overlay");
+
+        preview.close_tab(preview.active_tab().unwrap());
+        assert!(preview.open_native_document(&path));
+        assert!(!guard.accepts_visible_preview(
+            preview.active_tab().and_then(|index| preview.preview_tab_ticket(index))
+        ), "same path reopened has a different ticket");
+        assert_eq!(std::fs::read(&path).unwrap(), b"synthetic read-only preview");
     }
 
     #[test]

@@ -699,6 +699,24 @@ impl Workbench {
             else {
                 return menu.label(tr(locale, "Tab changed; action cancelled"));
             };
+            if view.can_split_legacy_preview(generation, ticket, cx) {
+                for (direction, label) in [
+                    (PaneDirection::Right, "Split Right"),
+                    (PaneDirection::Down, "Split Down"),
+                    (PaneDirection::Left, "Split Left"),
+                    (PaneDirection::Up, "Split Up"),
+                ] {
+                    let split_owner = owner.clone();
+                    menu = menu.item(PopupMenuItem::new(tr(locale, label)).on_click(
+                        move |_, window, cx| {
+                            let _ = split_owner.update(cx, |view, cx| {
+                                view.request_legacy_preview_split(generation, ticket, direction, window, cx);
+                            });
+                        },
+                    ));
+                }
+                menu = menu.separator();
+            }
             if tab.transient {
                 let keep_owner = owner.clone();
                 menu = menu.item(PopupMenuItem::new(tr(locale, "Keep Open")).on_click(

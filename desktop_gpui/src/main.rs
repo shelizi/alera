@@ -9649,7 +9649,7 @@ impl Workbench {
         initial_only: bool,
         cx: &mut Context<Self>,
     ) {
-        if !target.still_valid(self.workspace_generation, &self.mixed_panes) {
+        if !self.host_pane_target_is_current(&target) {
             self.terminals.status = "Workbench pane changed; reopen the New Tab menu".into();
             cx.notify();
             return;
@@ -10023,7 +10023,7 @@ impl Workbench {
                                     .find(|session| created.matches_live_session(session))
                                     .cloned();
                                 if let (Some(pending), Some(session)) = (pending, session) {
-                                    if !pending.target.still_valid(view.workspace_generation, &view.mixed_panes) {
+                                    if !view.host_pane_target_is_current(&pending.target) {
                                         view.terminals.status =
                                             "Host terminal created, but its pane changed; use the registered Workspace or the New Tab recovery menu (PTY kept alive)".into();
                                     } else if view.attach_live_terminal_to_pane(
@@ -10037,6 +10037,7 @@ impl Workbench {
                                         // after releasing the parent entity lease.
                                         if let Some(id) = view.mixed_panes.active_in(PaneSlot::Secondary).cloned() {
                                             let generation = view.workspace_generation;
+                                            let preview_ticket = pending.target.preview_ticket();
                                             let owner = cx.entity().downgrade();
                                             cx.defer(move |cx| {
                                                 let _ = window.update(cx, |_, window, cx| {
@@ -10047,7 +10048,16 @@ impl Workbench {
                                                             && view.mixed_tab_is_current(&id, cx)
                                                             && view.workbench_shortcut_ready(window, cx)
                                                             && !view.global_agent_maximized {
-                                                            view.focus_mixed_tab(&id, window, cx);
+                                                            if let Some(ticket) = preview_ticket {
+                                                                // Placement already selected and refreshed this
+                                                                // exact Secondary Host tab. Focus its input directly
+                                                                // without repeating the selection side effects.
+                                                                if view.exposed_legacy_preview_ticket() == Some(ticket) {
+                                                                    window.focus(&view.secondary_terminal_input.read(cx).focus_handle(cx), cx);
+                                                                }
+                                                            } else {
+                                                                view.focus_mixed_tab(&id, window, cx);
+                                                            }
                                                         }
                                                     });
                                                 });
@@ -10158,12 +10168,12 @@ impl Workbench {
         target: &PaneAttachGuard,
         cx: &mut Context<Self>,
     ) -> Option<WorkbenchTabIdentity> {
-        if self.focus_detached_host_triple(&expected.handle, &expected.workspace_id, &expected.tab_id, cx) {
-            return None;
-        }
-        if !target.still_valid(self.workspace_generation, &self.mixed_panes) {
+        if !self.host_pane_target_is_current(target) {
             self.terminals.status = "Pane closed or moved; reopen its New Tab menu".into();
             cx.notify();
+            return None;
+        }
+        if self.focus_detached_host_triple(&expected.handle, &expected.workspace_id, &expected.tab_id, cx) {
             return None;
         }
         // An authenticated Host refresh may have invalidated an old pane
@@ -10171,7 +10181,7 @@ impl Workbench {
         // opening the new local preview so a stale secondary cannot cause
         // that preview to be implicitly appended to Primary.
         self.sync_mixed_tabs(cx);
-        if !target.still_valid(self.workspace_generation, &self.mixed_panes) {
+        if !self.host_pane_target_is_current(target) {
             self.terminals.status =
                 "Original pane changed; Host session remains available to Attach again".into();
             cx.notify();
@@ -10207,7 +10217,14 @@ impl Workbench {
             return None;
         }
         let previous_primary = self.mixed_panes.active_in(PaneSlot::Primary).cloned();
+        let preserve_preview = target.preview_ticket().is_some();
         self.select_terminal(expected.handle.clone(), cx);
+        if preserve_preview {
+            // Selecting the new Host terminal normally replaces the Primary
+            // overlay. This request explicitly reserves a Secondary sibling.
+            self.explorer_preview_active = true;
+            self.center_view = CenterView::Editor;
+        }
         let active_is_expected = self.terminals.active().is_some_and(|tab| {
             tab.handle == expected.handle
                 && tab.workspace_id == expected.workspace_id
@@ -10220,7 +10237,7 @@ impl Workbench {
             return None;
         }
         self.sync_mixed_tabs(cx);
-        if !target.still_valid(self.workspace_generation, &self.mixed_panes) {
+        if !self.host_pane_target_is_current(target) {
             self.terminals.status = "Pane changed before Host attachment completed".into();
             cx.notify();
             return None;
@@ -10270,6 +10287,11 @@ impl Workbench {
         self.open_default_composer_for_created_terminal(&identity, cx);
         cx.notify();
         Some(identity)
+    }
+
+    fn host_pane_target_is_current(&self, target: &PaneAttachGuard) -> bool {
+        target.still_valid(self.workspace_generation, &self.mixed_panes)
+            && target.accepts_visible_preview(self.exposed_legacy_preview_ticket())
     }
 
     fn reconcile_current_workspace_sessions(&mut self, cx: &mut Context<Self>) {
@@ -12636,7 +12658,10 @@ impl Workbench {
         self.active_git_compare_tab = None;
         self.active_branch_range_tab = None;
         self.active_pinned_conflict = None;
-        self.explorer_preview_active = false;
+        // A Secondary selection must not dismiss the read-only Primary preview.
+        if self.mixed_panes.tabs_in(PaneSlot::Primary).contains(id) {
+            self.explorer_preview_active = false;
+        }
         self.git_original_active = false;
         self.mixed_tabs.select(id);
         self.mixed_panes.activate(id);
