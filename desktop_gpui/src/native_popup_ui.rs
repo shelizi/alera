@@ -732,6 +732,21 @@ impl Workbench {
                     }),
                 );
             }
+            menu = menu.separator();
+            for (label, action) in [
+                ("View File History", MixedContextAction::ViewFileHistory),
+                ("Compare With Latest Git Revision", MixedContextAction::CompareLatestRevision),
+                ("Compare With Branch...", MixedContextAction::CompareWithBranch),
+            ] {
+                let action_owner = owner.clone();
+                menu = menu.item(PopupMenuItem::new(tr(locale, label)).on_click(
+                    move |_, window, cx| {
+                        let _ = action_owner.update(cx, |view, cx| {
+                            view.run_legacy_preview_git_action(generation, ticket, action, window, cx);
+                        });
+                    },
+                ));
+            }
             menu
         }
     }

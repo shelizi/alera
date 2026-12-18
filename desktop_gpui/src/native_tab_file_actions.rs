@@ -118,6 +118,64 @@ impl Workbench {
         }
     }
 
+    pub(super) fn legacy_preview_git_relative(
+        &self,
+        generation: u64,
+        ticket: u64,
+    ) -> Result<PathBuf, String> {
+        let tab = self
+            .model
+            .preview_tab_for_ticket(ticket)
+            .filter(|_| self.workspace_generation == generation)
+            .ok_or_else(|| tr(self.settings_menu_locale, "Tab changed; action cancelled"))?;
+        let relative = ExplorerFiles::new(self.model.root())
+            .map_err(|error| error.to_string())?
+            .preview_git_action_relative(&tab.path)?;
+        git_history_file_filter(&relative)?;
+        Ok(relative)
+    }
+
+    pub(super) fn run_legacy_preview_git_action(
+        &mut self,
+        generation: u64,
+        ticket: u64,
+        action: MixedContextAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.workspace_generation != generation
+            || self.model.preview_tab_for_ticket(ticket).is_none()
+        {
+            self.legacy_preview_action_cancelled(cx);
+            return;
+        }
+        let relative = match self.legacy_preview_git_relative(generation, ticket) {
+            Ok(relative) => relative,
+            Err(error) => {
+                self.model.set_status(
+                    tr(self.settings_menu_locale, "File action refused: {error}").replace("{error}", &error),
+                );
+                cx.notify();
+                return;
+            }
+        };
+        match action {
+            MixedContextAction::ViewFileHistory => {
+                self.right_sidebar_view = RightSidebarView::Git;
+                self.right_sidebar_visible = true;
+                self.save_sidebar_layout(cx);
+                self.open_git_change_file_history(&relative, cx);
+            }
+            MixedContextAction::CompareLatestRevision => {
+                self.open_git_file_revision_comparison(relative, None, window, cx)
+            }
+            MixedContextAction::CompareWithBranch => {
+                self.open_git_file_branch_picker_for_target(relative, Some(ticket), window, cx)
+            }
+            _ => {}
+        }
+    }
+
     pub(super) fn legacy_preview_action_cancelled(&mut self, cx: &mut Context<Self>) {
         self.model.set_status(tr(
             self.settings_menu_locale,
