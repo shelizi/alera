@@ -11,6 +11,10 @@ Mobile now resolves English, Traditional Chinese, Simplified Chinese and Japanes
 
 The mobile translation catalog is `mobile/lib/src/app/localization/mobile_strings.dart`, an authored English source-template map with ordered zh-TW, zh-CN and ja-JP values, mirroring the shared management dictionary convention. `MobileText` and `mobileText` translate only explicit UI templates; insert user/provider values once through named placeholders. Missing translations intentionally fall back to the English source. The mobile localization tests check nonempty four-language entries, placeholder parity, and literal localization calls on the migrated screens. They do not imply complete coverage of every app screen.
 
+## Automation detail and policy
+
+- Automation detail actions, prompt preview, empty and fallback labels, tag editing, and the policy dialog use the four-locale catalog. Automation names, prompt bodies, variable names, and raw Host results retain their original values. Catalog, list and editor surfaces outside these dialogs are not covered by this slice.
+
 ## Second slice: workspace and file navigation
 
 - Workspace section navigation, list grouping, sorting, pin/active labels, view options and row controls.

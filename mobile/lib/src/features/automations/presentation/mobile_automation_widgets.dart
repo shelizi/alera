@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/automations/domain/mobile_automation.dart';
 import 'package:alera_mobile/src/features/automations/infra/mobile_runtime_automation_repository.dart';
@@ -155,32 +156,32 @@ class _MobilePolicyDialogState extends State<MobilePolicyDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Effective Automation Policy'),
+    title: const MobileText('Effective Automation Policy'),
     content: SingleChildScrollView(
       child: Column(
         mainAxisSize: .min,
         children: <Widget>[
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('May Activate Or Edit Active'),
+            title: const MobileText('May Activate Or Edit Active'),
             value: _activate,
             onChanged: (value) => setState(() => _activate = value),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('May Execute'),
+            title: const MobileText('May Execute'),
             value: _execute,
             onChanged: (value) => setState(() => _execute = value),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Restrictive Local Approval'),
+            title: const MobileText('Restrictive Local Approval'),
             value: _restrictive,
             onChanged: (value) => setState(() => _restrictive = value),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Local Approval Granted'),
+            title: const MobileText('Local Approval Granted'),
             value: _local,
             onChanged: (value) => setState(() => _local = value),
           ),
@@ -190,7 +191,7 @@ class _MobilePolicyDialogState extends State<MobilePolicyDialog> {
     actions: <Widget>[
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: const MobileText('Cancel'),
       ),
       FilledButton(
         onPressed: () => Navigator.pop(context, (
@@ -199,7 +200,7 @@ class _MobilePolicyDialogState extends State<MobilePolicyDialog> {
           restrictive: _restrictive,
           local: _local,
         )),
-        child: const Text('Save Policy'),
+        child: const MobileText('Save Policy'),
       ),
     ],
   );
