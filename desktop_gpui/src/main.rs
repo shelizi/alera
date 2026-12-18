@@ -14571,7 +14571,11 @@ impl Render for Workbench {
             .tabs()
             .iter()
             .enumerate()
-            .map(|(index, tab)| (index, tab.title.clone(), self.model.transient_preview_ticket(index)))
+            .filter_map(|(index, tab)| {
+                self.model.preview_tab_ticket(index).map(|ticket| {
+                    (index, tab.title.clone(), ticket, tab.transient)
+                })
+            })
             .collect();
         let active_tab = self.model.active_tab();
         let active_primary_identity = self.mixed_panes.active_in(PaneSlot::Primary);
@@ -17550,7 +17554,7 @@ impl Render for Workbench {
                                             // Legacy Explorer preview tabs belong
                                             // to the same visual strip, never a
                                             // second line beneath live tabs.
-                                            .children(tabs.into_iter().map(|(index, title, preview_ticket)| {
+                                            .children(tabs.into_iter().map(|(index, title, ticket, transient)| {
                                                 let selected = showing_explorer_preview && active_tab == Some(index);
                                                 let file_icon = explorer_file_icon_element(&title, false, false, 12.0, if selected { TEXT } else { MUTED });
                                                 native_components::tab_chip_shell(("file-preview-tab", index), selected)
@@ -17571,13 +17575,13 @@ impl Render for Workbench {
                                                                     .max_w(px(160.0))
                                                                     .truncate()
                                                                     .text_sm()
-                                                                    .when(preview_ticket.is_some(), |label| label.italic())
+                                                                    .when(transient, |label| label.italic())
                                                                     .child(title),
                                                             )
                                                             .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                                                                 this.model.activate_tab(index);
                                                                 this.release_primary_center_overlays(PaneSlot::Primary);
-                                                                if event.click_count() >= 2 && preview_ticket.is_some() {
+                                                                if event.click_count() >= 2 && transient {
                                                                     if let Some(path) = this.model.selected_path().map(PathBuf::from) {
                                                                         this.open_explorer_file_in_alera(&path, window, cx);
                                                                     }
@@ -17593,14 +17597,11 @@ impl Render for Workbench {
                                                                 this.persist_session();
                                                                 cx.notify();
                                                             }));
-                                                        match preview_ticket {
-                                                            Some(ticket) => chip.context_menu(Self::kit_transient_preview_menu(
-                                                                cx.entity().downgrade(),
-                                                                self.workspace_generation,
-                                                                ticket,
-                                                            )).into_any_element(),
-                                                            None => chip.into_any_element(),
-                                                        }
+                                                        chip.context_menu(Self::kit_legacy_preview_menu(
+                                                            cx.entity().downgrade(),
+                                                            self.workspace_generation,
+                                                            ticket,
+                                                        ))
                                                     })
                                                     .child(
                                                         tab_close_button(("file-tab-close", index), tr(self.settings_menu_locale, "Close preview"))

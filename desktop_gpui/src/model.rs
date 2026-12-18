@@ -17,6 +17,7 @@ pub struct ExplorerEntry {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreviewTab {
+    ticket: u64,
     pub path: PathBuf,
     pub title: String,
     pub content: String,
@@ -35,7 +36,7 @@ pub struct WorkbenchModel {
     listing_revision: u64,
     tabs: Vec<PreviewTab>,
     active_tab: Option<usize>,
-    transient_preview_revision: u64,
+    preview_revision: u64,
     status: String,
 }
 
@@ -83,7 +84,7 @@ impl WorkbenchModel {
             listing_revision: 0,
             tabs: Vec::new(),
             active_tab: None,
-            transient_preview_revision: 0,
+            preview_revision: 0,
             status: "Ready · open a file or Terminal tab".into(),
         };
         model.refresh()?;
@@ -108,7 +109,7 @@ impl WorkbenchModel {
             listing_revision: 0,
             tabs: Vec::new(),
             active_tab: None,
-            transient_preview_revision: 0,
+            preview_revision: 0,
             status: "Ready · open a file or Terminal tab".into(),
         })
     }
@@ -128,20 +129,24 @@ impl WorkbenchModel {
                 self.entries = restored.entries;
                 self.listing_revision = self.listing_revision.wrapping_add(1);
             }
-            self.tabs = restored.tabs;
+            for mut tab in restored.tabs {
+                tab.ticket = self.next_preview_ticket();
+                self.tabs.push(tab);
+            }
             self.active_tab = restored.active_tab;
             if !self.tabs.is_empty() || self.directory != self.root {
                 self.status = restored.status;
             }
             return true;
         }
-        for tab in restored.tabs {
+        for mut tab in restored.tabs {
             if self.tabs.iter().any(|existing| existing.path == tab.path) {
                 continue;
             }
             if self.tabs.len() >= MAX_TABS {
                 break;
             }
+            tab.ticket = self.next_preview_ticket();
             self.tabs.push(tab);
         }
         true
@@ -299,6 +304,7 @@ impl WorkbenchModel {
             }
         };
         let tab = PreviewTab {
+            ticket: self.next_preview_ticket(),
             path,
             title: title.clone(),
             content,
@@ -315,25 +321,38 @@ impl WorkbenchModel {
             self.status = format!("Preview limit reached ({MAX_TABS}). Close a tab first");
             return false;
         }
-        self.transient_preview_revision = self.transient_preview_revision.wrapping_add(1);
         self.status = format!("Previewing {title} (read-only; double-click to edit)");
         true
+    }
+
+    fn next_preview_ticket(&mut self) -> u64 {
+        self.preview_revision = self.preview_revision.wrapping_add(1);
+        self.preview_revision
+    }
+
+    pub fn preview_tab_ticket(&self, index: usize) -> Option<u64> {
+        self.tabs.get(index).map(|tab| tab.ticket)
+    }
+
+    pub fn preview_tab_for_ticket(&self, ticket: u64) -> Option<&PreviewTab> {
+        self.tabs.iter().find(|tab| tab.ticket == ticket)
     }
 
     pub fn transient_preview_ticket(&self, index: usize) -> Option<u64> {
         self.tabs
             .get(index)
             .filter(|tab| tab.transient)
-            .map(|_| self.transient_preview_revision)
+            .map(|tab| tab.ticket)
     }
 
     /// Keep the menu's original preview without re-reading disk, changing
     /// focus, pinning its position, or creating an editable document.
     pub fn keep_preview_open(&mut self, ticket: u64) -> bool {
-        if ticket != self.transient_preview_revision {
-            return false;
-        }
-        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.transient) else {
+        let Some(tab) = self
+            .tabs
+            .iter_mut()
+            .find(|tab| tab.ticket == ticket && tab.transient)
+        else {
             return false;
         };
         tab.transient = false;
@@ -389,7 +408,9 @@ impl WorkbenchModel {
         }
         match read_preview(&path) {
             Ok(content) => {
+                let ticket = self.next_preview_ticket();
                 self.tabs.push(PreviewTab {
+                    ticket,
                     path,
                     title: title.clone(),
                     content,
@@ -416,7 +437,9 @@ impl WorkbenchModel {
         if self.tabs.len() >= MAX_TABS { return false; }
         let title = path.file_name().map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| "Untitled".into());
+        let ticket = self.next_preview_ticket();
         self.tabs.push(PreviewTab {
+            ticket,
             path,
             title: title.clone(),
             content: String::new(),
@@ -637,6 +660,66 @@ mod tests {
         model.close_tab(1);
         assert_eq!(model.selected_path(), Some(text.as_path()));
         assert!(model.active_native_document().is_none());
+    }
+
+    #[test]
+    fn preview_tab_action_tickets_follow_exact_tabs_not_focus_or_index() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut model = WorkbenchModel::new(temp.path()).unwrap();
+        let markdown = model.root().join("notes.md");
+        let pdf = model.root().join("paper.pdf");
+        let replacement = model.root().join("replacement.txt");
+        for path in [&markdown, &pdf, &replacement] {
+            fs::write(path, "synthetic contents").unwrap();
+        }
+
+        assert!(model.preview_path(&markdown));
+        let markdown_ticket = model.preview_tab_ticket(0).unwrap();
+        assert!(model.open_native_document(&pdf));
+        let old_pdf_ticket = model.preview_tab_ticket(1).unwrap();
+        assert_eq!(model.preview_tab_for_ticket(markdown_ticket).unwrap().path, markdown);
+        assert_eq!(model.selected_path(), Some(pdf.as_path()));
+
+        assert!(model.preview_path(&replacement));
+        assert!(model.preview_tab_for_ticket(markdown_ticket).is_none());
+        model.close_tab(0);
+        assert_eq!(model.preview_tab_ticket(0), Some(old_pdf_ticket));
+        assert_eq!(model.preview_tab_for_ticket(old_pdf_ticket).unwrap().path, pdf);
+
+        model.close_tab(0);
+        assert!(model.open_native_document(&pdf));
+        assert_ne!(model.preview_tab_ticket(0), Some(old_pdf_ticket));
+        assert!(model.preview_tab_for_ticket(old_pdf_ticket).is_none());
+    }
+
+    #[test]
+    fn deferred_preview_assigns_fresh_action_tickets() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut live = WorkbenchModel::new(temp.path()).unwrap();
+        let existing = live.root().join("live.md");
+        let saved = live.root().join("saved.md");
+        for path in [&existing, &saved] {
+            fs::write(path, "synthetic contents").unwrap();
+        }
+        let make_restore = || {
+            let mut restoring = WorkbenchModel::session_restore_model(temp.path()).unwrap();
+            assert!(restoring.open_path(&saved));
+            restoring
+        };
+
+        assert!(live.preview_path(&existing));
+        let live_ticket = live.preview_tab_ticket(0).unwrap();
+        assert!(live.adopt_deferred_preview(make_restore()));
+        let restored_ticket = live.preview_tab_ticket(1).unwrap();
+        assert_ne!(live_ticket, restored_ticket);
+        assert_eq!(live.preview_tab_for_ticket(live_ticket).unwrap().path, existing);
+
+        live.close_tab(1);
+        live.close_tab(0);
+        assert!(live.adopt_deferred_preview(make_restore()));
+        assert!(live.preview_tab_for_ticket(live_ticket).is_none());
+        assert!(live.preview_tab_for_ticket(restored_ticket).is_none());
+        assert_eq!(live.tabs()[0].path, saved);
     }
 
     #[test]

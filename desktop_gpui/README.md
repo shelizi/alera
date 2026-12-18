@@ -383,7 +383,7 @@ on the GPUI thread, which requires profiling before full-scale adoption.
 - Opt-in native GPUI file editor with all-lines virtualized display,
   guarded disk saves, Unicode/IME input and local crash-recovery drafts
   (experimental, not production).
-- Up to 24 read-only file preview tabs: reuse, activate, close and reload without writing the source.
+- Up to 24 read-only file preview tabs: reuse, activate, close and reload without writing the source. Right-click a preview tab (including a supported native PDF/Office preview) to open its file with the system default application or reveal it in the file manager, without changing the active pane or converting the preview into an editor.
 - Explorer refresh button and folder-up navigation.
 - Persistent read-only preview navigation and last-workspace recovery.
 - Native folder selection and a bounded recent-workspace picker, with

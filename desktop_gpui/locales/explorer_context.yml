@@ -266,6 +266,16 @@ _version: 2
   zh-TW: "檔案總管貼上失敗或已中止：{error}"
   zh-CN: "文件管理器粘贴失败或已停止：{error}"
   ja: "エクスプローラーの貼り付けが失敗または中断されました：{error}"
+"Opened file with system default application":
+  en: "Opened file with system default application"
+  zh-TW: "已使用系統預設應用程式開啟檔案"
+  zh-CN: "已使用系统默认应用程序打开文件"
+  ja: "システムの既定のアプリでファイルを開きました"
+"File action refused: {error}":
+  en: "File action refused: {error}"
+  zh-TW: "無法執行檔案操作：{error}"
+  zh-CN: "无法执行文件操作：{error}"
+  ja: "ファイル操作を実行できませんでした：{error}"
 "Opened system file manager":
   en: "Opened system file manager"
   zh-TW: "已開啟系統檔案總管"

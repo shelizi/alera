@@ -41,6 +41,16 @@ impl ExplorerFiles {
         Ok(path)
     }
 
+    /// A document tab must still refer to a normal workspace file, never
+    /// a replacement directory or a link planted after the tab was opened.
+    pub fn preview_file_action_target(&self, candidate: &Path) -> io::Result<PathBuf> {
+        let path = self.reveal_target(candidate)?;
+        if !path.is_file() {
+            return Err(invalid("Preview target is no longer a workspace file"));
+        }
+        Ok(path)
+    }
+
     /// Native clipboard and OS drag transfer an entire folder outside Alera's
     /// control. Audit all descendants up front so a selected folder cannot
     /// accidentally expose `.git`, `.worktrees`, junctions or symlinks.
@@ -859,6 +869,25 @@ mod tests {
         fs::create_dir(root.join(".git")).unwrap();
         assert!(files.reveal_target(&root.join(".git")).is_err());
         assert!(selected.is_file(), "validation must not mutate the file");
+    }
+
+    #[test]
+    fn preview_file_actions_reject_a_missing_or_replaced_document() {
+        let temp = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let files = ExplorerFiles::new(temp.path()).unwrap();
+        let document = files.root().join("report.pdf");
+        fs::write(&document, "synthetic document").unwrap();
+        let outside_file = outside.path().join("elsewhere.pdf");
+        fs::write(&outside_file, "synthetic outside document").unwrap();
+        assert_eq!(files.preview_file_action_target(&document).unwrap(), document);
+        assert!(files.preview_file_action_target(&outside_file).is_err());
+
+        fs::remove_file(&document).unwrap();
+        assert!(files.preview_file_action_target(&document).is_err());
+        fs::create_dir(&document).unwrap();
+        assert!(files.preview_file_action_target(&document).is_err());
+        assert!(document.is_dir());
     }
 
     #[test]

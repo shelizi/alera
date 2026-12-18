@@ -1296,7 +1296,7 @@ mod tests {
         assert_eq!(store.restore(&mut reopened).unwrap(), 1);
         assert_eq!(reopened.tabs().len(), 1);
         assert!(!reopened.tabs()[0].transient);
-        assert_eq!(reopened.tabs()[0].path, pinned);
+        assert_eq!(reopened.tabs()[0].path, dunce::canonicalize(&pinned).unwrap());
     }
 
     #[test]
@@ -1352,7 +1352,7 @@ mod tests {
         let mut reopened = WorkbenchModel::new(workspace.path()).unwrap();
         assert_eq!(store.restore(&mut reopened).unwrap(), 1);
         assert_eq!(reopened.tabs().len(), 1);
-        assert_eq!(reopened.tabs()[0].path, kept);
+        assert_eq!(reopened.tabs()[0].path, dunce::canonicalize(&kept).unwrap());
     }
 
     #[test]
