@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/automations/domain/mobile_automation.dart';
 import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
@@ -8,6 +9,8 @@ import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.da
 import 'package:flutter/material.dart';
 
 part 'mobile_automation_editor_helpers.dart';
+
+typedef _AutomationEditorError = ({String source, Map<String, Object?> values});
 
 Future<Map<String, Object?>?> showMobileAutomationEditor(
   BuildContext context, {
@@ -66,7 +69,7 @@ class _MobileAutomationEditorState extends State<_MobileAutomationEditor> {
   late String _misfire;
   late String _cleanup;
   bool _notifySuccess = false;
-  String? _error;
+  _AutomationEditorError? _error;
 
   @override
   void initState() {
@@ -225,7 +228,7 @@ class _MobileAutomationEditorState extends State<_MobileAutomationEditor> {
       child: TextField(
         controller: controller,
         maxLines: maxLines,
-        decoration: InputDecoration(labelText: label),
+        decoration: InputDecoration(labelText: mobileText(context, label)),
       ),
     );
   }
@@ -240,10 +243,13 @@ class _MobileAutomationEditorState extends State<_MobileAutomationEditor> {
       padding: const EdgeInsets.only(bottom: AleraTokens.spaceSm),
       child: DropdownButtonFormField<String>(
         initialValue: values.contains(value) ? value : values.first,
-        decoration: InputDecoration(labelText: label),
+        decoration: InputDecoration(labelText: mobileText(context, label)),
         items: <DropdownMenuItem<String>>[
           for (final item in values)
-            DropdownMenuItem(value: item, child: Text(_title(item))),
+            DropdownMenuItem(
+              value: item,
+              child: MobileText(_optionSource(item)),
+            ),
         ],
         onChanged: onChanged,
       ),
@@ -259,9 +265,12 @@ class _MobileAutomationEditorState extends State<_MobileAutomationEditor> {
             (_tab.text.trim().isEmpty || _conversation.text.trim().isEmpty)) ||
         (_targetKind != 'existingTab' && _profile.text.trim().isEmpty)) {
       setState(
-        () => _error = _targetKind == 'existingTab'
-            ? 'The existing tab requires workspace, tab, and conversation ids.'
-            : 'Name, slug, prompt, and target values are required.',
+        () => _error = (
+          source: _targetKind == 'existingTab'
+              ? 'The existing tab requires workspace, tab, and conversation IDs.'
+              : 'Name, slug, prompt, and target values are required.',
+          values: const {},
+        ),
       );
       return;
     }
@@ -380,13 +389,22 @@ class _MobileAutomationEditorState extends State<_MobileAutomationEditor> {
     };
   }
 
-  String _title(String value) => value == 'onSuccess'
-      ? 'On Success'
-      : value == 'runLatestOnce'
-      ? 'Run Latest Once'
-      : value == 'forceParallel'
-      ? 'Force Parallel'
-      : '${value[0].toUpperCase()}${value.substring(1)}';
+  String _optionSource(String value) => switch (value) {
+    'recurring' => 'Recurring',
+    'oneTime' => 'One Time',
+    'existingTab' => 'Existing Tab',
+    'freshTab' => 'Fresh Tab',
+    'managedWorkspace' => 'Managed Workspace',
+    'wait' => 'Wait',
+    'parallel' => 'Parallel',
+    'skip' => 'Skip',
+    'queue' => 'Queue',
+    'runLatestOnce' => 'Run Latest Once',
+    'forceParallel' => 'Force Parallel',
+    'preserve' => 'Preserve',
+    'onSuccess' => 'On Success',
+    _ => value,
+  };
 
   int _intValue(String value, int fallback) =>
       int.tryParse(value.trim()) ?? fallback;

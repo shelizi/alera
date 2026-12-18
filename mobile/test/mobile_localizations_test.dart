@@ -197,6 +197,8 @@ void main() {
       'lib/src/features/settings/presentation/mobile_editor_autosave_tile.dart',
       'lib/src/features/automations/presentation/automations_screen.dart',
       'lib/src/features/automations/presentation/mobile_automation_detail_widgets.dart',
+      'lib/src/features/automations/presentation/mobile_automation_editor.dart',
+      'lib/src/features/automations/presentation/mobile_automation_editor_helpers.dart',
       'lib/src/features/automations/presentation/mobile_automation_widgets.dart',
       'lib/src/features/workbench/presentation/workspace_hosted_reviews_screen.dart',
       'lib/src/features/workbench/presentation/mobile_hosted_review_comment_dialog.dart',

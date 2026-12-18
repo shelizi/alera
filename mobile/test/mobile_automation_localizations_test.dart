@@ -5,6 +5,7 @@ import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart'
 import 'package:alera_mobile/src/features/automations/domain/mobile_automation.dart';
 import 'package:alera_mobile/src/features/automations/infra/mobile_runtime_automation_repository.dart';
 import 'package:alera_mobile/src/features/automations/presentation/mobile_automation_detail_widgets.dart';
+import 'package:alera_mobile/src/features/automations/presentation/mobile_automation_editor.dart';
 import 'package:alera_mobile/src/features/automations/presentation/mobile_automation_widgets.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:flutter/material.dart';
@@ -272,6 +273,129 @@ void main() {
     expect(find.text('Cancel {state}'), findsOneWidget);
     expect(loads, 1);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('editor changes language without rewriting an automation draft', (
+    tester,
+  ) async {
+    const workspaceId = 'workspace-{id}';
+    const profileId = 'profile-Cancel';
+    const runAt = '2027-01-02T01:00:00Z';
+    const badPrompt = 'draft {{unrecognized.key}}';
+    const validPrompt = 'draft {{run.id}}';
+    const automation = MobileAutomation(
+      id: 'automation-abc',
+      name: 'User {state}',
+      slug: 'user-automation',
+      state: 'paused',
+      revision: 7,
+      approvedRevision: 6,
+      schedule: {
+        'oneTime': {'at': runAt, 'timezone': 'Asia/Taipei'},
+      },
+      target: {
+        'freshTab': {'workspaceId': workspaceId, 'agentProfileId': profileId},
+      },
+      raw: {'overlapPolicy': 'runLatestOnce'},
+    );
+    final locale = ValueNotifier(const Locale('en'));
+    addTearDown(locale.dispose);
+    Map<String, Object?>? result;
+    var returns = 0;
+    await tester.pumpWidget(
+      _localizedApp(
+        locale,
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              result = await showMobileAutomationEditor(
+                context,
+                initial: automation,
+              );
+              returns++;
+            },
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    Finder field(String label) => find.byWidgetPredicate(
+      (widget) => widget is TextField && widget.decoration?.labelText == label,
+    );
+    final prompt = field('Prompt Template');
+    await tester.ensureVisible(prompt);
+    await tester.enterText(prompt, badPrompt);
+
+    final save = find.widgetWithText(FilledButton, 'Save Automation');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    for (final (language, title, promptLabel, schedule, workspace, warning) in [
+      (
+        const Locale('en'),
+        'Edit Automation',
+        'Prompt Template',
+        'One Time',
+        'workspace-{id} (Current)',
+        'Unknown prompt variable: {{unrecognized.key}}',
+      ),
+      (
+        const Locale('zh', 'TW'),
+        '編輯自動化',
+        '提示詞範本',
+        '單次',
+        'workspace-{id}（目前）',
+        '未知的提示詞變數：{{unrecognized.key}}',
+      ),
+      (
+        const Locale('zh', 'CN'),
+        '编辑自动化',
+        '提示词模板',
+        '单次',
+        'workspace-{id}（当前）',
+        '未知的提示词变量：{{unrecognized.key}}',
+      ),
+      (
+        const Locale('ja', 'JP'),
+        '自動化を編集',
+        'プロンプトテンプレート',
+        '一度のみ',
+        'workspace-{id}（現在）',
+        '不明なプロンプト変数: {{unrecognized.key}}',
+      ),
+    ]) {
+      locale.value = language;
+      await tester.pumpAndSettle();
+      expect(find.text(title), findsOneWidget);
+      expect(find.text(schedule), findsOneWidget);
+      expect(find.text(workspace), findsOneWidget);
+      expect(find.text(warning), findsOneWidget);
+      expect(
+        tester.widget<TextField>(field(promptLabel)).controller!.text,
+        badPrompt,
+      );
+      expect(returns, 0);
+      expect(tester.takeException(), isNull);
+    }
+    final localizedPrompt = field('プロンプトテンプレート');
+    await tester.ensureVisible(localizedPrompt);
+    await tester.enterText(localizedPrompt, validPrompt);
+    final localizedSave = find.widgetWithText(FilledButton, '自動化を保存');
+    await tester.ensureVisible(localizedSave);
+    await tester.tap(localizedSave);
+    await tester.pumpAndSettle();
+    expect(returns, 1);
+    expect(result?['id'], automation.id);
+    expect(result?['name'], automation.name);
+    expect(result?['schedule'], automation.schedule);
+    expect(result?['target'], automation.target);
+    expect(result?['state'], 'paused');
+    expect(result?['overlapPolicy'], 'runLatestOnce');
+    expect(result?['promptTemplate'], validPrompt);
   });
 }
 
