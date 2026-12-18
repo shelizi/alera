@@ -1,3 +1,6 @@
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_replace.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_text_editor_screen.dart';
@@ -67,16 +70,26 @@ void main() {
     );
   });
 
-  Future<void> openEditor(WidgetTester tester, String text) async {
+  Future<void> openEditor(
+    WidgetTester tester,
+    String text, {
+    ValueNotifier<Locale>? locale,
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
-        child: MaterialApp(
-          home: WorkspaceTextEditorScreen(
-            hostId: 'host',
-            workspaceId: 'workspace',
-            relativePath: 'src/file.txt',
-            originalText: text,
-            originalSha256: 'original-hash',
+        child: ValueListenableBuilder<Locale>(
+          valueListenable: locale ?? const AlwaysStoppedAnimation(Locale('en')),
+          builder: (_, language, _) => MaterialApp(
+            locale: language,
+            supportedLocales: mobileSupportedLocales,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: WorkspaceTextEditorScreen(
+              hostId: 'host',
+              workspaceId: 'workspace',
+              relativePath: 'src/file.txt',
+              originalText: text,
+              originalSha256: 'original-hash',
+            ),
           ),
         ),
       ),
@@ -151,7 +164,9 @@ void main() {
   testWidgets('Replace All refuses a draft changed while confirming', (
     tester,
   ) async {
-    await openEditor(tester, 'x x');
+    final locale = ValueNotifier(const Locale('en'));
+    addTearDown(locale.dispose);
+    await openEditor(tester, 'x x', locale: locale);
     await tester.enterText(getSearch(), 'x');
     await tester.enterText(
       find.byKey(const ValueKey('editor-replacement')),
@@ -165,10 +180,20 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Replace all'));
     await tester.pumpAndSettle();
     expect(draft(tester).text, 'x newer');
-    expect(
-      find.text('The draft or search changed. Review the matches again.'),
-      findsOneWidget,
-    );
+    for (final language in mobileSupportedLocales) {
+      locale.value = language;
+      await tester.pump();
+      expect(
+        find.text(
+          translateMobile(
+            language,
+            'The draft or search changed. Review the matches again.',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(draft(tester).text, 'x newer');
+    }
     expect(tester.takeException(), isNull);
   });
 

@@ -9022,4 +9022,30 @@ const mobileStrings = <String, List<String>>{
   'Retry Correction': ['重試修正', '重试更正', '修正を再試行'],
   'Select': ['選取', '选择', '選択'],
   'No results': ['沒有結果', '没有结果', '結果がありません'],
+  'Too many matches. Refine the search first.': [
+    '符合項目過多，請先縮小搜尋範圍。',
+    '匹配项过多，请先缩小搜索范围。',
+    '一致が多すぎます。先に検索を絞り込んでください。',
+  ],
+  'The selected match changed. Search again.': [
+    '選取的符合項目已變更，請重新搜尋。',
+    '选中的匹配项已更改，请重新搜索。',
+    '選択した一致箇所が変更されました。再検索してください。',
+  ],
+  'Replacement would exceed the 256 KiB edit limit.': [
+    '取代內容會超過 256 KiB 編輯限制。',
+    '替换内容将超过 256 KiB 编辑限制。',
+    '置換後の内容が 256 KiB の編集上限を超えます。',
+  ],
+  'The draft or search changed. Review the matches again.': [
+    '草稿或搜尋條件已變更，請重新檢查符合項目。',
+    '草稿或搜索条件已更改，请重新检查匹配项。',
+    '下書きまたは検索条件が変更されました。一致箇所を確認し直してください。',
+  ],
+  'Could not create workspace: {error}': [
+    '無法建立工作區：{error}',
+    '无法创建工作区：{error}',
+    'ワークスペースを作成できませんでした: {error}',
+  ],
+  'Closing reviewed tabs…': ['正在關閉已確認的分頁…', '正在关闭已确认的标签页…', '確認済みのタブを閉じています…'],
 };

@@ -100,7 +100,7 @@ class _MobileWorkspaceEditorFindBarState
 
   void _showError(String message) {
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+        .showSnackBar(SnackBar(content: MobileText(message)));
   }
 
   void _replaceCurrent() {

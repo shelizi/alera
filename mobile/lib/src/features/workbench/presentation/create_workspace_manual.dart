@@ -119,7 +119,11 @@ extension _CreateWorkspaceManualForm on _CreateWorkspaceScreenState {
                           'Could not load branches: {error}',
                           {'error': _error},
                         )
-                      : _error!,
+                      : mobileText(
+                          context,
+                          'Could not create workspace: {error}',
+                          {'error': _error},
+                        ),
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ],

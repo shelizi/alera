@@ -164,4 +164,9 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 
 - Localized workspace-panel controls and fallback states plus the desktop-tab Git diff shown on mobile: area and context controls, retry/status/error text, and the changed-file picker. Search can match the localized area label without changing the original area value, path or selection.
 
+## Scheduled slice 6: editor and workspace draft reconciliation
+
+- Localized visible Find and Replace guard messages and workspace-creation rejection while retaining Host error text as a substitution. Kept the editor’s internal save exceptions internal rather than adding unused dictionary entries.
+- Localized the in-progress review-tab closure text. Mounted locale tests verify that switching languages neither reruns workspace creation nor applies a stale replacement.
+
 Remaining work includes a full localization audit and device acceptance.

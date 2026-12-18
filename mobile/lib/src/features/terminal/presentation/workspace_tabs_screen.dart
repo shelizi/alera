@@ -1869,7 +1869,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                             child: CircularProgressIndicator(strokeWidth: 2),
                           ),
                           const SizedBox(width: 12),
-                          const Text('Closing reviewed tabs…'),
+                          const MobileText('Closing reviewed tabs…'),
                         ],
                       ),
                     ),
