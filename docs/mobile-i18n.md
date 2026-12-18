@@ -13,7 +13,8 @@ The mobile translation catalog is `mobile/lib/src/app/localization/mobile_string
 
 ## Automation detail and policy
 
-- Automation detail actions, prompt preview, empty and fallback labels, tag editing, and the policy dialog use the four-locale catalog. Automation names, prompt bodies, variable names, and raw Host results retain their original values. Catalog, list and editor surfaces outside these dialogs are not covered by this slice.
+- Automation detail actions, prompt preview, empty and fallback labels, tag editing, and the policy dialog use the four-locale catalog. Automation names, prompt bodies, variable names, and raw Host results retain their original values.
+- The catalog list, state filters and cards, run/pause decisions, and import/export dialogs and feedback are localized. The raw state/value tokens, user text and JSON stay unchanged across locales. The editor still has unlocalized labels.
 
 ## Second slice: workspace and file navigation
 

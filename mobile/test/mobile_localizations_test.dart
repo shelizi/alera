@@ -195,6 +195,7 @@ void main() {
       'lib/src/features/settings/presentation/mobile_editor_settings_tile.dart',
       'lib/src/features/settings/presentation/mobile_editor_theme_tile.dart',
       'lib/src/features/settings/presentation/mobile_editor_autosave_tile.dart',
+      'lib/src/features/automations/presentation/automations_screen.dart',
       'lib/src/features/automations/presentation/mobile_automation_detail_widgets.dart',
       'lib/src/features/automations/presentation/mobile_automation_widgets.dart',
       'lib/src/features/workbench/presentation/workspace_hosted_reviews_screen.dart',

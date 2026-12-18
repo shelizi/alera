@@ -32,14 +32,14 @@ class const MobileAutomationCard({
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),
-                  Chip(label: Text(automation.state)),
+                  Chip(label: Text(_stateLabel(context, automation.state))),
                 ],
               ),
               Text(automation.slug, style: AleraTokens.monoStyle),
               const SizedBox(height: AleraTokens.spaceSm),
               Text(
                 automation.description.isEmpty
-                    ? 'No description'
+                    ? mobileText(context, 'No description.')
                     : automation.description,
               ),
               const SizedBox(height: AleraTokens.spaceMd),
@@ -49,17 +49,17 @@ class const MobileAutomationCard({
                   FilledButton.icon(
                     onPressed: () => unawaited(_run(context)),
                     icon: const Icon(Icons.play_arrow),
-                    label: const Text('Run Now'),
+                    label: const MobileText('Run Now'),
                   ),
                   if (automation.state == 'active')
                     OutlinedButton(
                       onPressed: () => unawaited(_pause(context)),
-                      child: const Text('Pause'),
+                      child: const MobileText('Pause'),
                     )
                   else if (automation.state == 'paused')
                     OutlinedButton(
                       onPressed: () => unawaited(_resume(context)),
-                      child: const Text('Resume'),
+                      child: const MobileText('Resume'),
                     ),
                 ],
               ),
@@ -86,7 +86,7 @@ class const MobileAutomationCard({
       );
       onChanged();
     } on Object catch (error) {
-      if (context.mounted) _show(context, error.toString(), error: true);
+      if (context.mounted) _showFailure(context, error);
     }
   }
 
@@ -101,7 +101,7 @@ class const MobileAutomationCard({
           .pause(automation.id, activeRuns: choice);
       onChanged();
     } on Object catch (error) {
-      if (context.mounted) _show(context, error.toString(), error: true);
+      if (context.mounted) _showFailure(context, error);
     }
   }
 
@@ -112,22 +112,31 @@ class const MobileAutomationCard({
       });
       onChanged();
     } on Object catch (error) {
-      if (context.mounted) _show(context, error.toString(), error: true);
+      if (context.mounted) _showFailure(context, error);
     }
   }
 
-  static void _show(
-    BuildContext context,
-    String message, {
-    bool error = false,
-  }) {
+  static void _showFailure(BuildContext context, Object error) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message),
-        backgroundColor: error ? Colors.red : null,
+        content: MobileText(
+          'Automation action failed: {details}',
+          values: {'details': error.toString()},
+        ),
+        backgroundColor: Colors.red,
       ),
     );
   }
+
+  static String _stateLabel(BuildContext context, String wireState) =>
+      switch (wireState) {
+        'draft' => mobileText(context, 'Draft'),
+        'active' => mobileText(context, 'Active'),
+        'paused' => mobileText(context, 'Paused'),
+        'blocked' => mobileText(context, 'Blocked'),
+        'trashed' => mobileText(context, 'Trashed'),
+        _ => wireState,
+      };
 }
 
 class const MobilePolicyDialog({
@@ -219,17 +228,18 @@ class _MobileRunChoiceDialogState extends State<MobileRunChoiceDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Run Now'),
+    title: const MobileText('Run Now'),
+    scrollable: true,
     content: Column(
       mainAxisSize: .min,
       children: <Widget>[
         SwitchListTile.adaptive(
-          title: const Text('Run Precheck'),
+          title: const MobileText('Run Precheck'),
           value: precheck,
           onChanged: (value) => setState(() => precheck = value),
         ),
         SwitchListTile.adaptive(
-          title: const Text('Audited Draft Test'),
+          title: const MobileText('Audited Draft Test'),
           value: draft,
           onChanged: (value) => setState(() {
             draft = value;
@@ -237,7 +247,7 @@ class _MobileRunChoiceDialogState extends State<MobileRunChoiceDialog> {
           }),
         ),
         SwitchListTile.adaptive(
-          title: const Text('Approve Exact Revision'),
+          title: const MobileText('Approve Exact Revision'),
           value: exactRevision,
           onChanged: (value) => setState(() {
             exactRevision = value;
@@ -246,17 +256,19 @@ class _MobileRunChoiceDialogState extends State<MobileRunChoiceDialog> {
         ),
         DropdownButtonFormField<String>(
           initialValue: overlap,
-          decoration: const InputDecoration(labelText: 'Overlap'),
+          decoration: InputDecoration(
+            labelText: mobileText(context, 'Overlap'),
+          ),
           items: const <DropdownMenuItem<String>>[
-            DropdownMenuItem(value: 'skip', child: Text('Skip')),
-            DropdownMenuItem(value: 'queue', child: Text('Queue')),
+            DropdownMenuItem(value: 'skip', child: MobileText('Skip')),
+            DropdownMenuItem(value: 'queue', child: MobileText('Queue')),
             DropdownMenuItem(
               value: 'runLatestOnce',
-              child: Text('Run Latest Once'),
+              child: MobileText('Run Latest Once'),
             ),
             DropdownMenuItem(
               value: 'forceParallel',
-              child: Text('Force Parallel'),
+              child: MobileText('Force Parallel'),
             ),
           ],
           onChanged: (value) => setState(() => overlap = value!),
@@ -266,12 +278,12 @@ class _MobileRunChoiceDialogState extends State<MobileRunChoiceDialog> {
     actions: <Widget>[
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: const MobileText('Cancel'),
       ),
       FilledButton(
         onPressed: () =>
             Navigator.pop(context, (precheck, overlap, draft, exactRevision)),
-        child: const Text('Run'),
+        child: const MobileText('Run'),
       ),
     ],
   );
@@ -280,16 +292,16 @@ class _MobileRunChoiceDialogState extends State<MobileRunChoiceDialog> {
 class const MobilePauseChoiceDialog({super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Pause Automation'),
-    content: const Text('Choose what to do with active runs.'),
+    title: const MobileText('Pause Automation'),
+    content: const MobileText('Choose what to do with active runs.'),
     actions: <Widget>[
       TextButton(
         onPressed: () => Navigator.pop(context, 'continue-active'),
-        child: const Text('Continue Active'),
+        child: const MobileText('Continue Active'),
       ),
       FilledButton(
         onPressed: () => Navigator.pop(context, 'cancel-active'),
-        child: const Text('Cancel Active'),
+        child: const MobileText('Cancel Active'),
       ),
     ],
   );

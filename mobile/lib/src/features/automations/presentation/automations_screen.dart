@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/automations/application/mobile_automation_providers.dart';
 import 'package:alera_mobile/src/features/automations/domain/mobile_automation.dart';
@@ -46,20 +47,20 @@ class _AutomationsScreenState extends ConsumerState<AutomationsScreen> {
     );
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Automations'),
+        title: const MobileText('Automations'),
         actions: <Widget>[
           IconButton(
-            tooltip: 'Import',
+            tooltip: mobileText(context, 'Import'),
             onPressed: () => unawaited(_import(context)),
             icon: const Icon(Icons.file_download),
           ),
           IconButton(
-            tooltip: 'Export',
+            tooltip: mobileText(context, 'Export'),
             onPressed: () => unawaited(_export()),
             icon: const Icon(Icons.ios_share),
           ),
           IconButton(
-            tooltip: 'Refresh',
+            tooltip: mobileText(context, 'Refresh'),
             onPressed: _refresh,
             icon: const Icon(Icons.refresh),
           ),
@@ -68,7 +69,7 @@ class _AutomationsScreenState extends ConsumerState<AutomationsScreen> {
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => unawaited(_create(context)),
         icon: const Icon(Icons.add),
-        label: const Text('New Automation'),
+        label: const MobileText('New Automation'),
       ),
       body: SafeArea(
         child: automations.when(
@@ -84,9 +85,9 @@ class _AutomationsScreenState extends ConsumerState<AutomationsScreen> {
                     children: <Widget>[
                       TextField(
                         controller: _search,
-                        decoration: const InputDecoration(
-                          labelText: 'Search',
-                          prefixIcon: Icon(Icons.search),
+                        decoration: InputDecoration(
+                          labelText: mobileText(context, 'Search'),
+                          prefixIcon: const Icon(Icons.search),
                         ),
                         onChanged: (_) => setState(() {}),
                       ),
@@ -96,8 +97,8 @@ class _AutomationsScreenState extends ConsumerState<AutomationsScreen> {
                           Expanded(
                             child: TextField(
                               controller: _project,
-                              decoration: const InputDecoration(
-                                labelText: 'Project Id',
+                              decoration: InputDecoration(
+                                labelText: mobileText(context, 'Project Id'),
                               ),
                               onChanged: (_) => setState(() {}),
                             ),
@@ -106,8 +107,8 @@ class _AutomationsScreenState extends ConsumerState<AutomationsScreen> {
                           Expanded(
                             child: TextField(
                               controller: _profile,
-                              decoration: const InputDecoration(
-                                labelText: 'Profile Id',
+                              decoration: InputDecoration(
+                                labelText: mobileText(context, 'Profile Id'),
                               ),
                               onChanged: (_) => setState(() {}),
                             ),
@@ -116,8 +117,8 @@ class _AutomationsScreenState extends ConsumerState<AutomationsScreen> {
                           Expanded(
                             child: TextField(
                               controller: _tag,
-                              decoration: const InputDecoration(
-                                labelText: 'Tag Id',
+                              decoration: InputDecoration(
+                                labelText: mobileText(context, 'Tag Id'),
                               ),
                               onChanged: (_) => setState(() {}),
                             ),
@@ -130,33 +131,33 @@ class _AutomationsScreenState extends ConsumerState<AutomationsScreen> {
                           Expanded(
                             child: DropdownButtonFormField<String?>(
                               initialValue: _state,
-                              decoration: const InputDecoration(
-                                labelText: 'State',
+                              decoration: InputDecoration(
+                                labelText: mobileText(context, 'State'),
                               ),
                               items: const <DropdownMenuItem<String?>>[
                                 DropdownMenuItem(
                                   value: null,
-                                  child: Text('All States'),
+                                  child: MobileText('All States'),
                                 ),
                                 DropdownMenuItem(
                                   value: 'draft',
-                                  child: Text('Draft'),
+                                  child: MobileText('Draft'),
                                 ),
                                 DropdownMenuItem(
                                   value: 'active',
-                                  child: Text('Active'),
+                                  child: MobileText('Active'),
                                 ),
                                 DropdownMenuItem(
                                   value: 'paused',
-                                  child: Text('Paused'),
+                                  child: MobileText('Paused'),
                                 ),
                                 DropdownMenuItem(
                                   value: 'blocked',
-                                  child: Text('Blocked'),
+                                  child: MobileText('Blocked'),
                                 ),
                                 DropdownMenuItem(
                                   value: 'trashed',
-                                  child: Text('Trashed'),
+                                  child: MobileText('Trashed'),
                                 ),
                               ],
                               onChanged: (value) =>
@@ -165,7 +166,7 @@ class _AutomationsScreenState extends ConsumerState<AutomationsScreen> {
                           ),
                           const SizedBox(width: AleraTokens.spaceSm),
                           FilterChip(
-                            label: const Text('Trash'),
+                            label: const MobileText('Include Trash'),
                             selected: _includeTrashed,
                             onSelected: (value) =>
                                 setState(() => _includeTrashed = value),
@@ -243,7 +244,7 @@ class _AutomationsScreenState extends ConsumerState<AutomationsScreen> {
       _refresh();
       _message('Automation created');
     } on Object catch (error) {
-      _message(error.toString(), error: true);
+      _failure('Could not create automation: {details}', error);
     }
   }
 
@@ -267,7 +268,7 @@ class _AutomationsScreenState extends ConsumerState<AutomationsScreen> {
         );
       }
     } on Object catch (error) {
-      _message(error.toString(), error: true);
+      _failure('Could not open automation: {details}', error);
     }
   }
 
@@ -277,41 +278,26 @@ class _AutomationsScreenState extends ConsumerState<AutomationsScreen> {
       if (bundle == null) return;
       await SharePlus.instance.share(ShareParams(text: jsonEncode(bundle)));
     } on Object catch (error) {
-      _message(error.toString(), error: true);
+      _failure('Could not export automations: {details}', error);
     }
   }
 
   Future<void> _import(BuildContext context) async {
-    final controller = TextEditingController();
     try {
       final text = await showDialog<String>(
         context: context,
-        builder: (_) => AlertDialog(
-          title: const Text('Import Automations'),
-          content: TextField(
-            controller: controller,
-            minLines: 8,
-            maxLines: 15,
-            decoration: const InputDecoration(
-              labelText: 'Versioned JSON Catalog',
-            ),
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, controller.text),
-              child: const Text('Import'),
-            ),
-          ],
+        builder: (_) => _AutomationJsonDialog(
+          title: 'Import Automations',
+          label: 'Versioned JSON Catalog',
+          action: 'Import',
+          parse: (value) => value,
         ),
       );
       if (text == null || text.trim().isEmpty) return;
       final value = jsonDecode(text);
       if (value is! Map) {
-        throw const FormatException('Catalog JSON must be an object.');
+        _message('Catalog JSON must be an object.', error: true);
+        return;
       }
       final bundle = <String, Object?>{
         for (final entry in value.entries) entry.key.toString(): entry.value,
@@ -323,9 +309,7 @@ class _AutomationsScreenState extends ConsumerState<AutomationsScreen> {
       _refresh();
       _message('Automation catalog imported as drafts');
     } on Object catch (error) {
-      _message(error.toString(), error: true);
-    } finally {
-      controller.dispose();
+      _failure('Could not import automations: {details}', error);
     }
   }
 
@@ -335,65 +319,135 @@ class _AutomationsScreenState extends ConsumerState<AutomationsScreen> {
   ) async {
     final keys = _portableKeys(bundle).toList()..sort();
     if (keys.isEmpty) return const <String, String>{};
-    final controller = TextEditingController(
-      text: jsonEncode(<String, String>{for (final key in keys) key: ''}),
+    return showDialog<Map<String, String>>(
+      context: context,
+      builder: (_) => _AutomationJsonDialog(
+        title: 'Map Imported Targets',
+        label: 'Source Key To Local Id JSON',
+        help: 'Every key must map to an existing local id.',
+        action: 'Continue',
+        invalid: 'Remap must be a JSON object.',
+        initialText: jsonEncode(<String, String>{
+          for (final key in keys) key: '',
+        }),
+        parse: (text) {
+          final value = jsonDecode(text);
+          if (value is! Map) throw const FormatException();
+          return <String, String>{
+            for (final entry in value.entries)
+              if (entry.key is String && entry.value is String)
+                entry.key as String: (entry.value as String).trim(),
+          };
+        },
+      ),
     );
-    try {
-      return await showDialog<Map<String, String>>(
-        context: context,
-        builder: (_) => AlertDialog(
-          title: const Text('Map Imported Targets'),
-          content: TextField(
-            controller: controller,
-            minLines: 8,
-            maxLines: 15,
-            decoration: const InputDecoration(
-              labelText: 'Source Key To Local Id JSON',
-              helperText: 'Every key must map to an existing local id.',
-            ),
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                try {
-                  final value = jsonDecode(controller.text);
-                  if (value is! Map) throw const FormatException();
-                  Navigator.pop(context, <String, String>{
-                    for (final entry in value.entries)
-                      if (entry.key is String && entry.value is String)
-                        entry.key as String: (entry.value as String).trim(),
-                  });
-                } on FormatException {
-                  _message('Remap must be a JSON object.', error: true);
-                }
-              },
-              child: const Text('Continue'),
-            ),
-          ],
-        ),
-      );
-    } finally {
-      controller.dispose();
-    }
   }
 
   void _refresh() => ref.invalidate(
     mobileAutomationCatalogProvider(widget.host.id, _includeTrashed),
   );
 
-  void _message(String message, {bool error = false}) {
+  void _failure(String source, Object error) =>
+      _message(source, error: true, values: {'details': error.toString()});
+
+  void _message(
+    String source, {
+    bool error = false,
+    Map<String, Object?> values = const {},
+  }) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message),
+        content: MobileText(source, values: values),
         backgroundColor: error ? Colors.red : null,
       ),
     );
   }
+}
+
+// The route owns the field until its exit animation disposes it.
+class _AutomationJsonDialog<T> extends StatefulWidget {
+  const _AutomationJsonDialog({
+    required this.title,
+    required this.label,
+    required this.action,
+    required this.parse,
+    this.help,
+    this.invalid,
+    this.initialText = '',
+  });
+
+  final String title;
+  final String label;
+  final String action;
+  final String? help;
+  final String? invalid;
+  final String initialText;
+  final T Function(String) parse;
+
+  @override
+  State<_AutomationJsonDialog<T>> createState() =>
+      _AutomationJsonDialogState<T>();
+}
+
+class _AutomationJsonDialogState<T> extends State<_AutomationJsonDialog<T>> {
+  late final TextEditingController _controller;
+  bool _invalid = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialText);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
+    title: MobileText(widget.title),
+    content: TextField(
+      controller: _controller,
+      minLines: 8,
+      maxLines: 15,
+      decoration: InputDecoration(
+        labelText: mobileText(context, widget.label),
+        helperText: switch (widget.help) {
+          final help? => mobileText(context, help),
+          null => null,
+        },
+        helperMaxLines: 2,
+        errorText: switch (widget.invalid) {
+          final invalid? when _invalid => mobileText(context, invalid),
+          _ => null,
+        },
+        errorMaxLines: 2,
+      ),
+      onChanged: (_) {
+        if (_invalid) setState(() => _invalid = false);
+      },
+    ),
+    actions: <Widget>[
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const MobileText('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () {
+          try {
+            Navigator.pop(context, widget.parse(_controller.text));
+          } on FormatException {
+            setState(() => _invalid = true);
+          }
+        },
+        child: MobileText(widget.action),
+      ),
+    ],
+  );
 }
 
 Set<String> _portableKeys(Map<String, Object?> bundle) {
@@ -454,7 +508,7 @@ class const _EmptyState() extends StatelessWidget {
   Widget build(BuildContext context) => const Center(
     child: Padding(
       padding: AleraTokens.pagePadding,
-      child: Text('No automations are configured on this host.'),
+      child: MobileText('No automations are configured on this host.'),
     ),
   );
 }
@@ -466,8 +520,13 @@ class const _ErrorState({required final Object error}) extends StatelessWidget {
       padding: AleraTokens.pagePadding,
       child: Text(
         error is UnsupportedError
-            ? 'Update the runtime to manage automations from mobile.'
-            : error.toString(),
+            ? mobileText(
+                context,
+                'Update the runtime to manage automations from mobile.',
+              )
+            : mobileText(context, 'Could not load automations: {details}', {
+                'details': error.toString(),
+              }),
         textAlign: .center,
       ),
     ),
