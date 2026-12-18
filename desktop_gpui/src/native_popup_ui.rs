@@ -674,6 +674,46 @@ impl Workbench {
         self.run_explorer_menu_action(action, window, cx);
     }
 
+    pub(super) fn kit_transient_preview_menu(
+        owner: gpui::WeakEntity<Self>,
+        generation: u64,
+        ticket: u64,
+    ) -> impl Fn(
+        gpui_kit::component::menu::PopupMenu,
+        &mut Window,
+        &mut Context<gpui_kit::component::menu::PopupMenu>,
+    ) -> gpui_kit::component::menu::PopupMenu
+           + 'static {
+        move |menu, _, cx| {
+            let Some(entity) = owner.upgrade() else {
+                return menu;
+            };
+            let view = entity.read(cx);
+            let locale = view.settings_menu_locale;
+            if view.workspace_generation != generation {
+                return menu.label(tr(locale, "Tab changed; action cancelled"));
+            }
+            let owner = owner.clone();
+            menu.item(PopupMenuItem::new(tr(locale, "Keep Open")).on_click(move |_, _, cx| {
+                let _ = owner.update(cx, |view, cx| {
+                    if view.workspace_generation == generation
+                        && view.model.keep_preview_open(ticket)
+                    {
+                        view.model
+                            .set_status(tr(view.settings_menu_locale, "Preview kept open"));
+                        view.persist_session();
+                    } else {
+                        view.model.set_status(tr(
+                            view.settings_menu_locale,
+                            "Tab changed; action cancelled",
+                        ));
+                    }
+                    cx.notify();
+                });
+            }))
+        }
+    }
+
     pub(super) fn kit_mixed_tab_context_menu(
         owner: gpui::WeakEntity<Self>,
         identity: WorkbenchTabIdentity,

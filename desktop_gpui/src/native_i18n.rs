@@ -575,6 +575,8 @@ mod tests {
             "Focus",
             "Pin Tab",
             "Unpin Tab",
+            "Keep Open",
+            "Preview kept open",
             "Close",
             "Close others",
             "Close to right",

@@ -35,6 +35,7 @@ pub struct WorkbenchModel {
     listing_revision: u64,
     tabs: Vec<PreviewTab>,
     active_tab: Option<usize>,
+    transient_preview_revision: u64,
     status: String,
 }
 
@@ -82,6 +83,7 @@ impl WorkbenchModel {
             listing_revision: 0,
             tabs: Vec::new(),
             active_tab: None,
+            transient_preview_revision: 0,
             status: "Ready · open a file or Terminal tab".into(),
         };
         model.refresh()?;
@@ -106,6 +108,7 @@ impl WorkbenchModel {
             listing_revision: 0,
             tabs: Vec::new(),
             active_tab: None,
+            transient_preview_revision: 0,
             status: "Ready · open a file or Terminal tab".into(),
         })
     }
@@ -312,7 +315,28 @@ impl WorkbenchModel {
             self.status = format!("Preview limit reached ({MAX_TABS}). Close a tab first");
             return false;
         }
+        self.transient_preview_revision = self.transient_preview_revision.wrapping_add(1);
         self.status = format!("Previewing {title} (read-only; double-click to edit)");
+        true
+    }
+
+    pub fn transient_preview_ticket(&self, index: usize) -> Option<u64> {
+        self.tabs
+            .get(index)
+            .filter(|tab| tab.transient)
+            .map(|_| self.transient_preview_revision)
+    }
+
+    /// Keep the menu's original preview without re-reading disk, changing
+    /// focus, pinning its position, or creating an editable document.
+    pub fn keep_preview_open(&mut self, ticket: u64) -> bool {
+        if ticket != self.transient_preview_revision {
+            return false;
+        }
+        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.transient) else {
+            return false;
+        };
+        tab.transient = false;
         true
     }
 

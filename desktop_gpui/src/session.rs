@@ -1300,6 +1300,40 @@ mod tests {
     }
 
     #[test]
+    fn keep_open_restores_the_exact_preview_and_ignores_old_menu_tickets() {
+        let workspace = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let mut model = WorkbenchModel::new(workspace.path()).unwrap();
+        let one = model.root().join("one.txt");
+        let two = model.root().join("two.txt");
+        fs::write(&one, "original").unwrap();
+        fs::write(&two, "replacement").unwrap();
+        assert!(model.preview_path(&one));
+        let stale = model.transient_preview_ticket(0).unwrap();
+        assert!(model.preview_path(&two));
+        assert!(!model.keep_preview_open(stale), "replacement stays transient");
+        assert!(model.preview_path(&one));
+        assert!(!model.keep_preview_open(stale), "reopened path has a new ticket");
+
+        let ticket = model.transient_preview_ticket(0).unwrap();
+        fs::write(&one, "new on disk").unwrap();
+        assert!(model.keep_preview_open(ticket));
+        assert_eq!(model.tabs()[0].content, "original");
+        assert!(model.transient_preview_ticket(0).is_none());
+        assert!(!model.keep_preview_open(ticket));
+        assert!(model.preview_path(&two));
+        assert_eq!(model.tabs().len(), 2);
+        assert!(model.tabs()[1].transient);
+
+        let store = PreviewSessionStore::new(state.path());
+        store.save(&model).unwrap();
+        let mut reopened = WorkbenchModel::new(workspace.path()).unwrap();
+        assert_eq!(store.restore(&mut reopened).unwrap(), 1);
+        assert_eq!(reopened.tabs()[0].path, one);
+        assert!(!reopened.tabs()[0].transient);
+    }
+
+    #[test]
     fn editor_owned_preview_release_is_not_restored_as_a_file_tab() {
         let workspace = tempfile::tempdir().unwrap();
         let state = tempfile::tempdir().unwrap();
