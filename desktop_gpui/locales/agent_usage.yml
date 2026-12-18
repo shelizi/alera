@@ -134,3 +134,24 @@ _version: 2
   zh-TW: "設定檔資料不完整"
   zh-CN: "配置档案数据不完整"
   ja: "プロファイルのデータが一部不足しています"
+
+"Model Usage":
+  en: "Model Usage"
+  zh-TW: "模型用量"
+  zh-CN: "模型用量"
+  ja: "モデル別使用量"
+"Other or Unknown Model":
+  en: "Other or Unknown Model"
+  zh-TW: "其他或未知模型"
+  zh-CN: "其他或未知模型"
+  ja: "その他・不明なモデル"
+"No recorded model usage":
+  en: "No recorded model usage"
+  zh-TW: "沒有模型用量紀錄"
+  zh-CN: "没有模型用量记录"
+  ja: "モデル別の使用記録はありません"
+"Model totals may be incomplete":
+  en: "Model totals may be incomplete"
+  zh-TW: "模型用量彙總可能不完整"
+  zh-CN: "模型用量汇总可能不完整"
+  ja: "モデル別の集計は一部のみの場合があります"

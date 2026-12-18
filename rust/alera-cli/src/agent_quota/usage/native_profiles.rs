@@ -1,6 +1,6 @@
 use anyhow::{anyhow, ensure, Result};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use super::{UsageProvider, UsageSnapshot};
 
@@ -13,6 +13,8 @@ pub(super) struct NativeUsageProfiles {
     since_day: String,
     until_day: String,
     profiles: Vec<NativeUsageProfile>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    models: Option<Vec<NativeUsageModel>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -38,12 +40,80 @@ enum ProfileStatus {
     Unavailable,
 }
 
-pub(super) fn project(snapshot: UsageSnapshot) -> Result<NativeUsageProfiles> {
+// Exact public aliases only: arbitrary configured model IDs, arbitrary suffixes,
+// paths and transcript strings are never emitted or used as grouping keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum ModelFamily {
+    ClaudeHaiku,
+    ClaudeOpus,
+    ClaudeSonnet,
+    Gpt5,
+    Gpt5Codex,
+    Grok4,
+    Other,
+}
+
+fn public_family(provider: UsageProvider, model: &str) -> ModelFamily {
+    use ModelFamily::*;
+    match (provider, model) {
+        (UsageProvider::Claude, "claude-haiku-4-5" | "claude-haiku-4-5-20251001") => ClaudeHaiku,
+        (
+            UsageProvider::Claude,
+            "claude-opus-4"
+            | "claude-opus-4-20250514"
+            | "claude-opus-4-1"
+            | "claude-opus-4-1-20250805"
+            | "claude-opus-4-5"
+            | "claude-opus-4-5-20251101"
+            | "claude-opus-4-6",
+        ) => ClaudeOpus,
+        (
+            UsageProvider::Claude,
+            "claude-sonnet-4"
+            | "claude-sonnet-4-20250514"
+            | "claude-sonnet-4-5"
+            | "claude-sonnet-4-5-20250929"
+            | "claude-sonnet-4-6",
+        ) => ClaudeSonnet,
+        (
+            UsageProvider::Codex,
+            "gpt-5" | "gpt-5-mini" | "gpt-5-nano" | "gpt-5.1" | "gpt-5.2" | "gpt-5.3" | "gpt-5.4",
+        ) => Gpt5,
+        (
+            UsageProvider::Codex,
+            "gpt-5-codex" | "gpt-5.1-codex" | "gpt-5.1-codex-max" | "gpt-5.1-codex-mini"
+            | "gpt-5.2-codex" | "gpt-5.3-codex",
+        ) => Gpt5Codex,
+        (
+            UsageProvider::Grok,
+            "grok-4" | "grok-4-0709" | "grok-4-fast" | "grok-4.1-fast" | "grok-4.3"
+            | "grok-4.5-build",
+        ) => Grok4,
+        _ => Other,
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NativeUsageModel {
+    provider: UsageProvider,
+    family: ModelFamily,
+    tokens: u64,
+    known_cost_usd: f64,
+    unpriced_records: u64,
+}
+
+pub(super) fn project(
+    snapshot: UsageSnapshot,
+    include_models: bool,
+) -> Result<NativeUsageProfiles> {
     ensure!(
         snapshot.sources.len() <= MAX_PROFILES,
         "Too many usage profiles"
     );
     let mut profiles = Vec::with_capacity(snapshot.sources.len());
+    let mut models = BTreeMap::new();
     let mut sources = HashMap::with_capacity(snapshot.sources.len());
     let mut ordinals = HashMap::<UsageProvider, usize>::new();
     for source in &snapshot.sources {
@@ -91,14 +161,16 @@ pub(super) fn project(snapshot: UsageSnapshot) -> Result<NativeUsageProfiles> {
         let totals = &bucket.totals;
         // Reasoning is already represented in output for providers that
         // report it as a subset; its separate metric is not added again.
+        let mut bucket_tokens = 0;
         for count in [
             totals.uncached_input_tokens,
             totals.cached_input_tokens,
             totals.cache_creation_tokens,
             totals.output_tokens,
         ] {
-            row.tokens = sum(row.tokens, count)?;
+            bucket_tokens = sum(bucket_tokens, count)?;
         }
+        row.tokens = sum(row.tokens, bucket_tokens)?;
         row.unpriced_records = sum(row.unpriced_records, bucket.unpriced_records)?;
         ensure!(
             bucket.cost_usd.is_finite() && bucket.cost_usd >= 0.0,
@@ -106,13 +178,33 @@ pub(super) fn project(snapshot: UsageSnapshot) -> Result<NativeUsageProfiles> {
         );
         row.known_cost_usd += bucket.cost_usd;
         ensure!(row.known_cost_usd.is_finite(), "Usage cost overflow");
+        if include_models {
+            let family = public_family(bucket.provider, &bucket.model);
+            let model = models
+                .entry((bucket.provider, family))
+                .or_insert(NativeUsageModel {
+                    provider: bucket.provider,
+                    family,
+                    tokens: 0,
+                    known_cost_usd: 0.0,
+                    unpriced_records: 0,
+                });
+            model.tokens = sum(model.tokens, bucket_tokens)?;
+            model.unpriced_records = sum(model.unpriced_records, bucket.unpriced_records)?;
+            model.known_cost_usd += bucket.cost_usd;
+            ensure!(
+                model.known_cost_usd.is_finite(),
+                "Usage model cost overflow"
+            );
+        }
     }
     profiles.sort_by_key(|row| (row.provider, row.slot));
     Ok(NativeUsageProfiles {
-        version: 1,
+        version: if include_models { 2 } else { 1 },
         since_day: snapshot.since_day,
         until_day: snapshot.until_day,
         profiles,
+        models: include_models.then(|| models.into_values().collect()),
     })
 }
 
@@ -179,6 +271,49 @@ mod tests {
             },
             scan_duration_ms: 0,
         }
+    }
+
+    fn project(snapshot: UsageSnapshot) -> Result<NativeUsageProfiles> {
+        super::project(snapshot, false)
+    }
+
+    #[test]
+    fn native_usage_models_merge_only_public_families_without_exporting_raw_model_or_sessions() {
+        use UsageProvider::{Claude, Codex};
+        let mut labeled = bucket(Claude, "PRIVATE-ACCOUNT-ID", 10);
+        labeled.model = "claude-sonnet-4-5-20250929".into();
+        let mut same_family = bucket(Claude, "default", 20);
+        same_family.model = "claude-sonnet-4-6".into();
+        let mut custom = bucket(Claude, "default", 8);
+        custom.model = "claude-sonnet-4-6-PRIVATE-MODEL".into();
+        let mut wrong_provider = bucket(Codex, "default", 9);
+        wrong_provider.model = "claude-sonnet-4-6".into();
+        let value = serde_json::to_value(
+            super::project(
+                snapshot(
+                    vec![
+                        source(Claude, "default", "ok", 1),
+                        source(Claude, "PRIVATE-ACCOUNT-ID", "partial", 1),
+                        source(Codex, "default", "ok", 1),
+                    ],
+                    vec![labeled, same_family, custom, wrong_provider],
+                ),
+                true,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(value["version"], 2);
+        assert_eq!(
+            value["models"],
+            json!([
+                {"provider": "claude", "family": "claudeSonnet", "tokens": 48, "knownCostUsd": 0.5, "unpricedRecords": 2},
+                {"provider": "claude", "family": "other", "tokens": 17, "knownCostUsd": 0.25, "unpricedRecords": 1},
+                {"provider": "codex", "family": "other", "tokens": 18, "knownCostUsd": 0.25, "unpricedRecords": 1},
+            ])
+        );
+        assert!(!value.to_string().contains("PRIVATE"));
+        assert!(!value.to_string().contains("claude-sonnet"));
     }
 
     #[test]

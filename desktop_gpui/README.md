@@ -464,3 +464,5 @@ Measure 10k/100k file entries using virtualized rows, 100k-line text (scroll/pai
 
 ### Local Agent Usage Profiles
 In Agent Usage, select **Load Usage Profiles** for the selected period. The running same-user local Runtime Host supplies bounded profile totals via the app-authenticated bridge; an older or unavailable Host falls back to the existing provider summary without displaying guessed profile totals. Default and numbered profile names do not disclose identity. Numbers describe the local profile order for that result, not an account ID. Missing, partial, empty and unpriced data are distinguished. Profile estimates use already-cached prices or provider records; this action does not download pricing, start a Host, call an agent, persist the response, or send usage elsewhere.
+
+Local Agent Usage can also group recorded tokens and known estimated costs by a closed public model-family list. Custom or unrecognized identifiers remain in a provider's Other/Unknown bucket; model rows do not represent distinct session counts. The model breakdown stays local and uses cached pricing only.

@@ -1355,7 +1355,9 @@ impl Workbench {
             let result = cx.background_spawn(async move {
                 let relay = bridge?.management_relay();
                 let response = relay
-                    .request("usageProfiles", serde_json::json!({"days": days}))
+                    .request("usageProfiles", serde_json::json!({"days": days, "includeModels": true}))
+                    // A previous local bridge only accepts the v1 period envelope.
+                    .or_else(|_| relay.request("usageProfiles", serde_json::json!({"days": days})))
                     .ok()?;
                 parse_usage_profiles(response, days).ok()
             }).await;
@@ -1434,6 +1436,22 @@ impl Workbench {
                                 card.child(div().text_xs().text_color(rgb(AGENT_WAITING)).child(tr(locale, "Profile data is incomplete")))
                             })
                     }))
+                    .when_some(data.models.as_ref(), |panel, models| {
+                        let incomplete = data.profiles.iter().any(|row| row.status != UsageProfileStatus::Ok);
+                        panel.child(div().mt(px(6.0)).text_sm().child(tr(locale, "Model Usage")))
+                            .when(incomplete, |panel| panel.child(div().text_xs().text_color(rgb(AGENT_WAITING)).child(tr(locale, "Model totals may be incomplete"))))
+                            .when(models.is_empty(), |panel| panel.child(div().text_xs().child(tr(locale, "No recorded model usage"))))
+                            .children(models.iter().map(|row| {
+                                div().w_full().p_2().rounded_sm().bg(rgb(PANEL)).flex().flex_col().gap_1()
+                                    .child(div().flex().items_center().gap_2()
+                                        .child(quota_provider_icon(row.provider.id(), 16.0))
+                                        .child(format!("{} · {}", row.provider.label(), row.family.label(locale))))
+                                    .child(div().text_xs().text_color(rgb(MUTED)).child(format!("{} {}", tr(locale, "Usage Tokens"), row.tokens)))
+                                    .child(div().text_xs().text_color(rgb(MUTED)).child(format!("{} USD {:.2} · {} {}",
+                                        tr(locale, "Known Estimated Cost"), row.known_cost_usd,
+                                        tr(locale, "Unpriced Records"), row.unpriced_records)))
+                            }))
+                    })
             })
             .into_any_element()
     }

@@ -100,11 +100,12 @@ impl ServerActor {
         }
         let days = payload
             .as_object()
-            .filter(|fields| fields.len() == 1)
+            .filter(|fields| fields.len() == 1 || (fields.len() == 2 && fields.get("includeModels").and_then(Value::as_bool) == Some(true)))
             .and_then(|fields| fields.get("days"))
             .and_then(Value::as_u64)
             .filter(|days| matches!(days, 7 | 30 | 90))
             .ok_or_else(|| HostError::format("Usage period must be 7, 30 or 90 days"))?;
+        let include_models = payload["includeModels"].as_bool() == Some(true);
         let end = chrono::Local::now().date_naive();
         let start = end - chrono::Duration::days(days as i64 - 1);
         let settings_query = AgentQuotaSettingsQuery::new(&self.runtime_store);
@@ -124,7 +125,7 @@ impl ServerActor {
                         "includeGrok": true,
                         "claudeDefaultEnabled": settings.claude_default_show_in_usage,
                         "claudeProfiles": settings.claude_profiles_for_usage(),
-                    }))
+                    }), include_models)
                     .await
                     .map_err(|_| HostError::state("Local usage profiles could not be read."))
                 }
@@ -568,12 +569,12 @@ mod native_usage_profile_tests {
         .await;
         for client in [2, 3] {
             assert_eq!(
-                actor.start_native_usage_profiles_request(client, 1, &json!({"days": 7}))
+                actor.start_native_usage_profiles_request(client, 1, &json!({"days": 7, "includeModels": true}))
                     .unwrap_err().outcome_class(),
                 OutcomeClass::Unauthorized
             );
         }
-        for invalid in [json!({"days": 6}), json!({"days": 30, "accountId": "synthetic"}), json!({})] {
+        for invalid in [json!({"days": 6}), json!({"days": 30, "accountId": "synthetic"}), json!({"days": 7, "includeModels": false}), json!({"days": 7, "includeModels": true, "model": "synthetic"}), json!({})] {
             assert!(actor.start_native_usage_profiles_request(1, 1, &invalid).is_err());
         }
     }

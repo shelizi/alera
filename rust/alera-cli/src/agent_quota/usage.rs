@@ -162,9 +162,9 @@ pub(crate) async fn fetch_agent_usage(payload: Value) -> Result<Value> {
     Ok(json!(collect_agent_usage(payload, true).await?))
 }
 
-pub(crate) async fn fetch_native_usage_profiles(payload: Value) -> Result<Value> {
+pub(crate) async fn fetch_native_usage_profiles(payload: Value, include_models: bool) -> Result<Value> {
     let snapshot = collect_agent_usage(payload, false).await?;
-    Ok(serde_json::to_value(native_profiles::project(snapshot)?)?)
+    Ok(serde_json::to_value(native_profiles::project(snapshot, include_models)?)?)
 }
 
 async fn collect_agent_usage(payload: Value, refresh_rates: bool) -> Result<UsageSnapshot> {

@@ -58,6 +58,57 @@ pub struct UsageProfiles {
     pub since_day: String,
     pub until_day: String,
     pub profiles: Vec<UsageProfileRow>,
+    pub models: Option<Vec<UsageModelRow>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UsageModelFamily {
+    ClaudeHaiku,
+    ClaudeOpus,
+    ClaudeSonnet,
+    Gpt5,
+    Gpt5Codex,
+    Grok4,
+    Other,
+}
+
+impl UsageModelFamily {
+    fn allowed_for(self, provider: UsageProvider) -> bool {
+        use UsageModelFamily::*;
+        matches!(
+            (provider, self),
+            (_, Other)
+                | (
+                    UsageProvider::Claude,
+                    ClaudeHaiku | ClaudeOpus | ClaudeSonnet
+                )
+                | (UsageProvider::Codex, Gpt5 | Gpt5Codex)
+                | (UsageProvider::Grok, Grok4)
+        )
+    }
+
+    pub fn label(self, locale: crate::native_i18n::UiLocale) -> String {
+        match self {
+            Self::ClaudeHaiku => "Claude Haiku".into(),
+            Self::ClaudeOpus => "Claude Opus".into(),
+            Self::ClaudeSonnet => "Claude Sonnet".into(),
+            Self::Gpt5 => "GPT-5".into(),
+            Self::Gpt5Codex => "GPT-5 Codex".into(),
+            Self::Grok4 => "Grok 4".into(),
+            Self::Other => crate::native_i18n::tr(locale, "Other or Unknown Model"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UsageModelRow {
+    pub provider: UsageProvider,
+    pub family: UsageModelFamily,
+    pub tokens: u64,
+    pub known_cost_usd: f64,
+    pub unpriced_records: u64,
 }
 
 pub fn parse_usage_profiles(value: Value, days: u8) -> Result<UsageProfiles, &'static str> {
@@ -70,8 +121,11 @@ pub fn parse_usage_profiles(value: Value, days: u8) -> Result<UsageProfiles, &'s
     let start = date(&data.since_day)?;
     let end = date(&data.until_day)?;
     let mut slots = HashSet::new();
-    if data.version != 1
-        || data.profiles.len() > 128
+    let mut families = HashSet::new();
+    if !matches!(
+        (data.version, data.models.is_some()),
+        (1, false) | (2, true)
+    ) || data.profiles.len() > 128
         || (end - start).num_days() != i64::from(days) - 1
         || data.profiles.iter().any(|r| {
             r.slot > 128
@@ -85,6 +139,18 @@ pub fn parse_usage_profiles(value: Value, days: u8) -> Result<UsageProfiles, &'s
         })
     {
         return Err(error);
+    }
+    if let Some(models) = &data.models {
+        // Claude: 3 known + other, Codex: 2 + other, Grok: 1 + other.
+        if models.len() > 9
+            || models.iter().any(|row| {
+                !row.family.allowed_for(row.provider)
+                    || !families.insert((row.provider, row.family))
+                    || !(row.known_cost_usd.is_finite() && row.known_cost_usd >= 0.)
+            })
+        {
+            return Err(error);
+        }
     }
     Ok(data)
 }
@@ -155,6 +221,41 @@ mod tests {
     }
 
     #[test]
+    fn local_usage_models_keep_v1_compatibility_and_reject_unknown_wire_fields() {
+        assert!(parse_usage_profiles(fixture(), 7).unwrap().models.is_none());
+        let mut response = fixture();
+        response["version"] = json!(2);
+        assert!(parse_usage_profiles(response.clone(), 7).is_err());
+        response["models"] = json!([
+            {"provider":"claude","family":"claudeSonnet","tokens":48,"knownCostUsd":0.5,"unpricedRecords":2},
+            {"provider":"codex","family":"other","tokens":7,"knownCostUsd":0,"unpricedRecords":1},
+        ]);
+        assert_eq!(
+            parse_usage_profiles(response.clone(), 7)
+                .unwrap()
+                .models
+                .unwrap()
+                .len(),
+            2
+        );
+        let mut invalid = response.clone();
+        invalid["models"][0]["family"] = json!("CUSTOM-PRIVATE-MODEL");
+        assert!(parse_usage_profiles(invalid, 7).is_err());
+        let mut invalid = response.clone();
+        invalid["models"][0]["provider"] = json!("grok");
+        assert!(parse_usage_profiles(invalid, 7).is_err());
+        let mut invalid = response.clone();
+        invalid["models"][0]["sessions"] = json!(1);
+        assert!(parse_usage_profiles(invalid, 7).is_err());
+        let mut invalid = response.clone();
+        let copy = invalid["models"][0].clone();
+        invalid["models"].as_array_mut().unwrap().push(copy);
+        assert!(parse_usage_profiles(invalid, 7).is_err());
+        response["version"] = json!(1);
+        assert!(parse_usage_profiles(response, 7).is_err());
+    }
+
+    #[test]
     fn local_usage_profiles_controls_are_translated_in_all_four_locales() {
         use crate::native_i18n::{tr, UiLocale};
         for text in [
@@ -171,6 +272,10 @@ mod tests {
             "Known Estimated Cost",
             "Unpriced Records",
             "Profile data is incomplete",
+            "Model Usage",
+            "Other or Unknown Model",
+            "No recorded model usage",
+            "Model totals may be incomplete",
         ] {
             for locale in UiLocale::ALL {
                 let translated = tr(locale, text);

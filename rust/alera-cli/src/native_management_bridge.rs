@@ -37,7 +37,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         .ok_or_else(|| anyhow!("Invalid management payload"))?;
     let (allowed, session, live): (&[&str], bool, bool) = match method {
         "sessions" => (&["includeArchived"], false, false),
-        "usageProfiles" => (&["days"], false, false),
+        "usageProfiles" => (&["days", "includeModels"], false, false),
         "preferences" | "providers" => (&[], false, false),
         "probeProvider" => (&["provider", "expectedRevision"], false, false),
         "attention" => (&[], false, false),
@@ -109,7 +109,8 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         _ => return Err(anyhow!("Unsupported management method")),
     };
     if method == "usageProfiles"
-        && !payload["days"].as_u64().is_some_and(|days| matches!(days, 7 | 30 | 90))
+        && (!payload["days"].as_u64().is_some_and(|days| matches!(days, 7 | 30 | 90))
+            || (fields.contains_key("includeModels") && payload["includeModels"].as_bool() != Some(true)))
     {
         return Err(anyhow!("Invalid usage period"));
     }
@@ -187,6 +188,10 @@ mod tests {
     fn native_usage_profiles_accepts_only_exact_period() {
         let envelope = |payload| json!({"id": 1, "method": "usageProfiles", "payload": payload});
         assert!(validate(&envelope(json!({"days": 30}))).is_ok());
+        assert!(validate(&envelope(json!({"days": 30, "includeModels": true}))).is_ok());
+        assert!(validate(&envelope(json!({"days": 30, "includeModels": false}))).is_err());
+        assert!(validate(&envelope(json!({"days": 30, "includeModels": "true"}))).is_err());
+        assert!(validate(&envelope(json!({"days": 7, "includeModels": true, "model": "private"}))).is_err());
         assert!(validate(&envelope(json!({"days": 31}))).is_err());
         assert!(validate(&envelope(json!({"days": 7, "accountId": "private"}))).is_err());
         assert!(validate(&envelope(json!({}))).is_err());
