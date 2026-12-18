@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'package:alera_mobile/src/features/runtime/application/mobile_committed_review_cache.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_ai_review_screen.dart';
 import 'package:flutter/material.dart';
@@ -40,6 +41,9 @@ class _Client implements MobileCommittedAiReviewClient {
   int cancels = 0;
   bool supported = true;
   String? token;
+  String configurationMarker = 'd';
+  String instanceId = 'instance';
+  Completer<void>? prepareGate;
   MobileCommittedAiReviewPreparation? prepared;
   Completer<MobileCommittedAiReviewResult>? pending;
 
@@ -52,10 +56,12 @@ class _Client implements MobileCommittedAiReviewClient {
     MobileCommittedAiReviewSelection selection,
   ) async {
     prepares++;
-    return MobileCommittedAiReviewPreparation.parse(
-      metadata(selection),
-      selection,
-    );
+    await prepareGate?.future;
+    return MobileCommittedAiReviewPreparation.parse({
+      ...metadata(selection),
+      'reviewToken': configurationMarker * 64,
+      'instanceId': instanceId,
+    }, selection);
   }
 
   @override
@@ -141,7 +147,11 @@ class _Client implements MobileCommittedAiReviewClient {
       MobileCommittedAiReviewResult.parse(
         {
           'requestToken': token,
-          'preparation': metadata(preparation.selection),
+          'preparation': {
+            ...metadata(preparation.selection),
+            'reviewToken': preparation.reviewToken,
+            'instanceId': preparation.instanceId,
+          },
           'result': result,
         },
         preparation,
@@ -155,13 +165,18 @@ Future<void> mount(
   WidgetTester tester,
   MobileCommittedAiReviewClient client, {
   MobileCommittedAiReviewKind kind = MobileCommittedAiReviewKind.codeReview,
+  MobileCommittedAiReviewSelection? selected,
+  Locale locale = const Locale('en'),
 }) async {
   await tester.pumpWidget(
     MaterialApp(
+      locale: locale,
+      supportedLocales: const [Locale('en'), Locale('ja')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: Scaffold(
         body: MobileGitAiReviewPanel(
           client: client,
-          selection: selection(kind),
+          selection: selected ?? selection(kind),
         ),
       ),
     ),
@@ -170,6 +185,159 @@ Future<void> mount(
 }
 
 void main() {
+  testWidgets('reopening waits for fresh Host preparation then reuses result', (
+    tester,
+  ) async {
+    final client = _Client();
+    await mount(tester, client);
+    await tester.tap(find.text('Run review'));
+    await tester.pump();
+    client.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('2 findings'), findsOneWidget);
+
+    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    client.prepareGate = Completer<void>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MobileGitAiReviewPanel(client: client, selection: selection()),
+        ),
+      ),
+    );
+    expect(find.text('2 findings'), findsNothing);
+    expect(find.text('Preparing Git diff…'), findsOneWidget);
+    client.prepareGate!.complete();
+    await tester.pumpAndSettle();
+    expect(client.prepares, 2);
+    expect(client.runs, 1);
+    expect(find.text('2 findings'), findsOneWidget);
+
+    await tester.tap(find.text('Prepare again'));
+    await tester.pumpAndSettle();
+    expect(client.prepares, 3);
+    expect(client.runs, 1);
+    expect(find.text('2 findings'), findsNothing);
+    expect(find.text('Run review'), findsOneWidget);
+    await tester.tap(find.text('Run review'));
+    await tester.pump();
+    await tester.tap(find.text('Cancel review'));
+    await tester.pumpAndSettle();
+    client.complete();
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    await mount(tester, client);
+    expect(find.text('2 findings'), findsOneWidget);
+    expect(client.runs, 2);
+
+    await tester.tap(find.text('Clear'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 findings'), findsNothing);
+    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    await mount(tester, client);
+    expect(find.text('Run review'), findsOneWidget);
+    expect(client.runs, 2);
+  });
+
+  testWidgets('cache misses on changed mode, settings, scope or language', (
+    tester,
+  ) async {
+    final client = _Client();
+    await mount(tester, client);
+    await tester.tap(find.text('Run review'));
+    await tester.pump();
+    client.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('2 findings'), findsOneWidget);
+
+    await mount(tester, client, locale: const Locale('ja'));
+    expect(find.text('レビューを実行'), findsOneWidget);
+    expect(find.textContaining('Wrong return'), findsNothing);
+    await mount(tester, client, kind: MobileCommittedAiReviewKind.readingDiff);
+    expect(find.text('Run review'), findsOneWidget);
+    expect(find.text('2 findings'), findsNothing);
+    await mount(
+      tester,
+      client,
+      selected: MobileCommittedAiReviewSelection(
+        workspaceId: 'ws',
+        baseCommit: 'a' * 40,
+        targetCommit: 'e' * 40,
+        kind: MobileCommittedAiReviewKind.codeReview,
+      ),
+    );
+    expect(find.text('Run review'), findsOneWidget);
+    client.configurationMarker = 'e';
+    await mount(tester, client);
+    expect(find.text('Run review'), findsOneWidget);
+    expect(find.text('2 findings'), findsNothing);
+    final replacement = _Client();
+    await mount(tester, replacement);
+    expect(find.text('Run review'), findsOneWidget);
+    expect(replacement.runs, 0);
+    expect(client.runs, 1);
+  });
+
+  test(
+    'cache is bounded, expires, and clears across Host/workspace scope',
+    () async {
+      final client = _Client();
+      var now = DateTime.utc(2026, 12, 19);
+      final cache = MobileCommittedReviewCache(now: () => now);
+      Future<MobileCommittedAiReviewResult> save(int number) async {
+        final selected = MobileCommittedAiReviewSelection(
+          workspaceId: 'ws',
+          baseCommit: 'a' * 40,
+          targetCommit: number.toRadixString(16).padLeft(40, '0'),
+          relativePath: 'src/main.rs',
+          kind: MobileCommittedAiReviewKind.codeReview,
+        );
+        final prepared = await client.prepareCommittedAiReview(selected);
+        expect(cache.recall(prepared, 'en'), isNull);
+        final pending = client.generateCommittedAiReview(
+          prepared,
+          requestToken: newMobileCommittedAiReviewToken(),
+          confirmed: true,
+        );
+        client.complete();
+        final result = await pending;
+        cache.remember(prepared, 'en', result);
+        return result;
+      }
+
+      final first = await save(1);
+      for (var index = 2; index <= 8; index++) {
+        await save(index);
+      }
+      expect(cache.recall(first.preparation, 'en'), same(first));
+      final newest = await save(9);
+      expect(cache.recall(first.preparation, 'en'), same(first));
+      final evicted = await client.prepareCommittedAiReview(
+        MobileCommittedAiReviewSelection(
+          workspaceId: 'ws',
+          baseCommit: 'a' * 40,
+          targetCommit: '2'.padLeft(40, '0'),
+          relativePath: 'src/main.rs',
+          kind: MobileCommittedAiReviewKind.codeReview,
+        ),
+      );
+      expect(cache.recall(evicted, 'en'), isNull);
+      now = now.add(const Duration(minutes: 30));
+      expect(cache.recall(newest.preparation, 'en'), isNull);
+      final scoped = await save(10);
+      client.instanceId = 'restarted';
+      expect(
+        cache.recall(
+          await client.prepareCommittedAiReview(scoped.preparation.selection),
+          'en',
+        ),
+        isNull,
+      );
+      cache.remember(scoped.preparation, 'en', scoped);
+      expect(cache.recall(scoped.preparation, 'en'), isNull);
+    },
+  );
+
   testWidgets('language changes preserve prepared review without running it', (
     tester,
   ) async {
@@ -275,6 +443,11 @@ void main() {
     expect(find.text('Retained 2 / 2 changed lines'), findsOneWidget);
     expect(find.text('+new'), findsOneWidget);
     expect(find.textContaining('Apply patch'), findsNothing);
+    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    await mount(tester, client, kind: MobileCommittedAiReviewKind.readingDiff);
+    expect(find.text('+new'), findsOneWidget);
+    expect(client.prepares, 2);
+    expect(client.runs, 1);
   });
 
   testWidgets('disposing a running review requests cancellation', (

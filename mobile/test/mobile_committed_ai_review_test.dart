@@ -1,9 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
+import 'package:alera_mobile/src/features/runtime/application/mobile_committed_review_cache.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/runtime/infra/relay_crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/relay_runtime_gateway.dart';
 
 final base = 'a' * 40;
 final target = 'b' * 40;
@@ -58,6 +63,81 @@ Map<String, Object?> generated() => {
 };
 
 void main() {
+  test(
+    'encrypted loopback Relay reopens only the confirmed review scope',
+    () async {
+      var prepares = 0;
+      var runs = 0;
+      var settingsToken = 'd' * 64;
+      final gateway = await RelayRuntimeGateway.start(
+        runtimeCapabilities: [
+          mobileCommittedAiReviewPreparationCapability,
+          mobileCommittedAiReviewCapability,
+        ],
+        onRequest: (type, payload) {
+          switch (type) {
+            case 'mobile.workspaceGit.aiReviewPrepare':
+              prepares++;
+              expect(payload, selection.toPayload());
+              return receipt()..['reviewToken'] = settingsToken;
+            case 'mobile.workspaceGit.aiReviewGenerate':
+              runs++;
+              expect(payload, {
+                'selection': selection.toPayload(),
+                'reviewToken': settingsToken,
+                'requestToken': generationToken,
+                'confirmed': true,
+              });
+              return generated();
+            default:
+              return null;
+          }
+        },
+      );
+      addTearDown(gateway.dispose);
+      final identity = await RelayIdentityKeyPair.generate();
+      final client = await MobileRuntimeClient.connectRelay(
+        grant: CloudRelayGrant(
+          grant: 'loopback-review-fixture',
+          relayUrl: gateway.relayUrl,
+          expiresIn: 120,
+          accountId: 'fixture-account',
+          runtimeId: gateway.runtimeId,
+          clientId: 'fixture-phone',
+          clientKind: 'mobile',
+          clientKeyVersion: 1,
+          clientPublicKey: base64UrlNoPadding(identity.publicBytes),
+          runtimePublicKey: gateway.runtimePublicKey,
+        ),
+        identity: identity,
+      );
+      addTearDown(client.dispose);
+      await client.authenticateRelay();
+      final cache = MobileCommittedReviewCache.forClient(client);
+      final first = await client.prepareCommittedAiReview(selection);
+      expect(cache.recall(first, 'en'), isNull);
+      expect(runs, 0);
+      final result = await client.generateCommittedAiReview(
+        first,
+        requestToken: generationToken,
+        confirmed: true,
+      ) as MobileCodeReviewResult;
+      expect(result.findings.single.path, 'src/main.rs');
+      cache.remember(first, 'en', result);
+      expect(
+        cache.recall(await client.prepareCommittedAiReview(selection), 'en'),
+        same(result),
+      );
+      settingsToken = 'e' * 64;
+      expect(
+        cache.recall(await client.prepareCommittedAiReview(selection), 'en'),
+        isNull,
+      );
+      expect(prepares, 3);
+      expect(runs, 1);
+    },
+  );
+
   test(
     'generation validates exact preparation, result scope and evidence fields',
     () {
@@ -406,6 +486,7 @@ void main() {
     final clients = <MobileRuntimeClient>[];
     final calls = <(String, Map<String, Object?>)>[];
     var full = true;
+    var prepareToken = 'd' * 64;
     var closing = false;
     server.listen((request) async {
       final socket = await WebSocketTransformer.upgrade(request);
@@ -424,7 +505,8 @@ void main() {
               if (full) mobileCommittedAiReviewCapability,
             ],
           },
-          'mobile.workspaceGit.aiReviewPrepare' => receipt(),
+          'mobile.workspaceGit.aiReviewPrepare' =>
+            (receipt()..['reviewToken'] = prepareToken),
           'mobile.workspaceGit.aiReviewGenerate' => generated(),
           'mobile.workspaceGit.aiReviewProgress' => {
             'requestToken': generationToken,
@@ -486,6 +568,18 @@ void main() {
       confirmed: true,
     ) as MobileCodeReviewResult;
     expect(result.findings.single.title, 'Unexpected return');
+    final cache = MobileCommittedReviewCache.forClient(client);
+    expect(cache.recall(preparation, 'en'), isNull);
+    cache.remember(preparation, 'en', result);
+    final reopened = await client.prepareCommittedAiReview(selection);
+    expect(cache.recall(reopened, 'en'), same(result));
+    prepareToken = 'e' * 64;
+    final revisedSettings = await client.prepareCommittedAiReview(selection);
+    expect(cache.recall(revisedSettings, 'en'), isNull);
+    expect(
+      calls.where((call) => call.$1 == 'mobile.workspaceGit.aiReviewPrepare'),
+      hasLength(3),
+    );
     expect(
       calls
           .singleWhere(

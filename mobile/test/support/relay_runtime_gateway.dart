@@ -17,12 +17,16 @@ final class RelayRuntimeGateway {
     this.runtimeId,
     this.supportsRenewal,
     this.ignoreStatusOnFirstConnection,
+    this.runtimeCapabilities,
+    this.onRequest,
   );
 
   static Future<RelayRuntimeGateway> start({
     String runtimeId = 'runtime-1',
     bool supportsRenewal = false,
     bool ignoreStatusOnFirstConnection = false,
+    List<String> runtimeCapabilities = const [],
+    Map<String, Object?>? Function(String, Map<String, Object?>)? onRequest,
   }) async {
     final identity = await RelayIdentityKeyPair.generate();
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -42,6 +46,8 @@ final class RelayRuntimeGateway {
       runtimeId,
       supportsRenewal,
       ignoreStatusOnFirstConnection,
+      runtimeCapabilities,
+      onRequest,
     );
     return gateway;
   }
@@ -55,6 +61,8 @@ final class RelayRuntimeGateway {
   final String runtimeId;
   final bool supportsRenewal;
   final bool ignoreStatusOnFirstConnection;
+  final List<String> runtimeCapabilities;
+  final Map<String, Object?>? Function(String, Map<String, Object?>)? onRequest;
   int ignoredStatusRequests = 0;
   final List<Map<String, Object?>> hellos = <Map<String, Object?>>[];
   final List<String> renewalOrder = <String>[];
@@ -151,7 +159,8 @@ final class RelayRuntimeGateway {
           continue;
         }
         final payload = request['payload']! as Map<String, Object?>;
-        Map<String, Object?> responsePayload = payload;
+        Map<String, Object?> responsePayload =
+            onRequest?.call(request['type']! as String, payload) ?? payload;
         if (request['type'] == 'mobile.relayAuthorization.renew') {
           renewalOrder.add('runtime');
           if (!runtimeRenewalStarted.isCompleted) {
@@ -174,6 +183,7 @@ final class RelayRuntimeGateway {
                       'binaryFrames': true,
                       'runtimeCapabilities': <String>[
                         if (supportsRenewal) relayRenewalCapability,
+                        ...runtimeCapabilities,
                       ],
                     }
                   : responsePayload,
