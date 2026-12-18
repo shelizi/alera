@@ -1203,6 +1203,54 @@ fn reviewed_diverged_branch_payload_and_deleted_anchor_are_immutable() {
     let weak_snapshot = std::sync::Arc::downgrade(&snapshot);
     drop(snapshot);
     assert!(weak_snapshot.upgrade().is_none());
+
+    // A re-created committed comparison is a cache hit after a fresh settings
+    // gate, unlike the live-only Back to review token. Different inventories,
+    // settings, mode, locale, roots, and file scopes must be disjoint.
+    use crate::reading_diff::{CommittedReviewCache, CommittedReviewKey, ReviewMode};
+    let mut cache = CommittedReviewCache::default();
+    let key = CommittedReviewKey::new(root, &replacement, None).unwrap();
+    cache.insert(key, ReviewMode::CodeReview, 7, "en", original.clone(), 4096);
+    let reopened = repo.find_commit(topic).unwrap();
+    assert_eq!(replacement.target_oid, reopened.id().to_string());
+    let reopened_key = CommittedReviewKey::new(root, &replacement, None).unwrap();
+    assert!(std::sync::Arc::ptr_eq(
+        &cache.lookup(&reopened_key, ReviewMode::CodeReview, 7, "en").unwrap(), &original,
+    ));
+    let selected_key = CommittedReviewKey::new(root, &replacement, Some(deletion)).unwrap();
+    assert!(cache.lookup(&selected_key, ReviewMode::CodeReview, 7, "en").is_none());
+    assert!(cache.lookup(&reopened_key, ReviewMode::ReadingDiff, 7, "en").is_none());
+    assert!(cache.lookup(&reopened_key, ReviewMode::CodeReview, 8, "en").is_none());
+    assert!(cache.lookup(&reopened_key, ReviewMode::CodeReview, 7, "ja").is_none());
+    let mut reduced = (*replacement).clone();
+    reduced.files.remove(deletion);
+    let limited = CommittedReviewKey::new(root, &reduced, None).unwrap();
+    assert!(cache.lookup(&limited, ReviewMode::CodeReview, 7, "en").is_none());
+    let other_root = CommittedReviewKey::new(&root.join("other"), &replacement, None).unwrap();
+    assert!(cache.lookup(&other_root, ReviewMode::CodeReview, 7, "en").is_none());
+    let moved = compare_branch_range(root, "refs/heads/base", "refs/heads/topic").unwrap();
+    assert!(CommittedReviewKey::new(root, &moved, None)
+        .is_none_or(|moved| cache.lookup(&moved, ReviewMode::CodeReview, 7, "en").is_none()));
+    cache.remove(&reopened_key, ReviewMode::CodeReview);
+    assert!(cache.lookup(&reopened_key, ReviewMode::CodeReview, 7, "en").is_none());
+    // Oversized successes remain usable live without entering the cache.
+    cache.insert(reopened_key, ReviewMode::CodeReview, 7, "en", original.clone(), 8 * 1024 * 1024);
+    let key = CommittedReviewKey::new(root, &replacement, None).unwrap();
+    assert!(cache.lookup(&key, ReviewMode::CodeReview, 7, "en").is_none());
+    // LRU bookkeeping includes retained key/answer bytes. Touch the first
+    // of eight entries and ensure that the second is the one evicted.
+    let indexed_key = |index: usize| CommittedReviewKey::new(
+        &root.join(format!("fixture-{index}")), &replacement, None,
+    ).unwrap();
+    for i in 0..8 {
+        cache.insert(indexed_key(i), ReviewMode::CodeReview, 7, "en", original.clone(), 4096);
+    }
+    assert!(cache.lookup(&indexed_key(0), ReviewMode::CodeReview, 7, "en").is_some());
+    cache.insert(indexed_key(8), ReviewMode::CodeReview, 7, "en", original.clone(), 4096);
+    assert!(cache.lookup(&indexed_key(1), ReviewMode::CodeReview, 7, "en").is_none());
+    assert!(cache.lookup(&indexed_key(0), ReviewMode::CodeReview, 7, "en").is_some());
+    cache.clear();
+    assert!(cache.lookup(&indexed_key(8), ReviewMode::CodeReview, 7, "en").is_none());
     assert_eq!(calls, 1);
     assert_eq!(repo.head().unwrap().target(), Some(base));
     assert_eq!(std::fs::read(repo.path().join("index")).unwrap(), index_before);

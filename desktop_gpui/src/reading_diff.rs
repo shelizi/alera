@@ -454,6 +454,133 @@ impl ReviewMode {
     }
 }
 
+const MAX_REOPEN_RESULTS: usize = 8;
+const MAX_REOPEN_BYTES: usize = 8 * 1024 * 1024;
+
+/// Identity of one committed projection. Never use live branch names or an
+/// index alone: the same ordinal can identify an unrelated file in another scope.
+#[derive(Debug, PartialEq, Eq)]
+pub struct CommittedReviewKey {
+    root: std::path::PathBuf,
+    source: String,
+    target: String,
+    merge_base: String,
+    basis: crate::git_branch_compare::ComparisonBasis,
+    direction: crate::git_branch_compare::CompareDirection,
+    files: Vec<ComparedFile>,
+    selected: Option<usize>,
+}
+
+impl CommittedReviewKey {
+    pub fn new(
+        root: &std::path::Path,
+        snapshot: &crate::git_branch_compare::BranchFileComparison,
+        selected: Option<usize>,
+    ) -> Option<Self> {
+        if !root.is_absolute() || snapshot.files.is_empty()
+            || selected.is_some_and(|index| index >= snapshot.files.len())
+        {
+            return None;
+        }
+        Some(Self {
+            root: root.to_path_buf(),
+            source: snapshot.source_oid.clone(),
+            target: snapshot.target_oid.clone(),
+            merge_base: snapshot.merge_base_oid.clone(),
+            basis: snapshot.basis,
+            direction: snapshot.direction,
+            files: snapshot.files.clone(),
+            selected,
+        })
+    }
+
+    fn heap_bytes(&self) -> usize {
+        self.root.capacity() + self.source.capacity() + self.target.capacity()
+            + self.merge_base.capacity()
+            + self.files.capacity() * std::mem::size_of::<ComparedFile>()
+            + self.files.iter().map(|f| {
+                f.old_path.as_ref().map_or(0, std::path::PathBuf::capacity)
+                    + f.new_path.as_ref().map_or(0, std::path::PathBuf::capacity)
+            }).sum::<usize>()
+    }
+}
+
+struct ReopenEntry<T> {
+    key: CommittedReviewKey,
+    mode: ReviewMode,
+    revision: i64,
+    locale: &'static str,
+    result: T,
+    bytes: usize,
+}
+
+/// Workbench-owned, successful committed results only. This does not retain
+/// a comparison ticket, prepared request, or original patch.
+pub struct CommittedReviewCache<T> {
+    entries: std::collections::VecDeque<ReopenEntry<T>>,
+    bytes: usize,
+}
+
+impl<T> Default for CommittedReviewCache<T> {
+    fn default() -> Self {
+        Self { entries: Default::default(), bytes: 0 }
+    }
+}
+
+impl<T: Clone> CommittedReviewCache<T> {
+    pub fn lookup(
+        &mut self,
+        key: &CommittedReviewKey,
+        mode: ReviewMode,
+        revision: i64,
+        locale: &'static str,
+    ) -> Option<T> {
+        let index = self.entries.iter().position(|e| {
+            &e.key == key && e.mode == mode && e.revision == revision && e.locale == locale
+        })?;
+        let entry = self.entries.remove(index)?;
+        let result = entry.result.clone();
+        self.entries.push_back(entry);
+        Some(result)
+    }
+
+    pub fn insert(
+        &mut self,
+        key: CommittedReviewKey,
+        mode: ReviewMode,
+        revision: i64,
+        locale: &'static str,
+        result: T,
+        result_heap_bytes: usize,
+    ) {
+        self.remove(&key, mode);
+        let bytes = result_heap_bytes.saturating_add(key.heap_bytes())
+            .saturating_add(std::mem::size_of::<ReopenEntry<T>>());
+        if bytes > MAX_REOPEN_BYTES {
+            return;
+        }
+        while self.entries.len() >= MAX_REOPEN_RESULTS || self.bytes + bytes > MAX_REOPEN_BYTES {
+            let entry = self.entries.pop_front().expect("a cache over capacity has entries");
+            self.bytes -= entry.bytes;
+        }
+        self.entries.push_back(ReopenEntry { key, mode, revision, locale, result, bytes });
+        self.bytes += bytes;
+    }
+
+    pub fn remove(&mut self, key: &CommittedReviewKey, mode: ReviewMode) {
+        if let Some(i) = self.entries.iter().position(|e| &e.key == key && e.mode == mode) {
+            if let Some(entry) = self.entries.remove(i) {
+                self.bytes -= entry.bytes;
+            }
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.bytes = 0;
+    }
+}
+
 /// A single reviewed comparison to return to, tied to the original live snapshot.
 pub struct ScopedReviewReturn<S, T> {
     snapshot: std::sync::Weak<S>,

@@ -1278,6 +1278,7 @@ struct Workbench {
     git_diff_loading: bool,
     git_diff_request: u64,
     git_reading: native_branch_range_ui::reading_ui::Reading,
+    git_reading_reopen: native_branch_range_ui::reading_ui::ReadingReopenCache,
     git_file_diff_paging: Option<GitFileDiffPaging>,
     git_file_compare_ticket: u64,
     git_file_compare_result: Option<(
@@ -8186,6 +8187,7 @@ impl Workbench {
         self.mcp_host_workspaces_loading = false;
         self.mcp_host_workspaces_request = self.mcp_host_workspaces_request.wrapping_add(1);
         self.workspace_generation = self.workspace_generation.wrapping_add(1);
+        self.git_reading_reopen.clear();
         self.project_settings_request = self.project_settings_request.wrapping_add(1);
         self.project_settings_mutation_request =
             self.project_settings_mutation_request.wrapping_add(1);
@@ -20578,6 +20580,7 @@ fn main() {
                             git_diff_loading: false,
                             git_diff_request: 0,
                             git_reading: Default::default(),
+                            git_reading_reopen: Default::default(),
                             git_file_diff_paging: None,
                             git_file_compare_ticket: 0,
                             git_file_compare_result: None,
