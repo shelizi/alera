@@ -1055,3 +1055,254 @@ fn diff_all_and_raw_diff_cover_all_changed_files_and_keep_file_headers() {
     assert!(raw_one_str.contains("a.txt"));
     assert!(!raw_one_str.contains("diff --git a/b.txt"));
 }
+
+#[test]
+fn reviewed_diverged_branch_payload_and_deleted_anchor_are_immutable() {
+    use alera_core::reading_diff::committed_review::{changed_anchors, Side};
+    use std::sync::atomic::AtomicBool;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut options = git2::RepositoryInitOptions::new();
+    options.initial_head("base");
+    let repo = Repository::init_opts(root, &options).unwrap();
+    let signature = Signature::now("Test", "test@example.invalid").unwrap();
+    let common_text = "stable contents for rename detection\n";
+    let deleted_text = "deleted line stays on the old side\n";
+    let commit = |reference: &str, parent: Option<Oid>, files: &[(&str, &str)]| {
+        let mut builder = repo.treebuilder(None).unwrap();
+        for (path, contents) in files {
+            builder
+                .insert(path, repo.blob(contents.as_bytes()).unwrap(), 0o100644)
+                .unwrap();
+        }
+        let tree = repo.find_tree(builder.write().unwrap()).unwrap();
+        let parent = parent.map(|oid| repo.find_commit(oid).unwrap());
+        let parents = parent.iter().collect::<Vec<_>>();
+        repo.commit(Some(reference), &signature, &signature, reference, &tree, &parents)
+            .unwrap()
+    };
+    let common = commit(
+        "refs/heads/base",
+        None,
+        &[("old-name.txt", common_text), ("removed.txt", deleted_text)],
+    );
+    let base = commit(
+        "refs/heads/base",
+        Some(common),
+        &[
+            ("old-name.txt", common_text),
+            ("removed.txt", deleted_text),
+            ("base-only.txt", "base-only committed change\n"),
+        ],
+    );
+    let topic = commit(
+        "refs/heads/topic",
+        Some(common),
+        &[("renamed.txt", common_text)],
+    );
+    repo.set_head("refs/heads/base").unwrap();
+    std::fs::write(root.join("old-name.txt"), "DIRTY_WORKTREE_SENTINEL\n").unwrap();
+    std::fs::write(root.join("base-only.txt"), "DIRTY_INDEX_SENTINEL\n").unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(Path::new("base-only.txt")).unwrap();
+    index.write().unwrap();
+    let index_before = std::fs::read(repo.path().join("index")).unwrap();
+
+    let range = compare_branch_range(root, "refs/heads/base", "refs/heads/topic").unwrap();
+    let tips = compare_branch_trees(root, "topic", CompareDirection::CurrentToSelected).unwrap();
+    assert_eq!(range.basis, ComparisonBasis::MergeBase);
+    assert_eq!(range.source_oid, common.to_string());
+    assert_eq!(tips.basis, ComparisonBasis::BranchTips);
+    assert_eq!(tips.source_oid, base.to_string());
+    assert_eq!(range.target_oid, topic.to_string());
+    assert_eq!(tips.target_oid, topic.to_string());
+    assert!(range.files.iter().any(|file| {
+        file.old_path.as_deref() == Some(Path::new("old-name.txt"))
+            && file.new_path.as_deref() == Some(Path::new("renamed.txt"))
+    }));
+    let deletion = range
+        .files
+        .iter()
+        .position(|file| file.status == "D" && file.old_path.as_deref() == Some(Path::new("removed.txt")))
+        .unwrap();
+
+    // A branch moving after consent must not replace the pinned comparison.
+    repo.reference("refs/heads/topic", base, true, "synthetic move")
+        .unwrap();
+    let cancel = AtomicBool::new(false);
+    let all = raw_compared_diff_cancellable(root, &range, None, &cancel).unwrap();
+    let one = raw_compared_diff_cancellable(root, &range, Some(deletion), &cancel).unwrap();
+    let tips = raw_compared_diff_cancellable(root, &tips, None, &cancel).unwrap();
+    let all = std::str::from_utf8(&all).unwrap();
+    let one = std::str::from_utf8(&one).unwrap();
+    let tips = std::str::from_utf8(&tips).unwrap();
+    assert!(all.contains("renamed.txt") && all.contains("removed.txt"));
+    assert!(!all.contains("base-only.txt") && tips.contains("base-only.txt"));
+    assert!(one.contains("removed.txt") && !one.contains("renamed.txt"));
+    for raw in [all, one, tips] {
+        assert!(!raw.contains("DIRTY_"));
+    }
+
+    let anchors = changed_anchors(all.as_bytes()).unwrap();
+    let removed = anchors.values().find(|anchor| {
+        anchor.path == "removed.txt" && anchor.side == Side::Before
+    }).unwrap();
+    let mut calls = 0;
+    let review = crate::reading_diff::generate_code_review(
+        all.as_bytes(),
+        65536,
+        Some("en"),
+        &cancel,
+        |prompt, _| {
+            calls += 1;
+            assert!(prompt.contains("removed.txt"));
+            assert!(!prompt.contains("DIRTY_") && !prompt.contains("base-only.txt"));
+            Ok(serde_json::json!({
+                "summary": "A line was removed.",
+                "findings": [{
+                    "severity": "low",
+                    "row": removed.row,
+                    "title": "Deletion changes behavior",
+                    "explanation": "This fixture removed the old line.",
+                    "suggestion": "Review the removed behavior."
+                }]
+            })
+            .to_string())
+        },
+    )
+    .unwrap();
+    assert_eq!(calls, 1);
+    assert_eq!(review.findings[0].anchor.path, "removed.txt");
+    assert_eq!(review.findings[0].anchor.side, Side::Before);
+    assert_eq!(review.findings[0].anchor.line, 1);
+    let finding = &review.findings[0].anchor;
+    assert_eq!(crate::reading_diff::finding_file_index(&range.files, None, finding), Some(deletion));
+    let rows = crate::git_file_split_diff::align_git_file_patch(one).rows;
+    let split_row = crate::reading_diff::finding_split_row(&rows, finding).unwrap();
+    assert_eq!(rows[split_row].old.as_ref().unwrap().text, finding.evidence);
+    assert!(rows[split_row].new.is_none());
+    let unified = crate::git_file_split_diff::project_unified_patch(one, &rows).unwrap();
+    let unified_row = crate::reading_diff::finding_unified_row(&unified, finding).unwrap();
+    assert_eq!(unified[unified_row].cell.line, 1);
+
+    // Back to review uses the already reviewed All Changes result, never a
+    // new agent request or a lookalike snapshot with a different lifetime.
+    let snapshot = std::sync::Arc::new(range);
+    let original = std::sync::Arc::new(review);
+    let retained = crate::reading_diff::ScopedReviewReturn::new(
+        &snapshot, 7, "en", (original.clone(), Some(alera_core::reading_diff::committed_review::Severity::High)),
+    );
+    let (returned, filter) = retained.result(&snapshot, 7, "en").unwrap();
+    assert!(std::sync::Arc::ptr_eq(returned, &original));
+    assert_eq!(*filter, Some(alera_core::reading_diff::committed_review::Severity::High));
+    assert!(retained.result(&snapshot, 8, "en").is_none());
+    assert!(retained.result(&snapshot, 7, "ja").is_none());
+    let replacement = std::sync::Arc::new((*snapshot).clone());
+    assert!(retained.result(&replacement, 7, "en").is_none());
+    let weak_snapshot = std::sync::Arc::downgrade(&snapshot);
+    drop(snapshot);
+    assert!(weak_snapshot.upgrade().is_none());
+
+    // A re-created committed comparison is a cache hit after a fresh settings
+    // gate, unlike the live-only Back to review token. Different inventories,
+    // settings, mode, locale, roots, and file scopes must be disjoint.
+    use crate::reading_diff::{CommittedReviewCache, CommittedReviewKey, ReviewMode};
+    let mut cache = CommittedReviewCache::default();
+    let key = CommittedReviewKey::new(root, &replacement, None).unwrap();
+    cache.insert(key, ReviewMode::CodeReview, 7, "en", original.clone(), 4096);
+    let reopened = repo.find_commit(topic).unwrap();
+    assert_eq!(replacement.target_oid, reopened.id().to_string());
+    let reopened_key = CommittedReviewKey::new(root, &replacement, None).unwrap();
+    assert!(std::sync::Arc::ptr_eq(
+        &cache.lookup(&reopened_key, ReviewMode::CodeReview, 7, "en").unwrap(), &original,
+    ));
+    let selected_key = CommittedReviewKey::new(root, &replacement, Some(deletion)).unwrap();
+    assert!(cache.lookup(&selected_key, ReviewMode::CodeReview, 7, "en").is_none());
+    assert!(cache.lookup(&reopened_key, ReviewMode::ReadingDiff, 7, "en").is_none());
+    assert!(cache.lookup(&reopened_key, ReviewMode::CodeReview, 8, "en").is_none());
+    assert!(cache.lookup(&reopened_key, ReviewMode::CodeReview, 7, "ja").is_none());
+    let mut reduced = (*replacement).clone();
+    reduced.files.remove(deletion);
+    let limited = CommittedReviewKey::new(root, &reduced, None).unwrap();
+    assert!(cache.lookup(&limited, ReviewMode::CodeReview, 7, "en").is_none());
+    let other_root = CommittedReviewKey::new(&root.join("other"), &replacement, None).unwrap();
+    assert!(cache.lookup(&other_root, ReviewMode::CodeReview, 7, "en").is_none());
+    let moved = compare_branch_range(root, "refs/heads/base", "refs/heads/topic").unwrap();
+    assert!(CommittedReviewKey::new(root, &moved, None)
+        .is_none_or(|moved| cache.lookup(&moved, ReviewMode::CodeReview, 7, "en").is_none()));
+    cache.remove(&reopened_key, ReviewMode::CodeReview);
+    assert!(cache.lookup(&reopened_key, ReviewMode::CodeReview, 7, "en").is_none());
+    // Oversized successes remain usable live without entering the cache.
+    cache.insert(reopened_key, ReviewMode::CodeReview, 7, "en", original.clone(), 8 * 1024 * 1024);
+    let key = CommittedReviewKey::new(root, &replacement, None).unwrap();
+    assert!(cache.lookup(&key, ReviewMode::CodeReview, 7, "en").is_none());
+    // LRU bookkeeping includes retained key/answer bytes. Touch the first
+    // of eight entries and ensure that the second is the one evicted.
+    let indexed_key = |index: usize| CommittedReviewKey::new(
+        &root.join(format!("fixture-{index}")), &replacement, None,
+    ).unwrap();
+    for i in 0..8 {
+        cache.insert(indexed_key(i), ReviewMode::CodeReview, 7, "en", original.clone(), 4096);
+    }
+    assert!(cache.lookup(&indexed_key(0), ReviewMode::CodeReview, 7, "en").is_some());
+    cache.insert(indexed_key(8), ReviewMode::CodeReview, 7, "en", original.clone(), 4096);
+    assert!(cache.lookup(&indexed_key(1), ReviewMode::CodeReview, 7, "en").is_none());
+    assert!(cache.lookup(&indexed_key(0), ReviewMode::CodeReview, 7, "en").is_some());
+    cache.clear();
+    assert!(cache.lookup(&indexed_key(8), ReviewMode::CodeReview, 7, "en").is_none());
+    assert_eq!(calls, 1);
+    assert_eq!(repo.head().unwrap().target(), Some(base));
+    assert_eq!(std::fs::read(repo.path().join("index")).unwrap(), index_before);
+    assert_eq!(
+        std::fs::read_to_string(root.join("old-name.txt")).unwrap(),
+        "DIRTY_WORKTREE_SENTINEL\n"
+    );
+}
+
+#[test]
+fn scoped_comparison_never_previews_or_sends_unlisted_files() {
+    use std::sync::atomic::AtomicBool;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let repo = Repository::init(root).unwrap();
+    std::fs::create_dir_all(root.join("visible")).unwrap();
+    std::fs::create_dir_all(root.join("sibling")).unwrap();
+    commit_file(&repo, root, "visible/a.txt", "visible base\n", "visible base");
+    commit_file(&repo, root, "sibling/a.txt", "sibling base\n", "sibling base");
+    repo.branch("fixture-base", &repo.head().unwrap().peel_to_commit().unwrap(), false)
+        .unwrap();
+    commit_file(&repo, root, "visible/a.txt", "visible changed\n", "visible changed");
+    commit_file(&repo, root, "sibling/a.txt", "OUT_OF_SCOPE_SENTINEL\n", "sibling changed");
+    repo.branch("fixture-topic", &repo.head().unwrap().peel_to_commit().unwrap(), false)
+        .unwrap();
+    let (comparison_root, mut snapshot) = compare_mcp_ref_range(
+        root,
+        "fixture-base",
+        "fixture-topic",
+        Some("visible"),
+    )
+    .unwrap();
+    assert_eq!(snapshot.files.len(), 1);
+    assert_eq!(
+        snapshot.files[0].new_path.as_deref(),
+        Some(Path::new("visible/a.txt"))
+    );
+
+    let cancel = AtomicBool::new(false);
+    let preview = diff_all_compared_files_cancellable(&comparison_root, &snapshot, &cancel).unwrap();
+    let patch = raw_compared_diff_cancellable(&comparison_root, &snapshot, None, &cancel).unwrap();
+    let patch = std::str::from_utf8(&patch).unwrap();
+    for text in [&*preview, patch] {
+        assert!(text.contains("visible/a.txt"));
+        assert!(text.contains("+visible changed"));
+        assert!(!text.contains("sibling/a.txt"));
+        assert!(!text.contains("OUT_OF_SCOPE_SENTINEL"));
+    }
+
+    // If the exact approved delta is unavailable, do not return a partial
+    // or broader preview/AI patch just because its path is familiar.
+    snapshot.files[0].status = "D";
+    assert!(diff_all_compared_files_cancellable(&comparison_root, &snapshot, &cancel).is_err());
+    assert!(raw_compared_diff_cancellable(&comparison_root, &snapshot, None, &cancel).is_err());
+}

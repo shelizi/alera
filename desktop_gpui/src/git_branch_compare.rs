@@ -958,6 +958,47 @@ fn full_comparison_diff<'repo>(
     Ok(diff)
 }
 
+// Recomputing a full immutable patch must never expand the file inventory
+// confirmed during comparison discovery. Scoped MCP comparisons can contain
+// only one subdirectory of the same repository.
+type InventoryKey<'a> = (Option<&'a Path>, Option<&'a Path>, &'static str);
+
+fn delta_inventory_key<'a>(delta: &git2::DiffDelta<'a>) -> InventoryKey<'a> {
+    (delta.old_file().path(), delta.new_file().path(), status(delta.status()))
+}
+
+fn checked_comparison_inventory<'a>(
+    comparison: &'a BranchFileComparison,
+    diff: &git2::Diff<'_>,
+    check: &impl Fn() -> Result<(), String>,
+) -> Result<std::collections::HashSet<InventoryKey<'a>>, String> {
+    let mut inventory = std::collections::HashSet::with_capacity(comparison.files.len());
+    for file in &comparison.files {
+        check()?;
+        let old = file.old_path.as_deref();
+        let new = file.new_path.as_deref();
+        if [old, new].into_iter().flatten().any(|path| !safe_git_path(path))
+            || !inventory.insert((old, new, file.status))
+        {
+            return Err("Invalid Git comparison file inventory".into());
+        }
+    }
+    let mut matched = std::collections::HashSet::with_capacity(inventory.len());
+    for delta in diff.deltas() {
+        check()?;
+        let key = delta_inventory_key(&delta);
+        if inventory.contains(&key) && !matched.insert(key) {
+            return Err("Duplicate Git comparison delta".into());
+        }
+    }
+    if matched.len() != inventory.len() {
+        // Scope can change how libgit2 pairs renames. If the reconstructed
+        // patch cannot match the approved delta, fail rather than widen.
+        return Err("Comparison file inventory changed; refresh or select individual files".into());
+    }
+    Ok(inventory)
+}
+
 /// Show a bounded multi-file patch across all changed files in the pinned
 /// immutable comparison, never touching the working tree or index.
 pub fn diff_all_compared_files_cancellable(
@@ -982,15 +1023,19 @@ pub fn diff_all_compared_files_cancellable(
     check()?;
     let diff = full_comparison_diff(&repo, source.as_ref(), &target, &check)?;
     check()?;
+    let inventory = checked_comparison_inventory(comparison, &diff, &check)?;
     let mut result = format!(
         "{}\nAll changes ({})\n\n",
         comparison.title(),
         comparison.files.len()
     );
     let mut truncated = false;
-    let printed = diff.print(DiffFormat::Patch, |_, _, line| {
+    let printed = diff.print(DiffFormat::Patch, |delta, _, line| {
         if cancelled() {
             return false;
+        }
+        if !inventory.contains(&delta_inventory_key(&delta)) {
+            return true;
         }
         if result.len() >= MAX_ALL_PREVIEW_BYTES {
             truncated = true;
@@ -1065,11 +1110,14 @@ pub fn raw_compared_diff_cancellable(
         full_comparison_diff(&repo, source.as_ref(), &target, &check)?
     };
     check()?;
-    if let Some(selected) = selected {
+    let inventory = if let Some(selected) = selected {
         if !diff.deltas().any(|delta| matches_delta(selected, &delta)) {
             return Err("Comparison file changed; refresh before preview".into());
         }
-    }
+        None
+    } else {
+        Some(checked_comparison_inventory(comparison, &diff, &check)?)
+    };
     let mut out = Vec::new();
     let mut exceeded = false;
     let printed = diff.print(DiffFormat::Patch, |delta, _, line| {
@@ -1080,6 +1128,12 @@ pub fn raw_compared_diff_cancellable(
             if !matches_delta(selected, &delta) {
                 return true;
             }
+        }
+        if inventory
+            .as_ref()
+            .is_some_and(|inventory| !inventory.contains(&delta_inventory_key(&delta)))
+        {
+            return true;
         }
         let extra = usize::from(matches!(line.origin(), '+' | '-' | ' ')) + line.content().len();
         if out.len().saturating_add(extra) > MAX_RAW_AI_DIFF_BYTES {

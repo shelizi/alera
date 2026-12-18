@@ -252,6 +252,12 @@ impl Workbench {
         );
         viewport.horizontal.set_compact(compact_code);
         let find = self.compare_find(key, &viewport, window, cx);
+        if !full {
+            self.apply_review_finding_jump(owner, |anchor| {
+                alera_gpui_desktop::reading_diff::finding_split_row(&rows, anchor)
+                    .is_some_and(|row| viewport.reveal_review_source(row))
+            }, cx);
+        }
         let navigation = self.render_compare_navigation(key, &viewport, &find, &scope, cx);
         let find_bar = render_compare_find_toolbar(&find, &viewport, &scope, self.settings_menu_locale, window, cx);
         let horizontal = viewport.horizontal.clone();
@@ -405,6 +411,10 @@ impl Workbench {
         );
         viewport.horizontal.set_compact(compact_code);
         let find = self.compare_find(key, &viewport, window, cx);
+        self.apply_review_finding_jump(owner, |anchor| {
+            alera_gpui_desktop::reading_diff::finding_unified_row(&rows, anchor)
+                .is_some_and(|row| viewport.reveal_review_source(row))
+        }, cx);
         let navigation = self.render_compare_navigation(key, &viewport, &find, &scope, cx);
         let find_bar = render_compare_find_toolbar(&find, &viewport, &scope, self.settings_menu_locale, window, cx);
         let horizontal = viewport.horizontal.clone();

@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/application/mobile_committed_review_cache.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart'
     show MobileGitDiffArea;
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
@@ -195,6 +197,7 @@ class _MobileGitAiReviewPanelState extends State<MobileGitAiReviewPanel>
   bool _polling = false;
   Timer? _timer;
   int _epoch = 0;
+  String? _locale;
   List<String> _readingLines = const [];
   List<List<String>> _workingLines = const [];
 
@@ -204,7 +207,28 @@ class _MobileGitAiReviewPanelState extends State<MobileGitAiReviewPanel>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_prepare());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final locale = resolveMobileLocale(
+      MobileAppLanguage.system,
+      Localizations.maybeLocaleOf(context),
+    ).toLanguageTag();
+    final previous = _locale;
+    _locale = locale;
+    if (previous == null) {
+      unawaited(_prepare());
+    } else if (previous != locale && (_result != null || _running)) {
+      _retire(widget.client);
+      unawaited(_prepare());
+    }
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    MobileCommittedReviewCache.forClient(widget.client).clear();
   }
 
   @override
@@ -276,7 +300,7 @@ class _MobileGitAiReviewPanelState extends State<MobileGitAiReviewPanel>
   bool _current(int epoch, MobileCommittedAiReviewClient client) =>
       mounted && epoch == _epoch && identical(client, widget.client);
 
-  Future<void> _prepare() async {
+  Future<void> _prepare({bool restoreResult = true}) async {
     if (_running) return;
     final epoch = ++_epoch;
     final client = widget.client;
@@ -297,7 +321,12 @@ class _MobileGitAiReviewPanelState extends State<MobileGitAiReviewPanel>
       }
       final prepared = await client.prepareCommittedAiReview(widget.selection);
       if (!_current(epoch, client)) return;
-      setState(() => _preparation = prepared);
+      final cached = MobileCommittedReviewCache.forClient(client)
+          .recall(prepared, _locale!);
+      setState(() {
+        _preparation = prepared;
+        if (restoreResult && cached != null) _showResult(cached);
+      });
     } catch (_) {
       if (!_current(epoch, client)) return;
       setState(() {
@@ -328,6 +357,30 @@ class _MobileGitAiReviewPanelState extends State<MobileGitAiReviewPanel>
     }
   }
 
+  void _showResult(MobileCommittedAiReviewResult result) {
+    _result = result;
+    _readingLines =
+        result is MobileReadingDiffResult && result.readingDiff.isNotEmpty
+        ? const LineSplitter().convert(result.readingDiff)
+        : const [];
+    _workingLines = result is MobileWorkingTreeReadingDiffResult
+        ? result.sections
+              .map(
+                (section) => const LineSplitter().convert(section.readingDiff),
+              )
+              .toList(growable: false)
+        : const [];
+  }
+
+  void _prepareAgain() => unawaited(_prepare(restoreResult: false));
+
+  void _clearResult() {
+    if (_preparation case final prepared?) {
+      MobileCommittedReviewCache.forClient(widget.client).forget(prepared);
+    }
+    unawaited(_prepare());
+  }
+
   Future<void> _generate() async {
     final preparation = _preparation;
     if (_running || _preparing || preparation == null || _result != null) {
@@ -336,6 +389,7 @@ class _MobileGitAiReviewPanelState extends State<MobileGitAiReviewPanel>
     final epoch = ++_epoch;
     final client = widget.client;
     final token = newMobileCommittedAiReviewToken();
+    final locale = _locale!;
     setState(() {
       _runToken = token;
       _progress = null;
@@ -352,22 +406,15 @@ class _MobileGitAiReviewPanelState extends State<MobileGitAiReviewPanel>
         requestToken: token,
         confirmed: true,
       );
-      if (!_current(epoch, client) || _runToken != token) return;
-      setState(() {
-        _result = result;
-        _readingLines =
-            result is MobileReadingDiffResult && result.readingDiff.isNotEmpty
-            ? const LineSplitter().convert(result.readingDiff)
-            : const [];
-        _workingLines = result is MobileWorkingTreeReadingDiffResult
-            ? result.sections
-                  .map(
-                    (section) =>
-                        const LineSplitter().convert(section.readingDiff),
-                  )
-                  .toList(growable: false)
-            : const [];
-      });
+      if (!_current(epoch, client) || _runToken != token || _locale != locale) {
+        return;
+      }
+      if (!preparation.matches(result.preparation)) {
+        throw const FormatException('AI review preparation changed.');
+      }
+      MobileCommittedReviewCache.forClient(client)
+          .remember(preparation, locale, result);
+      setState(() => _showResult(result));
     } catch (error) {
       if (!_current(epoch, client) || _runToken != token) return;
       setState(() {
@@ -740,26 +787,37 @@ class _MobileGitAiReviewPanelState extends State<MobileGitAiReviewPanel>
           padding: AleraTokens.contentPadding,
           child: SizedBox(
             width: double.infinity,
-            child: _running
-                ? OutlinedButton.icon(
-                    onPressed: _cancel,
-                    icon: const Icon(Icons.stop_circle_outlined),
-                    label: const MobileText('Cancel review'),
-                  )
-                : FilledButton(
-                    onPressed: _preparing
-                        ? null
-                        : preparation == null || result != null
-                        ? () => unawaited(_prepare())
-                        : () => unawaited(_generate()),
-                    child: Text(
-                      result != null
-                          ? mobileText(context, 'Prepare again')
-                          : preparation == null
-                          ? mobileText(context, 'Retry preparation')
-                          : mobileText(context, 'Run review'),
-                    ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _running
+                    ? OutlinedButton.icon(
+                        onPressed: _cancel,
+                        icon: const Icon(Icons.stop_circle_outlined),
+                        label: const MobileText('Cancel review'),
+                      )
+                    : FilledButton(
+                        onPressed: _preparing
+                            ? null
+                            : preparation == null || result != null
+                            ? _prepareAgain
+                            : () => unawaited(_generate()),
+                        child: Text(
+                          result != null
+                              ? mobileText(context, 'Prepare again')
+                              : preparation == null
+                              ? mobileText(context, 'Retry preparation')
+                              : mobileText(context, 'Run review'),
+                        ),
+                      ),
+                if (result != null && widget.selection.workingTreeArea == null)
+                  TextButton(
+                    onPressed: _clearResult,
+                    child: const MobileText('Clear'),
                   ),
+              ],
+            ),
           ),
         ),
       ],

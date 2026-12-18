@@ -2,22 +2,16 @@ use super::*;
 use alera_core::native_ai_assist_contract::{
     NativeAiAssistOperation::ReadingDiff, NativeAiAssistSnapshot,
 };
-use alera_core::reading_diff::committed_review::{ReviewResult, Severity, Side};
+use alera_core::reading_diff::committed_review::{Anchor, ReviewResult, Severity, Side};
+use crate::native_git_compare_viewport::CompareViewportOwner;
 use alera_gpui_desktop::{
     git_branch_compare::{raw_compared_diff_cancellable, BranchFileComparison},
     native_i18n::{tr, UiLocale},
-    reading_diff::{generate, generate_code_review},
+    reading_diff::{finding_file_index, generate, generate_code_review, CommittedReviewCache, CommittedReviewKey, ReviewMode as AiMode, ReviewResultSlots, ScopedReviewReturn},
     runtime_bridge::RuntimeCliBridge,
     visual_tokens::{AGENT_BLOCKED, BORDER, MUTED, PANEL, TEXT},
 };
 use std::sync::atomic::{AtomicBool, Ordering};
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum AiMode {
-    #[default]
-    ReadingDiff,
-    CodeReview,
-}
 
 enum AiSource {
     Inline(Vec<u8>),
@@ -28,7 +22,17 @@ enum AiSource {
     },
 }
 
-enum AiResult {
+impl AiSource {
+    fn cache_key(&self) -> Option<CommittedReviewKey> {
+        match self {
+            Self::Committed { root, snapshot, index } => CommittedReviewKey::new(root, snapshot, *index),
+            Self::Inline(_) => None,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) enum AiResult {
     Reading {
         summary: String,
         lines: Arc<Vec<String>>,
@@ -36,16 +40,74 @@ enum AiResult {
     CodeReview(Arc<ReviewResult>),
 }
 
-#[derive(Default)]
+pub(crate) type ReadingReopenCache = CommittedReviewCache<AiResult>;
+
+impl AiResult {
+    fn heap_bytes(&self) -> usize {
+        const ARC_COUNTS: usize = 2 * std::mem::size_of::<usize>();
+        fn strings(values: &Vec<String>) -> usize {
+            values.capacity() * std::mem::size_of::<String>()
+                + values.iter().map(String::capacity).sum::<usize>()
+        }
+        match self {
+            Self::Reading { summary, lines } => summary.capacity() + ARC_COUNTS
+                + std::mem::size_of::<Vec<String>>() + strings(lines),
+            Self::CodeReview(review) => ARC_COUNTS + std::mem::size_of::<ReviewResult>()
+                + strings(&review.summaries)
+                + review.findings.capacity() * std::mem::size_of::<alera_core::reading_diff::committed_review::Finding>()
+                + review.findings.iter().map(|f| f.anchor.path.capacity() + f.anchor.evidence.capacity()
+                    + f.title.capacity() + f.explanation.capacity() + f.suggestion.capacity()).sum::<usize>(),
+        }
+    }
+}
+
+type ReviewReturn = ScopedReviewReturn<BranchFileComparison, (Arc<ReviewResult>, Option<Severity>)>;
+
 pub(crate) struct Reading {
     stop: Arc<AtomicBool>,
     pending: bool,
     mode: AiMode,
     review: Option<(RuntimeCliBridge, NativeAiAssistSnapshot)>,
-    result: Option<AiResult>,
+    reviewed_locale: Option<&'static str>,
+    results: ReviewResultSlots<AiResult>,
     show: bool,
     severity_filter: Option<Severity>,
     failure: Option<String>,
+    finding_jump: Option<Anchor>,
+    review_return: Option<Arc<ReviewReturn>>,
+}
+
+impl Default for Reading {
+    fn default() -> Self {
+        Self {
+            stop: Arc::new(AtomicBool::new(false)),
+            pending: false,
+            mode: AiMode::ReadingDiff,
+            review: None,
+            reviewed_locale: None,
+            results: ReviewResultSlots::default(),
+            show: false,
+            severity_filter: None,
+            failure: None,
+            finding_jump: None,
+            review_return: None,
+        }
+    }
+}
+
+impl Reading {
+    fn clear_request(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        self.stop = Arc::new(AtomicBool::new(false));
+        self.pending = false;
+        self.review = None;
+        self.reviewed_locale = None;
+        self.failure = None;
+    }
+
+    fn current_result(&self) -> Option<&AiResult> {
+        self.results.get(self.mode)
+    }
 }
 
 impl Drop for Reading {
@@ -56,7 +118,7 @@ impl Drop for Reading {
 
 enum Output {
     Review(RuntimeCliBridge, NativeAiAssistSnapshot),
-    Done(AiResult),
+    Done(i64, AiResult),
 }
 
 fn work(
@@ -84,7 +146,9 @@ fn work(
         }
         return Ok(Output::Review(bridge, s));
     };
-    let raw = match source.ok_or_else(|| std::io::Error::other("Missing diff source"))? {
+    let source = source.ok_or_else(|| std::io::Error::other("Missing diff source"))?;
+    let committed = matches!(&source, AiSource::Committed { .. });
+    let raw = match source {
         AiSource::Inline(bytes) => bytes,
         AiSource::Committed {
             root,
@@ -96,7 +160,7 @@ fn work(
     if raw.is_empty() {
         return Err(std::io::Error::other("No textual differences available"));
     }
-    match mode {
+    let result = match mode {
         AiMode::ReadingDiff => {
             let result = generate(
                 &raw,
@@ -112,10 +176,10 @@ fn work(
                 "{} · {}/{}",
                 result.summary, result.retained_changed_lines, result.changed_lines
             );
-            Ok(Output::Done(AiResult::Reading {
+            AiResult::Reading {
                 summary,
                 lines: Arc::new(text.lines().map(str::to_owned).collect()),
-            }))
+            }
         }
         AiMode::CodeReview => {
             let result = generate_code_review(
@@ -125,9 +189,18 @@ fn work(
                 stop,
                 |prompt, cancel| bridge.reading_diff_plan(s.revision, prompt, cancel),
             )?;
-            Ok(Output::Done(AiResult::CodeReview(Arc::new(result))))
+            AiResult::CodeReview(Arc::new(result))
         }
+    };
+    if stop.load(Ordering::Acquire) {
+        return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "AI comparison canceled"));
     }
+    // The provider call can outlive a Settings edit. Check the live local
+    // settings before publishing or keeping a committed result.
+    if committed && bridge.ai_assist_settings()? != s {
+        return Err(std::io::Error::other("AI Assist settings changed; request the comparison again"));
+    }
+    Ok(Output::Done(s.revision, result))
 }
 
 #[derive(Clone, Copy)]
@@ -168,6 +241,196 @@ fn side_label(side: Side, locale: UiLocale) -> String {
 }
 
 impl Workbench {
+    fn jump_to_review_finding(
+        &mut self,
+        target: Target,
+        ticket: u64,
+        expected_review: &Arc<ReviewResult>,
+        anchor: Anchor,
+        cx: &mut Context<Self>,
+    ) {
+        let active = match target {
+            Target::Graph => self.git_graph_center_open,
+            Target::Range(instance) => self.active_branch_range_tab == Some(instance),
+            Target::File => false,
+        };
+        if !active || !self.reading_state(target, ticket).is_some_and(|state| {
+            state.show && matches!(state.current_result(), Some(AiResult::CodeReview(review)) if Arc::ptr_eq(review, expected_review))
+        }) {
+            return;
+        }
+        let Some((AiSource::Committed { snapshot, index, .. }, _, _)) = self.reading_source(target, ticket) else {
+            return;
+        };
+        let Some(file) = finding_file_index(&snapshot.files, index, &anchor) else {
+            self.review_location_unavailable(target, ticket, cx);
+            return;
+        };
+        let return_review = if index.is_none() {
+            self.reading_state(target, ticket).and_then(|state| {
+                let (revision, locale, AiResult::CodeReview(review)) = state.results.entry(AiMode::CodeReview)? else { return None; };
+                Some(Arc::new(ReviewReturn::new(&snapshot, revision, locale, (review.clone(), state.severity_filter))))
+            })
+        } else {
+            None
+        };
+        let state = match target {
+            Target::Graph => {
+                self.git_graph_compare_full = false;
+                if index.is_none() {
+                    self.preview_git_compared_file(file, false, cx);
+                    if self.git_diff_request == ticket || self.git_graph_compare_selected != Some(file) {
+                        return;
+                    }
+                }
+                &mut self.git_reading
+            }
+            Target::Range(instance) => {
+                if let Some(tab) = self.git_branch_range_tabs.iter_mut().find(|tab| tab.instance == instance) {
+                    tab.full = false;
+                }
+                if index.is_none() {
+                    self.load_branch_range_file(instance, file, cx);
+                }
+                let Some(tab) = self.git_branch_range_tabs.iter_mut().find(|tab| tab.instance == instance
+                    && tab.selected == Some(file) && !tab.show_all
+                    && (index.is_some() || tab.file_request != ticket)) else { return; };
+                &mut tab.reading
+            }
+            Target::File => return,
+        };
+        // A later comparison selection drops the per-ticket state and this pending jump.
+        state.show = false;
+        state.finding_jump = Some(anchor);
+        if return_review.is_some() {
+            state.review_return = return_review;
+        }
+        state.failure = None;
+        cx.notify();
+    }
+
+    fn review_target_active(&self, target: Target) -> bool {
+        match target {
+            Target::Graph => self.git_graph_center_open,
+            Target::Range(instance) => self.active_branch_range_tab == Some(instance),
+            Target::File => false,
+        }
+    }
+
+    fn return_to_review(
+        &mut self, target: Target, ticket: u64, saved: Arc<ReviewReturn>, cx: &mut Context<Self>,
+    ) {
+        let generation = self.workspace_generation;
+        let locale = self.settings_menu_locale.tag();
+        if !self.review_target_active(target) {
+            return;
+        }
+        let Some((AiSource::Committed { snapshot, index: Some(_), .. }, _, _)) = self.reading_source(target, ticket) else { return; };
+        let Some(state) = self.reading_state(target, ticket) else { return; };
+        if state.pending || state.review.is_some() || !saved.matches(&snapshot, locale)
+            || !state.review_return.as_ref().is_some_and(|current| Arc::ptr_eq(current, &saved))
+        {
+            return;
+        }
+        state.clear_request();
+        state.pending = true;
+        let stop = state.stop.clone();
+        cx.notify();
+        cx.spawn(async move |view, cx| {
+            // Check current local settings, never call the agent or reload the reviewed patch.
+            let worker = stop.clone();
+            let output = cx.background_spawn(async move {
+                work(None, AiMode::CodeReview, None, locale, &worker)
+            }).await;
+            view.update(cx, |view, cx| {
+                if view.workspace_generation != generation {
+                    return;
+                }
+                let active = view.review_target_active(target);
+                let matching_locale = view.settings_menu_locale.tag() == locale;
+                let matching_source = matches!(view.reading_source(target, ticket),
+                    Some((AiSource::Committed { snapshot: current, index: Some(_), .. }, _, _))
+                        if Arc::ptr_eq(&snapshot, &current));
+                let unavailable = tr(view.settings_menu_locale, "The previous review is no longer available.");
+                let Some(state) = view.reading_state(target, ticket)
+                    .filter(|state| Arc::ptr_eq(&state.stop, &stop))
+                    .filter(|state| state.review_return.as_ref().is_some_and(|current| Arc::ptr_eq(current, &saved)))
+                else { return; };
+                state.clear_request();
+                if !active || !matching_locale || !matching_source {
+                    state.review_return = None;
+                    cx.notify();
+                    return;
+                }
+                let available = match output {
+                    Ok(Output::Review(_, settings)) => saved.result(&snapshot, settings.revision, locale)
+                        .map(|(review, filter)| (settings.revision, review.clone(), *filter)),
+                    _ => None,
+                };
+                let Some((revision, review, filter)) = available else {
+                    state.review_return = None;
+                    state.failure = Some(unavailable);
+                    cx.notify();
+                    return;
+                };
+                // Load the original All Changes view first. Install only in its new ticket,
+                // not in the outgoing file state, even while the preview is loading.
+                let destination = match target {
+                    Target::Graph => {
+                        view.preview_git_compared_all(cx);
+                        (view.git_diff_request != ticket && view.git_graph_compare_all
+                            && view.git_graph_compare_selected.is_none()
+                            && view.git_branch_comparison.as_ref().is_some_and(|current| Arc::ptr_eq(current, &snapshot)))
+                            .then_some(&mut view.git_reading)
+                    }
+                    Target::Range(id) => {
+                        view.load_branch_range_all(id, cx);
+                        view.git_branch_range_tabs.iter_mut()
+                            .find(|tab| tab.instance == id && tab.file_request != ticket && tab.show_all
+                                && tab.selected.is_none()
+                                && tab.snapshot.as_ref().is_some_and(|current| Arc::ptr_eq(current, &snapshot)))
+                            .map(|tab| &mut tab.reading)
+                    }
+                    Target::File => None,
+                };
+                if let Some(state) = destination {
+                    state.mode = AiMode::CodeReview;
+                    state.results.put(AiMode::CodeReview, revision, locale, AiResult::CodeReview(review));
+                    state.severity_filter = filter;
+                    state.show = true;
+                    cx.notify();
+                }
+            }).ok();
+        }).detach();
+    }
+
+    fn review_location_unavailable(&mut self, target: Target, ticket: u64, cx: &mut Context<Self>) {
+        let message = tr(self.settings_menu_locale, "The exact review line is not available in this preview.");
+        if let Some(state) = self.reading_state(target, ticket) {
+            state.failure = Some(message);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn apply_review_finding_jump(
+        &mut self,
+        owner: CompareViewportOwner,
+        reveal: impl FnOnce(&Anchor) -> bool,
+        cx: &mut Context<Self>,
+    ) {
+        let (target, ticket) = match owner {
+            CompareViewportOwner::Graph(ticket) => (Target::Graph, ticket),
+            CompareViewportOwner::BranchRange(instance, ticket) => (Target::Range(instance), ticket),
+            _ => return,
+        };
+        let Some(anchor) = self.reading_state(target, ticket).and_then(|state| state.finding_jump.take()) else {
+            return;
+        };
+        if !reveal(&anchor) {
+            self.review_location_unavailable(target, ticket, cx);
+        }
+    }
+
     fn reading_state(&mut self, target: Target, ticket: u64) -> Option<&mut Reading> {
         match target {
             Target::Range(id) => self
@@ -266,6 +529,7 @@ impl Workbench {
         ticket: u64,
         mode: AiMode,
         confirm: bool,
+        regenerate: bool,
         cx: &mut Context<Self>,
     ) {
         let generation = self.workspace_generation;
@@ -276,6 +540,8 @@ impl Workbench {
         if mode == AiMode::CodeReview && !supports_code_review {
             return;
         }
+        let committed = matches!(&source, AiSource::Committed { .. });
+        let cache_key = source.cache_key();
         let source_for_worker = confirm.then_some(source);
         let Some(state) = self.reading_state(target, ticket) else {
             return;
@@ -283,9 +549,17 @@ impl Workbench {
         if state.pending || (confirm && (state.review.is_none() || state.mode != mode)) {
             return;
         }
+        if confirm && state.reviewed_locale != Some(locale_tag) {
+            state.clear_request();
+            state.show = false;
+            cx.notify();
+            return;
+        }
         let review = if confirm { state.review.take() } else { None };
-        *state = Reading::default();
+        state.clear_request();
         state.mode = mode;
+        state.show = false;
+        state.severity_filter = None;
         state.pending = true;
         let stop = state.stop.clone();
         cx.notify();
@@ -300,20 +574,55 @@ impl Workbench {
                 if view.workspace_generation != generation {
                     return;
                 }
-                let Some(state) = view
-                    .reading_state(target, ticket)
-                    .filter(|s| Arc::ptr_eq(&s.stop, &stop))
-                else {
+                let active_locale = view.settings_menu_locale.tag();
+                let matching_source = !committed || (view.review_target_active(target)
+                    && view.reading_source(target, ticket).is_some_and(|(source, _, _)| {
+                        matches!(&source, AiSource::Committed { .. }) && source.cache_key() == cache_key
+                    }));
+                if !view.reading_state(target, ticket).is_some_and(|s| Arc::ptr_eq(&s.stop, &stop)) {
                     return;
+                }
+                if active_locale != locale_tag || !matching_source {
+                    if let Some(state) = view.reading_state(target, ticket) {
+                        state.clear_request();
+                        state.show = false;
+                    }
+                    cx.notify();
+                    return;
+                }
+                let cached = match (&result, cache_key.as_ref()) {
+                    (Ok(Output::Review(_, s)), Some(key)) if !regenerate => {
+                        view.git_reading_reopen.lookup(key, mode, s.revision, locale_tag)
+                    }
+                    _ => None,
                 };
+                if let (Ok(Output::Done(revision, ai_result)), Some(key)) = (&result, cache_key) {
+                    view.git_reading_reopen.insert(key, mode, *revision, locale_tag,
+                        ai_result.clone(), ai_result.heap_bytes());
+                }
+                let Some(state) = view.reading_state(target, ticket) else { return; };
                 state.pending = false;
                 match result {
-                    Ok(Output::Review(b, s)) => state.review = Some((b, s)),
-                    Ok(Output::Done(ai_result)) => {
-                        state.result = Some(ai_result);
+                    Ok(Output::Review(b, s)) => {
+                        state.results.retain_compatible(s.revision, locale_tag);
+                        if let Some(cached) = cached {
+                            state.results.put(mode, s.revision, locale_tag, cached);
+                        }
+                        if !regenerate && state.current_result().is_some() {
+                            state.show = true;
+                        } else {
+                            state.review = Some((b, s));
+                            state.reviewed_locale = Some(locale_tag);
+                        }
+                    }
+                    Ok(Output::Done(revision, ai_result)) => {
+                        state.results.put(mode, revision, locale_tag, ai_result);
                         state.show = true;
                     }
-                    Err(e) => state.failure = Some(e.to_string()),
+                    Err(e) => {
+                        state.failure = Some(e.to_string());
+                        state.show = !committed && state.current_result().is_some();
+                    }
                 }
                 cx.notify();
             })
@@ -353,7 +662,7 @@ impl Workbench {
             Target::File => usize::MAX,
         };
         let confirm = state.review.is_some();
-        let has_result = state.result.is_some();
+        let has_result = state.current_result().is_some();
         let stop = state.stop.clone();
         let other = stop.clone();
         let switch_stop = stop.clone();
@@ -370,6 +679,20 @@ impl Workbench {
             .border_color(rgb(BORDER))
             .text_xs();
 
+        if !state.pending && !confirm {
+            if let AiSource::Committed { snapshot, index: Some(_), .. } = &source {
+                if let Some(saved) = state.review_return.as_ref().filter(|saved| saved.matches(snapshot, locale.tag())) {
+                    let saved = saved.clone();
+                    bar = bar.child(
+                        native_components::action_button(("reading-back-to-review", key),
+                            tr(locale, "Back to review"), false, false)
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.return_to_review(target, ticket, saved.clone(), cx);
+                            })),
+                    );
+                }
+            }
+        }
         if !state.pending {
             if confirm {
                 let active_mode = state.mode;
@@ -389,12 +712,13 @@ impl Workbench {
                             .reading_state(target, ticket)
                             .is_some_and(|s| Arc::ptr_eq(&stop, &s.stop))
                         {
-                            view.run_reading(target, ticket, active_mode, true, cx);
+                            view.run_reading(target, ticket, active_mode, true, false, cx);
                         }
                     })),
                 );
             } else if has_result {
                 let active_mode = state.mode;
+                let regenerate_stop = stop.clone();
                 let toggle_label = if state.show {
                     "Original diff"
                 } else {
@@ -420,6 +744,22 @@ impl Workbench {
                         }
                     })),
                 );
+                bar = bar.child(
+                    native_components::action_button(
+                        ("reading-regenerate", key),
+                        tr(locale, "Regenerate"),
+                        false,
+                        false,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        if view
+                            .reading_state(target, ticket)
+                            .is_some_and(|s| Arc::ptr_eq(&regenerate_stop, &s.stop))
+                        {
+                            view.run_reading(target, ticket, active_mode, false, true, cx);
+                        }
+                    })),
+                );
                 if supports_code_review {
                     let other_mode = match active_mode {
                         AiMode::ReadingDiff => AiMode::CodeReview,
@@ -441,7 +781,7 @@ impl Workbench {
                                 .reading_state(target, ticket)
                                 .is_some_and(|s| Arc::ptr_eq(&switch_stop, &s.stop))
                             {
-                                view.run_reading(target, ticket, other_mode, false, cx);
+                                view.run_reading(target, ticket, other_mode, false, false, cx);
                             }
                         })),
                     );
@@ -460,7 +800,7 @@ impl Workbench {
                             .reading_state(target, ticket)
                             .is_some_and(|s| Arc::ptr_eq(&stop, &s.stop))
                         {
-                            view.run_reading(target, ticket, AiMode::ReadingDiff, false, cx);
+                            view.run_reading(target, ticket, AiMode::ReadingDiff, false, false, cx);
                         }
                     })),
                 );
@@ -477,7 +817,7 @@ impl Workbench {
                                 .reading_state(target, ticket)
                                 .is_some_and(|s| Arc::ptr_eq(&review_stop, &s.stop))
                             {
-                                view.run_reading(target, ticket, AiMode::CodeReview, false, cx);
+                                view.run_reading(target, ticket, AiMode::CodeReview, false, false, cx);
                             }
                         })),
                     );
@@ -488,16 +828,27 @@ impl Workbench {
             bar = bar.child(
                 native_components::action_button(
                     ("reading-dismiss", key),
-                    tr(locale, if has_result { "Clear" } else { "Cancel" }),
+                    tr(locale, if state.pending || confirm { "Cancel" } else { "Clear" }),
                     false,
                     false,
                 )
                 .on_click(cx.listener(move |view, _, _, cx| {
+                    let key = view.reading_source(target, ticket)
+                        .and_then(|(source, _, _)| source.cache_key());
                     if let Some(t) = view
                         .reading_state(target, ticket)
                         .filter(|s| Arc::ptr_eq(&other, &s.stop))
                     {
-                        *t = Reading::default();
+                        let clear_mode = (!t.pending && t.review.is_none()).then_some(t.mode);
+                        if let Some(mode) = clear_mode {
+                            t.results.clear(mode);
+                            t.review_return = None;
+                        }
+                        t.clear_request();
+                        t.show = t.current_result().is_some();
+                        if let (Some(key), Some(mode)) = (key, clear_mode) {
+                            view.git_reading_reopen.remove(&key, mode);
+                        }
                         cx.notify();
                     }
                 })),
@@ -526,7 +877,9 @@ impl Workbench {
             )
         } else if state.pending {
             tr(locale, "Loading...")
-        } else if let Some(result) = &state.result {
+        } else if let Some(failure) = &state.failure {
+            failure.clone()
+        } else if let Some(result) = state.current_result() {
             match result {
                 AiResult::Reading { summary, .. } => summary.clone(),
                 AiResult::CodeReview(review) => {
@@ -538,7 +891,7 @@ impl Workbench {
                 }
             }
         } else {
-            state.failure.clone().unwrap_or_default()
+            String::new()
         };
         bar = bar.child(
             div()
@@ -556,8 +909,7 @@ impl Workbench {
         );
 
         let body = state
-            .result
-            .as_ref()
+            .current_result()
             .filter(|_| state.show)
             .map(|result| match result {
                 AiResult::Reading { lines, .. } => {
@@ -664,7 +1016,8 @@ impl Workbench {
         let visible_findings = review
             .findings
             .iter()
-            .filter(|finding| active_filter.is_none_or(|sev| finding.severity == sev))
+            .enumerate()
+            .filter(|(_, finding)| active_filter.is_none_or(|sev| finding.severity == sev))
             .collect::<Vec<_>>();
 
         let mut content = div()
@@ -713,7 +1066,7 @@ impl Workbench {
                 )),
             );
         } else {
-            for finding in visible_findings {
+            for (index, finding) in visible_findings {
                 let anchor = &finding.anchor;
                 let location = format!(
                     "{}:{} ({})",
@@ -721,6 +1074,21 @@ impl Workbench {
                     anchor.line,
                     side_label(anchor.side, locale)
                 );
+                let mut location = div().flex().flex_wrap().items_center().gap_2().child(
+                    div().font_family("JetBrains Mono").text_xs().text_color(rgb(MUTED))
+                        .child(location),
+                );
+                if matches!(target, Target::Graph | Target::Range(_)) {
+                    let anchor = anchor.clone();
+                    let review = review.clone();
+                    location = location.child(native_components::compact_action(
+                        ("review-finding-line", key.wrapping_mul(1024).wrapping_add(index)),
+                        tr(locale, "Show in diff"),
+                        true,
+                    ).on_click(cx.listener(move |view, _, _, cx| {
+                        view.jump_to_review_finding(target, ticket, &review, anchor.clone(), cx);
+                    })));
+                }
                 content = content.child(
                     div()
                         .p_3()
@@ -751,13 +1119,7 @@ impl Workbench {
                                         .child(finding.title.clone()),
                                 ),
                         )
-                        .child(
-                            div()
-                                .font_family("JetBrains Mono")
-                                .text_xs()
-                                .text_color(rgb(MUTED))
-                                .child(location),
-                        )
+                        .child(location)
                         .child(
                             div()
                                 .text_xs()

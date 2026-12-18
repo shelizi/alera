@@ -212,6 +212,7 @@ pub(super) struct CompareViewport {
     pub(super) horizontal: CompareHorizontalScroll,
     pub(super) changes: Rc<Vec<usize>>,
     pub(super) selected: Rc<Cell<Option<usize>>>,
+    review_source: Rc<Cell<Option<usize>>>,
     last_scroll_top: Rc<Cell<Option<gpui::Pixels>>>,
     programmatic_scroll: Rc<Cell<bool>>,
     projection: Rc<RefCell<CompareContextProjection>>,
@@ -258,6 +259,7 @@ impl CompareViewport {
             vertical,
             changes: Rc::new(changes),
             selected: Rc::new(Cell::new(selected)),
+            review_source: Rc::new(Cell::new(None)),
             last_scroll_top: Rc::new(Cell::new(None)),
             programmatic_scroll: Rc::new(Cell::new(true)),
             projection: Rc::new(RefCell::new(projection)),
@@ -335,6 +337,7 @@ impl CompareViewport {
         let mut projection = self.projection.borrow_mut();
         projection.reveal_source(hit.source);
         if let Some(display) = projection.display_for_source(hit.source) {
+            self.review_source.set(None);
             self.programmatic_scroll.set(true);
             self.vertical
                 .scroll_to_item_strict(display, gpui::ScrollStrategy::Center);
@@ -401,8 +404,22 @@ impl CompareViewport {
         }
     }
 
+    pub(super) fn reveal_review_source(&self, source: usize) -> bool {
+        let Some(display) = self.display_for_source(source) else {
+            return false;
+        };
+        self.review_source.set(Some(source));
+        self.selected.set(nearest_change_index(&self.changes, display, |row| {
+            self.display_for_source(row)
+        }));
+        self.programmatic_scroll.set(true);
+        self.vertical.scroll_to_item_strict(display, gpui::ScrollStrategy::Center);
+        true
+    }
+
     pub(super) fn select_change(&self, index: usize) {
         if let Some(&source) = self.changes.get(index) {
+            self.review_source.set(None);
             self.selected.set(Some(index));
             if let Some(display) = self.display_for_source(source) {
                 self.programmatic_scroll.set(true);
@@ -441,6 +458,7 @@ impl CompareViewport {
             .changes
             .partition_point(|&start| start <= source)
             .checked_sub(1);
+        self.review_source.set(None);
         self.selected.set(previous);
         self.programmatic_scroll.set(true);
         self.vertical
@@ -468,10 +486,14 @@ impl CompareViewport {
         let selected = nearest_change_index(&self.changes, center, |source| {
             projection.display_for_source(source)
         });
-        self.selected.replace(selected) != selected
+        let cleared_review = self.review_source.replace(None).is_some();
+        self.selected.replace(selected) != selected || cleared_review
     }
 
     pub(super) fn source_is_selected(&self, source: usize) -> bool {
+        if let Some(review_source) = self.review_source.get() {
+            return source == review_source;
+        }
         let Some(kind) = self.overview_kinds.get(source) else {
             return false;
         };

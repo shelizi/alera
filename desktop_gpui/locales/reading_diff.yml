@@ -94,6 +94,26 @@ _version: 2
   zh-TW: "變更後"
   zh-CN: "变更后"
   ja: "変更後"
+"Back to review":
+  en: "Back to review"
+  zh-TW: "返回審查"
+  zh-CN: "返回审查"
+  ja: "レビューに戻る"
+"The previous review is no longer available.":
+  en: "The previous review is no longer available."
+  zh-TW: "先前的審查結果已無法使用。"
+  zh-CN: "先前的审查结果已无法使用。"
+  ja: "前回のレビュー結果は利用できなくなりました。"
+"Show in diff":
+  en: "Show in diff"
+  zh-TW: "在差異中顯示"
+  zh-CN: "在差异中显示"
+  ja: "差分内に表示"
+"The exact review line is not available in this preview.":
+  en: "The exact review line is not available in this preview."
+  zh-TW: "這個預覽無法顯示審查所對應的確切行。"
+  zh-CN: "此预览无法显示审查所对应的确切行。"
+  ja: "このプレビューではレビューの該当行を表示できません。"
 "Suggested fix":
   en: "Suggested fix"
   zh-TW: "建議修正"
@@ -314,3 +334,8 @@ _version: 2
   zh-TW: "請選擇變更檔案或「全部」以檢視差異"
   zh-CN: "请选择变更文件或“全部”以查看差异"
   ja: "変更ファイルまたは「すべて」を選択して差分を表示します"
+"Regenerate":
+  en: "Regenerate"
+  zh-TW: "重新產生"
+  zh-CN: "重新生成"
+  ja: "再生成"

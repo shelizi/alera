@@ -9,6 +9,81 @@ use alera_core::reading_diff::{
 };
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
+use crate::git_branch_compare::ComparedFile;
+use crate::git_file_split_diff::{GitDiffCell, GitDiffCellKind, GitSplitDiffRow, GitUnifiedPatchRow};
+use alera_core::reading_diff::committed_review::{Anchor, Side};
+
+pub fn finding_file_index(
+    files: &[ComparedFile],
+    scope: Option<usize>,
+    anchor: &Anchor,
+) -> Option<usize> {
+    if anchor.line == 0 || anchor.path.split('/').any(|p| matches!(p, "" | "." | "..")) {
+        return None;
+    }
+    let mut matches = files.iter().enumerate().filter(|(index, file)| {
+        let path = match anchor.side {
+            Side::Before => file.old_path.as_ref(),
+            Side::After => file.new_path.as_ref(),
+        };
+        scope.is_none_or(|selected| selected == *index)
+            && path.and_then(|p| p.to_str()).is_some_and(|p| {
+                if cfg!(windows) { p.replace('\\', "/") == anchor.path } else { p == anchor.path }
+            })
+    });
+    let index = matches.next()?.0;
+    matches.next().is_none().then_some(index)
+}
+
+fn finding_matches_cell(anchor: &Anchor, cell: &GitDiffCell) -> bool {
+    let kind = match anchor.side {
+        Side::Before => GitDiffCellKind::Removed,
+        Side::After => GitDiffCellKind::Added,
+    };
+    cell.kind == kind && cell.line == anchor.line as usize && cell.text == anchor.evidence
+}
+
+pub fn finding_split_row(rows: &[GitSplitDiffRow], anchor: &Anchor) -> Option<usize> {
+    rows.iter().position(|row| {
+        let cell = match anchor.side {
+            Side::Before => row.old.as_ref(),
+            Side::After => row.new.as_ref(),
+        };
+        cell.is_some_and(|cell| finding_matches_cell(anchor, cell))
+    })
+}
+
+pub fn finding_unified_row(rows: &[GitUnifiedPatchRow], anchor: &Anchor) -> Option<usize> {
+    rows.iter().position(|row| !row.metadata && finding_matches_cell(anchor, &row.cell))
+}
+
+#[cfg(test)]
+#[test]
+fn finding_navigation_requires_exact_reviewed_file_side_and_changed_row() {
+    use crate::git_file_split_diff::{align_git_file_patch, project_unified_patch};
+    let files = [
+        ComparedFile { old_path: Some("other.rs".into()), new_path: None, status: "deleted" },
+        ComparedFile { old_path: Some("old.rs".into()), new_path: Some("new.rs".into()), status: "renamed" },
+    ];
+    let mut anchor = Anchor { row: 4, path: "old.rs".into(), line: 2, side: Side::Before, evidence: "old".into() };
+    assert_eq!(finding_file_index(&files, None, &anchor), Some(1));
+    assert_eq!(finding_file_index(&files, Some(0), &anchor), None);
+    let patch = "@@ -2,1 +2,1 @@\n-old\n+new\n";
+    let rows = align_git_file_patch(patch).rows;
+    let unified = project_unified_patch(patch, &rows).unwrap();
+    assert_eq!(finding_split_row(&rows, &anchor).and_then(|i| rows[i].old.as_ref()).unwrap().line, 2);
+    assert_eq!(unified[finding_unified_row(&unified, &anchor).unwrap()].cell.kind, GitDiffCellKind::Removed);
+    anchor.side = Side::After;
+    assert_eq!(finding_file_index(&files, None, &anchor), None);
+    anchor.path = "new.rs".into();
+    assert_eq!(finding_file_index(&files, Some(1), &anchor), Some(1));
+    assert_eq!(finding_unified_row(&unified, &anchor), None);
+    anchor.evidence = "new".into();
+    assert_eq!(unified[finding_unified_row(&unified, &anchor).unwrap()].cell.kind, GitDiffCellKind::Added);
+    anchor.path = "../new.rs".into();
+    assert_eq!(finding_file_index(&files, None, &anchor), None);
+}
+
 fn invalid(e: ReadingDiffError) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, e.to_string())
 }
@@ -360,4 +435,231 @@ mod tests {
         assert_eq!(review.findings[0].anchor.path, "a.rs");
         assert_eq!(review.findings[1].anchor.path, "b.rs");
     }
+}
+
+/// A successful answer belongs to a single diff owner, operation and set of
+/// reviewed AI settings. The UI drops these slots when the diff ticket changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReviewMode {
+    ReadingDiff,
+    CodeReview,
+}
+
+impl ReviewMode {
+    fn index(self) -> usize {
+        match self {
+            Self::ReadingDiff => 0,
+            Self::CodeReview => 1,
+        }
+    }
+}
+
+const MAX_REOPEN_RESULTS: usize = 8;
+const MAX_REOPEN_BYTES: usize = 8 * 1024 * 1024;
+
+/// Identity of one committed projection. Never use live branch names or an
+/// index alone: the same ordinal can identify an unrelated file in another scope.
+#[derive(Debug, PartialEq, Eq)]
+pub struct CommittedReviewKey {
+    root: std::path::PathBuf,
+    source: String,
+    target: String,
+    merge_base: String,
+    basis: crate::git_branch_compare::ComparisonBasis,
+    direction: crate::git_branch_compare::CompareDirection,
+    files: Vec<ComparedFile>,
+    selected: Option<usize>,
+}
+
+impl CommittedReviewKey {
+    pub fn new(
+        root: &std::path::Path,
+        snapshot: &crate::git_branch_compare::BranchFileComparison,
+        selected: Option<usize>,
+    ) -> Option<Self> {
+        if !root.is_absolute() || snapshot.files.is_empty()
+            || selected.is_some_and(|index| index >= snapshot.files.len())
+        {
+            return None;
+        }
+        Some(Self {
+            root: root.to_path_buf(),
+            source: snapshot.source_oid.clone(),
+            target: snapshot.target_oid.clone(),
+            merge_base: snapshot.merge_base_oid.clone(),
+            basis: snapshot.basis,
+            direction: snapshot.direction,
+            files: snapshot.files.clone(),
+            selected,
+        })
+    }
+
+    fn heap_bytes(&self) -> usize {
+        self.root.capacity() + self.source.capacity() + self.target.capacity()
+            + self.merge_base.capacity()
+            + self.files.capacity() * std::mem::size_of::<ComparedFile>()
+            + self.files.iter().map(|f| {
+                f.old_path.as_ref().map_or(0, std::path::PathBuf::capacity)
+                    + f.new_path.as_ref().map_or(0, std::path::PathBuf::capacity)
+            }).sum::<usize>()
+    }
+}
+
+struct ReopenEntry<T> {
+    key: CommittedReviewKey,
+    mode: ReviewMode,
+    revision: i64,
+    locale: &'static str,
+    result: T,
+    bytes: usize,
+}
+
+/// Workbench-owned, successful committed results only. This does not retain
+/// a comparison ticket, prepared request, or original patch.
+pub struct CommittedReviewCache<T> {
+    entries: std::collections::VecDeque<ReopenEntry<T>>,
+    bytes: usize,
+}
+
+impl<T> Default for CommittedReviewCache<T> {
+    fn default() -> Self {
+        Self { entries: Default::default(), bytes: 0 }
+    }
+}
+
+impl<T: Clone> CommittedReviewCache<T> {
+    pub fn lookup(
+        &mut self,
+        key: &CommittedReviewKey,
+        mode: ReviewMode,
+        revision: i64,
+        locale: &'static str,
+    ) -> Option<T> {
+        let index = self.entries.iter().position(|e| {
+            &e.key == key && e.mode == mode && e.revision == revision && e.locale == locale
+        })?;
+        let entry = self.entries.remove(index)?;
+        let result = entry.result.clone();
+        self.entries.push_back(entry);
+        Some(result)
+    }
+
+    pub fn insert(
+        &mut self,
+        key: CommittedReviewKey,
+        mode: ReviewMode,
+        revision: i64,
+        locale: &'static str,
+        result: T,
+        result_heap_bytes: usize,
+    ) {
+        self.remove(&key, mode);
+        let bytes = result_heap_bytes.saturating_add(key.heap_bytes())
+            .saturating_add(std::mem::size_of::<ReopenEntry<T>>());
+        if bytes > MAX_REOPEN_BYTES {
+            return;
+        }
+        while self.entries.len() >= MAX_REOPEN_RESULTS || self.bytes + bytes > MAX_REOPEN_BYTES {
+            let entry = self.entries.pop_front().expect("a cache over capacity has entries");
+            self.bytes -= entry.bytes;
+        }
+        self.entries.push_back(ReopenEntry { key, mode, revision, locale, result, bytes });
+        self.bytes += bytes;
+    }
+
+    pub fn remove(&mut self, key: &CommittedReviewKey, mode: ReviewMode) {
+        if let Some(i) = self.entries.iter().position(|e| &e.key == key && e.mode == mode) {
+            if let Some(entry) = self.entries.remove(i) {
+                self.bytes -= entry.bytes;
+            }
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.bytes = 0;
+    }
+}
+
+/// A single reviewed comparison to return to, tied to the original live snapshot.
+pub struct ScopedReviewReturn<S, T> {
+    snapshot: std::sync::Weak<S>,
+    revision: i64,
+    locale: &'static str,
+    result: T,
+}
+
+impl<S, T> ScopedReviewReturn<S, T> {
+    pub fn new(snapshot: &std::sync::Arc<S>, revision: i64, locale: &'static str, result: T) -> Self {
+        Self { snapshot: std::sync::Arc::downgrade(snapshot), revision, locale, result }
+    }
+
+    pub fn matches(&self, snapshot: &std::sync::Arc<S>, locale: &'static str) -> bool {
+        self.locale == locale && self.snapshot.upgrade()
+            .is_some_and(|expected| std::sync::Arc::ptr_eq(&expected, snapshot))
+    }
+
+    pub fn result(&self, snapshot: &std::sync::Arc<S>, revision: i64, locale: &'static str) -> Option<&T> {
+        (self.revision == revision && self.matches(snapshot, locale)).then_some(&self.result)
+    }
+}
+
+pub struct ReviewResultSlots<T> {
+    slots: [Option<(i64, &'static str, T)>; 2],
+}
+
+impl<T> Default for ReviewResultSlots<T> {
+    fn default() -> Self {
+        Self { slots: [None, None] }
+    }
+}
+
+impl<T> ReviewResultSlots<T> {
+    pub fn put(&mut self, mode: ReviewMode, revision: i64, locale: &'static str, result: T) {
+        self.slots[mode.index()] = Some((revision, locale, result));
+    }
+
+    pub fn get(&self, mode: ReviewMode) -> Option<&T> {
+        self.slots[mode.index()].as_ref().map(|(_, _, result)| result)
+    }
+
+    pub fn retain_compatible(&mut self, revision: i64, locale: &'static str) {
+        for entry in &mut self.slots {
+            if entry.as_ref().is_some_and(|(saved_revision, saved_locale, _)| {
+                (*saved_revision, *saved_locale) != (revision, locale)
+            }) {
+                *entry = None;
+            }
+        }
+    }
+
+    pub fn entry(&self, mode: ReviewMode) -> Option<(i64, &'static str, &T)> {
+        self.slots[mode.index()].as_ref().map(|(revision, locale, result)| (*revision, *locale, result))
+    }
+
+    pub fn clear(&mut self, mode: ReviewMode) {
+        self.slots[mode.index()] = None;
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn review_results_are_independent_and_bound_to_reviewed_preferences() {
+    let mut slots = ReviewResultSlots::default();
+    slots.put(ReviewMode::ReadingDiff, 7, "en", "original summary");
+    slots.put(ReviewMode::CodeReview, 7, "en", "original review");
+
+    // A failed or canceled retry never inserts an answer.
+    slots.retain_compatible(7, "en");
+    assert_eq!(slots.get(ReviewMode::ReadingDiff), Some(&"original summary"));
+    assert_eq!(slots.get(ReviewMode::CodeReview), Some(&"original review"));
+    slots.clear(ReviewMode::CodeReview);
+    assert_eq!(slots.get(ReviewMode::ReadingDiff), Some(&"original summary"));
+    assert_eq!(slots.get(ReviewMode::CodeReview), None);
+
+    slots.retain_compatible(7, "ja");
+    assert_eq!(slots.get(ReviewMode::ReadingDiff), None);
+    slots.put(ReviewMode::CodeReview, 7, "ja", "new results");
+    slots.retain_compatible(8, "ja");
+    assert_eq!(slots.get(ReviewMode::CodeReview), None);
 }
