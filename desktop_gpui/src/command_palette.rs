@@ -13,11 +13,33 @@ pub struct PaletteOrigin {
     pub tabs: Vec<WorkbenchTabIdentity>,
     pub dashboard: bool,
     pub obscured_primary: bool,
+    pub primary_preview_ticket: Option<u64>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum PaletteSplitOrigin<'a> {
+    Preview(u64),
+    Mixed(&'a WorkbenchTabIdentity),
 }
 
 impl PaletteOrigin {
     pub fn matches(&self, current: &Self) -> bool {
         self == current
+    }
+
+    pub fn split_origin(&self) -> Option<PaletteSplitOrigin<'_>> {
+        if self.dashboard {
+            return None;
+        }
+        if self.pane == PaneSlot::Primary {
+            if let Some(ticket) = self.primary_preview_ticket {
+                return Some(PaletteSplitOrigin::Preview(ticket));
+            }
+            if self.obscured_primary {
+                return None;
+            }
+        }
+        self.active.as_ref().map(PaletteSplitOrigin::Mixed)
     }
 }
 
@@ -323,6 +345,7 @@ mod tests {
             tabs: vec![tab],
             dashboard: false,
             obscured_primary: false,
+            primary_preview_ticket: None,
         };
         assert!(origin.matches(&origin.clone()));
         let mut changed = origin.clone();
@@ -343,5 +366,36 @@ mod tests {
         changed = origin.clone();
         changed.obscured_primary = true;
         assert!(!origin.matches(&changed));
+    }
+
+    #[test]
+    fn split_origin_preserves_exact_preview_instead_of_the_obscured_editor() {
+        let tab = WorkbenchTabIdentity::Editor {
+            editor_epoch: 4,
+            instance: 2,
+        };
+        let mut origin = PaletteOrigin {
+            workspace_generation: 5,
+            pane: PaneSlot::Primary,
+            active: Some(tab.clone()),
+            tabs: vec![tab.clone()],
+            dashboard: false,
+            obscured_primary: true,
+            primary_preview_ticket: Some(10),
+        };
+        assert_eq!(origin.split_origin(), Some(PaletteSplitOrigin::Preview(10)));
+        let mut changed = origin.clone();
+        changed.primary_preview_ticket = Some(11);
+        assert!(!origin.matches(&changed));
+        changed.primary_preview_ticket = None;
+        assert_eq!(changed.split_origin(), None);
+        origin.active = None;
+        origin.tabs.clear();
+        assert_eq!(origin.split_origin(), Some(PaletteSplitOrigin::Preview(10)));
+        origin.pane = PaneSlot::Secondary;
+        origin.active = Some(tab.clone());
+        assert_eq!(origin.split_origin(), Some(PaletteSplitOrigin::Mixed(&tab)));
+        origin.dashboard = true;
+        assert_eq!(origin.split_origin(), None);
     }
 }

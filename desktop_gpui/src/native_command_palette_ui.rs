@@ -1,10 +1,10 @@
 //! Native command palette. It only dispatches reviewed Workbench actions,
 //! never a shortcut string, shell command, synthetic key event or arbitrary
-//! action name. A modal ticket and live mixed-pane identity fence every run.
+//! action name. A modal ticket and live pane or preview identity fence every run.
 use super::*;
 use gpui_kit::component::list::ListItem;
 use alera_gpui_desktop::command_palette::{
-    palette_matches, PaletteMatch, PaletteOrigin, PaletteSelection,
+    palette_matches, PaletteMatch, PaletteOrigin, PaletteSelection, PaletteSplitOrigin,
 };
 
 pub(super) struct NativeCommandPalette {
@@ -88,6 +88,9 @@ impl Workbench {
             active: self.mixed_panes.active_in(pane).cloned(),
             tabs: self.mixed_panes.tabs_in(pane).to_vec(),
             dashboard: self.global_agent_maximized,
+            primary_preview_ticket: (pane == PaneSlot::Primary)
+                .then(|| self.exposed_legacy_preview_ticket())
+                .flatten(),
             obscured_primary: self.center_git_conflict_visible()
                 || self.git_original_active
                 || self.center_git_diff_is_current()
@@ -157,13 +160,16 @@ impl Workbench {
                 .mixed_panes
                 .shortcut_target(shortcut)
                 .is_some_and(|target| self.mixed_tab_is_current(target, cx)),
-            PaletteRoute::Split(_) => {
-                self.palette_live_tab(origin, cx)
-                    && origin
-                        .active
-                        .as_ref()
-                        .is_some_and(|target| self.can_request_directional_split(target, cx))
-            }
+            PaletteRoute::Split(_) => match origin.split_origin() {
+                Some(PaletteSplitOrigin::Preview(ticket)) => {
+                    self.can_split_legacy_preview(origin.workspace_generation, ticket, cx)
+                }
+                Some(PaletteSplitOrigin::Mixed(target)) => {
+                    self.palette_live_tab(origin, cx)
+                        && self.can_request_directional_split(target, cx)
+                }
+                None => false,
+            },
             PaletteRoute::CloseSplit => !origin.dashboard && self.mixed_panes.has_secondary(),
             PaletteRoute::NewTerminal => {
                 !self.terminal_create_flow.is_active()
@@ -440,9 +446,19 @@ impl Workbench {
             PaletteRoute::SelectTab(shortcut) => {
                 self.select_mixed_tab_shortcut(shortcut, window, cx)
             }
-            PaletteRoute::Split(direction) => {
-                self.directional_split_shortcut(direction, window, cx)
-            }
+            PaletteRoute::Split(direction) => match origin.split_origin() {
+                Some(PaletteSplitOrigin::Preview(ticket)) => self.request_legacy_preview_split(
+                    origin.workspace_generation,
+                    ticket,
+                    direction,
+                    window,
+                    cx,
+                ),
+                Some(PaletteSplitOrigin::Mixed(target)) => {
+                    self.request_directional_split(target, direction, window, cx)
+                }
+                None => {}
+            },
             PaletteRoute::CloseSplit => self.close_split_shortcut(&CloseWorkbenchSplit, window, cx),
         }
     }
