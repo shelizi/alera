@@ -1166,6 +1166,8 @@ mod tests {
             "Low",
             "before",
             "after",
+            "Show in diff",
+            "The exact review line is not available in this preview.",
             "Suggested fix",
             "Review summaries",
             "Skipped chunks without textual changes",

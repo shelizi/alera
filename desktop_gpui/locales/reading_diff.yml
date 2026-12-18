@@ -94,6 +94,16 @@ _version: 2
   zh-TW: "變更後"
   zh-CN: "变更后"
   ja: "変更後"
+"Show in diff":
+  en: "Show in diff"
+  zh-TW: "在差異中顯示"
+  zh-CN: "在差异中显示"
+  ja: "差分内に表示"
+"The exact review line is not available in this preview.":
+  en: "The exact review line is not available in this preview."
+  zh-TW: "這個預覽無法顯示審查所對應的確切行。"
+  zh-CN: "此预览无法显示审查所对应的确切行。"
+  ja: "このプレビューではレビューの該当行を表示できません。"
 "Suggested fix":
   en: "Suggested fix"
   zh-TW: "建議修正"

@@ -1144,18 +1144,20 @@ fn reviewed_diverged_branch_payload_and_deleted_anchor_are_immutable() {
         assert!(!raw.contains("DIRTY_"));
     }
 
-    let anchors = changed_anchors(one.as_bytes()).unwrap();
-    let removed = anchors.values().find(|anchor| anchor.side == Side::Before).unwrap();
+    let anchors = changed_anchors(all.as_bytes()).unwrap();
+    let removed = anchors.values().find(|anchor| {
+        anchor.path == "removed.txt" && anchor.side == Side::Before
+    }).unwrap();
     let mut calls = 0;
     let review = crate::reading_diff::generate_code_review(
-        one.as_bytes(),
+        all.as_bytes(),
         65536,
         Some("en"),
         &cancel,
         |prompt, _| {
             calls += 1;
-            assert!(prompt.contains("removed.txt") && !prompt.contains("renamed.txt"));
-            assert!(!prompt.contains("DIRTY_"));
+            assert!(prompt.contains("removed.txt"));
+            assert!(!prompt.contains("DIRTY_") && !prompt.contains("base-only.txt"));
             Ok(serde_json::json!({
                 "summary": "A line was removed.",
                 "findings": [{
@@ -1174,6 +1176,15 @@ fn reviewed_diverged_branch_payload_and_deleted_anchor_are_immutable() {
     assert_eq!(review.findings[0].anchor.path, "removed.txt");
     assert_eq!(review.findings[0].anchor.side, Side::Before);
     assert_eq!(review.findings[0].anchor.line, 1);
+    let finding = &review.findings[0].anchor;
+    assert_eq!(crate::reading_diff::finding_file_index(&range.files, None, finding), Some(deletion));
+    let rows = crate::git_file_split_diff::align_git_file_patch(one).rows;
+    let split_row = crate::reading_diff::finding_split_row(&rows, finding).unwrap();
+    assert_eq!(rows[split_row].old.as_ref().unwrap().text, finding.evidence);
+    assert!(rows[split_row].new.is_none());
+    let unified = crate::git_file_split_diff::project_unified_patch(one, &rows).unwrap();
+    let unified_row = crate::reading_diff::finding_unified_row(&unified, finding).unwrap();
+    assert_eq!(unified[unified_row].cell.line, 1);
     assert_eq!(repo.head().unwrap().target(), Some(base));
     assert_eq!(std::fs::read(repo.path().join("index")).unwrap(), index_before);
     assert_eq!(

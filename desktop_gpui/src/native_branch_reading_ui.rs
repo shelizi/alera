@@ -2,11 +2,12 @@ use super::*;
 use alera_core::native_ai_assist_contract::{
     NativeAiAssistOperation::ReadingDiff, NativeAiAssistSnapshot,
 };
-use alera_core::reading_diff::committed_review::{ReviewResult, Severity, Side};
+use alera_core::reading_diff::committed_review::{Anchor, ReviewResult, Severity, Side};
+use crate::native_git_compare_viewport::CompareViewportOwner;
 use alera_gpui_desktop::{
     git_branch_compare::{raw_compared_diff_cancellable, BranchFileComparison},
     native_i18n::{tr, UiLocale},
-    reading_diff::{generate, generate_code_review, ReviewMode as AiMode, ReviewResultSlots},
+    reading_diff::{finding_file_index, generate, generate_code_review, ReviewMode as AiMode, ReviewResultSlots},
     runtime_bridge::RuntimeCliBridge,
     visual_tokens::{AGENT_BLOCKED, BORDER, MUTED, PANEL, TEXT},
 };
@@ -39,6 +40,7 @@ pub(crate) struct Reading {
     show: bool,
     severity_filter: Option<Severity>,
     failure: Option<String>,
+    finding_jump: Option<Anchor>,
 }
 
 impl Default for Reading {
@@ -53,6 +55,7 @@ impl Default for Reading {
             show: false,
             severity_filter: None,
             failure: None,
+            finding_jump: None,
         }
     }
 }
@@ -192,6 +195,90 @@ fn side_label(side: Side, locale: UiLocale) -> String {
 }
 
 impl Workbench {
+    fn jump_to_review_finding(
+        &mut self,
+        target: Target,
+        ticket: u64,
+        expected_review: &Arc<ReviewResult>,
+        anchor: Anchor,
+        cx: &mut Context<Self>,
+    ) {
+        let active = match target {
+            Target::Graph => self.git_graph_center_open,
+            Target::Range(instance) => self.active_branch_range_tab == Some(instance),
+            Target::File => false,
+        };
+        if !active || !self.reading_state(target, ticket).is_some_and(|state| {
+            state.show && matches!(state.current_result(), Some(AiResult::CodeReview(review)) if Arc::ptr_eq(review, expected_review))
+        }) {
+            return;
+        }
+        let Some((AiSource::Committed { snapshot, index, .. }, _, _)) = self.reading_source(target, ticket) else {
+            return;
+        };
+        let Some(file) = finding_file_index(&snapshot.files, index, &anchor) else {
+            self.review_location_unavailable(target, ticket, cx);
+            return;
+        };
+        let state = match target {
+            Target::Graph => {
+                self.git_graph_compare_full = false;
+                if index.is_none() {
+                    self.preview_git_compared_file(file, false, cx);
+                    if self.git_diff_request == ticket || self.git_graph_compare_selected != Some(file) {
+                        return;
+                    }
+                }
+                &mut self.git_reading
+            }
+            Target::Range(instance) => {
+                if let Some(tab) = self.git_branch_range_tabs.iter_mut().find(|tab| tab.instance == instance) {
+                    tab.full = false;
+                }
+                if index.is_none() {
+                    self.load_branch_range_file(instance, file, cx);
+                }
+                let Some(tab) = self.git_branch_range_tabs.iter_mut().find(|tab| tab.instance == instance
+                    && tab.selected == Some(file) && !tab.show_all
+                    && (index.is_some() || tab.file_request != ticket)) else { return; };
+                &mut tab.reading
+            }
+            Target::File => return,
+        };
+        // A later comparison selection drops the per-ticket state and this pending jump.
+        state.show = false;
+        state.finding_jump = Some(anchor);
+        state.failure = None;
+        cx.notify();
+    }
+
+    fn review_location_unavailable(&mut self, target: Target, ticket: u64, cx: &mut Context<Self>) {
+        let message = tr(self.settings_menu_locale, "The exact review line is not available in this preview.");
+        if let Some(state) = self.reading_state(target, ticket) {
+            state.failure = Some(message);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn apply_review_finding_jump(
+        &mut self,
+        owner: CompareViewportOwner,
+        reveal: impl FnOnce(&Anchor) -> bool,
+        cx: &mut Context<Self>,
+    ) {
+        let (target, ticket) = match owner {
+            CompareViewportOwner::Graph(ticket) => (Target::Graph, ticket),
+            CompareViewportOwner::BranchRange(instance, ticket) => (Target::Range(instance), ticket),
+            _ => return,
+        };
+        let Some(anchor) = self.reading_state(target, ticket).and_then(|state| state.finding_jump.take()) else {
+            return;
+        };
+        if !reveal(&anchor) {
+            self.review_location_unavailable(target, ticket, cx);
+        }
+    }
+
     fn reading_state(&mut self, target: Target, ticket: u64) -> Option<&mut Reading> {
         match target {
             Target::Range(id) => self
@@ -737,7 +824,8 @@ impl Workbench {
         let visible_findings = review
             .findings
             .iter()
-            .filter(|finding| active_filter.is_none_or(|sev| finding.severity == sev))
+            .enumerate()
+            .filter(|(_, finding)| active_filter.is_none_or(|sev| finding.severity == sev))
             .collect::<Vec<_>>();
 
         let mut content = div()
@@ -786,7 +874,7 @@ impl Workbench {
                 )),
             );
         } else {
-            for finding in visible_findings {
+            for (index, finding) in visible_findings {
                 let anchor = &finding.anchor;
                 let location = format!(
                     "{}:{} ({})",
@@ -794,6 +882,21 @@ impl Workbench {
                     anchor.line,
                     side_label(anchor.side, locale)
                 );
+                let mut location = div().flex().flex_wrap().items_center().gap_2().child(
+                    div().font_family("JetBrains Mono").text_xs().text_color(rgb(MUTED))
+                        .child(location),
+                );
+                if matches!(target, Target::Graph | Target::Range(_)) {
+                    let anchor = anchor.clone();
+                    let review = review.clone();
+                    location = location.child(native_components::compact_action(
+                        ("review-finding-line", key.wrapping_mul(1024).wrapping_add(index)),
+                        tr(locale, "Show in diff"),
+                        true,
+                    ).on_click(cx.listener(move |view, _, _, cx| {
+                        view.jump_to_review_finding(target, ticket, &review, anchor.clone(), cx);
+                    })));
+                }
                 content = content.child(
                     div()
                         .p_3()
@@ -824,13 +927,7 @@ impl Workbench {
                                         .child(finding.title.clone()),
                                 ),
                         )
-                        .child(
-                            div()
-                                .font_family("JetBrains Mono")
-                                .text_xs()
-                                .text_color(rgb(MUTED))
-                                .child(location),
-                        )
+                        .child(location)
                         .child(
                             div()
                                 .text_xs()

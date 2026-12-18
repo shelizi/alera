@@ -9,6 +9,81 @@ use alera_core::reading_diff::{
 };
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
+use crate::git_branch_compare::ComparedFile;
+use crate::git_file_split_diff::{GitDiffCell, GitDiffCellKind, GitSplitDiffRow, GitUnifiedPatchRow};
+use alera_core::reading_diff::committed_review::{Anchor, Side};
+
+pub fn finding_file_index(
+    files: &[ComparedFile],
+    scope: Option<usize>,
+    anchor: &Anchor,
+) -> Option<usize> {
+    if anchor.line == 0 || anchor.path.split('/').any(|p| matches!(p, "" | "." | "..")) {
+        return None;
+    }
+    let mut matches = files.iter().enumerate().filter(|(index, file)| {
+        let path = match anchor.side {
+            Side::Before => file.old_path.as_ref(),
+            Side::After => file.new_path.as_ref(),
+        };
+        scope.is_none_or(|selected| selected == *index)
+            && path.and_then(|p| p.to_str()).is_some_and(|p| {
+                if cfg!(windows) { p.replace('\\', "/") == anchor.path } else { p == anchor.path }
+            })
+    });
+    let index = matches.next()?.0;
+    matches.next().is_none().then_some(index)
+}
+
+fn finding_matches_cell(anchor: &Anchor, cell: &GitDiffCell) -> bool {
+    let kind = match anchor.side {
+        Side::Before => GitDiffCellKind::Removed,
+        Side::After => GitDiffCellKind::Added,
+    };
+    cell.kind == kind && cell.line == anchor.line as usize && cell.text == anchor.evidence
+}
+
+pub fn finding_split_row(rows: &[GitSplitDiffRow], anchor: &Anchor) -> Option<usize> {
+    rows.iter().position(|row| {
+        let cell = match anchor.side {
+            Side::Before => row.old.as_ref(),
+            Side::After => row.new.as_ref(),
+        };
+        cell.is_some_and(|cell| finding_matches_cell(anchor, cell))
+    })
+}
+
+pub fn finding_unified_row(rows: &[GitUnifiedPatchRow], anchor: &Anchor) -> Option<usize> {
+    rows.iter().position(|row| !row.metadata && finding_matches_cell(anchor, &row.cell))
+}
+
+#[cfg(test)]
+#[test]
+fn finding_navigation_requires_exact_reviewed_file_side_and_changed_row() {
+    use crate::git_file_split_diff::{align_git_file_patch, project_unified_patch};
+    let files = [
+        ComparedFile { old_path: Some("other.rs".into()), new_path: None, status: "deleted" },
+        ComparedFile { old_path: Some("old.rs".into()), new_path: Some("new.rs".into()), status: "renamed" },
+    ];
+    let mut anchor = Anchor { row: 4, path: "old.rs".into(), line: 2, side: Side::Before, evidence: "old".into() };
+    assert_eq!(finding_file_index(&files, None, &anchor), Some(1));
+    assert_eq!(finding_file_index(&files, Some(0), &anchor), None);
+    let patch = "@@ -2,1 +2,1 @@\n-old\n+new\n";
+    let rows = align_git_file_patch(patch).rows;
+    let unified = project_unified_patch(patch, &rows).unwrap();
+    assert_eq!(finding_split_row(&rows, &anchor).and_then(|i| rows[i].old.as_ref()).unwrap().line, 2);
+    assert_eq!(unified[finding_unified_row(&unified, &anchor).unwrap()].cell.kind, GitDiffCellKind::Removed);
+    anchor.side = Side::After;
+    assert_eq!(finding_file_index(&files, None, &anchor), None);
+    anchor.path = "new.rs".into();
+    assert_eq!(finding_file_index(&files, Some(1), &anchor), Some(1));
+    assert_eq!(finding_unified_row(&unified, &anchor), None);
+    anchor.evidence = "new".into();
+    assert_eq!(unified[finding_unified_row(&unified, &anchor).unwrap()].cell.kind, GitDiffCellKind::Added);
+    anchor.path = "../new.rs".into();
+    assert_eq!(finding_file_index(&files, None, &anchor), None);
+}
+
 fn invalid(e: ReadingDiffError) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, e.to_string())
 }

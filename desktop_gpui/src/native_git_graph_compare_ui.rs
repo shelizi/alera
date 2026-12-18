@@ -542,7 +542,7 @@ impl Workbench {
         &mut self, patch: &CenterBranchPatch, full: bool, split: bool,
         owner: CompareViewportOwner, compact_code: bool, window: &mut Window, cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
-        if full && split {
+        let rendered = if full && split {
             patch.projection.full_rows.clone().map(|rows| self.render_git_file_split_rows(rows, true, true, owner, compact_code, window, cx))
         } else if full {
             patch.projection.full_unified_rows.clone().map(|rows| self.render_git_file_full_unified_rows(rows, true, owner, compact_code, window, cx))
@@ -550,7 +550,11 @@ impl Workbench {
             patch.projection.split_rows.clone().map(|rows| self.render_git_file_split_rows(rows, false, true, owner, compact_code, window, cx))
         } else {
             patch.projection.structured.clone().map(|rows| self.render_git_file_patch_unified_rows(rows, true, owner, compact_code, window, cx))
+        };
+        if rendered.is_none() && !full {
+            self.apply_review_finding_jump(owner, |_| false, cx);
         }
+        rendered
     }
 
     pub(super) fn render_committed_page_controls(
