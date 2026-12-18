@@ -11,6 +11,7 @@ use alera_core::native_ai_assist_contract::{
 pub(crate) mod smoke;
 use gpui_kit::component::switch::Switch;
 use alera_gpui_desktop::ai_assist_model_discovery::AiAssistModelDiscovery;
+use alera_gpui_desktop::ai_assist_reasoning_draft::ReasoningModelDraft;
 use alera_gpui_desktop::local_agent_detection::detect_installed_agent_cli;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -93,6 +94,7 @@ struct Draft {
     group: Group,
     revision: i64,
     agent: Option<String>,
+    reasoning_model: ReasoningModelDraft,
 }
 
 pub(super) struct AiAssistSettingsUi {
@@ -114,9 +116,11 @@ pub(super) struct AiAssistSettingsUi {
 
 impl AiAssistSettingsUi {
     pub(super) fn new(cx: &mut Context<Workbench>) -> Self {
+        let model = cx.new(|cx| QuickOpenInput::with_placeholder("Model ID · blank uses default", cx));
+        cx.observe(&model, |view, _, cx| { view.sync_ai_assist_reasoning_model(cx); }).detach();
         Self {
             snapshot: None, busy: false, ticket: 0, status: String::new(), draft: None,
-            model: cx.new(|cx| QuickOpenInput::with_placeholder("Model ID · blank uses default", cx)),
+            model,
             thinking: cx.new(|cx| QuickOpenInput::with_placeholder("Reasoning level · blank inherits", cx)),
             timeout: cx.new(|cx| QuickOpenInput::with_placeholder("Timeout in seconds", cx)),
             instructions: cx.new(QuickOpenInput::text_action_prompt),
@@ -304,15 +308,53 @@ impl Workbench {
             return;
         }
         state.model_discovery.invalidate();
-        state.draft = Some(Draft { group, revision:snapshot.revision, agent });
+        state.draft = Some(Draft {
+            group, revision: snapshot.revision, agent,
+            reasoning_model: ReasoningModelDraft::new(effective_model),
+        });
         cx.notify();
     }
 
-    fn choose_ai_assist_draft_agent(&mut self, agent: Option<String>, cx: &mut Context<Self>) {
+    /// Keep reasoning scoped to the effective model even for IDs edited
+    /// directly in the input instead of selected from CLI discovery.
+    fn sync_ai_assist_reasoning_model(&mut self, cx: &mut Context<Self>) -> bool {
+        let state = &mut self.ai_assist_settings;
+        if state.busy || self.settings_section.as_deref() != Some("aiAssist")
+            || state.model.read(cx).composing() || state.thinking.read(cx).composing() {
+            return false;
+        }
+        let (Some(draft), Some(snapshot)) = (state.draft.as_mut(), state.snapshot.as_ref()) else {
+            return false;
+        };
+        if draft.revision != snapshot.revision { return false; }
+        let group = draft.group;
+        let inherited_model = (group != Group::Generation).then(|| {
+            let agent = draft.agent.as_deref().unwrap_or(&snapshot.agent);
+            snapshot.selected_model_by_agent.get(agent).map(String::as_str)
+        }).flatten();
+        let Some(reasoning) = draft.reasoning_model.rebind(
+            state.model.read(cx).query(), inherited_model,
+            |model| group.thinking_by_model(snapshot, model),
+        ) else { return false; };
+        if state.thinking.read(cx).query() != reasoning {
+            state.thinking.update(cx, |input, cx| {
+                if !input.set_query(&reasoning, cx) { input.clear(cx); }
+            });
+        }
+        cx.notify();
+        true
+    }
+
+    fn choose_ai_assist_draft_agent(&mut self, agent: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let state = &mut self.ai_assist_settings;
         if state.busy { return; }
         let (Some(draft), Some(snapshot)) = (state.draft.as_mut(), state.snapshot.as_ref()) else { return; };
         if draft.agent == agent { return; }
+        for input in [&state.model, &state.thinking] {
+            if !input.update(cx, |input, cx| input.form_action_ready(window, cx)) {
+                return;
+            }
+        }
         let effective = agent.as_deref().unwrap_or(&snapshot.agent);
         if let Group::Operation(operation) = draft.group {
             if !operation.allows_selection(agent.as_deref(), &snapshot.agent) { return; }
@@ -323,14 +365,10 @@ impl Workbench {
             // provider's explicit model into the new provider.
             Group::Commit | Group::Operation(_) => "",
         };
-        let effective_model = if model.is_empty() {
-            snapshot.selected_model_by_agent.get(effective).map(String::as_str)
-        } else { Some(model) };
-        let thinking = effective_model.and_then(|m| draft.group.thinking_by_model(snapshot,m)).unwrap_or("");
-        if state.model.update(cx, |input,cx| input.set_query(model,cx))
-            && state.thinking.update(cx, |input,cx| input.set_query(thinking,cx)) {
+        if state.model.update(cx, |input,cx| input.set_query(model,cx)) {
             draft.agent = agent;
             state.model_discovery.invalidate();
+            self.sync_ai_assist_reasoning_model(cx);
         }
         cx.notify();
     }
@@ -390,9 +428,8 @@ impl Workbench {
                 return;
             }
         }
-        let thinking=draft.group.thinking_by_model(snapshot,model).unwrap_or("");
         if state.model.update(cx,|input,cx|input.set_query(model,cx)) {
-            state.thinking.update(cx,|input,cx|input.set_query(thinking,cx));
+            self.sync_ai_assist_reasoning_model(cx);
         }
         cx.notify();
     }
@@ -455,6 +492,11 @@ impl Workbench {
                 return;
             }
         }
+        // A model change that arrives on this same frame must never submit
+        // the previous model's reasoning before the form has repainted.
+        if self.sync_ai_assist_reasoning_model(cx) { return; }
+        let state = &mut self.ai_assist_settings;
+        let (Some(draft), Some(snapshot)) = (state.draft.as_ref(), state.snapshot.as_ref()) else { return; };
         let model = state.model.read(cx).query().trim().to_owned();
         let thinking = state.thinking.read(cx).query().trim().to_owned();
         if !draft.group.allows_selection(draft.agent.as_deref(),&snapshot.agent) {
@@ -637,7 +679,7 @@ impl Workbench {
                     native_components::choice_button(
                         format!("{id}-agent-{index}"),
                         option.unwrap_or("Inherit"), selected, supported)
-                        .on_click(cx.listener(move |view,_,_,cx| view.choose_ai_assist_draft_agent(value.clone(),cx)))));
+                        .on_click(cx.listener(move |view,_,window,cx| view.choose_ai_assist_draft_agent(value.clone(),window,cx)))));
             }
             let form = div().p_2().rounded_md().border_1().border_color(rgb(BORDER)).flex().flex_col().gap_2()
                 .child(div().text_sm().child("Agent")).child(agents)

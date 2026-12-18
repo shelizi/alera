@@ -32,6 +32,11 @@ pub struct GeneratedAiCommit {
     pub index_tree_oid: String,
 }
 
+/// A pending IME edit is not reflected in the committed input string.
+pub fn is_commit_suggestion_target_current(initial: &str, current: &str, composing: bool) -> bool {
+    !composing && initial == current
+}
+
 fn args_for(runtime: &Path, root: &Path, plan: &GitStagedCommitPrompt) -> Vec<OsString> {
     vec![
         "ai-assist".into(),
@@ -49,6 +54,22 @@ fn args_for(runtime: &Path, root: &Path, plan: &GitStagedCommitPrompt) -> Vec<Os
         "--expected-index".into(),
         plan.index_tree_oid.clone().into(),
     ]
+}
+
+#[cfg(test)]
+mod commit_suggestion_tests {
+    use super::is_commit_suggestion_target_current;
+
+    #[test]
+    fn suggestion_cannot_overwrite_typing_or_ime_composition() {
+        assert!(is_commit_suggestion_target_current("draft", "draft", false));
+        assert!(!is_commit_suggestion_target_current("draft", "draft", true));
+        assert!(!is_commit_suggestion_target_current(
+            "draft",
+            "user edit",
+            false
+        ));
+    }
 }
 
 impl RuntimeCliBridge {

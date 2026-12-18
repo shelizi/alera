@@ -4,6 +4,7 @@ rust_i18n::i18n!("locales", fallback = "en");
 
 pub mod agent_navigation_queue;
 pub mod ai_assist_model_discovery;
+pub mod ai_assist_reasoning_draft;
 pub mod agent_profiles;
 pub mod agent_quota;
 mod agent_runtime_bridge;

@@ -3,7 +3,7 @@
 use super::*;
 use crate::native_semantic_navigation_ui::smoke::click_settings_action;
 
-pub(crate) const STEPS: usize = 62;
+pub(crate) const STEPS: usize = 68;
 
 fn require(ok: bool, message: impl Into<String>) -> Result<(), String> {
     if ok { Ok(()) } else { Err(message.into()) }
@@ -386,6 +386,40 @@ pub(crate) fn advance(
         }
         61 => {
             require(!bridge.ai_assist_settings().map_err(|e|e.to_string())?.enabled,"fixture master switch was not restored")?;
+        }
+        62 => show_group(entity, "Generation", cx),
+        63 => {
+            if ready_snapshot(view)?.is_none() { return Ok(false); }
+            if !click_settings_action("ai-assist-edit-generation", entity, window, cx) { return Ok(false); }
+        }
+        64 => {
+            let thinking = state.thinking.clone();
+            let model = state.model.clone();
+            require(thinking.update(cx, |input, cx| input.set_query("high", cx)),
+                "could not edit the current model's draft reasoning")?;
+            require(model.update(cx, |input, cx| input.set_query("fixture/typed", cx)),
+                "could not replace the model ID directly")?;
+        }
+        65 => {
+            require(state.thinking.read(cx).query().is_empty(), "direct model edit copied old reasoning")?;
+            let model = state.model.clone();
+            require(model.update(cx, |input, cx| input.set_query("fixture-code", cx)),
+                "could not restore the recognized model ID")?;
+        }
+        66 => {
+            require(state.thinking.read(cx).query() == "medium",
+                "direct typing did not restore the earlier model's reasoning")?;
+            if !click_settings_action("ai-assist-cancel", entity, window, cx) { return Ok(false); }
+        }
+        67 => {
+            let snapshot = bridge.ai_assist_settings().map_err(|e| e.to_string())?;
+            require(state.draft.is_none() && snapshot.selected_model_by_agent.get("codex").map(String::as_str)
+                == Some("fixture-detected-second")
+                && snapshot.selected_thinking_by_model.get("fixture-code").map(String::as_str) == Some("medium")
+                && !snapshot.selected_thinking_by_model.contains_key("fixture/typed"),
+                "unsubmitted typing modified Host settings")?;
+            entity.update(cx, |view, cx| view.dismiss_native_settings(window, cx));
+            println!("AI_ASSIST_GUI_PASS direct model edits replace only draft reasoning; cancel leaves Host unchanged");
         }
         _ => return Err("unexpected AI Assist GUI step".into()),
     }
