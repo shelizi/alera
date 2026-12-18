@@ -13,6 +13,10 @@ use crate::terminal::{TerminalSession, TerminalTabContextTarget};
 use crate::workbench_layout_store::SavedWorkbenchHostTab;
 use crate::workbench_tabs::{WorkbenchTab, WorkbenchTabIdentity};
 
+#[path = "workbench_pane_tree.rs"]
+mod pane_tree;
+use pane_tree::{GroupId, GroupTopology};
+
 /// In a split, both tab headers reserve the same pinned row so that the
 /// actual tab-strip baseline remains aligned even if just one pane has pins.
 /// For a single pane, only the primary pane can add this extra row.
@@ -106,18 +110,19 @@ struct NewSplitReservation {
 pub struct PaneAttachGuard {
     generation: u64,
     pane: PaneSlot,
+    // An attach targets this existing group; a split is authorized by its origin group.
+    group: GroupId,
     anchor: Option<WorkbenchTabIdentity>,
     new_split: Option<NewSplitReservation>,
 }
 
 impl PaneAttachGuard {
     pub fn capture(generation: u64, pane: PaneSlot, layout: &WorkbenchPaneLayout) -> Option<Self> {
-        if pane == PaneSlot::Secondary && !layout.has_secondary() {
-            return None;
-        }
+        let group = layout.group_in(pane)?;
         Some(Self {
             generation,
             pane,
+            group,
             anchor: layout.active_in(pane).cloned(),
             new_split: None,
         })
@@ -137,6 +142,7 @@ impl PaneAttachGuard {
         Some(Self {
             generation,
             pane: PaneSlot::Secondary,
+            group: layout.group_in(PaneSlot::Primary)?,
             anchor: Some(origin.clone()),
             new_split: Some(NewSplitReservation {
                 direction,
@@ -173,6 +179,7 @@ impl PaneAttachGuard {
         Some(Self {
             generation,
             pane: PaneSlot::Secondary,
+            group: layout.group_in(PaneSlot::Primary)?,
             anchor: None,
             new_split: Some(NewSplitReservation {
                 direction,
@@ -258,6 +265,7 @@ impl PaneAttachGuard {
         }
         if let Some(reservation) = &self.new_split {
             return reservation.topology_revision == layout.topology_revision
+                && layout.group_in(PaneSlot::Primary) == Some(self.group)
                 && !layout.has_secondary()
                 && match self.anchor.as_ref() {
                     Some(anchor) => layout.primary.contains(anchor),
@@ -270,6 +278,9 @@ impl PaneAttachGuard {
                     },
                     None => false,
                 };
+        }
+        if layout.group_in(self.pane) != Some(self.group) {
+            return false;
         }
         if self.pane == PaneSlot::Primary {
             return true;
@@ -297,8 +308,9 @@ pub struct WorkbenchPaneLayout {
     active_primary: Option<WorkbenchTabIdentity>,
     active_secondary: Option<WorkbenchTabIdentity>,
     focused: PaneSlot,
-    axis: PaneAxis,
-    secondary_first: bool,
+    topology: GroupTopology,
+    // Keep the user's axis preference when there is no split.
+    unsplit_axis: PaneAxis,
     // Increment whenever a new split could invalidate a pending async
     // reservation, including split creation followed by collapse.
     topology_revision: u64,
@@ -313,7 +325,41 @@ impl WorkbenchPaneLayout {
     /// workspace changes. The underlying tabs are owned elsewhere and are
     /// re-observed through [`Self::reconcile`].
     pub fn reset(&mut self) {
-        *self = Self::default();
+        let mut topology = std::mem::take(&mut self.topology);
+        topology.reset();
+        *self = Self {
+            topology,
+            ..Self::default()
+        };
+    }
+
+    fn group_in(&self, slot: PaneSlot) -> Option<GroupId> {
+        match slot {
+            PaneSlot::Primary => Some(self.topology.primary()),
+            PaneSlot::Secondary => self.topology.legacy_secondary().map(|(id, _)| id),
+        }
+    }
+
+    /// Update the actual root pair when the legacy content owner creates or
+    /// removes Secondary. Group IDs survive axis/order changes, never collapse.
+    fn sync_secondary_topology(&mut self, had_secondary: bool) {
+        let has_secondary = self.has_secondary();
+        if had_secondary == has_secondary {
+            return;
+        }
+        self.invalidate_split_reservations();
+        if has_secondary {
+            let direction = match self.unsplit_axis {
+                PaneAxis::Horizontal => PaneDirection::Right,
+                PaneAxis::Vertical => PaneDirection::Down,
+            };
+            let sibling = self.topology.split_at(self.topology.primary(), direction);
+            debug_assert!(sibling.is_some());
+        } else if let Some((id, _)) = self.topology.legacy_secondary() {
+            let collapsed = self.topology.collapse(id);
+            debug_assert!(collapsed);
+        }
+        debug_assert_eq!(self.topology.legacy_secondary().is_some(), has_secondary);
     }
 
     /// Reconcile pane membership against the identities the tab owners
@@ -327,10 +373,7 @@ impl WorkbenchPaneLayout {
         let had_secondary = self.has_secondary();
         self.primary.retain(|id| observed.contains(id));
         self.secondary.retain(|id| observed.contains(id));
-        if had_secondary && self.secondary.is_empty() {
-            self.invalidate_split_reservations();
-            self.secondary_first = false;
-        }
+        self.sync_secondary_topology(had_secondary);
         for id in observed {
             if !self.primary.contains(id) && !self.secondary.contains(id) {
                 self.primary.push(id.clone());
@@ -459,10 +502,7 @@ impl WorkbenchPaneLayout {
                 self.active_secondary = Some(id.clone());
             }
         }
-        if self.has_secondary() != had_secondary {
-            self.invalidate_split_reservations();
-            self.secondary_first = false;
-        }
+        self.sync_secondary_topology(had_secondary);
         self.focused = slot;
         true
     }
@@ -762,8 +802,7 @@ impl WorkbenchPaneLayout {
         }
         let secondary_active = self.active_secondary.take();
         self.primary.append(&mut self.secondary);
-        self.secondary_first = false;
-        self.invalidate_split_reservations();
+        self.sync_secondary_topology(true);
         if self.active_primary.is_none() {
             self.active_primary = secondary_active
                 .filter(|id| self.primary.contains(id))
@@ -774,20 +813,22 @@ impl WorkbenchPaneLayout {
 
     /// Current split arrangement axis.
     pub fn axis(&self) -> PaneAxis {
-        self.axis
+        self.topology.root_axis().unwrap_or(self.unsplit_axis)
     }
 
     pub fn secondary_first(&self) -> bool {
-        self.has_secondary() && self.secondary_first
+        self.topology
+            .legacy_secondary()
+            .is_some_and(|(_, first)| first)
     }
 
     pub fn set_direction(&mut self, direction: PaneDirection) {
-        self.axis = direction.axis();
-        self.secondary_first = self.has_secondary() && direction.secondary_first();
+        self.set_axis(direction.axis());
+        self.set_secondary_first(direction.secondary_first());
     }
 
     pub fn set_secondary_first(&mut self, secondary_first: bool) {
-        self.secondary_first = self.has_secondary() && secondary_first;
+        self.topology.set_legacy_secondary_first(secondary_first);
     }
 
     pub fn invalidate_split_reservations(&mut self) {
@@ -795,17 +836,19 @@ impl WorkbenchPaneLayout {
     }
 
     pub fn set_axis(&mut self, axis: PaneAxis) {
-        self.axis = axis;
+        self.unsplit_axis = axis;
+        self.topology.set_root_axis(axis);
     }
 
     /// Flip the split arrangement axis and return the new value. The axis is
     /// a layout preference; toggling never moves tabs.
     pub fn toggle_axis(&mut self) -> PaneAxis {
-        self.axis = match self.axis {
+        let axis = match self.axis() {
             PaneAxis::Horizontal => PaneAxis::Vertical,
             PaneAxis::Vertical => PaneAxis::Horizontal,
         };
-        self.axis
+        self.set_axis(axis);
+        axis
     }
 
     /// Keep `active` valid for `tabs`: preserve the selection while its
@@ -1470,6 +1513,40 @@ mod tests {
         );
         assert!(primary.still_valid(7, &layout));
         assert!(!primary.still_valid(8, &layout));
+    }
+
+    #[test]
+    fn compat_root_pair_keeps_group_ids_across_saved_axis_order_but_not_recreation() {
+        let mut panes = WorkbenchPaneLayout::new();
+        let original = editor(1, 1);
+        let terminal = host("restored-session");
+        panes.reconcile(&[original.clone(), terminal.clone()]);
+        assert!(panes.move_to(&terminal, PaneSlot::Secondary));
+        let primary = panes.group_in(PaneSlot::Primary).unwrap();
+        let secondary = panes.group_in(PaneSlot::Secondary).unwrap();
+        let pending = PaneAttachGuard::capture(7, PaneSlot::Secondary, &panes).unwrap();
+
+        // Old snapshots still restore axis/order after reconciling the exact live tabs.
+        panes.set_axis(PaneAxis::Vertical);
+        panes.set_secondary_first(true);
+        assert_eq!(panes.axis(), PaneAxis::Vertical);
+        assert!(panes.secondary_first());
+        assert_eq!(panes.group_in(PaneSlot::Primary), Some(primary));
+        assert_eq!(panes.group_in(PaneSlot::Secondary), Some(secondary));
+        assert_eq!(panes.focused_pane(), PaneSlot::Secondary);
+        assert!(pending.still_valid(7, &panes));
+
+        panes.close_secondary();
+        assert!(panes.move_to(&terminal, PaneSlot::Secondary));
+        assert_eq!(panes.group_in(PaneSlot::Primary), Some(primary));
+        assert_ne!(panes.group_in(PaneSlot::Secondary), Some(secondary));
+        assert_eq!(panes.axis(), PaneAxis::Vertical);
+        assert!(!panes.secondary_first());
+        assert!(!pending.still_valid(7, &panes));
+
+        let pending_primary = PaneAttachGuard::capture(7, PaneSlot::Primary, &panes).unwrap();
+        panes.reset();
+        assert!(!pending_primary.still_valid(7, &panes));
     }
 
     #[test]
