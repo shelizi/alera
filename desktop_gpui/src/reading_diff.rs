@@ -361,3 +361,76 @@ mod tests {
         assert_eq!(review.findings[1].anchor.path, "b.rs");
     }
 }
+
+/// A successful answer belongs to a single diff owner, operation and set of
+/// reviewed AI settings. The UI drops these slots when the diff ticket changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReviewMode {
+    ReadingDiff,
+    CodeReview,
+}
+
+impl ReviewMode {
+    fn index(self) -> usize {
+        match self {
+            Self::ReadingDiff => 0,
+            Self::CodeReview => 1,
+        }
+    }
+}
+
+pub struct ReviewResultSlots<T> {
+    slots: [Option<(i64, &'static str, T)>; 2],
+}
+
+impl<T> Default for ReviewResultSlots<T> {
+    fn default() -> Self {
+        Self { slots: [None, None] }
+    }
+}
+
+impl<T> ReviewResultSlots<T> {
+    pub fn put(&mut self, mode: ReviewMode, revision: i64, locale: &'static str, result: T) {
+        self.slots[mode.index()] = Some((revision, locale, result));
+    }
+
+    pub fn get(&self, mode: ReviewMode) -> Option<&T> {
+        self.slots[mode.index()].as_ref().map(|(_, _, result)| result)
+    }
+
+    pub fn retain_compatible(&mut self, revision: i64, locale: &'static str) {
+        for entry in &mut self.slots {
+            if entry.as_ref().is_some_and(|(saved_revision, saved_locale, _)| {
+                (*saved_revision, *saved_locale) != (revision, locale)
+            }) {
+                *entry = None;
+            }
+        }
+    }
+
+    pub fn clear(&mut self, mode: ReviewMode) {
+        self.slots[mode.index()] = None;
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn review_results_are_independent_and_bound_to_reviewed_preferences() {
+    let mut slots = ReviewResultSlots::default();
+    slots.put(ReviewMode::ReadingDiff, 7, "en", "original summary");
+    slots.put(ReviewMode::CodeReview, 7, "en", "original review");
+
+    // A failed or canceled retry never inserts an answer.
+    slots.retain_compatible(7, "en");
+    assert_eq!(slots.get(ReviewMode::ReadingDiff), Some(&"original summary"));
+    assert_eq!(slots.get(ReviewMode::CodeReview), Some(&"original review"));
+    slots.clear(ReviewMode::CodeReview);
+    assert_eq!(slots.get(ReviewMode::ReadingDiff), Some(&"original summary"));
+    assert_eq!(slots.get(ReviewMode::CodeReview), None);
+
+    slots.retain_compatible(7, "ja");
+    assert_eq!(slots.get(ReviewMode::ReadingDiff), None);
+    slots.put(ReviewMode::CodeReview, 7, "ja", "new results");
+    slots.retain_compatible(8, "ja");
+    assert_eq!(slots.get(ReviewMode::CodeReview), None);
+}

@@ -6,18 +6,11 @@ use alera_core::reading_diff::committed_review::{ReviewResult, Severity, Side};
 use alera_gpui_desktop::{
     git_branch_compare::{raw_compared_diff_cancellable, BranchFileComparison},
     native_i18n::{tr, UiLocale},
-    reading_diff::{generate, generate_code_review},
+    reading_diff::{generate, generate_code_review, ReviewMode as AiMode, ReviewResultSlots},
     runtime_bridge::RuntimeCliBridge,
     visual_tokens::{AGENT_BLOCKED, BORDER, MUTED, PANEL, TEXT},
 };
 use std::sync::atomic::{AtomicBool, Ordering};
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum AiMode {
-    #[default]
-    ReadingDiff,
-    CodeReview,
-}
 
 enum AiSource {
     Inline(Vec<u8>),
@@ -36,16 +29,47 @@ enum AiResult {
     CodeReview(Arc<ReviewResult>),
 }
 
-#[derive(Default)]
 pub(crate) struct Reading {
     stop: Arc<AtomicBool>,
     pending: bool,
     mode: AiMode,
     review: Option<(RuntimeCliBridge, NativeAiAssistSnapshot)>,
-    result: Option<AiResult>,
+    reviewed_locale: Option<&'static str>,
+    results: ReviewResultSlots<AiResult>,
     show: bool,
     severity_filter: Option<Severity>,
     failure: Option<String>,
+}
+
+impl Default for Reading {
+    fn default() -> Self {
+        Self {
+            stop: Arc::new(AtomicBool::new(false)),
+            pending: false,
+            mode: AiMode::ReadingDiff,
+            review: None,
+            reviewed_locale: None,
+            results: ReviewResultSlots::default(),
+            show: false,
+            severity_filter: None,
+            failure: None,
+        }
+    }
+}
+
+impl Reading {
+    fn clear_request(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        self.stop = Arc::new(AtomicBool::new(false));
+        self.pending = false;
+        self.review = None;
+        self.reviewed_locale = None;
+        self.failure = None;
+    }
+
+    fn current_result(&self) -> Option<&AiResult> {
+        self.results.get(self.mode)
+    }
 }
 
 impl Drop for Reading {
@@ -56,7 +80,7 @@ impl Drop for Reading {
 
 enum Output {
     Review(RuntimeCliBridge, NativeAiAssistSnapshot),
-    Done(AiResult),
+    Done(i64, AiResult),
 }
 
 fn work(
@@ -112,7 +136,7 @@ fn work(
                 "{} · {}/{}",
                 result.summary, result.retained_changed_lines, result.changed_lines
             );
-            Ok(Output::Done(AiResult::Reading {
+            Ok(Output::Done(s.revision, AiResult::Reading {
                 summary,
                 lines: Arc::new(text.lines().map(str::to_owned).collect()),
             }))
@@ -125,7 +149,7 @@ fn work(
                 stop,
                 |prompt, cancel| bridge.reading_diff_plan(s.revision, prompt, cancel),
             )?;
-            Ok(Output::Done(AiResult::CodeReview(Arc::new(result))))
+            Ok(Output::Done(s.revision, AiResult::CodeReview(Arc::new(result))))
         }
     }
 }
@@ -266,6 +290,7 @@ impl Workbench {
         ticket: u64,
         mode: AiMode,
         confirm: bool,
+        regenerate: bool,
         cx: &mut Context<Self>,
     ) {
         let generation = self.workspace_generation;
@@ -283,9 +308,17 @@ impl Workbench {
         if state.pending || (confirm && (state.review.is_none() || state.mode != mode)) {
             return;
         }
+        if confirm && state.reviewed_locale != Some(locale_tag) {
+            state.clear_request();
+            state.show = false;
+            cx.notify();
+            return;
+        }
         let review = if confirm { state.review.take() } else { None };
-        *state = Reading::default();
+        state.clear_request();
         state.mode = mode;
+        state.show = false;
+        state.severity_filter = None;
         state.pending = true;
         let stop = state.stop.clone();
         cx.notify();
@@ -300,6 +333,7 @@ impl Workbench {
                 if view.workspace_generation != generation {
                     return;
                 }
+                let active_locale = view.settings_menu_locale.tag();
                 let Some(state) = view
                     .reading_state(target, ticket)
                     .filter(|s| Arc::ptr_eq(&s.stop, &stop))
@@ -307,13 +341,30 @@ impl Workbench {
                     return;
                 };
                 state.pending = false;
+                if active_locale != locale_tag {
+                    state.clear_request();
+                    state.show = false;
+                    cx.notify();
+                    return;
+                }
                 match result {
-                    Ok(Output::Review(b, s)) => state.review = Some((b, s)),
-                    Ok(Output::Done(ai_result)) => {
-                        state.result = Some(ai_result);
+                    Ok(Output::Review(b, s)) => {
+                        state.results.retain_compatible(s.revision, locale_tag);
+                        if !regenerate && state.current_result().is_some() {
+                            state.show = true;
+                        } else {
+                            state.review = Some((b, s));
+                            state.reviewed_locale = Some(locale_tag);
+                        }
+                    }
+                    Ok(Output::Done(revision, ai_result)) => {
+                        state.results.put(mode, revision, locale_tag, ai_result);
                         state.show = true;
                     }
-                    Err(e) => state.failure = Some(e.to_string()),
+                    Err(e) => {
+                        state.failure = Some(e.to_string());
+                        state.show = state.current_result().is_some();
+                    }
                 }
                 cx.notify();
             })
@@ -353,7 +404,7 @@ impl Workbench {
             Target::File => usize::MAX,
         };
         let confirm = state.review.is_some();
-        let has_result = state.result.is_some();
+        let has_result = state.current_result().is_some();
         let stop = state.stop.clone();
         let other = stop.clone();
         let switch_stop = stop.clone();
@@ -389,12 +440,13 @@ impl Workbench {
                             .reading_state(target, ticket)
                             .is_some_and(|s| Arc::ptr_eq(&stop, &s.stop))
                         {
-                            view.run_reading(target, ticket, active_mode, true, cx);
+                            view.run_reading(target, ticket, active_mode, true, false, cx);
                         }
                     })),
                 );
             } else if has_result {
                 let active_mode = state.mode;
+                let regenerate_stop = stop.clone();
                 let toggle_label = if state.show {
                     "Original diff"
                 } else {
@@ -420,6 +472,22 @@ impl Workbench {
                         }
                     })),
                 );
+                bar = bar.child(
+                    native_components::action_button(
+                        ("reading-regenerate", key),
+                        tr(locale, "Regenerate"),
+                        false,
+                        false,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        if view
+                            .reading_state(target, ticket)
+                            .is_some_and(|s| Arc::ptr_eq(&regenerate_stop, &s.stop))
+                        {
+                            view.run_reading(target, ticket, active_mode, false, true, cx);
+                        }
+                    })),
+                );
                 if supports_code_review {
                     let other_mode = match active_mode {
                         AiMode::ReadingDiff => AiMode::CodeReview,
@@ -441,7 +509,7 @@ impl Workbench {
                                 .reading_state(target, ticket)
                                 .is_some_and(|s| Arc::ptr_eq(&switch_stop, &s.stop))
                             {
-                                view.run_reading(target, ticket, other_mode, false, cx);
+                                view.run_reading(target, ticket, other_mode, false, false, cx);
                             }
                         })),
                     );
@@ -460,7 +528,7 @@ impl Workbench {
                             .reading_state(target, ticket)
                             .is_some_and(|s| Arc::ptr_eq(&stop, &s.stop))
                         {
-                            view.run_reading(target, ticket, AiMode::ReadingDiff, false, cx);
+                            view.run_reading(target, ticket, AiMode::ReadingDiff, false, false, cx);
                         }
                     })),
                 );
@@ -477,7 +545,7 @@ impl Workbench {
                                 .reading_state(target, ticket)
                                 .is_some_and(|s| Arc::ptr_eq(&review_stop, &s.stop))
                             {
-                                view.run_reading(target, ticket, AiMode::CodeReview, false, cx);
+                                view.run_reading(target, ticket, AiMode::CodeReview, false, false, cx);
                             }
                         })),
                     );
@@ -488,7 +556,7 @@ impl Workbench {
             bar = bar.child(
                 native_components::action_button(
                     ("reading-dismiss", key),
-                    tr(locale, if has_result { "Clear" } else { "Cancel" }),
+                    tr(locale, if state.pending || confirm { "Cancel" } else { "Clear" }),
                     false,
                     false,
                 )
@@ -497,7 +565,11 @@ impl Workbench {
                         .reading_state(target, ticket)
                         .filter(|s| Arc::ptr_eq(&other, &s.stop))
                     {
-                        *t = Reading::default();
+                        if !t.pending && t.review.is_none() {
+                            t.results.clear(t.mode);
+                        }
+                        t.clear_request();
+                        t.show = t.current_result().is_some();
                         cx.notify();
                     }
                 })),
@@ -526,7 +598,9 @@ impl Workbench {
             )
         } else if state.pending {
             tr(locale, "Loading...")
-        } else if let Some(result) = &state.result {
+        } else if let Some(failure) = &state.failure {
+            failure.clone()
+        } else if let Some(result) = state.current_result() {
             match result {
                 AiResult::Reading { summary, .. } => summary.clone(),
                 AiResult::CodeReview(review) => {
@@ -538,7 +612,7 @@ impl Workbench {
                 }
             }
         } else {
-            state.failure.clone().unwrap_or_default()
+            String::new()
         };
         bar = bar.child(
             div()
@@ -556,8 +630,7 @@ impl Workbench {
         );
 
         let body = state
-            .result
-            .as_ref()
+            .current_result()
             .filter(|_| state.show)
             .map(|result| match result {
                 AiResult::Reading { lines, .. } => {
