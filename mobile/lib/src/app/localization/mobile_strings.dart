@@ -8737,6 +8737,14 @@ const mobileStrings = <String, List<String>>{
   ],
   'File name': ['檔案名稱', '文件名', 'ファイル名'],
   'Text content': ['文字內容', '文本内容', 'テキスト内容'],
+  'Tap to retry history': ['點一下重試載入歷史', '点击重试加载历史', 'タップして履歴の読み込みを再試行'],
+  'Image upload failed.': ['圖片上傳失敗。', '图片上传失败。', '画像のアップロードに失敗しました。'],
+  'File upload failed.': ['檔案上傳失敗。', '文件上传失败。', 'ファイルのアップロードに失敗しました。'],
+  'Choose PNG, JPEG, GIF, or WebP images to continue.': [
+    '請選擇 PNG、JPEG、GIF 或 WebP 圖片。',
+    '请选择 PNG、JPEG、GIF 或 WebP 图片。',
+    'PNG、JPEG、GIF、WebP のいずれかの画像を選択してください。',
+  ],
   'Photo Library': ['相片圖庫', '照片图库', '写真ライブラリ'],
   'Select Workspace': ['選擇工作區', '选择工作区', 'ワークスペースを選択'],
   'Close the {agent} terminal?': [

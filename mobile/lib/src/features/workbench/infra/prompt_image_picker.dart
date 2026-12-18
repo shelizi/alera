@@ -32,6 +32,9 @@ class ImagePickerPromptImagePicker({ImagePicker? picker})
   }
 }
 
+const unsupportedPromptImageFormatMessage =
+    'Choose PNG, JPEG, GIF, or WebP images to continue.';
+
 String promptImageFormatForFileName(String name) {
   final separator = name.lastIndexOf('.');
   final extension = separator < 0
@@ -42,8 +45,6 @@ String promptImageFormatForFileName(String name) {
     'jpg' || 'jpeg' => 'jpeg',
     'gif' => 'gif',
     'webp' => 'webp',
-    _ => throw UnsupportedError(
-      'Choose PNG, JPEG, GIF, or WebP images to continue.',
-    ),
+    _ => throw UnsupportedError(unsupportedPromptImageFormatMessage),
   };
 }

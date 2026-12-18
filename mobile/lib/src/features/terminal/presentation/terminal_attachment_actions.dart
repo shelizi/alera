@@ -75,10 +75,12 @@ extension _TerminalAttachmentActions on _TerminalTabViewState {
       return paths;
     } on Object catch (error, stackTrace) {
       _showAttachmentFailure(
-        // promptImageFormatForFileName explains the accepted formats, and that
-        // message is more useful than a generic failure.
-        message: error is UnsupportedError
-            ? (error.message ?? 'Image upload failed.')
+        // Only the known local format hint is UI copy; picker/runtime error
+        // details are diagnostic data, not localization keys.
+        message:
+            error is UnsupportedError &&
+                error.message == unsupportedPromptImageFormatMessage
+            ? unsupportedPromptImageFormatMessage
             : 'Image upload failed.',
         error: error,
         stackTrace: stackTrace,
@@ -145,8 +147,11 @@ extension _TerminalAttachmentActions on _TerminalTabViewState {
     }
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
-        content: Text(message),
-        action: SnackBarAction(label: 'Retry', onPressed: retry),
+        content: MobileText(message),
+        action: SnackBarAction(
+          label: mobileText(context, 'Retry'),
+          onPressed: retry,
+        ),
       ),
     );
   }
