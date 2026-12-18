@@ -1,6 +1,97 @@
 // Mobile UI source templates; English keys, values ordered zh-TW, zh-CN, ja-JP.
 // Preserve placeholder names in every translation. Do not add user/provider data.
 const mobileStrings = <String, List<String>>{
+  'Open workspace panel': ['開啟工作區面板', '打开工作区面板', 'ワークスペースパネルを開く'],
+  'Source control unavailable': ['無法使用版本控制', '无法使用版本控制', 'ソース管理を利用できません'],
+  'Nested repository diffs are not supported on mobile yet.': [
+    '手機版尚不支援巢狀儲存庫的差異。',
+    '手机版暂不支持嵌套仓库的差异。',
+    'モバイルでは入れ子のリポジトリの差分にまだ対応していません。',
+  ],
+  'Invalid desktop Git diff scope or file path.': [
+    '桌面版 Git 差異範圍或檔案路徑無效。',
+    '桌面版 Git 差异范围或文件路径无效。',
+    'デスクトップの Git 差分範囲またはファイルパスが無効です。',
+  ],
+  'Invalid desktop Git change area.': [
+    '桌面版 Git 異動類別無效。',
+    '桌面版 Git 变更类别无效。',
+    'デスクトップの Git 変更区分が無効です。',
+  ],
+  'Could not connect to Host: {error}': [
+    '無法連線至主機：{error}',
+    '无法连接到主机：{error}',
+    'ホストに接続できませんでした: {error}',
+  ],
+  'Could not connect to Host.': ['無法連線至主機。', '无法连接到主机。', 'ホストに接続できませんでした。'],
+  'Update the Host for staged, unstaged and untracked diffs.': [
+    '請更新主機，以檢視已暫存、未暫存及未追蹤的差異。',
+    '请更新主机，以查看已暂存、未暂存及未跟踪的差异。',
+    'ステージ済み・未ステージ・未追跡の差分を表示するにはホストを更新してください。',
+  ],
+  'Invalid saved pull request comparison.': [
+    '儲存的提取請求比較無效。',
+    '保存的拉取请求比较无效。',
+    '保存されたプルリクエストの比較が無効です。',
+  ],
+  'Update the paired Host to view saved pull request diffs.': [
+    '請更新已配對的主機，以檢視儲存的提取請求差異。',
+    '请更新已配对的主机，以查看保存的拉取请求差异。',
+    '保存済みのプルリクエストの差分を表示するには、ペアリング済みのホストを更新してください。',
+  ],
+  'This desktop revision or hosted review diff is not supported on mobile yet.':
+      [
+        '手機版尚不支援這種桌面修訂或代管審查差異。',
+        '手机版暂不支持这种桌面修订或托管审查差异。',
+        'このデスクトップのリビジョンまたはホスト型レビューの差分には、モバイルではまだ対応していません。',
+      ],
+  'Renamed-file history needs both original and destination paths. Open the comparison on desktop.':
+      [
+        '重新命名的檔案歷史需要原始與新路徑。請在桌面版開啟比較。',
+        '重命名的文件历史需要原路径和新路径。请在桌面版打开比较。',
+        '名前を変更したファイルの履歴には変更前と変更後のパスが必要です。デスクトップで比較を開いてください。',
+      ],
+  'Invalid saved commit or merge-base comparison.': [
+    '儲存的提交或合併基準比較無效。',
+    '保存的提交或合并基准比较无效。',
+    '保存されたコミットまたはマージベースの比較が無効です。',
+  ],
+  'Update the paired Host to view this Git comparison.': [
+    '請更新已配對的主機，以檢視此 Git 比較。',
+    '请更新已配对的主机，以查看此 Git 比较。',
+    'この Git の比較を表示するには、ペアリング済みのホストを更新してください。',
+  ],
+  'No changed files in the loaded comparison.': [
+    '已載入的比較中沒有異動檔案。',
+    '已载入的比较中没有变更文件。',
+    '読み込んだ比較に変更ファイルはありません。',
+  ],
+  'Could not open working-tree diff: {error}': [
+    '無法開啟工作樹差異：{error}',
+    '无法打开工作树差异：{error}',
+    '作業ツリーの差分を開けませんでした: {error}',
+  ],
+  'No displayable changed files.': [
+    '沒有可顯示的異動檔案。',
+    '没有可显示的变更文件。',
+    '表示できる変更ファイルがありません。',
+  ],
+  'No working-tree changes': ['工作樹沒有異動', '工作树没有变更', '作業ツリーに変更はありません'],
+  'Previous changed area': ['上一個異動區段', '上一个变更区段', '前の変更区分'],
+  'Next changed area': ['下一個異動區段', '下一个变更区段', '次の変更区分'],
+  'Refresh changed files': ['重新整理異動檔案', '刷新变更文件', '変更ファイルを更新'],
+  'Changed file list is limited. Only loaded paths are shown.': [
+    '異動檔案清單有數量上限，僅顯示已載入的路徑。',
+    '变更文件列表有数量上限，仅显示已载入的路径。',
+    '変更ファイルの一覧には上限があります。読み込んだパスのみ表示します。',
+  ],
+  'Showing cached changed files · Updating…': [
+    '顯示快取的異動檔案 · 更新中…',
+    '显示缓存的变更文件 · 正在更新…',
+    'キャッシュ済みの変更ファイルを表示 · 更新中…',
+  ],
+  'Cannot load Git patch': ['無法載入 Git 差異', '无法加载 Git 差异', 'Git パッチを読み込めません'],
+  'Search changed files or areas': ['搜尋異動檔案或區段', '搜索变更文件或区段', '変更ファイルまたは区分を検索'],
   'Recurring': ['週期性', '周期性', '繰り返し'],
   'One Time': ['單次', '单次', '一度のみ'],
   'Existing Tab': ['現有分頁', '现有标签页', '既存のタブ'],

@@ -160,4 +160,8 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - Localized default search fields, clear control, filtered select title, and empty-result state. Added 2 templates for a total of 3100.
 - Dart formatting completed for the touched files. No test suites were run in this slice.
 
+## Scheduled slice: mobile workspace panel and Git diff
+
+- Localized workspace-panel controls and fallback states plus the desktop-tab Git diff shown on mobile: area and context controls, retry/status/error text, and the changed-file picker. Search can match the localized area label without changing the original area value, path or selection.
+
 Remaining work includes a full localization audit and device acceptance.

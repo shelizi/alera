@@ -514,9 +514,7 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
                 children: [
                   const Padding(
                     padding: EdgeInsets.all(12),
-                    child: const MobileText(
-                      'Choose a line to restore to draft',
-                    ),
+                    child: MobileText('Choose a line to restore to draft'),
                   ),
                   Expanded(
                     child: ListView.builder(
@@ -734,7 +732,7 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
             const LinearProgressIndicator(minHeight: 2),
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Text(
+              child: MobileText(
                 'Showing cached diff · Updating…',
                 style: Theme.of(context).textTheme.bodySmall,
               ),

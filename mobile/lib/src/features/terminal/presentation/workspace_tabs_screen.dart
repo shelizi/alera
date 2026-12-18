@@ -1548,7 +1548,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                           : null,
                     ),
                   IconButton(
-                    tooltip: 'Open workspace panel',
+                    tooltip: mobileText(context, 'Open workspace panel'),
                     icon: const Icon(Icons.view_sidebar_outlined),
                     onPressed: _closingTabs || _savingEditors.isNotEmpty
                         ? null
@@ -1797,7 +1797,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                                     onPressed: () =>
                                         _openWorkspaceFiles(fileClient!),
                                     icon: const Icon(Icons.folder_open),
-                                    label: const Text('Browse Files'),
+                                    label: const MobileText('Browse Files'),
                                   )
                                 : const MobileText(
                                     'Workspace files unavailable',
@@ -1827,7 +1827,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                             },
                           )
                         : const Center(
-                            child: Text('Source control unavailable'),
+                            child: MobileText('Source control unavailable'),
                           ),
                   WorkspacePanelPage.search => WorkspacePanelSearch(
                     hostId: widget.hostId,

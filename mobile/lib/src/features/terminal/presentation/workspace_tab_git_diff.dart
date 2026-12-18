@@ -67,7 +67,10 @@ class _DesktopGitDiffTab extends ConsumerWidget {
       final client = connection.asData?.value;
       if (client == null) {
         return connection.hasError
-            ? _DiffTabMessage('Could not connect to Host: ${connection.error}')
+            ? _DiffTabMessage(
+                'Could not connect to Host: {error}',
+                values: {'error': connection.error},
+              )
             : const Center(child: CircularProgressIndicator());
       }
       if (!client.supportsWorkspaceGitDiffArea) {
@@ -152,7 +155,8 @@ class _DesktopGitDiffTab extends ConsumerWidget {
     if (client == null) {
       if (connection.hasError) {
         return _DiffTabMessage(
-          'Could not connect to Host: ${connection.error}',
+          'Could not connect to Host: {error}',
+          values: {'error': connection.error},
         );
       }
       return const Center(child: CircularProgressIndicator());
@@ -177,10 +181,11 @@ class _DesktopGitDiffTab extends ConsumerWidget {
 }
 
 class _DiffTabMessage extends StatelessWidget {
-  const _DiffTabMessage(this.message, {this.onRetry});
+  const _DiffTabMessage(this.message, {this.onRetry, this.values = const {}});
 
   final String message;
   final VoidCallback? onRetry;
+  final Map<String, Object?> values;
 
   @override
   Widget build(BuildContext context) => Center(
@@ -189,11 +194,11 @@ class _DiffTabMessage extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(message, textAlign: TextAlign.center),
+          MobileText(message, values: values, textAlign: TextAlign.center),
           if (onRetry != null)
             TextButton.icon(
               icon: const Icon(Icons.refresh),
-              label: const Text('Retry'),
+              label: const MobileText('Retry'),
               onPressed: onRetry,
             ),
         ],
@@ -308,7 +313,8 @@ class _DesktopCommitDiffState extends ConsumerState<_DesktopCommitDiff> {
         }
         if (snapshot.hasError) {
           return _DiffTabMessage(
-            'Cannot compare commits: ${snapshot.error}',
+            'Cannot compare commits: {error}',
+            values: {'error': snapshot.error},
             onRetry: () => setState(() => _comparison = _fetch()),
           );
         }
@@ -461,7 +467,8 @@ class _DesktopWorkingTreeDiffState
       final waiting = snapshot.connectionState != ConnectionState.done;
       if (!waiting && snapshot.hasError) {
         return _DiffTabMessage(
-          'Could not open working-tree diff: ${snapshot.error}',
+          'Could not open working-tree diff: {error}',
+          values: {'error': snapshot.error},
           onRetry: _refresh,
         );
       }
@@ -604,7 +611,7 @@ class _WorkingTreeAreaPatchState extends ConsumerState<_WorkingTreeAreaPatch> {
         builder: (context, constraints) {
           final navigation = <Widget>[
             IconButton(
-              tooltip: 'Previous changed area',
+              tooltip: mobileText(context, 'Previous changed area'),
               icon: const Icon(Icons.chevron_left),
               onPressed: _index > 0 ? () => _select(_index - 1) : null,
             ),
@@ -623,7 +630,7 @@ class _WorkingTreeAreaPatchState extends ConsumerState<_WorkingTreeAreaPatch> {
                       ),
                     ),
                     Text(
-                      '${_file.area.label} · ${_index + 1}/${widget.catalog.files.length}',
+                      '${mobileText(context, _file.area.label)} · ${_index + 1}/${widget.catalog.files.length}',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
@@ -631,7 +638,7 @@ class _WorkingTreeAreaPatchState extends ConsumerState<_WorkingTreeAreaPatch> {
               ),
             ),
             IconButton(
-              tooltip: 'Next changed area',
+              tooltip: mobileText(context, 'Next changed area'),
               icon: const Icon(Icons.chevron_right),
               onPressed: _index + 1 < widget.catalog.files.length
                   ? () => _select(_index + 1)
@@ -653,7 +660,10 @@ class _WorkingTreeAreaPatchState extends ConsumerState<_WorkingTreeAreaPatch> {
                     ?.supportsWorkspaceGitFullContext ==
                 true)
               IconButton(
-                tooltip: _fullContext ? 'Show patch context' : 'Show full file',
+                tooltip: mobileText(
+                  context,
+                  _fullContext ? 'Show patch context' : 'Show full file',
+                ),
                 icon: Icon(
                   _fullContext ? Icons.unfold_less : Icons.unfold_more,
                 ),
@@ -663,7 +673,7 @@ class _WorkingTreeAreaPatchState extends ConsumerState<_WorkingTreeAreaPatch> {
                 }),
               ),
             IconButton(
-              tooltip: 'Refresh changed files',
+              tooltip: mobileText(context, 'Refresh changed files'),
               icon: const Icon(Icons.refresh),
               onPressed: widget.catalogUpdating ? null : widget.refreshCatalog,
             ),
@@ -683,14 +693,14 @@ class _WorkingTreeAreaPatchState extends ConsumerState<_WorkingTreeAreaPatch> {
       if (widget.catalog.truncated)
         const Padding(
           padding: AleraTokens.contentPadding,
-          child: Text(
+          child: MobileText(
             'Changed file list is limited. Only loaded paths are shown.',
           ),
         ),
       const Divider(height: 1),
       if (widget.catalogUpdating) ...[
         const LinearProgressIndicator(minHeight: 2),
-        const Text('Showing cached changed files · Updating…'),
+        const MobileText('Showing cached changed files · Updating…'),
       ],
       Expanded(
         key: const ValueKey('working-tree-area-patch'),
@@ -714,7 +724,11 @@ class _WorkingTreeAreaPatchState extends ConsumerState<_WorkingTreeAreaPatch> {
           onFileSaved: widget.refreshCatalog,
           visitScope: widget.selectionKey.perspective,
           errorPrefix: 'Cannot load Git patch',
-          emptyMessage: 'No ${_file.area.name} changes for this file.',
+          emptyMessage: mobileText(
+            context,
+            'No {area} changes for this file.',
+            {'area': mobileText(context, _file.area.label)},
+          ),
         ),
       ),
     ],
@@ -745,7 +759,11 @@ class _DiffAreaPickerState extends State<_DiffAreaPicker> {
     final visible = [
       for (var i = 0; i < widget.files.length; i++)
         if (widget.files[i].path.toLowerCase().contains(query) ||
-            widget.files[i].area.name.contains(query))
+            widget.files[i].area.name.contains(query) ||
+            mobileText(
+              context,
+              widget.files[i].area.label,
+            ).toLowerCase().contains(query))
           i,
     ];
     return SizedBox(
@@ -756,7 +774,7 @@ class _DiffAreaPickerState extends State<_DiffAreaPicker> {
             padding: AleraTokens.contentPadding,
             child: AleraSearchField(
               controller: _search,
-              hintText: 'Search changed files or areas',
+              hintText: mobileText(context, 'Search changed files or areas'),
               onChanged: (_) => setState(() {}),
             ),
           ),
@@ -769,7 +787,7 @@ class _DiffAreaPickerState extends State<_DiffAreaPicker> {
                 return ListTile(
                   selected: i == widget.selected,
                   title: Text(file.path),
-                  subtitle: Text(file.area.label),
+                  subtitle: MobileText(file.area.label),
                   onTap: () => Navigator.pop(context, i),
                 );
               },
