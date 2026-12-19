@@ -962,6 +962,9 @@ impl ServerActor {
                 self.require_auth(client_id)?;
                 self.runtime_settings_snapshot().await
             }
+            "desktopSettings.nativeLocalBackup" => {
+                self.native_local_configuration_backup(client_id, payload).await
+            }
             "desktopSettings.get" => {
                 self.require_auth(client_id)?;
                 let mut snapshot = self

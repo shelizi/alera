@@ -40,6 +40,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         "usageProfiles" => (&["days", "includeModels"], false, false),
         "executionPlans" => (&["workspace", "includeStages", "includeReview"], false, false),
         "terminalClaims" => (&["workspace", "tabId", "sessionId"], false, false),
+        "localConfigurationBackup" => (&[], false, false),
         "preferences" | "providers" => (&[], false, false),
         "probeProvider" => (&["provider", "expectedRevision"], false, false),
         "attention" => (&[], false, false),
@@ -173,6 +174,7 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
             "usageProfiles" => ("agentUsage.nativeProfiles".to_owned(), 90_000),
             "executionPlans" => ("orchestration.nativeExecutionPlans".to_owned(), 15_000),
             "terminalClaims" => ("resources.nativeTerminalClaims".to_owned(), 3_000),
+            "localConfigurationBackup" => ("desktopSettings.nativeLocalBackup".to_owned(), 3_000),
             "actionDecision" => (format!("managementAgent.{method}"), 180_000),
             _ => (format!("managementAgent.{method}"), 15_000),
         };
@@ -206,6 +208,15 @@ mod tests {
             assert!(validate(&envelope(payload)).is_err());
         }
         assert!(validate(&json!({"id":1,"method":"runPolicyApprove","payload":{"workspace":"one"}})).is_err());
+    }
+
+    #[test]
+    fn local_configuration_backup_stdio_accepts_no_arguments() {
+        let request = |payload| json!({"id":1,"method":"localConfigurationBackup","payload":payload});
+        assert!(validate(&request(json!({}))).is_ok());
+        for payload in [json!(null), json!({"accountId":"other"}), json!({"restore":true}), json!({"revision":7})] {
+            assert!(validate(&request(payload)).is_err());
+        }
     }
 
     #[test]

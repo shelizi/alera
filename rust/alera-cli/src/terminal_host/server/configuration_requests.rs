@@ -100,6 +100,30 @@ impl<'a> ConfigurationStoreRequestHandler<'a> {
 }
 
 impl ServerActor {
+    pub(super) async fn native_local_configuration_backup(&self, client_id: u64, payload: &Value) -> HostResult<Value> {
+        use super::{ClientKind, client_delivery::LocalClientRole};
+        if !self.clients.get(&client_id).is_some_and(|client| {
+            client.authenticated && client.kind == ClientKind::Local && client.local_role == LocalClientRole::App
+        }) {
+            return Err(HostError::unauthorized("Local backup review requires an authenticated App."));
+        }
+        if !payload.as_object().is_some_and(serde_json::Map::is_empty) {
+            return Err(HostError::format("Invalid local backup review request."));
+        }
+        let unavailable = || HostError::state("Local backup review is unavailable.");
+        if self.mutation_queue.has_runtime_mutations() || self.account_push.cloud_jobs != 0 {
+            return Err(unavailable());
+        }
+        tokio::time::timeout(
+            std::time::Duration::from_millis(750),
+            self.runtime_store.native_local_configuration_backup_counts(),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .ok_or_else(unavailable)
+    }
+
     pub(super) fn try_start_configuration_cloud(
         &mut self,
         client_id: u64,

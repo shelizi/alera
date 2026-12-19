@@ -480,3 +480,8 @@ document and does not retain preference values. Missing fields on older Hosts
 are not treated as defaults. The optional Cloud-configured indicator is local
 Host metadata, not an online/account or sync-state check. GPUI does not upload,
 download or apply Cloud configuration from this page.
+
+**Compare with local backup** compares saved preferences with the single local
+snapshot the Host retained before applying configuration for the current account.
+It shows only differing-field counts, not actual values or remote revisions.
+It does not restore the backup or contact the configured server.

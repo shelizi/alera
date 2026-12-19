@@ -74,21 +74,51 @@ impl LocalConfigurationReview {
     }
 }
 
+/// The one real local backup is not a list of Cloud revisions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalBackupComparison {
+    pub changed: Option<[usize; 3]>,
+}
+impl LocalBackupComparison {
+    pub fn parse(value: &Value) -> Option<Self> {
+        let obj = value.as_object()?;
+        if obj.len() != 2 || obj.get("version")?.as_u64()? != 1 {
+            return None;
+        }
+        let changed = obj.get("changed")?;
+        if changed.is_null() {
+            return Some(Self { changed: None });
+        }
+        let changed = changed.as_array()?;
+        let [general, terminal, editor] = changed.as_slice() else {
+            return None;
+        };
+        let counts = [general.as_u64()?, terminal.as_u64()?, editor.as_u64()?];
+        counts.iter().zip([GENERAL.len(), TERMINAL.len(), EDITOR.len()])
+            .all(|(&count, max)| count <= max as u64)
+            .then_some(Self { changed: Some(counts.map(|n| n as usize)) })
+    }
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
-pub enum ReviewStatus {
+pub enum ReviewStatus<T = LocalConfigurationReview> {
     #[default]
     Idle,
     Loading,
     Unavailable,
-    Ready(LocalConfigurationReview),
+    Ready(T),
 }
 
-#[derive(Default)]
-pub struct ConfigurationReviewRequest {
+pub struct ConfigurationReviewRequest<T = LocalConfigurationReview> {
     generation: u64,
-    pub status: ReviewStatus,
+    pub status: ReviewStatus<T>,
 }
-impl ConfigurationReviewRequest {
+impl<T> Default for ConfigurationReviewRequest<T> {
+    fn default() -> Self {
+        Self {generation: 0, status: ReviewStatus::Idle}
+    }
+}
+impl<T: PartialEq> ConfigurationReviewRequest<T> {
     pub fn begin(&mut self) -> u64 {
         self.close();
         self.status = ReviewStatus::Loading;
@@ -100,7 +130,7 @@ impl ConfigurationReviewRequest {
         self.status = ReviewStatus::Idle;
     }
 
-    pub fn finish(&mut self, generation: u64, result: Option<LocalConfigurationReview>) -> bool {
+    pub fn finish(&mut self, generation: u64, result: Option<T>) -> bool {
         if generation != self.generation || self.status != ReviewStatus::Loading {
             return false;
         }
@@ -155,7 +185,7 @@ mod tests {
 
     #[test]
     fn refresh_close_and_reopen_reject_obsolete_replies() {
-        let mut review = ConfigurationReviewRequest::default();
+        let mut review = ConfigurationReviewRequest::<LocalConfigurationReview>::default();
         let initial = review.begin();
         let refresh = review.begin();
         assert!(!review.finish(initial, None));
@@ -166,6 +196,26 @@ mod tests {
         assert!(review.finish(reopened, None));
         assert_eq!(review.status, ReviewStatus::Unavailable);
         assert!(!review.finish(reopened, None));
+    }
+
+    #[test]
+    fn local_backup_comparison_is_versioned_and_bounded() {
+        assert_eq!(LocalBackupComparison::parse(&json!({"version":1,"changed":null})).unwrap().changed, None);
+        let valid = json!({"version":1,"changed":[6,12,3]});
+        assert_eq!(LocalBackupComparison::parse(&valid).unwrap().changed, Some([6,12,3]));
+        for invalid in [
+            json!({"version":1}), json!({"version":2,"changed":[0,0,0]}),
+            json!({"version":1,"changed":[0,0,4]}), json!({"version":1,"changed":[0,0,-1]}),
+            json!({"version":1,"changed":[0,0]}), json!({"version":1,"changed":[0,0,0],"account":"secret"}),
+        ] {
+            assert!(LocalBackupComparison::parse(&invalid).is_none());
+        }
+        let mut state = ConfigurationReviewRequest::<LocalBackupComparison>::default();
+        let earlier = state.begin();
+        state.close();
+        let later = state.begin();
+        assert!(!state.finish(earlier, LocalBackupComparison::parse(&valid)));
+        assert!(state.finish(later, LocalBackupComparison::parse(&valid)));
     }
 
     #[test]
@@ -186,6 +236,12 @@ mod tests {
             "Private Cloud is configured on this Host.",
             "Private Cloud is not configured on this Host.",
             "Local Host did not report Private Cloud status.",
+            "The local backup is from before the last configuration apply on this device, not Cloud history.",
+            "Compare with local backup",
+            "Comparing saved preferences…",
+            "Local backup comparison is unavailable.",
+            "No local backup for the current account.",
+            "Saved preferences that differ",
             "This review reads local preference counts only. GPUI does not upload, download, or apply Cloud configuration.",
         ] {
             for locale in [UiLocale::TraditionalChinese, UiLocale::SimplifiedChinese, UiLocale::Japanese] {

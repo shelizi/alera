@@ -1,11 +1,12 @@
 //! Portable-build policy is visible, not an ineffective cloud toggle.
 use super::*;
-use alera_gpui_desktop::configuration_review::{ConfigurationReviewRequest, LocalConfigurationReview, ReviewStatus};
+use alera_gpui_desktop::configuration_review::{ConfigurationReviewRequest, LocalBackupComparison, LocalConfigurationReview, ReviewStatus};
 use alera_gpui_desktop::github_star::{self,StarStatus};
 
 #[derive(Default)]
 pub(super) struct PrivacySupportUi{
     configuration_review: ConfigurationReviewRequest,
+    configuration_backup: ConfigurationReviewRequest<LocalBackupComparison>,
     policy_busy:bool,
     policy:Option<(Option<bool>,Option<bool>)>,
     policy_failed:bool,
@@ -35,6 +36,31 @@ impl Workbench{
 
     pub(super) fn leave_configuration_review(&mut self) {
         self.privacy_support_ui.configuration_review.close();
+        self.privacy_support_ui.configuration_backup.close();
+    }
+
+    fn compare_local_configuration_backup(&mut self, cx: &mut Context<Self>) {
+        if self.settings_section.as_deref() != Some("configurationSync") {
+            return;
+        }
+        let ticket = self.privacy_support_ui.configuration_backup.begin();
+        let bridge = self.runtime_bridge.clone();
+        cx.notify();
+        cx.spawn(async move |owner, cx| {
+            let comparison = cx.background_spawn(async move {
+                let bridge = bridge.or_else(|| RuntimeCliBridge::discover().ok())?;
+                let counts = bridge.management_relay()
+                    .request("localConfigurationBackup", serde_json::json!({})).ok()?;
+                LocalBackupComparison::parse(&counts)
+            }).await;
+            let _ = owner.update(cx, |view, cx| {
+                if view.settings_section.as_deref() == Some("configurationSync")
+                    && view.privacy_support_ui.configuration_backup.finish(ticket, comparison)
+                {
+                    cx.notify();
+                }
+            });
+        }).detach();
     }
 
     fn refresh_configuration_review(&mut self, cx: &mut Context<Self>) {
@@ -106,6 +132,32 @@ impl Workbench{
                         .child(div().text_xs().text_color(rgb(MUTED)).child(counts)));
                 }
             }
+        }
+        let backup = &self.privacy_support_ui.configuration_backup.status;
+        panel = panel
+            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,
+                "The local backup is from before the last configuration apply on this device, not Cloud history.")))
+            .child(native_components::compact_action(
+                "configuration-compare-local-backup",
+                tr(locale, "Compare with local backup"),
+                !matches!(backup, ReviewStatus::Loading),
+            ).on_click(cx.listener(|view, _, _, cx| view.compare_local_configuration_backup(cx))));
+        let summary = match backup {
+            ReviewStatus::Idle => None,
+            ReviewStatus::Loading => Some(tr(locale, "Comparing saved preferences…").to_string()),
+            ReviewStatus::Unavailable => Some(tr(locale, "Local backup comparison is unavailable.").to_string()),
+            ReviewStatus::Ready(LocalBackupComparison { changed: None }) => {
+                Some(tr(locale, "No local backup for the current account.").to_string())
+            }
+            ReviewStatus::Ready(LocalBackupComparison { changed: Some(counts) }) => {
+                let labels = ["General preferences", "Terminal display preferences", "Editor preferences"];
+                Some(format!("{}: {}", tr(locale, "Saved preferences that differ"),
+                    labels.iter().zip(counts).map(|(label, n)| format!("{}: {n}", tr(locale, label)))
+                        .collect::<Vec<_>>().join("  · ")))
+            }
+        };
+        if let Some(summary) = summary {
+            panel = panel.child(div().text_xs().text_color(rgb(MUTED)).child(summary));
         }
         panel.into_any_element()
     }

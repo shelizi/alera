@@ -96,6 +96,62 @@ async fn configuration_mobile_surface_never_exposes_cloud_credentials_or_setting
 }
 
 #[tokio::test]
+async fn local_configuration_backup_wire_only_projects_current_account_counts() {
+    use super::client_delivery::LocalClientRole;
+    use chrono::Utc;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (app_handle, mut app_out) = ClientHandle::test_channels();
+    let (cli_handle, mut cli_out) = ClientHandle::test_channels();
+    let (mobile_handle, mut mobile_out) = ClientHandle::test_channels();
+    let (anon_handle, mut anon_out) = ClientHandle::test_channels();
+    let mut app = local_client(app_handle);
+    app.local_role = LocalClientRole::App;
+    let mut cli = local_client(cli_handle);
+    cli.local_role = LocalClientRole::Cli;
+    let mut anon = local_client(anon_handle);
+    anon.authenticated = false;
+    let mut actor = test_actor(&dir, HashMap::from([
+        (1, app), (2, cli), (3, mobile_client(mobile_handle, "synthetic-phone")), (4, anon),
+    ]), HashMap::new()).await;
+    let envelope = |id, payload| json!({"id":id,"type":"desktopSettings.nativeLocalBackup","payload":payload}).to_string();
+    actor.handle_line(1, envelope(1, json!({}))).await;
+    let no_backup = app_out.try_recv().unwrap().as_json().unwrap();
+    assert_eq!(no_backup["payload"], json!({"version":1,"changed":null}), "{no_backup}");
+    actor.runtime_store.set_alera_account(&alera_core::runtime::LocalAleraAccount {
+        account_id:"synthetic".into(), email:"synthetic@example.test".into(), providers:vec![],
+        runtime_id:"fixture".into(), cloud_base_url:"https://example.test".into(),
+        signed_in_at:Utc::now(), access_token_expires_at:Utc::now(), push_subscription_count:0,
+    }).await.unwrap();
+    let before = actor.runtime_store.configuration_seed(json!({
+        "terminal":{"fontSize":13.0}, "editor":{"tabSize":4},
+        "aiTextGeneration":{"prompt":"PRIVATE-FIXTURE"},
+    })).await.unwrap();
+    let snapshot = actor.runtime_store.configuration_snapshot("synthetic").await.unwrap();
+    let mut document = before;
+    document["desktop"]["settings"]["terminal"]["fontSize"] = json!(17.0);
+    document["desktop"]["settings"]["editor"]["tabSize"] = json!(2);
+    document["desktop"]["settings"]["general"]["confirmWorkspaceRemoval"] = json!(false);
+    actor.runtime_store.configuration_apply("synthetic", snapshot["fingerprint"].as_str().unwrap(),
+        &document, &json!(null), &json!(null)).await.unwrap();
+    let untouched = actor.runtime_store.configuration_snapshot("synthetic").await.unwrap();
+    actor.handle_line(1, envelope(2, json!({}))).await;
+    let comparison = app_out.try_recv().unwrap().as_json().unwrap();
+    assert_eq!(comparison["payload"], json!({"version":1,"changed":[1,1,1]}), "{comparison}");
+    actor.handle_line(1, envelope(3, json!({"accountId":"another"}))).await;
+    assert!(app_out.try_recv().unwrap().as_json().unwrap().get("error").is_some());
+    for (client, out) in [(2, &mut cli_out), (3, &mut mobile_out), (4, &mut anon_out)] {
+        actor.handle_line(client, envelope(4, json!({}))).await;
+        assert!(out.try_recv().unwrap().as_json().unwrap().get("error").is_some());
+    }
+    assert_eq!(actor.runtime_store.configuration_snapshot("synthetic").await.unwrap(), untouched);
+    actor.runtime_store.set_metadata("configuration.backup.synthetic", "{\"schemaVersion\":1,\"desktop\":{\"settings\":{\"editor\":[]}}}").await.unwrap();
+    actor.handle_line(1, envelope(5, json!({}))).await;
+    assert!(app_out.try_recv().unwrap().as_json().unwrap().get("error").is_some());
+    assert_eq!(actor.account_push.cloud_jobs, 0);
+}
+
+#[tokio::test]
 async fn configuration_snapshot_transfer_requires_owner_and_streams_store_snapshot() {
     use base64::{engine::general_purpose::STANDARD, Engine};
     use chrono::Utc;

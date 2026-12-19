@@ -298,6 +298,38 @@ async fn read_setting_in(tx: &mut sqlx::SqliteConnection, path: &str) -> Result<
     value_at(settings_data(&document, portable), path)
 }
 
+// Bound private documents before moving them out of SQLite. Invalid data
+// does not fall back to a fabricated empty backup or receive a zero count.
+async fn reviewed_backup_metadata(
+    tx: &mut sqlx::SqliteConnection,
+    key: &str,
+    max_bytes: i64,
+) -> Result<Option<String>> {
+    let row: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT CASE WHEN length(CAST(value AS BLOB)) <= ? THEN value END FROM runtimeMetadata WHERE key = ?",
+    )
+    .bind(max_bytes)
+    .bind(key)
+    .fetch_optional(&mut *tx)
+    .await?;
+    row.map(|value| value.context("Saved preferences exceed the local review limit")).transpose()
+}
+async fn reviewed_backup_document(tx: &mut sqlx::SqliteConnection, key: &str) -> Result<Option<Value>> {
+    let Some(raw) = reviewed_backup_metadata(tx, key, 1_048_576).await? else {
+        return Ok(None);
+    };
+    let doc = parse_document(Some(raw), true)?;
+    if doc["schemaVersion"].as_u64() != Some(1) {
+        bail!("Saved preference schema is unavailable");
+    }
+    let settings = doc.pointer("/desktop/settings").and_then(Value::as_object)
+        .context("Saved preferences are unavailable")?;
+    if ["general", "terminal", "editor"].iter().any(|section| settings.get(*section).is_some_and(|v| !v.is_object())) {
+        bail!("Saved preferences are unavailable");
+    }
+    Ok(Some(doc))
+}
+
 async fn snapshot_in(tx: &mut sqlx::SqliteConnection) -> Result<Value> {
     let mut values = Map::new();
     let mut present = Map::new();
@@ -414,6 +446,53 @@ impl RuntimeStore {
         let snapshot = snapshot_in(&mut tx).await?;
         tx.commit().await?;
         Ok(snapshot)
+    }
+
+    /// On-demand comparison with the one pre-apply backup already retained
+    /// for the current local account. Not server history or a restore source.
+    pub async fn native_local_configuration_backup_counts(&self) -> Result<Value> {
+        let mut tx = self.pool().begin().await?;
+        let account: Option<String> =
+            sqlx::query_scalar("SELECT accountId FROM aleraAccount WHERE id = 1")
+                .fetch_optional(&mut *tx)
+                .await?;
+        let backup = match account.filter(|id| !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control)) {
+            Some(account) => reviewed_backup_document(&mut tx, &format!("configuration.backup.{account}")).await?,
+            None => None,
+        };
+        let Some(backup) = backup else {
+            return Ok(json!({"version":1,"changed":null}));
+        };
+        let current = reviewed_backup_document(&mut tx, PORTABLE_KEY).await?;
+        let empty = json!({});
+        let current = current.as_ref().map(|doc| settings_data(doc, true)).unwrap_or(&empty);
+        let backup = settings_data(&backup, true);
+        let paths: [&[&str]; 3] = [
+            &["general.confirmProjectRemoval", "general.confirmWorkspaceRemoval",
+              "general.showTrayIcon", "general.showDockBadge", "general.showTrayBadge",
+              "general.autoArchiveWorkspacesAfterDays"],
+            &["terminal.fontSize", "terminal.lineHeight", "terminal.paddingX", "terminal.paddingY",
+              "terminal.cursorOpacity", "terminal.backgroundOpacity", "terminal.fontWeight",
+              "terminal.tuiScrollSensitivity", "terminal.cursorBlink", "terminal.showComposerByDefault",
+              "terminal.cursorShape", "terminal.toolbarCorner"],
+            &["editor.tabSize", "editor.autosaveEnabled", "editor.autosaveDelaySeconds"],
+        ];
+        let mut changed = [0usize; 3];
+        for (count, paths) in changed.iter_mut().zip(paths) {
+            for &path in paths {
+                let (prior, prior_saved) = value_at(backup, path)?;
+                let (value, saved) = if let Some(key) = runtime_path(path) {
+                    // This is the same preference precedence used by the
+                    // desktop settings reader, not the raw portable overlay.
+                    runtime_value(path, reviewed_backup_metadata(&mut tx, key, 256).await?)?
+                } else {
+                    value_at(current, path)?
+                };
+                *count += usize::from(prior_saved != saved || !equal_value(path, &prior, &value));
+            }
+        }
+        tx.commit().await?;
+        Ok(json!({"version":1,"changed":changed}))
     }
 
     /// Import only reviewed Classic/Native local-only values on first contact.
