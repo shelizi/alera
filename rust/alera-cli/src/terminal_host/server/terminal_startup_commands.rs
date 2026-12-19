@@ -33,6 +33,19 @@ pub(super) fn provider_resume_id(tab: &WorkspaceTabRecord) -> Option<(&str, Stri
     Some((agent, id.to_string()))
 }
 
+pub(super) fn saved_pi_resume_id(tab: &WorkspaceTabRecord) -> Option<String> {
+    if !user_agent_recovery_allowed(tab) || tab_agent_type(tab) != Some("pi") {
+        return None;
+    }
+    let state = AgentTitleState::read(tab)?;
+    if state.agent.as_deref() != Some("pi") {
+        return None;
+    }
+    // A nonstandard or malformed saved ID is not permission to silently
+    // launch a new conversation. The Pi launch preflight rejects it.
+    state.native_id.filter(|id| !id.is_empty())
+}
+
 /// A Codex Hook's exact rollout file must still contain the saved native
 /// session ID before we relaunch a restored tab. If that local record was
 /// removed, fail closed and keep the tab instead of starting a fresh chat.
@@ -571,6 +584,26 @@ mod tests {
             provider_resume_id(&reopened),
             Some(("claude", id.to_owned()))
         );
+    }
+
+    #[test]
+    fn closed_pi_session_retains_original_native_id_but_not_for_other_tabs() {
+        let id = "550e8400-e29b-41d4-a716-446655440006";
+        let mut saved = tab_with_native_session("pi", id);
+        saved.payload["agentTitleStateV1"]["closed"] = json!(true);
+        let mut reopened: WorkspaceTabRecord =
+            serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        assert_eq!(saved_pi_resume_id(&reopened).as_deref(), Some(id));
+        // Cloud/HistorySearch still supports only its original providers.
+        assert!(provider_resume_id(&reopened).is_none());
+        reopened.payload["automationOwned"] = json!(true);
+        assert!(saved_pi_resume_id(&reopened).is_none());
+        reopened.payload["automationOwned"] = json!(false);
+        reopened.payload["agentType"] = json!("grok");
+        assert!(saved_pi_resume_id(&reopened).is_none());
+        reopened.payload["agentType"] = json!("pi");
+        reopened.payload["agentTitleStateV1"]["agent"] = json!("agy");
+        assert!(saved_pi_resume_id(&reopened).is_none());
     }
 
     #[test]

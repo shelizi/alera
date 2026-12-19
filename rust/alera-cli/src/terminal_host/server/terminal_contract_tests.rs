@@ -946,6 +946,76 @@ async fn terminal_restart_fails_closed_when_metadata_disagrees_with_the_live_ses
 }
 
 #[tokio::test]
+async fn closed_pi_terminal_keeps_native_id_and_refuses_shell_fallback_on_reopen() {
+    use super::agent_title_state::{self, AgentTitleState};
+    use crate::agent_status::AgentHookEvent;
+    use alera_core::runtime::{Project, ProjectKind, Workspace};
+
+    const ID: &str = "550e8400-e29b-41d4-a716-446655440081";
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, _receiver) = ClientHandle::test_channels();
+    let mut actor = test_actor(
+        &dir,
+        HashMap::from([(1, local_client(handle))]),
+        HashMap::from([("s1".into(), Session::driver_test_stub("s1", 80, 24))]),
+    ).await;
+    let now = Utc::now();
+    actor.runtime_store.upsert_project(Project {
+        id: "project-a".into(), name: "Local fixture".into(),
+        repo_path: dir.path().to_string_lossy().into_owned(),
+        created_at: now, updated_at: now, kind: ProjectKind::Folder,
+    }).await.unwrap();
+    let workspace: Workspace = serde_json::from_value(json!({
+        "id":"workspace","projectId":"project-a","instanceId":"instance-a","hostId":"local",
+        "name":"Workspace","path":dir.path().to_string_lossy(),
+        "createdAt":now,"updatedAt":now,"kind":"main","status":"active",
+        "reusesExistingBranch":false
+    })).unwrap();
+    actor.runtime_store.upsert_workspace(workspace).await.unwrap();
+    let mut tab = terminal_tab("tab-s1", "workspace");
+    tab.payload["agentType"] = json!("pi");
+    tab.payload["spawnOnCreate"] = json!(true);
+    tab.payload["initialManagedAgentLaunch"] = json!({
+        "executable": "pi", "arguments": ["--session-dir", dir.path().join("missing")]
+    });
+    tab.payload["initialPrompt"] = json!("Old prompt must not be sent");
+    agent_title_state::initialize(&mut tab, "");
+    actor.runtime_store.upsert_workspace_tab(tab).await.unwrap();
+    for name in ["session_start", "session_shutdown"] {
+        actor.handle_agent_hook_event(AgentHookEvent {
+            terminal_session_id: "s1".into(), workspace_id: "workspace".into(),
+            tab_id: "tab-s1".into(), agent_type: "pi".into(),
+            event_name: Some(name.into()), payload: json!({"sessionId":ID}),
+        }).await;
+    }
+    actor.handle_session_exit("s1".into(), 0).await;
+    let saved = actor.runtime_store.find_workspace_tab("tab-s1").await.unwrap().unwrap();
+    let state = AgentTitleState::read(&saved).unwrap();
+    assert_eq!(state.native_id.as_deref(), Some(ID));
+    assert!(state.closed);
+    assert!(!actor.sessions["s1"].running());
+    let request = json!({
+        "sessionId":"s1","workspaceId":"workspace","tabId":"tab-s1",
+        "workingDirectory":dir.path(),
+    });
+    // Both desktop handlers must try the saved Pi checkpoint before asking
+    // the caller for a generic fallback shell.
+    let attach = actor.create_or_attach(1, &request).await.unwrap_err();
+    assert!(attach.wire_message().contains("Pi saved session could not be verified"));
+    let restart = actor.restart_terminal(1, &request).await.unwrap_err();
+    assert!(restart.wire_message().contains("Pi saved session could not be verified"));
+    assert!(!actor.sessions["s1"].running());
+
+    drop(actor);
+    let mut cold_host = test_actor(&dir, HashMap::new(), HashMap::new()).await;
+    cold_host.reconcile_spawn_on_create_tabs().await;
+    assert!(cold_host.sessions.is_empty());
+    let after = cold_host.runtime_store.find_workspace_tab("tab-s1").await.unwrap().unwrap();
+    assert_eq!(AgentTitleState::read(&after).unwrap().native_id.as_deref(), Some(ID));
+    assert_eq!(after.payload["initialPrompt"], saved.payload["initialPrompt"]);
+}
+
+#[tokio::test]
 async fn write_reports_missing_exited_and_writerless_sessions_and_empty_writes_noop() {
     let dir = tempfile::tempdir().unwrap();
     let (handle, mut receiver) = ClientHandle::test_channels();

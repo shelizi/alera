@@ -7,7 +7,7 @@ use crate::terminal_host::session::Session;
 
 use super::pty_event_forwarder::forward_pty_event;
 use super::requests::require_string;
-use super::terminal_startup_commands::terminal_session_id;
+use super::terminal_startup_commands::{saved_pi_resume_id, terminal_session_id};
 use super::workspace_tab_requests::WorkspaceTabStoreHandler;
 use super::ServerActor;
 
@@ -483,6 +483,20 @@ impl ServerActor {
         if !recoverable {
             self.verify_moved_terminal_launch_directory(&tab_id, &working_directory)
                 .await?;
+            if let Some(tab) = stored_tab.as_ref().filter(|tab| {
+                tab.kind == "terminal" && tab.payload["spawnOnCreate"] == true
+                    && tab.workspace_id == workspace_id && terminal_session_id(tab) == session_id
+                    && saved_pi_resume_id(tab).is_some()
+            }) {
+                // The Host can outlive the app/view. A dead local Pi tab
+                // needs the same exact saved conversation as cold startup,
+                // not the caller's generic fallback shell or startup prompt.
+                self.ensure_spawn_on_create_terminal(tab).await?;
+                return self.attach_running_terminal(
+                    client_id, &session_id, view_lease_id, resume_cursor,
+                    payload.get("snapshotPrefix"), snapshot_mode,
+                ).await;
+            }
         }
         // Recover a verified existing Worker without minting a replacement.
         if recoverable && !self.sessions.contains_key(&session_id)
@@ -571,6 +585,17 @@ impl ServerActor {
         }
         self.verify_moved_terminal_launch_directory(&tab_id, &working_directory)
             .await?;
+        if !self.sessions.get(&session_id).is_some_and(Session::running)
+            && stored_tab.as_ref().is_some_and(|tab| {
+                tab.kind == "terminal" && tab.payload["spawnOnCreate"] == true
+                    && tab.workspace_id == workspace_id && terminal_session_id(tab) == session_id
+                    && saved_pi_resume_id(tab).is_some()
+            })
+        {
+            // Restarting an already-closed Pi uses the same exact recovery
+            // path as reattaching, not the client's shell launch metadata.
+            return self.create_or_attach(client_id, payload).await;
+        }
         let mut launch = TerminalHostLaunch::from_json(&Value::Object(
             require_object(payload.get("launch"), "launch")?.clone(),
         ))?;
