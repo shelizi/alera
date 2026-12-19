@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use crate::agent_status::AgentHookEvent;
 
+use super::super::agent_title_state::AgentTitleState;
 use super::super::terminal_startup_commands::{
     tab_agent_type, terminal_session_id, user_agent_recovery_allowed,
 };
@@ -141,6 +142,16 @@ async fn grok_terminal_hook_owner(
     {
         return None;
     }
+    // The Hook proves its PTY owner, not the freshness of a different
+    // native conversation in that shell. Never read another native file or
+    // replace a durable binding on a late/child SessionStart.
+    if AgentTitleState::read(&tab).is_some_and(|state| {
+        state.agent.as_deref() == Some("grok")
+            && state.local_native_terminal_checkpoint.is_some()
+            && state.native_id.as_deref() != grok_hook_id(&event.payload)
+    }) {
+        return None;
+    }
     let workspace = store.find_workspace(&tab.workspace_id).await.ok()??;
     (workspace.status == WorkspaceStatus::Active).then_some((tab, workspace.path))
 }
@@ -161,25 +172,6 @@ fn verified_workspace(payload: &Value, registered: &str) -> Option<PathBuf> {
             .iter()
             .all(|key| payload.get(key).is_none_or(verifies)))
     .then_some(workspace)
-}
-
-/// A real native start may intentionally switch the tab to a new conversation
-/// before that conversation has written its transcript. Retire the old proof,
-/// but still fail closed until the new conversation itself has a checkpoint.
-pub(in crate::terminal_host::server) async fn grok_terminal_hook_activation(
-    store: &RuntimeStore,
-    event: &AgentHookEvent,
-) -> bool {
-    if grok_hook_id(&event.payload).is_none() {
-        return false;
-    }
-    let Some((_, workspace)) = grok_terminal_hook_owner(store, event).await else {
-        return false;
-    };
-    let payload = event.payload.clone();
-    tokio::task::spawn_blocking(move || verified_workspace(&payload, &workspace).is_some())
-        .await
-        .unwrap_or(false)
 }
 
 pub(in crate::terminal_host::server) async fn grok_terminal_hook_checkpoint(

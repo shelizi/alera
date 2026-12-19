@@ -9,8 +9,7 @@ use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use super::agent_title_state::AgentTitleState;
 use super::codex_resume_identity::same_rollout_source;
 use super::local_native_terminal_checkpoint::{
-    grok_hook_id, grok_terminal_hook_activation, grok_terminal_hook_checkpoint,
-    LocalNativeTerminalCheckpoint,
+    grok_hook_id, grok_terminal_hook_checkpoint, LocalNativeTerminalCheckpoint,
 };
 use super::workspace_tab_requests::WorkspaceTabStoreHandler;
 use super::ServerActor;
@@ -22,7 +21,6 @@ struct TitleActivity {
     codex_transcript_path: Option<String>,
     agy_transcript_path: Option<String>,
     local_native_terminal_checkpoint: Option<LocalNativeTerminalCheckpoint>,
-    grok_native_activation: bool,
     hook: bool,
     status_only: bool,
     prompt_switch: bool,
@@ -192,8 +190,6 @@ impl ServerActor {
         } else {
             None
         };
-        let grok_native_activation = event.agent_type == "grok" && session_started
-            && (grok_source.is_some() || grok_terminal_hook_activation(&self.runtime_store, event).await);
         let work_started = normalized
             .as_ref()
             .is_some_and(|status| status.state == AgentPresenceState::Working)
@@ -215,7 +211,6 @@ impl ServerActor {
                     }),
                 agy_transcript_path: agy_source.as_ref().map(|proof| proof.transcript.clone()),
                 local_native_terminal_checkpoint: agy_source.or(grok_source),
-                grok_native_activation,
                 hook: true,
                 status_only,
                 prompt_switch: starts_prompt(event),
@@ -296,8 +291,9 @@ impl ServerActor {
         }
         if agent == "grok" && state.local_native_terminal_checkpoint.is_some()
             && state.native_id.as_deref() != native_id
-            && !activity.grok_native_activation
         {
+            // Agent shell Hooks do not carry an app-authorized lifecycle
+            // proving a different native session should replace this tab.
             return HookContextBinding::Ignore;
         }
         if matches!(agent, "agy" | "grok") && state.native_id.as_deref() == native_id

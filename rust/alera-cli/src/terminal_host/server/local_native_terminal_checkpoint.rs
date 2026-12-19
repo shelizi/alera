@@ -19,9 +19,7 @@ mod grok_source;
 use grok_route::grok_terminal_route;
 pub(super) use grok_route::grok_terminal_route_for_tab;
 use grok_source::verify_grok;
-pub(super) use grok_source::{
-    grok_hook_id, grok_terminal_hook_activation, grok_terminal_hook_checkpoint,
-};
+pub(super) use grok_source::{grok_hook_id, grok_terminal_hook_checkpoint};
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

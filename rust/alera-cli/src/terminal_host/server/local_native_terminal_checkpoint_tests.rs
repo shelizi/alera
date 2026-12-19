@@ -389,6 +389,38 @@ async fn grok_native_hook_persists_first_conversation_among_same_title_sessions(
     actor
         .handle_agent_hook_event(event("Notification", serde_json::json!({"threadId":B})))
         .await;
+    for (name, payload) in [
+        (
+            "SessionStart",
+            serde_json::json!({"sessionId":B,"cwd":cwd,"workspaceRoot":cwd}),
+        ),
+        (
+            "SessionStart",
+            serde_json::json!({"sessionId":B,"cwd":cwd,"workspaceRoot":cwd,"transcriptPath":second}),
+        ),
+        (
+            "SessionEnd",
+            serde_json::json!({"sessionId":B,"cwd":cwd,"workspaceRoot":cwd,"transcriptPath":second}),
+        ),
+    ] {
+        actor.handle_agent_hook_event(event(name, payload)).await;
+        let retained = actor
+            .runtime_store
+            .find_workspace_tab("tab-s1")
+            .await
+            .unwrap()
+            .unwrap();
+        let retained = AgentTitleState::read(&retained).unwrap();
+        assert_eq!(retained.native_id.as_deref(), Some(A));
+        assert!(!retained.closed);
+        assert_eq!(
+            retained
+                .local_native_terminal_checkpoint
+                .unwrap()
+                .transcript,
+            first.to_str().unwrap()
+        );
+    }
     actor
         .handle_agent_hook_event(event(
             "SessionEnd",
