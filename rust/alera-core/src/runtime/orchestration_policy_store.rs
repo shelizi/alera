@@ -96,6 +96,38 @@ impl RuntimeStore {
         }).collect()))
     }
 
+    /// Bounded single-snapshot metadata for the local, read-only draft comparison.
+    /// Only draft rows need a private identity or timestamp. Do not fetch spec/task data.
+    pub async fn native_execution_review_rows(
+        &self,
+        workspace_id: &str,
+    ) -> Result<Option<Vec<(String, Option<String>, Option<String>, Option<String>)>>> {
+        let rows = sqlx::query_as::<_, (Option<String>, Option<String>, Option<String>, Option<String>)>(
+            "SELECT p.execution_policy_status,
+                    CASE WHEN length(CAST(p.execution_policy AS BLOB)) BETWEEN 1 AND 65536
+                         THEN p.execution_policy END,
+                    CASE WHEN p.execution_policy_status = 'draft'
+                         AND length(CAST(p.id AS BLOB)) BETWEEN 1 AND 256 THEN p.id END,
+                    CASE WHEN p.execution_policy_status = 'draft'
+                         AND length(CAST(p.execution_policy_updated_at AS BLOB)) BETWEEN 1 AND 64
+                         THEN p.execution_policy_updated_at END
+             FROM workspaces w
+             LEFT JOIN orchestrationCoordinatorRuns p
+               ON p.workspace_id = w.id AND p.execution_policy_status IN ('draft','approved','rejected')
+             WHERE w.id = ?1 AND w.hostId = 'local' AND w.status = 'active' AND w.archivedAt IS NULL
+             ORDER BY p.created_at DESC, p.id DESC LIMIT 25",
+        )
+        .bind(workspace_id)
+        .fetch_all(self.pool())
+        .await?;
+        if rows.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(rows.into_iter().filter_map(|(status, policy, id, updated)| {
+            status.map(|status| (status, policy, id, updated))
+        }).collect()))
+    }
+
     /// A single ordered read of the policy-bearing runs, including finished
     /// runs and rejected policies just as the legacy review screen did.
     pub async fn list_orchestration_run_policies(

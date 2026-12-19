@@ -51,7 +51,8 @@ pub mod server;
 pub(crate) fn valid_native_execution_workspace(payload: &serde_json::Value) -> bool {
     payload.as_object().filter(|fields| {
         fields.len() == 1 || (fields.len() == 2
-            && fields.get("includeStages").and_then(serde_json::Value::as_bool) == Some(true))
+            && ["includeStages", "includeReview"].iter().any(|key|
+                fields.get(*key).and_then(serde_json::Value::as_bool) == Some(true)))
     })
         .and_then(|fields| fields.get("workspace"))
         .and_then(serde_json::Value::as_str)

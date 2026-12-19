@@ -1,4 +1,34 @@
 _version: 2
+"Check draft for changes":
+  en: "Check draft for changes"
+  zh-TW: "檢查草稿是否變更"
+  zh-CN: "检查草稿是否变更"
+  ja: "下書きの変更を確認"
+"The selected draft matched the previous check.":
+  en: "The selected draft matched the previous check."
+  zh-TW: "所選草稿與上次檢查時相同。"
+  zh-CN: "所选草稿与上次检查时相同。"
+  ja: "選択した下書きは前回の確認時と同じでした。"
+"The selected draft changed since the previous check.":
+  en: "The selected draft changed since the previous check."
+  zh-TW: "所選草稿自上次檢查後已有變更。"
+  zh-CN: "所选草稿自上次检查后已有变更。"
+  ja: "選択した下書きは前回の確認後に変更されました。"
+"The previous draft could not be verified.":
+  en: "The previous draft could not be verified."
+  zh-TW: "無法核對先前選取的草稿。"
+  zh-CN: "无法核对先前选择的草稿。"
+  ja: "前回選択した下書きを確認できませんでした。"
+"Local draft reference":
+  en: "Local draft reference"
+  zh-TW: "本機草稿識別碼"
+  zh-CN: "本机草稿标识码"
+  ja: "ローカル下書き参照番号"
+"Plan names and profiles are hidden. This view cannot approve a draft.":
+  en: "Plan names and profiles are hidden. This view cannot approve a draft."
+  zh-TW: "此處隱藏計畫名稱與設定檔，無法核准草稿。"
+  zh-CN: "此处隐藏计划名称与配置文件，无法批准草稿。"
+  ja: "計画名とプロファイルは非表示です。この画面では下書きを承認できません。"
 "Refresh to review the current workspace.":
   en: "Refresh to review the current workspace."
   zh-TW: "重新整理以查看目前工作區。"

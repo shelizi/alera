@@ -30,6 +30,66 @@ fn native_stage_detail(raw: &str) -> Option<Value> {
     Some(json!({"stallPolicy":stall,"stages":stages}))
 }
 
+// Compare only normalized stored policy shape. No profile names or titles
+// pass through to the App; unknown fields are not silently treated as reviewed.
+fn normalized_review_policy(raw: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Policy<'a> {
+        version: u64,
+        stall_policy: &'a str,
+        #[serde(borrow)]
+        stages: Vec<Stage<'a>>,
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Stage<'a> {
+        #[serde(borrow)]
+        id: std::borrow::Cow<'a, str>,
+        #[serde(rename = "title", default, borrow)]
+        _title: Option<std::borrow::Cow<'a, str>>,
+        #[serde(borrow)]
+        profile: std::borrow::Cow<'a, str>,
+        fallbacks: Vec<String>,
+    }
+    let Ok(policy) = serde_json::from_str::<Policy<'_>>(raw) else {
+        return false;
+    };
+    let mut ids = std::collections::HashSet::new();
+    policy.version == 1
+        && matches!(policy.stall_policy, "ask" | "auto-failover" | "wait")
+        && (1..=32).contains(&policy.stages.len())
+        && policy.stages.iter().all(|stage| {
+            !stage.id.trim().is_empty()
+                && ids.insert(stage.id.as_ref())
+                && !stage.profile.trim().is_empty()
+                && stage.fallbacks.iter().all(|fallback| !fallback.trim().is_empty())
+        })
+}
+
+// App-local display markers, not authority. Keyed to keep the underlying
+// run identity and private policy contents out of the response. Restarting
+// the Host invalidates comparison markers; no persistence or dispatch.
+fn review_marker(domain: &[u8], parts: &[&str]) -> String {
+    use hmac::{Hmac, KeyInit, Mac};
+    use sha2::Sha256;
+    use std::sync::OnceLock;
+    static KEY: OnceLock<[u8; 32]> = OnceLock::new();
+    let key = KEY.get_or_init(|| {
+        let mut key = [0; 32];
+        key[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+        key[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+        key
+    });
+    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key).expect("fixed HMAC key length");
+    mac.update(domain);
+    for part in parts {
+        mac.update(&(part.len() as u64).to_be_bytes());
+        mac.update(part.as_bytes());
+    }
+    mac.finalize().into_bytes()[..16].iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 impl ServerActor {
     pub(super) async fn native_execution_plans(&self, client_id: u64, payload: &Value) -> HostResult<Value> {
         use super::client_delivery::LocalClientRole;
@@ -43,6 +103,39 @@ impl ServerActor {
             return Err(HostError::format("Invalid execution plans workspace"));
         }
         let workspace = require_string(payload, "workspace")?;
+        if payload["includeReview"].as_bool() == Some(true) {
+            let rows = self.runtime_store.native_execution_review_rows(&workspace)
+                .await.map_err(state_error)?
+                .ok_or_else(|| HostError::state("Execution plans workspace is unavailable."))?;
+            let has_more = rows.len() > 24;
+            let plans: Vec<_> = rows.into_iter().take(24).map(|(status, policy, id, updated)| {
+                let detail = policy.as_deref().and_then(native_stage_detail);
+                let review = (|| {
+                    if status != "draft" || detail.is_none() {
+                        return None;
+                    }
+                    let id = id.as_deref()?;
+                    // Legacy timestamp-free and malformed drafts remain redacted and
+                    // comparable only once the snapshot has trusted revision inputs.
+                    let updated = updated.as_deref()?;
+                    let raw = policy.as_deref()?;
+                    if !normalized_review_policy(raw) {
+                        return None;
+                    }
+                    Some(json!({
+                        "reference": review_marker(b"review-draft-reference-v1", &[&workspace, id]),
+                        "contentVersion": review_marker(b"review-draft-content-v1", &[&workspace, id, updated, raw]),
+                    }))
+                })();
+                json!({"status":status,"detail":detail,"review":review})
+            }).collect();
+            return Ok(json!({
+                "kind": "nativeExecutionPlansV3",
+                "workspace": workspace,
+                "plans": plans,
+                "hasMore": has_more,
+            }));
+        }
         if payload["includeStages"].as_bool() == Some(true) {
             let rows = self.runtime_store.native_execution_policy_rows(&workspace)
                 .await.map_err(state_error)?
@@ -252,6 +345,75 @@ mod snapshot_tests {
             json!({"kind":"nativeExecutionPlansV2","workspace":"empty","hasMore":false,"plans":[]}));
         assert_eq!(actor.native_execution_plans(1, &json!({"workspace":"empty"})).await.unwrap(),
             json!({"kind":"nativeExecutionPlansV1","workspace":"empty","draft":0,"approved":0,"rejected":0}));
+    }
+
+    #[tokio::test]
+    async fn native_execution_review_comparison_is_local_and_content_exact() {
+        use crate::terminal_host::client::ClientHandle;
+        use crate::terminal_host::host_error::OutcomeClass;
+        use crate::terminal_host::server::{ClientState, actor_test_harness::mobile_client};
+        let dir = tempfile::tempdir().unwrap();
+        let (app, _app_rx) = ClientHandle::test_channels();
+        let (cli, _cli_rx) = ClientHandle::test_channels();
+        let (mobile, _mobile_rx) = ClientHandle::test_channels();
+        let mut actor = test_actor(&dir, HashMap::from([
+            (1, ClientState::local(app, true)),
+            (2, ClientState::local(cli, false)),
+            (3, mobile_client(mobile, "synthetic")),
+        ]), HashMap::new()).await;
+        for workspace in ["one", "two", "remote"] {
+            let host = if workspace == "remote" { "remote-host" } else { "local" };
+            sqlx::query("INSERT INTO workspaces(id,instanceId,hostId,projectId,name,path,createdAt,updatedAt,kind,status) VALUES (?1,?1,?2,'p','Synthetic','private path','now','now','directory','active')")
+                .bind(workspace).bind(host).execute(actor.runtime_store.pool()).await.unwrap();
+        }
+        sqlx::query("INSERT INTO agentProfiles (id, name, agentType, command, createdAt, updatedAt) VALUES ('synthetic-profile','Private Profile','codex','codex','now','now')")
+            .execute(actor.runtime_store.pool()).await.unwrap();
+        let first = json!({"version":1,"stallPolicy":"ask","stages":[
+            {"id":"sample-stage","title":"Private example","profile":"Private Profile","fallbacks":[]}
+        ]});
+        for (id, workspace) in [("private-run","one"),("sibling-run","two")] {
+            sqlx::query("INSERT INTO orchestrationCoordinatorRuns(id,spec,status,workspace_id,execution_policy_status,execution_policy,execution_policy_updated_at) VALUES (?,'private specification','running',?,'draft',?,'2026-12-19 00:00:00')")
+                .bind(id).bind(workspace).bind(first.to_string())
+                .execute(actor.runtime_store.pool()).await.unwrap();
+        }
+        let method = "orchestration.nativeExecutionPlans";
+        let request = json!({"workspace":"one","includeReview":true});
+        for client in [2,3,99] {
+            assert_eq!(actor.handle_orchestration_request(client, 1, method, &request)
+                .await.unwrap_err().outcome_class(), OutcomeClass::Unauthorized);
+        }
+        assert!(actor.native_execution_plans(1, &json!({"workspace":"remote","includeReview":true})).await.is_err());
+        let a = actor.handle_orchestration_request(1, 1, method, &request).await.unwrap().unwrap();
+        assert_eq!(a["kind"], "nativeExecutionPlansV3");
+        assert_eq!(a["plans"].as_array().unwrap().len(), 1);
+        let marker = &a["plans"][0]["review"];
+        assert_eq!(marker["reference"].as_str().unwrap().len(), 32);
+        assert_eq!(marker["contentVersion"].as_str().unwrap().len(), 32);
+        for forbidden in ["Private example", "Private Profile", "private-run", "sibling-run", "private specification", "2026-12"] {
+            assert!(!a.to_string().contains(forbidden));
+        }
+        let again = actor.native_execution_plans(1, &request).await.unwrap();
+        assert_eq!(a, again);
+        let other = actor.native_execution_plans(1, &json!({"workspace":"two","includeReview":true})).await.unwrap();
+        assert_ne!(marker["reference"], other["plans"][0]["review"]["reference"]);
+
+        let mut second = first.clone();
+        second["stages"][0]["title"] = json!("Another private title");
+        sqlx::query("UPDATE orchestrationCoordinatorRuns SET execution_policy=? WHERE id='private-run'")
+            .bind(second.to_string()).execute(actor.runtime_store.pool()).await.unwrap();
+        let b = actor.native_execution_plans(1, &request).await.unwrap();
+        assert_eq!(a["plans"][0]["detail"], b["plans"][0]["detail"]);
+        assert_eq!(marker["reference"], b["plans"][0]["review"]["reference"]);
+        assert_ne!(marker["contentVersion"], b["plans"][0]["review"]["contentVersion"]);
+
+        second["stages"][0]["command"] = json!("never in a normal policy");
+        sqlx::query("UPDATE orchestrationCoordinatorRuns SET execution_policy=? WHERE id='private-run'")
+            .bind(second.to_string()).execute(actor.runtime_store.pool()).await.unwrap();
+        let malformed = actor.native_execution_plans(1, &request).await.unwrap();
+        assert!(malformed["plans"][0]["review"].is_null());
+        sqlx::query("UPDATE workspaces SET archivedAt='2026-12-19' WHERE id='one'")
+            .execute(actor.runtime_store.pool()).await.unwrap();
+        assert!(actor.native_execution_plans(1, &request).await.is_err());
     }
 
     #[tokio::test]

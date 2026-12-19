@@ -1,6 +1,7 @@
 use super::*;
 use alera_gpui_desktop::execution_plans::{
-    PlanCounts, PlanListing, PlanState, PlanStatus, PlansScope, PlansSnapshot, StallPolicy,
+    DraftComparison, PlanCounts, PlanListing, PlanState, PlanStatus, PlansScope, PlansSnapshot,
+    StallPolicy,
 };
 
 impl Workbench {
@@ -39,6 +40,13 @@ impl Workbench {
                             .request("executionPlans", serde_json::json!({"workspace":workspace}))
                             .ok()?;
                         return PlanCounts::parse(response, &workspace).map(PlansSnapshot::Legacy);
+                    }
+                    // This path is only entered after the user opens stage review.
+                    if let Ok(response) = relay.request(
+                        "executionPlans",
+                        serde_json::json!({"workspace": workspace, "includeReview": true}),
+                    ) {
+                        return PlanListing::parse(response, &workspace).map(PlansSnapshot::Stages);
                     }
                     match relay.request(
                         "executionPlans",
@@ -100,6 +108,10 @@ impl Workbench {
         let locale = self.settings_menu_locale;
         let scope = self.execution_plans_scope();
         let state = self.execution_plans.visible(scope.as_ref());
+        let comparison = self.execution_plans.comparison(scope.as_ref());
+        let can_compare = self.execution_plans.selected(scope.as_ref()).is_some_and(|(_, index)| {
+            matches!(state, Some(PlanState::Loaded(PlansSnapshot::Stages(list))) if list.plans[index].review.is_some())
+        });
         let mut panel = div()
             .id("execution-plans-panel")
             .absolute()
@@ -131,7 +143,7 @@ impl Workbench {
                     .child(
                         native_components::compact_action(
                             "execution-plans-refresh",
-                            tr(locale, "Refresh"),
+                            tr(locale, if can_compare { "Check draft for changes" } else { "Refresh" }),
                             scope.is_some() && !matches!(state, Some(PlanState::Loading)),
                         )
                         .on_click(cx.listener(|view, _, _, cx| {
@@ -185,6 +197,14 @@ impl Workbench {
                     }
                 })),
             );
+        }
+        if let Some(comparison) = comparison {
+            let label = match comparison {
+                DraftComparison::Unchanged => "The selected draft matched the previous check.",
+                DraftComparison::Changed => "The selected draft changed since the previous check.",
+                DraftComparison::Unavailable => "The previous draft could not be verified.",
+            };
+            panel = panel.child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, label)));
         }
         let label = match state {
             Some(PlanState::Loading) => Some("Reading execution plans…"),
@@ -272,6 +292,13 @@ impl Workbench {
                                 ),
                         )
                         .child(tr(locale, status));
+                    if let Some(marker) = &plan.review {
+                        panel = panel
+                            .child(format!("{}: {}", tr(locale, "Local draft reference"), &marker.reference[..12]))
+                            .child(div().text_xs().text_color(rgb(MUTED)).child(
+                                tr(locale, "Plan names and profiles are hidden. This view cannot approve a draft.")
+                            ));
+                    }
                     if list.has_more {
                         panel = panel.child(tr(locale, "Only the 24 most recent plans are shown."));
                     }

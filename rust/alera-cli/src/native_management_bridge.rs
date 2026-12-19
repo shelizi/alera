@@ -38,7 +38,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
     let (allowed, session, live): (&[&str], bool, bool) = match method {
         "sessions" => (&["includeArchived"], false, false),
         "usageProfiles" => (&["days", "includeModels"], false, false),
-        "executionPlans" => (&["workspace", "includeStages"], false, false),
+        "executionPlans" => (&["workspace", "includeStages", "includeReview"], false, false),
         "terminalClaims" => (&["workspace", "tabId", "sessionId"], false, false),
         "preferences" | "providers" => (&[], false, false),
         "probeProvider" => (&["provider", "expectedRevision"], false, false),
@@ -201,7 +201,8 @@ mod tests {
         let envelope = |payload| json!({"id":1,"method":"executionPlans","payload":payload});
         assert!(validate(&envelope(json!({"workspace":"workspace-1"}))).is_ok());
         assert!(validate(&envelope(json!({"workspace":"workspace-1","includeStages":true}))).is_ok());
-        for payload in [json!({}),json!({"workspace":"*"}),json!({"workspace":"one","approve":true}),json!({"workspace":"one","includeStages":false}),json!({"workspace":"a".repeat(129)})] {
+        assert!(validate(&envelope(json!({"workspace":"workspace-1","includeReview":true}))).is_ok());
+        for payload in [json!({}),json!({"workspace":"*"}),json!({"workspace":"one","approve":true}),json!({"workspace":"one","includeStages":false}),json!({"workspace":"one","includeReview":false}),json!({"workspace":"one","includeReview":true,"includeStages":true}),json!({"workspace":"one","includeReview":true,"revision":"not-authority"}),json!({"workspace":"a".repeat(129)})] {
             assert!(validate(&envelope(payload)).is_err());
         }
         assert!(validate(&json!({"id":1,"method":"runPolicyApprove","payload":{"workspace":"one"}})).is_err());

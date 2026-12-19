@@ -1,4 +1,4 @@
-//! Read-only, versioned execution-policy counts for an exact workspace.
+//! Read-only, versioned execution-policy views for an exact workspace.
 use serde::Deserialize;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -11,6 +11,14 @@ pub struct PlansScope {
 pub struct PlansRequest {
     pub scope: PlansScope,
     ticket: u64,
+    baseline: Option<DraftMarker>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DraftComparison {
+    Unchanged,
+    Changed,
+    Unavailable,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -68,6 +76,22 @@ pub struct StageDetail {
 pub struct PlanRow {
     pub status: PlanStatus,
     pub detail: Option<StageDetail>,
+    pub review: Option<DraftMarker>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DraftMarker {
+    pub reference: String,
+    content_version: String,
+}
+
+impl DraftMarker {
+    fn valid(&self) -> bool {
+        [&self.reference, &self.content_version].into_iter().all(|id| {
+            id.len() == 32 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -82,12 +106,17 @@ pub struct PlanListing {
 impl PlanListing {
     pub fn parse(value: serde_json::Value, workspace: &str) -> Option<Self> {
         let listing: Self = serde_json::from_value(value).ok()?;
-        (listing.kind == "nativeExecutionPlansV2"
+        let v3 = listing.kind == "nativeExecutionPlansV3";
+        let mut references = std::collections::HashSet::new();
+        ((v3 || listing.kind == "nativeExecutionPlansV2")
             && listing.workspace == workspace
             && listing.plans.len() <= 24
             && (!listing.has_more || listing.plans.len() == 24)
             && listing.plans.iter().all(|plan| {
-                plan.detail.as_ref().is_none_or(|detail| {
+                plan.review.as_ref().is_none_or(|marker| {
+                    v3 && plan.status == PlanStatus::Draft && plan.detail.is_some()
+                        && marker.valid() && references.insert(&marker.reference)
+                }) && plan.detail.as_ref().is_none_or(|detail| {
                     (1..=32).contains(&detail.stages.len())
                         && detail
                             .stages
@@ -131,6 +160,7 @@ pub struct ExecutionPlansPanel {
     state: PlanState,
     selection: usize,
     wants_stages: bool,
+    comparison: Option<DraftComparison>,
 }
 
 impl ExecutionPlansPanel {
@@ -139,7 +169,17 @@ impl ExecutionPlansPanel {
     }
 
     pub fn start(&mut self, scope: Option<PlansScope>, wants_stages: bool) -> Option<PlansRequest> {
+        let baseline = if wants_stages {
+            match self.visible(scope.as_ref()) {
+                Some(PlanState::Loaded(PlansSnapshot::Stages(list))) =>
+                    list.plans.get(self.selection).and_then(|row| row.review.clone()),
+                _ => None,
+            }
+        } else {
+            None
+        };
         self.wants_stages = wants_stages;
+        self.comparison = None;
         self.ticket = self.ticket.wrapping_add(1);
         self.scope = scope.clone();
         self.selection = 0;
@@ -151,6 +191,7 @@ impl ExecutionPlansPanel {
         Some(PlansRequest {
             scope,
             ticket: self.ticket,
+            baseline,
         })
     }
 
@@ -163,6 +204,7 @@ impl ExecutionPlansPanel {
         self.scope = None;
         self.selection = 0;
         self.state = PlanState::Closed;
+        self.comparison = None;
     }
 
     pub fn finish(
@@ -178,11 +220,34 @@ impl ExecutionPlansPanel {
         {
             return false;
         }
-        self.state = result
-            .filter(|counts| counts.workspace() == request.scope.workspace)
-            .map(PlanState::Loaded)
-            .unwrap_or(PlanState::Unavailable);
+        let result = result.filter(|counts| counts.workspace() == request.scope.workspace);
+        if let Some(baseline) = &request.baseline {
+            let exact = match &result {
+                Some(PlansSnapshot::Stages(list)) => list.plans.iter().enumerate().find_map(|(i, row)| {
+                    let marker = row.review.as_ref()?;
+                    (marker.reference == baseline.reference).then_some((i, marker))
+                }),
+                _ => None,
+            };
+            self.comparison = Some(match exact {
+                Some((i, marker)) => {
+                    self.selection = i;
+                    if marker.content_version == baseline.content_version {
+                        DraftComparison::Unchanged
+                    } else {
+                        DraftComparison::Changed
+                    }
+                }
+                None => DraftComparison::Unavailable,
+            });
+        }
+        self.state = result.map(PlanState::Loaded).unwrap_or(PlanState::Unavailable);
         true
+    }
+
+    pub fn comparison(&self, scope: Option<&PlansScope>) -> Option<DraftComparison> {
+        self.visible(scope)?;
+        self.comparison
     }
 
     pub fn selected(&self, current: Option<&PlansScope>) -> Option<(u64, usize)> {
@@ -207,6 +272,7 @@ impl ExecutionPlansPanel {
         match self.visible(current) {
             Some(PlanState::Loaded(PlansSnapshot::Stages(list))) if to < list.plans.len() => {
                 self.selection = to;
+                self.comparison = None;
                 true
             }
             _ => false,
@@ -305,6 +371,47 @@ mod tests {
     }
 
     #[test]
+    fn exact_draft_comparison_survives_reordering_and_fails_closed() {
+        fn draft(reference: &str, version: &str) -> serde_json::Value {
+            json!({"status":"draft","detail":{"stallPolicy":"ask","stages":[{"fallbackCount":0}]},
+                "review":{"reference":reference.repeat(32),"contentVersion":version.repeat(32)}})
+        }
+        let listing = |plans| json!({"kind":"nativeExecutionPlansV3","workspace":"one","hasMore":false,"plans":plans});
+        let parse = |value| PlanListing::parse(value, "one").map(PlansSnapshot::Stages);
+        let scope = PlansScope { generation: 1, workspace: "one".into() };
+        let mut panel = ExecutionPlansPanel::default();
+        let first = panel.start(Some(scope.clone()), true).unwrap();
+        let a = draft("a","1");
+        let b = draft("b","2");
+        assert!(parse(listing(vec![a.clone(), a.clone()])).is_none());
+        assert!(parse(listing(vec![draft("G","2")])).is_none());
+        let mut wrong_state = a.clone();
+        wrong_state["status"] = json!("approved");
+        assert!(parse(listing(vec![wrong_state])).is_none());
+        let mut wrong_kind = listing(vec![a.clone()]);
+        wrong_kind["kind"] = json!("nativeExecutionPlansV2");
+        assert!(parse(wrong_kind).is_none());
+        assert!(panel.finish(&first, Some(&scope), parse(listing(vec![a.clone(), b.clone()]))));
+        let refresh = panel.start(Some(scope.clone()), true).unwrap();
+        assert!(!panel.finish(&first, Some(&scope), parse(listing(vec![b.clone()]))));
+        let wrong_generation = PlansScope { generation: 2, workspace: scope.workspace.clone() };
+        assert!(!panel.finish(&refresh, Some(&wrong_generation), parse(listing(vec![a.clone()]))));
+        assert!(panel.finish(&refresh, Some(&scope), parse(listing(vec![b.clone(), a.clone()]))));
+        assert_eq!(panel.selected(Some(&scope)).unwrap().1, 1);
+        assert_eq!(panel.comparison(Some(&scope)), Some(DraftComparison::Unchanged));
+        assert_eq!(panel.comparison(Some(&wrong_generation)), None);
+        let refresh = panel.start(Some(scope.clone()), true).unwrap();
+        assert!(panel.finish(&refresh, Some(&scope), parse(listing(vec![draft("a","3"), b.clone()]))));
+        assert_eq!(panel.selected(Some(&scope)).unwrap().1, 0);
+        assert_eq!(panel.comparison(Some(&scope)), Some(DraftComparison::Changed));
+        let refresh = panel.start(Some(scope.clone()), true).unwrap();
+        assert!(panel.finish(&refresh, Some(&scope), parse(listing(vec![b]))));
+        assert_eq!(panel.comparison(Some(&scope)), Some(DraftComparison::Unavailable));
+        panel.close();
+        assert_eq!(panel.comparison(Some(&scope)), None);
+    }
+
+    #[test]
     fn localized_summary_labels_are_present() {
         use crate::native_i18n::{tr, UiLocale};
         for source in [
@@ -333,6 +440,12 @@ mod tests {
             "Fallback profiles",
             "Review stage details",
             "Back to plan counts",
+            "Check draft for changes",
+            "The selected draft matched the previous check.",
+            "The selected draft changed since the previous check.",
+            "The previous draft could not be verified.",
+            "Local draft reference",
+            "Plan names and profiles are hidden. This view cannot approve a draft.",
         ] {
             for locale in [
                 UiLocale::TraditionalChinese,
