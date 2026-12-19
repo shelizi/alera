@@ -99,3 +99,23 @@ _version: 2
   zh-TW: "檢查已儲存的關聯"
   zh-CN: "检查已保存的关联"
   ja: "保存済みの関連付けを確認"
+"Open Saved Terminal":
+  en: "Open Saved Terminal"
+  zh-TW: "開啟已儲存的終端"
+  zh-CN: "打开已保存的终端"
+  ja: "保存済みのターミナルを開く"
+"Checking the saved terminal":
+  en: "Checking the saved terminal"
+  zh-TW: "正在確認已儲存的終端"
+  zh-CN: "正在确认已保存的终端"
+  ja: "保存済みのターミナルを確認中"
+"Saved terminal is no longer available":
+  en: "Saved terminal is no longer available"
+  zh-TW: "已儲存的終端目前無法使用"
+  zh-CN: "已保存的终端当前不可用"
+  ja: "保存済みのターミナルは利用できません"
+"Workspace opened, but the saved terminal is unavailable":
+  en: "Workspace opened, but the saved terminal is unavailable"
+  zh-TW: "已開啟工作區，但無法使用已儲存的終端"
+  zh-CN: "已打开工作区，但已保存的终端不可用"
+  ja: "ワークスペースを開きましたが、保存済みのターミナルは利用できません"

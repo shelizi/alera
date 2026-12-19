@@ -58,14 +58,30 @@ pub(crate) fn valid_native_execution_workspace(payload: &serde_json::Value) -> b
         .is_some_and(|key| !key.is_empty() && key.len() <= 128
             && key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')))
 }
-/// Exactly one named workspace, with no flags or process action parameters.
-pub(crate) fn native_terminal_claim_workspace(payload: &serde_json::Value) -> Option<&str> {
-    let fields = payload.as_object().filter(|fields| fields.len() == 1)?;
-    fields.get("workspace")?.as_str().filter(|key| {
+/// A workspace count or an opt-in exact saved-link verification. Both
+/// are App-only reads; tab and session must be supplied together.
+pub(crate) fn native_terminal_claim_query(
+    payload: &serde_json::Value,
+) -> Option<(&str, Option<(&str, &str)>)> {
+    let fields = payload.as_object()?;
+    let workspace = fields.get("workspace")?.as_str().filter(|key| {
         !key.is_empty()
             && key.len() <= 128
             && key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-    })
+    })?;
+    let target = match fields.len() {
+        1 => None,
+        3 => {
+            let link_id = |key| {
+                fields.get(key)?.as_str().filter(|id| {
+                    !id.trim().is_empty() && id.len() <= 256 && !id.contains(char::is_control)
+                })
+            };
+            Some((link_id("tabId")?, link_id("sessionId")?))
+        }
+        _ => return None,
+    };
+    Some((workspace, target))
 }
 
 pub mod session;

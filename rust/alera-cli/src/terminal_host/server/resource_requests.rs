@@ -152,7 +152,7 @@ impl ServerActor {
                 "Terminal claims require a local authenticated App.",
             ));
         }
-        let workspace = crate::terminal_host::native_terminal_claim_workspace(payload)
+        let (workspace, target) = crate::terminal_host::native_terminal_claim_query(payload)
             .ok_or_else(|| HostError::format("Invalid terminal claims workspace"))?;
         let unavailable = || HostError::state("Saved terminal links are unavailable.");
         if self.mutation_queue.has_runtime_mutations() || self.sessions.len() > 4096 {
@@ -179,7 +179,21 @@ impl ServerActor {
                 )
             });
         let (claimed, unclaimed) =
-            count_terminal_claims(workspace, &saved, live).ok_or_else(unavailable)?;
+            count_terminal_claims(workspace, &saved, live.clone()).ok_or_else(unavailable)?;
+        if let Some((tab, session)) = target {
+            if !saved.iter().any(|(t, s)| t == tab && s == session)
+                || !live.clone().any(|row| row == (workspace, tab, session))
+                || live.filter(|(_, _, id)| *id == session).count() != 1
+            {
+                return Err(unavailable());
+            }
+            return Ok(serde_json::json!({
+                "kind": "nativeTerminalClaimV2",
+                "workspace": workspace,
+                "tabId": tab,
+                "sessionId": session,
+            }));
+        }
         Ok(serde_json::json!({
             "kind": "nativeTerminalClaimsV1",
             "workspace": workspace,
@@ -461,6 +475,26 @@ mod tests {
             actor.native_terminal_claims(1, &request).await.unwrap(),
             json!({"kind":"nativeTerminalClaimsV1","workspace":"one","claimed":2,"unclaimed":1})
         );
+        let exact = json!({"workspace":"one","tabId":"first","sessionId":"owned"});
+        assert_eq!(
+            actor.native_terminal_claims(1, &exact).await.unwrap(),
+            json!({"kind":"nativeTerminalClaimV2","workspace":"one","tabId":"first","sessionId":"owned"})
+        );
+        for client in [2, 3, 4, 5] {
+            assert_eq!(
+                actor.native_terminal_claims(client, &exact).await.unwrap_err().outcome_class(),
+                OutcomeClass::Unauthorized,
+            );
+        }
+        for (workspace, tab, session) in [
+            ("one", "first", "legacy"),
+            ("one", "no-tab", "unclaimed"),
+            ("one", "foreign-tab", "foreign"),
+            ("two", "first", "owned"),
+        ] {
+            let request = json!({"workspace":workspace,"tabId":tab,"sessionId":session});
+            assert!(actor.native_terminal_claims(1, &request).await.is_err());
+        }
         assert_eq!(
             actor
                 .native_terminal_claims(1, &json!({"workspace":"empty"}))
@@ -482,6 +516,17 @@ mod tests {
                 "kind":"nativeTerminalClaimsV1","workspace":"one","claimed":2,"unclaimed":1
             })
         );
+        actor
+            .handle_line(
+                1,
+                json!({"id":12,"type":"resources.nativeTerminalClaims","payload":exact})
+                    .to_string(),
+            )
+            .await;
+        let wire = app_rx.try_recv().unwrap().as_json().unwrap();
+        assert_eq!(wire["payload"], json!({
+            "kind":"nativeTerminalClaimV2","workspace":"one","tabId":"first","sessionId":"owned"
+        }));
         assert!(actor
             .require_request_allowed(3, "resources.nativeTerminalClaims")
             .is_err());

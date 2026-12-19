@@ -3,7 +3,7 @@ use alera_gpui_desktop::native_i18n::tr;
 use alera_gpui_desktop::resource_monitor::{
     memory, PersistedTerminalCheck, PersistedTerminalCounts, Snapshot, Usage,
 };
-use alera_gpui_desktop::resource_navigation::{ProjectDisclosure, ResourceTabFocus};
+use alera_gpui_desktop::resource_navigation::{ProjectDisclosure, ResourceTabFocus, ResourceWorkspaceTarget};
 use std::time::Instant;
 
 #[derive(Default)]
@@ -18,6 +18,22 @@ pub(super) struct Monitor {
     assessment_scope: Option<(u64, String)>,
     persisted: PersistedTerminalCheck,
     projects: ProjectDisclosure,
+    navigation_id: u64,
+    navigation_busy: bool,
+}
+
+/// Uses the running Host's existing App-authenticated local bridge. No
+/// fallback to a weaker lookup when the exact proof is unavailable.
+fn verify_saved_resource_target(
+    bridge: &RuntimeCliBridge,
+    target: &ResourceWorkspaceTarget,
+    root: &Path,
+) -> bool {
+    bridge.list_registered_workspaces().is_ok_and(|rows| target.matches_registered_root(root, &rows))
+        && bridge.management_relay().request(
+            "terminalClaims",
+            serde_json::json!({"workspace":target.workspace,"tabId":target.tab,"sessionId":target.session}),
+        ).is_ok_and(|value| target.matches_claim(&value))
 }
 
 fn cpu(usage: &Usage, s: &Snapshot) -> String {
@@ -158,6 +174,8 @@ impl Workbench {
         self.monitor.assessment_epoch = self.monitor.assessment_epoch.wrapping_add(1);
         self.monitor.assessment_scope = None;
         self.monitor.persisted.reset();
+        self.monitor.navigation_id = self.monitor.navigation_id.wrapping_add(1);
+        self.monitor.navigation_busy = false;
         if self.monitor.open {
             self.execution_plans.close();
         }
@@ -198,8 +216,158 @@ impl Workbench {
         };
         // The general focus path also handles detached windows. Never reach that branch here.
         if !self.host_tab_is_detached(host) && self.mixed_tabs.contains(id) {
+            self.monitor.navigation_id = self.monitor.navigation_id.wrapping_add(1);
+            self.monitor.navigation_busy = false;
             self.focus_mixed_tab(id, window, cx);
         }
+    }
+
+    fn resource_target_root(&self, target: &ResourceWorkspaceTarget, project: &str) -> Option<PathBuf> {
+        if project.is_empty() {
+            return None;
+        }
+        let mut matching = self.runtime_catalog.as_ref()?.workspaces.iter()
+            .filter(|row| row.id == target.workspace);
+        let workspace = matching.next()?;
+        let path = &workspace.path;
+        (matching.next().is_none() && workspace.project_id == project
+            && !workspace.is_archived && path.is_absolute() && path != self.model.root())
+            .then(|| path.clone())
+    }
+
+    fn open_resource_workspace(
+        &mut self,
+        target: ResourceWorkspaceTarget,
+        panel_epoch: u64,
+        project: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = self.resource_target_root(&target, &project) else { return; };
+        if !self.monitor.open || self.monitor.assessment_epoch != panel_epoch
+            || self.monitor.projects.is_collapsed(&project)
+            || !self.monitor.sample.as_ref().is_some_and(|s| target.matches_sample(s))
+        {
+            return;
+        }
+        let Some(bridge) = self.runtime_bridge.clone() else {
+            self.model.set_status(tr(self.settings_menu_locale, "Saved terminal is no longer available"));
+            cx.notify();
+            return;
+        };
+        self.agent_navigation.cancel();
+        let from_generation = self.workspace_generation;
+        let navigation_epoch = self.agent_navigation.epoch();
+        let original_focus = window.focused(cx);
+        let original_center = self.center_view;
+        let window_handle = window.window_handle();
+        self.monitor.navigation_id = self.monitor.navigation_id.wrapping_add(1);
+        let request = self.monitor.navigation_id;
+        self.monitor.navigation_busy = true;
+        cx.notify();
+        cx.spawn(async move |owner, cx| {
+            let started = Instant::now();
+            let verify = bridge.clone();
+            let req = target.clone();
+            let target_path = path.clone();
+            let root = cx.background_spawn(async move {
+                let root = dunce::canonicalize(&target_path).ok()?;
+                (root.is_dir() && verify_saved_resource_target(&verify, &req, &root)).then_some(root)
+            }).await;
+            let transition = window_handle.update(cx, |_, window, cx| {
+                owner.update(cx, |view, cx| {
+                    if view.monitor.navigation_id != request {
+                        return None;
+                    }
+                    let current = view.monitor.open && view.monitor.assessment_epoch == panel_epoch
+                        && !view.monitor.projects.is_collapsed(&project)
+                        && view.workspace_generation == from_generation
+                        && view.agent_navigation.epoch() == navigation_epoch
+                        && view.center_view == original_center
+                        && window.is_window_active() && window.focused(cx) == original_focus
+                        && view.resource_target_root(&target, &project).as_ref() == Some(&path)
+                        && view.monitor.sample.as_ref().is_some_and(|s| target.matches_sample(s));
+                    if !current {
+                        view.monitor.navigation_busy = false;
+                        cx.notify();
+                        return None;
+                    }
+                    let Some(root) = root.filter(|r| r != view.model.root() && started.elapsed() < Duration::from_secs(8)) else {
+                        view.monitor.navigation_busy = false;
+                        view.model.set_status(tr(view.settings_menu_locale, "Saved terminal is no longer available"));
+                        cx.notify();
+                        return None;
+                    };
+                    view.switch_workspace_without_terminal(root.clone(), cx);
+                    if view.workspace_generation != from_generation.wrapping_add(1)
+                        || view.model.root() != root
+                    {
+                        // The normal switch reports a guarded/draft failure.
+                        view.monitor.navigation_busy = false;
+                        cx.notify();
+                        return None;
+                    }
+                    Some((root, view.workspace_generation, view.agent_navigation.epoch(), window.focused(cx)))
+                }).ok().flatten()
+            }).ok().flatten();
+            let Some((root, generation, epoch, focus)) = transition else { return; };
+            // Re-check the actual Host link after the workspace switched.
+            // Normal workspace restore independently populates authorized previews.
+            let req = target.clone();
+            let path = root.clone();
+            let verified_at = Instant::now();
+            let proof = cx.background_spawn(async move {
+                verify_saved_resource_target(&bridge, &req, &path)
+            }).await;
+            for attempt in 0..=12 {
+                if attempt != 0 {
+                    cx.background_executor().timer(Duration::from_millis(125)).await;
+                }
+                let done = window_handle.update(cx, |_, window, cx| {
+                    owner.update(cx, |view, cx| {
+                        if view.monitor.navigation_id != request {
+                            return true;
+                        }
+                        if !view.monitor.open || view.monitor.assessment_epoch != panel_epoch
+                            || view.monitor.projects.is_collapsed(&project)
+                            || view.workspace_generation != generation || view.model.root() != root
+                            || view.agent_navigation.epoch() != epoch
+                            || view.center_view != CenterView::Terminal
+                            || !window.is_window_active() || window.focused(cx) != focus
+                        {
+                            view.monitor.navigation_busy = false;
+                            cx.notify();
+                            return true;
+                        }
+                        if proof && verified_at.elapsed() < Duration::from_secs(8)
+                            && !view.mcp_host_workspaces_loading && !view.terminal_list_loading
+                            && target.matches_registered_root(&root, &view.mcp_host_workspaces)
+                        {
+                            view.sync_mixed_tabs(cx);
+                            let id = target.resolve_existing_tab(generation, &view.terminals, &view.mixed_panes);
+                            if let Some(id) = id {
+                                if matches!(&id, WorkbenchTabIdentity::Host(host) if !view.host_tab_is_detached(host))
+                                    && view.mixed_tabs.contains(&id)
+                                {
+                                    view.monitor.navigation_busy = false;
+                                    view.focus_mixed_tab(&id, window, cx);
+                                    cx.notify();
+                                    return true;
+                                }
+                            }
+                        }
+                        if !proof || attempt == 12 || verified_at.elapsed() >= Duration::from_secs(8) {
+                            view.monitor.navigation_busy = false;
+                            view.model.set_status(tr(view.settings_menu_locale, "Workspace opened, but the saved terminal is unavailable"));
+                            cx.notify();
+                            return true;
+                        }
+                        false
+                    }).unwrap_or(true)
+                }).unwrap_or(true);
+                if done { break; }
+            }
+        }).detach();
     }
 
     pub(super) fn resource_chip(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -288,6 +456,9 @@ impl Workbench {
                             .on_click(cx.listener(|v, _, _, cx| v.toggle_resources(cx))),
                     ),
             );
+        if m.navigation_busy {
+            panel = panel.child(div().px_2().pb_1().text_xs().child(t("Checking the saved terminal")));
+        }
         let Some(s) = m.sample.as_ref().filter(|s| s.processes.app.is_some()) else {
             return panel
                 .child(div().p_3().child(t(if m.failed {
@@ -540,6 +711,8 @@ impl Workbench {
                             monitor
                                 .projects
                                 .set_collapsed(project_id.clone(), !collapsed);
+                            monitor.navigation_id = monitor.navigation_id.wrapping_add(1);
+                            monitor.navigation_busy = false;
                             cx.notify();
                         }
                     })),
@@ -578,6 +751,24 @@ impl Workbench {
                             *generation,
                             &self.terminals,
                             &self.mixed_panes,
+                        )
+                    });
+                    let navigation = (focus.is_none() && !m.navigation_busy)
+                        .then(|| ResourceWorkspaceTarget::capture(s, r))
+                        .flatten()
+                        .filter(|target| self.resource_target_root(target, id).is_some());
+                    let session_row = session_row.when_some(navigation, |line, target| {
+                        let project = id.to_owned();
+                        let label = t("Open Saved Terminal");
+                        line.child(
+                            native_components::action_button(
+                                format!("resource-open:{:?}", (&target.workspace, &target.tab, &target.session)),
+                                label.clone(), false, false,
+                            ).small()
+                                .tooltip(format!("{label}: {}", target.tab))
+                                .on_click(cx.listener(move |view, _, window, cx| {
+                                    view.open_resource_workspace(target.clone(), panel_epoch, project.clone(), window, cx);
+                                })),
                         )
                     });
                     body = body.child(session_row.when_some(focus, |line, target| {

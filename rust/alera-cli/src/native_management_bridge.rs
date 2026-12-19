@@ -39,7 +39,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         "sessions" => (&["includeArchived"], false, false),
         "usageProfiles" => (&["days", "includeModels"], false, false),
         "executionPlans" => (&["workspace", "includeStages"], false, false),
-        "terminalClaims" => (&["workspace"], false, false),
+        "terminalClaims" => (&["workspace", "tabId", "sessionId"], false, false),
         "preferences" | "providers" => (&[], false, false),
         "probeProvider" => (&["provider", "expectedRevision"], false, false),
         "attention" => (&[], false, false),
@@ -114,7 +114,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         return Err(anyhow!("Invalid execution plans workspace"));
     }
     if method == "terminalClaims"
-        && crate::terminal_host::native_terminal_claim_workspace(payload).is_none()
+        && crate::terminal_host::native_terminal_claim_query(payload).is_none()
     {
         return Err(anyhow!("Invalid terminal claims workspace"));
     }
@@ -211,6 +211,9 @@ mod tests {
     fn terminal_claims_stdio_accepts_only_named_scope() {
         let envelope = |payload| json!({"id":1,"method":"terminalClaims","payload":payload});
         assert!(validate(&envelope(json!({"workspace":"workspace-1"}))).is_ok());
+        assert!(validate(&envelope(json!({"workspace":"workspace-1","tabId":"tab","sessionId":"id"}))).is_ok());
+        assert!(validate(&envelope(json!({"workspace":"workspace-1","tabId":"tab","sessionId":"bad\n"}))).is_err());
+        assert!(validate(&envelope(json!({"workspace":"workspace-1","tabId":"tab","sessionId":"id","terminate":true}))).is_err());
         for payload in [
             json!({}), json!({"workspace":"*"}), json!({"workspace":"one","terminate":true}),
             json!({"workspace":"one","sessionId":"other"}), json!({"workspace":"a".repeat(129)}),
