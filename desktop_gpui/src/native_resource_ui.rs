@@ -10,6 +10,8 @@ pub(super) struct Monitor {
     failed: bool,
     sample: Option<Snapshot>,
     ticket: u64,
+    assessment_epoch: u64,
+    assessment_scope: Option<(u64, String)>,
 }
 
 fn cpu(usage: &Usage, s: &Snapshot) -> String {
@@ -20,6 +22,20 @@ fn cpu(usage: &Usage, s: &Snapshot) -> String {
 }
 
 impl Workbench {
+    fn resource_assessment_scope(&self) -> Option<(u64, String)> {
+        let mut workspaces = self
+            .runtime_catalog
+            .as_ref()?
+            .workspaces
+            .iter()
+            .filter(|w| w.path == self.model.root() && !w.is_archived);
+        let workspace = workspaces.next()?;
+        if workspaces.next().is_some() {
+            return None;
+        }
+        Some((self.workspace_generation, workspace.id.clone()))
+    }
+
     pub(super) fn refresh_resources(&mut self, cx: &mut Context<Self>) {
         if self.monitor.busy {
             return;
@@ -28,6 +44,8 @@ impl Workbench {
         self.monitor.ticket = self.monitor.ticket.wrapping_add(1);
         let ticket = self.monitor.ticket;
         let expanded = self.monitor.open;
+        let assessment_epoch = self.monitor.assessment_epoch;
+        let assessment_scope = expanded.then(|| self.resource_assessment_scope()).flatten();
         let bridge = self.runtime_bridge.clone();
         cx.spawn(async move |owner, cx| {
             let result = cx
@@ -40,8 +58,17 @@ impl Workbench {
                 .await;
             let Some(delay) = owner
                 .update(cx, |view, cx| {
+                    let current_scope = view.resource_assessment_scope();
                     let m = &mut view.monitor;
                     m.busy = false;
+                    m.assessment_scope = if m.open
+                        && m.assessment_epoch == assessment_epoch
+                        && assessment_scope == current_scope
+                    {
+                        assessment_scope
+                    } else {
+                        None
+                    };
                     m.failed = result
                         .as_ref()
                         .is_err_and(|e| e.kind() != std::io::ErrorKind::WouldBlock);
@@ -74,6 +101,8 @@ impl Workbench {
 
     fn toggle_resources(&mut self, cx: &mut Context<Self>) {
         self.monitor.open = !self.monitor.open;
+        self.monitor.assessment_epoch = self.monitor.assessment_epoch.wrapping_add(1);
+        self.monitor.assessment_scope = None;
         if self.monitor.open {
             self.execution_plans.close();
         }
@@ -243,10 +272,52 @@ impl Workbench {
                 )
                 .child(div().flex_shrink_0().text_xs().child(value))
         };
+        let assessment = m.assessment_scope.as_ref().and_then(|scope| {
+            if self.resource_assessment_scope().as_ref() != Some(scope)
+                || self.terminals.session_list_is_stale()
+            {
+                return None;
+            }
+            s.window_tabs(
+                &scope.1,
+                self.terminals.tabs.iter().map(|tab| {
+                    (
+                        tab.workspace_id.as_str(),
+                        tab.tab_id.as_str(),
+                        tab.handle.as_str(),
+                    )
+                }),
+            )
+        });
+        let assessment_summary = assessment.map_or_else(
+            || t("Terminal tab assessment unavailable"),
+            |counts| {
+                format!(
+                    "{}: {} · {}: {}",
+                    t("Open in this window"),
+                    counts.open,
+                    t("Not open in this window"),
+                    counts.not_open,
+                )
+            },
+        );
         let mut body = div()
             .id("resource-rows")
             .min_h_0()
             .overflow_y_scroll()
+            .child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .border_t_1()
+                    .border_color(rgb(BORDER))
+                    .child(t("Terminal tabs in this workspace"))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(assessment_summary))
+                    .child(
+                        div().text_xs().text_color(rgb(MUTED))
+                            .child(t("Sessions may still be open in another window or app.")),
+                    ),
+            )
             .child(row("Alera · CPU / RAM".into(), None, &s.totals, true));
         for (name, process) in [
             ("GPUI", &s.processes.app),

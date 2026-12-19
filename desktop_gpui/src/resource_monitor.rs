@@ -173,7 +173,54 @@ fn rank(a: bool, x: &Usage, b: bool, y: &Usage, cpu: bool) -> std::cmp::Ordering
         }
     })
 }
+#[derive(Debug, PartialEq, Eq)]
+pub struct WindowTabAssessment {
+    pub open: usize,
+    pub not_open: usize,
+}
+
 impl Snapshot {
+    /// A missing local tab is not proof that a session is orphaned globally.
+    pub fn window_tabs<'a>(
+        &'a self,
+        workspace: &str,
+        open_tabs: impl IntoIterator<Item = (&'a str, &'a str, &'a str)>,
+    ) -> Option<WindowTabAssessment> {
+        if self.warming || workspace.is_empty() || self.processes.app.is_none() {
+            return None;
+        }
+        let open_tabs: std::collections::HashSet<_> = open_tabs.into_iter().collect();
+        let mut seen = std::collections::HashMap::new();
+        let mut result = WindowTabAssessment {
+            open: 0,
+            not_open: 0,
+        };
+        for session in self.sessions.iter().filter(|session| {
+            session.running
+                && session.workspace_id == workspace
+                && !session.session_id.is_empty()
+                && !session.tab_id.is_empty()
+        }) {
+            let identity = (
+                session.workspace_id.as_str(),
+                session.tab_id.as_str(),
+                session.session_id.as_str(),
+            );
+            if let Some(previous_tab) = seen.insert(identity.2, identity.1) {
+                if previous_tab != identity.1 {
+                    return None;
+                }
+                continue;
+            }
+            if open_tabs.contains(&identity) {
+                result.open += 1;
+            } else {
+                result.not_open += 1;
+            }
+        }
+        Some(result)
+    }
+
     pub fn groups<'a>(&'a self, project: impl Fn(&str) -> Option<&'a str>, cpu: bool) -> Group<'a> {
         let mut root = Group::default();
         for session in self.sessions.iter().filter(|s| s.running) {
@@ -227,6 +274,55 @@ mod tests {
         let unknown = s.groups(|_| None, true);
         assert!(unknown.children.contains_key(""));
     }
+    #[test]
+    fn window_assessment_requires_exact_live_workspace_tab_and_session() {
+        let mut v = fixture();
+        let matching = v["sessions"][0].clone();
+        let mut unclaimed = matching.clone();
+        unclaimed["sessionId"] = json!("replacement");
+        let mut other_workspace = matching.clone();
+        other_workspace["workspaceId"] = json!("other");
+        let mut stopped = matching.clone();
+        stopped["sessionId"] = json!("stopped");
+        stopped["running"] = json!(false);
+        v["sessions"] = json!([matching.clone(), matching, unclaimed, other_workspace, stopped]);
+        let snapshot = read(&v).unwrap();
+        assert_eq!(
+            snapshot.window_tabs("w", [("w", "t", "s"), ("old", "t", "replacement")]),
+            Some(WindowTabAssessment { open: 1, not_open: 1 })
+        );
+        assert_eq!(
+            snapshot.window_tabs("w", [("w", "other-tab", "s")]),
+            Some(WindowTabAssessment { open: 0, not_open: 2 })
+        );
+        assert_eq!(
+            snapshot.window_tabs("empty", []),
+            Some(WindowTabAssessment { open: 0, not_open: 0 })
+        );
+        v["warming"] = json!(true);
+        assert!(read(&v).unwrap().window_tabs("w", []).is_none());
+    }
+
+    #[test]
+    fn resource_assessment_copy_exists_in_all_builtin_locales() {
+        use crate::native_i18n::{tr, UiLocale};
+        for locale in UiLocale::ALL {
+            for key in [
+                "Terminal tabs in this workspace",
+                "Open in this window",
+                "Not open in this window",
+                "Sessions may still be open in another window or app.",
+                "Terminal tab assessment unavailable",
+            ] {
+                let translated = tr(locale, key);
+                assert!(!translated.is_empty());
+                if locale != UiLocale::English {
+                    assert_ne!(translated, key);
+                }
+            }
+        }
+    }
+
     #[test]
     fn cpu_share_and_history() {
         let s = read(&fixture()).unwrap();

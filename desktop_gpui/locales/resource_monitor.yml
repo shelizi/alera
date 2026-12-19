@@ -19,3 +19,28 @@ _version: 2
   zh-TW: "個程序"
   zh-CN: "个进程"
   ja: "プロセス"
+"Terminal tabs in this workspace":
+  en: "Terminal tabs in this workspace"
+  zh-TW: "此工作區的終端分頁"
+  zh-CN: "此工作区的终端标签页"
+  ja: "このワークスペースのターミナルタブ"
+"Open in this window":
+  en: "Open in this window"
+  zh-TW: "目前視窗已開啟"
+  zh-CN: "当前窗口已打开"
+  ja: "このウィンドウで開いている"
+"Not open in this window":
+  en: "Not open in this window"
+  zh-TW: "目前視窗未開啟"
+  zh-CN: "当前窗口未打开"
+  ja: "このウィンドウでは開いていない"
+"Sessions may still be open in another window or app.":
+  en: "Sessions may still be open in another window or app."
+  zh-TW: "這些工作階段可能仍在其他視窗或應用程式中開啟。"
+  zh-CN: "这些会话可能仍在其他窗口或应用中打开。"
+  ja: "別のウィンドウやアプリでセッションが開いている可能性があります。"
+"Terminal tab assessment unavailable":
+  en: "Terminal tab assessment unavailable"
+  zh-TW: "目前無法比對終端分頁"
+  zh-CN: "当前无法比对终端标签页"
+  ja: "ターミナルタブを照合できません"
