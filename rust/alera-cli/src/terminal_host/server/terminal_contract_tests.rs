@@ -1016,6 +1016,68 @@ async fn closed_pi_terminal_keeps_native_id_and_refuses_shell_fallback_on_reopen
 }
 
 #[tokio::test]
+async fn closed_agy_and_grok_use_exact_saved_recovery_without_starting_fallback_terminals() {
+    use super::agent_title_state::AgentTitleState;
+    use alera_core::runtime::{Project, ProjectKind, Workspace};
+
+    const ID: &str = "550e8400-e29b-41d4-a716-446655440081";
+    for agent in ["agy", "grok"] {
+        let dir = tempfile::tempdir().unwrap();
+        let (handle, _receiver) = ClientHandle::test_channels();
+        let mut actor = test_actor(
+            &dir,
+            HashMap::from([(1, local_client(handle))]),
+            HashMap::from([("s1".into(), Session::driver_test_stub("s1", 80, 24))]),
+        ).await;
+        let now = Utc::now();
+        actor.runtime_store.upsert_project(Project {
+            id:"project-a".into(), name:"Local fixture".into(),
+            repo_path: dir.path().to_string_lossy().into_owned(),
+            created_at: now, updated_at: now, kind: ProjectKind::Folder,
+        }).await.unwrap();
+        let workspace: Workspace = serde_json::from_value(json!({
+            "id":"workspace","projectId":"project-a","instanceId":"instance-a","hostId":"local",
+            "name":"Workspace","path":dir.path().to_string_lossy(),
+            "createdAt":now,"updatedAt":now,"kind":"main","status":"active",
+            "reusesExistingBranch":false
+        })).unwrap();
+        actor.runtime_store.upsert_workspace(workspace).await.unwrap();
+        let mut tab = terminal_tab("tab-s1", "workspace");
+        tab.payload["agentType"] = json!(agent);
+        tab.payload["spawnOnCreate"] = json!(true);
+        tab.payload["initialManagedAgentLaunch"] = json!({"executable":agent,"arguments":[]});
+        tab.payload["initialPrompt"] = json!("Older bootstrap must never be replayed");
+        let mut state = AgentTitleState::new(true);
+        assert!(state.observe(agent, Some(ID), "", 0));
+        state.closed = true;
+        state.write(&mut tab);
+        actor.runtime_store.upsert_workspace_tab(tab).await.unwrap();
+
+        actor.handle_session_exit("s1".into(), 0).await;
+        let saved = actor.runtime_store.find_workspace_tab("tab-s1").await.unwrap().unwrap();
+        assert!(!actor.sessions["s1"].running());
+
+        let request = json!({
+            "sessionId":"s1","workspaceId":"workspace","tabId":"tab-s1",
+            "workingDirectory":dir.path(),
+        });
+        let attach = actor.create_or_attach(1, &request).await.unwrap_err();
+        assert!(attach.wire_message().contains("saved session could not be verified"), "{agent}: {attach:?}");
+        let restart = actor.restart_terminal(1, &request).await.unwrap_err();
+        assert!(restart.wire_message().contains("saved session could not be verified"), "{agent}: {restart:?}");
+        assert!(!actor.sessions["s1"].running());
+
+        drop(actor);
+        let mut cold_host = test_actor(&dir, HashMap::new(), HashMap::new()).await;
+        cold_host.reconcile_spawn_on_create_tabs().await;
+        assert!(cold_host.sessions.is_empty());
+        let after = cold_host.runtime_store.find_workspace_tab("tab-s1").await.unwrap().unwrap();
+        assert_eq!(AgentTitleState::read(&after).unwrap().native_id.as_deref(), Some(ID));
+        assert_eq!(after.payload["initialPrompt"], saved.payload["initialPrompt"]);
+    }
+}
+
+#[tokio::test]
 async fn write_reports_missing_exited_and_writerless_sessions_and_empty_writes_noop() {
     let dir = tempfile::tempdir().unwrap();
     let (handle, mut receiver) = ClientHandle::test_channels();

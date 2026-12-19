@@ -264,6 +264,7 @@ mod terminal_session_requests;
 mod terminal_spawn;
 mod terminal_spawn_startup_delivery;
 mod terminal_startup_commands;
+mod local_native_terminal_checkpoint;
 mod pi_resume_checkpoint;
 mod terminal_tab_transfer;
 #[cfg(test)]

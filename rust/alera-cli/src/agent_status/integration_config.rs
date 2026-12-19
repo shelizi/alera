@@ -275,6 +275,13 @@ pub(crate) fn agy_cli_history_roots() -> Vec<PathBuf> {
         .collect()
 }
 
+pub(crate) fn agy_cli_roots_for_launcher(launcher: &Path) -> Vec<PathBuf> {
+    discover_agy_gemini_dirs_from(&[launcher.to_path_buf()])
+        .into_iter()
+        .map(|dir| dir.join("antigravity-cli"))
+        .collect()
+}
+
 fn discover_agy_gemini_dirs() -> Vec<PathBuf> {
     discover_agy_gemini_dirs_from(&agy_launchers_on_path())
 }

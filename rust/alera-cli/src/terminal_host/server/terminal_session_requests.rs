@@ -7,7 +7,7 @@ use crate::terminal_host::session::Session;
 
 use super::pty_event_forwarder::forward_pty_event;
 use super::requests::require_string;
-use super::terminal_startup_commands::{saved_pi_resume_id, terminal_session_id};
+use super::terminal_startup_commands::{terminal_session_id, uses_exact_local_terminal_recovery};
 use super::workspace_tab_requests::WorkspaceTabStoreHandler;
 use super::ServerActor;
 
@@ -486,9 +486,9 @@ impl ServerActor {
             if let Some(tab) = stored_tab.as_ref().filter(|tab| {
                 tab.kind == "terminal" && tab.payload["spawnOnCreate"] == true
                     && tab.workspace_id == workspace_id && terminal_session_id(tab) == session_id
-                    && saved_pi_resume_id(tab).is_some()
+                    && uses_exact_local_terminal_recovery(tab)
             }) {
-                // The Host can outlive the app/view. A dead local Pi tab
+                // The Host can outlive the app/view. A dead local Agent tab
                 // needs the same exact saved conversation as cold startup,
                 // not the caller's generic fallback shell or startup prompt.
                 self.ensure_spawn_on_create_terminal(tab).await?;
@@ -589,10 +589,10 @@ impl ServerActor {
             && stored_tab.as_ref().is_some_and(|tab| {
                 tab.kind == "terminal" && tab.payload["spawnOnCreate"] == true
                     && tab.workspace_id == workspace_id && terminal_session_id(tab) == session_id
-                    && saved_pi_resume_id(tab).is_some()
+                    && uses_exact_local_terminal_recovery(tab)
             })
         {
-            // Restarting an already-closed Pi uses the same exact recovery
+            // Restarting an already-closed Agent uses the same exact recovery
             // path as reattaching, not the client's shell launch metadata.
             return self.create_or_attach(client_id, payload).await;
         }

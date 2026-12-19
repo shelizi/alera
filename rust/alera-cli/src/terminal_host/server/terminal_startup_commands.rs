@@ -46,6 +46,11 @@ pub(super) fn saved_pi_resume_id(tab: &WorkspaceTabRecord) -> Option<String> {
     state.native_id.filter(|id| !id.is_empty())
 }
 
+pub(super) fn uses_exact_local_terminal_recovery(tab: &WorkspaceTabRecord) -> bool {
+    saved_pi_resume_id(tab).is_some()
+        || super::local_native_terminal_checkpoint::saved_local_hook_resume(tab).is_some()
+}
+
 /// A Codex Hook's exact rollout file must still contain the saved native
 /// session ID before we relaunch a restored tab. If that local record was
 /// removed, fail closed and keep the tab instead of starting a fresh chat.

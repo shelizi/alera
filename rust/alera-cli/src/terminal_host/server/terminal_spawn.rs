@@ -18,6 +18,11 @@ use crate::terminal_host::session::Session;
 use super::agent_hook_settings::AgentHookSettingsQuery;
 use super::agent_resume_settings::{apply_resume_settings, CodexResumeSettings};
 use super::ai_assist_open_code::{adapt_managed_tui, OpenCodeGeneration};
+use super::local_native_terminal_checkpoint::{
+    bare_local_hook_launch, executable_name, pin_grok_home_for_login_shell,
+    prepare_exact_local_hook_resume, saved_local_hook_resume,
+    ExactLocalNativeLaunch,
+};
 use super::pi_resume_checkpoint::{bare_pi_launch, prepare_exact_pi_resume};
 use super::pty_event_forwarder::forward_pty_event;
 use super::terminal_launch_defaults::default_terminal_launch;
@@ -27,7 +32,7 @@ use super::terminal_startup_commands::{
     delivers_initial_prompt_once, initial_command, initial_delivery_mechanism as mechanism,
     initial_managed_agent_launch, initial_prompt, pending_agent_type, provider_resume_id,
     resume_bare_agent_command_with_settings, saved_pi_resume_id, seed_claude_native_session, tab_agent_type, terminal_session_id,
-    user_agent_recovery_allowed, validate_codex_resume_checkpoint,
+    user_agent_recovery_allowed, uses_exact_local_terminal_recovery, validate_codex_resume_checkpoint,
 };
 use super::workspace_tab_requests::WorkspaceTabStoreHandler;
 use super::ServerActor;
@@ -44,6 +49,25 @@ impl<'a> TerminalStartupTabPersistence<'a> {
         Self {
             tabs: WorkspaceTabStoreHandler::new(runtime_store),
         }
+    }
+
+    async fn mark_local_native_startup(
+        &self,
+        tab: &WorkspaceTabRecord,
+        agent: &str,
+    ) -> HostResult<()> {
+        use super::agent_title_state::AgentTitleState;
+
+        let Some(mut next) = self.tabs.find(&tab.id).await? else {
+            return Err(HostError::state("Agent tab disappeared before its startup command"));
+        };
+        if next.workspace_id != tab.workspace_id || tab_agent_type(&next) != Some(agent) {
+            return Err(HostError::state("Agent tab changed before its startup command"));
+        }
+        let mut state = AgentTitleState::read(&next).unwrap_or_else(|| AgentTitleState::new(false));
+        state.local_native_terminal_launch_started = Some(agent.to_owned());
+        state.write(&mut next);
+        self.tabs.upsert(next).await.map(|_| ())
     }
 
     async fn consume_initial_command(
@@ -229,7 +253,7 @@ impl ServerActor {
                     // because its CLI or working directory is temporarily
                     // unavailable on Host restart.
                     if (matches!(tab_agent_type(&tab), Some("codex" | "claude"))
-                        && user_agent_recovery_allowed(&tab)) || saved_pi_resume_id(&tab).is_some()
+                        && user_agent_recovery_allowed(&tab)) || uses_exact_local_terminal_recovery(&tab)
                     {
                         tracing::warn!(tab_id = %tab.id, "preserving Agent tab after failed restore");
                         continue;
@@ -285,7 +309,7 @@ impl ServerActor {
             Err(error) => {
                 let preserves_saved_agent = prior.as_ref().is_some_and(|stored| {
                     (provider_resume_id(stored).is_some() && user_agent_recovery_allowed(stored))
-                        || saved_pi_resume_id(stored).is_some()
+                        || uses_exact_local_terminal_recovery(stored)
                 });
                 if !saved.payload["lastTerminalTabTransfer"].is_object() && !preserves_saved_agent {
                     let _ = TerminalSpawnPersistence::new(&self.runtime_store)
@@ -322,7 +346,9 @@ impl ServerActor {
         // verified native rollout. Reconciliation preserves the original tab.
         validate_codex_resume_checkpoint(tab)?;
         let pi_resume_id = saved_pi_resume_id(tab);
-        let rearmed = if pi_resume_id.is_some() {
+        let local_hook_resume = saved_local_hook_resume(tab);
+        let exact_recovery = pi_resume_id.is_some() || local_hook_resume.is_some();
+        let rearmed = if exact_recovery {
             None
         } else {
             self.rearm_terminal_after_ready_prompt(tab).await?
@@ -367,6 +393,21 @@ impl ServerActor {
         // Persist it BEFORE scheduling the first CLI input, so a quick close
         // or missed SessionStart Hook cannot lose this Tab's conversation.
         let mut managed_launch = initial_managed_agent_launch(tab)?;
+        let track_local_startup = if !exact_recovery && user_agent_recovery_allowed(tab) {
+            match tab_agent_type(tab) {
+                Some(provider @ ("agy" | "grok")) => {
+                    let standard = if let Some(launch) = managed_launch.as_ref() {
+                        executable_name(&launch.executable, provider)
+                    } else {
+                        initial_command(tab)?.as_deref().and_then(|command| bare_local_hook_launch(command, provider)).is_some()
+                    };
+                    standard.then_some(provider)
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
         let mut seeded_record = tab.clone();
         let seeded_claude = managed_launch
             .as_ref()
@@ -401,28 +442,48 @@ impl ServerActor {
             CodexResumeSettings::default()
         };
 
-        let default_launch =
+        let mut default_launch =
             default_terminal_launch(&launch_directory, self.effective_login_shell().await).await;
-        let resume_pi = pi_resume_id.is_some();
-        let mut pi_bare_resume = None;
-        let tab_after_pi_prompt_cleanup = if let Some(native_id) = pi_resume_id {
+        let mut bare_exact_resume = None;
+        let tab_after_exact_prompt_cleanup = if exact_recovery {
             let launch = managed_launch.take();
             let was_managed = launch.is_some();
             let launch = match launch {
                 Some(launch) => Some(launch),
-                None => initial_command(tab)?.as_deref().and_then(bare_pi_launch),
+                None => initial_command(tab)?.as_deref().and_then(|command| match local_hook_resume {
+                    Some(agent) => bare_local_hook_launch(command, agent),
+                    None => bare_pi_launch(command),
+                }),
             }.ok_or_else(|| HostError::state(
-                "Pi saved session requires the original standard Pi launcher. Keeping the Agent tab.",
+                "Saved Agent session requires its original standard launcher. Keeping the Agent tab.",
             ))?;
             let cwd = std::path::PathBuf::from(&launch_directory);
             let environment = default_launch.launch.environment.clone();
-            let launch = tokio::task::spawn_blocking(move || {
-                prepare_exact_pi_resume(launch, &native_id, &cwd, &environment)
-            }).await.map_err(|_| HostError::state("Pi saved session lookup failed"))??;
+            let saved_tab = tab.clone();
+            let local_hook_resume = local_hook_resume.map(str::to_owned);
+            let ExactLocalNativeLaunch { launch, grok_home } = tokio::task::spawn_blocking(move || {
+                if let Some(native_id) = pi_resume_id {
+                    prepare_exact_pi_resume(launch, &native_id, &cwd, &environment)
+                        .map(|launch| ExactLocalNativeLaunch { launch, grok_home: None })
+                } else if let Some(agent) = local_hook_resume {
+                    prepare_exact_local_hook_resume(&saved_tab, &agent, launch, &cwd, &environment)
+                } else {
+                    Err(HostError::state("Saved Agent session is unavailable"))
+                }
+            }).await.map_err(|_| HostError::state("Saved Agent session lookup failed"))??;
+            let launch = if let Some(home) = grok_home {
+                default_launch.launch.environment.retain(|key, _| {
+                    if cfg!(windows) { !key.eq_ignore_ascii_case("GROK_HOME") } else { key != "GROK_HOME" }
+                });
+                default_launch.launch.environment.insert("GROK_HOME".to_owned(), home.clone());
+                pin_grok_home_for_login_shell(launch, &home)?
+            } else {
+                launch
+            };
             if was_managed {
                 managed_launch = Some(launch);
             } else {
-                pi_bare_resume = Some(crate::terminal_host::orchestration::managed_launch_shell_rendering::render_managed_launch(
+                bare_exact_resume = Some(crate::terminal_host::orchestration::managed_launch_shell_rendering::render_managed_launch(
                     &launch, &default_launch.interactive_shell,
                 ));
             }
@@ -438,7 +499,7 @@ impl ServerActor {
         } else {
             None
         };
-        let tab = tab_after_pi_prompt_cleanup.as_ref().unwrap_or(tab);
+        let tab = tab_after_exact_prompt_cleanup.as_ref().unwrap_or(tab);
         let max_bytes = self.config.scrollback_bytes as usize;
         let (initial_scrollback, initial_output_stream_bytes) = self
             .take_terminal_restart_state(&session_id, &workspace.id, &tab.id, max_bytes)
@@ -449,6 +510,12 @@ impl ServerActor {
             }
             None => None,
         };
+        if let Some(agent) = track_local_startup {
+            // A missing Hook on the original *attempt* is not permission to
+            // treat a later reopening as a new conversation.
+            TerminalStartupTabPersistence::new(&self.runtime_store)
+                .mark_local_native_startup(tab, agent).await?;
+        }
         self.start_new_terminal_session(
             session_id.clone(),
             workspace.id,
@@ -469,7 +536,7 @@ impl ServerActor {
         let descriptor = tab_agent_type(tab).and_then(agent_descriptor);
         let delivery =
             mechanism(tab)?.or_else(|| descriptor.map(|item| item.startup_prompt.into()));
-        let mut prompt_arguments = if resume_pi {
+        let mut prompt_arguments = if exact_recovery {
             None
         } else {
             delivery.as_ref().zip(prompt.as_deref())
@@ -558,7 +625,7 @@ impl ServerActor {
             initial_command(tab)?.map(|command| {
                 // Command-mode profiles using a bare provider CLI can also
                 // resume; never parse or rewrite a custom shell command.
-                let resumed = pi_bare_resume.or_else(|| {
+                let resumed = bare_exact_resume.or_else(|| {
                     provider_resume_id(tab).and_then(|(agent, id)| {
                         resume_bare_agent_command_with_settings(
                             &command,
@@ -618,7 +685,7 @@ impl ServerActor {
                 return Ok(self.clear_initial_prompt(tab).await);
             }
         }
-        Ok(seeded_tab.or(rearmed).or(tab_after_pi_prompt_cleanup))
+        Ok(seeded_tab.or(rearmed).or(tab_after_exact_prompt_cleanup))
     }
 
     /// Rewrites a launch so the agent reads its prompt from stdin.
@@ -793,14 +860,14 @@ impl ServerActor {
         }
         // Capturing a provider UUID is a recovery guarantee, not an opt-in
         // presence notification. Enable hooks for Alera-owned, auto-launched
-        // Codex/Claude/Pi tabs even if the user disabled status notifications.
+        // Agent tabs even if the user disabled status notifications.
         // Only this launch's settings are changed, not the persisted toggle.
-        if let Some(provider @ ("codex" | "claude" | "pi")) = selected_agent {
+        if let Some(provider @ ("codex" | "claude" | "pi" | "agy" | "grok")) = selected_agent {
             if tab_for_launch.as_ref().is_some_and(|tab| {
                 tab.kind == "terminal"
                     && tab.payload["spawnOnCreate"] == true
                     && tab_agent_type(tab) == Some(provider)
-                    && (provider != "pi" || user_agent_recovery_allowed(tab))
+                    && (matches!(provider, "codex" | "claude") || user_agent_recovery_allowed(tab))
             }) {
                 agent_settings.set_enabled(provider, true);
             }

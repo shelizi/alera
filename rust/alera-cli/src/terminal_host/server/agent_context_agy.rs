@@ -219,7 +219,7 @@ fn verified_hook_report(
 pub(super) async fn verified_agy_activation_source(
     store: &RuntimeStore,
     event: &AgentHookEvent,
-) -> Option<String> {
+) -> Option<super::local_native_terminal_checkpoint::LocalNativeTerminalCheckpoint> {
     if event.agent_type != "agy" {
         return None;
     }
@@ -251,14 +251,17 @@ pub(super) async fn verified_agy_activation_source(
     let workspace = PathBuf::from(workspace.path);
     let payload = event.payload.clone();
     tokio::task::spawn_blocking(move || {
-        verified_hook_source(
+        let path = verified_hook_source(
             &agy_cli_history_roots(),
             &native,
             &path,
             &workspace,
             &payload,
-        )
-        .and_then(|path| path.to_str().map(str::to_owned))
+        )?;
+        Some(super::local_native_terminal_checkpoint::LocalNativeTerminalCheckpoint {
+            transcript: path.to_str()?.to_owned(),
+            cwd: dunce::canonicalize(workspace).ok()?.to_str()?.to_owned(),
+        })
     })
     .await
     .ok()

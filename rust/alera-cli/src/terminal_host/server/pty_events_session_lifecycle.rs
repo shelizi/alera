@@ -1,5 +1,5 @@
 use super::terminal_startup_commands::{
-    auto_closes_on_success, provider_resume_id, saved_pi_resume_id, user_agent_recovery_allowed,
+    auto_closes_on_success, provider_resume_id, user_agent_recovery_allowed, uses_exact_local_terminal_recovery,
 };
 use super::*;
 
@@ -26,7 +26,7 @@ impl ServerActor {
                 .flatten()
                 .is_some_and(|tab| {
                     (provider_resume_id(&tab).is_some() && user_agent_recovery_allowed(&tab))
-                        || saved_pi_resume_id(&tab).is_some()
+                        || uses_exact_local_terminal_recovery(&tab)
                 })
         } else {
             false

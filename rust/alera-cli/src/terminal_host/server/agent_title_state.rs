@@ -32,6 +32,10 @@ pub(super) struct AgentTitleState {
     pub codex_transcript_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agy_transcript_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) local_native_terminal_checkpoint: Option<super::local_native_terminal_checkpoint::LocalNativeTerminalCheckpoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) local_native_terminal_launch_started: Option<String>,
     pub retired: Vec<String>,
     #[serde(default)]
     pub retired_prompts: BTreeMap<String, String>,
@@ -60,6 +64,8 @@ impl AgentTitleState {
             native_id: None,
             codex_transcript_path: None,
             agy_transcript_path: None,
+            local_native_terminal_checkpoint: None,
+            local_native_terminal_launch_started: None,
             retired: Vec::new(),
             retired_prompts: BTreeMap::new(),
             retired_contexts: BTreeMap::new(),
@@ -135,7 +141,9 @@ impl AgentTitleState {
                     .take(RETIRED_CONTEXT_LIMIT)
                     .any(|id| id == key)
             });
+            let local_launch = self.local_native_terminal_launch_started.take();
             *self = Self::new(true);
+            self.local_native_terminal_launch_started = local_launch;
             self.retired = retired;
             self.retired_prompts = prompts;
             self.retired_contexts = contexts;

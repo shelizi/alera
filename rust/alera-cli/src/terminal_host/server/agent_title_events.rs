@@ -8,6 +8,10 @@ use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 
 use super::agent_title_state::AgentTitleState;
 use super::codex_resume_identity::same_rollout_source;
+use super::local_native_terminal_checkpoint::{
+    grok_hook_id, grok_terminal_hook_activation, grok_terminal_hook_checkpoint,
+    LocalNativeTerminalCheckpoint,
+};
 use super::workspace_tab_requests::WorkspaceTabStoreHandler;
 use super::ServerActor;
 
@@ -17,6 +21,8 @@ struct TitleActivity {
     session_started: bool,
     codex_transcript_path: Option<String>,
     agy_transcript_path: Option<String>,
+    local_native_terminal_checkpoint: Option<LocalNativeTerminalCheckpoint>,
+    grok_native_activation: bool,
     hook: bool,
     status_only: bool,
     prompt_switch: bool,
@@ -158,6 +164,8 @@ impl ServerActor {
                 .as_ref()
                 .map(|identity| identity.id)
                 .or_else(|| event.payload["session_id"].as_str())
+        } else if event.agent_type == "grok" {
+            grok_hook_id(&event.payload).or_else(|| conversation_id(&event.payload))
         } else {
             conversation_id(&event.payload)
         };
@@ -174,6 +182,15 @@ impl ServerActor {
         };
         let session_started =
             super::agent_title_state::hook_starts_conversation(event) || agy_source.is_some();
+        let grok_source = if event.agent_type == "grok"
+            && matches!(hook_name(event).as_str(), "sessionstart" | "userpromptsubmit" | "stop")
+        {
+            grok_terminal_hook_checkpoint(&self.runtime_store, event).await
+        } else {
+            None
+        };
+        let grok_native_activation = event.agent_type == "grok" && session_started
+            && (grok_source.is_some() || grok_terminal_hook_activation(&self.runtime_store, event).await);
         let work_started = normalized
             .as_ref()
             .is_some_and(|status| status.state == AgentPresenceState::Working)
@@ -193,7 +210,9 @@ impl ServerActor {
                             .then(|| event.payload["transcript_path"].as_str().map(str::to_owned))
                             .flatten()
                     }),
-                agy_transcript_path: agy_source,
+                agy_transcript_path: agy_source.as_ref().map(|proof| proof.transcript.clone()),
+                local_native_terminal_checkpoint: agy_source.or(grok_source),
+                grok_native_activation,
                 hook: true,
                 status_only,
                 prompt_switch: starts_prompt(event),
@@ -271,6 +290,18 @@ impl ServerActor {
                     None
                 },
             };
+        }
+        if agent == "grok" && state.local_native_terminal_checkpoint.is_some()
+            && state.native_id.as_deref() != native_id
+            && !activity.grok_native_activation
+        {
+            return HookContextBinding::Ignore;
+        }
+        if matches!(agent, "agy" | "grok") && state.native_id.as_deref() == native_id
+            && matches!((state.local_native_terminal_checkpoint.as_ref(), activity.local_native_terminal_checkpoint.as_ref()),
+                (Some(expected), Some(incoming)) if expected != incoming)
+        {
+            return HookContextBinding::Ignore;
         }
         if activity.hook && state.native_id.is_some() {
             if native_id.is_none() && matches!(agent, "codex" | "claude" | "agy") {
@@ -356,6 +387,11 @@ impl ServerActor {
                 state.agy_transcript_path = Some(path);
             }
         }
+        if matches!(agent, "agy" | "grok") && state.native_id.as_deref() == native_id {
+            if let Some(proof) = activity.local_native_terminal_checkpoint {
+                state.local_native_terminal_checkpoint = Some(proof);
+            }
+        }
         if previous_id != state.conversation_id {
             self.cancel_agent_title_job(tab_id);
             tab.payload["agentTitleStatus"] = Value::String("idle".into());
@@ -415,8 +451,15 @@ impl ServerActor {
             return HookContextBinding::Legacy;
         };
         let codex_identity = verified_codex_event(event);
+        let grok_proof = if event.agent_type == "grok" {
+            grok_terminal_hook_checkpoint(&self.runtime_store, event).await
+        } else {
+            None
+        };
         let native_id = if event.agent_type == "codex" {
             codex_identity.as_ref().map(|identity| identity.id)
+        } else if event.agent_type == "grok" {
+            grok_hook_id(&event.payload)
         } else {
             conversation_id(&event.payload)
         };
@@ -431,7 +474,7 @@ impl ServerActor {
         // tab identity and native provider UUID may authorize a checkpoint.
         if !state.closed
             && state.native_id.is_none()
-            && matches!(event.agent_type.as_str(), "codex" | "claude")
+            && (matches!(event.agent_type.as_str(), "codex" | "claude") || grok_proof.is_some())
             && super::terminal_startup_commands::tab_agent_type(&tab)
                 == Some(event.agent_type.as_str())
             && state
@@ -455,6 +498,12 @@ impl ServerActor {
             || (state.native_id.is_some() && native_id != state.native_id.as_deref())
         {
             return HookContextBinding::Ignore;
+        }
+        if let Some(proof) = grok_proof {
+            if state.local_native_terminal_checkpoint.as_ref().is_some_and(|old| old != &proof) {
+                return HookContextBinding::Ignore;
+            }
+            state.local_native_terminal_checkpoint = Some(proof);
         }
         self.cancel_agent_title_job(tab_id);
         tab.payload["agentTitleStatus"] = Value::String("idle".into());
