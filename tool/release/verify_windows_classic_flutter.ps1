@@ -20,8 +20,15 @@ if ($LASTEXITCODE -ne 0 -or $actual -ne $revision) {
 $previous = [Environment]::GetEnvironmentVariable('FLUTTER_PREBUILT_ENGINE_VERSION', 'Process')
 try {
     $env:FLUTTER_PREBUILT_ENGINE_VERSION = $revision
+    # The initial Windows Flutter call may bootstrap Dart/the tool and print
+    # setup output to stdout. Keep that visible without corrupting machine JSON.
+    & $flutter --version | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Flutter SDK warm-up failed (exit $LASTEXITCODE)." }
     $raw = (& $flutter --version --machine | Out-String).Trim()
     if ($LASTEXITCODE -ne 0) { throw 'Flutter version verification failed.' }
+    if (-not $raw.StartsWith('{') -or -not $raw.EndsWith('}')) {
+        throw 'Flutter --version --machine did not return one JSON object.'
+    }
     $version = $raw | ConvertFrom-Json -ErrorAction Stop
     if ($version.frameworkRevision -ne $revision -or $version.engineRevision -ne $revision) {
         throw "Windows Classic Flutter framework/engine mismatch. Expected $revision."
