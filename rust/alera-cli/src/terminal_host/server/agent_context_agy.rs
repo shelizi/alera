@@ -213,14 +213,25 @@ fn verified_hook_report(
     )?)
 }
 
-/// PreInvocation is AGY's user-turn activation hook (it has no SessionStart).
+/// Modern AGY distinguishes a nested child from the resumable top-level
+/// conversation. Legacy terminal hooks omit the root field.
+pub(super) fn agy_top_level_hook(payload: &Value) -> bool {
+    let conversation = payload["conversationId"].as_str().or_else(|| payload["conversation_id"].as_str());
+    let root_fields = ["rootConversationId", "root_conversation_id"];
+    let has_root = root_fields.iter().any(|key| payload.get(key).is_some());
+    !has_root || conversation.is_some_and(|id| {
+        root_fields.iter().all(|key| payload.get(key).is_none_or(|value| value.as_str() == Some(id)))
+    })
+}
+
+/// PreInvocation is AGY's user-turn activation hook.
 /// Verify the exact transcript and mounted workspace, including the actual
 /// portable/account root, before a retired UUID is allowed to resume.
 pub(super) async fn verified_agy_activation_source(
     store: &RuntimeStore,
     event: &AgentHookEvent,
 ) -> Option<super::local_native_terminal_checkpoint::LocalNativeTerminalCheckpoint> {
-    if event.agent_type != "agy" {
+    if event.agent_type != "agy" || !agy_top_level_hook(&event.payload) {
         return None;
     }
     let native = event.payload["conversationId"]
@@ -251,6 +262,12 @@ pub(super) async fn verified_agy_activation_source(
     let workspace = PathBuf::from(workspace.path);
     let payload = event.payload.clone();
     tokio::task::spawn_blocking(move || {
+        if let Some(reported_cwd) = payload.get("cwd") {
+            let cwd = Path::new(reported_cwd.as_str()?);
+            if !cwd.is_absolute() || dunce::canonicalize(cwd).ok()? != dunce::canonicalize(&workspace).ok()? {
+                return None;
+            }
+        }
         let path = verified_hook_source(
             &agy_cli_history_roots(),
             &native,
@@ -261,6 +278,7 @@ pub(super) async fn verified_agy_activation_source(
         Some(super::local_native_terminal_checkpoint::LocalNativeTerminalCheckpoint {
             transcript: path.to_str()?.to_owned(),
             cwd: dunce::canonicalize(workspace).ok()?.to_str()?.to_owned(),
+            grok_launcher: None,
         })
     })
     .await
@@ -376,6 +394,15 @@ mod tests {
         .unwrap();
         path
     }
+    #[test]
+    fn agy_root_identity_does_not_capture_child_agent_or_conflicting_aliases() {
+        assert!(agy_top_level_hook(&json!({"conversationId":NATIVE})));
+        assert!(agy_top_level_hook(&json!({"conversationId":NATIVE,"rootConversationId":NATIVE})));
+        assert!(!agy_top_level_hook(&json!({"conversationId":NATIVE,"rootConversationId":"parent"})));
+        assert!(!agy_top_level_hook(&json!({"conversationId":NATIVE,"rootConversationId":NATIVE,"root_conversation_id":"conflict"})));
+        assert!(!agy_top_level_hook(&json!({"rootConversationId":NATIVE})));
+    }
+
     fn final_reply(text: &str) -> Value {
         json!({"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE",
                "content":text,"thinking":"PRIVATE THOUGHT","created_at":"2026-11-24T08:00:00Z"})

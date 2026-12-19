@@ -6,10 +6,11 @@ use alera_core::runtime::RuntimeAgentStatusHookSettings;
 use super::codex_terminal_wrapper::prepare_codex_terminal_wrapper;
 #[cfg(unix)]
 use super::fx_herdr_receiver::fx_herdr_socket_path;
-use super::integration_config::prepare_enabled_integrations;
+use super::integration_config::prepare_enabled_integrations_for_terminal;
 #[cfg(unix)]
 use alera_core::agent_descriptor::{AgentHookStrategy, AGENT_DESCRIPTORS};
 
+#[cfg(test)]
 pub fn prepare_launch_environment(
     runtime_dir: &Path,
     session_id: &str,
@@ -17,6 +18,18 @@ pub fn prepare_launch_environment(
     tab_id: &str,
     settings: &RuntimeAgentStatusHookSettings,
     environment: &mut BTreeMap<String, String>,
+) -> anyhow::Result<()> {
+    prepare_launch_environment_for_terminal(runtime_dir, session_id, workspace_id, tab_id, settings, environment, None)
+}
+
+pub(crate) fn prepare_launch_environment_for_terminal(
+    runtime_dir: &Path,
+    session_id: &str,
+    workspace_id: &str,
+    tab_id: &str,
+    settings: &RuntimeAgentStatusHookSettings,
+    environment: &mut BTreeMap<String, String>,
+    verified_grok_home: Option<&Path>,
 ) -> anyhow::Result<()> {
     restore_or_strip_managed_overlay(
         environment,
@@ -112,7 +125,7 @@ pub fn prepare_launch_environment(
         endpoint.to_string_lossy().into_owned(),
     );
     environment.insert("ALERA_AGENT_HOOK_VERSION".to_string(), "1".to_string());
-    let _ = prepare_enabled_integrations(runtime_dir, Some(session_id), settings, environment);
+    let _ = prepare_enabled_integrations_for_terminal(runtime_dir, settings, environment, verified_grok_home);
     if settings.is_enabled("codex") {
         prepare_codex_terminal_wrapper(runtime_dir, environment)?;
     }

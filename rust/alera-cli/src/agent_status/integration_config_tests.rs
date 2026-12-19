@@ -5,6 +5,28 @@ use super::*;
 mod native_windows;
 
 #[test]
+fn grok_verified_home_keeps_user_hook_definitions_and_is_idempotent() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dunce::canonicalize(dir.path()).unwrap().join("portable home");
+    let target = home.join("hooks").join("alera-status.json");
+    let custom = json!({"hooks":[{"type":"command","command":"custom-observer"}]});
+    write_json_object(&target, &Map::from_iter([
+        ("hooks".to_owned(), json!({"SessionStart":[custom.clone()]})),
+        ("userFlag".to_owned(), json!(true)),
+    ])).unwrap();
+    let script = home.join(format!("{MANAGED_MARKER}.cmd"));
+    install_grok(&script, Some(&home)).unwrap();
+    install_grok(&script, Some(&home)).unwrap();
+
+    let result = read_json_object(&target).unwrap().unwrap();
+    assert_eq!(result["userFlag"], json!(true));
+    let start = result["hooks"]["SessionStart"].as_array().unwrap();
+    assert_eq!(start.len(), 2);
+    assert_eq!(start[0], custom);
+    assert!(start[1].to_string().contains(MANAGED_MARKER));
+}
+
+#[test]
 fn removes_current_and_legacy_alera_definitions_only() {
     let definitions = vec![
         json!({"command": "/home/user/custom-hook.sh"}),

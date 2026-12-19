@@ -122,7 +122,9 @@ impl ServerActor {
         &mut self,
         event: &AgentHookEvent,
     ) -> HookContextBinding {
-        if event.payload["agentTitleIgnore"] == true {
+        if event.payload["agentTitleIgnore"] == true
+            || (event.agent_type == "agy" && !super::agent_context_agy::agy_top_level_hook(&event.payload))
+        {
             return HookContextBinding::Ignore;
         }
         let normalized = crate::agent_status::normalize_hook_event(event, None);
@@ -174,14 +176,15 @@ impl ServerActor {
             .as_ref()
             .map(|status| status.prompt.as_str())
             .unwrap_or("");
-        let agy_source = if event.agent_type == "agy" && hook_name(event) == "preinvocation" {
+        let agy_pre_invocation = event.agent_type == "agy" && hook_name(event) == "preinvocation";
+        let agy_source = if event.agent_type == "agy" && (agy_pre_invocation || hook_name(event) == "stop") {
             super::agent_context_agy::verified_agy_activation_source(&self.runtime_store, event)
                 .await
         } else {
             None
         };
         let session_started =
-            super::agent_title_state::hook_starts_conversation(event) || agy_source.is_some();
+            super::agent_title_state::hook_starts_conversation(event) || (agy_pre_invocation && agy_source.is_some());
         let grok_source = if event.agent_type == "grok"
             && matches!(hook_name(event).as_str(), "sessionstart" | "userpromptsubmit" | "stop")
         {

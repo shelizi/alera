@@ -532,6 +532,7 @@ impl ServerActor {
             initial_output_stream_bytes,
             None,
             None,
+            None,
             true,
         )
         .await?;
@@ -638,6 +639,7 @@ impl ServerActor {
             rows,
             initial_scrollback,
             initial_output_stream_bytes,
+            None,
             None,
             None,
             false,

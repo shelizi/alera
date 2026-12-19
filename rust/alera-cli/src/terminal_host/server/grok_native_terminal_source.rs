@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use alera_core::runtime::{RuntimeStore, WorkspaceStatus};
+use std::collections::BTreeMap;
+
+use alera_core::runtime::{RuntimeStore, WorkspaceStatus, WorkspaceTabRecord};
 use serde_json::Value;
 
 use crate::agent_status::AgentHookEvent;
@@ -9,7 +11,8 @@ use super::super::terminal_startup_commands::{
     tab_agent_type, terminal_session_id, user_agent_recovery_allowed,
 };
 use super::{
-    LocalNativeTerminalCheckpoint, bounded_file, canonical_native_id, grok_home, local_path,
+    LocalNativeTerminalCheckpoint, bounded_file, canonical_native_id, grok_terminal_route_for_tab,
+    local_path,
 };
 
 fn same_alias<'a>(payload: &'a Value, a: &str, b: &str) -> Option<&'a str> {
@@ -123,7 +126,10 @@ pub(super) fn verify_grok(
     has_identity.then_some(canonical)
 }
 
-async fn grok_terminal_hook_owner(store: &RuntimeStore, event: &AgentHookEvent) -> Option<String> {
+async fn grok_terminal_hook_owner(
+    store: &RuntimeStore,
+    event: &AgentHookEvent,
+) -> Option<(WorkspaceTabRecord, String)> {
     let tab = store.find_workspace_tab(&event.tab_id).await.ok()??;
     if tab.workspace_id != event.workspace_id
         || tab.kind != "terminal"
@@ -136,7 +142,25 @@ async fn grok_terminal_hook_owner(store: &RuntimeStore, event: &AgentHookEvent) 
         return None;
     }
     let workspace = store.find_workspace(&tab.workspace_id).await.ok()??;
-    (workspace.status == WorkspaceStatus::Active).then_some(workspace.path)
+    (workspace.status == WorkspaceStatus::Active).then_some((tab, workspace.path))
+}
+
+fn verified_workspace(payload: &Value, registered: &str) -> Option<PathBuf> {
+    let workspace = dunce::canonicalize(registered)
+        .ok()
+        .filter(|path| local_path(path))?;
+    let verifies = |claim: &Value| {
+        claim
+            .as_str()
+            .filter(|path| path.len() <= 4096 && local_path(Path::new(path)))
+            .and_then(|path| dunce::canonicalize(path).ok())
+            .is_some_and(|path| path == workspace)
+    };
+    (verifies(payload.get("cwd")?)
+        && ["workspaceRoot", "workspace_root"]
+            .iter()
+            .all(|key| payload.get(key).is_none_or(verifies)))
+    .then_some(workspace)
 }
 
 /// A real native start may intentionally switch the tab to a new conversation
@@ -149,51 +173,40 @@ pub(in crate::terminal_host::server) async fn grok_terminal_hook_activation(
     if grok_hook_id(&event.payload).is_none() {
         return false;
     }
-    let Some(cwd) = event.payload["cwd"]
-        .as_str()
-        .filter(|cwd| cwd.len() <= 4096 && local_path(Path::new(cwd)))
-    else {
+    let Some((_, workspace)) = grok_terminal_hook_owner(store, event).await else {
         return false;
     };
-    let Some(workspace) = grok_terminal_hook_owner(store, event).await else {
-        return false;
-    };
-    let cwd = cwd.to_owned();
-    tokio::task::spawn_blocking(move || {
-        dunce::canonicalize(cwd)
-            .ok()
-            .zip(dunce::canonicalize(workspace).ok())
-            .is_some_and(|(cwd, workspace)| cwd == workspace)
-    })
-    .await
-    .unwrap_or(false)
+    let payload = event.payload.clone();
+    tokio::task::spawn_blocking(move || verified_workspace(&payload, &workspace).is_some())
+        .await
+        .unwrap_or(false)
 }
 
 pub(in crate::terminal_host::server) async fn grok_terminal_hook_checkpoint(
     store: &RuntimeStore,
     event: &AgentHookEvent,
 ) -> Option<LocalNativeTerminalCheckpoint> {
+    let environment = super::super::terminal_launch_defaults::terminal_environment().await;
+    grok_terminal_hook_checkpoint_in_environment(store, event, environment).await
+}
+
+pub(super) async fn grok_terminal_hook_checkpoint_in_environment(
+    store: &RuntimeStore,
+    event: &AgentHookEvent,
+    environment: BTreeMap<String, String>,
+) -> Option<LocalNativeTerminalCheckpoint> {
     let native = grok_hook_id(&event.payload)?.to_owned();
     let transcript = same_alias(&event.payload, "transcriptPath", "transcript_path")?;
-    let cwd = event.payload["cwd"].as_str()?;
-    if transcript.len() > 4096
-        || cwd.len() > 4096
-        || !local_path(Path::new(transcript))
-        || !local_path(Path::new(cwd))
-    {
+    if transcript.len() > 4096 || !local_path(Path::new(transcript)) {
         return None;
     }
-    let workspace = grok_terminal_hook_owner(store, event).await?;
-    let cwd = PathBuf::from(cwd);
+    let (tab, workspace) = grok_terminal_hook_owner(store, event).await?;
     let transcript = PathBuf::from(transcript);
-    let environment = super::terminal_launch_defaults::terminal_environment().await;
+    let payload = event.payload.clone();
     tokio::task::spawn_blocking(move || {
-        let cwd = dunce::canonicalize(cwd).ok()?;
-        if cwd != dunce::canonicalize(workspace).ok()? {
-            return None;
-        }
-        let root = grok_home(&environment)?;
-        if !local_path(&root) {
+        let cwd = verified_workspace(&payload, &workspace)?;
+        let route = grok_terminal_route_for_tab(&tab, &environment)?;
+        if !local_path(&route.home) {
             return None;
         }
         // Native paths may use a platform spelling (e.g. the Windows
@@ -202,10 +215,11 @@ pub(in crate::terminal_host::server) async fn grok_terminal_hook_checkpoint(
         if canonical != dunce::simplified(&transcript) {
             return None;
         }
-        let path = verify_grok(&root, &cwd, &native, &canonical, false)?;
+        let path = verify_grok(&route.home, &cwd, &native, &canonical, false)?;
         Some(LocalNativeTerminalCheckpoint {
             transcript: path.to_str()?.to_owned(),
             cwd: cwd.to_str()?.to_owned(),
+            grok_launcher: Some(route.launcher.to_str()?.to_owned()),
         })
     })
     .await

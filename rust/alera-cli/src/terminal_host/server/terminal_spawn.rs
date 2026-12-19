@@ -2,7 +2,7 @@ use alera_core::agent_descriptor::agent_descriptor;
 use alera_core::runtime::{RuntimeStore, Workspace, WorkspaceStatus, WorkspaceTabRecord};
 use serde_json::Value;
 
-use crate::agent_status::prepare_launch_environment;
+use crate::agent_status::prepare_launch_environment_for_terminal;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::orchestration::agent_profile_launch_snapshot::AgentInitialDeliveryMechanismV1;
 use crate::terminal_host::orchestration::agent_startup_command::{
@@ -19,8 +19,8 @@ use super::agent_hook_settings::AgentHookSettingsQuery;
 use super::agent_resume_settings::{apply_resume_settings, CodexResumeSettings};
 use super::ai_assist_open_code::{adapt_managed_tui, OpenCodeGeneration};
 use super::local_native_terminal_checkpoint::{
-    bare_local_hook_launch, executable_name, pin_grok_home_for_login_shell,
-    prepare_exact_local_hook_resume, saved_local_hook_resume,
+    bare_local_hook_launch, executable_name, pin_native_grok_environment,
+    grok_terminal_route_for_tab, prepare_exact_local_hook_resume, saved_local_hook_resume,
     ExactLocalNativeLaunch,
 };
 use super::pi_resume_checkpoint::{bare_pi_launch, prepare_exact_pi_resume};
@@ -445,6 +445,33 @@ impl ServerActor {
         let mut default_launch =
             default_terminal_launch(&launch_directory, self.effective_login_shell().await).await;
         let mut bare_exact_resume = None;
+        let mut verified_grok_home = None;
+        let mut bare_grok_bootstrap = None;
+        if track_local_startup == Some("grok") {
+            let launch_tab = tab.clone();
+            let environment = default_launch.launch.environment.clone();
+            if let Some(route) = tokio::task::spawn_blocking(move || grok_terminal_route_for_tab(&launch_tab, &environment))
+                .await.ok().flatten()
+            {
+                let was_managed = managed_launch.is_some();
+                let mut launch = managed_launch.take().or_else(|| {
+                    initial_command(tab).ok().flatten().as_deref().and_then(|command| bare_local_hook_launch(command, "grok"))
+                }).expect("a verified Grok route includes a launch");
+                launch.executable = route.launcher.to_str().ok_or_else(|| HostError::state("Verified Grok executable path is unavailable"))?.to_owned();
+                let home = route.home.to_str().ok_or_else(|| HostError::state("Verified Grok profile path is unavailable"))?;
+                let launch = pin_native_grok_environment(
+                    launch, home, route.portable, &mut default_launch.launch.environment,
+                )?;
+                if was_managed {
+                    managed_launch = Some(launch);
+                } else {
+                    bare_grok_bootstrap = Some(crate::terminal_host::orchestration::managed_launch_shell_rendering::render_managed_launch(
+                        &launch, &default_launch.interactive_shell,
+                    ));
+                }
+                verified_grok_home = Some(route.home);
+            }
+        }
         let tab_after_exact_prompt_cleanup = if exact_recovery {
             let launch = managed_launch.take();
             let was_managed = launch.is_some();
@@ -461,22 +488,21 @@ impl ServerActor {
             let environment = default_launch.launch.environment.clone();
             let saved_tab = tab.clone();
             let local_hook_resume = local_hook_resume.map(str::to_owned);
-            let ExactLocalNativeLaunch { launch, grok_home } = tokio::task::spawn_blocking(move || {
+            let ExactLocalNativeLaunch { launch, grok_home, grok_portable } = tokio::task::spawn_blocking(move || {
                 if let Some(native_id) = pi_resume_id {
                     prepare_exact_pi_resume(launch, &native_id, &cwd, &environment)
-                        .map(|launch| ExactLocalNativeLaunch { launch, grok_home: None })
+                        .map(|launch| ExactLocalNativeLaunch { launch, grok_home: None, grok_portable: false })
                 } else if let Some(agent) = local_hook_resume {
                     prepare_exact_local_hook_resume(&saved_tab, &agent, launch, &cwd, &environment)
                 } else {
                     Err(HostError::state("Saved Agent session is unavailable"))
                 }
             }).await.map_err(|_| HostError::state("Saved Agent session lookup failed"))??;
+            if let Some(home) = grok_home.as_ref() {
+                verified_grok_home = Some(std::path::PathBuf::from(home));
+            }
             let launch = if let Some(home) = grok_home {
-                default_launch.launch.environment.retain(|key, _| {
-                    if cfg!(windows) { !key.eq_ignore_ascii_case("GROK_HOME") } else { key != "GROK_HOME" }
-                });
-                default_launch.launch.environment.insert("GROK_HOME".to_owned(), home.clone());
-                pin_grok_home_for_login_shell(launch, &home)?
+                pin_native_grok_environment(launch, &home, grok_portable, &mut default_launch.launch.environment)?
             } else {
                 launch
             };
@@ -528,6 +554,7 @@ impl ServerActor {
             initial_output_stream_bytes,
             pending_agent_type(tab),
             opencode_generation,
+            verified_grok_home,
             true,
         )
         .await?;
@@ -639,7 +666,7 @@ impl ServerActor {
                 if resumed.is_some() {
                     prompt_arguments = None;
                 }
-                let command = resumed.unwrap_or_else(|| isolate_codex_command(command));
+                let command = resumed.or(bare_grok_bootstrap).unwrap_or_else(|| isolate_codex_command(command));
                 let command = prompt_arguments
                     .map(|(mechanism, prompt)| {
                         command_with_initial_prompt_for(
@@ -765,6 +792,7 @@ impl ServerActor {
         initial_output_stream_bytes: u64,
         forced_agent_hook: Option<&str>,
         opencode_generation: Option<OpenCodeGeneration>,
+        verified_grok_home: Option<std::path::PathBuf>,
         allow_reconnect: bool,
     ) -> HostResult<()> {
         // This is the final owner-creation boundary for client, automation,
@@ -868,6 +896,7 @@ impl ServerActor {
                     && tab.payload["spawnOnCreate"] == true
                     && tab_agent_type(tab) == Some(provider)
                     && (matches!(provider, "codex" | "claude") || user_agent_recovery_allowed(tab))
+                    && (provider != "grok" || verified_grok_home.is_some())
             }) {
                 agent_settings.set_enabled(provider, true);
             }
@@ -888,13 +917,14 @@ impl ServerActor {
             environment.insert("PATH".to_string(), path);
         }
         launch.environment = tokio::task::spawn_blocking(move || {
-            prepare_launch_environment(
+            prepare_launch_environment_for_terminal(
                 &runtime_dir,
                 &launch_session_id,
                 &launch_workspace_id,
                 &launch_tab_id,
                 &agent_settings,
                 &mut environment,
+                verified_grok_home.as_deref(),
             )?;
             Ok::<_, anyhow::Error>(environment)
         })

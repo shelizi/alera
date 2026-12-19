@@ -19,6 +19,15 @@ pub fn prepare_enabled_integrations(
     settings: &RuntimeAgentStatusHookSettings,
     environment: &mut BTreeMap<String, String>,
 ) -> Vec<String> {
+    prepare_enabled_integrations_for_terminal(runtime_dir, settings, environment, None)
+}
+
+pub(crate) fn prepare_enabled_integrations_for_terminal(
+    runtime_dir: &Path,
+    settings: &RuntimeAgentStatusHookSettings,
+    environment: &mut BTreeMap<String, String>,
+    verified_grok_home: Option<&Path>,
+) -> Vec<String> {
     // The conformance executable runs against a private runtime, but Windows
     // known-folder APIs can still resolve the real user's profile. Do not
     // write or clean global agent hooks in that explicitly isolated build.
@@ -100,6 +109,12 @@ pub fn prepare_enabled_integrations(
         {
             continue;
         }
+        if descriptor.id == "grok" {
+            if let Err(error) = install_grok(&script, verified_grok_home) {
+                warnings.push(format!("Grok: {error}"));
+            }
+            continue;
+        }
         if let Some(install) = config_json_installer(descriptor.id) {
             if let Err(error) = install(&script) {
                 warnings.push(error.to_string());
@@ -126,7 +141,6 @@ fn config_json_installer(agent_type: &str) -> Option<fn(&Path) -> anyhow::Result
         "cursor" => Some(cursor::install_cursor),
         "copilot" => Some(install_copilot),
         "agy" => Some(install_agy),
-        "grok" => Some(install_grok),
         "devin" => Some(install_devin),
         _ => None,
     }

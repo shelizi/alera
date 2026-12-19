@@ -12,8 +12,12 @@ use crate::terminal_host::orchestration::managed_agent_launch::ManagedAgentLaunc
 use super::agent_title_state::AgentTitleState;
 use super::terminal_startup_commands::{tab_agent_type, user_agent_recovery_allowed};
 
+#[path = "grok_native_terminal_route.rs"]
+mod grok_route;
 #[path = "grok_native_terminal_source.rs"]
 mod grok_source;
+use grok_route::grok_terminal_route;
+pub(super) use grok_route::grok_terminal_route_for_tab;
 use grok_source::verify_grok;
 pub(super) use grok_source::{
     grok_hook_id, grok_terminal_hook_activation, grok_terminal_hook_checkpoint,
@@ -24,6 +28,8 @@ pub(super) use grok_source::{
 pub(super) struct LocalNativeTerminalCheckpoint {
     pub transcript: String,
     pub cwd: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grok_launcher: Option<String>,
 }
 
 pub(super) fn saved_local_hook_resume(tab: &WorkspaceTabRecord) -> Option<&str> {
@@ -94,9 +100,21 @@ fn grok_home(values: &BTreeMap<String, String>) -> Option<PathBuf> {
             .and_then(|tail| home(values).map(|home| home.join(tail)))
             .unwrap_or_else(|| PathBuf::from(v)),
     };
-    path.is_absolute()
-        .then(|| dunce::canonicalize(path).ok())
-        .flatten()
+    if !local_path(&path) {
+        return None;
+    }
+    match std::fs::symlink_metadata(&path) {
+        Ok(_) => dunce::canonicalize(&path)
+            .ok()
+            .filter(|candidate| local_path(candidate) && candidate.is_dir()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let parent = dunce::canonicalize(path.parent()?)
+                .ok()
+                .filter(|candidate| local_path(candidate))?;
+            Some(parent.join(path.file_name()?))
+        }
+        _ => None,
+    }
 }
 
 fn local_path(path: &Path) -> bool {
@@ -294,77 +312,28 @@ fn verify_agy(root: &Path, native_id: &str, transcript: &str) -> Option<()> {
     .then_some(())
 }
 
-#[cfg(windows)]
-fn grok_binary(launcher: PathBuf) -> Option<PathBuf> {
-    let native = |path: &Path| {
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.eq_ignore_ascii_case("grok.exe"))
-            && path.is_file()
-            && local_path(path)
-    };
-    if native(&launcher) {
-        return Some(launcher);
+pub(super) fn pin_native_grok_environment(
+    launch: ManagedAgentLaunch,
+    home: &str,
+    portable: bool,
+    environment: &mut BTreeMap<String, String>,
+) -> HostResult<ManagedAgentLaunch> {
+    if portable {
+        return Ok(launch);
     }
-    // Recognize the installed Scoop redirect plus the documented executable
-    // in its portable package. Custom wrappers can change home/cwd or mode.
-    let mut wrapper = launcher;
-    let raw = bounded_file(&wrapper, 8193)?;
-    if raw.len() > 8192 {
-        return None;
-    }
-    let body = std::str::from_utf8(&raw).ok()?;
-    let redirected = body
-        .lines()
-        .filter_map(|line| {
-            let rest = line.trim().strip_prefix("@\"")?;
-            let (target, end) = rest.split_once('"')?;
-            (end.trim() == "%*" && executable_name(target, "grok") && local_path(Path::new(target)))
-                .then(|| PathBuf::from(target))
-        })
-        .collect::<Vec<_>>();
-    if !redirected.is_empty() {
-        let [target] = redirected.as_slice() else {
-            return None;
-        };
-        wrapper = dunce::canonicalize(target).ok()?;
-    }
-    let bin = wrapper.parent()?;
-    let package = bin.parent()?;
-    if bin.file_name()?.to_str()? != "bin"
-        || !package
-            .parent()?
-            .file_name()?
-            .to_str()?
-            .eq_ignore_ascii_case("grok_portable")
-    {
-        return None;
-    }
-    let raw = bounded_file(&wrapper, 8193)?;
-    if raw.len() > 8192
-        || !std::str::from_utf8(&raw)
-            .ok()?
-            .lines()
-            .any(|line| line.trim() == "\"%GROK_PORTABLE_ROOT%\\grok.exe\" %*")
-    {
-        return None;
-    }
-    let binary = dunce::canonicalize(package.join("grok.exe")).ok()?;
-    native(&binary).then_some(binary)
-}
-
-#[cfg(not(windows))]
-fn grok_binary(launcher: PathBuf) -> Option<PathBuf> {
-    let mut magic = [0_u8; 2];
-    std::fs::File::open(&launcher)
-        .ok()?
-        .read_exact(&mut magic)
-        .ok()?;
-    (magic != *b"#!").then_some(launcher)
+    environment.retain(|key, _| {
+        if cfg!(windows) {
+            !key.eq_ignore_ascii_case("GROK_HOME")
+        } else {
+            key != "GROK_HOME"
+        }
+    });
+    environment.insert("GROK_HOME".to_owned(), home.to_owned());
+    pin_grok_home_for_login_shell(launch, home)
 }
 
 #[cfg(unix)]
-pub(super) fn pin_grok_home_for_login_shell(
+fn pin_grok_home_for_login_shell(
     mut launch: ManagedAgentLaunch,
     home: &str,
 ) -> HostResult<ManagedAgentLaunch> {
@@ -381,7 +350,7 @@ pub(super) fn pin_grok_home_for_login_shell(
 }
 
 #[cfg(not(unix))]
-pub(super) fn pin_grok_home_for_login_shell(
+fn pin_grok_home_for_login_shell(
     launch: ManagedAgentLaunch,
     _home: &str,
 ) -> HostResult<ManagedAgentLaunch> {
@@ -391,6 +360,7 @@ pub(super) fn pin_grok_home_for_login_shell(
 pub(super) struct ExactLocalNativeLaunch {
     pub launch: ManagedAgentLaunch,
     pub grok_home: Option<String>,
+    pub grok_portable: bool,
 }
 
 pub(super) fn prepare_exact_local_hook_resume(
@@ -416,6 +386,7 @@ pub(super) fn prepare_exact_local_hook_resume(
         let mut resolved = resolve_standard_launcher(&launch.executable, agent, environment)?;
         let (arguments, explicit_root) = preserved_options(&launch, agent)?;
         let mut grok_pinned = None;
+        let mut grok_portable = false;
         let flag = match agent {
             "agy" => {
                 if tab
@@ -444,13 +415,22 @@ pub(super) fn prepare_exact_local_hook_resume(
                 "--conversation"
             }
             "grok" => {
-                let root = grok_home(environment)?;
-                if !local_path(&root) {
+                let route = grok_terminal_route(resolved, environment)?;
+                if !local_path(&route.home)
+                    || checkpoint.grok_launcher.as_deref() != route.launcher.to_str()
+                {
                     return None;
                 }
-                verify_grok(&root, &cwd, native, Path::new(&checkpoint.transcript), true)?;
-                resolved = grok_binary(resolved)?;
-                grok_pinned = Some(root.to_str()?.to_owned());
+                verify_grok(
+                    &route.home,
+                    &cwd,
+                    native,
+                    Path::new(&checkpoint.transcript),
+                    true,
+                )?;
+                resolved = route.launcher;
+                grok_pinned = Some(route.home.to_str()?.to_owned());
+                grok_portable = route.portable;
                 "--resume"
             }
             _ => return None,
@@ -463,6 +443,7 @@ pub(super) fn prepare_exact_local_hook_resume(
         Some(ExactLocalNativeLaunch {
             launch,
             grok_home: grok_pinned,
+            grok_portable,
         })
     })();
     verified.ok_or_else(|| unavailable(agent))

@@ -24,6 +24,7 @@ mod dispatch;
 mod user_hooks;
 
 pub use dispatch::prepare_enabled_integrations;
+pub(super) use dispatch::prepare_enabled_integrations_for_terminal;
 
 const MANAGED_MARKER: &str = "alera-runtime-agent-hook";
 const LEGACY_MANAGED_MARKERS: [&str; 10] = [
@@ -167,10 +168,33 @@ fn install_copilot(script: &Path) -> anyhow::Result<()> {
     )
 }
 
-fn install_grok(script: &Path) -> anyhow::Result<()> {
-    let home = env_path("GROK_HOME").unwrap_or(home_dir()?.join(".grok"));
+fn install_grok(script: &Path, effective_home: Option<&Path>) -> anyhow::Result<()> {
+    let home = match effective_home {
+        Some(path) => path.to_path_buf(),
+        None => env_path("GROK_HOME").unwrap_or(home_dir()?.join(".grok")),
+    };
     let path = home.join("hooks/alera-status.json");
-    let hooks = [
+    if effective_home.is_some() {
+        // Only the Host's audited provider route may opt into scoped writes.
+        // Reject a hook directory/file that redirects outside that home.
+        std::fs::create_dir_all(&home)?;
+        anyhow::ensure!(dunce::canonicalize(&home)? == home, "Grok hook home changed");
+        let directory = home.join("hooks");
+        std::fs::create_dir_all(&directory)?;
+        anyhow::ensure!(dunce::canonicalize(&directory)? == directory, "Grok hooks directory changed");
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) => anyhow::ensure!(
+                meta.is_file() && meta.len() <= 256 * 1024 && dunce::canonicalize(&path)? == path,
+                "Grok hook file is not a bounded local file",
+            ),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    let mut root = read_json_object(&path)?.unwrap_or_default();
+    anyhow::ensure!(root.get("hooks").is_none_or(Value::is_object), "Grok hooks object is malformed");
+    let hooks = object_field(&mut root, "hooks");
+    let events = [
         ("SessionStart", None),
         ("UserPromptSubmit", None),
         ("PreToolUse", Some("*")),
@@ -181,22 +205,14 @@ fn install_grok(script: &Path) -> anyhow::Result<()> {
         ("StopFailure", None),
         ("StopCancelled", None),
         ("SessionEnd", None),
-    ]
-    .into_iter()
-    .map(|(event, matcher)| {
-        (
-            event.to_string(),
-            json!([managed_hook_definition(
-                matcher,
-                &managed_command(script, "grok", event)
-            )]),
-        )
-    })
-    .collect::<Map<_, _>>();
-    write_json_object(
-        &path,
-        &Map::from_iter([("hooks".to_string(), Value::Object(hooks))]),
-    )
+    ];
+    for (event, matcher) in events {
+        anyhow::ensure!(hooks.get(event).is_none_or(Value::is_array), "Grok hook event is malformed");
+        let mut existing = clean_managed_definitions(hooks.remove(event));
+        existing.push(managed_hook_definition(matcher, &managed_command(script, "grok", event)));
+        hooks.insert(event.to_string(), Value::Array(existing));
+    }
+    write_json_object(&path, &root)
 }
 
 fn install_devin(script: &Path) -> anyhow::Result<()> {
