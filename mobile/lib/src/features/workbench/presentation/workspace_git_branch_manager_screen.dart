@@ -4,6 +4,7 @@ import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_integration.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_git_read_only_branches.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_integration_screen.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
@@ -21,6 +22,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_h
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:logging/logging.dart';
 
 class WorkspaceGitBranchManagerScreen extends ConsumerStatefulWidget {
   const WorkspaceGitBranchManagerScreen({
@@ -40,6 +42,7 @@ class WorkspaceGitBranchManagerScreen extends ConsumerStatefulWidget {
 
 class _WorkspaceGitBranchManagerScreenState
     extends ConsumerState<WorkspaceGitBranchManagerScreen> {
+  static final Logger _logger = Logger('WorkspaceGitBranchManagerScreen');
   final _query = TextEditingController();
   final _projectionCache = MobileGitBranchProjectionCache();
   MobileGitBranchFilter _filter = MobileGitBranchFilter.all;
@@ -49,6 +52,7 @@ class _WorkspaceGitBranchManagerScreenState
   bool _favoriteBusy = false;
   String? _favoriteNotice;
   MobileLocalBranchCatalog? _catalog;
+  (String, String, List<MobileReadOnlyLocalBranch>)? _readOnly;
   MobileWorkspaceClient? _connection;
   Widget? _notice;
   bool _loading = true;
@@ -110,9 +114,19 @@ class _WorkspaceGitBranchManagerScreenState
 
   Future<void> _reload({bool initial = false}) async {
     final generation = ++_loadGeneration;
+    final hostId = widget.hostId;
+    final workspaceId = widget.workspaceId;
+    final cacheKey = _cacheKey;
+    bool sameLoad() =>
+        mounted &&
+        generation == _loadGeneration &&
+        hostId == widget.hostId &&
+        workspaceId == widget.workspaceId;
+    MobileWorkspaceClient? attempted;
     setState(() {
       _loading = true;
       _fresh = false;
+      _readOnly = null;
       // Preserve the visible list and search state while verifying the Host.
       // A retired connection is hidden by build's identity check.
       _notice = null;
@@ -120,11 +134,10 @@ class _WorkspaceGitBranchManagerScreenState
       _favoriteNotice = null;
     });
     try {
-      final connection = await ref.read(
-        workspaceClientProvider(widget.hostId).future,
-      );
+      final connection = await ref.read(workspaceClientProvider(hostId).future);
+      attempted = connection;
       if (!_current(connection) ||
-          generation != _loadGeneration ||
+          !sameLoad() ||
           connection is! MobileWorkspaceGitBranchManageClient ||
           !(connection as MobileWorkspaceGitBranchManageClient)
               .supportsWorkspaceGitBranchManage) {
@@ -132,15 +145,15 @@ class _WorkspaceGitBranchManagerScreenState
       }
       final previous = identical(_connection, connection)
           ? _catalog
-          : _readCache.peek<MobileLocalBranchCatalog>(_cacheKey, connection);
+          : _readCache.peek<MobileLocalBranchCatalog>(cacheKey, connection);
       final catalog = await _readCache.load<MobileLocalBranchCatalog>(
-        _cacheKey,
+        cacheKey,
         connection,
         () async {
           final result =
               await (connection as MobileWorkspaceGitBranchManageClient)
-                  .loadWorkspaceGitBranches(widget.workspaceId);
-          if (result.workspaceId != widget.workspaceId) {
+                  .loadWorkspaceGitBranches(workspaceId);
+          if (result.workspaceId != workspaceId) {
             throw StateError('Workspace changed');
           }
           return reuseMobileGitBranchRows(previous, result);
@@ -148,8 +161,8 @@ class _WorkspaceGitBranchManagerScreenState
         joinInitial: initial,
       );
       if (!_current(connection) ||
-          generation != _loadGeneration ||
-          catalog.workspaceId != widget.workspaceId) {
+          !sameLoad() ||
+          catalog.workspaceId != workspaceId) {
         throw StateError('Workspace changed');
       }
       setState(() {
@@ -168,18 +181,51 @@ class _WorkspaceGitBranchManagerScreenState
       } else {
         setState(() => _favoritesOnly = false);
       }
-    } on Object {
-      if (mounted && generation == _loadGeneration) {
+    } on Object catch (error) {
+      final connection = attempted;
+      if (error is MobileGitBranchManagementState &&
+          sameLoad() &&
+          connection != null &&
+          _current(connection) &&
+          connection is MobileWorkspaceReadOnlyBranchClient) {
+        final reader = connection as MobileWorkspaceReadOnlyBranchClient;
+        if (reader.supportsWorkspaceReadOnlyBranches) {
+          try {
+            final branches = await reader.loadWorkspaceReadOnlyBranches(
+              workspaceId,
+            );
+            if (!sameLoad() || !_current(connection)) return;
+            setState(() {
+              _readOnly = (hostId, workspaceId, branches);
+              _catalog = null;
+              _connection = connection;
+              _remote = false;
+              _favoritesOnly = false;
+            });
+            return;
+          } on Object catch (previewError) {
+            _logger.warning(
+              'Could not read local branch refs (${previewError.runtimeType})',
+            );
+          }
+        }
+      }
+      _logger.warning('Could not load local branches (${error.runtimeType})');
+      if (sameLoad()) {
         setState(() {
           _fresh = false;
-          _notice = const MobileText(
-            'Could not load local branches. Check the paired Host and refresh.',
-          );
+          _notice = error is MobileGitBranchManagementState
+              ? const MobileText(
+                  'Branch changed or could not be verified. Refresh branches.',
+                )
+              : const MobileText(
+                  'Could not load local branches. Check the paired Host and refresh.',
+                );
           _favoritesOnly = false;
         });
       }
     } finally {
-      if (mounted && generation == _loadGeneration && _loading) {
+      if (sameLoad() && _loading) {
         setState(() => _loading = false);
       }
     }
@@ -1338,9 +1384,26 @@ class _WorkspaceGitBranchManagerScreenState
         .watch(workspaceClientProvider(widget.hostId))
         .asData
         ?.value;
-    final catalog = connection != null && identical(connection, _connection)
+    final matching = connection != null && identical(connection, _connection);
+    final catalog = matching && _catalog?.workspaceId == widget.workspaceId
         ? _catalog
         : null;
+    final readOnly = switch (_readOnly) {
+      (final hostId, final workspaceId, final rows)
+          when matching &&
+              hostId == widget.hostId &&
+              workspaceId == widget.workspaceId =>
+        rows,
+      _ => null,
+    };
+    final needle = _query.text.trim().toLowerCase();
+    final visibleReadOnly = readOnly
+        ?.where(
+          (row) =>
+              row.name.toLowerCase().contains(needle) ||
+              row.oid.contains(needle),
+        )
+        .toList();
     final favorites = catalog == null ? null : _favorites;
     final remote = _remote && catalog?.remoteItems != null;
     final projection = _projectionCache.project(
@@ -1532,7 +1595,23 @@ class _WorkspaceGitBranchManagerScreenState
                             'Finish the current Git operation before changing branches.',
                           ),
                       ],
-                      if (_catalog != null && catalog == null)
+                      if (readOnly != null) ...[
+                        const MobileText('Local branches · Read-only'),
+                        TextField(
+                          controller: _query,
+                          onChanged: (_) => setState(() {}),
+                          decoration: InputDecoration(
+                            hintText: mobileText(
+                              context,
+                              'Find local branch or commit',
+                            ),
+                            prefixIcon: const Icon(Icons.search),
+                          ),
+                        ),
+                      ],
+                      if ((_catalog != null || _readOnly != null) &&
+                          catalog == null &&
+                          readOnly == null)
                         const MobileText(
                           'Host connection changed. Refresh branches.',
                         ),
@@ -1552,7 +1631,24 @@ class _WorkspaceGitBranchManagerScreenState
                   ),
                 ),
               ),
-              if (catalog == null || visible.isEmpty)
+              if (visibleReadOnly != null && visibleReadOnly.isNotEmpty)
+                SliverList.builder(
+                  itemCount: visibleReadOnly.length,
+                  itemBuilder: (context, index) {
+                    final row = visibleReadOnly[index];
+                    return ListTile(
+                      key: ValueKey('read-only-local-branch-${row.name}'),
+                      leading: const Icon(Icons.account_tree_outlined),
+                      title: Text(
+                        row.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(row.oid.substring(0, 12)),
+                    );
+                  },
+                )
+              else if (catalog == null || visible.isEmpty)
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.all(16),
@@ -1560,6 +1656,8 @@ class _WorkspaceGitBranchManagerScreenState
                       child: Text(
                         _loading
                             ? mobileText(context, 'Loading branches…')
+                            : readOnly != null
+                            ? mobileText(context, 'No matching local branches')
                             : catalog == null
                             ? mobileText(context, 'Refresh branch list')
                             : remote

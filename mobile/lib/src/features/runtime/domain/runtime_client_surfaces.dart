@@ -13,6 +13,7 @@ import 'package:alera_mobile/src/features/runtime/domain/workspace_creation_resu
 import 'package:alera_mobile/src/features/runtime/domain/prompt_image_upload.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_git_read_only_branches.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
@@ -336,6 +337,14 @@ abstract interface class MobileWorkspaceGitBranchManageClient {
     MobileLocalBranch source, {
     String? newBranch,
   });
+}
+
+/// Existing, authenticated history surface. No mutable catalog is returned.
+abstract interface class MobileWorkspaceReadOnlyBranchClient {
+  bool get supportsWorkspaceReadOnlyBranches;
+  Future<List<MobileReadOnlyLocalBranch>> loadWorkspaceReadOnlyBranches(
+    String workspaceId,
+  );
 }
 
 /// Available when the paired Host supplies active registered worktree hints.

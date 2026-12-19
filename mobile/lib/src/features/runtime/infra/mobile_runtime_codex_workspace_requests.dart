@@ -10,6 +10,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
         MobileWorkspaceGitStashPreviewClient,
         MobileWorkspaceGitStashManageClient,
         MobileWorkspaceGitBranchManageClient,
+        MobileWorkspaceReadOnlyBranchClient,
         MobileWorkspaceGitBranchWorktreeClient,
         MobileWorkspaceGitBranchRemoteClient,
         MobileWorkspaceGitRemoteCheckoutClient,
@@ -207,25 +208,55 @@ mixin MobileRuntimeCodexWorkspaceRequests
     if (workspaceId.trim().isEmpty) {
       throw ArgumentError('Workspace ID required.');
     }
-    if (runtimeCapabilities.contains(mobileGitListDeltaCapability)) {
-      return _gitListDelta.readBranches(
-        workspaceId,
-        (payload) => requestMap(
-          'mobile.workspaceGit.branchList',
-          payload,
-          const Duration(minutes: 2),
-        ),
+    try {
+      if (runtimeCapabilities.contains(mobileGitListDeltaCapability)) {
+        return await _gitListDelta.readBranches(
+          workspaceId,
+          (payload) => requestMap(
+            'mobile.workspaceGit.branchList',
+            payload,
+            const Duration(minutes: 2),
+          ),
+        );
+      }
+      final result = MobileLocalBranchCatalog.fromJson(
+        await requestMap('mobile.workspaceGit.branchList', {
+          'workspaceId': workspaceId,
+        }, const Duration(minutes: 2)),
       );
+      if (result.workspaceId != workspaceId) {
+        throw StateError('Branch catalog workspace changed.');
+      }
+      return result;
+    } on StateError catch (error) {
+      final unavailable = MobileGitBranchManagementState.fromHostState(error);
+      if (unavailable != null) throw unavailable;
+      rethrow;
     }
-    final result = MobileLocalBranchCatalog.fromJson(
-      await requestMap('mobile.workspaceGit.branchList', {
+  }
+
+  @override
+  bool get supportsWorkspaceReadOnlyBranches =>
+      supportsWorkspaceGitHistory && supportsWorkspaceGitBranchHistory;
+
+  @override
+  Future<List<MobileReadOnlyLocalBranch>> loadWorkspaceReadOnlyBranches(
+    String workspaceId,
+  ) async {
+    if (!supportsWorkspaceReadOnlyBranches) {
+      throw UnsupportedError('Update the paired Host for branch history.');
+    }
+    if (workspaceId.trim().isEmpty) {
+      throw ArgumentError('Workspace ID required.');
+    }
+    // The commit page can be limited to one without limiting the local refs.
+    return MobileReadOnlyLocalBranch.fromLocalHistory(
+      await requestMap('mobile.workspaceGit.history', {
         'workspaceId': workspaceId,
-      }, const Duration(minutes: 2)),
+        'branchScope': 'local',
+        'limit': 1,
+      }, const Duration(seconds: 15)),
     );
-    if (result.workspaceId != workspaceId) {
-      throw StateError('Branch catalog workspace changed.');
-    }
-    return result;
   }
 
   @override

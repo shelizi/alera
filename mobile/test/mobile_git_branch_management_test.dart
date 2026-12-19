@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_git_read_only_branches.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_creation_result.dart';
@@ -440,6 +441,41 @@ class _CheckoutClient extends _Client
   }
 }
 
+class _ReadOnlyBranchClient extends _Client
+    implements MobileWorkspaceReadOnlyBranchClient {
+  bool readOnlySupported = true;
+  Object? managementError;
+  Object? readOnlyError;
+  int readOnlyLoads = 0;
+  Completer<List<MobileReadOnlyLocalBranch>>? pendingReadOnly;
+
+  @override
+  bool get supportsWorkspaceReadOnlyBranches => readOnlySupported;
+
+  @override
+  Future<MobileLocalBranchCatalog> loadWorkspaceGitBranches(
+    String workspaceId,
+  ) async {
+    if (managementError case final error?) {
+      expect(workspaceId, 'ws');
+      loads++;
+      throw error;
+    }
+    return super.loadWorkspaceGitBranches(workspaceId);
+  }
+
+  @override
+  Future<List<MobileReadOnlyLocalBranch>> loadWorkspaceReadOnlyBranches(
+    String workspaceId,
+  ) async {
+    expect(workspaceId, 'ws');
+    readOnlyLoads++;
+    if (readOnlyError case final error?) throw error;
+    if (pendingReadOnly case final pending?) return pending.future;
+    return [MobileReadOnlyLocalBranch(name: 'topic/read-only', oid: _older)];
+  }
+}
+
 class _BrowserClient extends _Client implements MobileRuntimeClient {
   bool historyPaging = true;
   final historyRequests = <MobileGitSelectedBranch?>[];
@@ -566,6 +602,246 @@ Future<void> _filter(WidgetTester tester, String value) async {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  testWidgets(
+    'known Git state shows read-only local refs until verified refresh',
+    (tester) async {
+      final client = _ReadOnlyBranchClient()
+        ..favoritesSupported = true
+        ..managementError = MobileGitBranchManagementState.fromHostState(
+          StateError(
+            'Registered branch differs from Git HEAD; refresh workspace',
+          ),
+        );
+      await _mount(tester, client);
+      expect(client.loads, 1);
+      expect(client.readOnlyLoads, 1);
+      expect(find.text('Local branches · Read-only'), findsOneWidget);
+      expect(find.text('topic/read-only'), findsOneWidget);
+      expect(find.text('New branch from HEAD'), findsNothing);
+      expect(find.byTooltip('Actions for topic/read-only'), findsNothing);
+      expect(find.byTooltip('Favorite topic/read-only'), findsNothing);
+      expect(client.mutations, isEmpty);
+      expect(client.favoriteWrites, 0);
+      await _filter(tester, 'no match');
+      expect(find.text('No matching local branches'), findsOneWidget);
+      await _filter(tester, 'topic');
+      expect(find.text('topic/read-only'), findsOneWidget);
+      await _filter(tester, '');
+      client.managementError = null;
+      await _tap(tester, find.byTooltip('Refresh branches'));
+      expect(client.loads, 2);
+      expect(client.readOnlyLoads, 1);
+      expect(find.text('Local branches · Read-only'), findsNothing);
+      expect(find.text('topic/read-only'), findsNothing);
+      final create = find.widgetWithText(FilledButton, 'New branch from HEAD');
+      expect(tester.widget<FilledButton>(create).onPressed, isNotNull);
+      expect(client.mutations, isEmpty);
+    },
+  );
+
+  testWidgets('a malformed read-only receipt never unlocks management', (
+    tester,
+  ) async {
+    final client = _ReadOnlyBranchClient()
+      ..managementError = MobileGitBranchManagementState.fromHostState(
+        StateError('Select a workspace with an attached branch'),
+      )
+      ..readOnlyError = const FormatException('Wrong ref scope');
+    await _mount(tester, client);
+    expect(client.readOnlyLoads, 1);
+    expect(find.text('Local branches · Read-only'), findsNothing);
+    expect(find.text('topic/read-only'), findsNothing);
+    expect(find.text('New branch from HEAD'), findsNothing);
+    expect(find.text('Refresh branch list'), findsOneWidget);
+    expect(client.mutations, isEmpty);
+  });
+
+  testWidgets('an authorization failure does not read another surface', (
+    tester,
+  ) async {
+    final client = _ReadOnlyBranchClient()
+      ..managementError = StateError('Unauthorized');
+    await _mount(tester, client);
+    expect(client.readOnlyLoads, 0);
+    expect(find.text('Local branches · Read-only'), findsNothing);
+    expect(find.text('Refresh branch list'), findsOneWidget);
+    expect(client.mutations, isEmpty);
+  });
+
+  testWidgets('a late read-only result from a replaced Host is discarded', (
+    tester,
+  ) async {
+    final original = _ReadOnlyBranchClient()
+      ..managementError = MobileGitBranchManagementState.fromHostState(
+        StateError('Finish the Git operation in the linked worktree'),
+      )
+      ..pendingReadOnly = Completer<List<MobileReadOnlyLocalBranch>>();
+    final replacement = _ReadOnlyBranchClient();
+    MobileWorkspaceClient active = original;
+    final container = ProviderContainer(
+      overrides: [
+        workspaceClientProvider('host').overrideWith((_) async => active),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(original.dispose);
+    addTearDown(replacement.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: WorkspaceGitBranchManagerScreen(
+            hostId: 'host',
+            workspaceId: 'ws',
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(original.readOnlyLoads, 1);
+    active = replacement;
+    container.invalidate(workspaceClientProvider('host'));
+    await tester.pump();
+    original.pendingReadOnly!.complete([
+      MobileReadOnlyLocalBranch(name: 'retired-branch', oid: _older),
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.text('retired-branch'), findsNothing);
+    expect(find.text('Local branches · Read-only'), findsNothing);
+    await _tap(tester, find.byTooltip('Refresh branches'));
+    expect(replacement.loads, 1);
+    expect(replacement.readOnlyLoads, 0);
+    expect(find.text('feature/old'), findsOneWidget);
+  });
+
+  test(
+    'legacy Host scope-local ref read has no writable catalog or wire changes',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final sockets = <WebSocket>[];
+      final seen = <Map<String, Object?>>[];
+      var error = 'Registered branch differs from Git HEAD; refresh workspace';
+      Map<String, Object?> history = {
+        'branch': 'main',
+        'branchScope': 'local',
+        'commits': [
+          {'id': _head},
+        ],
+        'refs': [
+          {'name': 'main', 'commitId': _head, 'remote': false},
+          {'name': 'topic/second', 'commitId': _older, 'remote': false},
+        ],
+      };
+      addTearDown(() async {
+        for (final socket in sockets) {
+          await socket.close();
+        }
+        await server.close(force: true);
+      });
+      server.listen((request) async {
+        final socket = await WebSocketTransformer.upgrade(request);
+        sockets.add(socket);
+        socket.listen((raw) {
+          final req = jsonDecode(raw as String) as Map<String, Object?>;
+          seen.add(req);
+          final id = req['id'];
+          socket.add(
+            jsonEncode(switch (req['type']) {
+              'mobile.hello' => {
+                'id': id,
+                'ok': true,
+                'payload': {
+                  'runtimeCapabilities': [
+                    mobileWorkspaceGitBranchManageCapability,
+                    mobileWorkspaceGitHistoryCapability,
+                    mobileWorkspaceGitBranchHistoryCapability,
+                  ],
+                },
+              },
+              'mobile.workspaceGit.branchList' => {
+                'id': id,
+                'ok': false,
+                'error': error,
+              },
+              'mobile.workspaceGit.history' => {
+                'id': id,
+                'ok': true,
+                'payload': history,
+              },
+              _ => {'id': id, 'ok': false, 'error': 'Unexpected RPC'},
+            }),
+          );
+        });
+      });
+      final client = await MobileRuntimeClient.connect(
+        'ws://${server.address.address}:${server.port}',
+      );
+      addTearDown(client.dispose);
+      await client.authenticate(
+        deviceId: 'fake-phone',
+        deviceToken: 'fake-secret',
+      );
+      expect(client.supportsWorkspaceReadOnlyBranches, isTrue);
+      await expectLater(
+        client.loadWorkspaceGitBranches('ws'),
+        throwsA(isA<MobileGitBranchManagementState>()),
+      );
+      final branches = await client.loadWorkspaceReadOnlyBranches('ws');
+      expect(branches.map((item) => item.name), ['main', 'topic/second']);
+      expect(seen.last['payload'], {
+        'workspaceId': 'ws',
+        'branchScope': 'local',
+        'limit': 1,
+      });
+      error = 'Unauthorized';
+      await expectLater(
+        client.loadWorkspaceGitBranches('ws'),
+        throwsStateError,
+      );
+      for (final invalid in [
+        {...history, 'branchScope': 'all'},
+        {...history, 'snapshot': <String, Object?>{}},
+        {
+          ...history,
+          'commits': [
+            {'id': 'broken-id'},
+          ],
+        },
+        {
+          ...history,
+          'refs': [
+            {'name': 'origin/topic', 'commitId': _older, 'remote': true},
+          ],
+        },
+        {
+          ...history,
+          'refs': [
+            {'name': 'topic', 'commitId': 'broken-id', 'remote': false},
+          ],
+        },
+        {
+          ...history,
+          'refs': [
+            {'name': 'topic', 'commitId': _head, 'remote': false},
+            {'name': 'topic', 'commitId': _older, 'remote': false},
+          ],
+        },
+      ]) {
+        history = invalid;
+        await expectLater(
+          client.loadWorkspaceReadOnlyBranches('ws'),
+          throwsFormatException,
+        );
+      }
+      expect(seen.map((req) => req['type']).toSet(), {
+        'mobile.hello',
+        'status.get',
+        'mobile.workspaceGit.branchList',
+        'mobile.workspaceGit.history',
+      });
+    },
+  );
 
   testWidgets('catalog actions do not wait for optional favorite request', (
     tester,
