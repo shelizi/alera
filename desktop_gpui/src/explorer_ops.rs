@@ -41,6 +41,30 @@ impl ExplorerFiles {
         Ok(path)
     }
 
+    /// A document tab must still refer to a normal workspace file, never
+    /// a replacement directory or a link planted after the tab was opened.
+    pub fn preview_file_action_target(&self, candidate: &Path) -> io::Result<PathBuf> {
+        let path = self.reveal_target(candidate)?;
+        if !path.is_file() {
+            return Err(invalid("Preview target is no longer a workspace file"));
+        }
+        Ok(path)
+    }
+
+    /// Preview Git commands are scoped to the active workspace's own repository.
+    /// A nested repository cannot silently select another HEAD or branch list.
+    pub fn preview_git_action_relative(&self, candidate: &Path) -> Result<PathBuf, String> {
+        let target = self.preview_file_action_target(candidate).map_err(|error| error.to_string())?;
+        let parent = target.parent().ok_or("Preview file has no parent")?;
+        let repo = git2::Repository::discover(parent).map_err(|error| error.to_string())?;
+        let workdir = repo.workdir().ok_or("Preview file is not in a Git worktree")?;
+        let canonical = dunce::canonicalize(workdir).map_err(|error| error.to_string())?;
+        if canonical != self.root {
+            return Err("Preview file is not in the active Git worktree".into());
+        }
+        target.strip_prefix(&self.root).map(Path::to_path_buf).map_err(|error| error.to_string())
+    }
+
     /// Native clipboard and OS drag transfer an entire folder outside Alera's
     /// control. Audit all descendants up front so a selected folder cannot
     /// accidentally expose `.git`, `.worktrees`, junctions or symlinks.
@@ -859,6 +883,52 @@ mod tests {
         fs::create_dir(root.join(".git")).unwrap();
         assert!(files.reveal_target(&root.join(".git")).is_err());
         assert!(selected.is_file(), "validation must not mutate the file");
+    }
+
+    #[test]
+    fn preview_file_actions_reject_a_missing_or_replaced_document() {
+        let temp = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let files = ExplorerFiles::new(temp.path()).unwrap();
+        let document = files.root().join("report.pdf");
+        fs::write(&document, "synthetic document").unwrap();
+        let outside_file = outside.path().join("elsewhere.pdf");
+        fs::write(&outside_file, "synthetic outside document").unwrap();
+        assert_eq!(files.preview_file_action_target(&document).unwrap(), document);
+        assert!(files.preview_file_action_target(&outside_file).is_err());
+
+        fs::remove_file(&document).unwrap();
+        assert!(files.preview_file_action_target(&document).is_err());
+        fs::create_dir(&document).unwrap();
+        assert!(files.preview_file_action_target(&document).is_err());
+        assert!(document.is_dir());
+    }
+
+    #[test]
+    fn preview_git_actions_use_only_the_clicked_file_in_the_active_worktree() {
+        let temp = tempfile::tempdir().unwrap();
+        let files = ExplorerFiles::new(temp.path()).unwrap();
+        let docs = files.create_folder(files.root(), "docs").unwrap();
+        let markdown = files.create_file(&docs, "notes.md").unwrap();
+        let pdf = files.create_file(&docs, "report.pdf").unwrap();
+        assert!(files.preview_git_action_relative(&markdown).is_err());
+        let repo = git2::Repository::init(files.root()).unwrap();
+        fs::write(&markdown, "markdown draft").unwrap();
+        fs::write(&pdf, "synthetic PDF").unwrap();
+        assert_eq!(files.preview_git_action_relative(&markdown).unwrap(), Path::new("docs").join("notes.md"));
+        assert_eq!(files.preview_git_action_relative(&pdf).unwrap(), Path::new("docs").join("report.pdf"));
+
+        let nested = files.create_folder(files.root(), "nested").unwrap();
+        let _nested_repo = git2::Repository::init(&nested).unwrap();
+        let nested_file = files.create_file(&nested, "another.pdf").unwrap();
+        assert!(files.preview_git_action_relative(&nested_file).is_err());
+        assert!(files.preview_git_action_relative(&docs).is_err());
+        assert!(files.preview_git_action_relative(Path::new("../outside.pdf")).is_err());
+        fs::remove_file(&pdf).unwrap();
+        assert!(files.preview_git_action_relative(&pdf).is_err());
+        assert!(repo.head().is_err());
+        assert!(repo.index().unwrap().is_empty());
+        assert_eq!(fs::read_to_string(markdown).unwrap(), "markdown draft");
     }
 
     #[test]

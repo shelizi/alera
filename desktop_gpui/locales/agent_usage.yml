@@ -69,3 +69,89 @@ _version: 2
   zh-TW: "目前顯示上次成功更新的用量"
   zh-CN: "当前显示上次成功更新的用量"
   ja: "前回取得した使用量を表示中"
+"Load Usage Profiles":
+  en: "Load Usage Profiles"
+  zh-TW: "載入用量設定檔"
+  zh-CN: "加载用量配置档案"
+  ja: "使用量プロファイルを読み込む"
+"Hide Usage Profiles":
+  en: "Hide Usage Profiles"
+  zh-TW: "隱藏用量設定檔"
+  zh-CN: "隐藏用量配置档案"
+  ja: "使用量プロファイルを非表示"
+"Loading Usage Profiles":
+  en: "Loading Usage Profiles"
+  zh-TW: "正在載入用量設定檔"
+  zh-CN: "正在加载用量配置档案"
+  ja: "使用量プロファイルを読み込み中"
+"Local usage profiles unavailable":
+  en: "Local usage profiles unavailable"
+  zh-TW: "無法取得本機用量設定檔"
+  zh-CN: "无法获取本地用量配置档案"
+  ja: "ローカルの使用量プロファイルを取得できません"
+"Numbers follow the local profile order for this result.":
+  en: "Numbers follow the local profile order for this result."
+  zh-TW: "編號依本次結果中的本機設定檔順序顯示。"
+  zh-CN: "编号按本次结果中的本地配置档案顺序显示。"
+  ja: "番号はこの結果のローカルプロファイル順です。"
+"No local usage profiles":
+  en: "No local usage profiles"
+  zh-TW: "沒有本機用量設定檔"
+  zh-CN: "没有本地用量配置档案"
+  ja: "ローカルの使用量プロファイルがありません"
+"Default Usage Profile":
+  en: "Default Usage Profile"
+  zh-TW: "預設用量設定檔"
+  zh-CN: "默认用量配置档案"
+  ja: "既定の使用量プロファイル"
+"Usage Profile":
+  en: "Usage Profile"
+  zh-TW: "用量設定檔"
+  zh-CN: "用量配置档案"
+  ja: "使用量プロファイル"
+"Profile data unavailable":
+  en: "Profile data unavailable"
+  zh-TW: "無法取得設定檔資料"
+  zh-CN: "无法获取配置档案数据"
+  ja: "プロファイルのデータを取得できません"
+"Usage Tokens":
+  en: "Usage Tokens"
+  zh-TW: "用量權杖數"
+  zh-CN: "用量令牌数"
+  ja: "使用トークン数"
+"Known Estimated Cost":
+  en: "Known Estimated Cost"
+  zh-TW: "已計入的估算費用"
+  zh-CN: "已计入的估算费用"
+  ja: "算出済みの推定費用"
+"Unpriced Records":
+  en: "Unpriced Records"
+  zh-TW: "未計價筆數"
+  zh-CN: "未计价记录数"
+  ja: "未算出の件数"
+"Profile data is incomplete":
+  en: "Profile data is incomplete"
+  zh-TW: "設定檔資料不完整"
+  zh-CN: "配置档案数据不完整"
+  ja: "プロファイルのデータが一部不足しています"
+
+"Model Usage":
+  en: "Model Usage"
+  zh-TW: "模型用量"
+  zh-CN: "模型用量"
+  ja: "モデル別使用量"
+"Other or Unknown Model":
+  en: "Other or Unknown Model"
+  zh-TW: "其他或未知模型"
+  zh-CN: "其他或未知模型"
+  ja: "その他・不明なモデル"
+"No recorded model usage":
+  en: "No recorded model usage"
+  zh-TW: "沒有模型用量紀錄"
+  zh-CN: "没有模型用量记录"
+  ja: "モデル別の使用記録はありません"
+"Model totals may be incomplete":
+  en: "Model totals may be incomplete"
+  zh-TW: "模型用量彙總可能不完整"
+  zh-CN: "模型用量汇总可能不完整"
+  ja: "モデル別の集計は一部のみの場合があります"

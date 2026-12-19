@@ -37,6 +37,10 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         .ok_or_else(|| anyhow!("Invalid management payload"))?;
     let (allowed, session, live): (&[&str], bool, bool) = match method {
         "sessions" => (&["includeArchived"], false, false),
+        "usageProfiles" => (&["days", "includeModels"], false, false),
+        "executionPlans" => (&["workspace", "includeStages", "includeReview"], false, false),
+        "terminalClaims" => (&["workspace", "tabId", "sessionId"], false, false),
+        "localConfigurationBackup" => (&[], false, false),
         "preferences" | "providers" => (&[], false, false),
         "probeProvider" => (&["provider", "expectedRevision"], false, false),
         "attention" => (&[], false, false),
@@ -107,6 +111,20 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         ),
         _ => return Err(anyhow!("Unsupported management method")),
     };
+    if method == "executionPlans" && !crate::terminal_host::valid_native_execution_workspace(payload) {
+        return Err(anyhow!("Invalid execution plans workspace"));
+    }
+    if method == "terminalClaims"
+        && crate::terminal_host::native_terminal_claim_query(payload).is_none()
+    {
+        return Err(anyhow!("Invalid terminal claims workspace"));
+    }
+    if method == "usageProfiles"
+        && (!payload["days"].as_u64().is_some_and(|days| matches!(days, 7 | 30 | 90))
+            || (fields.contains_key("includeModels") && payload["includeModels"].as_bool() != Some(true)))
+    {
+        return Err(anyhow!("Invalid usage period"));
+    }
     if fields.keys().any(|key| !allowed.contains(&key.as_str()))
         || (session && !canonical_uuid(&payload["managementSessionId"]))
         || (live && !canonical_uuid(&payload["generation"]))
@@ -152,14 +170,15 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
             return Err(anyhow!("Replayed management envelope"));
         }
         previous = id;
-        let deadline = if method == "actionDecision" {
-            180_000
-        } else {
-            15_000
+        let (request_type, deadline) = match method {
+            "usageProfiles" => ("agentUsage.nativeProfiles".to_owned(), 90_000),
+            "executionPlans" => ("orchestration.nativeExecutionPlans".to_owned(), 15_000),
+            "terminalClaims" => ("resources.nativeTerminalClaims".to_owned(), 3_000),
+            "localConfigurationBackup" => ("desktopSettings.nativeLocalBackup".to_owned(), 3_000),
+            "actionDecision" => (format!("managementAgent.{method}"), 180_000),
+            _ => (format!("managementAgent.{method}"), 15_000),
         };
-        match client
-            .request_value_with_deadline(&format!("managementAgent.{method}"), payload, deadline)
-            .await
+        match client.request_value_with_deadline(&request_type, payload, deadline).await
         {
             Ok(result) => send(&mut output, &json!({"id":id,"result":result})).await?,
             Err(_) => {
@@ -179,6 +198,55 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_execution_plans_allowlist_rejects_wildcard_and_mutation_fields() {
+        let envelope = |payload| json!({"id":1,"method":"executionPlans","payload":payload});
+        assert!(validate(&envelope(json!({"workspace":"workspace-1"}))).is_ok());
+        assert!(validate(&envelope(json!({"workspace":"workspace-1","includeStages":true}))).is_ok());
+        assert!(validate(&envelope(json!({"workspace":"workspace-1","includeReview":true}))).is_ok());
+        for payload in [json!({}),json!({"workspace":"*"}),json!({"workspace":"one","approve":true}),json!({"workspace":"one","includeStages":false}),json!({"workspace":"one","includeReview":false}),json!({"workspace":"one","includeReview":true,"includeStages":true}),json!({"workspace":"one","includeReview":true,"revision":"not-authority"}),json!({"workspace":"a".repeat(129)})] {
+            assert!(validate(&envelope(payload)).is_err());
+        }
+        assert!(validate(&json!({"id":1,"method":"runPolicyApprove","payload":{"workspace":"one"}})).is_err());
+    }
+
+    #[test]
+    fn local_configuration_backup_stdio_accepts_no_arguments() {
+        let request = |payload| json!({"id":1,"method":"localConfigurationBackup","payload":payload});
+        assert!(validate(&request(json!({}))).is_ok());
+        for payload in [json!(null), json!({"accountId":"other"}), json!({"restore":true}), json!({"revision":7})] {
+            assert!(validate(&request(payload)).is_err());
+        }
+    }
+
+    #[test]
+    fn terminal_claims_stdio_accepts_only_named_scope() {
+        let envelope = |payload| json!({"id":1,"method":"terminalClaims","payload":payload});
+        assert!(validate(&envelope(json!({"workspace":"workspace-1"}))).is_ok());
+        assert!(validate(&envelope(json!({"workspace":"workspace-1","tabId":"tab","sessionId":"id"}))).is_ok());
+        assert!(validate(&envelope(json!({"workspace":"workspace-1","tabId":"tab","sessionId":"bad\n"}))).is_err());
+        assert!(validate(&envelope(json!({"workspace":"workspace-1","tabId":"tab","sessionId":"id","terminate":true}))).is_err());
+        for payload in [
+            json!({}), json!({"workspace":"*"}), json!({"workspace":"one","terminate":true}),
+            json!({"workspace":"one","sessionId":"other"}), json!({"workspace":"a".repeat(129)}),
+        ] {
+            assert!(validate(&envelope(payload)).is_err());
+        }
+    }
+
+    #[test]
+    fn native_usage_profiles_accepts_only_exact_period() {
+        let envelope = |payload| json!({"id": 1, "method": "usageProfiles", "payload": payload});
+        assert!(validate(&envelope(json!({"days": 30}))).is_ok());
+        assert!(validate(&envelope(json!({"days": 30, "includeModels": true}))).is_ok());
+        assert!(validate(&envelope(json!({"days": 30, "includeModels": false}))).is_err());
+        assert!(validate(&envelope(json!({"days": 30, "includeModels": "true"}))).is_err());
+        assert!(validate(&envelope(json!({"days": 7, "includeModels": true, "model": "private"}))).is_err());
+        assert!(validate(&envelope(json!({"days": 31}))).is_err());
+        assert!(validate(&envelope(json!({"days": 7, "accountId": "private"}))).is_err());
+        assert!(validate(&envelope(json!({}))).is_err());
+    }
+
     #[test]
     fn management_native_relay_only_accepts_named_exact_scope() {
         let session = uuid::Uuid::new_v4().to_string();

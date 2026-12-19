@@ -66,6 +66,7 @@ impl CliRegistrationOperation {
 pub(super) enum AgentQuotaOperation {
     QuotaSnapshot,
     UsageSnapshot,
+    NativeUsageProfiles,
     FetchClaudeTui,
     ConsumeCodexResetCredit,
 }
@@ -929,6 +930,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         "agentUsage.snapshot" => mobile_deferred_job(DeferredJobRoute::AgentQuota(
             AgentQuotaOperation::UsageSnapshot,
         )),
+        "agentUsage.nativeProfiles" => local_deferred_job(DeferredJobRoute::AgentQuota(
+            AgentQuotaOperation::NativeUsageProfiles,
+        )),
         "agentQuota.fetchClaudeTui" => mobile_deferred_job(DeferredJobRoute::AgentQuota(
             AgentQuotaOperation::FetchClaudeTui,
         )),
@@ -1580,6 +1584,16 @@ mod tests {
                 "{request_type}"
             );
         }
+    }
+
+    #[test]
+    fn native_usage_profiles_is_not_a_mobile_route() {
+        let policy = request_route_policy("agentUsage.nativeProfiles");
+        assert!(!policy.mobile_allowed);
+        assert_eq!(
+            policy.deferred_job,
+            Some(DeferredJobRoute::AgentQuota(AgentQuotaOperation::NativeUsageProfiles))
+        );
     }
 
     #[test]

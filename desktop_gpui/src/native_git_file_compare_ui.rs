@@ -938,6 +938,16 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_git_file_branch_picker_for_target(relative, None, window, cx);
+    }
+
+    pub(super) fn open_git_file_branch_picker_for_target(
+        &mut self,
+        relative: PathBuf,
+        preview_ticket: Option<u64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if window.has_active_dialog(cx) { return; }
         let branches = match list_local_git_branches(self.model.root()) {
             Ok(branches) => branches,
@@ -970,7 +980,11 @@ impl Workbench {
                 window.focus(&input.read(cx).focus_handle(cx), cx);
             }
             let current = viewport.is_active() && owner.upgrade().is_some_and(|entity| {
-                entity.read(cx).workspace_generation == generation
+                let view = entity.read(cx);
+                view.workspace_generation == generation
+                    && preview_ticket.is_none_or(|ticket| {
+                        view.model.preview_tab_for_ticket(ticket).is_some()
+                    })
             });
             let raw_query = input.read(cx).query().to_owned();
             viewport.sync_query(&raw_query);
@@ -1008,11 +1022,19 @@ impl Workbench {
                         select_viewport.close();
                         window.close_dialog(cx);
                         entity.update(cx, |view, cx| {
-                            if view.workspace_generation == generation {
-                                view.open_git_file_revision_comparison(
-                                    selected_path.clone(), Some(row.name.clone()), window, cx,
-                                );
+                            if view.workspace_generation != generation {
+                                return;
                             }
+                            if let Some(ticket) = preview_ticket {
+                                let current = view.legacy_preview_git_relative(generation, ticket);
+                                if current.as_ref().ok() != Some(&selected_path) {
+                                    view.legacy_preview_action_cancelled(cx);
+                                    return;
+                                }
+                            }
+                            view.open_git_file_revision_comparison(
+                                selected_path.clone(), Some(row.name.clone()), window, cx,
+                            );
                         });
                     })
             };

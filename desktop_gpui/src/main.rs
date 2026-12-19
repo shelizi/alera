@@ -69,6 +69,7 @@ mod native_remote_hosts_ui;
 mod native_quota_settings_ui;
 mod native_skill_install_ui;
 mod native_privacy_support_ui;
+mod native_execution_plans_ui;
 mod native_automations_ui;
 mod native_whisper_models_ui;
 mod native_private_cloud_ui;
@@ -1367,6 +1368,7 @@ struct Workbench {
     monitor: native_resource_ui::Monitor,
     quota_usage_summary: Option<AgentUsageSummary>,
     quota_usage_request: u64,
+    quota_usage_profiles: alera_gpui_desktop::usage_profiles::UsageProfilePanel,
     mcp_ui_bridge: Option<NativeMcpUiBridge>,
     mcp_ui_window_id: String,
     mcp_ui_status: String,
@@ -1396,6 +1398,7 @@ struct Workbench {
     quota_settings_ui: native_quota_settings_ui::QuotaSettingsUi,
     skill_install_ui: native_skill_install_ui::SkillInstallUi,
     privacy_support_ui: native_privacy_support_ui::PrivacySupportUi,
+    execution_plans: alera_gpui_desktop::execution_plans::ExecutionPlansPanel,
     automations_ui: native_automations_ui::AutomationsUi,
     native_scrollback_busy: bool,
     native_scrollback_status: String,
@@ -7469,6 +7472,25 @@ impl Workbench {
         cx.notify();
     }
 
+    fn persist_preview_selection_change(&mut self, closed: bool, cx: &mut Context<Self>) {
+        self.persist_session();
+        if !self.mixed_panes.has_secondary() {
+            return;
+        }
+        if closed
+            && self.model.tabs().is_empty()
+            && self.mixed_panes.tabs_in(PaneSlot::Primary).is_empty()
+            && self.split_input_handoff_ready(cx)
+        {
+            // With its last visible document closed, Primary no longer has
+            // any content. Bring the existing sibling home without closing it.
+            self.unsplit_mixed_panes(cx);
+            self.refresh_terminal_split_output(cx);
+        } else {
+            self.save_mixed_pane_layout(cx);
+        }
+    }
+
     fn persist_session(&mut self) {
         if self.startup_preview_restore_pending {
             return;
@@ -8185,6 +8207,7 @@ impl Workbench {
         self.mcp_host_workspaces.clear();
         self.mcp_host_workspaces_loading = false;
         self.mcp_host_workspaces_request = self.mcp_host_workspaces_request.wrapping_add(1);
+        self.execution_plans.close();
         self.workspace_generation = self.workspace_generation.wrapping_add(1);
         self.git_reading_reopen.clear();
         self.project_settings_request = self.project_settings_request.wrapping_add(1);
@@ -9650,7 +9673,7 @@ impl Workbench {
         initial_only: bool,
         cx: &mut Context<Self>,
     ) {
-        if !target.still_valid(self.workspace_generation, &self.mixed_panes) {
+        if !self.host_pane_target_is_current(&target) {
             self.terminals.status = "Workbench pane changed; reopen the New Tab menu".into();
             cx.notify();
             return;
@@ -10024,7 +10047,7 @@ impl Workbench {
                                     .find(|session| created.matches_live_session(session))
                                     .cloned();
                                 if let (Some(pending), Some(session)) = (pending, session) {
-                                    if !pending.target.still_valid(view.workspace_generation, &view.mixed_panes) {
+                                    if !view.host_pane_target_is_current(&pending.target) {
                                         view.terminals.status =
                                             "Host terminal created, but its pane changed; use the registered Workspace or the New Tab recovery menu (PTY kept alive)".into();
                                     } else if view.attach_live_terminal_to_pane(
@@ -10038,6 +10061,7 @@ impl Workbench {
                                         // after releasing the parent entity lease.
                                         if let Some(id) = view.mixed_panes.active_in(PaneSlot::Secondary).cloned() {
                                             let generation = view.workspace_generation;
+                                            let preview_ticket = pending.target.preview_ticket();
                                             let owner = cx.entity().downgrade();
                                             cx.defer(move |cx| {
                                                 let _ = window.update(cx, |_, window, cx| {
@@ -10048,7 +10072,16 @@ impl Workbench {
                                                             && view.mixed_tab_is_current(&id, cx)
                                                             && view.workbench_shortcut_ready(window, cx)
                                                             && !view.global_agent_maximized {
-                                                            view.focus_mixed_tab(&id, window, cx);
+                                                            if let Some(ticket) = preview_ticket {
+                                                                // Placement already selected and refreshed this
+                                                                // exact Secondary Host tab. Focus its input directly
+                                                                // without repeating the selection side effects.
+                                                                if view.exposed_legacy_preview_ticket() == Some(ticket) {
+                                                                    window.focus(&view.secondary_terminal_input.read(cx).focus_handle(cx), cx);
+                                                                }
+                                                            } else {
+                                                                view.focus_mixed_tab(&id, window, cx);
+                                                            }
                                                         }
                                                     });
                                                 });
@@ -10159,12 +10192,12 @@ impl Workbench {
         target: &PaneAttachGuard,
         cx: &mut Context<Self>,
     ) -> Option<WorkbenchTabIdentity> {
-        if self.focus_detached_host_triple(&expected.handle, &expected.workspace_id, &expected.tab_id, cx) {
-            return None;
-        }
-        if !target.still_valid(self.workspace_generation, &self.mixed_panes) {
+        if !self.host_pane_target_is_current(target) {
             self.terminals.status = "Pane closed or moved; reopen its New Tab menu".into();
             cx.notify();
+            return None;
+        }
+        if self.focus_detached_host_triple(&expected.handle, &expected.workspace_id, &expected.tab_id, cx) {
             return None;
         }
         // An authenticated Host refresh may have invalidated an old pane
@@ -10172,7 +10205,7 @@ impl Workbench {
         // opening the new local preview so a stale secondary cannot cause
         // that preview to be implicitly appended to Primary.
         self.sync_mixed_tabs(cx);
-        if !target.still_valid(self.workspace_generation, &self.mixed_panes) {
+        if !self.host_pane_target_is_current(target) {
             self.terminals.status =
                 "Original pane changed; Host session remains available to Attach again".into();
             cx.notify();
@@ -10208,7 +10241,14 @@ impl Workbench {
             return None;
         }
         let previous_primary = self.mixed_panes.active_in(PaneSlot::Primary).cloned();
+        let preserve_preview = target.preview_ticket().is_some();
         self.select_terminal(expected.handle.clone(), cx);
+        if preserve_preview {
+            // Selecting the new Host terminal normally replaces the Primary
+            // overlay. This request explicitly reserves a Secondary sibling.
+            self.explorer_preview_active = true;
+            self.center_view = CenterView::Editor;
+        }
         let active_is_expected = self.terminals.active().is_some_and(|tab| {
             tab.handle == expected.handle
                 && tab.workspace_id == expected.workspace_id
@@ -10221,11 +10261,6 @@ impl Workbench {
             return None;
         }
         self.sync_mixed_tabs(cx);
-        if !target.still_valid(self.workspace_generation, &self.mixed_panes) {
-            self.terminals.status = "Pane changed before Host attachment completed".into();
-            cx.notify();
-            return None;
-        }
         let active = self
             .terminals
             .active_tab
@@ -10236,6 +10271,16 @@ impl Workbench {
             return None;
         }
         let identity = WorkbenchTabIdentity::Host(active);
+        if !target.still_valid_after_host_arrival(
+            self.workspace_generation,
+            &self.mixed_panes,
+            &identity,
+        ) || !target.accepts_visible_preview(self.exposed_legacy_preview_ticket())
+        {
+            self.terminals.status = "Pane changed before Host attachment completed".into();
+            cx.notify();
+            return None;
+        }
         let pane = target.pane();
         let positioned = if target.is_new_split() {
             target.place_new_split(self.workspace_generation, &identity, previous_primary.as_ref(), &mut self.mixed_panes)
@@ -10252,6 +10297,14 @@ impl Workbench {
             return None;
         }
         self.mixed_tabs.select(&identity);
+        if self.mixed_panes.tabs_in(PaneSlot::Primary).is_empty() {
+            if let Some(ticket) = target.preview_ticket() {
+                // Explicitly keeping a visible document beside a new
+                // Terminal makes it recoverable like a regular kept preview.
+                self.model.keep_preview_open(ticket);
+                self.persist_session();
+            }
+        }
         self.save_mixed_pane_layout(cx);
         self.refresh_terminal_split_output(cx);
         // Explicit Attach can happen just after the last Host pin read.
@@ -10271,6 +10324,11 @@ impl Workbench {
         self.open_default_composer_for_created_terminal(&identity, cx);
         cx.notify();
         Some(identity)
+    }
+
+    fn host_pane_target_is_current(&self, target: &PaneAttachGuard) -> bool {
+        target.still_valid(self.workspace_generation, &self.mixed_panes)
+            && target.accepts_visible_preview(self.exposed_legacy_preview_ticket())
     }
 
     fn reconcile_current_workspace_sessions(&mut self, cx: &mut Context<Self>) {
@@ -11555,6 +11613,14 @@ impl Workbench {
         }
     }
 
+    fn kept_primary_preview_key(&self) -> Option<&str> {
+        let preview = self.model.active_document()?;
+        if preview.transient {
+            return None;
+        }
+        preview.path.strip_prefix(self.model.root()).ok()?.to_str()
+    }
+
     fn save_mixed_pane_layout(&mut self, cx: &Context<Self>) {
         // Do not overwrite saved Host/Editor pane assignments before the
         // first authenticated Host inventory restores their previews.
@@ -11649,6 +11715,11 @@ impl Workbench {
                 .mixed_panes
                 .active_in(PaneSlot::Secondary)
                 .and_then(&host_for),
+            primary_kept_preview: (self.mixed_panes.has_secondary()
+                && self.mixed_panes.tabs_in(PaneSlot::Primary).is_empty()
+                && self.exposed_legacy_preview_ticket().is_some())
+                .then(|| self.kept_primary_preview_key().map(str::to_owned))
+                .flatten(),
             git_history_tab_open: self.git_history_tab_open,
             git_history_tab_secondary: self
                 .mixed_panes
@@ -11777,6 +11848,9 @@ impl Workbench {
                     .set_status(format!("Previous preview session unavailable: {error}"));
             }
         }
+        if self.mixed_layout_restore.as_ref().is_some_and(|saved| saved.primary_kept_preview.is_some()) {
+            self.apply_restored_mixed_panes(cx);
+        }
         trace_native_startup(startup_started, "preview_session_restored");
         cx.notify();
     }
@@ -11869,6 +11943,12 @@ impl Workbench {
         let Some(saved) = self.mixed_layout_restore.take() else {
             return;
         };
+        if self.startup_preview_restore_pending && saved.primary_kept_preview.is_some() {
+            // A display hint cannot bring back a file. Wait for session
+            // restoration to validate and recover that exact preview.
+            self.mixed_layout_restore = Some(saved);
+            return;
+        }
         // The first render happens before the asynchronous authenticated Host
         // list. Wait for TerminalLayout to restore its preview identities;
         // otherwise this one-shot layout would discard secondary Host slots.
@@ -12035,6 +12115,17 @@ impl Workbench {
             } else {
                 self.mixed_panes.focus_pane(PaneSlot::Secondary);
             }
+        }
+        if self.mixed_panes.has_secondary()
+            && self.mixed_panes.tabs_in(PaneSlot::Primary).is_empty()
+            && matches!(
+                self.mixed_panes.active_in(PaneSlot::Secondary),
+                Some(WorkbenchTabIdentity::Host(_))
+            )
+            && saved.owns_restored_primary_preview(self.kept_primary_preview_key())
+        {
+            self.explorer_preview_active = true;
+            self.center_view = CenterView::Editor;
         }
         // Restore the focused Graph only after legacy Host/Editor active-tab
         // restoration, or those later activations can steal its saved pane.
@@ -12637,7 +12728,10 @@ impl Workbench {
         self.active_git_compare_tab = None;
         self.active_branch_range_tab = None;
         self.active_pinned_conflict = None;
-        self.explorer_preview_active = false;
+        // A Secondary selection must not dismiss the read-only Primary preview.
+        if self.mixed_panes.tabs_in(PaneSlot::Primary).contains(id) {
+            self.explorer_preview_active = false;
+        }
         self.git_original_active = false;
         self.mixed_tabs.select(id);
         self.mixed_panes.activate(id);
@@ -14572,7 +14666,11 @@ impl Render for Workbench {
             .tabs()
             .iter()
             .enumerate()
-            .map(|(index, tab)| (index, tab.title.clone(), tab.transient))
+            .filter_map(|(index, tab)| {
+                self.model.preview_tab_ticket(index).map(|ticket| {
+                    (index, tab.title.clone(), ticket, tab.transient)
+                })
+            })
             .collect();
         let active_tab = self.model.active_tab();
         let active_primary_identity = self.mixed_panes.active_in(PaneSlot::Primary);
@@ -17551,12 +17649,12 @@ impl Render for Workbench {
                                             // Legacy Explorer preview tabs belong
                                             // to the same visual strip, never a
                                             // second line beneath live tabs.
-                                            .children(tabs.into_iter().map(|(index, title, transient)| {
+                                            .children(tabs.into_iter().map(|(index, title, ticket, transient)| {
                                                 let selected = showing_explorer_preview && active_tab == Some(index);
                                                 let file_icon = explorer_file_icon_element(&title, false, false, 12.0, if selected { TEXT } else { MUTED });
                                                 native_components::tab_chip_shell(("file-preview-tab", index), selected)
-                                                    .child(
-                                                        div()
+                                                    .child({
+                                                        let chip = div()
                                                             .id(("file-tab", index))
                                                             .min_w_0()
                                                             .max_w(px(180.0))
@@ -17591,10 +17689,15 @@ impl Render for Workbench {
                                                                     this.center_view = CenterView::Editor;
                                                                     window.focus(&this.explorer_keyboard_focus, cx);
                                                                 }
-                                                                this.persist_session();
+                                                                this.persist_preview_selection_change(false, cx);
                                                                 cx.notify();
-                                                            })),
-                                                    )
+                                                            }));
+                                                        chip.context_menu(Self::kit_legacy_preview_menu(
+                                                            cx.entity().downgrade(),
+                                                            self.workspace_generation,
+                                                            ticket,
+                                                        ))
+                                                    })
                                                     .child(
                                                         tab_close_button(("file-tab-close", index), tr(self.settings_menu_locale, "Close preview"))
                                                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -19803,6 +19906,7 @@ impl Render for Workbench {
                         )
                     })
                     .child(self.resource_chip(cx))
+                    .child(self.execution_plans_chip(cx))
                     .child(self.render_native_quota_status(cx))
                     .child(self.render_status_branch_popover(
                         format!("{} · {}", branch, NATIVE_APP_NAME),
@@ -19816,6 +19920,7 @@ impl Render for Workbench {
             })
             .children(self.management_panel.clone())
             .when(self.monitor.open, |root| root.child(self.resource_panel(window, cx)))
+            .when(self.execution_plans.is_open(), |root| root.child(self.execution_plans_panel(window, cx)))
     }
 }
 
@@ -20665,6 +20770,7 @@ fn main() {
                             monitor: Default::default(),
                             quota_usage_summary: None,
                             quota_usage_request: 0,
+                            quota_usage_profiles: Default::default(),
                             mcp_ui_bridge: None,
                             mcp_ui_window_id: NativeMcpUiBridge::new_window_id(),
                             mcp_ui_status: "Waiting for existing Runtime Host".into(),
@@ -20694,6 +20800,7 @@ fn main() {
                             quota_settings_ui: native_quota_settings_ui::QuotaSettingsUi::new(cx),
                             skill_install_ui: Default::default(),
                             privacy_support_ui: Default::default(),
+                            execution_plans: Default::default(),
                             automations_ui: native_automations_ui::AutomationsUi::new(cx),
                             native_scrollback_busy: false,
                             native_scrollback_status: String::new(),

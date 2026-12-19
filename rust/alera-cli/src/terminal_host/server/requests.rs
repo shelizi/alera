@@ -926,6 +926,9 @@ impl ServerActor {
                 self.require_auth(client_id)?;
                 Ok(self.cancel_account_sign_in())
             }
+            "resources.nativeTerminalClaims" => {
+                self.native_terminal_claims(client_id, payload).await
+            }
             "resources.snapshot" => {
                 self.require_auth(client_id)?;
                 self.handle_resource_snapshot(payload)
@@ -958,6 +961,9 @@ impl ServerActor {
             "runtimeSettings.get" => {
                 self.require_auth(client_id)?;
                 self.runtime_settings_snapshot().await
+            }
+            "desktopSettings.nativeLocalBackup" => {
+                self.native_local_configuration_backup(client_id, payload).await
             }
             "desktopSettings.get" => {
                 self.require_auth(client_id)?;

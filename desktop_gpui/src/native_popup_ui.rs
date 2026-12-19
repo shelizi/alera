@@ -674,6 +674,101 @@ impl Workbench {
         self.run_explorer_menu_action(action, window, cx);
     }
 
+    /// Legacy previews belong to the primary surface, even when another pane
+    /// has focus. Use the tab ticket instead of its mutable strip index.
+    pub(super) fn kit_legacy_preview_menu(
+        owner: gpui::WeakEntity<Self>,
+        generation: u64,
+        ticket: u64,
+    ) -> impl Fn(
+        gpui_kit::component::menu::PopupMenu,
+        &mut Window,
+        &mut Context<gpui_kit::component::menu::PopupMenu>,
+    ) -> gpui_kit::component::menu::PopupMenu
+           + 'static {
+        move |mut menu, _, cx| {
+            let Some(entity) = owner.upgrade() else {
+                return menu;
+            };
+            let view = entity.read(cx);
+            let locale = view.settings_menu_locale;
+            let Some(tab) = view
+                .model
+                .preview_tab_for_ticket(ticket)
+                .filter(|_| view.workspace_generation == generation)
+            else {
+                return menu.label(tr(locale, "Tab changed; action cancelled"));
+            };
+            if view.can_split_legacy_preview(generation, ticket, cx) {
+                for (direction, label) in [
+                    (PaneDirection::Right, "Split Right"),
+                    (PaneDirection::Down, "Split Down"),
+                    (PaneDirection::Left, "Split Left"),
+                    (PaneDirection::Up, "Split Up"),
+                ] {
+                    let split_owner = owner.clone();
+                    menu = menu.item(PopupMenuItem::new(tr(locale, label)).on_click(
+                        move |_, window, cx| {
+                            let _ = split_owner.update(cx, |view, cx| {
+                                view.request_legacy_preview_split(generation, ticket, direction, window, cx);
+                            });
+                        },
+                    ));
+                }
+                menu = menu.separator();
+            }
+            if tab.transient {
+                let keep_owner = owner.clone();
+                menu = menu.item(PopupMenuItem::new(tr(locale, "Keep Open")).on_click(
+                    move |_, _, cx| {
+                        let _ = keep_owner.update(cx, |view, cx| {
+                            if view.workspace_generation == generation
+                                && view.model.keep_preview_open(ticket)
+                            {
+                                view.model
+                                    .set_status(tr(view.settings_menu_locale, "Preview kept open"));
+                                view.persist_session();
+                                cx.notify();
+                            } else {
+                                view.legacy_preview_action_cancelled(cx);
+                            }
+                        });
+                    },
+                ));
+                menu = menu.separator();
+            }
+            for (label, open) in [
+                ("Open with Default Application", true),
+                ("Show in file manager", false),
+            ] {
+                let action_owner = owner.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(tr(locale, label)).on_click(move |_, _, cx| {
+                        let _ = action_owner.update(cx, |view, cx| {
+                            view.run_legacy_preview_file_action(generation, ticket, open, cx);
+                        });
+                    }),
+                );
+            }
+            menu = menu.separator();
+            for (label, action) in [
+                ("View File History", MixedContextAction::ViewFileHistory),
+                ("Compare With Latest Git Revision", MixedContextAction::CompareLatestRevision),
+                ("Compare With Branch...", MixedContextAction::CompareWithBranch),
+            ] {
+                let action_owner = owner.clone();
+                menu = menu.item(PopupMenuItem::new(tr(locale, label)).on_click(
+                    move |_, window, cx| {
+                        let _ = action_owner.update(cx, |view, cx| {
+                            view.run_legacy_preview_git_action(generation, ticket, action, window, cx);
+                        });
+                    },
+                ));
+            }
+            menu
+        }
+    }
+
     pub(super) fn kit_mixed_tab_context_menu(
         owner: gpui::WeakEntity<Self>,
         identity: WorkbenchTabIdentity,

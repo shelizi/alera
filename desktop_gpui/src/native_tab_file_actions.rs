@@ -118,6 +118,117 @@ impl Workbench {
         }
     }
 
+    pub(super) fn legacy_preview_git_relative(
+        &self,
+        generation: u64,
+        ticket: u64,
+    ) -> Result<PathBuf, String> {
+        let tab = self
+            .model
+            .preview_tab_for_ticket(ticket)
+            .filter(|_| self.workspace_generation == generation)
+            .ok_or_else(|| tr(self.settings_menu_locale, "Tab changed; action cancelled"))?;
+        let relative = ExplorerFiles::new(self.model.root())
+            .map_err(|error| error.to_string())?
+            .preview_git_action_relative(&tab.path)?;
+        git_history_file_filter(&relative)?;
+        Ok(relative)
+    }
+
+    pub(super) fn run_legacy_preview_git_action(
+        &mut self,
+        generation: u64,
+        ticket: u64,
+        action: MixedContextAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.workspace_generation != generation
+            || self.model.preview_tab_for_ticket(ticket).is_none()
+        {
+            self.legacy_preview_action_cancelled(cx);
+            return;
+        }
+        let relative = match self.legacy_preview_git_relative(generation, ticket) {
+            Ok(relative) => relative,
+            Err(error) => {
+                self.model.set_status(
+                    tr(self.settings_menu_locale, "File action refused: {error}").replace("{error}", &error),
+                );
+                cx.notify();
+                return;
+            }
+        };
+        match action {
+            MixedContextAction::ViewFileHistory => {
+                self.right_sidebar_view = RightSidebarView::Git;
+                self.right_sidebar_visible = true;
+                self.save_sidebar_layout(cx);
+                self.open_git_change_file_history(&relative, cx);
+            }
+            MixedContextAction::CompareLatestRevision => {
+                self.open_git_file_revision_comparison(relative, None, window, cx)
+            }
+            MixedContextAction::CompareWithBranch => {
+                self.open_git_file_branch_picker_for_target(relative, Some(ticket), window, cx)
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn legacy_preview_action_cancelled(&mut self, cx: &mut Context<Self>) {
+        self.model.set_status(tr(
+            self.settings_menu_locale,
+            "Tab changed; action cancelled",
+        ));
+        cx.notify();
+    }
+
+    pub(super) fn run_legacy_preview_file_action(
+        &mut self,
+        generation: u64,
+        ticket: u64,
+        open: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = self
+            .model
+            .preview_tab_for_ticket(ticket)
+            .filter(|_| self.workspace_generation == generation)
+            .map(|tab| tab.path.clone())
+        else {
+            self.legacy_preview_action_cancelled(cx);
+            return;
+        };
+        let root = self.model.root().to_path_buf();
+        cx.spawn(async move |view, cx| {
+            let result = cx.background_spawn(async move {
+                let files = ExplorerFiles::new(&root).map_err(|error| error.to_string())?;
+                let target = files.preview_file_action_target(&path).map_err(|error| error.to_string())?;
+                if open {
+                    let relative = target.strip_prefix(&root).map_err(|error| error.to_string())?;
+                    alera_gpui_desktop::git_external_open::launch_default_application_file(&root, relative)
+                } else {
+                    files.reveal_in_file_manager(&target).map_err(|error| error.to_string())
+                }
+            }).await;
+            let _ = view.update(cx, |view, cx| {
+                if view.workspace_generation != generation
+                    || view.model.preview_tab_for_ticket(ticket).is_none()
+                {
+                    return;
+                }
+                let locale = view.settings_menu_locale;
+                view.model.set_status(match result {
+                    Ok(()) if open => tr(locale, "Opened file with system default application"),
+                    Ok(()) => tr(locale, "Opened system file manager"),
+                    Err(error) => tr(locale, "File action refused: {error}").replace("{error}", &error),
+                });
+                cx.notify();
+            });
+        }).detach();
+    }
+
     fn request_reload_mixed_editor(
         &mut self,
         id: &WorkbenchTabIdentity,

@@ -383,9 +383,14 @@ on the GPUI thread, which requires profiling before full-scale adoption.
 - Opt-in native GPUI file editor with all-lines virtualized display,
   guarded disk saves, Unicode/IME input and local crash-recovery drafts
   (experimental, not production).
-- Up to 24 read-only file preview tabs: reuse, activate, close and reload without writing the source.
+- Up to 24 read-only file preview tabs: reuse, activate, close and reload without writing the source. Right-click a preview tab (including a supported native PDF/Office preview) to open its file with the system default application or reveal it in the file manager, without changing the active pane or converting the preview into an editor. The same menu can show file history or compare the clicked preview with HEAD or a selected local branch, only for a normal file in the active Git worktree.
 - Explorer refresh button and folder-up navigation.
+- With a selected read-only Primary preview, right-click its tab to split left/right/up/down, even when it is the only tab in Primary. The document remains visible and the newly confirmed Host terminal takes sibling focus. A split with only a preview in Primary keeps that document open for session recovery; on restart the layout hint can display only the same independently restored document with an authenticated, restored sibling. The command palette's Split Right and Split Down commands use the same selected preview and create the same Terminal sibling. No additional split is offered once the sibling exists; stale preview selections cannot receive a delayed terminal placement. Pending terminal actions identify the original workbench group, not its screen position: closing and recreating a split cannot inherit an old action, even if the same tab is moved back into it. Existing saved two-pane layouts still restore the axis and order.
 - Persistent read-only preview navigation and last-workspace recovery.
+  On Windows, native document preview workers and actions bind to the selected
+  tab instance in the primary viewport. Reopening the same path creates a new
+  instance, preventing a delayed failure or cancel action from closing it.
+  Independent native document preview slots in split panes are not yet exposed.
 - Native folder selection and a bounded recent-workspace picker, with
   per-workspace read-only tab restoration and stale terminal reply rejection.
 - Background, read-only Runtime Host status probe through the shared CLI.
@@ -456,3 +461,27 @@ The new frontend intentionally uses a **separate Cargo workspace** so that produ
 ## Performance verification before broader migration
 
 Measure 10k/100k file entries using virtualized rows, 100k-line text (scroll/paint), PTY output stress, Git diff redraw and startup/idle CPU + RSS. Include Windows DirectWrite, macOS IME, HiDPI/multi-monitor and Linux X11/Wayland coverage. This preview is not a performance claim.
+
+### Local Execution Plans overview
+
+Select **Execution Plans** in the status bar while a registered workspace is open. The read-only panel shows draft, approved, and rejected counts. Select **Review stage details** to step through the 24 most recent policies for that workspace, showing policy status, stall handling, stage order, and fallback counts. It omits run IDs, plan titles, profile names, commands, and execution history. Older compatible Hosts show draft, approved, and rejected counts instead. Refresh to read the current local snapshot. An unregistered workspace, an unavailable Host, and a registered workspace without plans are distinct. The existing local App bridge cannot approve, reject, or run a plan through this view.
+
+### Local Agent Usage Profiles
+In Agent Usage, select **Load Usage Profiles** for the selected period. The running same-user local Runtime Host supplies bounded profile totals via the app-authenticated bridge; an older or unavailable Host falls back to the existing provider summary without displaying guessed profile totals. Default and numbered profile names do not disclose identity. Numbers describe the local profile order for that result, not an account ID. Missing, partial, empty and unpriced data are distinguished. Profile estimates use already-cached prices or provider records; this action does not download pricing, start a Host, call an agent, persist the response, or send usage elsewhere.
+
+Local Agent Usage can also group recorded tokens and known estimated costs by a closed public model-family list. Custom or unrecognized identifiers remain in a provider's Other/Unknown bucket; model rows do not represent distinct session counts. The model breakdown stays local and uses cached pricing only.
+
+### Configuration Sync: local review only
+
+In Settings → Configuration Sync, **Review local preferences** reads the existing
+local Host's saved/default/unreported preference counts across allowlisted
+General, Terminal display and Editor fields. It does not read or send a Cloud
+document and does not retain preference values. Missing fields on older Hosts
+are not treated as defaults. The optional Cloud-configured indicator is local
+Host metadata, not an online/account or sync-state check. GPUI does not upload,
+download or apply Cloud configuration from this page.
+
+**Compare with local backup** compares saved preferences with the single local
+snapshot the Host retained before applying configuration for the current account.
+It shows only differing-field counts, not actual values or remote revisions.
+It does not restore the backup or contact the configured server.

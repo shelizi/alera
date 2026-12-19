@@ -1,0 +1,156 @@
+_version: 2
+"Check draft for changes":
+  en: "Check draft for changes"
+  zh-TW: "檢查草稿是否變更"
+  zh-CN: "检查草稿是否变更"
+  ja: "下書きの変更を確認"
+"The selected draft matched the previous check.":
+  en: "The selected draft matched the previous check."
+  zh-TW: "所選草稿與上次檢查時相同。"
+  zh-CN: "所选草稿与上次检查时相同。"
+  ja: "選択した下書きは前回の確認時と同じでした。"
+"The selected draft changed since the previous check.":
+  en: "The selected draft changed since the previous check."
+  zh-TW: "所選草稿自上次檢查後已有變更。"
+  zh-CN: "所选草稿自上次检查后已有变更。"
+  ja: "選択した下書きは前回の確認後に変更されました。"
+"The previous draft could not be verified.":
+  en: "The previous draft could not be verified."
+  zh-TW: "無法核對先前選取的草稿。"
+  zh-CN: "无法核对先前选择的草稿。"
+  ja: "前回選択した下書きを確認できませんでした。"
+"Local draft reference":
+  en: "Local draft reference"
+  zh-TW: "本機草稿識別碼"
+  zh-CN: "本机草稿标识码"
+  ja: "ローカル下書き参照番号"
+"Plan names and profiles are hidden. This view cannot approve a draft.":
+  en: "Plan names and profiles are hidden. This view cannot approve a draft."
+  zh-TW: "此處隱藏計畫名稱與設定檔，無法核准草稿。"
+  zh-CN: "此处隐藏计划名称与配置文件，无法批准草稿。"
+  ja: "計画名とプロファイルは非表示です。この画面では下書きを承認できません。"
+"Refresh to review the current workspace.":
+  en: "Refresh to review the current workspace."
+  zh-TW: "重新整理以查看目前工作區。"
+  zh-CN: "刷新以查看当前工作区。"
+  ja: "更新して現在のワークスペースを確認してください。"
+"Execution Plans":
+  en: "Execution Plans"
+  zh-TW: "執行計畫"
+  zh-CN: "执行计划"
+  ja: "実行計画"
+"Execution Plans (read-only)":
+  en: "Execution Plans (read-only)"
+  zh-TW: "執行計畫（唯讀）"
+  zh-CN: "执行计划（只读）"
+  ja: "実行計画（読み取り専用）"
+"Reading execution plans…":
+  en: "Reading execution plans…"
+  zh-TW: "正在讀取執行計畫…"
+  zh-CN: "正在读取执行计划…"
+  ja: "実行計画を取得中…"
+"Open a registered workspace to see its execution plans.":
+  en: "Open a registered workspace to see its execution plans."
+  zh-TW: "開啟已註冊的工作區即可查看執行計畫。"
+  zh-CN: "打开已注册的工作区即可查看执行计划。"
+  ja: "登録済みのワークスペースを開くと実行計画を確認できます。"
+"Execution plans are unavailable from the local Host.":
+  en: "Execution plans are unavailable from the local Host."
+  zh-TW: "無法從本機 Host 讀取執行計畫。"
+  zh-CN: "无法从本机 Host 读取执行计划。"
+  ja: "ローカル Host から実行計画を取得できません。"
+"No execution plans in this workspace.":
+  en: "No execution plans in this workspace."
+  zh-TW: "這個工作區沒有執行計畫。"
+  zh-CN: "此工作区没有执行计划。"
+  ja: "このワークスペースに実行計画はありません。"
+"Draft plans":
+  en: "Draft plans"
+  zh-TW: "草稿計畫"
+  zh-CN: "草稿计划"
+  ja: "下書きの計画"
+"Approved plans":
+  en: "Approved plans"
+  zh-TW: "核准的計畫"
+  zh-CN: "已批准的计划"
+  ja: "承認済みの計画"
+"Rejected plans":
+  en: "Rejected plans"
+  zh-TW: "拒絕的計畫"
+  zh-CN: "已拒绝的计划"
+  ja: "却下された計画"
+"Previous plan":
+  en: "Previous plan"
+  zh-TW: "上一個計畫"
+  zh-CN: "上一个计划"
+  ja: "前の計画"
+"Next plan":
+  en: "Next plan"
+  zh-TW: "下一個計畫"
+  zh-CN: "下一个计划"
+  ja: "次の計画"
+"Only the 24 most recent plans are shown.":
+  en: "Only the 24 most recent plans are shown."
+  zh-TW: "僅顯示最近的 24 個計畫。"
+  zh-CN: "仅显示最近的 24 个计划。"
+  ja: "直近 24 件の計画だけを表示しています。"
+"Stage details are unavailable for this plan.":
+  en: "Stage details are unavailable for this plan."
+  zh-TW: "無法取得這個計畫的階段詳情。"
+  zh-CN: "无法获取此计划的阶段详情。"
+  ja: "この計画のステージ詳細は取得できません。"
+"Stage details are unavailable from this Host.":
+  en: "Stage details are unavailable from this Host."
+  zh-TW: "此 Host 無法提供階段詳情。"
+  zh-CN: "此 Host 无法提供阶段详情。"
+  ja: "この Host からステージ詳細を取得できません。"
+"Ask when stalled":
+  en: "Ask when stalled"
+  zh-TW: "停滯時詢問"
+  zh-CN: "停滞时询问"
+  ja: "停滞時に確認する"
+"Use fallback when stalled":
+  en: "Use fallback when stalled"
+  zh-TW: "停滯時使用備援"
+  zh-CN: "停滞时使用备用"
+  ja: "停滞時にフォールバックを使用する"
+"Wait when stalled":
+  en: "Wait when stalled"
+  zh-TW: "停滯時等待"
+  zh-CN: "停滞时等待"
+  ja: "停滞時に待機する"
+"Stage":
+  en: "Stage"
+  zh-TW: "階段"
+  zh-CN: "阶段"
+  ja: "ステージ"
+"Fallback profiles":
+  en: "Fallback profiles"
+  zh-TW: "備援設定檔"
+  zh-CN: "备用配置"
+  ja: "フォールバックプロファイル"
+"Draft":
+  en: "Draft"
+  zh-TW: "草稿"
+  zh-CN: "草稿"
+  ja: "下書き"
+"Approved":
+  en: "Approved"
+  zh-TW: "已核准"
+  zh-CN: "已批准"
+  ja: "承認済み"
+"Rejected":
+  en: "Rejected"
+  zh-TW: "已拒絕"
+  zh-CN: "已拒绝"
+  ja: "却下済み"
+"Review stage details":
+  en: "Review stage details"
+  zh-TW: "檢視階段詳情"
+  zh-CN: "查看阶段详情"
+  ja: "ステージ詳細を確認"
+"Back to plan counts":
+  en: "Back to plan counts"
+  zh-TW: "返回計畫統計"
+  zh-CN: "返回计划统计"
+  ja: "計画の件数に戻る"

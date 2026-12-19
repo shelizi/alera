@@ -1207,6 +1207,44 @@ impl RuntimeStore {
         Ok(counts)
     }
 
+    /// Read a capped local claim inventory without selecting titles, commands,
+    /// or tab payloads. Missing session keys are legacy terminal tab IDs.
+    /// Non-object, ambiguous, oversized, or partial inventories are unavailable.
+    pub async fn native_terminal_tab_claims(
+        &self,
+        workspace: &str,
+    ) -> Result<Option<Vec<(String, String)>>> {
+        let rows = sqlx::query_as::<_, (Option<String>, Option<String>, bool)>(
+            "SELECT CASE WHEN length(CAST(t.id AS BLOB)) <= 256 THEN t.id END, CASE
+                WHEN length(CAST(t.payloadJson AS BLOB)) > 65536 THEN NULL
+                WHEN NOT json_valid(t.payloadJson) THEN NULL
+                WHEN json_type(t.payloadJson) <> 'object' THEN NULL
+                WHEN (SELECT count(*) FROM json_each(t.payloadJson)
+                      WHERE key = 'terminalSessionId') > 1 THEN NULL
+                WHEN json_type(t.payloadJson, '$.terminalSessionId') IS NULL
+                    AND length(CAST(t.id AS BLOB)) <= 256 THEN t.id
+                WHEN json_type(t.payloadJson, '$.terminalSessionId') = 'text'
+                    AND length(CAST(json_extract(t.payloadJson, '$.terminalSessionId') AS BLOB)) <= 256
+                    THEN json_extract(t.payloadJson, '$.terminalSessionId')
+                ELSE NULL END, t.workspaceId IS NOT NULL
+             FROM workspaces w LEFT JOIN workspaceTabs t
+               ON t.workspaceId = w.id AND t.kind = 'terminal'
+             WHERE w.id = ? AND w.hostId = 'local' AND w.status = 'active'
+               AND w.archivedAt IS NULL LIMIT 257",
+        )
+        .bind(workspace)
+        .fetch_all(&self.pool)
+        .await?;
+        match rows.as_slice() {
+            [] => Ok(None),
+            [(None, None, false)] => Ok(Some(Vec::new())),
+            rows if rows.len() <= 256 => Ok(rows.iter().map(|(tab, session, _)| {
+                Some((tab.as_ref()?.clone(), session.as_ref()?.clone()))
+            }).collect()),
+            _ => Ok(None),
+        }
+    }
+
     /// Minimal shared pin catalog, without exposing other tab payload fields.
     pub async fn pinned_terminal_tab_identities(&self) -> Result<Vec<(String, String, String)>> {
         let rows = sqlx::query(

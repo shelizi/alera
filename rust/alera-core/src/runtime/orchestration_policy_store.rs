@@ -53,6 +53,81 @@ impl RuntimeStore {
         row.map(policy_snapshot_from_row).transpose()
     }
 
+    /// The local desktop summary never reads policy text, specifications,
+    /// commands, timestamps or run identifiers from SQLite.
+    pub async fn native_execution_policy_counts(&self, workspace_id: &str) -> Result<Option<(i64, i64, i64)>> {
+        Ok(sqlx::query_as::<_, (i64, i64, i64)>(sqlx::AssertSqlSafe(format!(
+            "SELECT COUNT(CASE WHEN execution_policy_status = 'draft' THEN 1 END),
+                    COUNT(CASE WHEN execution_policy_status = 'approved' THEN 1 END),
+                    COUNT(CASE WHEN execution_policy_status = 'rejected' THEN 1 END)
+             FROM orchestrationCoordinatorRuns
+             WHERE {REVIEWABLE_POLICY_PREDICATE} AND workspace_id = ?1
+             HAVING EXISTS (SELECT 1 FROM workspaces WHERE id = ?1 AND archivedAt IS NULL)"
+        )))
+        .bind(workspace_id)
+        .fetch_optional(self.pool())
+        .await?)
+    }
+
+    /// Bounded local stage overview. Archived/missing differs from empty;
+    /// oversized policy text is not materialized by the driver.
+    pub async fn native_execution_policy_rows(
+        &self,
+        workspace_id: &str,
+    ) -> Result<Option<Vec<(String, Option<String>)>>> {
+        let rows = sqlx::query_as::<_, (Option<String>, Option<String>)>(
+            "SELECT p.execution_policy_status,
+                    CASE WHEN length(CAST(p.execution_policy AS BLOB)) <= 65536
+                         THEN p.execution_policy END
+             FROM workspaces w
+             LEFT JOIN orchestrationCoordinatorRuns p
+               ON p.workspace_id = w.id AND p.execution_policy_status IN ('draft','approved','rejected')
+             WHERE w.id = ?1 AND w.archivedAt IS NULL
+             ORDER BY p.created_at DESC, p.id DESC LIMIT 25"
+        )
+        .bind(workspace_id)
+        .fetch_all(self.pool())
+        .await?;
+        if rows.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(rows.into_iter().filter_map(|(status, policy)| {
+            status.map(|status| (status, policy))
+        }).collect()))
+    }
+
+    /// Bounded single-snapshot metadata for the local, read-only draft comparison.
+    /// Only draft rows need a private identity or timestamp. Do not fetch spec/task data.
+    pub async fn native_execution_review_rows(
+        &self,
+        workspace_id: &str,
+    ) -> Result<Option<Vec<(String, Option<String>, Option<String>, Option<String>)>>> {
+        let rows = sqlx::query_as::<_, (Option<String>, Option<String>, Option<String>, Option<String>)>(
+            "SELECT p.execution_policy_status,
+                    CASE WHEN length(CAST(p.execution_policy AS BLOB)) BETWEEN 1 AND 65536
+                         THEN p.execution_policy END,
+                    CASE WHEN p.execution_policy_status = 'draft'
+                         AND length(CAST(p.id AS BLOB)) BETWEEN 1 AND 256 THEN p.id END,
+                    CASE WHEN p.execution_policy_status = 'draft'
+                         AND length(CAST(p.execution_policy_updated_at AS BLOB)) BETWEEN 1 AND 64
+                         THEN p.execution_policy_updated_at END
+             FROM workspaces w
+             LEFT JOIN orchestrationCoordinatorRuns p
+               ON p.workspace_id = w.id AND p.execution_policy_status IN ('draft','approved','rejected')
+             WHERE w.id = ?1 AND w.hostId = 'local' AND w.status = 'active' AND w.archivedAt IS NULL
+             ORDER BY p.created_at DESC, p.id DESC LIMIT 25",
+        )
+        .bind(workspace_id)
+        .fetch_all(self.pool())
+        .await?;
+        if rows.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(rows.into_iter().filter_map(|(status, policy, id, updated)| {
+            status.map(|status| (status, policy, id, updated))
+        }).collect()))
+    }
+
     /// A single ordered read of the policy-bearing runs, including finished
     /// runs and rejected policies just as the legacy review screen did.
     pub async fn list_orchestration_run_policies(

@@ -170,6 +170,10 @@ impl ServerActor {
                         self.start_agent_usage_request(client_id, request_id, payload)?;
                         true
                     }
+                    AgentQuotaOperation::NativeUsageProfiles => {
+                        self.start_native_usage_profiles_request(client_id, request_id, payload)?;
+                        true
+                    }
                     AgentQuotaOperation::FetchClaudeTui => {
                         self.start_agent_quota_claude_tui_request(client_id, request_id, payload)?;
                         true

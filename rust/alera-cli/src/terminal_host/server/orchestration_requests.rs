@@ -21,6 +21,9 @@ impl ServerActor {
     ) -> HostResult<Option<Value>> {
         self.require_auth(client_id)?;
         match request_type {
+            "orchestration.nativeExecutionPlans" => {
+                self.native_execution_plans(client_id, payload).await.map(Some)
+            }
             "orchestration.agentSpawn" => {
                 self.orchestration_agent_spawn_request(client_id, request_id, payload)
                     .await

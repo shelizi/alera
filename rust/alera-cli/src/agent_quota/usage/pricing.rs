@@ -81,6 +81,15 @@ pub(super) async fn load_rates() -> (RateTable, PricingState) {
     (HashMap::new(), pricing_state("unavailable", 0))
 }
 
+pub(super) async fn cached_rates_for_native_usage() -> (RateTable, PricingState) {
+    if let Some(cache) = RATE_CACHE.get() {
+        if let Some(cached) = cache.lock().await.as_ref() {
+            return (cached.table.clone(), pricing_state("cached", cached.table.len()));
+        }
+    }
+    (HashMap::new(), pricing_state("unavailable", 0))
+}
+
 fn pricing_state(status: &'static str, known_models: usize) -> PricingState {
     PricingState {
         status,

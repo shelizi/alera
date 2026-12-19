@@ -1,4 +1,19 @@
 _version: 2
+"Expand Project":
+  en: "Expand Project"
+  zh-TW: "展開專案"
+  zh-CN: "展开项目"
+  ja: "プロジェクトを展開"
+"Collapse Project":
+  en: "Collapse Project"
+  zh-TW: "收合專案"
+  zh-CN: "折叠项目"
+  ja: "プロジェクトを折りたたむ"
+"Focus Terminal":
+  en: "Focus Terminal"
+  zh-TW: "切換至終端"
+  zh-CN: "切换到终端"
+  ja: "ターミナルに切り替える"
 "Resource Manager":
   en: "Resource Manager"
   zh-TW: "資源管理員"
@@ -19,3 +34,88 @@ _version: 2
   zh-TW: "個程序"
   zh-CN: "个进程"
   ja: "プロセス"
+"Terminal tabs in this workspace":
+  en: "Terminal tabs in this workspace"
+  zh-TW: "此工作區的終端分頁"
+  zh-CN: "此工作区的终端标签页"
+  ja: "このワークスペースのターミナルタブ"
+"Open in this window":
+  en: "Open in this window"
+  zh-TW: "目前視窗已開啟"
+  zh-CN: "当前窗口已打开"
+  ja: "このウィンドウで開いている"
+"Not open in this window":
+  en: "Not open in this window"
+  zh-TW: "目前視窗未開啟"
+  zh-CN: "当前窗口未打开"
+  ja: "このウィンドウでは開いていない"
+"Sessions may still be open in another window or app.":
+  en: "Sessions may still be open in another window or app."
+  zh-TW: "這些工作階段可能仍在其他視窗或應用程式中開啟。"
+  zh-CN: "这些会话可能仍在其他窗口或应用中打开。"
+  ja: "別のウィンドウやアプリでセッションが開いている可能性があります。"
+"Terminal tab assessment unavailable":
+  en: "Terminal tab assessment unavailable"
+  zh-TW: "目前無法比對終端分頁"
+  zh-CN: "当前无法比对终端标签页"
+  ja: "ターミナルタブを照合できません"
+"Checking saved terminal links…":
+  en: "Checking saved terminal links…"
+  zh-TW: "正在檢查已儲存的終端關聯…"
+  zh-CN: "正在检查已保存的终端关联…"
+  ja: "保存済みのターミナルの関連付けを確認中…"
+"With a saved tab link":
+  en: "With a saved tab link"
+  zh-TW: "有已儲存的分頁關聯"
+  zh-CN: "有已保存的标签页关联"
+  ja: "保存済みのタブの関連付けあり"
+"Without a saved tab link":
+  en: "Without a saved tab link"
+  zh-TW: "沒有已儲存的分頁關聯"
+  zh-CN: "没有已保存的标签页关联"
+  ja: "保存済みのタブの関連付けなし"
+"Saved terminal links unavailable":
+  en: "Saved terminal links unavailable"
+  zh-TW: "目前無法確認已儲存的終端關聯"
+  zh-CN: "当前无法确认已保存的终端关联"
+  ja: "保存済みのターミナルの関連付けを確認できません"
+"Check the Host for saved terminal tab links.":
+  en: "Check the Host for saved terminal tab links."
+  zh-TW: "可向 Host 查詢已儲存的終端分頁關聯。"
+  zh-CN: "可向 Host 查询已保存的终端标签页关联。"
+  ja: "Host に保存済みのターミナルタブの関連付けを確認します。"
+"Saved terminal links (Host)":
+  en: "Saved terminal links (Host)"
+  zh-TW: "已儲存的終端關聯（Host）"
+  zh-CN: "已保存的终端关联（Host）"
+  ja: "保存済みのターミナルの関連付け（Host）"
+"No saved link does not mean the session is orphaned.":
+  en: "No saved link does not mean the session is orphaned."
+  zh-TW: "沒有已儲存的關聯，不代表工作階段無人使用。"
+  zh-CN: "没有已保存的关联，不代表会话无人使用。"
+  ja: "保存済みの関連付けがなくても、未使用のセッションとは限りません。"
+"Check saved links":
+  en: "Check saved links"
+  zh-TW: "檢查已儲存的關聯"
+  zh-CN: "检查已保存的关联"
+  ja: "保存済みの関連付けを確認"
+"Open Saved Terminal":
+  en: "Open Saved Terminal"
+  zh-TW: "開啟已儲存的終端"
+  zh-CN: "打开已保存的终端"
+  ja: "保存済みのターミナルを開く"
+"Checking the saved terminal":
+  en: "Checking the saved terminal"
+  zh-TW: "正在確認已儲存的終端"
+  zh-CN: "正在确认已保存的终端"
+  ja: "保存済みのターミナルを確認中"
+"Saved terminal is no longer available":
+  en: "Saved terminal is no longer available"
+  zh-TW: "已儲存的終端目前無法使用"
+  zh-CN: "已保存的终端当前不可用"
+  ja: "保存済みのターミナルは利用できません"
+"Workspace opened, but the saved terminal is unavailable":
+  en: "Workspace opened, but the saved terminal is unavailable"
+  zh-TW: "已開啟工作區，但無法使用已儲存的終端"
+  zh-CN: "已打开工作区，但已保存的终端不可用"
+  ja: "ワークスペースを開きましたが、保存済みのターミナルは利用できません"

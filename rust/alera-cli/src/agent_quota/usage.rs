@@ -1,5 +1,6 @@
 mod aggregation;
 mod grok_transcripts;
+mod native_profiles;
 mod pricing;
 mod transcripts;
 
@@ -158,6 +159,15 @@ struct CachedFile {
 static SCAN_CACHE: OnceLock<Mutex<HashMap<PathBuf, CachedFile>>> = OnceLock::new();
 
 pub(crate) async fn fetch_agent_usage(payload: Value) -> Result<Value> {
+    Ok(json!(collect_agent_usage(payload, true).await?))
+}
+
+pub(crate) async fn fetch_native_usage_profiles(payload: Value, include_models: bool) -> Result<Value> {
+    let snapshot = collect_agent_usage(payload, false).await?;
+    Ok(serde_json::to_value(native_profiles::project(snapshot, include_models)?)?)
+}
+
+async fn collect_agent_usage(payload: Value, refresh_rates: bool) -> Result<UsageSnapshot> {
     let request: UsageRequest =
         serde_json::from_value(payload).context("Invalid agent usage request")?;
     let since = parse_day(&request.since_day, "sinceDay")?;
@@ -167,7 +177,11 @@ pub(crate) async fn fetch_agent_usage(payload: Value) -> Result<Value> {
         return Err(anyhow!("Usage window must contain between 1 and 90 days"));
     }
     let sources = resolve_sources(&request).await?;
-    let (rates, pricing) = load_rates().await;
+    let (rates, pricing) = if refresh_rates {
+        load_rates().await
+    } else {
+        pricing::cached_rates_for_native_usage().await
+    };
     let since_day = request.since_day;
     let until_day = request.until_day;
     let started = Instant::now();
@@ -177,7 +191,7 @@ pub(crate) async fn fetch_agent_usage(payload: Value) -> Result<Value> {
     .await
     .map_err(|error| anyhow!("Usage scan task failed: {error}"))??;
     snapshot.scan_duration_ms = started.elapsed().as_millis() as u64;
-    Ok(json!(snapshot))
+    Ok(snapshot)
 }
 
 async fn resolve_sources(request: &UsageRequest) -> Result<Vec<UsageSourceConfig>> {
