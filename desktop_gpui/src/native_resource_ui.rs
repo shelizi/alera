@@ -1,6 +1,9 @@
 use super::*;
 use alera_gpui_desktop::native_i18n::tr;
-use alera_gpui_desktop::resource_monitor::{memory, Snapshot, Usage};
+use alera_gpui_desktop::resource_monitor::{
+    memory, PersistedTerminalCheck, PersistedTerminalCounts, Snapshot, Usage,
+};
+use std::time::Instant;
 
 #[derive(Default)]
 pub(super) struct Monitor {
@@ -12,6 +15,7 @@ pub(super) struct Monitor {
     ticket: u64,
     assessment_epoch: u64,
     assessment_scope: Option<(u64, String)>,
+    persisted: PersistedTerminalCheck,
 }
 
 fn cpu(usage: &Usage, s: &Snapshot) -> String {
@@ -99,10 +103,59 @@ impl Workbench {
         .detach();
     }
 
+    fn check_saved_terminal_links(&mut self, cx: &mut Context<Self>) {
+        let Some(scope) = self.resource_assessment_scope() else {
+            return;
+        };
+        if !self.monitor.open
+            || self
+                .monitor
+                .sample
+                .as_ref()
+                .is_none_or(|sample| sample.warming)
+            || !self.monitor.persisted.start()
+        {
+            return;
+        }
+        let epoch = self.monitor.assessment_epoch;
+        let bridge = self.runtime_bridge.clone();
+        let workspace = scope.1.clone();
+        cx.notify();
+        cx.spawn(async move |owner, cx| {
+            let counts = cx
+                .background_spawn(async move {
+                    let bridge = bridge.or_else(|| RuntimeCliBridge::discover().ok())?;
+                    let value = bridge
+                        .management_relay()
+                        .request(
+                            "terminalClaims",
+                            serde_json::json!({"workspace": workspace}),
+                        )
+                        .ok()?;
+                    PersistedTerminalCounts::parse(value, &workspace)
+                })
+                .await;
+            let _ = owner.update(cx, |view, cx| {
+                let current = view.resource_assessment_scope();
+                let monitor = &mut view.monitor;
+                monitor.persisted.finish(
+                    scope,
+                    current.as_ref(),
+                    monitor.open && monitor.assessment_epoch == epoch,
+                    counts,
+                    Instant::now(),
+                );
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn toggle_resources(&mut self, cx: &mut Context<Self>) {
         self.monitor.open = !self.monitor.open;
         self.monitor.assessment_epoch = self.monitor.assessment_epoch.wrapping_add(1);
         self.monitor.assessment_scope = None;
+        self.monitor.persisted.reset();
         if self.monitor.open {
             self.execution_plans.close();
         }
@@ -301,24 +354,81 @@ impl Workbench {
                 )
             },
         );
-        let mut body = div()
-            .id("resource-rows")
-            .min_h_0()
-            .overflow_y_scroll()
-            .child(
-                div()
-                    .px_2()
-                    .py_1()
-                    .border_t_1()
-                    .border_color(rgb(BORDER))
-                    .child(t("Terminal tabs in this workspace"))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(assessment_summary))
-                    .child(
-                        div().text_xs().text_color(rgb(MUTED))
-                            .child(t("Sessions may still be open in another window or app.")),
-                    ),
-            )
-            .child(row("Alera · CPU / RAM".into(), None, &s.totals, true));
+        let scope = self.resource_assessment_scope();
+        let persisted = m.persisted.latest(scope.as_ref(), Instant::now());
+        let saved_summary = if m.persisted.pending() {
+            t("Checking saved terminal links…")
+        } else {
+            match persisted {
+                Some(Some(counts)) => format!(
+                    "{}: {} · {}: {}",
+                    t("With a saved tab link"),
+                    counts.claimed,
+                    t("Without a saved tab link"),
+                    counts.unclaimed,
+                ),
+                Some(None) => t("Saved terminal links unavailable"),
+                None => t("Check the Host for saved terminal tab links."),
+            }
+        };
+        let mut body =
+            div()
+                .id("resource-rows")
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(
+                    div()
+                        .px_2()
+                        .py_1()
+                        .border_t_1()
+                        .border_color(rgb(BORDER))
+                        .child(t("Terminal tabs in this workspace"))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(MUTED))
+                                .child(assessment_summary),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(MUTED))
+                                .child(t("Sessions may still be open in another window or app.")),
+                        ),
+                )
+                .child(
+                    div()
+                        .px_2()
+                        .py_1()
+                        .border_t_1()
+                        .border_color(rgb(BORDER))
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(t("Saved terminal links (Host)"))
+                                .child(div().text_xs().text_color(rgb(MUTED)).child(saved_summary))
+                                .child(div().text_xs().text_color(rgb(MUTED)).child(t(
+                                    "No saved link does not mean the session is orphaned.",
+                                ))),
+                        )
+                        .child(
+                            native_components::action_button(
+                                "resource-persisted-claims",
+                                t("Check saved links"),
+                                false,
+                                false,
+                            )
+                            .disabled(m.persisted.pending() || scope.is_none() || s.warming)
+                            .on_click(
+                                cx.listener(|view, _, _, cx| view.check_saved_terminal_links(cx)),
+                            ),
+                        ),
+                )
+                .child(row("Alera · CPU / RAM".into(), None, &s.totals, true));
         for (name, process) in [
             ("GPUI", &s.processes.app),
             ("Runtime Host", &s.processes.host),

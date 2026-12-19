@@ -58,5 +58,15 @@ pub(crate) fn valid_native_execution_workspace(payload: &serde_json::Value) -> b
         .is_some_and(|key| !key.is_empty() && key.len() <= 128
             && key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')))
 }
+/// Exactly one named workspace, with no flags or process action parameters.
+pub(crate) fn native_terminal_claim_workspace(payload: &serde_json::Value) -> Option<&str> {
+    let fields = payload.as_object().filter(|fields| fields.len() == 1)?;
+    fields.get("workspace")?.as_str().filter(|key| {
+        !key.is_empty()
+            && key.len() <= 128
+            && key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    })
+}
+
 pub mod session;
 pub mod sleep_detector;

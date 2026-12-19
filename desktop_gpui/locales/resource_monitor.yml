@@ -44,3 +44,43 @@ _version: 2
   zh-TW: "目前無法比對終端分頁"
   zh-CN: "当前无法比对终端标签页"
   ja: "ターミナルタブを照合できません"
+"Checking saved terminal links…":
+  en: "Checking saved terminal links…"
+  zh-TW: "正在檢查已儲存的終端關聯…"
+  zh-CN: "正在检查已保存的终端关联…"
+  ja: "保存済みのターミナルの関連付けを確認中…"
+"With a saved tab link":
+  en: "With a saved tab link"
+  zh-TW: "有已儲存的分頁關聯"
+  zh-CN: "有已保存的标签页关联"
+  ja: "保存済みのタブの関連付けあり"
+"Without a saved tab link":
+  en: "Without a saved tab link"
+  zh-TW: "沒有已儲存的分頁關聯"
+  zh-CN: "没有已保存的标签页关联"
+  ja: "保存済みのタブの関連付けなし"
+"Saved terminal links unavailable":
+  en: "Saved terminal links unavailable"
+  zh-TW: "目前無法確認已儲存的終端關聯"
+  zh-CN: "当前无法确认已保存的终端关联"
+  ja: "保存済みのターミナルの関連付けを確認できません"
+"Check the Host for saved terminal tab links.":
+  en: "Check the Host for saved terminal tab links."
+  zh-TW: "可向 Host 查詢已儲存的終端分頁關聯。"
+  zh-CN: "可向 Host 查询已保存的终端标签页关联。"
+  ja: "Host に保存済みのターミナルタブの関連付けを確認します。"
+"Saved terminal links (Host)":
+  en: "Saved terminal links (Host)"
+  zh-TW: "已儲存的終端關聯（Host）"
+  zh-CN: "已保存的终端关联（Host）"
+  ja: "保存済みのターミナルの関連付け（Host）"
+"No saved link does not mean the session is orphaned.":
+  en: "No saved link does not mean the session is orphaned."
+  zh-TW: "沒有已儲存的關聯，不代表工作階段無人使用。"
+  zh-CN: "没有已保存的关联，不代表会话无人使用。"
+  ja: "保存済みの関連付けがなくても、未使用のセッションとは限りません。"
+"Check saved links":
+  en: "Check saved links"
+  zh-TW: "檢查已儲存的關聯"
+  zh-CN: "检查已保存的关联"
+  ja: "保存済みの関連付けを確認"

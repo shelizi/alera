@@ -173,6 +173,79 @@ fn rank(a: bool, x: &Usage, b: bool, y: &Usage, cpu: bool) -> std::cmp::Ordering
         }
     })
 }
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PersistedTerminalCounts {
+    kind: String,
+    workspace: String,
+    pub claimed: usize,
+    pub unclaimed: usize,
+}
+
+impl PersistedTerminalCounts {
+    pub fn parse(value: serde_json::Value, workspace: &str) -> Option<Self> {
+        let counts: Self = serde_json::from_value(value).ok()?;
+        (counts.kind == "nativeTerminalClaimsV1"
+            && counts.workspace == workspace
+            && counts.claimed.checked_add(counts.unclaimed)? <= 256)
+            .then_some(counts)
+    }
+}
+
+#[derive(Default)]
+pub struct PersistedTerminalCheck {
+    pending: bool,
+    result: Option<(
+        (u64, String),
+        Option<PersistedTerminalCounts>,
+        std::time::Instant,
+    )>,
+}
+
+impl PersistedTerminalCheck {
+    pub fn reset(&mut self) {
+        self.result = None;
+    }
+
+    pub fn pending(&self) -> bool {
+        self.pending
+    }
+
+    pub fn start(&mut self) -> bool {
+        if self.pending {
+            return false;
+        }
+        self.reset();
+        self.pending = true;
+        true
+    }
+
+    pub fn finish(
+        &mut self,
+        request: (u64, String),
+        current: Option<&(u64, String)>,
+        same_panel: bool,
+        counts: Option<PersistedTerminalCounts>,
+        now: std::time::Instant,
+    ) {
+        self.pending = false;
+        if same_panel && current == Some(&request) {
+            self.result = Some((request, counts, now));
+        }
+    }
+
+    pub fn latest(
+        &self,
+        current: Option<&(u64, String)>,
+        now: std::time::Instant,
+    ) -> Option<Option<&PersistedTerminalCounts>> {
+        let (scope, counts, checked) = self.result.as_ref()?;
+        (current == Some(scope)
+            && now.saturating_duration_since(*checked) < std::time::Duration::from_secs(15))
+        .then_some(counts.as_ref())
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct WindowTabAssessment {
     pub open: usize,
@@ -285,22 +358,99 @@ mod tests {
         let mut stopped = matching.clone();
         stopped["sessionId"] = json!("stopped");
         stopped["running"] = json!(false);
-        v["sessions"] = json!([matching.clone(), matching, unclaimed, other_workspace, stopped]);
+        v["sessions"] = json!([
+            matching.clone(),
+            matching,
+            unclaimed,
+            other_workspace,
+            stopped
+        ]);
         let snapshot = read(&v).unwrap();
         assert_eq!(
             snapshot.window_tabs("w", [("w", "t", "s"), ("old", "t", "replacement")]),
-            Some(WindowTabAssessment { open: 1, not_open: 1 })
+            Some(WindowTabAssessment {
+                open: 1,
+                not_open: 1
+            })
         );
         assert_eq!(
             snapshot.window_tabs("w", [("w", "other-tab", "s")]),
-            Some(WindowTabAssessment { open: 0, not_open: 2 })
+            Some(WindowTabAssessment {
+                open: 0,
+                not_open: 2
+            })
         );
         assert_eq!(
             snapshot.window_tabs("empty", []),
-            Some(WindowTabAssessment { open: 0, not_open: 0 })
+            Some(WindowTabAssessment {
+                open: 0,
+                not_open: 0
+            })
         );
         v["warming"] = json!(true);
         assert!(read(&v).unwrap().window_tabs("w", []).is_none());
+    }
+
+    #[test]
+    fn saved_claim_snapshot_rejects_wrong_scope_or_shape_and_expires() {
+        use std::time::{Duration, Instant};
+        let response =
+            json!({"kind":"nativeTerminalClaimsV1","workspace":"one","claimed":2,"unclaimed":1});
+        let scope = (1, "one".into());
+        let other = (2, "one".into());
+        let now = Instant::now();
+        assert!(PersistedTerminalCounts::parse(response.clone(), "two").is_none());
+        for (key, value) in [
+            ("claimed", json!(257)),
+            ("unclaimed", json!(-1)),
+            ("kind", json!("future")),
+            ("pid", json!(123)),
+        ] {
+            let mut bad = response.clone();
+            bad[key] = value;
+            assert!(PersistedTerminalCounts::parse(bad, "one").is_none());
+        }
+        let mut check = PersistedTerminalCheck::default();
+        assert!(check.start());
+        assert!(!check.start());
+        check.finish(
+            scope.clone(),
+            Some(&other),
+            true,
+            PersistedTerminalCounts::parse(response.clone(), "one"),
+            now,
+        );
+        assert!(check.latest(Some(&other), now).is_none());
+        assert!(check.start());
+        check.finish(
+            scope.clone(),
+            Some(&scope),
+            false,
+            PersistedTerminalCounts::parse(response.clone(), "one"),
+            now,
+        );
+        assert!(check.latest(Some(&scope), now).is_none());
+        assert!(check.start());
+        check.finish(
+            scope.clone(),
+            Some(&scope),
+            true,
+            PersistedTerminalCounts::parse(response, "one"),
+            now,
+        );
+        assert_eq!(
+            check.latest(Some(&scope), now).flatten().unwrap().claimed,
+            2
+        );
+        assert!(check.latest(Some(&other), now).is_none());
+        assert!(check
+            .latest(Some(&scope), now + Duration::from_secs(15))
+            .is_none());
+        assert!(check.start());
+        check.finish(scope.clone(), Some(&scope), true, None, now);
+        assert_eq!(check.latest(Some(&scope), now), Some(None));
+        check.reset();
+        assert!(check.latest(Some(&scope), now).is_none());
     }
 
     #[test]
@@ -313,6 +463,14 @@ mod tests {
                 "Not open in this window",
                 "Sessions may still be open in another window or app.",
                 "Terminal tab assessment unavailable",
+                "Checking saved terminal links…",
+                "With a saved tab link",
+                "Without a saved tab link",
+                "Saved terminal links unavailable",
+                "Check the Host for saved terminal tab links.",
+                "Saved terminal links (Host)",
+                "No saved link does not mean the session is orphaned.",
+                "Check saved links",
             ] {
                 let translated = tr(locale, key);
                 assert!(!translated.is_empty());

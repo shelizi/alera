@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -86,7 +87,107 @@ impl ResourceMonitorState {
     }
 }
 
+fn count_terminal_claims<'a>(
+    workspace: &str,
+    saved: &'a [(String, String)],
+    live: impl IntoIterator<Item = (&'a str, &'a str, &'a str)>,
+) -> Option<(usize, usize)> {
+    let valid = |id: &str| !id.trim().is_empty() && id.len() <= 256 && !id.contains('\0');
+    let mut by_tab = HashMap::new();
+    let mut by_session = HashMap::new();
+    for (tab, session) in saved {
+        if !valid(tab)
+            || !valid(session)
+            || by_tab.insert(tab.as_str(), session.as_str()).is_some()
+            || by_session.insert(session.as_str(), tab.as_str()).is_some()
+        {
+            return None;
+        }
+    }
+    let mut tab_ids = HashSet::new();
+    let mut session_ids = HashSet::new();
+    let (mut claimed, mut unclaimed) = (0, 0);
+    for (owner, tab, session) in live {
+        let stored_session = by_tab.get(tab);
+        let stored_tab = by_session.get(session);
+        if owner != workspace {
+            // A saved claim can briefly disagree with the live owner during a move.
+            if stored_session.is_some() || stored_tab.is_some() {
+                return None;
+            }
+            continue;
+        }
+        if !valid(tab)
+            || !valid(session)
+            || !tab_ids.insert(tab)
+            || !session_ids.insert(session)
+            || tab_ids.len() > 256
+        {
+            return None;
+        }
+        match (stored_session, stored_tab) {
+            (Some(&s), Some(&t)) if s == session && t == tab => claimed += 1,
+            (None, None) => unclaimed += 1,
+            _ => return None,
+        }
+    }
+    Some((claimed, unclaimed))
+}
+
 impl ServerActor {
+    pub(super) async fn native_terminal_claims(
+        &self,
+        client_id: u64,
+        payload: &Value,
+    ) -> HostResult<Value> {
+        use super::client_delivery::LocalClientRole;
+        use super::ClientKind;
+
+        if !self.clients.get(&client_id).is_some_and(|client| {
+            client.authenticated
+                && client.kind == ClientKind::Local
+                && client.local_role == LocalClientRole::App
+        }) {
+            return Err(HostError::unauthorized(
+                "Terminal claims require a local authenticated App.",
+            ));
+        }
+        let workspace = crate::terminal_host::native_terminal_claim_workspace(payload)
+            .ok_or_else(|| HostError::format("Invalid terminal claims workspace"))?;
+        let unavailable = || HostError::state("Saved terminal links are unavailable.");
+        if self.mutation_queue.has_runtime_mutations() || self.sessions.len() > 4096 {
+            return Err(unavailable());
+        }
+        let saved = tokio::time::timeout(
+            Duration::from_millis(500),
+            self.runtime_store.native_terminal_tab_claims(workspace),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten()
+        .ok_or_else(unavailable)?;
+        let live = self
+            .sessions
+            .values()
+            .filter(|session| session.running())
+            .map(|session| {
+                (
+                    session.workspace_id(),
+                    session.tab_id.as_str(),
+                    session.id.as_str(),
+                )
+            });
+        let (claimed, unclaimed) =
+            count_terminal_claims(workspace, &saved, live).ok_or_else(unavailable)?;
+        Ok(serde_json::json!({
+            "kind": "nativeTerminalClaimsV1",
+            "workspace": workspace,
+            "claimed": claimed,
+            "unclaimed": unclaimed,
+        }))
+    }
+
     /// Answer `resources.snapshot` with the most recent sweep and keep the
     /// ticker alive for the caller.
     ///
@@ -237,6 +338,199 @@ fn parse_app_creation(payload: &Value, pid: Option<u32>) -> HostResult<Option<u6
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn persisted_claim_projection_fails_closed_for_conflicting_or_partial_live_identity() {
+        let saved = [("tab".into(), "shell".into())];
+        assert_eq!(
+            count_terminal_claims(
+                "one",
+                &saved,
+                [
+                    ("one", "tab", "shell"),
+                    ("one", "other", "free"),
+                    ("two", "ignored", "foreign"),
+                ]
+            ),
+            Some((1, 1))
+        );
+        for invalid in [
+            vec![("two", "tab", "shell")],
+            vec![("one", "tab", "replacement")],
+            vec![("one", "wrong", "shell")],
+            vec![("one", "", "blank")],
+            vec![("one", "tab", "shell"), ("one", "tab", "shell")],
+        ] {
+            assert_eq!(count_terminal_claims("one", &saved, invalid), None);
+        }
+        let duplicate = [
+            ("tab".into(), "shell".into()),
+            ("duplicate".into(), "shell".into()),
+        ];
+        assert_eq!(count_terminal_claims("one", &duplicate, []), None);
+        let ids = (0..257).map(|i| format!("id-{i}")).collect::<Vec<_>>();
+        let live = ids.iter().map(|id| ("one", id.as_str(), id.as_str()));
+        assert_eq!(
+            count_terminal_claims("one", &[], live.clone().take(256)),
+            Some((0, 256))
+        );
+        assert_eq!(count_terminal_claims("one", &[], live), None);
+    }
+
+    #[tokio::test]
+    async fn native_terminal_claims_are_app_only_and_use_authoritative_local_rows() {
+        use crate::terminal_host::{
+            client::ClientHandle,
+            host_error::OutcomeClass,
+            server::{
+                actor_test_harness::{mobile_client, test_actor},
+                ClientState,
+            },
+            session::Session,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (app, mut app_rx) = ClientHandle::test_channels();
+        let (cli, _cli_rx) = ClientHandle::test_channels();
+        let (mobile, _mobile_rx) = ClientHandle::test_channels();
+        let (late, _late_rx) = ClientHandle::test_channels();
+        let mut late = ClientState::local(late, true);
+        late.authenticated = false;
+
+        let session = |workspace: &str, tab: &str, id: &str| {
+            let mut session = Session::driver_test_stub(id, 80, 24);
+            session.workspace_id = workspace.into();
+            session.tab_id = tab.into();
+            (id.to_owned(), session)
+        };
+        let mut actor = test_actor(
+            &dir,
+            HashMap::from([
+                (1, ClientState::local(app, true)),
+                (2, ClientState::local(cli, false)),
+                (3, mobile_client(mobile, "synthetic")),
+                (4, late),
+            ]),
+            HashMap::from([
+                session("one", "first", "owned"),
+                session("one", "legacy", "legacy"),
+                session("one", "no-tab", "unclaimed"),
+                session("two", "foreign-tab", "foreign"),
+            ]),
+        )
+        .await;
+
+        let pool = actor.runtime_store.pool().clone();
+        let pool = &pool;
+        for (id, host, status, archived) in [
+            ("one", "local", "active", None),
+            ("two", "local", "active", None),
+            ("empty", "local", "active", None),
+            ("remote", "not-local", "active", None),
+            ("removed", "local", "removed", None),
+            ("archived", "local", "active", Some("now")),
+        ] {
+            sqlx::query("INSERT INTO workspaces(id,instanceId,hostId,projectId,name,path,createdAt,updatedAt,kind,status,archivedAt) VALUES (?1,?1,?2,'p','Synthetic','path','now','now','directory',?3,?4)")
+                .bind(id).bind(host).bind(status).bind(archived).execute(pool).await.unwrap();
+        }
+        for (id, workspace, kind, payload) in [
+            (
+                "first",
+                "one",
+                "terminal",
+                r#"{"terminalSessionId":"owned","initialCommand":"private command"}"#,
+            ),
+            ("legacy", "one", "terminal", "{}"),
+            ("foreign-tab", "two", "terminal", "[]"),
+            ("editor", "one", "editor", "[]"),
+        ] {
+            sqlx::query("INSERT INTO workspaceTabs(id,workspaceId,kind,title,createdAt,updatedAt,payloadJson) VALUES (?,?,?,'private title','now','now',?)")
+                .bind(id).bind(workspace).bind(kind).bind(payload).execute(pool).await.unwrap();
+        }
+        let request = json!({"workspace":"one"});
+        for client in [2, 3, 4, 5] {
+            assert_eq!(
+                actor
+                    .native_terminal_claims(client, &request)
+                    .await
+                    .unwrap_err()
+                    .outcome_class(),
+                OutcomeClass::Unauthorized
+            );
+        }
+        assert_eq!(
+            actor.native_terminal_claims(1, &request).await.unwrap(),
+            json!({"kind":"nativeTerminalClaimsV1","workspace":"one","claimed":2,"unclaimed":1})
+        );
+        assert_eq!(
+            actor
+                .native_terminal_claims(1, &json!({"workspace":"empty"}))
+                .await
+                .unwrap(),
+            json!({"kind":"nativeTerminalClaimsV1","workspace":"empty","claimed":0,"unclaimed":0})
+        );
+        actor
+            .handle_line(
+                1,
+                json!({"id":11,"type":"resources.nativeTerminalClaims","payload":request})
+                    .to_string(),
+            )
+            .await;
+        let wire = app_rx.try_recv().unwrap().as_json().unwrap();
+        assert_eq!(
+            wire["payload"],
+            json!({
+                "kind":"nativeTerminalClaimsV1","workspace":"one","claimed":2,"unclaimed":1
+            })
+        );
+        assert!(actor
+            .require_request_allowed(3, "resources.nativeTerminalClaims")
+            .is_err());
+        sqlx::query("INSERT INTO workspaceTabs(id,workspaceId,kind,title,createdAt,updatedAt) VALUES (NULL,'empty','terminal','private','now','now')")
+            .execute(pool).await.unwrap();
+        assert!(actor
+            .native_terminal_claims(1, &json!({"workspace":"empty"}))
+            .await
+            .is_err());
+        sqlx::query("DELETE FROM workspaceTabs WHERE workspaceId = 'empty' AND id IS NULL")
+            .execute(pool)
+            .await
+            .unwrap();
+
+        for workspace in ["two", "missing", "remote", "removed", "archived", "*"] {
+            assert!(actor
+                .native_terminal_claims(1, &json!({"workspace":workspace}))
+                .await
+                .is_err());
+        }
+        for payload in [
+            "[]",
+            r#"{"terminalSessionId":null}"#,
+            r#"{"terminalSessionId":" "}"#,
+            r#"{"terminalSessionId":"foreign","terminalSessionId":"owned"}"#,
+        ] {
+            sqlx::query("UPDATE workspaceTabs SET payloadJson=? WHERE id='first'")
+                .bind(payload)
+                .execute(pool)
+                .await
+                .unwrap();
+            assert!(
+                actor.native_terminal_claims(1, &request).await.is_err(),
+                "{payload}"
+            );
+        }
+        sqlx::query(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 257)
+            INSERT INTO workspaceTabs(id,workspaceId,kind,title,createdAt,updatedAt)
+            SELECT 'cap-'||i,'empty','terminal','private','now','now' FROM n",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+        assert!(actor
+            .native_terminal_claims(1, &json!({"workspace":"empty"}))
+            .await
+            .is_err());
+    }
 
     #[test]
     fn an_absent_app_pid_is_accepted() {

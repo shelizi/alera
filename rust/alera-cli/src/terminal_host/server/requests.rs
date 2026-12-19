@@ -926,6 +926,9 @@ impl ServerActor {
                 self.require_auth(client_id)?;
                 Ok(self.cancel_account_sign_in())
             }
+            "resources.nativeTerminalClaims" => {
+                self.native_terminal_claims(client_id, payload).await
+            }
             "resources.snapshot" => {
                 self.require_auth(client_id)?;
                 self.handle_resource_snapshot(payload)

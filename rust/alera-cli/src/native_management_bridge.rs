@@ -39,6 +39,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         "sessions" => (&["includeArchived"], false, false),
         "usageProfiles" => (&["days", "includeModels"], false, false),
         "executionPlans" => (&["workspace", "includeStages"], false, false),
+        "terminalClaims" => (&["workspace"], false, false),
         "preferences" | "providers" => (&[], false, false),
         "probeProvider" => (&["provider", "expectedRevision"], false, false),
         "attention" => (&[], false, false),
@@ -112,6 +113,11 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
     if method == "executionPlans" && !crate::terminal_host::valid_native_execution_workspace(payload) {
         return Err(anyhow!("Invalid execution plans workspace"));
     }
+    if method == "terminalClaims"
+        && crate::terminal_host::native_terminal_claim_workspace(payload).is_none()
+    {
+        return Err(anyhow!("Invalid terminal claims workspace"));
+    }
     if method == "usageProfiles"
         && (!payload["days"].as_u64().is_some_and(|days| matches!(days, 7 | 30 | 90))
             || (fields.contains_key("includeModels") && payload["includeModels"].as_bool() != Some(true)))
@@ -166,6 +172,7 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
         let (request_type, deadline) = match method {
             "usageProfiles" => ("agentUsage.nativeProfiles".to_owned(), 90_000),
             "executionPlans" => ("orchestration.nativeExecutionPlans".to_owned(), 15_000),
+            "terminalClaims" => ("resources.nativeTerminalClaims".to_owned(), 3_000),
             "actionDecision" => (format!("managementAgent.{method}"), 180_000),
             _ => (format!("managementAgent.{method}"), 15_000),
         };
@@ -198,6 +205,18 @@ mod tests {
             assert!(validate(&envelope(payload)).is_err());
         }
         assert!(validate(&json!({"id":1,"method":"runPolicyApprove","payload":{"workspace":"one"}})).is_err());
+    }
+
+    #[test]
+    fn terminal_claims_stdio_accepts_only_named_scope() {
+        let envelope = |payload| json!({"id":1,"method":"terminalClaims","payload":payload});
+        assert!(validate(&envelope(json!({"workspace":"workspace-1"}))).is_ok());
+        for payload in [
+            json!({}), json!({"workspace":"*"}), json!({"workspace":"one","terminate":true}),
+            json!({"workspace":"one","sessionId":"other"}), json!({"workspace":"a".repeat(129)}),
+        ] {
+            assert!(validate(&envelope(payload)).is_err());
+        }
     }
 
     #[test]
