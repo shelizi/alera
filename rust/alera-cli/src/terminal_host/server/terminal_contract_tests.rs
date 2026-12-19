@@ -1053,14 +1053,18 @@ async fn closed_agy_and_grok_use_exact_saved_recovery_without_starting_fallback_
         state.write(&mut tab);
         actor.runtime_store.upsert_workspace_tab(tab).await.unwrap();
 
-        actor.handle_session_exit("s1".into(), 0).await;
-        let saved = actor.runtime_store.find_workspace_tab("tab-s1").await.unwrap().unwrap();
-        assert!(!actor.sessions["s1"].running());
-
         let request = json!({
             "sessionId":"s1","workspaceId":"workspace","tabId":"tab-s1",
             "workingDirectory":dir.path(),
         });
+        let instance = actor.sessions["s1"].instance_id();
+        actor.create_or_attach(1, &request).await.unwrap();
+        assert_eq!(actor.sessions["s1"].instance_id(), instance);
+        assert!(actor.sessions["s1"].running());
+
+        actor.handle_session_exit("s1".into(), 0).await;
+        let saved = actor.runtime_store.find_workspace_tab("tab-s1").await.unwrap().unwrap();
+        assert!(!actor.sessions["s1"].running());
         let attach = actor.create_or_attach(1, &request).await.unwrap_err();
         assert!(attach.wire_message().contains("saved session could not be verified"), "{agent}: {attach:?}");
         let restart = actor.restart_terminal(1, &request).await.unwrap_err();

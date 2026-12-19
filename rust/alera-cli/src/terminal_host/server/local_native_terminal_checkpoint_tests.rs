@@ -223,13 +223,14 @@ fn fixture_scoop_grok(directory: &Path) -> (PathBuf, PathBuf, PathBuf) {
     let wrapper = bin.join("grok.cmd");
     fs::write(
         &wrapper,
-        b"setlocal\ncall \"%~dp0_grok-env.cmd\"\n\"%GROK_PORTABLE_ROOT%\\grok.exe\" %*\n",
+        b"@echo off\nsetlocal\ncall \"%~dp0_grok-env.cmd\"\n\"%GROK_PORTABLE_ROOT%\\grok.exe\" %*\nexit /b %ERRORLEVEL%\n",
     )
     .unwrap();
     let helper = bin.join("_grok-env.cmd");
     fs::write(
         helper,
         concat!(
+            "@echo off\n",
             "set \"GROK_PORTABLE_ROOT=%~dp0..\"\n",
             "for %%I in (\"%GROK_PORTABLE_ROOT%\") do set \"GROK_PORTABLE_ROOT=%%~fI\"\n",
             "set \"USERPROFILE=%GROK_PORTABLE_ROOT%\\data\\home\"\n",
@@ -238,6 +239,11 @@ fn fixture_scoop_grok(directory: &Path) -> (PathBuf, PathBuf, PathBuf) {
             "set \"LOCALAPPDATA=%GROK_PORTABLE_ROOT%\\data\\AppData\\Local\"\n",
             "set \"GROK_BIN_DIR=%GROK_PORTABLE_ROOT%\"\n",
             "set \"GROK_HOME=%USERPROFILE%\\.grok\"\n",
+            "for /d %%G in (\"%GROK_PORTABLE_ROOT%\\runtime\\git\\*\") do if exist \"%%~fG\\cmd\\git.exe\" set \"PATH=%%~fG\\cmd;%PATH%\"\n",
+            "set \"GROK_CHANNEL=stable\"\n",
+            "if not exist \"%USERPROFILE%\\.grok\" mkdir \"%USERPROFILE%\\.grok\" 2>nul\n",
+            "if not exist \"%APPDATA%\" mkdir \"%APPDATA%\" 2>nul\n",
+            "if not exist \"%LOCALAPPDATA%\" mkdir \"%LOCALAPPDATA%\" 2>nul\n",
         ),
     )
     .unwrap();
@@ -273,7 +279,9 @@ fn grok_portable_keeps_verified_wrapper_and_does_not_reuse_host_default_home() {
     bind_grok_launcher(&mut wrong, wrapper.to_str().unwrap());
     assert!(prepare_exact_local_hook_resume(&wrong, "grok", launch.clone(), &cwd, &env).is_err());
     let helpers = wrapper.parent().unwrap().join("_grok-env.cmd");
-    fs::write(helpers, b"set GROK_HOME=unknown\n").unwrap();
+    let mut altered = fs::read_to_string(&helpers).unwrap();
+    altered.push_str("if defined GROK_HOME set GROK_HOME=other-profile\n");
+    fs::write(helpers, altered).unwrap();
     assert!(prepare_exact_local_hook_resume(&tab, "grok", launch, &cwd, &env).is_err());
 }
 

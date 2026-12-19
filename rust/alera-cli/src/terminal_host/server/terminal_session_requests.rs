@@ -76,7 +76,7 @@ impl ServerActor {
     /// Reconstitute an in-memory Host Session from a verified, already-live
     /// Worker. This method may only run for authenticated observation and
     /// cannot mint a process if the Worker registry is missing or changed.
-    async fn recover_only_existing_worker_for_observation(
+    pub(super) async fn recover_only_existing_worker_for_observation(
         &mut self,
         session_id: &str,
         workspace_id: &str,
@@ -483,20 +483,20 @@ impl ServerActor {
         if !recoverable {
             self.verify_moved_terminal_launch_directory(&tab_id, &working_directory)
                 .await?;
-            if let Some(tab) = stored_tab.as_ref().filter(|tab| {
-                tab.kind == "terminal" && tab.payload["spawnOnCreate"] == true
-                    && tab.workspace_id == workspace_id && terminal_session_id(tab) == session_id
-                    && uses_exact_local_terminal_recovery(tab)
-            }) {
-                // The Host can outlive the app/view. A dead local Agent tab
-                // needs the same exact saved conversation as cold startup,
-                // not the caller's generic fallback shell or startup prompt.
-                self.ensure_spawn_on_create_terminal(tab).await?;
-                return self.attach_running_terminal(
-                    client_id, &session_id, view_lease_id, resume_cursor,
-                    payload.get("snapshotPrefix"), snapshot_mode,
-                ).await;
-            }
+        }
+        if let Some(tab) = stored_tab.as_ref().filter(|tab| {
+            tab.kind == "terminal" && tab.payload["spawnOnCreate"] == true
+                && tab.payload["lastTerminalTabTransfer"].is_null()
+                && tab.workspace_id == workspace_id && terminal_session_id(tab) == session_id
+                && uses_exact_local_terminal_recovery(tab)
+        }) {
+            // The Host can outlive the app/view. Reattach a live Worker or
+            // verify the original conversation, never use caller fallback.
+            self.ensure_spawn_on_create_terminal(tab).await?;
+            return self.attach_running_terminal(
+                client_id, &session_id, view_lease_id, resume_cursor,
+                payload.get("snapshotPrefix"), snapshot_mode,
+            ).await;
         }
         // Recover a verified existing Worker without minting a replacement.
         if recoverable && !self.sessions.contains_key(&session_id)

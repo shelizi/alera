@@ -24,6 +24,9 @@ fn grok_verified_home_keeps_user_hook_definitions_and_is_idempotent() {
     assert_eq!(start.len(), 2);
     assert_eq!(start[0], custom);
     assert!(start[1].to_string().contains(MANAGED_MARKER));
+    std::fs::write(&target, b"[]\n").unwrap();
+    assert!(install_grok(&script, Some(&home)).is_err());
+    assert_eq!(std::fs::read(&target).unwrap(), b"[]\n");
 }
 
 #[test]

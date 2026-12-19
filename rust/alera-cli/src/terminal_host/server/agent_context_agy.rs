@@ -217,6 +217,11 @@ fn verified_hook_report(
 /// conversation. Legacy terminal hooks omit the root field.
 pub(super) fn agy_top_level_hook(payload: &Value) -> bool {
     let conversation = payload["conversationId"].as_str().or_else(|| payload["conversation_id"].as_str());
+    if ["conversationId", "conversation_id"].iter().any(|key| {
+        payload.get(key).is_some_and(|value| conversation.is_none_or(|id| value.as_str() != Some(id)))
+    }) {
+        return false;
+    }
     let root_fields = ["rootConversationId", "root_conversation_id"];
     let has_root = root_fields.iter().any(|key| payload.get(key).is_some());
     !has_root || conversation.is_some_and(|id| {
@@ -262,9 +267,20 @@ pub(super) async fn verified_agy_activation_source(
     let workspace = PathBuf::from(workspace.path);
     let payload = event.payload.clone();
     tokio::task::spawn_blocking(move || {
+        let expected = dunce::canonicalize(&workspace).ok()?;
         if let Some(reported_cwd) = payload.get("cwd") {
             let cwd = Path::new(reported_cwd.as_str()?);
-            if !cwd.is_absolute() || dunce::canonicalize(cwd).ok()? != dunce::canonicalize(&workspace).ok()? {
+            if !cwd.is_absolute() || dunce::canonicalize(cwd).ok()? != expected {
+                return None;
+            }
+        } else {
+            // A legacy event with several mounted projects doesn't establish
+            // that this is the project originally launched for the terminal.
+            let mounts = payload["workspacePaths"].as_array().or_else(|| payload["workspace_paths"].as_array())?;
+            if mounts.is_empty() || mounts.len() > 32 || !mounts.iter().all(|path| {
+                path.as_str().map(Path::new).filter(|path| path.is_absolute())
+                    .and_then(|path| dunce::canonicalize(path).ok()).is_some_and(|path| path == expected)
+            }) {
                 return None;
             }
         }
@@ -401,6 +417,7 @@ mod tests {
         assert!(!agy_top_level_hook(&json!({"conversationId":NATIVE,"rootConversationId":"parent"})));
         assert!(!agy_top_level_hook(&json!({"conversationId":NATIVE,"rootConversationId":NATIVE,"root_conversation_id":"conflict"})));
         assert!(!agy_top_level_hook(&json!({"rootConversationId":NATIVE})));
+        assert!(!agy_top_level_hook(&json!({"conversationId":NATIVE,"conversation_id":"conflict"})));
     }
 
     fn final_reply(text: &str) -> Value {

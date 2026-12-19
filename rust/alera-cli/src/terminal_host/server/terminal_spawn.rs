@@ -348,6 +348,15 @@ impl ServerActor {
         let pi_resume_id = saved_pi_resume_id(tab);
         let local_hook_resume = saved_local_hook_resume(tab);
         let exact_recovery = pi_resume_id.is_some() || local_hook_resume.is_some();
+        #[cfg(any(windows, unix))]
+        if exact_recovery && crate::terminal_host::session::pty_worker::has_recoverable_worker(
+            &self.runtime_dir, &session_id, &tab.id,
+        ) {
+            // A Host crash need not stop the original PTY. Restore only that
+            // Worker: never type a provider command into its still-live TUI.
+            self.recover_only_existing_worker_for_observation(&session_id, &tab.workspace_id, &tab.id).await?;
+            return Ok(None);
+        }
         let rearmed = if exact_recovery {
             None
         } else {
@@ -555,7 +564,7 @@ impl ServerActor {
             pending_agent_type(tab),
             opencode_generation,
             verified_grok_home,
-            true,
+            !exact_recovery,
         )
         .await?;
         let prompt = initial_prompt(tab);

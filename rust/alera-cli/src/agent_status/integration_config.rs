@@ -191,7 +191,12 @@ fn install_grok(script: &Path, effective_home: Option<&Path>) -> anyhow::Result<
             Err(error) => return Err(error.into()),
         }
     }
-    let mut root = read_json_object(&path)?.unwrap_or_default();
+    let previous = read_grok_hook_file(&path)?;
+    let mut root = match previous.as_deref() {
+        None => Map::new(),
+        Some(data) => serde_json::from_slice::<Value>(data)?.as_object().cloned()
+            .ok_or_else(|| anyhow::anyhow!("Grok hook configuration is not an object"))?,
+    };
     anyhow::ensure!(root.get("hooks").is_none_or(Value::is_object), "Grok hooks object is malformed");
     let hooks = object_field(&mut root, "hooks");
     let events = [
@@ -212,7 +217,41 @@ fn install_grok(script: &Path, effective_home: Option<&Path>) -> anyhow::Result<
         existing.push(managed_hook_definition(matcher, &managed_command(script, "grok", event)));
         hooks.insert(event.to_string(), Value::Array(existing));
     }
-    write_json_object(&path, &root)
+    use std::io::Write;
+    let output = format!("{}\n", serde_json::to_string_pretty(&root)?);
+    if previous.as_deref() == Some(output.as_bytes()) {
+        return Ok(());
+    }
+    let parent = path.parent().ok_or_else(|| anyhow::anyhow!("Grok hook directory is missing"))?;
+    std::fs::create_dir_all(parent)?;
+    if effective_home.is_some() {
+        anyhow::ensure!(dunce::canonicalize(parent)? == parent, "Grok hook directory changed");
+    }
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    temporary.write_all(output.as_bytes())?;
+    temporary.flush()?;
+    if previous.is_some() {
+        anyhow::ensure!(read_grok_hook_file(&path)? == previous, "Grok hook file changed during update");
+        temporary.persist(&path)?;
+    } else {
+        temporary.persist_noclobber(&path)?;
+    }
+    Ok(())
+}
+
+fn read_grok_hook_file(path: &Path) -> anyhow::Result<Option<Vec<u8>>> {
+    use std::io::Read;
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_file() && meta.len() <= 256 * 1024 => {
+            let mut bytes = Vec::new();
+            std::fs::File::open(path)?.take(256 * 1024 + 1).read_to_end(&mut bytes)?;
+            anyhow::ensure!(bytes.len() <= 256 * 1024, "Grok hook file exceeds size limit");
+            Ok(Some(bytes))
+        }
+        Ok(_) => anyhow::bail!("Grok hook file is not a bounded regular file"),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn install_devin(script: &Path) -> anyhow::Result<()> {
