@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 /// Coordinates use lane indexes and fractional row heights. The complete
 /// parent topology is computed before painting any row or clipping lanes.
@@ -80,7 +81,17 @@ class const MobileGitGraphLayout({
   required final int continuingLanes,
   final bool valid = true,
   final bool tooWide = false,
-});
+}) {
+  /// Physical lane/color slots, not logical continuation edges painted.
+  @visibleForTesting
+  int get allocatedContinuationSlots {
+    final counted = HashSet<Uint32List>.identity();
+    return rows.fold<int>(
+      0,
+      (count, row) => count + _newContinuationSlots(row.segments, counted),
+    );
+  }
+}
 
 class const _Lane({required final int colorIndex});
 
@@ -173,6 +184,14 @@ class _CompactSegments extends ListBase<MobileGitGraphSegment> {
   }
 }
 
+// Counts each private continuation array only once within a snapshot.
+int _newContinuationSlots(
+  List<MobileGitGraphSegment> segments,
+  Set<Uint32List> counted,
+) => segments is _CompactSegments && counted.add(segments._straight)
+    ? segments._straight.length
+    : 0;
+
 /// Append-only child-before-parent topology. A verified history page extends
 /// the existing frontier and reuses all previous immutable row objects.
 class MobileGitGraphBuilder {
@@ -185,6 +204,8 @@ class MobileGitGraphBuilder {
   final _free = SplayTreeSet<int>();
   final _seen = <String>{};
   final _rows = <MobileGitGraphRow>[];
+  int? _continuationLane;
+  Uint32List? _continuations;
   int _nextColor = 0;
   int _laneCount = 0;
   bool _valid = true;
@@ -200,6 +221,8 @@ class MobileGitGraphBuilder {
     copy._free.addAll(_free);
     copy._seen.addAll(_seen);
     copy._rows.addAll(_rows);
+    copy._continuationLane = _continuationLane;
+    copy._continuations = _continuations;
     copy._nextColor = _nextColor;
     copy._laneCount = _laneCount;
     copy._valid = _valid;
@@ -221,8 +244,30 @@ class MobileGitGraphBuilder {
     _free.remove(lane);
     _laneCount = math.max(_laneCount, lane + 1);
     _lanes[lane] = _Lane(colorIndex: color);
+    if (lane != _continuationLane) _clearContinuations();
     _pending[id] = lane;
     return lane;
+  }
+
+  void _clearContinuations() {
+    _continuationLane = null;
+    _continuations = null;
+  }
+
+  Uint32List _continuationsFor(int lane) {
+    final saved = _continuations;
+    if (_continuationLane == lane && saved != null) return saved;
+    final straight = Uint32List(_lanes.length - 1);
+    var position = 0;
+    for (final entry in _lanes.entries) {
+      if (entry.key == lane) continue;
+      straight[position++] = (entry.value.colorIndex << 10) | entry.key;
+    }
+    // Rows and forks may share this view. The writable array never escapes.
+    final view = straight.asUnmodifiableView();
+    _continuationLane = lane;
+    _continuations = view;
+    return view;
   }
 
   void _fail({bool wide = false}) {
@@ -233,6 +278,7 @@ class MobileGitGraphBuilder {
     _pending.clear();
     _free.clear();
     _seen.clear();
+    _clearContinuations();
   }
 
   /// A verified linear chain ending at the previous first row has exactly
@@ -316,12 +362,7 @@ class MobileGitGraphBuilder {
         return;
       }
       final color = _lanes[lane]!.colorIndex;
-      final straight = Uint32List(_lanes.length - 1);
-      var position = 0;
-      for (final entry in _lanes.entries) {
-        if (entry.key == lane) continue;
-        straight[position++] = (entry.value.colorIndex << 10) | entry.key;
-      }
+      final straight = _continuationsFor(lane);
       final edges = <MobileGitGraphSegment>[
         if (existing != null)
           MobileGitGraphSegment(
@@ -332,6 +373,7 @@ class MobileGitGraphBuilder {
             colorIndex: color,
           ),
       ];
+      // The consumed lane is excluded from the current continuation array.
       _lanes.remove(lane);
       _pending.remove(commit.id);
       _free.add(lane);
@@ -447,6 +489,7 @@ class MobileGitGraphCache<K> {
         512 +
         commits.length * 160 +
         (builder._pending.length + builder._free.length) * 128;
+    final countedContinuations = HashSet<Uint32List>.identity();
     for (var i = 0; i < commits.length; i++) {
       final commit = commits[i];
       final row = layout.rows[i];
@@ -455,9 +498,16 @@ class MobileGitGraphCache<K> {
           2 * commit.id.length +
           commit.parents.fold<int>(0, (sum, id) => sum + 32 + 2 * id.length);
       final segments = row.segments;
-      bytes += segments is _CompactSegments
-          ? segments._straight.length * 4 + segments._edges.length * 64
-          : segments.length * 64;
+      if (segments is _CompactSegments) {
+        // Charge each backing allocation only once in this entry. Charge
+        // view/backing object overhead as well as the stored lane/color data.
+        if (countedContinuations.add(segments._straight)) {
+          bytes += 64 + segments._straight.length * 4;
+        }
+        bytes += segments._edges.length * 64;
+      } else {
+        bytes += segments.length * 64;
+      }
       if (bytes > maxEstimatedBytes) return;
     }
     _entries[key] = _GraphEntry(

@@ -19,6 +19,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_a
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_checkout_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_compare_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_graph_gutter.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_history_commit_text.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_history_list.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show SynchronousFuture;
@@ -412,11 +413,11 @@ class _WorkspaceGitHistoryScreenState
       key: ValueKey('graph-${row.commitId}'),
       children: [
         Padding(
-          padding: EdgeInsets.only(left: width + 8),
+          padding: EdgeInsets.only(left: width + AleraTokens.space8),
           child: child,
         ),
         Positioned(
-          left: 8,
+          left: AleraTokens.space8,
           width: width,
           top: 0,
           bottom: 0,
@@ -1534,6 +1535,9 @@ class _WorkspaceGitHistoryScreenState
                 ),
             ];
             final viewportKey = _viewportKey;
+            final commitTextMetrics = MobileGitHistoryCommitTextMetrics.measure(
+              context,
+            );
             final timing = _loadTiming;
             if (timing != null && !timing.finished) {
               WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1569,21 +1573,27 @@ class _WorkspaceGitHistoryScreenState
                 },
                 onNotification: (notification) =>
                     _onScroll(notification, history),
-                prototype: ListTile(
-                  title: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (_historyRefs.hasRefs)
-                        MobileText(
-                          'Ref',
-                          style: Theme.of(context).textTheme.labelMedium,
-                        ),
-                      const MobileText('Commit\nCommit', maxLines: 2),
-                    ],
+                prototype: Padding(
+                  padding: EdgeInsets.only(
+                    left: showGraph
+                        ? spacing * visibleLanes + AleraTokens.space8
+                        : 0,
                   ),
-                  subtitle: const MobileText('Author\nDate', maxLines: 2),
-                  isThreeLine: true,
-                  trailing: const SizedBox.square(dimension: 48),
+                  child: ListTile(
+                    leading: showGraph ? null : const Icon(Icons.commit),
+                    title: MobileGitHistoryCommitText(
+                      metrics: commitTextMetrics,
+                      reference: _historyRefs.hasRefs
+                          ? const MobileGitRefLabel('Ref', 'Ref')
+                          : null,
+                      subject: 'Commit\nCommit',
+                      identity: '00000000 · Author',
+                      date: 'Date',
+                    ),
+                    trailing: const SizedBox.square(
+                      dimension: AleraTokens.minTapTarget,
+                    ),
+                  ),
                 ),
                 rowBuilder: (context, rowIndex) {
                   final commit = commits[rowIndex];
@@ -1596,40 +1606,15 @@ class _WorkspaceGitHistoryScreenState
                     child: ListTile(
                       key: ValueKey<String>(commit.id),
                       leading: showGraph ? null : const Icon(Icons.commit),
-                      title: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (_historyRefs.labelFor(commit.id)
-                              case final reference?)
-                            Tooltip(
-                              message: reference.tooltip,
-                              child: Text(
-                                reference.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.labelMedium
-                                    ?.copyWith(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .primary,
-                                    ),
-                              ),
-                            ),
-                          Text(
-                            commit.summary.isEmpty
-                                ? mobileText(context, '(no subject)')
-                                : commit.summary,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
+                      title: MobileGitHistoryCommitText(
+                        metrics: commitTextMetrics,
+                        reference: _historyRefs.labelFor(commit.id),
+                        subject: commit.summary.isEmpty
+                            ? mobileText(context, '(no subject)')
+                            : commit.summary,
+                        identity: '${_shortSha(commit.id)} · ${commit.author}',
+                        date: _compactCommitDate(context, commit.timestamp),
                       ),
-                      subtitle: Text(
-                        '${_shortSha(commit.id)} · ${commit.author}\n${_commitDate(commit.timestamp)}',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      isThreeLine: true,
                       trailing:
                           fresh && (canCompare || canIntegrate || canCheckout)
                           ? PopupMenuButton<_GitHistoryAction>(
@@ -1743,7 +1728,10 @@ class _WorkspaceGitHistoryScreenState
                                       ),
                                   ],
                             )
-                          : const Icon(Icons.chevron_right),
+                          : const SizedBox.square(
+                              dimension: AleraTokens.minTapTarget,
+                              child: Icon(Icons.chevron_right),
+                            ),
                       onTap: () => _showDetails(commit),
                       onLongPress: fresh && canCompare
                           ? () => setState(() => _comparisonBase = commit.id)
@@ -1760,6 +1748,17 @@ class _WorkspaceGitHistoryScreenState
   }
 
   String _shortSha(String sha) => sha.length > 8 ? sha.substring(0, 8) : sha;
+
+  String _compactCommitDate(BuildContext context, int seconds) {
+    final date = DateTime.fromMillisecondsSinceEpoch(seconds * 1000).toLocal();
+    final localizations = MaterialLocalizations.of(context);
+    final day = localizations.formatCompactDate(date);
+    final time = localizations.formatTimeOfDay(
+      TimeOfDay.fromDateTime(date),
+      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+    );
+    return '$day $time';
+  }
 
   String _commitDate(int seconds) =>
       DateTime.fromMillisecondsSinceEpoch(seconds * 1000).toLocal().toString();

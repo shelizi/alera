@@ -22,6 +22,120 @@ Set<(int, int)> boundary(MobileGitGraphRow row, {required bool bottom}) => {
 };
 
 void main() {
+  test('dense graph reuses append buffers and fits the exact warm cache', () {
+    final commits = [
+      for (var i = 0; i < 14; i++)
+        commit('merge-$i', [
+          i == 13 ? 'chain-0' : 'merge-${i + 1}',
+          for (var j = 0; j < 63; j++) 'side-$i-$j',
+        ]),
+      for (var i = 0; i < 886; i++)
+        commit('chain-$i', [i == 885 ? 'tail' : 'chain-${i + 1}']),
+    ];
+    final builder = MobileGitGraphBuilder()..append(commits.take(400));
+    final firstPage = builder.snapshot();
+    for (var start = 400; start < commits.length; start += 100) {
+      builder.append(commits.skip(start).take(100));
+    }
+    final layout = builder.snapshot();
+    final cold = layoutMobileGitGraph(commits);
+    final host = Object();
+    final cache = MobileGitGraphCache<String>();
+    cache.remember('saved-safe-ref', host, commits, builder, layout);
+    final reopened = cache.restore('saved-safe-ref', host, commits);
+    debugPrint(
+      'Dense graph storage: cold ${cold.allocatedContinuationSlots} slots; '
+      'five appends ${layout.allocatedContinuationSlots - firstPage.allocatedContinuationSlots} new slots; '
+      'warm cache hit ${reopened != null}',
+    );
+    expect(cold.valid, isTrue);
+    expect(cold.laneCount, 883);
+    expect(cold.allocatedContinuationSlots, lessThan(12000));
+    expect(layout.allocatedContinuationSlots, cold.allocatedContinuationSlots);
+    expect(
+      layout.allocatedContinuationSlots,
+      firstPage.allocatedContinuationSlots,
+    );
+    for (var i = 0; i < firstPage.rows.length; i++) {
+      expect(layout.rows[i], same(firstPage.rows[i]));
+    }
+    expect(reopened?.layout, same(layout));
+    expect(cache.restore('different-ref', host, commits), isNull);
+
+    // Extending a restored frontier must safely invalidate a memo that no
+    // longer represents the same lane colors or excluded lane.
+    final tail = [
+      commit('tail', ['new-main', 'new-side']),
+      commit('new-main', ['new-base']),
+      commit('new-side', ['new-base']),
+      commit('new-base', []),
+    ];
+    final restored = reopened!;
+    restored.builder.append(tail);
+    final incremental = restored.builder.snapshot();
+    final rebuilt = layoutMobileGitGraph([...commits, ...tail]);
+    expect(builder.processedRows, commits.length);
+    expect(incremental.laneCount, rebuilt.laneCount);
+    expect(incremental.continuingLanes, rebuilt.continuingLanes);
+    final indexes = [
+      0,
+      13,
+      14,
+      399,
+      400,
+      499,
+      500,
+      599,
+      600,
+      699,
+      700,
+      799,
+      800,
+      899,
+      900,
+      901,
+      902,
+      903,
+    ];
+    List<(int, int, double, double, int)> paintOrder(
+      MobileGitGraphRow row,
+      int first,
+    ) {
+      final edges = <(int, int, double, double, int)>[];
+      row.visitVisibleSegments(first, 12, (a, b, y, z, color) {
+        edges.add((a, b, y, z, color));
+      });
+      return edges;
+    }
+
+    for (final i in indexes) {
+      final actual = incremental.rows[i];
+      final expected = rebuilt.rows[i];
+      expect(
+        (actual.commitId, actual.lane, actual.colorIndex, actual.merge),
+        (expected.commitId, expected.lane, expected.colorIndex, expected.merge),
+      );
+      for (final lane in [0, 430, 875]) {
+        expect(paintOrder(actual, lane), paintOrder(expected, lane));
+      }
+      if (i + 1 < incremental.rows.length) {
+        expect(
+          boundary(incremental.rows[i], bottom: true),
+          boundary(incremental.rows[i + 1], bottom: false),
+        );
+      }
+    }
+    // The tail creates a new lane, paints its new color straight through the
+    // following row, then changes the excluded lane for the crossing edge.
+    expect(paintOrder(incremental.rows[901], 883), [(883, 883, 0.0, 1.0, 883)]);
+    expect(paintOrder(incremental.rows[902], 883), [
+      (883, 883, 0.0, 0.5, 883),
+      (883, 0, 0.5, 1.0, 0),
+    ]);
+    expect(paintOrder(incremental.rows[903], 883), isEmpty);
+    expect(cache.restore('saved-safe-ref', Object(), commits), isNull);
+  });
+
   test('direct graph paint traversal matches clipped edge objects in exact order', () {
     final commits = [
       for (var i = 0; i < 8; i++)

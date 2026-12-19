@@ -12,6 +12,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_revision_patch_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -534,9 +535,11 @@ class _Connection extends HostConnectionController {
 Future<void> _mount(
   WidgetTester tester,
   _GitClient client,
-  Widget screen,
-) async {
-  tester.view.physicalSize = const Size(390, 844);
+  Widget screen, {
+  Size viewport = const Size(390, 844),
+  TextScaler? textScaler,
+}) async {
+  tester.view.physicalSize = viewport;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -547,7 +550,15 @@ Future<void> _mount(
           (_) => _Connection(client),
         ),
       ],
-      child: MaterialApp(home: screen),
+      child: MaterialApp(
+        home: screen,
+        builder: textScaler == null
+            ? null
+            : (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(textScaler: textScaler),
+                child: child!,
+              ),
+      ),
     ),
   );
   await tester.pump();
@@ -555,6 +566,122 @@ Future<void> _mount(
 }
 
 void main() {
+  for (final (width, scale) in [(390.0, 1.0), (320.0, 1.65)]) {
+    testWidgets('Graph commit text stays in its row at $width dp x$scale', (
+      tester,
+    ) async {
+      final subject = width == 390
+          ? 'Keep the graph readable when a long commit subject wraps on mobile'
+          : '修正手機提交紀錄畫面 🙂 讓較長的中文標題也能換行顯示';
+      final author = width == 390
+          ? 'Fixture author with a very long display name'
+          : '測試作者 🙂 長名稱';
+      const initialDateSeconds = 1797690000;
+      const sibling = '3333333333333333333333333333333333333333';
+      final client = _GitClient()
+        ..customHistory = MobileWorkspaceGitHistory(
+          branch: 'main',
+          refs: const [
+            MobileWorkspaceGitRef(
+              name: 'feature/graph-display-fixture',
+              commitId: _target,
+              remote: false,
+            ),
+          ],
+          commits: [
+            MobileWorkspaceGitCommit(
+              id: _target,
+              summary: subject,
+              message: subject,
+              author: author,
+              timestamp: initialDateSeconds,
+              parents: [_base, sibling],
+            ),
+            const MobileWorkspaceGitCommit(
+              id: _base,
+              summary: 'Next row',
+              message: 'Next row',
+              author: 'Other author',
+              timestamp: 0,
+              parents: [],
+            ),
+            const MobileWorkspaceGitCommit(
+              id: sibling,
+              summary: 'Third row',
+              message: 'Third row',
+              author: 'Other author',
+              timestamp: 0,
+              parents: [],
+            ),
+          ],
+        );
+      await _mount(
+        tester,
+        client,
+        const WorkspaceGitHistoryScreen(
+          hostId: 'host-layout',
+          workspaceId: 'ws-layout',
+          workspaceName: 'Main',
+        ),
+        viewport: Size(width, 950),
+        textScaler: TextScaler.linear(scale),
+      );
+      await tester.pumpAndSettle();
+
+      final row = find.byKey(const ValueKey('graph-$_target'));
+      final nextRow = find.byKey(const ValueKey('graph-$_base'));
+      Finder within(Finder matching) =>
+          find.descendant(of: row, matching: matching);
+      final subjectWidget = within(find.text(subject));
+      final subjectRect = tester.getRect(subjectWidget);
+      final identityRect = tester.getRect(
+        within(find.textContaining('22222222 · $author')),
+      );
+      final refRect = tester.getRect(
+        within(find.text('feature/graph-display-fixture')),
+      );
+      final gutterRect = tester.getRect(
+        within(find.byType(MobileGitGraphGutter)),
+      );
+      expect(refRect.bottom, lessThanOrEqualTo(subjectRect.top));
+      expect(subjectRect.bottom, lessThanOrEqualTo(identityRect.top));
+      final date = DateTime.fromMillisecondsSinceEpoch(
+        initialDateSeconds * 1000,
+      ).toLocal();
+      final context = tester.element(subjectWidget);
+      final dateFinder = within(
+        find.textContaining(
+          MaterialLocalizations.of(context).formatCompactDate(date),
+        ),
+      );
+      final dateRect = tester.getRect(dateFinder);
+      final rowRect = tester.getRect(row);
+      final nextRect = tester.getRect(nextRow);
+      expect(identityRect.bottom, lessThanOrEqualTo(dateRect.top));
+      expect(dateRect.bottom, lessThanOrEqualTo(rowRect.bottom));
+      expect(rowRect.bottom, lessThanOrEqualTo(nextRect.top));
+      expect(gutterRect.top, rowRect.top);
+      expect(gutterRect.bottom, rowRect.bottom);
+      expect(gutterRect.right, lessThanOrEqualTo(subjectRect.left));
+      expect(rowRect.height, nextRect.height);
+      final paragraph = tester.renderObject<RenderParagraph>(subjectWidget);
+      final visibleSubjectBoxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: 0, extentOffset: subject.length),
+      );
+      expect(visibleSubjectBoxes, isNotEmpty);
+      for (final box in visibleSubjectBoxes) {
+        expect(box.top, greaterThanOrEqualTo(-1));
+        expect(box.bottom, lessThanOrEqualTo(subjectRect.height + 1));
+      }
+      final menu = within(find.byTooltip('Git commit actions'));
+      expect(rowRect.contains(tester.getCenter(menu)), isTrue);
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      expect(find.text('Commit details'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'History remount restores search, graph zoom and lane for the exact tab',
     (tester) async {
