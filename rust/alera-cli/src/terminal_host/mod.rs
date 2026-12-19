@@ -49,7 +49,10 @@ pub mod server;
 
 /// Exact, named workspace scope for the native local Execution Plans read.
 pub(crate) fn valid_native_execution_workspace(payload: &serde_json::Value) -> bool {
-    payload.as_object().filter(|fields| fields.len() == 1)
+    payload.as_object().filter(|fields| {
+        fields.len() == 1 || (fields.len() == 2
+            && fields.get("includeStages").and_then(serde_json::Value::as_bool) == Some(true))
+    })
         .and_then(|fields| fields.get("workspace"))
         .and_then(serde_json::Value::as_str)
         .is_some_and(|key| !key.is_empty() && key.len() <= 128

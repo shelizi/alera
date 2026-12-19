@@ -49,3 +49,78 @@ _version: 2
   zh-TW: "拒絕的計畫"
   zh-CN: "已拒绝的计划"
   ja: "却下された計画"
+"Previous plan":
+  en: "Previous plan"
+  zh-TW: "上一個計畫"
+  zh-CN: "上一个计划"
+  ja: "前の計画"
+"Next plan":
+  en: "Next plan"
+  zh-TW: "下一個計畫"
+  zh-CN: "下一个计划"
+  ja: "次の計画"
+"Only the 24 most recent plans are shown.":
+  en: "Only the 24 most recent plans are shown."
+  zh-TW: "僅顯示最近的 24 個計畫。"
+  zh-CN: "仅显示最近的 24 个计划。"
+  ja: "直近 24 件の計画だけを表示しています。"
+"Stage details are unavailable for this plan.":
+  en: "Stage details are unavailable for this plan."
+  zh-TW: "無法取得這個計畫的階段詳情。"
+  zh-CN: "无法获取此计划的阶段详情。"
+  ja: "この計画のステージ詳細は取得できません。"
+"Stage details are unavailable from this Host.":
+  en: "Stage details are unavailable from this Host."
+  zh-TW: "此 Host 無法提供階段詳情。"
+  zh-CN: "此 Host 无法提供阶段详情。"
+  ja: "この Host からステージ詳細を取得できません。"
+"Ask when stalled":
+  en: "Ask when stalled"
+  zh-TW: "停滯時詢問"
+  zh-CN: "停滞时询问"
+  ja: "停滞時に確認する"
+"Use fallback when stalled":
+  en: "Use fallback when stalled"
+  zh-TW: "停滯時使用備援"
+  zh-CN: "停滞时使用备用"
+  ja: "停滞時にフォールバックを使用する"
+"Wait when stalled":
+  en: "Wait when stalled"
+  zh-TW: "停滯時等待"
+  zh-CN: "停滞时等待"
+  ja: "停滞時に待機する"
+"Stage":
+  en: "Stage"
+  zh-TW: "階段"
+  zh-CN: "阶段"
+  ja: "ステージ"
+"Fallback profiles":
+  en: "Fallback profiles"
+  zh-TW: "備援設定檔"
+  zh-CN: "备用配置"
+  ja: "フォールバックプロファイル"
+"Draft":
+  en: "Draft"
+  zh-TW: "草稿"
+  zh-CN: "草稿"
+  ja: "下書き"
+"Approved":
+  en: "Approved"
+  zh-TW: "已核准"
+  zh-CN: "已批准"
+  ja: "承認済み"
+"Rejected":
+  en: "Rejected"
+  zh-TW: "已拒絕"
+  zh-CN: "已拒绝"
+  ja: "却下済み"
+"Review stage details":
+  en: "Review stage details"
+  zh-TW: "檢視階段詳情"
+  zh-CN: "查看阶段详情"
+  ja: "ステージ詳細を確認"
+"Back to plan counts":
+  en: "Back to plan counts"
+  zh-TW: "返回計畫統計"
+  zh-CN: "返回计划统计"
+  ja: "計画の件数に戻る"

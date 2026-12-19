@@ -1,5 +1,7 @@
 use super::*;
-use alera_gpui_desktop::execution_plans::{PlanCounts, PlanState, PlansScope};
+use alera_gpui_desktop::execution_plans::{
+    PlanCounts, PlanListing, PlanState, PlanStatus, PlansScope, PlansSnapshot, StallPolicy,
+};
 
 impl Workbench {
     fn execution_plans_scope(&self) -> Option<PlansScope> {
@@ -19,9 +21,9 @@ impl Workbench {
         })
     }
 
-    fn load_execution_plans(&mut self, cx: &mut Context<Self>) {
+    fn load_execution_plans(&mut self, include_stages: bool, cx: &mut Context<Self>) {
         let scope = self.execution_plans_scope();
-        let request = self.execution_plans.start(scope);
+        let request = self.execution_plans.start(scope, include_stages);
         cx.notify();
         let Some(request) = request else {
             return;
@@ -31,14 +33,30 @@ impl Workbench {
             let workspace = request.scope.workspace.clone();
             let result = cx
                 .background_spawn(async move {
-                    let response = bridge?
-                        .management_relay()
-                        .request(
-                            "executionPlans",
-                            serde_json::json!({"workspace": workspace}),
-                        )
-                        .ok()?;
-                    PlanCounts::parse(response, &workspace)
+                    let relay = bridge?.management_relay();
+                    if !include_stages {
+                        let response = relay
+                            .request("executionPlans", serde_json::json!({"workspace":workspace}))
+                            .ok()?;
+                        return PlanCounts::parse(response, &workspace).map(PlansSnapshot::Legacy);
+                    }
+                    match relay.request(
+                        "executionPlans",
+                        serde_json::json!({"workspace": workspace, "includeStages": true}),
+                    ) {
+                        Ok(response) => {
+                            PlanListing::parse(response, &workspace).map(PlansSnapshot::Stages)
+                        }
+                        Err(_) => {
+                            let response = relay
+                                .request(
+                                    "executionPlans",
+                                    serde_json::json!({"workspace": workspace}),
+                                )
+                                .ok()?;
+                            PlanCounts::parse(response, &workspace).map(PlansSnapshot::Legacy)
+                        }
+                    }
                 })
                 .await;
             let _ = owner.update(cx, |view, cx| {
@@ -68,7 +86,7 @@ impl Workbench {
                     cx.notify();
                 } else {
                     view.monitor.open = false;
-                    view.load_execution_plans(cx);
+                    view.load_execution_plans(false, cx);
                 }
             }))
             .into_any_element()
@@ -116,7 +134,9 @@ impl Workbench {
                             tr(locale, "Refresh"),
                             scope.is_some() && !matches!(state, Some(PlanState::Loading)),
                         )
-                        .on_click(cx.listener(|view, _, _, cx| view.load_execution_plans(cx))),
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.load_execution_plans(view.execution_plans.wants_stages(), cx)
+                        })),
                     )
                     .child(
                         icon_button(
@@ -131,6 +151,41 @@ impl Workbench {
                         })),
                     ),
             );
+        if matches!(state, Some(PlanState::Loaded(PlansSnapshot::Legacy(counts))) if !counts.is_empty())
+            && !self.execution_plans.wants_stages()
+        {
+            panel = panel.child(
+                native_components::compact_action("execution-stage-open",tr(locale,"Review stage details"),true)
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        let current = view.execution_plans_scope();
+                        if matches!(view.execution_plans.visible(current.as_ref()), Some(PlanState::Loaded(PlansSnapshot::Legacy(counts))) if !counts.is_empty())
+                            && !view.execution_plans.wants_stages()
+                        {
+                            view.load_execution_plans(true, cx);
+                        }
+                    }))
+            );
+        } else if self.execution_plans.wants_stages() && matches!(state, Some(PlanState::Loaded(_)))
+        {
+            panel = panel.child(
+                native_components::compact_action(
+                    "execution-stage-back",
+                    tr(locale, "Back to plan counts"),
+                    true,
+                )
+                .on_click(cx.listener(|view, _, _, cx| {
+                    let current = view.execution_plans_scope();
+                    if view.execution_plans.wants_stages()
+                        && matches!(
+                            view.execution_plans.visible(current.as_ref()),
+                            Some(PlanState::Loaded(_))
+                        )
+                    {
+                        view.load_execution_plans(false, cx);
+                    }
+                })),
+            );
+        }
         let label = match state {
             Some(PlanState::Loading) => Some("Reading execution plans…"),
             Some(PlanState::Unavailable) => {
@@ -139,10 +194,10 @@ impl Workbench {
             Some(PlanState::Unregistered) | None if scope.is_none() => {
                 Some("Open a registered workspace to see its execution plans.")
             }
-            Some(PlanState::Loaded(counts)) if counts.is_empty() => {
+            Some(PlanState::Loaded(PlansSnapshot::Legacy(counts))) if counts.is_empty() => {
                 Some("No execution plans in this workspace.")
             }
-            Some(PlanState::Loaded(counts)) => {
+            Some(PlanState::Loaded(PlansSnapshot::Legacy(counts))) => {
                 for (key, count) in [
                     ("Draft plans", counts.draft),
                     ("Approved plans", counts.approved),
@@ -157,7 +212,103 @@ impl Workbench {
                             .child(count.to_string()),
                     );
                 }
+                if self.execution_plans.wants_stages() {
+                    panel =
+                        panel.child(tr(locale, "Stage details are unavailable from this Host."));
+                }
                 None
+            }
+            Some(PlanState::Loaded(PlansSnapshot::Stages(list))) => {
+                if let Some((ticket, index)) = self.execution_plans.selected(scope.as_ref()) {
+                    let plan = &list.plans[index];
+                    let status = match plan.status {
+                        PlanStatus::Draft => "Draft",
+                        PlanStatus::Approved => "Approved",
+                        PlanStatus::Rejected => "Rejected",
+                    };
+                    let current = format!("{} / {}", index + 1, list.plans.len());
+                    let step = move |to: usize, view: &mut Self, cx: &mut Context<Self>| {
+                        let scope = view.execution_plans_scope();
+                        if view
+                            .execution_plans
+                            .select(scope.as_ref(), ticket, index, to)
+                        {
+                            cx.notify();
+                        }
+                    };
+                    panel = panel
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .child(
+                                    native_components::compact_action(
+                                        "execution-plan-previous",
+                                        tr(locale, "Previous plan"),
+                                        index > 0,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |view, _, _, cx| {
+                                            if let Some(to) = index.checked_sub(1) {
+                                                step(to, view, cx);
+                                            }
+                                        },
+                                    )),
+                                )
+                                .child(current)
+                                .child(
+                                    native_components::compact_action(
+                                        "execution-plan-next",
+                                        tr(locale, "Next plan"),
+                                        index + 1 < list.plans.len(),
+                                    )
+                                    .on_click(
+                                        cx.listener(move |view, _, _, cx| {
+                                            step(index + 1, view, cx)
+                                        }),
+                                    ),
+                                ),
+                        )
+                        .child(tr(locale, status));
+                    if list.has_more {
+                        panel = panel.child(tr(locale, "Only the 24 most recent plans are shown."));
+                    }
+                    if let Some(detail) = &plan.detail {
+                        let stall = match detail.stall_policy {
+                            StallPolicy::Ask => "Ask when stalled",
+                            StallPolicy::AutoFailover => "Use fallback when stalled",
+                            StallPolicy::Wait => "Wait when stalled",
+                        };
+                        panel = panel.child(tr(locale, stall));
+                        let mut rows = div()
+                            .id("execution-plan-stages")
+                            .max_h(px(160.))
+                            .overflow_y_scroll();
+                        for (i, stage) in detail.stages.iter().enumerate() {
+                            rows = rows.child(
+                                div()
+                                    .flex()
+                                    .justify_between()
+                                    .gap_2()
+                                    .child(format!("{} {}", tr(locale, "Stage"), i + 1))
+                                    .child(format!(
+                                        "{}: {}",
+                                        tr(locale, "Fallback profiles"),
+                                        stage.fallback_count
+                                    )),
+                            );
+                        }
+                        panel = panel.child(rows);
+                    } else {
+                        panel =
+                            panel.child(tr(locale, "Stage details are unavailable for this plan."));
+                    }
+                    None
+                } else {
+                    Some("No execution plans in this workspace.")
+                }
             }
             _ => Some("Refresh to review the current workspace."),
         };

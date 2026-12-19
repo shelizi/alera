@@ -6,6 +6,30 @@ use crate::terminal_host::host_error::{HostError, HostResult};
 use super::orchestration_validation::{optional_string, require_string, state_error};
 use super::ServerActor;
 
+// Do not project raw policy text, titles, IDs, profiles or commands.
+fn native_stage_detail(raw: &str) -> Option<Value> {
+    let plan: Value = serde_json::from_str(raw).ok()?;
+    if plan.get("version")?.as_u64()? != 1 {
+        return None;
+    }
+    let stall = match plan.get("stallPolicy")?.as_str()? {
+        value @ ("ask" | "auto-failover" | "wait") => value,
+        _ => return None,
+    };
+    let stages = plan.get("stages")?.as_array()?;
+    if stages.is_empty() || stages.len() > 32 {
+        return None;
+    }
+    let stages = stages.iter().map(|stage| {
+        let fallbacks = stage.get("fallbacks")?.as_array()?;
+        if !fallbacks.iter().all(Value::is_string) {
+            return None;
+        }
+        Some(json!({"fallbackCount":fallbacks.len()}))
+    }).collect::<Option<Vec<_>>>()?;
+    Some(json!({"stallPolicy":stall,"stages":stages}))
+}
+
 impl ServerActor {
     pub(super) async fn native_execution_plans(&self, client_id: u64, payload: &Value) -> HostResult<Value> {
         use super::client_delivery::LocalClientRole;
@@ -19,6 +43,21 @@ impl ServerActor {
             return Err(HostError::format("Invalid execution plans workspace"));
         }
         let workspace = require_string(payload, "workspace")?;
+        if payload["includeStages"].as_bool() == Some(true) {
+            let rows = self.runtime_store.native_execution_policy_rows(&workspace)
+                .await.map_err(state_error)?
+                .ok_or_else(|| HostError::state("Execution plans workspace is unavailable."))?;
+            let has_more = rows.len() > 24;
+            let plans: Vec<_> = rows.into_iter().take(24).map(|(status, policy)| {
+                json!({"status":status,"detail":policy.as_deref().and_then(native_stage_detail)})
+            }).collect();
+            return Ok(json!({
+                "kind": "nativeExecutionPlansV2",
+                "workspace": workspace,
+                "plans": plans,
+                "hasMore": has_more,
+            }));
+        }
         let (draft, approved, rejected) = self.runtime_store
             .native_execution_policy_counts(&workspace).await.map_err(state_error)?
             .ok_or_else(|| HostError::state("Execution plans workspace is unavailable."))?;
@@ -192,6 +231,25 @@ mod snapshot_tests {
         }
         assert_eq!(actor.handle_orchestration_request(1, 1, method, &json!({"workspace":"one"})).await.unwrap(),
             Some(json!({"kind":"nativeExecutionPlansV1","workspace":"one","draft":1,"approved":1,"rejected":0})));
+        let policy = json!({"version":1,"stallPolicy":"ask","stages":[
+            {"id":"private-id","title":"private title","profile":"private profile",
+             "fallbacks":["private fallback"],"command":"private command"}
+        ]});
+        sqlx::query("UPDATE orchestrationCoordinatorRuns SET execution_policy=? WHERE id='a'")
+            .bind(policy.to_string()).execute(actor.runtime_store.pool()).await.unwrap();
+        let detail = json!({"workspace":"one","includeStages":true});
+        let response = actor.native_execution_plans(1, &detail).await.unwrap();
+        assert_eq!(response, json!({
+            "kind":"nativeExecutionPlansV2","workspace":"one","hasMore":false,
+            "plans":[{"status":"approved","detail":null},
+                {"status":"draft","detail":{"stallPolicy":"ask","stages":[{"fallbackCount":1}]}}]
+        }));
+        for client in [2,3] {
+            assert_eq!(actor.handle_orchestration_request(client, 1, method, &detail)
+                .await.unwrap_err().outcome_class(), OutcomeClass::Unauthorized);
+        }
+        assert_eq!(actor.native_execution_plans(1, &json!({"workspace":"empty","includeStages":true})).await.unwrap(),
+            json!({"kind":"nativeExecutionPlansV2","workspace":"empty","hasMore":false,"plans":[]}));
         assert_eq!(actor.native_execution_plans(1, &json!({"workspace":"empty"})).await.unwrap(),
             json!({"kind":"nativeExecutionPlansV1","workspace":"empty","draft":0,"approved":0,"rejected":0}));
     }

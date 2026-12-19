@@ -69,6 +69,33 @@ impl RuntimeStore {
         .await?)
     }
 
+    /// Bounded local stage overview. Archived/missing differs from empty;
+    /// oversized policy text is not materialized by the driver.
+    pub async fn native_execution_policy_rows(
+        &self,
+        workspace_id: &str,
+    ) -> Result<Option<Vec<(String, Option<String>)>>> {
+        let rows = sqlx::query_as::<_, (Option<String>, Option<String>)>(
+            "SELECT p.execution_policy_status,
+                    CASE WHEN length(CAST(p.execution_policy AS BLOB)) <= 65536
+                         THEN p.execution_policy END
+             FROM workspaces w
+             LEFT JOIN orchestrationCoordinatorRuns p
+               ON p.workspace_id = w.id AND p.execution_policy_status IN ('draft','approved','rejected')
+             WHERE w.id = ?1 AND w.archivedAt IS NULL
+             ORDER BY p.created_at DESC, p.id DESC LIMIT 25"
+        )
+        .bind(workspace_id)
+        .fetch_all(self.pool())
+        .await?;
+        if rows.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(rows.into_iter().filter_map(|(status, policy)| {
+            status.map(|status| (status, policy))
+        }).collect()))
+    }
+
     /// A single ordered read of the policy-bearing runs, including finished
     /// runs and rejected policies just as the legacy review screen did.
     pub async fn list_orchestration_run_policies(
