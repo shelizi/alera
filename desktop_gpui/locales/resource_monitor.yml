@@ -1,4 +1,19 @@
 _version: 2
+"Expand Project":
+  en: "Expand Project"
+  zh-TW: "展開專案"
+  zh-CN: "展开项目"
+  ja: "プロジェクトを展開"
+"Collapse Project":
+  en: "Collapse Project"
+  zh-TW: "收合專案"
+  zh-CN: "折叠项目"
+  ja: "プロジェクトを折りたたむ"
+"Focus Terminal":
+  en: "Focus Terminal"
+  zh-TW: "切換至終端"
+  zh-CN: "切换到终端"
+  ja: "ターミナルに切り替える"
 "Resource Manager":
   en: "Resource Manager"
   zh-TW: "資源管理員"

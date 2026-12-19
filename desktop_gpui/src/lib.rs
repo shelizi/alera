@@ -14,6 +14,7 @@ pub mod agent_windows_notifications;
 pub mod ai_commit_bridge;
 pub mod reading_diff;
 pub mod resource_monitor;
+pub mod resource_navigation;
 pub mod text_action_bridge;
 pub mod edition;
 pub mod native_updates;

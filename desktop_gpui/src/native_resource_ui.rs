@@ -3,6 +3,7 @@ use alera_gpui_desktop::native_i18n::tr;
 use alera_gpui_desktop::resource_monitor::{
     memory, PersistedTerminalCheck, PersistedTerminalCounts, Snapshot, Usage,
 };
+use alera_gpui_desktop::resource_navigation::{ProjectDisclosure, ResourceTabFocus};
 use std::time::Instant;
 
 #[derive(Default)]
@@ -16,6 +17,7 @@ pub(super) struct Monitor {
     assessment_epoch: u64,
     assessment_scope: Option<(u64, String)>,
     persisted: PersistedTerminalCheck,
+    projects: ProjectDisclosure,
 }
 
 fn cpu(usage: &Usage, s: &Snapshot) -> String {
@@ -161,6 +163,43 @@ impl Workbench {
         }
         self.refresh_resources(cx);
         cx.notify();
+    }
+
+    fn focus_resource_terminal(
+        &mut self,
+        target: &ResourceTabFocus,
+        panel_epoch: u64,
+        project: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let m = &self.monitor;
+        if !m.open || m.assessment_epoch != panel_epoch || m.projects.is_collapsed(project) {
+            return;
+        }
+        let Some((generation, workspace)) = self.resource_assessment_scope() else {
+            return;
+        };
+        let Some(snapshot) = m.sample.as_ref().filter(|_| {
+            m.assessment_scope
+                .as_ref()
+                .is_some_and(|scope| scope.0 == generation && scope.1 == workspace)
+        }) else {
+            return;
+        };
+        let Some(id @ WorkbenchTabIdentity::Host(host)) = target.resolve(
+            snapshot,
+            &workspace,
+            generation,
+            &self.terminals,
+            &self.mixed_panes,
+        ) else {
+            return;
+        };
+        // The general focus path also handles detached windows. Never reach that branch here.
+        if !self.host_tab_is_detached(host) && self.mixed_tabs.contains(id) {
+            self.focus_mixed_tab(id, window, cx);
+        }
     }
 
     pub(super) fn resource_chip(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -461,18 +500,54 @@ impl Workbench {
             .collect();
         let cpu = m.by_cpu && !s.warming;
         let tree = s.groups(|id| workspaces.get(id).map(|w| w.project_id.as_str()), cpu);
+        let panel_epoch = m.assessment_epoch;
+        let collected_at = s.collected_at;
+        let focus_scope = scope
+            .as_ref()
+            .filter(|scope| m.assessment_scope.as_ref() == Some(*scope));
         for (id, project) in tree.sorted(cpu) {
             let name =
                 projects
                     .get(id)
                     .copied()
                     .unwrap_or(if id.is_empty() { "Other" } else { id });
-            body = body.child(row(
-                name.to_string(),
-                None,
-                &project.usage,
-                project.measured,
-            ));
+            let collapsed = m.projects.is_collapsed(id);
+            let project_id = id.to_owned();
+            let label = t(if collapsed {
+                "Expand Project"
+            } else {
+                "Collapse Project"
+            });
+            body = body.child(
+                row(name.to_string(), None, &project.usage, project.measured).child(
+                    native_components::action_button(
+                        format!("resource-project:{id}"),
+                        label.clone(),
+                        false,
+                        false,
+                    )
+                    .small()
+                    .tooltip(format!("{label}: {name}"))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        let monitor = &mut view.monitor;
+                        if monitor.open
+                            && monitor.assessment_epoch == panel_epoch
+                            && monitor
+                                .sample
+                                .as_ref()
+                                .is_some_and(|s| s.collected_at == collected_at)
+                        {
+                            monitor
+                                .projects
+                                .set_collapsed(project_id.clone(), !collapsed);
+                            cx.notify();
+                        }
+                    })),
+                ),
+            );
+            if collapsed {
+                continue;
+            }
             for (workspace, group) in project.sorted(cpu) {
                 let name = workspaces
                     .get(workspace)
@@ -489,12 +564,50 @@ impl Workbench {
                         .get(&(&r.session_id, &r.workspace_id, &r.tab_id))
                         .copied()
                         .unwrap_or("Terminal");
-                    body = body.child(row(
+                    let session_row = row(
                         format!("      ↳ {agent} · {}", r.tab_id),
                         r.shell_pid,
                         &r.usage,
                         r.measured,
-                    ));
+                    );
+                    let focus = focus_scope.and_then(|(generation, workspace)| {
+                        ResourceTabFocus::capture(
+                            s,
+                            r,
+                            workspace,
+                            *generation,
+                            &self.terminals,
+                            &self.mixed_panes,
+                        )
+                    });
+                    body = body.child(session_row.when_some(focus, |line, target| {
+                        let project = id.to_owned();
+                        let label = t("Focus Terminal");
+                        line.child(
+                            native_components::action_button(
+                                format!(
+                                    "resource-focus:{:?}",
+                                    (&r.workspace_id, &r.tab_id, &r.session_id)
+                                ),
+                                label.clone(),
+                                false,
+                                false,
+                            )
+                            .small()
+                            .tooltip(format!("{label}: {}", r.tab_id))
+                            .on_click(cx.listener(
+                                move |view, _, window, cx| {
+                                    view.focus_resource_terminal(
+                                        &target,
+                                        panel_epoch,
+                                        &project,
+                                        window,
+                                        cx,
+                                    );
+                                },
+                            )),
+                        )
+                    }));
                 }
             }
         }
