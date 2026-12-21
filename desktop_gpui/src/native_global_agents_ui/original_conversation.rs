@@ -2,8 +2,6 @@
 
 use super::*;
 
-const ORIGINAL_CONVERSATION_LIMIT: usize = 360;
-
 /// Add older messages without rebuilding the measured layout of surviving
 /// messages. An existing logical reading anchor follows the same message;
 /// when the retained-window cap evicts that message, clamp to the last row.

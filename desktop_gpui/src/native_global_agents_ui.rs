@@ -1588,6 +1588,8 @@ pub(super) struct OriginalConversationMessage {
     timestamp: Option<String>,
 }
 
+const ORIGINAL_CONVERSATION_LIMIT: usize = 360;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct GlobalAgentPromptTarget {
     handle: String,
