@@ -14,6 +14,12 @@ use std::{
     collections::BTreeSet,
     hash::{Hash, Hasher},
 };
+mod bots;
+use bots::{bot_text, BotWorktreeNavigation, NativeBots};
+
+pub(super) fn bots_label(locale: UiLocale) -> String {
+    bot_text(locale, "Bots")
+}
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 #[path = "native_management_agent_smoke.rs"]
 mod smoke;
@@ -22,6 +28,7 @@ mod smoke;
 enum Mode {
     Chat,
     Sessions,
+    Bots,
     Create,
     Rename,
     Settings,
@@ -89,6 +96,7 @@ struct PendingSend {
     started: Instant,
 }
 pub(super) struct NativeManagementPanel {
+    bots: NativeBots,
     locale: UiLocale,
     relay: ManagementRelay,
     attention: ManagementAttention,
@@ -99,6 +107,7 @@ pub(super) struct NativeManagementPanel {
     mode: Mode,
     busy: bool,
     polling: bool,
+    exact_bot_selection: bool,
     fresh: bool,
     epoch: u64,
     list_due: bool,
@@ -473,6 +482,8 @@ impl NativeManagementPanel {
         Self {
             locale,
             relay,
+            bots: NativeBots::default(),
+            exact_bot_selection: false,
             attention: ManagementAttention::default(),
             attention_polling: false,
             last_attention: None,
@@ -546,12 +557,13 @@ impl NativeManagementPanel {
         self.quick_agent_choices = None;
         self.config_menu = false;
         self.session_options_open = false;
-        if !self.open && self.mode == Mode::Receipts {
+        if !self.open && matches!(self.mode, Mode::Receipts | Mode::Bots) {
             self.mode = Mode::Chat;
             self.receipt_page = Value::Null;
             self.receipt_back.clear();
         }
         if self.open {
+            self.exact_bot_selection = false;
             self.list_due = true;
             self.history_due = true;
             if let Some(target) = self.attention.target() {
@@ -651,9 +663,15 @@ impl NativeManagementPanel {
         );
     }
     fn select(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        self.select_with_policy(id, false, cx);
+    }
+
+    fn select_with_policy(&mut self, id: Option<String>, exact: bool, cx: &mut Context<Self>) {
         self.quick_agent_choices = None;
         self.session_options_open = false;
-        if self.selected != id {
+        let policy_changed = self.exact_bot_selection != exact;
+        self.exact_bot_selection = exact;
+        if self.selected != id || policy_changed {
             self.pending_send = None;
             self.config_menu = false;
             self.focus_new_draft = None;
@@ -869,7 +887,7 @@ impl NativeManagementPanel {
     }
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.schedule_markdown_highlighting(cx);
-        if !self.open || self.busy || self.polling || self.attention_polling {
+        if !self.open || self.mode == Mode::Bots || self.busy || self.polling || self.attention_polling {
             return;
         }
         if self
@@ -906,12 +924,17 @@ impl NativeManagementPanel {
             .unwrap_or_default();
         let relay = self.relay.clone();
         let include = self.include_archived;
+        let exact = self.exact_bot_selection;
         let epoch = self.epoch;
         self.polling = true;
         cx.spawn(async move |owner, cx| {
             let result = cx
                 .background_spawn(async move {
-                    management_center::poll(&relay, selected, include, list, cache, history)
+                    if exact {
+                        management_center::poll_exact(&relay, selected, include, list, cache, history)
+                    } else {
+                        management_center::poll(&relay, selected, include, list, cache, history)
+                    }
                 })
                 .await;
             let _ = owner.update(cx, |panel, cx| {
@@ -3735,6 +3758,7 @@ impl Render for NativeManagementPanel {
             .min((f32::from(viewport.width) - 16.).max(1.));
         let h = (if self.expanded { 760.0_f32 } else { 520.0 })
             .min((f32::from(viewport.height) - STATUS_BAR_HEIGHT - 20.).max(1.));
+        let bots_mode = self.mode == Mode::Bots;
         let mut panel = div()
             .id("native-management-panel")
             .absolute()
@@ -3766,9 +3790,19 @@ impl Render for NativeManagementPanel {
                             .min_w_0()
                             .truncate()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(self.t("Management Agent")),
+                            .child(if bots_mode { bot_text(self.locale, "Bots") } else { self.t("Management Agent") }),
                     )
-                    .child(
+                    .when(self.bots.bridge.is_some(), |header| header.child(
+                        native_components::compact_action(
+                            "management-bots-mode",
+                            bot_text(self.locale, if bots_mode { "Sessions" } else { "Bots" }),
+                            !self.busy && self.pending_send.is_none(),
+                        ).on_click(cx.listener(|panel, _, _, cx| {
+                            if panel.mode == Mode::Bots { panel.leave_bots_mode(cx); }
+                            else { panel.enter_bots_mode(cx); }
+                        }))
+                    ))
+                    .when(!bots_mode, |header| header.child(
                         icon_button(
                             "management-refresh",
                             UiIcon::Refresh,
@@ -3782,8 +3816,8 @@ impl Render for NativeManagementPanel {
                             panel.last_sync_failure = None;
                             panel.refresh(cx);
                         })),
-                    )
-                    .child(
+                    ))
+                    .when(!bots_mode, |header| header.child(
                         icon_button(
                             "management-new",
                             UiIcon::Add,
@@ -3792,8 +3826,8 @@ impl Render for NativeManagementPanel {
                         )
                         .disabled(self.busy)
                         .on_click(cx.listener(|panel, _, _, cx| panel.create_quick(cx))),
-                    )
-                    .child(
+                    ))
+                    .when(!bots_mode, |header| header.child(
                         icon_button(
                             "management-settings",
                             UiIcon::Settings,
@@ -3804,7 +3838,7 @@ impl Render for NativeManagementPanel {
                         .on_click(
                             cx.listener(|panel, _, _, cx| panel.open_form(Mode::Settings, cx)),
                         ),
-                    )
+                    ))
                     .child(
                         icon_button(
                             "management-expand",
@@ -3830,6 +3864,9 @@ impl Render for NativeManagementPanel {
                             .on_click(cx.listener(|panel, _, _, cx| panel.toggle(cx))),
                     ),
             );
+        if bots_mode {
+            return panel.child(self.render_bots_mode(cx)).into_any_element();
+        }
         if self.busy {
             panel = panel.child(
                 div()
@@ -3964,6 +4001,16 @@ impl Render for NativeManagementPanel {
     }
 }
 impl Workbench {
+    pub(super) fn open_management_bots(&mut self, cx: &mut Context<Self>) {
+        self.ensure_management_panel(cx);
+        if let Some(panel) = &self.management_panel {
+            panel.update(cx, |panel, cx| panel.enter_bots_mode(cx));
+        } else {
+            self.model.set_status(bot_text(self.settings_menu_locale, "A running Runtime Host is required."));
+        }
+        cx.notify();
+    }
+
     pub(super) fn ensure_management_panel(&mut self, cx: &mut Context<Self>) {
         let Some(bridge) = self.runtime_bridge.clone() else {
             self.management_panel = None;
@@ -3975,8 +4022,15 @@ impl Workbench {
             .is_none_or(|panel| !bridge.owns_management_relay(&panel.read(cx).relay))
         {
             let panel = cx.new(|cx| {
-                NativeManagementPanel::new(bridge.management_relay(), self.settings_menu_locale, cx)
+                let mut panel = NativeManagementPanel::new(bridge.management_relay(), self.settings_menu_locale, cx);
+                panel.bots.bridge = Some(bridge.clone());
+                panel
             });
+            cx.subscribe(&panel, |view, panel, event: &BotWorktreeNavigation, cx| {
+                if view.runtime_bridge.as_ref().is_some_and(|bridge| bridge.owns_management_relay(&panel.read(cx).relay)) {
+                    view.switch_workspace_without_terminal(event.0.clone(), cx);
+                }
+            }).detach();
             cx.subscribe(&panel, |_, _, _: &ManagementAttentionChanged, cx| {
                 cx.notify()
             })
@@ -4007,6 +4061,13 @@ impl Workbench {
                     false,
                 )
                 .on_click(cx.listener(|view, _, _, cx| view.toggle_management_panel(cx))),
+            )
+            .child(
+                native_components::compact_action(
+                    "native-management-bots-dock",
+                    bot_text(self.settings_menu_locale, "Bots"),
+                    self.runtime_bridge.is_some(),
+                ).on_click(cx.listener(|view, _, _, cx| view.open_management_bots(cx)))
             )
             .when(pending > 0, |d| {
                 d.child(div().text_xs().child(format!("P{pending}")))

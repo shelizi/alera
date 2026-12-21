@@ -1,0 +1,99 @@
+use super::*;
+pub(in crate::native_management_agent_ui) fn bot_text(locale: UiLocale, source: &str) -> String {
+    let index = match locale {
+        UiLocale::English => return source.to_owned(),
+        UiLocale::TraditionalChinese => 0,
+        UiLocale::SimplifiedChinese => 1,
+        UiLocale::Japanese => 2,
+    };
+    let translations = match source {
+        "Bots" => ["機器人", "机器人", "ボット"],
+        "New Bot" => ["新增機器人", "新建机器人", "ボットを追加"],
+        "Bot Name" => ["機器人名稱", "机器人名称", "ボット名"],
+        "Purpose (Local Notes)" => [
+            "用途（本機備註）",
+            "用途（本机备注）",
+            "目的（ローカルメモ）",
+        ],
+        "Refresh Bots" => ["重新整理機器人", "刷新机器人", "ボットを更新"],
+        "Archive Bot" => ["封存機器人", "归档机器人", "ボットをアーカイブ"],
+        "Import Classic Bots" => [
+            "匯入 Classic 機器人",
+            "导入 Classic 机器人",
+            "Classic のボットを取り込む",
+        ],
+        "Link Existing Session" => [
+            "連結既有工作階段",
+            "关联现有会话",
+            "既存セッションを関連付ける",
+        ],
+        "New Session" => ["新增工作階段", "新建会话", "セッションを追加"],
+        "Create Stopped Session" => [
+            "建立未啟動的工作階段",
+            "创建未启动的会话",
+            "停止中のセッションを作成",
+        ],
+        "Session Not Verified" => ["工作階段未驗證", "会话未验证", "セッション未確認"],
+        "Choose Worktree" => ["選擇工作樹", "选择工作树", "ワークツリーを選択"],
+        "Go to Worktree" => ["前往工作樹", "转到工作树", "ワークツリーへ移動"],
+        "Clear Worktree" => [
+            "清除工作樹捷徑",
+            "清除工作树快捷方式",
+            "ワークツリーのリンクを解除",
+        ],
+        "Unlink" => ["解除連結", "取消关联", "関連付けを解除"],
+        "Close Picker" => ["關閉選單", "关闭选单", "選択を閉じる"],
+        "No active Bots." => [
+            "沒有未封存的機器人。",
+            "没有未归档的机器人。",
+            "アクティブなボットがありません。",
+        ],
+        "A worktree bookmark only changes the view." => [
+            "工作樹捷徑只切換畫面。",
+            "工作树快捷方式只切换界面。",
+            "ワークツリーへのリンクは表示のみを切り替えます。",
+        ],
+        "A running Runtime Host is required." => [
+            "需要運行中的 Runtime Host。",
+            "需要运行中的 Runtime Host。",
+            "実行中の Runtime Host が必要です。",
+        ],
+        "Cannot read local Bot profiles." => [
+            "無法讀取本機機器人設定。",
+            "无法读取本机机器人设置。",
+            "ローカルのボット設定を読み込めません。",
+        ],
+        "Host sessions could not be verified." => [
+            "無法驗證 Host 工作階段。",
+            "无法验证 Host 会话。",
+            "Host のセッションを確認できませんでした。",
+        ],
+        "Host worktrees could not be verified." => [
+            "無法驗證 Host 工作樹。",
+            "无法验证 Host 工作树。",
+            "Host のワークツリーを確認できませんでした。",
+        ],
+        "Host providers could not be verified." => [
+            "無法驗證 Host 提供者。",
+            "无法验证 Host 提供方。",
+            "Host のプロバイダーを確認できませんでした。",
+        ],
+        "Bot changes could not be saved." => [
+            "無法儲存機器人變更。",
+            "无法保存机器人修改。",
+            "ボットの変更を保存できませんでした。",
+        ],
+        "Session creation was not confirmed. Retry the same request." => [
+            "尚未確認已建立工作階段。請重試同一個請求。",
+            "尚未确认创建会话。请重试同一请求。",
+            "セッションの作成を確認できません。同じ要求を再試行してください。",
+        ],
+        "This worktree is no longer available." => [
+            "這個工作樹已無法使用。",
+            "此工作树已不可用。",
+            "このワークツリーは利用できなくなりました。",
+        ],
+        _ => return tr(locale, source),
+    };
+    translations[index].to_owned()
+}

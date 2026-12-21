@@ -816,6 +816,7 @@ pub fn poll(
 pub fn poll_exact(
     relay: &ManagementRelay,
     selected: Option<String>,
+    include_archived: bool,
     refresh_list: bool,
     cache: ManagementCache,
     refresh_history: bool,
@@ -823,7 +824,7 @@ pub fn poll_exact(
     poll_selection(
         |method, payload| relay.request(method, payload),
         selected,
-        false,
+        include_archived,
         refresh_list,
         cache,
         refresh_history,
@@ -880,7 +881,10 @@ fn poll_selection(
         if session_id.as_ref().is_none_or(|s| {
             !list
                 .iter()
-                .any(|row| row["record"]["id"].as_str() == Some(s))
+                .any(|row| {
+                    row["record"]["id"].as_str() == Some(s)
+                        && (allow_fallback || row["record"]["archived"] == false)
+                })
         }) {
             session_id = if allow_fallback {
                 list.first().and_then(|row| row["record"]["id"].as_str()).map(str::to_owned)
@@ -1095,21 +1099,24 @@ mod tests {
     fn bot_selection_does_not_request_a_different_sessions_status() {
         let saved = uuid();
         let other = uuid();
-        let result = poll_selection(
-            |method, _| {
-                assert_eq!(method, "sessions");
-                Ok(json!({"items":[{"record":{"id":other,"archived":false}}]}))
-            },
-            Some(saved),
-            false,
-            true,
-            ManagementCache::default(),
-            true,
-            false,
-        ).unwrap();
-        assert!(result.session_id.is_none());
-        assert!(result.view.is_none());
-        assert_eq!(result.sessions.unwrap().len(), 1);
+        for (id, archived) in [(&other, false), (&saved, true)] {
+            let result = poll_selection(
+                |method, payload| {
+                    assert_eq!(method, "sessions");
+                    assert_eq!(payload["includeArchived"], true);
+                    Ok(json!({"items":[{"record":{"id":id,"archived":archived}}]}))
+                },
+                Some(saved.clone()),
+                true,
+                true,
+                ManagementCache::default(),
+                true,
+                false,
+            ).unwrap();
+            assert!(result.session_id.is_none());
+            assert!(result.view.is_none());
+            assert_eq!(result.sessions.unwrap().len(), 1);
+        }
     }
 
     #[test]

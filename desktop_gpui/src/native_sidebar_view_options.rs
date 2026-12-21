@@ -242,6 +242,13 @@ impl Workbench {
             .flex()
             .flex_col()
             .gap_2()
+            .child(
+                action_button("projects-open-bots", crate::native_management_agent_ui::bots_label(self.settings_menu_locale), false, false)
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        window.close_dialog(cx);
+                        view.open_management_bots(cx);
+                    })),
+            )
             // Match Classic's grouped project layout: compact, independent
             // dropdown rows with the selected value at the trailing edge.
             .child(self.render_sidebar_sort_row("project", "Sort Projects By", cx))

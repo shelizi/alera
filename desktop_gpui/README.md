@@ -81,6 +81,16 @@ may cache the prior icon; restart the application and refresh the relevant
 shortcut/taskbar pin before attributing a stale graphic to the binary.
 macOS app-bundle icon packaging remains a separate distribution concern.
 
+## GPUI Bots
+
+Open **Bots** from the status bar, the Management Agent header, or **Projects → View Options**. GPUI uses the existing Projects tree unchanged; it does not yet provide the dedicated Classic-style Bots tab in the left sidebar.
+
+Bots group existing Management Agent sessions using a local name and purpose. Archiving a Bot or unlinking a session does not stop or delete a Host session. Explicitly choose an available provider to create a stopped session with MCP off. Opening a linked session opens that exact session, never a similarly named one. No Bot action starts an Agent or sends its notes.
+
+Use **Choose Worktree** to bookmark an exact registered local Project/Worktree for a linked session. **Go to Worktree** switches the view without creating a Terminal or changing where the Agent runs. An archived, removed, or replaced worktree is never substituted.
+
+**Import Classic Bots** copies a compatible snapshot to an empty GPUI profile when it finds Classic metadata for the same Runtime Host directory. GPUI and Classic write separate Bot metadata files to prevent one app overwriting the other. Their Host sessions are shared, not their copies of Bot notes or bookmarks.
+
 ## Host-backed Project Settings editing (S07/S08)
 
 **Settings → Projects → Project Settings** reads the selected registered
