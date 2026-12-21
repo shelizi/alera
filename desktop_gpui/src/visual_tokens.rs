@@ -768,6 +768,19 @@ mod tests {
     }
 
     #[test]
+    fn search_sidebar_keeps_scope_mutation_behind_replace_guard_and_reuses_snapshot() {
+        let source = include_str!("native_workbench_search_render.rs");
+        let search = source.split_once(r#".id("right-search-panel")"#).unwrap().1;
+        assert!(search.contains(r#".key_context("AleraGpuiSearch")"#));
+        assert!(search.contains("this.content_request = this.content_request.wrapping_add(1)"));
+        assert!(search.contains("if this.workspace_replace.is_none() && this.content_search_scope != next"));
+        assert!(search.contains(".when(self.workspace_replace.is_some(), |button| button.hidden())"));
+        assert!(search.contains("self.render_workspace_replace_panel(cx)"));
+        assert!(search.contains("self.render_grouped_content_results(content_results, search_generation, content_search_all, cx)"));
+        assert!(search.contains(".when(content_no_results, |results|"));
+    }
+
+    #[test]
     fn right_sidebar_constructs_only_the_selected_content_panel() {
         let source = include_str!("main.rs");
         for view in ["Explorer", "Search", "PullRequests", "AgentContext"] {
@@ -791,7 +804,9 @@ mod tests {
         let explorer = source.split(".id(\"right-explorer-panel\")").nth(1).unwrap()
             .split("RightSidebarView::Search, |sidebar| sidebar.child(").next().unwrap();
         assert!(!explorer.contains(".id(\"right-search-header\")"));
-        assert!(source.contains(".id(\"right-search-panel\")"));
+        let search = source.split_once(".when(self.right_sidebar_view == RightSidebarView::Search, |sidebar| sidebar.child(").unwrap().1;
+        assert!(search.trim_start().starts_with("self.render_content_search_panel(search_generation, cx)"));
+        assert!(include_str!("native_workbench_search_render.rs").contains(".id(\"right-search-panel\")"));
         assert!(source.contains("self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Git && !self.scoped_git.active() && git_graph_open"));
         let graph = source.split_once(".id(\"git-graph-panel\")").expect("Git history footer").1
             .split_once(".id(\"right-sidebar-rail\")").expect("sidebar boundary").0;
