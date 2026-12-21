@@ -228,6 +228,24 @@ mod settings_number_tests {
     use super::{classic_numeric_neighbors, NumberSettingSpec, StepAction};
 
     #[test]
+    fn gpui_refactor_numeric_protocol_keeps_units_and_legacy_step_direction() {
+        let spec = NumberSettingSpec {
+            path: "terminal.hostScrollbackBytes",
+            step: 1.0,
+            min: 1.0,
+            max: 256.0,
+            integer: true,
+        };
+        let saved = spec.display_value(256_000_000.0);
+        assert_eq!(saved, 256.0);
+        assert_eq!(spec.json(saved).as_u64(), Some(256_000_000));
+        assert_eq!(spec.step_from(258.0, StepAction::Decrement), 257.0);
+        assert_eq!(spec.step_from(258.0, StepAction::Increment), 258.0);
+        assert_eq!(spec.step_from(0.0, StepAction::Decrement), 0.0);
+        assert_eq!(spec.step_from(0.0, StepAction::Increment), 1.0);
+    }
+
+    #[test]
     fn typed_numeric_settings_reject_invalid_partial_and_out_of_range_values() {
         let spec = NumberSettingSpec { path: "editor.tabSize", step: 1.0, min: 1.0, max: 8.0, integer: true };
         for invalid in ["", "-", "NaN", "inf", "0", "9", "2.5", "1.001"] {

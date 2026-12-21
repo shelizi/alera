@@ -68,6 +68,24 @@ mod native_select_binding_tests {
     use super::*;
 
     #[test]
+    fn gpui_refactor_selector_preserves_catalog_order_and_searches_value_and_label() {
+        let choices = settings_select_choices(
+            "retired",
+            [
+                ("midnight-nightly".to_owned(), "Midnight blue".into()),
+                ("dawn-stable".to_owned(), "Morning orange".into()),
+            ],
+        );
+        assert_eq!(
+            choices.iter().map(|choice| choice.value.as_str()).collect::<Vec<_>>(),
+            ["retired", "midnight-nightly", "dawn-stable"],
+        );
+        assert!(choices[0].disabled());
+        assert!(choices[1].matches("BLUE nightly"));
+        assert!(!choices[2].matches("BLUE nightly"));
+    }
+
+    #[test]
     fn theme_search_matches_case_insensitive_multiple_terms() {
         let choice = SettingsSelectChoice {
             value: "GitHub Dark Dimmed".into(),
