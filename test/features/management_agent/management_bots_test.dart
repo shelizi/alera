@@ -2,8 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:alera/src/features/management_agent/application/management_bot_navigation.dart';
+import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
 import 'package:alera/src/features/management_agent/application/management_bots_store.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bots_pane.dart';
+import 'package:alera/src/features/projects/domain/project.dart';
+import 'package:alera/src/features/workbench/application/workbench_state.dart';
+import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:flutter/material.dart';
@@ -76,7 +80,121 @@ final class _Host implements RuntimeHostClient {
   }
 }
 
+final _date = DateTime.utc(2026);
+final _first = _choice('project-a', 'tree-a', '/first');
+final _second = _choice('project-b', 'tree-b', '/second');
+
+ManagementBotWorktreeChoice _choice(String projectId, String id, String path) =>
+    (
+      project: Project(
+        id: projectId,
+        name: 'Duplicate Project',
+        repoPath: path,
+        createdAt: _date,
+        updatedAt: _date,
+      ),
+      workspace: Workspace(
+        id: id,
+        projectId: projectId,
+        name: 'Same Worktree',
+        path: path,
+        createdAt: _date,
+        updatedAt: _date,
+        kind: WorkspaceKind.linked,
+        status: WorkspaceStatus.active,
+        instanceId: 'instance-$id',
+      ),
+    );
+
 void main() {
+  test(
+    'bookmarks resolve by project, workspace, host and instance, not name',
+    () {
+      final a = _first;
+      final b = _second;
+      final target = ManagementBotWorktree.fromWorkspace(b.workspace);
+      final state = WorkbenchState(
+        bootstrapped: true,
+        projects: [a.project, b.project],
+        workspacesByProject: {
+          a.project.id: [a.workspace],
+          b.project.id: [b.workspace],
+        },
+        activeProjectId: a.project.id,
+        activeWorkspaceId: a.workspace.id,
+      );
+      expect(
+        resolveManagementBotWorktree(
+          managementBotWorktreeChoices(state),
+          target,
+        ),
+        b,
+      );
+      final replaced = b.workspace.copyWith(instanceId: 'new-instance');
+      final archived = b.workspace.copyWith(archivedAt: _date);
+      for (final workspace in [
+        replaced,
+        archived,
+        b.workspace.copyWith(status: WorkspaceStatus.removed),
+        b.workspace.copyWith(hostId: 'another-host'),
+      ]) {
+        final changed = state.copyWith(
+          workspacesByProject: {
+            a.project.id: [a.workspace],
+            b.project.id: [workspace],
+          },
+        );
+        expect(
+          resolveManagementBotWorktree(
+            managementBotWorktreeChoices(changed),
+            target,
+          ),
+          isNull,
+        );
+      }
+      expect(resolveManagementBotWorktree([a], target), isNull);
+      expect(
+        managementBotWorktreeChoices(state.copyWith(bootstrapped: false)),
+        isEmpty,
+      );
+      final ambiguous = state.copyWith(
+        workspacesByProject: {
+          a.project.id: [a.workspace, b.workspace],
+          b.project.id: [b.workspace],
+        },
+      );
+      expect(
+        resolveManagementBotWorktree(
+          managementBotWorktreeChoices(ambiguous),
+          target,
+        ),
+        isNull,
+      );
+    },
+  );
+
+  test(
+    'existing v1 profiles load without bookmarks and reject unattached targets',
+    () {
+      final target = ManagementBotWorktree.fromWorkspace(_second.workspace);
+      expect(ManagementBot.fromJson(bot.toJson()).worktreesBySession, isEmpty);
+      final raw = {
+        ...bot.toJson(),
+        'worktreesBySession': {otherId: target.toJson()},
+      };
+      expect(() => ManagementBot.fromJson(raw), throwsFormatException);
+      expect(
+        () => ManagementBot.fromJson({
+          ...raw,
+          'worktreesBySession': {
+            oldId: {'path': '/other'},
+          },
+        }),
+        throwsFormatException,
+      );
+    },
+  );
+
   test(
     'local metadata survives reopen and archive, isolated per Host',
     () async {
@@ -86,10 +204,18 @@ void main() {
       final hostB = Directory('${temp.path}/b');
       final store = ManagementBotsStore(() async => hostA);
       expect(await store.load(), isEmpty);
-      await store.save([bot]);
+      final target = ManagementBotWorktree.fromWorkspace(_second.workspace);
+      final saved = bot.copyWith(worktreesBySession: {oldId: target});
+      await store.save([saved]);
       final reopened = ManagementBotsStore(() async => hostA);
-      expect((await reopened.load()).single.toJson(), bot.toJson());
-      final archived = bot.copyWith(archived: true, purpose: 'Changed');
+      expect((await reopened.load()).single.toJson(), saved.toJson());
+      expect(
+        (await reopened.load()).single.worktreesBySession[oldId]!.matches(
+          _second.workspace,
+        ),
+        isTrue,
+      );
+      final archived = saved.copyWith(archived: true, purpose: 'Changed');
       await reopened.save([archived]);
       expect((await store.load()).single.toJson(), archived.toJson());
       expect(await ManagementBotsStore(() async => hostB).load(), isEmpty);
@@ -168,4 +294,98 @@ void main() {
       'managementAgent.createSession',
     ]);
   });
+
+  testWidgets(
+    'explicit bookmark persists; opening uses the exact worktree or stops',
+    (tester) async {
+      final host = _Host();
+      final store = _MemoryStore();
+      final navigation = ManagementBotNavigation();
+      final container = ProviderContainer(
+        overrides: [runtimeHostClientProvider.overrideWithValue(host)],
+      );
+      addTearDown(container.dispose);
+      addTearDown(navigation.dispose);
+      var available = [_first, _second];
+      final opened = <String>[];
+      Widget page() => UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(
+            body: ManagementBotsPane(
+              store: store,
+              navigation: navigation,
+              worktrees: available,
+              isCurrentWorktree: (target) =>
+                  resolveManagementBotWorktree(available, target) != null,
+              onOpenWorktree: (target) async {
+                final choice = resolveManagementBotWorktree(available, target);
+                if (choice == null) return false;
+                opened.add(choice.workspace.id);
+                return true;
+              },
+            ),
+          ),
+        ),
+      );
+
+      final choose = find.byKey(
+        const ValueKey('management-bot-choose-worktree-$oldId'),
+      );
+      final open = find.byKey(
+        const ValueKey('management-bot-open-worktree-$oldId'),
+      );
+      await tester.pumpWidget(page());
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(choose);
+      await tester.tap(choose);
+      await tester.pumpAndSettle();
+      expect(find.text('/first'), findsOneWidget);
+      expect(find.text('/second'), findsOneWidget);
+      await tester.tap(find.text('/second'));
+      await tester.pumpAndSettle();
+      expect(
+        store.bots.single.worktreesBySession[oldId]!.matches(_second.workspace),
+        isTrue,
+      );
+      expect(opened, isEmpty);
+      expect(navigation.value, isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(page());
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(open);
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      expect(opened, ['tree-b']);
+      expect(navigation.value, isNull);
+
+      available = [_first];
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      expect(opened, ['tree-b']);
+      expect(find.text('Worktree is no longer available.'), findsOneWidget);
+      await tester.pumpWidget(page());
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextButton>(open).onPressed, isNull);
+      expect(
+        find.text('Saved worktree is unavailable. Choose another.'),
+        findsOneWidget,
+      );
+
+      await tester.ensureVisible(choose);
+      await tester.tap(choose);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Clear Worktree'));
+      await tester.pumpAndSettle();
+      expect(store.bots.single.worktreesBySession, isEmpty);
+      expect(open, findsNothing);
+      expect(opened, ['tree-b']);
+      expect(host.requests, [
+        'managementAgent.sessions',
+        'managementAgent.sessions',
+      ]);
+    },
+  );
 }

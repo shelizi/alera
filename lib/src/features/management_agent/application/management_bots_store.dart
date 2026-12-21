@@ -1,12 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
 import 'package:alera/src/shared/infra/storage/alera_support_directory.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
-/// A Classic-only local grouping. It carries no prompt, access grant, model
-/// override or working directory, and does not own the Host conversations.
+/// Local grouping and navigation metadata, with no access or execution scope.
 final class ManagementBot {
   const ManagementBot({
     required this.id,
@@ -14,6 +14,7 @@ final class ManagementBot {
     required this.purpose,
     this.archived = false,
     this.sessionIds = const [],
+    this.worktreesBySession = const {},
   });
 
   final String id;
@@ -21,6 +22,7 @@ final class ManagementBot {
   final String purpose;
   final bool archived;
   final List<String> sessionIds;
+  final Map<String, ManagementBotWorktree> worktreesBySession;
 
   static final _uuid = RegExp(
     r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
@@ -32,12 +34,14 @@ final class ManagementBot {
     String? purpose,
     bool? archived,
     List<String>? sessionIds,
+    Map<String, ManagementBotWorktree>? worktreesBySession,
   }) => ManagementBot(
     id: id,
     name: name ?? this.name,
     purpose: purpose ?? this.purpose,
     archived: archived ?? this.archived,
     sessionIds: sessionIds ?? this.sessionIds,
+    worktreesBySession: worktreesBySession ?? this.worktreesBySession,
   );
 
   Map<String, Object> toJson() => {
@@ -46,6 +50,10 @@ final class ManagementBot {
     'purpose': purpose,
     'archived': archived,
     'sessionIds': sessionIds,
+    if (worktreesBySession.isNotEmpty)
+      'worktreesBySession': worktreesBySession.map(
+        (id, target) => MapEntry(id, target.toJson()),
+      ),
   };
 
   static ManagementBot fromJson(Object? input) {
@@ -61,12 +69,28 @@ final class ManagementBot {
         !(input['sessionIds'] as List).every(validId)) {
       throw const FormatException('Invalid local Bot metadata.');
     }
+    final sessionIds = List<String>.unmodifiable(input['sessionIds'] as List);
+    final rawTargets = input['worktreesBySession'];
+    final targets = <String, ManagementBotWorktree>{};
+    if (rawTargets != null) {
+      if (rawTargets is! Map || !rawTargets.keys.every(sessionIds.contains)) {
+        throw const FormatException(
+          'Bot worktree destination has no linked session.',
+        );
+      }
+      for (final entry in rawTargets.entries) {
+        targets[entry.key as String] = ManagementBotWorktree.fromJson(
+          entry.value,
+        );
+      }
+    }
     return ManagementBot(
       id: input['id'] as String,
       name: input['name'] as String,
       purpose: input['purpose'] as String,
       archived: input['archived'] as bool,
-      sessionIds: List<String>.unmodifiable(input['sessionIds'] as List),
+      sessionIds: sessionIds,
+      worktreesBySession: Map.unmodifiable(targets),
     );
   }
 }

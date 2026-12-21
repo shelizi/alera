@@ -658,4 +658,15 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'Automation cancellation requested': '已要求取消自動化',
   'Waiting run resumed': '等待中的執行已繼續',
   'Waiting run extended': '已延長等待中的執行',
+  'Choose a Project and Worktree': '選擇專案與工作樹',
+  'No available worktrees.': '沒有可用的工作樹。',
+  'Clear Worktree': '清除工作樹',
+  'Saved worktree is unavailable. Choose another.': '已儲存的工作樹無法使用。請另選一個。',
+  'Choose Worktree': '選擇工作樹',
+  'Go to Worktree': '前往工作樹',
+  'Worktree is no longer available.': '該工作樹已無法使用。',
+  'Could not save the worktree destination.': '無法儲存工作樹目的地。',
+  'Could not open the worktree.': '無法開啟工作樹。',
+  'Saved worktrees are for navigation only. They do not change where an Agent runs.':
+      '儲存的工作樹僅供導覽，不會改變 Agent 的執行位置。',
 };

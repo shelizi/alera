@@ -23,6 +23,25 @@ class _ProjectWorkbenchSidebarState
     super.dispose();
   }
 
+  ManagementBotWorktreeChoice? _currentBotWorktree(
+    ManagementBotWorktree target,
+  ) => resolveManagementBotWorktree(
+    managementBotWorktreeChoices(ref.read(workbenchControllerProvider)),
+    target,
+  );
+
+  Future<bool> _openBotWorktree(ManagementBotWorktree target) async {
+    final choice = _currentBotWorktree(target);
+    if (choice == null) return false;
+    await ref
+        .read(workbenchControllerProvider.notifier)
+        .selectWorkspaceWithoutTerminal(
+          project: choice.project,
+          workspace: choice.workspace,
+        );
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final sidebar = ref.watch(
@@ -31,6 +50,7 @@ class _ProjectWorkbenchSidebarState
           activeProjectId: state.activeProjectId,
           activeTabIdByWorkspace: state.activeTabIdByWorkspace,
           activeWorkspaceId: state.activeWorkspaceId,
+          bootstrapped: state.bootstrapped,
           collapsed: state.collapsed,
           supportsSections: state.supportsSections,
           sections: state.sections,
@@ -51,6 +71,7 @@ class _ProjectWorkbenchSidebarState
       viewPrefs: sidebar.viewPrefs,
       activeProjectId: sidebar.activeProjectId,
       activeWorkspaceId: sidebar.activeWorkspaceId,
+      bootstrapped: sidebar.bootstrapped,
       activeTabIdByWorkspace: sidebar.activeTabIdByWorkspace,
       searchQuery: sidebar.searchQuery,
       collapsed: sidebar.collapsed,
@@ -144,6 +165,10 @@ class _ProjectWorkbenchSidebarState
                     child: ManagementBotsPane(
                       store: widget.botsStore!,
                       navigation: widget.botNavigation!,
+                      worktrees: managementBotWorktreeChoices(state),
+                      isCurrentWorktree: (target) =>
+                          _currentBotWorktree(target) != null,
+                      onOpenWorktree: _openBotWorktree,
                     ),
                   ),
                 if (!_showBots) ...[

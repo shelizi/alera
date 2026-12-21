@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_navigation.dart';
+import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
 import 'package:alera/src/features/management_agent/application/management_bots_store.dart';
+import 'package:alera/src/features/management_agent/presentation/management_bot_worktree_picker.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,9 +16,15 @@ class ManagementBotsPane extends ConsumerWidget {
     super.key,
     required this.store,
     required this.navigation,
+    this.worktrees = const [],
+    this.isCurrentWorktree,
+    this.onOpenWorktree,
   });
   final ManagementBotsRepository store;
   final ManagementBotNavigation navigation;
+  final List<ManagementBotWorktreeChoice> worktrees;
+  final bool Function(ManagementBotWorktree)? isCurrentWorktree;
+  final Future<bool> Function(ManagementBotWorktree)? onOpenWorktree;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -24,6 +33,17 @@ class ManagementBotsPane extends ConsumerWidget {
       key: ObjectKey(host),
       store: store,
       client: ManagementAgentClient(host.runtimeRequest),
+      worktrees: worktrees,
+      isCurrentWorktree: isCurrentWorktree == null
+          ? null
+          : (target) =>
+                identical(ref.read(runtimeHostClientProvider), host) &&
+                isCurrentWorktree!(target),
+      onOpenWorktree: onOpenWorktree == null
+          ? null
+          : (target) async =>
+                identical(ref.read(runtimeHostClientProvider), host) &&
+                await onOpenWorktree!(target),
       onOpen: (id) {
         if (identical(ref.read(runtimeHostClientProvider), host)) {
           navigation.open(host, id);
@@ -46,11 +66,17 @@ class _ManagementBotsView extends StatefulWidget {
     required this.store,
     required this.client,
     required this.onOpen,
+    required this.worktrees,
+    required this.isCurrentWorktree,
+    required this.onOpenWorktree,
   });
 
   final ManagementBotsRepository store;
   final ManagementAgentClient client;
   final ValueChanged<String> onOpen;
+  final List<ManagementBotWorktreeChoice> worktrees;
+  final bool Function(ManagementBotWorktree)? isCurrentWorktree;
+  final Future<bool> Function(ManagementBotWorktree)? onOpenWorktree;
 
   @override
   State<_ManagementBotsView> createState() => _ManagementBotsViewState();
@@ -177,10 +203,73 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
 
   Future<void> _unlink(ManagementBot bot, String id) => _run(() async {
     await _save(
-      _replace(bot.copyWith(sessionIds: [...bot.sessionIds]..remove(id))),
+      _replace(
+        bot.copyWith(
+          sessionIds: [...bot.sessionIds]..remove(id),
+          worktreesBySession: {...bot.worktreesBySession}..remove(id),
+        ),
+      ),
       bot.id,
     );
   }, 'Could not remove the local link. The Host session was not changed.');
+
+  Future<void> _chooseWorktree(
+    ManagementBot bot,
+    String sessionId,
+  ) => _run(() async {
+    final choice = await _dialog<ManagementBotWorktreeSelection>(
+      (_) => ManagementBotWorktreePicker(
+        choices: widget.worktrees,
+        saved: bot.worktreesBySession[sessionId],
+      ),
+    );
+    if (!mounted || choice == null) return;
+    final targets = {...bot.worktreesBySession};
+    final target = choice.target;
+    if (target == null) {
+      targets.remove(sessionId);
+    } else {
+      if (widget.isCurrentWorktree?.call(target) != true) {
+        setState(() => _error = context.tr('Worktree is no longer available.'));
+        return;
+      }
+      targets[sessionId] = target;
+    }
+    await _save(_replace(bot.copyWith(worktreesBySession: targets)), bot.id);
+  }, context.tr('Could not save the worktree destination.'));
+
+  Widget _worktreeActions(ManagementBot bot, String sessionId) {
+    final target = bot.worktreesBySession[sessionId];
+    final choice = target == null
+        ? null
+        : resolveManagementBotWorktree(widget.worktrees, target);
+    return ManagementBotWorktreeActions(
+      sessionId: sessionId,
+      target: target,
+      choice: choice,
+      onChoose: !_busy && _sessionReady && !bot.archived
+          ? () => unawaited(_chooseWorktree(bot, sessionId))
+          : null,
+      onOpen:
+          !_busy &&
+              _sessionReady &&
+              !bot.archived &&
+              target != null &&
+              choice != null
+          ? () => unawaited(
+              _run(() async {
+                final opened = await widget.onOpenWorktree?.call(target);
+                if (mounted && opened != true) {
+                  setState(
+                    () =>
+                        _error = context.tr('Worktree is no longer available.'),
+                  );
+                }
+              }, context.tr('Could not open the worktree.')),
+            )
+          : null,
+    );
+  }
 
   Future<void> _link(ManagementBot bot) => _run(() async {
     await _loadSessions();
@@ -296,6 +385,12 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
       children: [
         const Text('Bots', style: TextStyle(fontWeight: FontWeight.bold)),
         const Text('Global to this local Host, separate from Projects.'),
+        if (widget.isCurrentWorktree != null)
+          Text(
+            context.tr(
+              'Saved worktrees are for navigation only. They do not change where an Agent runs.',
+            ),
+          ),
         Wrap(
           spacing: 4,
           children: [
@@ -386,7 +481,7 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
             ],
           ),
           for (final id in bot.sessionIds)
-            if (_sessions[id] case final row?)
+            if (_sessions[id] case final row?) ...[
               ListTile(
                 key: ValueKey('management-bot-session-$id'),
                 contentPadding: EdgeInsets.zero,
@@ -412,8 +507,9 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
                   icon: const Icon(Icons.link_off),
                   onPressed: _busy ? null : () => unawaited(_unlink(bot, id)),
                 ),
-              )
-            else
+              ),
+              if (widget.isCurrentWorktree != null) _worktreeActions(bot, id),
+            ] else
               ListTile(
                 dense: true,
                 title: const Text('Unverified Host session'),
