@@ -6,6 +6,9 @@ use super::*;
 use crate::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, FavoriteBranchRow, render_favorite_branch_picker_results};
 use std::rc::Rc;
 
+#[path = "native_status_branch_create_ui.rs"]
+mod status_branch_create_ui;
+
 /// Match Classic's logical-pane breakpoint, not the outer window or split state.
 fn compact_center_graph_controls(pane_width:f32)->bool{pane_width<700.}
 
@@ -241,6 +244,12 @@ impl Workbench {
         let viewport = self.git_status_branch_picker_viewport.clone();
         let open = self.git_branch_picker_mode == Some(mode)
             && viewport.as_ref().is_some_and(|viewport| viewport.is_active());
+        // The workspace model's branch was captured at open. Use the fresh
+        // Git snapshot so this footer reflects an in-place checkout.
+        let label = self.git_snapshot.as_ref()
+            .filter(|snapshot| snapshot.repository_root.as_path() == self.model.root())
+            .map(|snapshot| format!("{} · {}", snapshot.branch, NATIVE_APP_NAME))
+            .unwrap_or(label);
         let width = (f32::from(window.viewport_size().width) - 24.).clamp(240., 420.);
         let height = (f32::from(window.viewport_size().height) - 64.).clamp(120., 400.);
         let trigger = native_components::select_trigger(
@@ -492,6 +501,9 @@ impl Workbench {
                                 }))
                         })
                 ))
+            })
+            .when(mode == GitGraphBranchPickerMode::StatusSwitch, |panel| {
+                panel.child(self.render_status_create_branch_action(generation, ticket, viewport, cx))
             })
             .child(self.git_branch_picker_input.clone())
             .child(div().flex().items_center().justify_between().gap_2().text_xs().text_color(rgb(MUTED))
