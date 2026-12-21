@@ -1,6 +1,13 @@
 part of 'alera_localizations.dart';
 
 const Map<String, String> _traditionalChineseShell = <String, String>{
+  'Loading Bots…': '正在讀取 Bots…',
+  'New Bot': '新增 Bot',
+  'Bot options': 'Bot 選項',
+  'Show archived': '顯示已封存',
+  'No Bots yet.': '還沒有 Bot。',
+  'Home session is not available.': '主對話無法開啟。',
+  'Could not verify the home session.': '無法驗證主對話。',
   'Enable Word Wrap': '啟用自動換行',
   'Disable Word Wrap': '停用自動換行',
   'Favorite Branches': '我的最愛分支',

@@ -19,12 +19,16 @@ class ManagementBotsPane extends ConsumerWidget {
     this.worktrees = const [],
     this.isCurrentWorktree,
     this.onOpenWorktree,
+    this.sidebarListMaxHeight,
   });
   final ManagementBotsRepository store;
   final ManagementBotNavigation navigation;
   final List<ManagementBotWorktreeChoice> worktrees;
   final bool Function(ManagementBotWorktree)? isCurrentWorktree;
   final Future<bool> Function(ManagementBotWorktree)? onOpenWorktree;
+
+  /// A non-null height embeds a bounded, collapsible section above Projects.
+  final double? sidebarListMaxHeight;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -34,6 +38,7 @@ class ManagementBotsPane extends ConsumerWidget {
       store: store,
       client: ManagementAgentClient(host.runtimeRequest),
       worktrees: worktrees,
+      sidebarListMaxHeight: sidebarListMaxHeight,
       isCurrentWorktree: isCurrentWorktree == null
           ? null
           : (target) =>
@@ -69,6 +74,7 @@ class _ManagementBotsView extends StatefulWidget {
     required this.worktrees,
     required this.isCurrentWorktree,
     required this.onOpenWorktree,
+    required this.sidebarListMaxHeight,
   });
 
   final ManagementBotsRepository store;
@@ -77,6 +83,7 @@ class _ManagementBotsView extends StatefulWidget {
   final List<ManagementBotWorktreeChoice> worktrees;
   final bool Function(ManagementBotWorktree)? isCurrentWorktree;
   final Future<bool> Function(ManagementBotWorktree)? onOpenWorktree;
+  final double? sidebarListMaxHeight;
 
   @override
   State<_ManagementBotsView> createState() => _ManagementBotsViewState();
@@ -87,6 +94,7 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
   Map<String, ManagementJson> _sessions = const {};
   String? _selected;
   bool _showArchived = false;
+  bool _sectionExpanded = true;
   bool _loaded = false;
   bool _sessionReady = false;
   bool _busy = false;
@@ -99,7 +107,17 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
   @override
   void initState() {
     super.initState();
-    unawaited(_refresh());
+    if (widget.sidebarListMaxHeight == null) {
+      unawaited(_refresh());
+    } else {
+      // Mounting Projects must not wait on the Host or open a conversation.
+      unawaited(
+        _run(
+          _loadProfiles,
+          'Could not load local Bots. No saved data was replaced.',
+        ),
+      );
+    }
   }
 
   Future<void> _run(Future<void> Function() action, String failure) async {
@@ -126,18 +144,23 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
     }
   }
 
+  Future<void> _loadProfiles() async {
+    if (_loaded) return;
+    final loaded = await widget.store.load();
+    if (!mounted) return;
+    setState(() {
+      _loaded = true;
+      _bots = loaded;
+      if (widget.sidebarListMaxHeight == null) {
+        _selected ??= loaded.where((bot) => !bot.archived).firstOrNull?.id;
+      }
+    });
+  }
+
   Future<void> _refresh() => _run(
     () async {
-      if (!_loaded) {
-        final loaded = await widget.store.load();
-        if (!mounted) return;
-        setState(() {
-          _loaded = true;
-          _bots = loaded;
-          _selected ??= loaded.where((bot) => !bot.archived).firstOrNull?.id;
-        });
-      }
-      setState(() => _sessionReady = false);
+      await _loadProfiles();
+      if (!mounted) return;
       await _loadSessions();
     },
     _loaded
@@ -150,11 +173,16 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
     final rows = await widget.client.sessions(includeArchived: true);
     if (!mounted) return;
     final verified = <String, ManagementJson>{};
+    final seen = <String>{};
     for (final row in rows) {
       final record = _record(row);
       final id = record['id'];
-      if (!ManagementBot.validId(id)) continue;
-      verified[id as String] = row;
+      if (id is! String || !ManagementBot.validId(id)) continue;
+      if (seen.add(id)) {
+        verified[id] = row;
+      } else {
+        verified.remove(id);
+      }
     }
     setState(() {
       _sessions = verified;
@@ -189,6 +217,33 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
         );
     await _save(original == null ? [..._bots, bot] : _replace(bot), bot.id);
   }, 'Could not save the Bot.');
+
+  void _setShowArchived(bool value) {
+    setState(() {
+      _showArchived = value;
+      if (!value && _bot?.archived == true) {
+        _selected = _bots.where((bot) => !bot.archived).firstOrNull?.id;
+      }
+    });
+  }
+
+  Future<void> _selectBotHome(ManagementBot bot) async {
+    setState(() => _selected = bot.id);
+    // A Bot's first linked conversation is its home. Never fall back to a
+    // different session if the exact home is no longer available.
+    if (bot.archived || bot.sessionIds.isEmpty) return;
+    final id = bot.sessionIds.first;
+    await _run(() async {
+      await _loadSessions();
+      if (!mounted) return;
+      final row = _sessions[id];
+      if (row == null || _record(row)['archived'] == true) {
+        setState(() => _error = context.tr('Home session is not available.'));
+        return;
+      }
+      widget.onOpen(id);
+    }, context.tr('Could not verify the home session.'));
+  }
 
   Future<void> _archive(ManagementBot bot) => _run(() async {
     final updated = bot.copyWith(archived: !bot.archived);
@@ -379,6 +434,13 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
   Widget build(BuildContext context) {
     final bot = _bot;
     final pending = _pending;
+    final sidebarMaxHeight = widget.sidebarListMaxHeight;
+    if (sidebarMaxHeight != null) {
+      return Material(
+        type: MaterialType.transparency,
+        child: _sidebarSection(sidebarMaxHeight),
+      );
+    }
     return ListView(
       key: const Key('management-bots-pane'),
       padding: const EdgeInsets.all(10),
@@ -408,17 +470,7 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
             FilterChip(
               label: const Text('Show archived'),
               selected: _showArchived,
-              onSelected: _busy
-                  ? null
-                  : (value) => setState(() {
-                      _showArchived = value;
-                      if (!value && _bot?.archived == true) {
-                        _selected = _bots
-                            .where((b) => !b.archived)
-                            .firstOrNull
-                            ?.id;
-                      }
-                    }),
+              onSelected: _busy ? null : _setShowArchived,
             ),
           ],
         ),
@@ -428,105 +480,241 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
             _error!,
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
-        for (final profile in _bots.where((b) => _showArchived || !b.archived))
-          ListTile(
-            key: ValueKey('management-bot-${profile.id}'),
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            selected: profile.id == _selected,
-            leading: Icon(
-              profile.archived
-                  ? Icons.archive_outlined
-                  : Icons.smart_toy_outlined,
+        ..._botRows(),
+        if (bot != null) ..._botDetails(bot, pending),
+      ],
+    );
+  }
+
+  Iterable<ManagementBot> get _visibleBots =>
+      _bots.where((bot) => _showArchived || !bot.archived);
+
+  Widget _botRow(ManagementBot profile, {required bool sidebar}) => ListTile(
+    key: ValueKey('management-bot-${profile.id}'),
+    contentPadding: sidebar
+        ? const EdgeInsets.symmetric(horizontal: 6)
+        : EdgeInsets.zero,
+    dense: true,
+    visualDensity: sidebar ? VisualDensity.compact : null,
+    minLeadingWidth: sidebar ? 16 : null,
+    selected: profile.id == _selected,
+    selectedTileColor: sidebar
+        ? Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.35)
+        : null,
+    shape: sidebar
+        ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(6))
+        : null,
+    leading: Icon(
+      profile.archived ? Icons.archive_outlined : Icons.smart_toy_outlined,
+      size: sidebar ? 16 : null,
+    ),
+    title: Text(profile.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+    onTap: _busy
+        ? null
+        : sidebar
+        ? () => unawaited(_selectBotHome(profile))
+        : () => setState(() => _selected = profile.id),
+  );
+
+  List<Widget> _botRows() => [
+    for (final profile in _visibleBots) _botRow(profile, sidebar: false),
+  ];
+
+  List<Widget> _botDetails(ManagementBot bot, _NewSession? pending) => [
+    const Divider(),
+    if (bot.purpose.isNotEmpty) SelectableText(bot.purpose),
+    Wrap(
+      spacing: 4,
+      children: [
+        TextButton(
+          onPressed: _busy ? null : () => unawaited(_editBot(bot)),
+          child: const Text('Edit Bot'),
+        ),
+        TextButton(
+          onPressed: _busy ? null : () => unawaited(_archive(bot)),
+          child: Text(bot.archived ? 'Restore Bot' : 'Archive Bot'),
+        ),
+        if (!bot.archived) ...[
+          TextButton(
+            key: const Key('management-bot-new-session'),
+            onPressed: _busy || (pending != null && pending.botId != bot.id)
+                ? null
+                : () => unawaited(_create(bot)),
+            child: Text(
+              pending?.botId == bot.id ? 'Retry same session' : 'New session',
             ),
-            title: Text(
-              profile.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            onTap: _busy ? null : () => setState(() => _selected = profile.id),
           ),
-        if (bot != null) ...[
-          const Divider(),
-          if (bot.purpose.isNotEmpty) SelectableText(bot.purpose),
-          Wrap(
-            spacing: 4,
+          TextButton(
+            onPressed: _busy ? null : () => unawaited(_link(bot)),
+            child: const Text('Link existing session'),
+          ),
+        ],
+      ],
+    ),
+    for (final id in bot.sessionIds)
+      if (_sessions[id] case final row?) ...[
+        ListTile(
+          key: ValueKey('management-bot-session-$id'),
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: Text(
+            _title(row),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            [
+              if (_record(row)['provider'] case final String provider) provider,
+              if (_live(row)['pendingApprovals'] case final int n when n > 0)
+                '$n pending',
+              if (_record(row)['archived'] == true) 'Archived session',
+            ].join(' · '),
+          ),
+          onTap: _sessionReady && !_busy ? () => widget.onOpen(id) : null,
+          trailing: IconButton(
+            tooltip: 'Unlink session (does not delete it)',
+            icon: const Icon(Icons.link_off),
+            onPressed: _busy ? null : () => unawaited(_unlink(bot, id)),
+          ),
+        ),
+        if (widget.isCurrentWorktree != null) _worktreeActions(bot, id),
+      ] else
+        ListTile(
+          dense: true,
+          title: const Text('Unverified Host session'),
+          trailing: IconButton(
+            tooltip: 'Remove unverified link',
+            icon: const Icon(Icons.link_off),
+            onPressed: _busy || pending?.id == id
+                ? null
+                : () => unawaited(_unlink(bot, id)),
+          ),
+        ),
+    if (bot.sessionIds.any((id) => !_sessions.containsKey(id)))
+      const Text('Unverified links are not opened. Refresh to check the Host.'),
+    if (bot.sessionIds.isEmpty) const Text('No linked sessions yet.'),
+  ];
+
+  Widget _sidebarSection(double maxHeight) {
+    final theme = Theme.of(context);
+    final canAdd = _loaded && !_busy && _bots.length < 100;
+    final visible = _visibleBots.toList(growable: false);
+    return Column(
+      key: const Key('sidebar-bots-section'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Row(
             children: [
-              TextButton(
-                onPressed: _busy ? null : () => unawaited(_editBot(bot)),
-                child: const Text('Edit Bot'),
-              ),
-              TextButton(
-                onPressed: _busy ? null : () => unawaited(_archive(bot)),
-                child: Text(bot.archived ? 'Restore Bot' : 'Archive Bot'),
-              ),
-              if (!bot.archived) ...[
-                TextButton(
-                  key: const Key('management-bot-new-session'),
-                  onPressed:
-                      _busy || (pending != null && pending.botId != bot.id)
-                      ? null
-                      : () => unawaited(_create(bot)),
-                  child: Text(
-                    pending?.botId == bot.id
-                        ? 'Retry same session'
-                        : 'New session',
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  expanded: _sectionExpanded,
+                  child: TextButton.icon(
+                    key: const Key('sidebar-bots-collapse'),
+                    style: TextButton.styleFrom(
+                      alignment: Alignment.centerLeft,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      minimumSize: const Size(0, 34),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: theme.textTheme.labelMedium,
+                    ),
+                    onPressed: () =>
+                        setState(() => _sectionExpanded = !_sectionExpanded),
+                    icon: Icon(
+                      _sectionExpanded
+                          ? Icons.expand_more
+                          : Icons.chevron_right,
+                      size: 16,
+                    ),
+                    label: Text(
+                      context.tr('Bots'),
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
-                TextButton(
-                  onPressed: _busy ? null : () => unawaited(_link(bot)),
-                  child: const Text('Link existing session'),
-                ),
-              ],
+              ),
+              IconButton(
+                key: const Key('management-bot-add'),
+                tooltip: context.tr('New Bot'),
+                icon: const Icon(Icons.add, size: 17),
+                visualDensity: VisualDensity.compact,
+                onPressed: canAdd
+                    ? () {
+                        if (!_sectionExpanded)
+                          setState(() => _sectionExpanded = true);
+                        unawaited(_editBot());
+                      }
+                    : null,
+              ),
+              PopupMenuButton<String>(
+                key: const Key('sidebar-bots-more'),
+                tooltip: context.tr('Bot options'),
+                icon: const Icon(Icons.more_horiz, size: 17),
+                enabled: !_busy,
+                onSelected: (action) {
+                  if (action == 'refresh') unawaited(_refresh());
+                  if (action == 'archived') _setShowArchived(!_showArchived);
+                },
+                itemBuilder: (context) => [
+                  PopupMenuItem(
+                    value: 'refresh',
+                    child: Text(context.tr('Refresh')),
+                  ),
+                  CheckedPopupMenuItem(
+                    value: 'archived',
+                    checked: _showArchived,
+                    child: Text(context.tr('Show archived')),
+                  ),
+                ],
+              ),
             ],
           ),
-          for (final id in bot.sessionIds)
-            if (_sessions[id] case final row?) ...[
-              ListTile(
-                key: ValueKey('management-bot-session-$id'),
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: Text(
-                  _title(row),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  [
-                    if (_record(row)['provider'] case final String provider)
-                      provider,
-                    if (_live(row)['pendingApprovals'] case final int n
-                        when n > 0)
-                      '$n pending',
-                    if (_record(row)['archived'] == true) 'Archived session',
-                  ].join(' · '),
-                ),
-                onTap: _sessionReady && !_busy ? () => widget.onOpen(id) : null,
-                trailing: IconButton(
-                  tooltip: 'Unlink session (does not delete it)',
-                  icon: const Icon(Icons.link_off),
-                  onPressed: _busy ? null : () => unawaited(_unlink(bot, id)),
-                ),
-              ),
-              if (widget.isCurrentWorktree != null) _worktreeActions(bot, id),
-            ] else
-              ListTile(
-                dense: true,
-                title: const Text('Unverified Host session'),
-                trailing: IconButton(
-                  tooltip: 'Remove unverified link',
-                  icon: const Icon(Icons.link_off),
-                  onPressed: _busy || pending?.id == id
-                      ? null
-                      : () => unawaited(_unlink(bot, id)),
-                ),
-              ),
-          if (bot.sessionIds.any((id) => !_sessions.containsKey(id)))
-            const Text(
-              'Unverified links are not opened. Refresh to check the Host.',
+        ),
+        if (_sectionExpanded && maxHeight > 0)
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: ListView(
+              key: const Key('sidebar-bots-scroll'),
+              shrinkWrap: true,
+              primary: false,
+              padding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
+              children: [
+                if (!_loaded && _busy)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Text(context.tr('Loading Bots…')),
+                  ),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Text(
+                      _error!,
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
+                  ),
+                if (_loaded && visible.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
+                    child: Text(
+                      context.tr('No Bots yet.'),
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                for (final profile in visible) ...[
+                  _botRow(profile, sidebar: true),
+                  if (profile.id == _selected)
+                    for (final child in _botDetails(profile, _pending))
+                      Padding(
+                        padding: const EdgeInsets.only(left: 16),
+                        child: child,
+                      ),
+                ],
+              ],
             ),
-          if (bot.sessionIds.isEmpty) const Text('No linked sessions yet.'),
-        ],
+          ),
       ],
     );
   }

@@ -1,6 +1,13 @@
 part of 'alera_localizations.dart';
 
 const Map<String, String> _japaneseShell = <String, String>{
+  'Loading Bots…': 'Bot を読み込み中…',
+  'New Bot': 'Bot を追加',
+  'Bot options': 'Bot オプション',
+  'Show archived': 'アーカイブ済みを表示',
+  'No Bots yet.': 'まだ Bot はありません。',
+  'Home session is not available.': 'ホームセッションを開けません。',
+  'Could not verify the home session.': 'ホームセッションを確認できませんでした。',
   'Enable Word Wrap': '折り返しを有効にする',
   'Disable Word Wrap': '折り返しを無効にする',
   'Favorite Branches': 'お気に入りブランチ',

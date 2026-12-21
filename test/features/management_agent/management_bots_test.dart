@@ -6,7 +6,10 @@ import 'package:alera/src/features/management_agent/application/management_bot_w
 import 'package:alera/src/features/management_agent/application/management_bots_store.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bots_pane.dart';
 import 'package:alera/src/features/projects/domain/project.dart';
+import 'package:alera/src/features/workbench/application/workbench_controller.dart';
 import 'package:alera/src/features/workbench/application/workbench_state.dart';
+import 'package:alera/src/features/workbench/domain/workbench_view_prefs.dart';
+import 'package:alera/src/features/workbench/presentation/project_workbench_sidebar.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
@@ -106,7 +109,114 @@ ManagementBotWorktreeChoice _choice(String projectId, String id, String path) =>
       ),
     );
 
+class _SidebarController extends WorkbenchController {
+  @override
+  WorkbenchState build() => WorkbenchState(
+    bootstrapped: true,
+    projects: [_first.project],
+    workspacesByProject: {
+      _first.project.id: [_first.workspace],
+    },
+    viewPrefs: WorkbenchViewPrefs.defaults.copyWith(sidebarWidth: 240),
+  );
+}
+
 void main() {
+  testWidgets(
+    'stacked Classic sidebar keeps Projects visible while using Bots',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 475);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final host = _Host();
+      final store = _MemoryStore()
+        ..bots = [
+          bot.copyWith(sessionIds: [oldId, otherId]),
+        ];
+      final navigation = ManagementBotNavigation();
+      addTearDown(navigation.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            runtimeHostClientProvider.overrideWithValue(host),
+            workbenchControllerProvider.overrideWith(_SidebarController.new),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: ProjectWorkbenchSidebar(
+                  botsStore: store,
+                  botNavigation: navigation,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final bots = find.byKey(const Key('sidebar-bots-section'));
+      final projects = find.byKey(const Key('sidebar-projects-section'));
+      final tree = find.text('Duplicate Project');
+      final row = find.byKey(const ValueKey('management-bot-$botId'));
+      final toggle = find.byKey(const Key('sidebar-bots-collapse'));
+
+      expect(bots, findsOneWidget);
+      expect(projects, findsOneWidget);
+      expect(tree, findsOneWidget);
+      expect(row, findsOneWidget);
+      expect(
+        tester.getTopLeft(bots).dy,
+        lessThan(tester.getTopLeft(projects).dy),
+      );
+      expect(navigation.value, isNull);
+
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(row, findsNothing);
+      expect(projects, findsOneWidget);
+      expect(tree, findsOneWidget);
+
+      // The + action remains available while the section is collapsed.
+      await tester.tap(find.byKey(const Key('management-bot-add')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('management-bot-name')), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('management-bot-name')),
+        'Task helper',
+      );
+      await tester.pump();
+      await tester.tap(find.text('Save Bot'));
+      await tester.pumpAndSettle();
+      expect(
+        store.bots.map((profile) => profile.name),
+        contains('Task helper'),
+      );
+      expect(projects, findsOneWidget);
+      expect(tree, findsOneWidget);
+
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      final opened = navigation.value;
+      expect(opened?.sessionId, oldId);
+      expect(opened?.host, same(host));
+
+      // Another valid conversation exists but cannot be substituted for Home.
+      host.records.removeWhere((record) => record['id'] == oldId);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(navigation.value, same(opened));
+      expect(find.text('Home session is not available.'), findsOneWidget);
+      expect(tree, findsOneWidget);
+      expect(
+        host.requests.where((type) => type.startsWith('managementAgent.')),
+        everyElement('managementAgent.sessions'),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test(
     'bookmarks resolve by project, workspace, host and instance, not name',
     () {

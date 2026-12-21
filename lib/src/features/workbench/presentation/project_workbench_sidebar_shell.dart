@@ -15,7 +15,6 @@ class _ProjectWorkbenchSidebarState
     with _WorkspaceSidebarActions, _ProjectWorkbenchSidebarActions {
   final FocusNode _searchFocus = FocusNode();
   double? _transientSidebarWidth;
-  bool _showBots = false;
 
   @override
   void dispose() {
@@ -115,6 +114,12 @@ class _ProjectWorkbenchSidebarState
       );
     }
     final sidebarWidth = _transientSidebarWidth ?? state.viewPrefs.sidebarWidth;
+    final hasBots = widget.botsStore != null && widget.botNavigation != null;
+    final projectsToolbar = WorkbenchSidebarToolbar(
+      key: hasBots ? const Key('sidebar-projects-section') : null,
+      sectionTitle: hasBots ? context.tr('Projects') : null,
+      onAddWorkspace: _createWorkspaceForActiveProject,
+    );
     return SizedBox(
       width: sidebarWidth,
       child: Stack(
@@ -126,61 +131,38 @@ class _ProjectWorkbenchSidebarState
                 right: BorderSide(color: AleraTokens.borderSubtle),
               ),
             ),
-            child: Column(
-              crossAxisAlignment: .stretch,
-              children: <Widget>[
-                SidebarBrandRow(
-                  collapsed: false,
-                  onToggleCollapsed: () =>
-                      controller.setCollapsed(!state.collapsed),
-                ),
-                const Divider(height: 1, color: AleraTokens.borderSubtle),
-                if (widget.botsStore != null && widget.botNavigation != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: Wrap(
-                      spacing: 4,
-                      children: [
-                        TextButton(
-                          key: const Key('sidebar-projects-mode'),
-                          onPressed: _showBots
-                              ? () => setState(() => _showBots = false)
-                              : null,
-                          child: Text(context.tr('Projects')),
-                        ),
-                        TextButton(
-                          key: const Key('sidebar-bots-mode'),
-                          onPressed: _showBots
-                              ? null
-                              : () => setState(() => _showBots = true),
-                          child: const Text('Bots'),
-                        ),
-                      ],
-                    ),
+            child: LayoutBuilder(
+              builder: (context, constraints) => Column(
+                crossAxisAlignment: .stretch,
+                children: <Widget>[
+                  SidebarBrandRow(
+                    collapsed: false,
+                    onToggleCollapsed: () =>
+                        controller.setCollapsed(!state.collapsed),
                   ),
-                if (_showBots &&
-                    widget.botsStore != null &&
-                    widget.botNavigation != null)
-                  Expanded(
-                    child: ManagementBotsPane(
+                  const Divider(height: 1, color: AleraTokens.borderSubtle),
+                  if (hasBots) ...[
+                    ManagementBotsPane(
                       store: widget.botsStore!,
                       navigation: widget.botNavigation!,
                       worktrees: managementBotWorktreeChoices(state),
                       isCurrentWorktree: (target) =>
                           _currentBotWorktree(target) != null,
                       onOpenWorktree: _openBotWorktree,
+                      sidebarListMaxHeight: (constraints.maxHeight * 0.32 - 34)
+                          .clamp(0.0, 240.0)
+                          .toDouble(),
                     ),
-                  ),
-                if (!_showBots) ...[
+                    const Divider(height: 1, color: AleraTokens.borderSubtle),
+                    projectsToolbar,
+                  ],
                   SidebarSearchBar(
                     initialQuery: state.searchQuery,
                     focusNode: _searchFocus,
                     onChanged: controller.setSearchQuery,
                     hintText: 'Search workspaces',
                   ),
-                  WorkbenchSidebarToolbar(
-                    onAddWorkspace: _createWorkspaceForActiveProject,
-                  ),
+                  if (!hasBots) projectsToolbar,
                   const Divider(height: 1, color: AleraTokens.borderSubtle),
                   Expanded(
                     // One ticker for every agent spinner in the list.
@@ -328,17 +310,17 @@ class _ProjectWorkbenchSidebarState
                             ),
                     ),
                   ),
+                  const Divider(height: 1, color: AleraTokens.borderSubtle),
+                  _SidebarFooter(
+                    onAddProject: _addProject,
+                    onOpenSettings: () => unawaited(_openSettings()),
+                    onOpenGlobalAgents: () => ref
+                        .read(globalAgentDashboardNavigationProvider.notifier)
+                        .open(),
+                    onOpenAutomations: () => unawaited(_openAutomations()),
+                  ),
                 ],
-                const Divider(height: 1, color: AleraTokens.borderSubtle),
-                _SidebarFooter(
-                  onAddProject: _addProject,
-                  onOpenSettings: () => unawaited(_openSettings()),
-                  onOpenGlobalAgents: () => ref
-                      .read(globalAgentDashboardNavigationProvider.notifier)
-                      .open(),
-                  onOpenAutomations: () => unawaited(_openAutomations()),
-                ),
-              ],
+              ),
             ),
           ),
           Positioned(

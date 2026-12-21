@@ -1,6 +1,8 @@
 # Classic Bots
 
-**Projects** keeps the existing project and worktree tree. **Bots** is a separate mode in the same left sidebar. It groups existing Management Agent conversations on the current local Host without creating a second runtime or conversation store.
+The left sidebar is stacked: **Bots** is a collapsible section above **Projects**, and the existing project and worktree tree always stays available. The Bots header has **+** for creating a local Bot and **…** for refresh and archived profiles. Its list has a bounded independent scroll region so it cannot take over the project tree.
+
+Click a Bot to open its home conversation in the existing Management Agent dock. Home is the first linked conversation; Alera rechecks that exact session on the current Host. If it no longer exists or is archived, the Bot stays selected but does not open a substitute or create a session. Bots without linked conversations show their available actions in the sidebar.
 
 A Bot has a name, a local notes-only purpose and zero or more linked session IDs. Archiving a Bot hides the grouping without stopping, archiving or deleting its Host conversations. Removing a link affects only the grouping. A Host conversation can be linked to at most one Bot.
 
