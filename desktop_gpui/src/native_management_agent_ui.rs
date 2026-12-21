@@ -3865,7 +3865,7 @@ impl Render for NativeManagementPanel {
                     ),
             );
         if bots_mode {
-            return panel.child(self.render_bots_mode(cx)).into_any_element();
+            return panel.child(self.render_bots_mode(w >= 680.0, cx)).into_any_element();
         }
         if self.busy {
             panel = panel.child(

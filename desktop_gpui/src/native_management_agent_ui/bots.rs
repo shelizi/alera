@@ -9,6 +9,10 @@ pub(super) struct BotWorktreeNavigation(pub(super) PathBuf);
 impl gpui::EventEmitter<BotWorktreeNavigation> for NativeManagementPanel {}
 #[path = "bots_actions.rs"]
 mod actions;
+#[path = "bots_index.rs"]
+mod index;
+#[path = "bots_profile.rs"]
+mod profile;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 #[path = "bots_smoke.rs"]
 mod smoke;
@@ -23,6 +27,7 @@ pub(super) struct NativeBots {
     ready: bool,
     owner: Option<ManagementRelay>,
     profiles: Vec<BotProfile>,
+    selected_bot: Option<String>,
     sessions: Vec<BotSession>,
     catalog: Option<RuntimeCatalog>,
     can_import: bool,
@@ -50,7 +55,7 @@ struct BotCreation {
 }
 
 impl NativeManagementPanel {
-    pub(super) fn render_bots_mode(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_bots_mode(&self, wide: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let locale = self.locale;
         let t = |source| bot_text(locale, source);
         let locked = self.bots.busy
@@ -58,40 +63,16 @@ impl NativeManagementPanel {
             || !self.current_bots_owner()
             || self.bots.creation.is_some();
         let status = self.bots.error.map(t);
-        let mut pane = div()
-            .id("native-bots-pane")
+        let mut content = div()
+            .id("native-bot-details")
             .flex_1()
             .min_h_0()
-            .py_1()
+            .min_w_0()
+            .p_2()
             .flex()
             .flex_col()
             .gap_2()
             .overflow_y_scroll()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_1()
-                    .child(
-                        Button::new("bots-new")
-                            .small()
-                            .outline()
-                            .label(t("New Bot"))
-                            .disabled(locked)
-                            .on_click(cx.listener(|view, _, _, cx| view.begin_bot_edit(None, cx))),
-                    )
-                    .child(
-                        icon_button(
-                            "bots-reload",
-                            UiIcon::Refresh,
-                            &t("Refresh Bots"),
-                            self.bots.busy,
-                        )
-                        .disabled(self.bots.busy || self.bots.creation.is_some())
-                        .on_click(cx.listener(|view, _, _, cx| view.refresh_bots(cx))),
-                    ),
-            )
             .child(
                 div()
                     .text_xs()
@@ -103,7 +84,7 @@ impl NativeManagementPanel {
             });
         if let Some(pending) = &self.bots.creation {
             let (bot, provider) = (pending.bot.clone(), pending.provider.clone());
-            pane = pane.child(
+            content = content.child(
                 div()
                     .flex()
                     .gap_1()
@@ -135,7 +116,7 @@ impl NativeManagementPanel {
             let invalid = name.read(cx).query().trim().is_empty()
                 || name.read(cx).query().trim().encode_utf16().count() > 80
                 || purpose.read(cx).query().encode_utf16().count() > 500;
-            pane = pane.child(
+            content = content.child(
                 div()
                     .flex()
                     .flex_col()
@@ -173,27 +154,39 @@ impl NativeManagementPanel {
             );
         }
         if self.bots.can_import && self.bots.profiles.is_empty() {
-            pane = pane.child(
+            content = content.child(
                 bot_button("bots-import", t("Import Classic Bots"), locked).on_click(
                     cx.listener(|view, _, _, cx| view.edit_bot(BotEdit::ImportClassic, cx)),
                 ),
             );
         }
         if let Some(picker) = &self.bots.picker {
-            pane = pane.child(self.render_bot_picker(picker, cx));
+            content = content.child(self.render_bot_picker(picker, cx));
         }
-        for bot in self.bots.profiles.iter().filter(|bot| !bot.archived) {
-            pane = pane.child(self.render_bot_profile(bot, cx));
-        }
-        if self.bots.ready && self.bots.profiles.iter().all(|bot| bot.archived) {
-            pane = pane.child(
+        if let Some(bot) = self.bots.selected_bot.as_ref().and_then(|id| {
+            self.bots
+                .profiles
+                .iter()
+                .find(|bot| &bot.id == id && !bot.archived)
+        }) {
+            content = content.child(self.render_bot_profile(bot, cx));
+        } else if self.bots.ready && self.bots.editor.is_none() && self.bots.picker.is_none() {
+            content = content.child(
                 div()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child(t("No active Bots.")),
+                    .child(t("Choose a Bot to see its sessions.")),
             );
         }
-        pane
+        div()
+            .id("native-bots-pane")
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .when(wide, |pane| pane.flex_row())
+            .when(!wide, |pane| pane.flex_col())
+            .child(self.render_bot_index(wide, locked, cx))
+            .child(content)
     }
 
     fn render_bot_picker(&self, picker: &BotPicker, cx: &mut Context<Self>) -> impl IntoElement {
@@ -313,168 +306,6 @@ impl NativeManagementPanel {
             }
         }
         choices
-    }
-
-    fn render_bot_profile(&self, bot: &BotProfile, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = |source| bot_text(self.locale, source);
-        let locked = self.bots.busy || !self.current_bots_owner() || self.bots.creation.is_some();
-        let id = bot.id.clone();
-        let archive = BotEdit::Archive(id.clone());
-        let link_bot = id.clone();
-        let new_bot = id.clone();
-        let mut card = div()
-            .id(format!("bot-profile-{id}"))
-            .p_2()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .border_1()
-            .border_color(rgb(BORDER))
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .truncate()
-                    .child(bot.name.clone()),
-            )
-            .when(!bot.purpose.is_empty(), |card| {
-                card.child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .child(bot.purpose.clone()),
-                )
-            })
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_1()
-                    .child(
-                        bot_button(format!("bots-edit-{id}"), t("Edit"), locked).on_click(
-                            cx.listener(move |view, _, _, cx| {
-                                view.begin_bot_edit(Some(id.clone()), cx)
-                            }),
-                        ),
-                    )
-                    .child(
-                        bot_button(format!("bots-archive-{}", bot.id), t("Archive Bot"), locked)
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.edit_bot(archive.clone(), cx)
-                            })),
-                    )
-                    .child(
-                        bot_button(
-                            format!("bots-choose-session-{}", bot.id),
-                            t("Link Existing Session"),
-                            locked,
-                        )
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.begin_bot_picker(BotPicker::Link(link_bot.clone()), cx)
-                        })),
-                    )
-                    .child(
-                        bot_button(
-                            format!("bots-new-session-{}", bot.id),
-                            t("New Session"),
-                            locked,
-                        )
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.begin_bot_picker(
-                                BotPicker::Provider(new_bot.clone(), Vec::new()),
-                                cx,
-                            )
-                        })),
-                    ),
-            );
-        for id in &bot.session_ids {
-            let verified = self.bots.sessions.iter().find(|session| &session.id == id);
-            let label = verified
-                .map(session_label)
-                .unwrap_or_else(|| t("Session Not Verified"));
-            let (bot_id, open_id, choose_id) = (bot.id.clone(), id.clone(), id.clone());
-            let unlink = BotEdit::Unlink {
-                bot: bot.id.clone(),
-                session: id.clone(),
-            };
-            let mut row = div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .py_1()
-                .border_t_1()
-                .border_color(rgb(BORDER))
-                .child(
-                    bot_button(
-                        format!("bots-open-{id}"),
-                        label,
-                        locked || verified.is_none(),
-                    )
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        if view.current_bots_owner()
-                            && valid_session_id(&open_id)
-                            && view.bots.sessions.iter().any(|row| row.id == open_id)
-                        {
-                            view.list_due = true;
-                            view.history_due = true;
-                            view.select_with_policy(Some(open_id.clone()), true, cx);
-                        }
-                    })),
-                );
-            let mut actions = div()
-                .flex()
-                .gap_1()
-                .flex_wrap()
-                .child(
-                    bot_button(
-                        format!("bots-save-target-{id}"),
-                        t("Choose Worktree"),
-                        locked || verified.is_none(),
-                    )
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.begin_bot_picker(
-                            BotPicker::Worktree(bot_id.clone(), choose_id.clone()),
-                            cx,
-                        )
-                    })),
-                )
-                .child(
-                    bot_button(format!("bots-unlink-{id}"), t("Unlink"), locked).on_click(
-                        cx.listener(move |view, _, _, cx| view.edit_bot(unlink.clone(), cx)),
-                    ),
-                );
-            if let Some(target) = bot.worktrees_by_session.get(id).cloned() {
-                let clear = BotEdit::SetWorktree {
-                    bot: bot.id.clone(),
-                    session: id.clone(),
-                    target: None,
-                };
-                actions = actions
-                    .child(
-                        bot_button(
-                            format!("bots-follow-target-{id}"),
-                            t("Go to Worktree"),
-                            locked || verified.is_none(),
-                        )
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.go_to_bot_worktree(target.clone(), cx)
-                        })),
-                    )
-                    .child(
-                        bot_button(
-                            format!("bots-clear-target-{id}"),
-                            t("Clear Worktree"),
-                            locked,
-                        )
-                        .on_click(
-                            cx.listener(move |view, _, _, cx| view.edit_bot(clear.clone(), cx)),
-                        ),
-                    );
-            }
-            row = row.child(actions);
-            card = card.child(row);
-        }
-        card
     }
 }
 

@@ -27,11 +27,28 @@ fn native_bots_mode_hidden_dock() {
         runtime.path().to_owned(),
     );
     let store = BotStore::new(runtime.path().to_owned());
-    store
+    let saved = store
         .apply(BotEdit::Upsert {
             id: None,
             name: "Local fixture".into(),
             purpose: "A local-only note".into(),
+        })
+        .unwrap();
+    let bot_id = saved[0].id.clone();
+    let neighbor = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    let home = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    for session in [neighbor, home] {
+        store
+            .apply(BotEdit::Link {
+                bot: bot_id.clone(),
+                session: session.into(),
+            })
+            .unwrap();
+    }
+    store
+        .apply(BotEdit::SetHome {
+            bot: bot_id.clone(),
+            session: Some(home.into()),
         })
         .unwrap();
 
@@ -80,20 +97,50 @@ fn native_bots_mode_hidden_dock() {
                         .update(cx, |_, window, cx| {
                             let panel = root.read(cx).panel.clone();
                             window.draw(cx).clear(cx);
-                            let panel = panel.read(cx);
-                            if panel.bots.busy {
+                            if panel.read(cx).bots.busy {
                                 return None;
                             }
-                            Some(
-                                panel.open
+                            panel.update(cx, |panel, cx| {
+                                let initial = panel.open
                                     && panel.mode == Mode::Bots
                                     && panel.bots.ready
                                     && panel.bots.profiles.len() == 1
                                     && panel.bots.profiles[0].name == "Local fixture"
                                     && panel.bots.profiles[0].purpose == "A local-only note"
                                     && panel.bots.sessions.is_empty()
-                                    && panel.selected.is_none(),
-                            )
+                                    && panel.selected.is_none();
+                                if !initial {
+                                    return;
+                                }
+                                panel.bots.sessions = vec![BotSession {
+                                    id: neighbor.into(),
+                                    title: "Same name".into(),
+                                }];
+                                panel.select_bot_row(&bot_id, true, cx);
+                                if panel.mode != Mode::Bots || panel.selected.is_some() {
+                                    return;
+                                }
+                                panel.expanded = true;
+                                cx.notify();
+                            });
+                            window.draw(cx).clear(cx);
+                            let verified = panel.update(cx, |panel, cx| {
+                                if panel.mode != Mode::Bots
+                                    || panel.selected.is_some()
+                                    || panel.bots.selected_bot.as_deref() != Some(bot_id.as_str())
+                                {
+                                    return false;
+                                }
+                                panel.bots.sessions.push(BotSession {
+                                    id: home.into(),
+                                    title: "Same name".into(),
+                                });
+                                panel.select_bot_row(&bot_id, true, cx);
+                                panel.mode == Mode::Chat
+                                    && panel.exact_bot_selection
+                                    && panel.selected.as_deref() == Some(home)
+                            });
+                            Some(verified)
                         })
                         .expect("render hidden Bots mode");
                     if let Some(ready) = ready {
@@ -110,6 +157,6 @@ fn native_bots_mode_hidden_dock() {
     assert_eq!(
         *result.borrow(),
         Some(true),
-        "Dock must render local Bots even without a live Host session"
+        "Dock must render the Bot index and open only the exact available Home Chat"
     );
 }

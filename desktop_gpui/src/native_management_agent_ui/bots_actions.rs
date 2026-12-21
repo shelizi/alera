@@ -50,6 +50,39 @@ impl NativeManagementPanel {
         cx.notify();
     }
 
+    pub(super) fn select_bot_row(&mut self, id: &str, open_home: bool, cx: &mut Context<Self>) {
+        if self.bots.busy
+            || !self.bots.ready
+            || !self.current_bots_owner()
+            || self.bots.creation.is_some()
+            || self.bots.editor.is_some()
+            || self.bots.picker.is_some()
+        {
+            return;
+        }
+        let Some(bot) = self
+            .bots
+            .profiles
+            .iter()
+            .find(|bot| bot.id == id && !bot.archived)
+        else {
+            return;
+        };
+        let home = bot
+            .active_home(&self.bots.sessions)
+            .map(|session| session.id.clone());
+        self.bots.selected_bot = Some(id.to_owned());
+        if open_home {
+            if let Some(home) = home {
+                self.list_due = true;
+                self.history_due = true;
+                self.select_with_policy(Some(home), true, cx);
+                return;
+            }
+        }
+        cx.notify();
+    }
+
     pub(super) fn refresh_bots(&mut self, cx: &mut Context<Self>) {
         if self.bots.busy {
             return;
@@ -130,10 +163,16 @@ impl NativeManagementPanel {
         self.bots.busy = true;
         self.bots.error = None;
         let verifier = relay.clone();
+        let new_bot = matches!(&edit, BotEdit::Upsert { id: None, .. });
         cx.spawn(async move |owner, cx| {
             let result = cx
                 .background_spawn(async move {
-                    if let BotEdit::Link { session, .. } = &edit {
+                    if let BotEdit::Link { session, .. }
+                    | BotEdit::SetHome {
+                        session: Some(session),
+                        ..
+                    } = &edit
+                    {
                         let verified = active_bot_sessions(
                             &verifier.request("sessions", json!({"includeArchived":false}))?,
                         )?;
@@ -155,6 +194,10 @@ impl NativeManagementPanel {
                 }
                 match result {
                     Ok(profiles) => {
+                        if new_bot {
+                            view.bots.selected_bot =
+                                profiles.last().map(|profile| profile.id.clone());
+                        }
                         view.bots.profiles = profiles;
                         view.bots.picker = None;
                         view.bots.editor = None;

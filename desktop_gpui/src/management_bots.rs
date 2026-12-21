@@ -29,6 +29,8 @@ pub struct BotProfile {
     pub purpose: String,
     pub archived: bool,
     pub session_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_session_id: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub worktrees_by_session: BTreeMap<String, BotWorktree>,
 }
@@ -59,6 +61,10 @@ pub enum BotEdit {
     Unlink {
         bot: String,
         session: String,
+    },
+    SetHome {
+        bot: String,
+        session: Option<String>,
     },
     SetWorktree {
         bot: String,
@@ -93,6 +99,10 @@ fn validate(profiles: &[BotProfile]) -> io::Result<()> {
                 .session_ids
                 .iter()
                 .all(|id| valid_session_id(id) && sessions.insert(id))
+            || profile
+                .home_session_id
+                .as_ref()
+                .is_some_and(|id| !profile.session_ids.contains(id))
             || !profile
                 .worktrees_by_session
                 .iter()
@@ -174,6 +184,7 @@ impl BotStore {
                         purpose,
                         archived: false,
                         session_ids: Vec::new(),
+                        home_session_id: None,
                         worktrees_by_session: BTreeMap::new(),
                     });
                 }
@@ -194,7 +205,20 @@ impl BotStore {
             BotEdit::Unlink { bot, session } => {
                 let index = find(&bots, &bot)?;
                 bots[index].session_ids.retain(|id| id != &session);
+                if bots[index].home_session_id.as_ref() == Some(&session) {
+                    bots[index].home_session_id = None;
+                }
                 bots[index].worktrees_by_session.remove(&session);
+            }
+            BotEdit::SetHome { bot, session } => {
+                let index = find(&bots, &bot)?;
+                if session
+                    .as_ref()
+                    .is_some_and(|id| !bots[index].session_ids.contains(id))
+                {
+                    return Err(invalid());
+                }
+                bots[index].home_session_id = session;
             }
             BotEdit::SetWorktree {
                 bot,
@@ -239,6 +263,19 @@ impl BotStore {
 pub struct BotSession {
     pub id: String,
     pub title: String,
+}
+
+impl BotProfile {
+    /// Home navigation is an explicit link to one active Host session.
+    pub fn active_home<'a>(&self, sessions: &'a [BotSession]) -> Option<&'a BotSession> {
+        let id = self.home_session_id.as_ref()?;
+        if self.archived || !self.session_ids.contains(id) {
+            return None;
+        }
+        let mut exact = sessions.iter().filter(|session| &session.id == id);
+        let home = exact.next()?;
+        exact.next().is_none().then_some(home)
+    }
 }
 
 pub fn active_bot_sessions(value: &serde_json::Value) -> io::Result<Vec<BotSession>> {
@@ -445,6 +482,59 @@ mod tests {
         ] {
             assert!(exact_bot_workspace(&catalog(items), &saved).is_none());
         }
+    }
+
+    #[test]
+    fn explicit_home_survives_reload_and_never_uses_a_neighbor() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = BotStore::new(directory.path().to_owned());
+        let bot = store.apply(new("Bot")).unwrap()[0].id.clone();
+        let first = Uuid::new_v4().to_string();
+        let second = Uuid::new_v4().to_string();
+        let make_session = |id: &str| BotSession {
+            id: id.into(),
+            title: "Same Name".into(),
+        };
+        store
+            .apply(BotEdit::Link {
+                bot: bot.clone(),
+                session: first.clone(),
+            })
+            .unwrap();
+        assert!(store
+            .apply(BotEdit::SetHome {
+                bot: bot.clone(),
+                session: Some(second.clone())
+            })
+            .is_err());
+        store
+            .apply(BotEdit::Link {
+                bot: bot.clone(),
+                session: second.clone(),
+            })
+            .unwrap();
+        store
+            .apply(BotEdit::SetHome {
+                bot: bot.clone(),
+                session: Some(second.clone()),
+            })
+            .unwrap();
+        let profile = store.load().unwrap().pop().unwrap();
+        let both = [make_session(&first), make_session(&second)];
+        assert_eq!(profile.active_home(&both).unwrap().id, second);
+        assert!(profile.active_home(&both[..1]).is_none());
+        assert!(profile
+            .active_home(&[make_session(&second), make_session(&second)])
+            .is_none());
+        let unlinked = store
+            .apply(BotEdit::Unlink {
+                bot,
+                session: second,
+            })
+            .unwrap();
+        assert!(unlinked[0].home_session_id.is_none());
+        assert_eq!(unlinked[0].session_ids, &[first]);
+        assert!(unlinked[0].active_home(&both).is_none());
     }
 
     #[test]

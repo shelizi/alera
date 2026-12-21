@@ -83,7 +83,9 @@ macOS app-bundle icon packaging remains a separate distribution concern.
 
 ## GPUI Bots
 
-Open **Bots** from the status bar, the Management Agent header, or **Projects → View Options**. GPUI uses the existing Projects tree unchanged; it does not yet provide the dedicated Classic-style Bots tab in the left sidebar.
+Open **Bots** from the status bar, the Management Agent header, or **Projects → View Options**. This mode leaves the main Projects sidebar unchanged; it does not add stacked Bots and Projects sections there.
+
+The dock shows a compact **Bots** index with a **+** button and a separate detail area. In the expanded dock the index sits beside the details. Choose **Set Home Chat** on an explicitly linked session: clicking the Bot name then opens only that exact Home Chat. Use the details button to manage the Bot without opening a conversation. If Home Chat is unset, archived or otherwise unavailable, the row opens details instead of substituting a different session.
 
 Bots group existing Management Agent sessions using a local name and purpose. Archiving a Bot or unlinking a session does not stop or delete a Host session. Explicitly choose an available provider to create a stopped session with MCP off. Opening a linked session opens that exact session, never a similarly named one. No Bot action starts an Agent or sends its notes.
 

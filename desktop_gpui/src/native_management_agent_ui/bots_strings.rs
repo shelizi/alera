@@ -93,6 +93,21 @@ pub(in crate::native_management_agent_ui) fn bot_text(locale: UiLocale, source: 
             "此工作树已不可用。",
             "このワークツリーは利用できなくなりました。",
         ],
+        "Choose a Bot to see its sessions." => [
+            "選擇機器人以查看工作階段。",
+            "选择机器人以查看会话。",
+            "ボットを選択してセッションを表示します。",
+        ],
+        "Bot Details" => ["機器人詳細資料", "机器人详细信息", "ボットの詳細"],
+        "Home Chat" => ["主對話", "主会话", "ホームチャット"],
+        "Set Home Chat" => ["設為主對話", "设为主会话", "ホームチャットに設定"],
+        "Clear Home Chat" => ["取消主對話", "取消主会话", "ホームチャットを解除"],
+        "Home Chat unavailable" => [
+            "主對話無法使用",
+            "主会话无法使用",
+            "ホームチャットを利用できません",
+        ],
+        "No Home Chat" => ["尚未設定主對話", "还未设置主会话", "ホームチャット未設定"],
         _ => return tr(locale, source),
     };
     translations[index].to_owned()
