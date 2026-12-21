@@ -1,7 +1,10 @@
 part of 'project_workbench_sidebar.dart';
 
-class const ProjectWorkbenchSidebar({super.key})
-    extends ConsumerStatefulWidget {
+class const ProjectWorkbenchSidebar({
+  super.key,
+  final ManagementBotsRepository? botsStore,
+  final ManagementBotNavigation? botNavigation,
+}) extends ConsumerStatefulWidget {
   @override
   ConsumerState<ProjectWorkbenchSidebar> createState() =>
       _ProjectWorkbenchSidebarState();
@@ -12,6 +15,7 @@ class _ProjectWorkbenchSidebarState
     with _WorkspaceSidebarActions, _ProjectWorkbenchSidebarActions {
   final FocusNode _searchFocus = FocusNode();
   double? _transientSidebarWidth;
+  bool _showBots = false;
 
   @override
   void dispose() {
@@ -110,112 +114,184 @@ class _ProjectWorkbenchSidebarState
                       controller.setCollapsed(!state.collapsed),
                 ),
                 const Divider(height: 1, color: AleraTokens.borderSubtle),
-                SidebarSearchBar(
-                  initialQuery: state.searchQuery,
-                  focusNode: _searchFocus,
-                  onChanged: controller.setSearchQuery,
-                  hintText: 'Search workspaces',
-                ),
-                WorkbenchSidebarToolbar(
-                  onAddWorkspace: _createWorkspaceForActiveProject,
-                ),
-                const Divider(height: 1, color: AleraTokens.borderSubtle),
-                Expanded(
-                  // One ticker for every agent spinner in the list.
-                  child: AgentRunSpinnerScope(
-                    child: state.projects.isEmpty
-                        ? _EmptyProjectsView(onAddProject: _addProject)
-                        : _SidebarBody(
-                            state: state,
-                            commands: commands,
-                            onOpenWorkspace: _openWorkspace,
-                            onOpenWorkspaceFolder: openWorkspaceFolder,
-                            onOpenWorkspaceExternally: openWorkspaceExternally,
-                            onCopyWorkspacePath: copyWorkspacePath,
-                            onOpenWorkspaceInBrowser: openWorkspaceInBrowser,
-                            onSleepWorkspace: sleepWorkspace,
-                            onSleepProject: sleepProject,
-                            onArchiveWorkspace: archiveWorkspace,
-                            onRestoreWorkspace: restoreWorkspace,
-                            onCreateWorkspace: _createWorkspace,
-                            onOpenProjectSettings: _openProjectSettings,
-                            onDeleteWorkspace: _deleteWorkspace,
-                            onRenameProject: _renameProject,
-                            onRemoveProject: _removeProject,
-                            onRenameWorkspace: _renameWorkspace,
-                            onSetWorkspacePinned: _setWorkspacePinned,
-                            onSetWorkspaceTreePinned: _setWorkspaceTreePinned,
-                            onManageWorkspaceTags: _manageWorkspaceTags,
-                            onSetWorkspaceParent: _setWorkspaceParent,
-                            onClearWorkspaceParent: _clearWorkspaceParent,
-                            fileManagerLabel:
-                                workspaceFolderOpener.fileManagerLabel,
-                            onSelectTerminal: _selectTerminal,
-                            onCloseTerminal: _closeTerminal,
-                            onTransferTerminalTab: !terminalTransferSupported
-                                ? null
-                                : (data, destination) async {
-                                    Workspace? source;
-                                    for (final workspaces
-                                        in state.workspacesByProject.values) {
-                                      for (final workspace in workspaces) {
-                                        if (workspace.id == data.workspaceId) {
-                                          source = workspace;
-                                          break;
+                if (widget.botsStore != null && widget.botNavigation != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Wrap(
+                      spacing: 4,
+                      children: [
+                        TextButton(
+                          key: const Key('sidebar-projects-mode'),
+                          onPressed: _showBots
+                              ? () => setState(() => _showBots = false)
+                              : null,
+                          child: Text(context.tr('Projects')),
+                        ),
+                        TextButton(
+                          key: const Key('sidebar-bots-mode'),
+                          onPressed: _showBots
+                              ? null
+                              : () => setState(() => _showBots = true),
+                          child: const Text('Bots'),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (_showBots &&
+                    widget.botsStore != null &&
+                    widget.botNavigation != null)
+                  Expanded(
+                    child: ManagementBotsPane(
+                      store: widget.botsStore!,
+                      navigation: widget.botNavigation!,
+                    ),
+                  ),
+                if (!_showBots) ...[
+                  SidebarSearchBar(
+                    initialQuery: state.searchQuery,
+                    focusNode: _searchFocus,
+                    onChanged: controller.setSearchQuery,
+                    hintText: 'Search workspaces',
+                  ),
+                  WorkbenchSidebarToolbar(
+                    onAddWorkspace: _createWorkspaceForActiveProject,
+                  ),
+                  const Divider(height: 1, color: AleraTokens.borderSubtle),
+                  Expanded(
+                    // One ticker for every agent spinner in the list.
+                    child: AgentRunSpinnerScope(
+                      child: state.projects.isEmpty
+                          ? _EmptyProjectsView(onAddProject: _addProject)
+                          : _SidebarBody(
+                              state: state,
+                              commands: commands,
+                              onOpenWorkspace: _openWorkspace,
+                              onOpenWorkspaceFolder: openWorkspaceFolder,
+                              onOpenWorkspaceExternally:
+                                  openWorkspaceExternally,
+                              onCopyWorkspacePath: copyWorkspacePath,
+                              onOpenWorkspaceInBrowser: openWorkspaceInBrowser,
+                              onSleepWorkspace: sleepWorkspace,
+                              onSleepProject: sleepProject,
+                              onArchiveWorkspace: archiveWorkspace,
+                              onRestoreWorkspace: restoreWorkspace,
+                              onCreateWorkspace: _createWorkspace,
+                              onOpenProjectSettings: _openProjectSettings,
+                              onDeleteWorkspace: _deleteWorkspace,
+                              onRenameProject: _renameProject,
+                              onRemoveProject: _removeProject,
+                              onRenameWorkspace: _renameWorkspace,
+                              onSetWorkspacePinned: _setWorkspacePinned,
+                              onSetWorkspaceTreePinned: _setWorkspaceTreePinned,
+                              onManageWorkspaceTags: _manageWorkspaceTags,
+                              onSetWorkspaceParent: _setWorkspaceParent,
+                              onClearWorkspaceParent: _clearWorkspaceParent,
+                              fileManagerLabel:
+                                  workspaceFolderOpener.fileManagerLabel,
+                              onSelectTerminal: _selectTerminal,
+                              onCloseTerminal: _closeTerminal,
+                              onTransferTerminalTab: !terminalTransferSupported
+                                  ? null
+                                  : (data, destination) async {
+                                      Workspace? source;
+                                      for (final workspaces
+                                          in state.workspacesByProject.values) {
+                                        for (final workspace in workspaces) {
+                                          if (workspace.id ==
+                                              data.workspaceId) {
+                                            source = workspace;
+                                            break;
+                                          }
                                         }
+                                        if (source != null) break;
                                       }
-                                      if (source != null) break;
-                                    }
-                                    if (source == null) {
-                                      throw StateError(
-                                        'Source Terminal workspace no longer exists.',
-                                      );
-                                    }
-                                    final String receiptId;
-                                    try {
-                                      receiptId = await controller
-                                          .transferTerminalTab(
-                                            source: source,
-                                            destination: destination,
-                                            tabId: data.tabId,
-                                          );
-                                    } on TerminalTransferOutcomeUnknownException catch (
-                                      error
-                                    ) {
+                                      if (source == null) {
+                                        throw StateError(
+                                          'Source Terminal workspace no longer exists.',
+                                        );
+                                      }
+                                      final String receiptId;
+                                      try {
+                                        receiptId = await controller
+                                            .transferTerminalTab(
+                                              source: source,
+                                              destination: destination,
+                                              tabId: data.tabId,
+                                            );
+                                      } on TerminalTransferOutcomeUnknownException catch (
+                                        error
+                                      ) {
+                                        if (!mounted) return;
+                                        // Timeout/disconnect is *not*
+                                        // failure. The original mutation
+                                        // may already have committed.
+                                        ScaffoldMessenger.maybeOf(
+                                          context,
+                                        )?.showSnackBar(
+                                          SnackBar(
+                                            duration: const Duration(
+                                              seconds: 20,
+                                            ),
+                                            content: Text(
+                                              error.hostRecoveryRequired
+                                                  ? 'Host found incomplete or conflicting Terminal transfer evidence (receipt, workspace owner, or live PTY). Keep the pending record; do not close, restart, or move this tab until recovery.'
+                                                  : 'Terminal move status is unknown. Do not move or close the tab until the Host confirms its current workspace.',
+                                            ),
+                                            action: SnackBarAction(
+                                              label: 'Check status',
+                                              onPressed: () {
+                                                unawaited(
+                                                  controller
+                                                      .confirmUnknownTerminalTransfer(
+                                                        data.tabId,
+                                                      )
+                                                      .then<void>((confirmed) {
+                                                        if (!mounted) return;
+                                                        AleraToast.publish(
+                                                          message: confirmed
+                                                              ? 'Host confirmed the Terminal move and both layouts were refreshed.'
+                                                              : 'No pending Terminal move was found.',
+                                                        );
+                                                      })
+                                                      .catchError((
+                                                        Object error,
+                                                      ) {
+                                                        AleraToast.publish(
+                                                          message:
+                                                              'Terminal status is still unknown: $error',
+                                                        );
+                                                      }),
+                                                );
+                                              },
+                                            ),
+                                          ),
+                                        );
+                                        return;
+                                      }
                                       if (!mounted) return;
-                                      // Timeout/disconnect is *not*
-                                      // failure. The original mutation
-                                      // may already have committed.
                                       ScaffoldMessenger.maybeOf(
                                         context,
                                       )?.showSnackBar(
                                         SnackBar(
-                                          duration: const Duration(seconds: 20),
+                                          duration: const Duration(seconds: 10),
                                           content: Text(
-                                            error.hostRecoveryRequired
-                                                ? 'Host found incomplete or conflicting Terminal transfer evidence (receipt, workspace owner, or live PTY). Keep the pending record; do not close, restart, or move this tab until recovery.'
-                                                : 'Terminal move status is unknown. Do not move or close the tab until the Host confirms its current workspace.',
+                                            'Terminal moved to ${destination.name}. '
+                                            'The running shell keeps its original directory.',
                                           ),
                                           action: SnackBarAction(
-                                            label: 'Check status',
+                                            label: 'Undo',
                                             onPressed: () {
                                               unawaited(
                                                 controller
-                                                    .confirmUnknownTerminalTransfer(
-                                                      data.tabId,
+                                                    .undoTerminalTransfer(
+                                                      tabId: data.tabId,
+                                                      expectedMutationId:
+                                                          receiptId,
                                                     )
-                                                    .then<void>((confirmed) {
-                                                      if (!mounted) return;
-                                                      AleraToast.publish(
-                                                        message: confirmed
-                                                            ? 'Host confirmed the Terminal move and both layouts were refreshed.'
-                                                            : 'No pending Terminal move was found.',
-                                                      );
-                                                    })
                                                     .catchError((Object error) {
                                                       AleraToast.publish(
                                                         message:
-                                                            'Terminal status is still unknown: $error',
+                                                            'Could not undo Terminal move: $error',
                                                       );
                                                     }),
                                               );
@@ -223,43 +299,11 @@ class _ProjectWorkbenchSidebarState
                                           ),
                                         ),
                                       );
-                                      return;
-                                    }
-                                    if (!mounted) return;
-                                    ScaffoldMessenger.maybeOf(
-                                      context,
-                                    )?.showSnackBar(
-                                      SnackBar(
-                                        duration: const Duration(seconds: 10),
-                                        content: Text(
-                                          'Terminal moved to ${destination.name}. '
-                                          'The running shell keeps its original directory.',
-                                        ),
-                                        action: SnackBarAction(
-                                          label: 'Undo',
-                                          onPressed: () {
-                                            unawaited(
-                                              controller
-                                                  .undoTerminalTransfer(
-                                                    tabId: data.tabId,
-                                                    expectedMutationId:
-                                                        receiptId,
-                                                  )
-                                                  .catchError((Object error) {
-                                                    AleraToast.publish(
-                                                      message:
-                                                          'Could not undo Terminal move: $error',
-                                                    );
-                                                  }),
-                                            );
-                                          },
-                                        ),
-                                      ),
-                                    );
-                                  },
-                          ),
+                                    },
+                            ),
+                    ),
                   ),
-                ),
+                ],
                 const Divider(height: 1, color: AleraTokens.borderSubtle),
                 _SidebarFooter(
                   onAddProject: _addProject,

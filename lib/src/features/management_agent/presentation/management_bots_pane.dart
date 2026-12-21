@@ -1,0 +1,566 @@
+import 'dart:async';
+
+import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
+import 'package:alera/src/features/management_agent/application/management_bot_navigation.dart';
+import 'package:alera/src/features/management_agent/application/management_bots_store.dart';
+import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+
+class ManagementBotsPane extends ConsumerWidget {
+  const ManagementBotsPane({
+    super.key,
+    required this.store,
+    required this.navigation,
+  });
+  final ManagementBotsRepository store;
+  final ManagementBotNavigation navigation;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final host = ref.watch(runtimeHostClientProvider);
+    return _ManagementBotsView(
+      key: ObjectKey(host),
+      store: store,
+      client: ManagementAgentClient(host.runtimeRequest),
+      onOpen: (id) {
+        if (identical(ref.read(runtimeHostClientProvider), host)) {
+          navigation.open(host, id);
+        }
+      },
+    );
+  }
+}
+
+typedef _NewSession = ({
+  String botId,
+  String id,
+  String provider,
+  String title,
+});
+
+class _ManagementBotsView extends StatefulWidget {
+  const _ManagementBotsView({
+    super.key,
+    required this.store,
+    required this.client,
+    required this.onOpen,
+  });
+
+  final ManagementBotsRepository store;
+  final ManagementAgentClient client;
+  final ValueChanged<String> onOpen;
+
+  @override
+  State<_ManagementBotsView> createState() => _ManagementBotsViewState();
+}
+
+class _ManagementBotsViewState extends State<_ManagementBotsView> {
+  List<ManagementBot> _bots = const [];
+  Map<String, ManagementJson> _sessions = const {};
+  String? _selected;
+  bool _showArchived = false;
+  bool _loaded = false;
+  bool _sessionReady = false;
+  bool _busy = false;
+  bool _dialogOpen = false;
+  String? _error;
+  _NewSession? _pending;
+
+  ManagementBot? get _bot => _bots.where((b) => b.id == _selected).firstOrNull;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+  }
+
+  Future<void> _run(Future<void> Function() action, String failure) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+    } catch (_) {
+      if (mounted) setState(() => _error = failure);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<T?> _dialog<T>(WidgetBuilder builder) async {
+    setState(() => _dialogOpen = true);
+    try {
+      return await showDialog<T>(context: context, builder: builder);
+    } finally {
+      if (mounted) setState(() => _dialogOpen = false);
+    }
+  }
+
+  Future<void> _refresh() => _run(
+    () async {
+      if (!_loaded) {
+        final loaded = await widget.store.load();
+        if (!mounted) return;
+        setState(() {
+          _loaded = true;
+          _bots = loaded;
+          _selected ??= loaded.where((bot) => !bot.archived).firstOrNull?.id;
+        });
+      }
+      setState(() => _sessionReady = false);
+      await _loadSessions();
+    },
+    _loaded
+        ? 'Could not verify Host sessions. Try Refresh.'
+        : 'Could not load local Bots. No saved data was replaced.',
+  );
+
+  Future<void> _loadSessions() async {
+    if (mounted) setState(() => _sessionReady = false);
+    final rows = await widget.client.sessions(includeArchived: true);
+    if (!mounted) return;
+    final verified = <String, ManagementJson>{};
+    for (final row in rows) {
+      final record = _record(row);
+      final id = record['id'];
+      if (!ManagementBot.validId(id)) continue;
+      verified[id as String] = row;
+    }
+    setState(() {
+      _sessions = verified;
+      _sessionReady = true;
+    });
+  }
+
+  Future<void> _save(List<ManagementBot> next, String? selected) async {
+    await widget.store.save(next);
+    if (!mounted) return;
+    setState(() {
+      _bots = List.unmodifiable(next);
+      _selected = selected;
+    });
+  }
+
+  List<ManagementBot> _replace(ManagementBot bot) => [
+    for (final item in _bots) item.id == bot.id ? bot : item,
+  ];
+
+  Future<void> _editBot([ManagementBot? original]) => _run(() async {
+    final result = await _dialog<({String name, String purpose})>(
+      (context) => _BotDetailsDialog(original: original),
+    );
+    if (!mounted || result == null) return;
+    final bot =
+        original?.copyWith(name: result.name, purpose: result.purpose) ??
+        ManagementBot(
+          id: const Uuid().v4(),
+          name: result.name,
+          purpose: result.purpose,
+        );
+    await _save(original == null ? [..._bots, bot] : _replace(bot), bot.id);
+  }, 'Could not save the Bot.');
+
+  Future<void> _archive(ManagementBot bot) => _run(() async {
+    final updated = bot.copyWith(archived: !bot.archived);
+    final next = _replace(updated);
+    await _save(
+      next,
+      updated.archived && !_showArchived
+          ? next.where((item) => !item.archived).firstOrNull?.id
+          : updated.id,
+    );
+  }, 'Could not change the Bot archive state.');
+
+  Future<void> _unlink(ManagementBot bot, String id) => _run(() async {
+    await _save(
+      _replace(bot.copyWith(sessionIds: [...bot.sessionIds]..remove(id))),
+      bot.id,
+    );
+  }, 'Could not remove the local link. The Host session was not changed.');
+
+  Future<void> _link(ManagementBot bot) => _run(() async {
+    await _loadSessions();
+    if (!mounted) return;
+    final claimed = _bots.expand((bot) => bot.sessionIds).toSet();
+    final choices = [
+      for (final row in _sessions.entries)
+        if (!claimed.contains(row.key) &&
+            _record(row.value)['archived'] != true)
+          row,
+    ];
+    final id = await _dialog<String>(
+      (context) => SimpleDialog(
+        title: const Text('Link existing session'),
+        children: [
+          if (choices.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('No unlinked active Management Agent sessions.'),
+            ),
+          for (final row in choices)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, row.key),
+              child: Text(_title(row.value)),
+            ),
+        ],
+      ),
+    );
+    if (!mounted || id == null) return;
+    await _save(
+      _replace(bot.copyWith(sessionIds: [...bot.sessionIds, id])),
+      bot.id,
+    );
+  }, 'Could not verify or link the session.');
+
+  Future<void> _create(ManagementBot bot) => _run(
+    () async {
+      final pending = _pending;
+      if (pending != null) {
+        if (pending.botId == bot.id) await _completeCreate(pending);
+        return;
+      }
+      final rows = await widget.client.providers();
+      if (!mounted) return;
+      final providers = {
+        for (final row in rows)
+          if (row['available'] == true && row['provider'] is String)
+            row['provider'] as String,
+      }.toList()..sort();
+      if (providers.isEmpty) {
+        setState(() => _error = 'No available Management Agent providers.');
+        return;
+      }
+      final choice = await _dialog<({String title, String provider})>(
+        (context) =>
+            _SessionDetailsDialog(defaultTitle: bot.name, providers: providers),
+      );
+      if (!mounted || choice == null) return;
+      final ticket = (
+        botId: bot.id,
+        id: const Uuid().v4(),
+        provider: choice.provider,
+        title: choice.title,
+      );
+      // Reserve the original ID before sending a create request. The Host
+      // creates a stopped record and the sidebar never calls start or prompt.
+      await _save(
+        _replace(bot.copyWith(sessionIds: [...bot.sessionIds, ticket.id])),
+        bot.id,
+      );
+      if (!mounted) return;
+      setState(() => _pending = ticket);
+      await _completeCreate(ticket);
+    },
+    'Session creation could not be verified. Refresh or retry the same request.',
+  );
+
+  Future<void> _completeCreate(_NewSession ticket) async {
+    final result = await widget.client.createSession(
+      id: ticket.id,
+      provider: ticket.provider,
+      title: ticket.title,
+      mcpEnabled: false,
+    );
+    if (_record(result)['id'] != ticket.id) {
+      throw const FormatException('Management session identity mismatch.');
+    }
+    if (!mounted) return;
+    setState(() {
+      _sessions = {..._sessions, ticket.id: result};
+      _sessionReady = true;
+      _pending = null;
+    });
+    widget.onOpen(ticket.id);
+  }
+
+  static ManagementJson _record(ManagementJson row) =>
+      row['record'] is Map ? managementJson(row['record']) : const {};
+  static ManagementJson _live(ManagementJson row) =>
+      row['live'] is Map ? managementJson(row['live']) : const {};
+  static String _title(ManagementJson row) {
+    final title = _record(row)['title'];
+    return title is String ? title : 'Management Agent session';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bot = _bot;
+    final pending = _pending;
+    return ListView(
+      key: const Key('management-bots-pane'),
+      padding: const EdgeInsets.all(10),
+      children: [
+        const Text('Bots', style: TextStyle(fontWeight: FontWeight.bold)),
+        const Text('Global to this local Host, separate from Projects.'),
+        Wrap(
+          spacing: 4,
+          children: [
+            TextButton(
+              key: const Key('management-bot-add'),
+              onPressed: _loaded && !_busy && _bots.length < 100
+                  ? () => unawaited(_editBot())
+                  : null,
+              child: const Text('New Bot'),
+            ),
+            TextButton(
+              onPressed: _busy ? null : () => unawaited(_refresh()),
+              child: const Text('Refresh'),
+            ),
+            FilterChip(
+              label: const Text('Show archived'),
+              selected: _showArchived,
+              onSelected: _busy
+                  ? null
+                  : (value) => setState(() {
+                      _showArchived = value;
+                      if (!value && _bot?.archived == true) {
+                        _selected = _bots
+                            .where((b) => !b.archived)
+                            .firstOrNull
+                            ?.id;
+                      }
+                    }),
+            ),
+          ],
+        ),
+        if (_busy && !_dialogOpen) const LinearProgressIndicator(),
+        if (_error != null)
+          Text(
+            _error!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        for (final profile in _bots.where((b) => _showArchived || !b.archived))
+          ListTile(
+            key: ValueKey('management-bot-${profile.id}'),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            selected: profile.id == _selected,
+            leading: Icon(
+              profile.archived
+                  ? Icons.archive_outlined
+                  : Icons.smart_toy_outlined,
+            ),
+            title: Text(
+              profile.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            onTap: _busy ? null : () => setState(() => _selected = profile.id),
+          ),
+        if (bot != null) ...[
+          const Divider(),
+          if (bot.purpose.isNotEmpty) SelectableText(bot.purpose),
+          Wrap(
+            spacing: 4,
+            children: [
+              TextButton(
+                onPressed: _busy ? null : () => unawaited(_editBot(bot)),
+                child: const Text('Edit Bot'),
+              ),
+              TextButton(
+                onPressed: _busy ? null : () => unawaited(_archive(bot)),
+                child: Text(bot.archived ? 'Restore Bot' : 'Archive Bot'),
+              ),
+              if (!bot.archived) ...[
+                TextButton(
+                  key: const Key('management-bot-new-session'),
+                  onPressed:
+                      _busy || (pending != null && pending.botId != bot.id)
+                      ? null
+                      : () => unawaited(_create(bot)),
+                  child: Text(
+                    pending?.botId == bot.id
+                        ? 'Retry same session'
+                        : 'New session',
+                  ),
+                ),
+                TextButton(
+                  onPressed: _busy ? null : () => unawaited(_link(bot)),
+                  child: const Text('Link existing session'),
+                ),
+              ],
+            ],
+          ),
+          for (final id in bot.sessionIds)
+            if (_sessions[id] case final row?)
+              ListTile(
+                key: ValueKey('management-bot-session-$id'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: Text(
+                  _title(row),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  [
+                    if (_record(row)['provider'] case final String provider)
+                      provider,
+                    if (_live(row)['pendingApprovals'] case final int n
+                        when n > 0)
+                      '$n pending',
+                    if (_record(row)['archived'] == true) 'Archived session',
+                  ].join(' · '),
+                ),
+                onTap: _sessionReady && !_busy ? () => widget.onOpen(id) : null,
+                trailing: IconButton(
+                  tooltip: 'Unlink session (does not delete it)',
+                  icon: const Icon(Icons.link_off),
+                  onPressed: _busy ? null : () => unawaited(_unlink(bot, id)),
+                ),
+              )
+            else
+              ListTile(
+                dense: true,
+                title: const Text('Unverified Host session'),
+                trailing: IconButton(
+                  tooltip: 'Remove unverified link',
+                  icon: const Icon(Icons.link_off),
+                  onPressed: _busy || pending?.id == id
+                      ? null
+                      : () => unawaited(_unlink(bot, id)),
+                ),
+              ),
+          if (bot.sessionIds.any((id) => !_sessions.containsKey(id)))
+            const Text(
+              'Unverified links are not opened. Refresh to check the Host.',
+            ),
+          if (bot.sessionIds.isEmpty) const Text('No linked sessions yet.'),
+        ],
+      ],
+    );
+  }
+}
+
+class _BotDetailsDialog extends StatefulWidget {
+  const _BotDetailsDialog({this.original});
+  final ManagementBot? original;
+
+  @override
+  State<_BotDetailsDialog> createState() => _BotDetailsDialogState();
+}
+
+class _BotDetailsDialogState extends State<_BotDetailsDialog> {
+  late final _name = TextEditingController(text: widget.original?.name ?? '');
+  late final _purpose = TextEditingController(
+    text: widget.original?.purpose ?? '',
+  );
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _purpose.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.original == null ? 'New Bot' : 'Edit Bot'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(
+          key: const Key('management-bot-name'),
+          controller: _name,
+          autofocus: true,
+          maxLength: 80,
+          decoration: const InputDecoration(labelText: 'Name'),
+          onChanged: (_) => setState(() {}),
+        ),
+        TextField(
+          key: const Key('management-bot-purpose'),
+          controller: _purpose,
+          maxLength: 500,
+          minLines: 2,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            labelText: 'Purpose (local note; not sent to the Agent)',
+          ),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: _name.text.trim().isEmpty
+            ? null
+            : () => Navigator.pop(context, (
+                name: _name.text.trim(),
+                purpose: _purpose.text.trim(),
+              )),
+        child: const Text('Save Bot'),
+      ),
+    ],
+  );
+}
+
+class _SessionDetailsDialog extends StatefulWidget {
+  const _SessionDetailsDialog({
+    required this.defaultTitle,
+    required this.providers,
+  });
+  final String defaultTitle;
+  final List<String> providers;
+
+  @override
+  State<_SessionDetailsDialog> createState() => _SessionDetailsDialogState();
+}
+
+class _SessionDetailsDialogState extends State<_SessionDetailsDialog> {
+  late final _title = TextEditingController(text: widget.defaultTitle);
+  String? _provider;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('New session'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(
+          controller: _title,
+          maxLength: 80,
+          decoration: const InputDecoration(labelText: 'Session title'),
+          onChanged: (_) => setState(() {}),
+        ),
+        DropdownButtonFormField<String>(
+          key: const Key('management-bot-session-provider'),
+          decoration: const InputDecoration(labelText: 'Available provider'),
+          items: [
+            for (final provider in widget.providers)
+              DropdownMenuItem(value: provider, child: Text(provider)),
+          ],
+          onChanged: (value) => setState(() => _provider = value),
+        ),
+        const Text('Creates a stopped session with MCP disabled.'),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: _provider == null || _title.text.trim().isEmpty
+            ? null
+            : () => Navigator.pop(context, (
+                title: _title.text.trim(),
+                provider: _provider!,
+              )),
+        child: const Text('Create session'),
+      ),
+    ],
+  );
+}
