@@ -1,7 +1,7 @@
 //! Bounded read-only history, commit preview and local branch comparison.
 //! All repository I/O belongs on a background worker, never in GPUI render.
 use crate::git_graph_search::GitGraphSearch;
-use git2::{BranchType, Delta, DiffFindOptions, DiffOptions, Oid, Repository, Sort};
+use git2::{BranchType, Delta, DiffFindOptions, Oid, Repository, Sort};
 
 #[path = "git_history_compare.rs"]
 mod git_history_compare;
