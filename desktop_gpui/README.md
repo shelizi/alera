@@ -83,7 +83,9 @@ macOS app-bundle icon packaging remains a separate distribution concern.
 
 ## GPUI Bots
 
-Open **Bots** from the status bar, the Management Agent header, or **Projects → View Options**. This mode leaves the main Projects sidebar unchanged; it does not add stacked Bots and Projects sections there.
+The expanded left sidebar shows **Bots** above **Projects**. Click a Bot to open its exact Home Chat, or use **+** to create a Bot profile in the Management dock. The Projects tree, search, and worktree actions remain just below the Bot list.
+
+You can also open the full **Bots** dock from the status bar, the Management Agent header, or **Projects → View Options**.
 
 The dock shows a compact **Bots** index with a **+** button and a separate detail area. In the expanded dock the index sits beside the details. Choose **Set Home Chat** on an explicitly linked session: clicking the Bot name then opens only that exact Home Chat. Use the details button to manage the Bot without opening a conversation. If Home Chat is unset, archived or otherwise unavailable, the row opens details instead of substituting a different session.
 

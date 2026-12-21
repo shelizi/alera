@@ -777,6 +777,16 @@ mod tests {
     }
 
     #[test]
+    fn expanded_project_sidebar_keeps_bot_index_above_projects_without_replacing_the_tree() {
+        let source = include_str!("native_projects_sidebar_render.rs");
+        let brand = source.find(r#".id("projects-brand-header")"#).unwrap();
+        let bots = source.find(".child(self.render_projects_bots(cx))").unwrap();
+        let search = source.find(r#".id("projects-sidebar-search")"#).unwrap();
+        let projects = source.find(r#".id("project-tree-panel")"#).unwrap();
+        assert!(brand < bots && bots < search && search < projects);
+    }
+
+    #[test]
     fn sidebars_keep_width_when_center_contains_long_content() {
         // Without shrink=0, a long terminal line or tab label can squeeze
         // the right sidebar down to a sliver and place the remainder offscreen.

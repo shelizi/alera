@@ -77,7 +77,7 @@ fn native_bots_mode_hidden_dock() {
                             cx,
                         );
                         panel.bots.bridge = Some(bridge);
-                        panel.enter_bots_mode(cx);
+                        panel.prime_projects_bots(cx);
                         panel
                     });
                     cx.new(|_| Root { panel })
@@ -101,8 +101,8 @@ fn native_bots_mode_hidden_dock() {
                                 return None;
                             }
                             panel.update(cx, |panel, cx| {
-                                let initial = panel.open
-                                    && panel.mode == Mode::Bots
+                                let initial = !panel.open
+                                    && !panel.exact_bot_selection
                                     && panel.bots.ready
                                     && panel.bots.profiles.len() == 1
                                     && panel.bots.profiles[0].name == "Local fixture"
@@ -112,11 +112,16 @@ fn native_bots_mode_hidden_dock() {
                                 if !initial {
                                     return;
                                 }
+                                panel.open_projects_sidebar_bot(None, cx);
+                                if !panel.open || panel.mode != Mode::Bots || panel.bots.editor.is_none() {
+                                    return;
+                                }
+                                panel.bots.editor = None;
                                 panel.bots.sessions = vec![BotSession {
                                     id: neighbor.into(),
                                     title: "Same name".into(),
                                 }];
-                                panel.select_bot_row(&bot_id, true, cx);
+                                panel.open_projects_sidebar_bot(Some(&bot_id), cx);
                                 if panel.mode != Mode::Bots || panel.selected.is_some() {
                                     return;
                                 }
@@ -135,8 +140,13 @@ fn native_bots_mode_hidden_dock() {
                                     id: home.into(),
                                     title: "Same name".into(),
                                 });
-                                panel.select_bot_row(&bot_id, true, cx);
+                                panel.open = false;
+                                panel.mode = Mode::Sessions;
+                                panel.open_projects_sidebar_bot(Some(&bot_id), cx);
                                 panel.mode == Mode::Chat
+                                    && panel.open
+                                    && panel.pending_send.is_none()
+                                    && panel.bots.creation.is_none()
                                     && panel.exact_bot_selection
                                     && panel.selected.as_deref() == Some(home)
                             });
@@ -157,6 +167,6 @@ fn native_bots_mode_hidden_dock() {
     assert_eq!(
         *result.borrow(),
         Some(true),
-        "Dock must render the Bot index and open only the exact available Home Chat"
+        "The sidebar must leave the dock closed until clicked and open only the exact available Home Chat"
     );
 }

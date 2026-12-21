@@ -181,7 +181,7 @@ impl Workbench {
             .border_color(rgb(BORDER))
             .px_2()
             .gap_1()
-            // Classic sidebar: brand header, search, then actions.
+            // Keep the compact Bots section above the independent Projects controls.
             .child(
                 div()
                     .id("projects-brand-header")
@@ -201,6 +201,7 @@ impl Workbench {
                         this.set_projects_sidebar_collapsed(true, cx);
                     }))),
             )
+            .child(self.render_projects_bots(cx))
             .child(
                 div()
                     .id("projects-sidebar-search")

@@ -4024,8 +4024,19 @@ impl Workbench {
             let panel = cx.new(|cx| {
                 let mut panel = NativeManagementPanel::new(bridge.management_relay(), self.settings_menu_locale, cx);
                 panel.bots.bridge = Some(bridge.clone());
+                panel.prime_projects_bots(cx);
                 panel
             });
+            // Management polling often repaints its own dock. Propagate only
+            // real changes to the compact shared Bot index.
+            let mut sidebar = panel.read(cx).projects_bots_snapshot();
+            cx.observe(&panel, move |_, panel, cx| {
+                let next = panel.read(cx).projects_bots_snapshot();
+                if next != sidebar {
+                    sidebar = next;
+                    cx.notify();
+                }
+            }).detach();
             cx.subscribe(&panel, |view, panel, event: &BotWorktreeNavigation, cx| {
                 if view.runtime_bridge.as_ref().is_some_and(|bridge| bridge.owns_management_relay(&panel.read(cx).relay)) {
                     view.switch_workspace_without_terminal(event.0.clone(), cx);

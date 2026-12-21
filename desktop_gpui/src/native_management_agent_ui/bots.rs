@@ -13,6 +13,8 @@ mod actions;
 mod index;
 #[path = "bots_profile.rs"]
 mod profile;
+#[path = "bots_sidebar.rs"]
+mod sidebar;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 #[path = "bots_smoke.rs"]
 mod smoke;
