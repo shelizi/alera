@@ -707,6 +707,28 @@ mod tests {
     }
 
     #[test]
+    fn projects_rail_reopens_the_same_panel_and_resize_captures_only_expanded_topology() {
+        let source = include_str!("native_projects_sidebar_chrome.rs");
+        let (handle, rail) = source.split_once("fn render_projects_rail(").unwrap();
+        assert!(handle.contains(r#".id("projects-sidebar-resize-handle")"#));
+        assert!(handle.contains(".when(self.projects_sidebar_collapsed, |handle| handle.hidden())"));
+        assert!(handle.contains(".when(!self.projects_sidebar_collapsed, |divider|"));
+        assert!(handle.contains(".inside(HandleEdge::Leading)"));
+        assert!(handle.contains(".on_mouse_down(gpui::MouseButton::Left"));
+        assert!(handle.contains("side: SidebarResizeSide::Projects"));
+        assert!(handle.contains("start_width: this.projects_sidebar_width"));
+        assert!(handle.contains("cx.stop_propagation()"));
+        assert!(rail.contains(r#".id("projects-sidebar-rail")"#));
+        assert!(rail.contains(".when(!self.projects_sidebar_collapsed, |rail| rail.hidden())"));
+        assert!(rail.contains(".w(px(PROJECTS_COLLAPSED_WIDTH))"));
+        assert!(rail.contains("this.set_projects_sidebar_collapsed(false, cx)"));
+        assert!(rail.contains("this.pick_workspace(cx)"));
+        assert!(rail.contains("view.open_command_palette(window, cx)"));
+        let shortcuts = include_str!("native_workbench_shortcuts.rs");
+        assert!(shortcuts.contains("self.set_projects_sidebar_collapsed(!self.projects_sidebar_collapsed, cx)"));
+    }
+
+    #[test]
     fn collapsed_panels_stay_hidden_after_flex_display_is_applied() {
         // GPUI Styled::flex() sets display:Flex and silently overrides a
         // previous hidden() (display:None). A GUI smoke test caught both
@@ -721,6 +743,8 @@ mod tests {
             let needle = format!(r#".id("{id}")"#);
             let source = if id == "projects-sidebar-expanded" {
                 include_str!("native_projects_sidebar_render.rs")
+            } else if id == "projects-sidebar-rail" {
+                include_str!("native_projects_sidebar_chrome.rs")
             } else {
                 source
             };
@@ -802,6 +826,8 @@ mod tests {
             let needle = format!(r#".id("{id}")"#);
             let source = if id == "projects-sidebar-expanded" {
                 include_str!("native_projects_sidebar_render.rs")
+            } else if matches!(id, "projects-sidebar-rail" | "projects-sidebar-resize-handle") {
+                include_str!("native_projects_sidebar_chrome.rs")
             } else {
                 source
             };
