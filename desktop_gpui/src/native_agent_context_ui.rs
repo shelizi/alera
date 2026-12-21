@@ -387,7 +387,8 @@ mod task_summary_toggle_tests {
             .split_once("fn sync_mixed_tabs(").expect("next tab function").0;
         assert!(tab.contains("native_agent_context_ui::build_agent_tooltip(text.clone(), window, cx)"));
         assert!(tab.contains("native_agent_context_ui::build_agent_tooltip(tab_tooltip_title.clone(), window, cx)"));
-        let sidebar = source.split_once("SidebarVirtualKind::Agent { group: group_pos, workspace, agent } => {")
+        let sidebar_source = include_str!("native_projects_sidebar_render.rs");
+        let sidebar = sidebar_source.split_once("SidebarVirtualKind::Agent { group: group_pos, workspace, agent } => {")
             .expect("virtual Agent renderer").1
             .split_once("SidebarVirtualKind::Error { group } => {").expect("next virtual row").0;
         assert!(sidebar.contains("native_agent_context_ui::build_agent_tooltip(agent_tooltip.clone(), window, cx)"));
