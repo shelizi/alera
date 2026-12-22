@@ -6003,9 +6003,15 @@ impl Workbench {
         self.git_diff = None;
         self.git_diff_loading = true;
         cx.spawn(async move |view, cx| {
-            let result = cx
+            let (result, preview_fallback) = cx
                 .background_spawn(async move {
-                    if let Some(route) = scoped {
+                    #[cfg(windows)]
+                    let workspace_relative = if let Some(route) = &scoped {
+                        route.scope.to_workspace_relative(&route.row.relative)
+                    } else {
+                        Some(relative.clone())
+                    };
+                    let result = if let Some(route) = scoped {
                         alera_gpui_desktop::git_inspect::read_scoped_file_diff_page(
                             &route.scope, &route.row.relative, route.row.area, start_line,
                         )
@@ -6014,7 +6020,23 @@ impl Workbench {
                             Some(area) => read_file_diff_page_for_area(&root, &relative, area, start_line),
                             None => read_file_diff_page(&root, &relative, start_line),
                         }
-                    }
+                    };
+                    #[cfg(windows)]
+                    let preview_fallback = if start_line == 0
+                        && native_center_git_diff_ui::is_non_diffable_git_patch(&result, &relative)
+                    {
+                        workspace_relative.and_then(|rel| {
+                            let candidate = root.join(rel);
+                            alera_native_preview::probe(&root, &candidate)
+                                .ok()
+                                .map(|()| candidate)
+                        })
+                    } else {
+                        None
+                    };
+                    #[cfg(not(windows))]
+                    let preview_fallback: Option<PathBuf> = None;
+                    (result, preview_fallback)
                 })
                 .await;
             view.update(cx, |view, cx| {
@@ -6030,6 +6052,16 @@ impl Workbench {
                     cx.notify();
                     return;
                 }
+                #[cfg(windows)]
+                if let Some(candidate) = preview_fallback {
+                    if view.center_git_diff_is_current()
+                        && view.open_native_document_preview_from_git_diff(&candidate, cx)
+                    {
+                        return;
+                    }
+                }
+                #[cfg(not(windows))]
+                let _ = preview_fallback;
                 match result {
                     Ok(page) => {
                         view.center_git_diff_rows =

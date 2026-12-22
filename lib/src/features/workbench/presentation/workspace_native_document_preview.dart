@@ -33,6 +33,15 @@ bool workspaceNativeOfficeDocumentPath(String path) {
       path.contains('.');
 }
 
+/// Non-text document formats that can fall back to the native document preview
+/// inside a Git diff tab when a text diff is unavailable.
+bool workspaceGitDiffNativePreviewDocumentPath(String path) {
+  if (workspaceNativeOfficeDocumentPath(path)) return true;
+  if (!path.contains('.')) return false;
+  final extension = path.split('.').last.toLowerCase();
+  return const {'odt', 'ods', 'odp', 'rtf'}.contains(extension);
+}
+
 /// Page-like documents use a reading-width viewport; spreadsheets need
 /// more horizontal space. A narrower pane always uses its available width.
 double? workspaceNativeDocumentCenteredWidth(String path) {

@@ -36,8 +36,11 @@ import 'package:alera/src/features/workbench/domain/workbench_view_prefs.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_source_control_scope.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
+import 'package:alera/src/features/workbench/presentation/terminal_path_drop.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_editor_surface.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_diff_image_row.dart';
+import 'package:alera/src/features/workbench/presentation/workspace_git_diff_pdf_preview.dart';
+import 'package:alera/src/features/workbench/presentation/workspace_native_document_preview.dart';
 import 'package:alera/src/rust/api/workspace_files.dart' as native;
 import 'package:alera/src/shared/infra/git/git_backend.dart';
 import 'package:alera/src/shared/infra/git/git_diff_models.dart';
@@ -486,6 +489,13 @@ class _WorkspaceGitDiffSurfaceState
                         );
                       }
                       final isCommitDiff = _isCommitBackedDiff;
+                      final singleBinaryPreview = _buildSingleBinaryPreview(
+                        result: result,
+                        isCommitDiff: isCommitDiff,
+                      );
+                      if (singleBinaryPreview != null) {
+                        return singleBinaryPreview;
+                      }
                       return _DiffFileList(
                         navigation: _changeNavigator,
                         result: result,
@@ -523,6 +533,92 @@ class _WorkspaceGitDiffSurfaceState
         ],
       ),
     );
+  }
+
+  Widget? _buildSingleBinaryPreview({
+    required GitDiffResult result,
+    required bool isCommitDiff,
+  }) {
+    if (result.files.length != 1) return null;
+    final file = result.files.single;
+    if ((!file.isBinary && !file.isLarge) ||
+        isWorkspaceImageFilePath(file.path)) {
+      return null;
+    }
+    final fallbackMessage = file.isLarge && !file.isBinary
+        ? 'Large untracked file diff is not shown.'
+        : 'Binary file diff is not shown.';
+    final workspaceRelativePath = _sourceControlScope.toWorkspaceRelativePath(
+      file.path,
+    );
+    final canOpenLocalFile =
+        !isCommitDiff &&
+        file.status != GitChangeStatus.deleted &&
+        workspaceRelativePath != null;
+    final openWithDefaultApp = canOpenLocalFile
+        ? () => unawaited(_openWithDefaultApplication(workspaceRelativePath))
+        : null;
+
+    if (isWorkspacePdfFilePath(file.path)) {
+      return Column(
+        crossAxisAlignment: .stretch,
+        children: <Widget>[
+          _FileHeaderRow(file, sourceLabel: _diffSourceLabel).build(context),
+          Expanded(
+            child: WorkspaceGitDiffPdfPreview(
+              file: file,
+              sourcePath: _sourceControlScope.path,
+              workspacePath: widget.workspace.path,
+              workspaceRelativePath: workspaceRelativePath,
+              commitOid: isCommitDiff ? widget.tab.gitDiffCommitOid : null,
+              parentOid: isCommitDiff ? widget.tab.gitDiffParentOid : null,
+              branchCompareCache: widget.branchCompareCache,
+              onOpenWithDefaultApplication: openWithDefaultApp,
+              fallback: _DiffBanner(message: fallbackMessage),
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (canOpenLocalFile &&
+        workspaceGitDiffNativePreviewDocumentPath(file.path)) {
+      return Column(
+        crossAxisAlignment: .stretch,
+        children: <Widget>[
+          _FileHeaderRow(file, sourceLabel: _diffSourceLabel).build(context),
+          Expanded(
+            child: WorkspaceNativeDocumentPreview(
+              key: ValueKey<(String, String)>((
+                widget.workspace.path,
+                workspaceRelativePath,
+              )),
+              root: widget.workspace.path,
+              relativePath: workspaceRelativePath,
+              onOpenWithDefaultApplication: openWithDefaultApp!,
+              fallback: _DiffBanner(message: fallbackMessage),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return null;
+  }
+
+  Future<void> _openWithDefaultApplication(String relativePath) async {
+    try {
+      await ref
+          .read(workspaceFolderOpenerProvider)
+          .openWithDefaultApplication(
+            terminalAbsolutePath(
+              rootPath: widget.workspace.path,
+              relativePath: relativePath,
+            ),
+          );
+    } catch (_) {
+      // Best-effort external launch from diff preview fallback.
+    }
   }
 
   bool get _canOpenFile {

@@ -58,6 +58,25 @@ fn hunk_positions(rows: &[CenterGitDiffRow]) -> Vec<usize> {
 /// The paged central preview is authoritative for working/untracked changes.
 /// A staged or conflicted row must keep its exact Git area instead of
 /// silently showing a different (e.g. working-tree) patch.
+pub(super) fn is_non_diffable_git_patch(
+    result: &Result<alera_gpui_desktop::git_inspect::GitPatchPage, String>,
+    relative: &std::path::Path,
+) -> bool {
+    match result {
+        Err(error) => error.contains("binary or not UTF-8"),
+        Ok(page) => {
+            if page.text.lines().any(|line| line.starts_with("@@ ")) {
+                return false;
+            }
+            page.text.lines().any(|line| {
+                line.starts_with("Binary files ")
+                    || line == "GIT binary patch"
+                    || line == "Untracked file is too large for Native text preview"
+            }) || alera_gpui_desktop::model::external_document_format(relative)
+        }
+    }
+}
+
 pub(super) fn uses_paged_git_preview(area: Option<GitChangeArea>, original: bool) -> bool {
     !original
         && matches!(
@@ -468,7 +487,8 @@ mod tests {
     use super::{
         adjacent_hunk_index, center_git_diff_rows, center_hunk_controls, center_hunk_target,
         hunk_positions, release_primary_center_overlays_for_navigation,
-        should_hide_underlying_terminal, should_show_center_git_diff_view, uses_paged_git_preview,
+        should_hide_underlying_terminal, should_show_center_git_diff_view,
+        is_non_diffable_git_patch, uses_paged_git_preview,
         GitChangeArea, GitDialogFileSource, PaneSlot, MAX_CENTER_DIFF_SOURCE_BYTES,
     };
 
@@ -646,5 +666,45 @@ mod tests {
             false
         ));
         assert!(!uses_paged_git_preview(Some(GitChangeArea::Changes), true));
+    }
+
+    #[test]
+    fn non_diffable_git_patch_detects_binary_and_document_fallbacks() {
+        let page = |text: &str| {
+            Ok(alera_gpui_desktop::git_inspect::GitPatchPage {
+                text: text.to_owned(),
+                start_line: 0,
+                next_line: None,
+                clipped_long_line: false,
+            })
+        };
+        assert!(!is_non_diffable_git_patch(
+            &page("Changes: notes.txt\n@@ -1 +1 @@\n-old\n+new\n"),
+            std::path::Path::new("notes.txt"),
+        ));
+        assert!(is_non_diffable_git_patch(
+            &page("Changes: report.pdf\nBinary files a/report.pdf and b/report.pdf differ\n"),
+            std::path::Path::new("report.pdf"),
+        ));
+        assert!(is_non_diffable_git_patch(
+            &page("Staged: spec.docx\nGIT binary patch\n"),
+            std::path::Path::new("spec.docx"),
+        ));
+        assert!(is_non_diffable_git_patch(
+            &Err("Untracked file is binary or not UTF-8".to_owned()),
+            std::path::Path::new("deck.pptx"),
+        ));
+        assert!(is_non_diffable_git_patch(
+            &page("Untracked file is too large for Native text preview"),
+            std::path::Path::new("report.pdf"),
+        ));
+        assert!(is_non_diffable_git_patch(
+            &page("Changes: sheet.xlsx\n"),
+            std::path::Path::new("sheet.xlsx"),
+        ));
+        assert!(!is_non_diffable_git_patch(
+            &Err("Git change area is stale; refresh Source Control".to_owned()),
+            std::path::Path::new("report.pdf"),
+        ));
     }
 }

@@ -224,6 +224,36 @@ impl Workbench {
         true
     }
 
+    pub(super) fn open_native_document_preview_from_git_diff(
+        &mut self,
+        path: &Path,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.model.open_native_document(path) {
+            return false;
+        }
+        self.center_git_diff_source = None;
+        self.center_git_diff_hunk = None;
+        self.center_git_diff_rows = Arc::new(Vec::new());
+        self.git_file_diff_paging = None;
+        self.release_primary_center_overlays(PaneSlot::Primary);
+        self.mixed_panes.focus_pane(PaneSlot::Primary);
+        self.explorer_preview_active = true;
+        self.clear_dashboard_popup_state();
+        self.global_agent_maximized = false;
+        self.global_agent_history_open = false;
+        self.center_view = CenterView::Editor;
+        self.model
+            .set_status("Binary diff unavailable; showing document preview");
+        if self.mixed_panes.has_secondary()
+            && self.mixed_panes.tabs_in(PaneSlot::Primary).is_empty()
+        {
+            self.persist_preview_selection_change(false, cx);
+        }
+        cx.notify();
+        true
+    }
+
     pub(super) fn prepare_native_document_preview(
         &self, visible: bool, window: &mut Window, cx: &mut Context<Self>,
     ) {
