@@ -298,13 +298,25 @@ impl Workbench {
                             window.close_dialog(cx);
                         }
                     })))
-                .child(native_components::action_button("branch-range-compare", tr(locale, "Compare"), true, false)
+                .child(native_components::action_button("branch-range-compare-beside", tr(locale, "Open in Other Pane"), false, false)
                     .disabled(!can_submit).on_click(cx.listener(move |view, _, window, cx| {
                         if !view.branch_range_draft_current(ticket, generation) || view.git_history_loading { return; }
                         let draft = view.git_branch_range_draft.as_ref().unwrap();
                         if !draft.query.update(cx, |input, cx| input.form_action_ready(window, cx)) { return; }
                         let base = draft.base.clone(); let head = draft.head.clone(); let scope = draft.scope.clone();
-                        if view.open_branch_range_tab(base, head, scope, cx) {
+                        if view.open_branch_range_tab_with_mode(base, head, scope, true, cx) {
+                            view.dismiss_branch_range_draft(ticket, cx);
+                            window.close_dialog(cx);
+                        }
+                    })))
+                .child(native_components::action_button("branch-range-compare", tr(locale, "Compare"), true, false)
+                    .disabled(!can_submit).on_click(cx.listener(move |view, event: &gpui::ClickEvent, window, cx| {
+                        if !view.branch_range_draft_current(ticket, generation) || view.git_history_loading { return; }
+                        let draft = view.git_branch_range_draft.as_ref().unwrap();
+                        if !draft.query.update(cx, |input, cx| input.form_action_ready(window, cx)) { return; }
+                        let base = draft.base.clone(); let head = draft.head.clone(); let scope = draft.scope.clone();
+                        let beside = Self::is_open_beside_modifier(&event.modifiers());
+                        if view.open_branch_range_tab_with_mode(base, head, scope, beside, cx) {
                             view.dismiss_branch_range_draft(ticket, cx);
                             window.close_dialog(cx);
                         }
@@ -313,12 +325,25 @@ impl Workbench {
     }
 
     pub(super) fn open_branch_range_tab(&mut self, base: String, head: String, scope: Option<String>, cx: &mut Context<Self>) -> bool {
+        self.open_branch_range_tab_with_mode(base, head, scope, false, cx)
+    }
+
+    pub(super) fn open_branch_range_tab_with_mode(&mut self, base: String, head: String, scope: Option<String>, beside: bool, cx: &mut Context<Self>) -> bool {
         if base == head || self.git_history_loading || !self.git_history_open || self.git_history_options.git_diff_root != scope
             || !self.git_history.as_ref().is_some_and(|history| {
                 let contains = |key: &str| history.branches.iter().any(|row| branch_key(&row.name, row.remote) == key);
                 contains(&base) && contains(&head)
             }) { return false; }
-        self.start_branch_range_tab(base, head, scope, None, cx)
+        if !self.start_branch_range_tab(base, head, scope, None, cx) {
+            return false;
+        }
+        if beside {
+            if let Some(instance) = self.active_branch_range_tab {
+                let identity = WorkbenchTabIdentity::GitBranchCompare(instance);
+                self.move_non_editor_tab_beside(&identity, cx);
+            }
+        }
+        true
     }
 
     pub(super) fn start_branch_range_tab(&mut self, base: String, head: String, scope: Option<String>, mcp: Option<NativeMcpUiCommand>, cx: &mut Context<Self>) -> bool {
@@ -714,6 +739,27 @@ impl Workbench {
         } else {
             selected.and_then(|index| snapshot.as_ref()?.files.get(index)).map(|file| file.display_path()).unwrap_or_default()
         };
+        let open_target = (!show_all && ready)
+            .then(|| {
+                let root = tab.root.as_ref()?;
+                let relative = selected
+                    .and_then(|index| snapshot.as_ref()?.files.get(index))
+                    .and_then(|file| file.working_relative_path())?;
+                alera_gpui_desktop::git_branch_compare::resolve_compared_worktree_file(
+                    self.model.root(),
+                    root,
+                    relative,
+                )
+                .map(|_| (root.clone(), relative.to_path_buf()))
+            })
+            .flatten();
+        let open_snapshot = snapshot.clone();
+        let toolbar_controls: &[&str] = match (inline_files, open_target.is_some()) {
+            (true, false) => &["file", "content", "layout"],
+            (true, true) => &["file", "content", "layout", "open", "beside"],
+            (false, false) => &["file", "picker", "content", "layout"],
+            (false, true) => &["file", "picker", "content", "layout", "open", "beside"],
+        };
         let mode_notice = (!show_all && ready).then(|| patch.projection.full_error.clone()).flatten();
         let page_info = (!show_all && ready && full).then_some(patch.full_page).flatten();
         let fallback_empty = tab.text.as_ref().is_some_and(|text| text.is_empty());
@@ -783,6 +829,10 @@ impl Workbench {
             .child(div().h(px(36.)).px_3().flex_shrink_0().flex().items_center().gap_2().border_b_1().border_color(rgb(BORDER))
                 .child(icon(UiIcon::GitCompare, 15., TEXT))
                 .child(div().flex_1().min_w_0().truncate().text_sm().child(title))
+                .child(icon_button(("branch-range-tab-beside", instance as usize), UiIcon::PanelRight, tr(locale, "Open in Other Pane"), false)
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.move_non_editor_tab_beside(&WorkbenchTabIdentity::GitBranchCompare(instance), cx);
+                    })))
                 .child(icon_button(("branch-range-tab-close", instance as usize), UiIcon::Close, tr(locale, "Close comparison"), false)
                     .on_click(cx.listener(move |view, _, _, cx| view.close_mixed_tab(&WorkbenchTabIdentity::GitBranchCompare(instance), cx)))))
             .child(div().h(px(28.)).px_3().flex_shrink_0().flex().items_center().text_xs().text_color(rgb(MUTED)).truncate().child(summary))
@@ -799,7 +849,7 @@ impl Workbench {
                     .when(filtered_count==0,|panel|panel.child(div().p_2().text_xs().text_color(rgb(MUTED)).child(tr(locale, "No matching files"))))))
                 .child(div().flex_1().min_h_0().min_w_0().flex().flex_col()
                     .when(ready || (!inline_files && count > 0), |pane| pane.child(
-                        native_git_compare_viewport::compare_toolbar_row(&format!("range-{instance}-mode"), if inline_files { &["file", "content", "layout"] } else { &["file", "picker", "content", "layout"] })
+                        native_git_compare_viewport::compare_toolbar_row(&format!("range-{instance}-mode"), toolbar_controls)
                             .h(px(28.)).min_w_0().px_1().flex_shrink_0().flex().items_center().gap_1()
                             .border_b_1().border_color(rgb(BORDER))
                             .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(TEXT)).child(file_label))
@@ -837,7 +887,77 @@ impl Workbench {
                                     if view.workspace_generation == generation {
                                         view.set_branch_range_mode(instance, ticket, &split_patch, None, Some(!split), cx);
                                     }
-                                }))))))
+                                }))))
+                            .when_some(open_target, |bar, (open_root, open_relative)| {
+                                let open_expected = open_snapshot.clone();
+                                let beside_expected = open_snapshot.clone();
+                                let beside_root = open_root.clone();
+                                let beside_relative = open_relative.clone();
+                                bar.child(icon_button(
+                                    format!("range-open-{instance}"),
+                                    UiIcon::File,
+                                    tr(locale, "Open File"),
+                                    false,
+                                )
+                                .w(px(24.)).h(px(24.)).flex_shrink_0()
+                                .on_click(cx.listener(move |view, event: &gpui::ClickEvent, window, cx| {
+                                    let Some(expected) = open_expected.as_ref() else { return; };
+                                    if view.workspace_generation != generation
+                                        || !view.git_branch_range_tabs.iter().any(|tab| tab.instance == instance
+                                            && tab.snapshot.as_ref().is_some_and(|snapshot| Arc::ptr_eq(snapshot, expected)))
+                                    {
+                                        return;
+                                    }
+                                    let Some(path) = alera_gpui_desktop::git_branch_compare::resolve_compared_worktree_file(
+                                        view.model.root(),
+                                        &open_root,
+                                        &open_relative,
+                                    ) else {
+                                        view.model.set_status("Worktree file is missing or cannot be opened; no Git original was modified");
+                                        cx.notify();
+                                        return;
+                                    };
+                                    if Self::is_open_beside_modifier(&event.modifiers()) {
+                                        if view.open_file_beside(&path, window, cx) {
+                                            view.persist_session();
+                                        }
+                                    } else if view.open_main_working_editor_path(&path, cx).is_ok() {
+                                        view.persist_session();
+                                    } else {
+                                        view.model.set_status("Worktree file is missing or cannot be opened; no Git original was modified");
+                                    }
+                                    cx.notify();
+                                })))
+                                .child(icon_button(
+                                    format!("range-beside-{instance}"),
+                                    UiIcon::PanelRight,
+                                    tr(locale, "Open in Other Pane"),
+                                    false,
+                                )
+                                .w(px(24.)).h(px(24.)).flex_shrink_0()
+                                .on_click(cx.listener(move |view, _, window, cx| {
+                                    let Some(expected) = beside_expected.as_ref() else { return; };
+                                    if view.workspace_generation != generation
+                                        || !view.git_branch_range_tabs.iter().any(|tab| tab.instance == instance
+                                            && tab.snapshot.as_ref().is_some_and(|snapshot| Arc::ptr_eq(snapshot, expected)))
+                                    {
+                                        return;
+                                    }
+                                    let Some(path) = alera_gpui_desktop::git_branch_compare::resolve_compared_worktree_file(
+                                        view.model.root(),
+                                        &beside_root,
+                                        &beside_relative,
+                                    ) else {
+                                        view.model.set_status("Worktree file is missing or cannot be opened; no Git original was modified");
+                                        cx.notify();
+                                        return;
+                                    };
+                                    if view.open_file_beside(&path, window, cx) {
+                                        view.persist_session();
+                                    }
+                                    cx.notify();
+                                })))
+                            })))
                     .when_some(reading_bar, |pane, bar| pane.child(bar))
                     .when_some(reading_body, |pane, body| pane.child(body))
                     .when(!reading_visible, |pane| pane

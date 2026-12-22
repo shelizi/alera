@@ -39,6 +39,21 @@ pub(in crate::native_management_agent_ui) fn bot_text(locale: UiLocale, source: 
             "停止中のセッションを作成",
         ],
         "Session Not Verified" => ["工作階段未驗證", "会话未验证", "セッション未確認"],
+        "Unverified Host session" => [
+            "未驗證的 Host 對話",
+            "未验证的 Host 对话",
+            "未確認の Host セッション",
+        ],
+        "Unverified links are not opened. Refresh to check the Host." => [
+            "未驗證的連結不會開啟，請重新整理以檢查 Host。",
+            "未验证的关联不会打开，请刷新以检查 Host。",
+            "未確認リンクは開けません。更新して Host を確認してください。",
+        ],
+        "Remove Unverified Link" => [
+            "移除未驗證連結",
+            "移除未验证关联",
+            "未確認リンクを削除",
+        ],
         "Choose Worktree" => ["選擇工作樹", "选择工作树", "ワークツリーを選択"],
         "Go to Worktree" => ["前往工作樹", "转到工作树", "ワークツリーへ移動"],
         "Clear Worktree" => [

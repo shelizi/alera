@@ -386,3 +386,33 @@ _version: 2
   zh-TW: "重新整理檔案總管"
   zh-CN: "刷新文件管理器"
   ja: "エクスプローラーを更新"
+"Open in Other Pane":
+  en: "Open in Other Pane"
+  zh-TW: "在另一個窗格開啟"
+  zh-CN: "在另一个窗格打开"
+  ja: "別のペインで開く"
+"Open File":
+  en: "Open File"
+  zh-TW: "開啟檔案"
+  zh-CN: "打开文件"
+  ja: "ファイルを開く"
+"Open another tab before moving this file to a second pane":
+  en: "Open another tab before moving this file to a second pane"
+  zh-TW: "請先開啟另一個分頁，再將此檔案移至第二個窗格"
+  zh-CN: "请先打开另一个标签页，再将此文件移至第二个窗格"
+  ja: "このファイルを 2 つ目のペインに移動する前に、別のタブを開いてください"
+"Keep at least one tab in the first pane":
+  en: "Keep at least one tab in the first pane"
+  zh-TW: "第一個窗格需至少保留一個分頁"
+  zh-CN: "第一个窗格需至少保留一个标签页"
+  ja: "最初のペインには少なくとも 1 つのタブを残してください"
+"Cannot open another pane while restoring layout":
+  en: "Cannot open another pane while restoring layout"
+  zh-TW: "還原版面期間無法開啟另一個窗格"
+  zh-CN: "恢复布局期间无法打开另一个窗格"
+  ja: "レイアウトの復元中は別のペインを開けません"
+"Finish active input before opening in another pane":
+  en: "Finish active input before opening in another pane"
+  zh-TW: "請先完成目前的輸入，再於另一個窗格開啟"
+  zh-CN: "请先完成当前输入，再在另一个窗格打开"
+  ja: "別のペインで開く前に現在の入力を完了してください"

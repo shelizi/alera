@@ -1306,3 +1306,73 @@ fn scoped_comparison_never_previews_or_sends_unlisted_files() {
     assert!(diff_all_compared_files_cancellable(&comparison_root, &snapshot, &cancel).is_err());
     assert!(raw_compared_diff_cancellable(&comparison_root, &snapshot, None, &cancel).is_err());
 }
+
+#[test]
+fn resolve_compared_worktree_file_maps_existing_files_and_rejects_escapes() {
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("workspace");
+    let nested = workspace.join("sub");
+    let outside = dir.path().join("outside");
+    fs::create_dir_all(nested.join("dir")).unwrap();
+    fs::create_dir_all(&outside).unwrap();
+    let file = workspace.join("src.rs");
+    let nested_file = nested.join("dir/mod.rs");
+    let outside_file = outside.join("secret.rs");
+    fs::write(&file, "fn main() {}\n").unwrap();
+    fs::write(&nested_file, "pub fn ok() {}\n").unwrap();
+    fs::write(&outside_file, "secret").unwrap();
+
+    let modified = ComparedFile {
+        old_path: Some(PathBuf::from("src.rs")),
+        new_path: Some(PathBuf::from("src.rs")),
+        status: "M",
+    };
+    assert_eq!(modified.working_relative_path(), Some(Path::new("src.rs")));
+    assert_eq!(
+        resolve_compared_worktree_file(&workspace, &workspace, Path::new("src.rs")),
+        Some(dunce::canonicalize(&file).unwrap())
+    );
+
+    let renamed = ComparedFile {
+        old_path: Some(PathBuf::from("old.rs")),
+        new_path: Some(PathBuf::from("dir/mod.rs")),
+        status: "R",
+    };
+    assert_eq!(
+        renamed.working_relative_path(),
+        Some(Path::new("dir/mod.rs"))
+    );
+    assert_eq!(
+        resolve_compared_worktree_file(&workspace, &nested, Path::new("dir/mod.rs")),
+        Some(dunce::canonicalize(&nested_file).unwrap())
+    );
+
+    let deleted = ComparedFile {
+        old_path: Some(PathBuf::from("src.rs")),
+        new_path: Some(PathBuf::from("src.rs")),
+        status: "D",
+    };
+    assert_eq!(deleted.working_relative_path(), None);
+
+    assert_eq!(
+        resolve_compared_worktree_file(&workspace, &workspace, Path::new("../outside/secret.rs")),
+        None
+    );
+    assert_eq!(
+        resolve_compared_worktree_file(&workspace, &outside, Path::new("secret.rs")),
+        None
+    );
+    assert_eq!(
+        resolve_compared_worktree_file(&workspace, &workspace, Path::new("missing.rs")),
+        None
+    );
+    assert_eq!(
+        resolve_compared_worktree_file(&workspace, &workspace, Path::new("sub/dir")),
+        None
+    );
+    assert_eq!(
+        resolve_compared_worktree_file(&workspace, &workspace, Path::new("")),
+        None
+    );
+}

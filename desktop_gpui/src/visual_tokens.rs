@@ -193,6 +193,23 @@ pub fn clamp_context_sidebar_width(requested: f32, viewport: f32, projects: f32)
     requested.clamp(SIDEBAR_MIN_WIDTH, max)
 }
 
+/// Classic `245f2c317`: keep the right context rail visible on narrow windows
+/// that cannot fit the expanded panel beside Projects and the minimum editor,
+/// without mutating the user's persisted `right_sidebar_visible` preference.
+pub fn context_sidebar_expanded(
+    requested_visible: bool,
+    viewport: f32,
+    projects: f32,
+) -> bool {
+    if !requested_visible {
+        return false;
+    }
+    if !viewport.is_finite() || !projects.is_finite() {
+        return true;
+    }
+    viewport - projects - MIN_EDITOR_WIDTH - RESIZE_CHROME >= SIDEBAR_MIN_WIDTH
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -704,6 +721,18 @@ mod tests {
         assert_eq!(clamp_context_sidebar_width(900.0, 1000.0, 300.0), 326.0);
         assert_eq!(clamp_context_sidebar_width(900.0, 2400.0, 300.0), 900.0);
         assert_eq!(clamp_context_sidebar_width(5000.0, 3500.0, 300.0), 1600.0);
+    }
+
+    #[test]
+    fn narrow_window_collapses_context_panel_to_rail_without_dropping_intent() {
+        assert!(!context_sidebar_expanded(false, 1600.0, 300.0));
+        assert!(context_sidebar_expanded(true, 1600.0, 300.0));
+        // 894 - 300 - 360 - 14 = 220 (exact minimum expanded fit).
+        assert!(context_sidebar_expanded(true, 894.0, 300.0));
+        assert!(!context_sidebar_expanded(true, 893.0, 300.0));
+        // Collapsing Projects frees enough width for Context to expand again.
+        assert!(context_sidebar_expanded(true, 700.0, PROJECTS_COLLAPSED_WIDTH));
+        assert!(!context_sidebar_expanded(true, 600.0, PROJECTS_COLLAPSED_WIDTH));
     }
 
     #[test]

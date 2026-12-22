@@ -841,6 +841,30 @@ impl Workbench {
         } else {
             selected_index.and_then(|index| comparison.as_ref()?.files.get(index)).map(|file| file.display_path())
         };
+        let open_target = (!show_all && ready)
+            .then(|| {
+                let root = alera_gpui_desktop::git_branch_compare::range_comparison_root(
+                    self.model.root(),
+                    self.git_graph_compare_scope.as_deref(),
+                )
+                .ok()?;
+                let relative = selected_index
+                    .and_then(|index| comparison.as_ref()?.files.get(index))
+                    .and_then(|file| file.working_relative_path())?;
+                alera_gpui_desktop::git_branch_compare::resolve_compared_worktree_file(
+                    self.model.root(),
+                    &root,
+                    relative,
+                )
+                .map(|_| (root, relative.to_path_buf()))
+            })
+            .flatten();
+        let open_snapshot = comparison.clone();
+        let graph_toolbar_controls: &[&str] = if open_target.is_some() {
+            &["file", "picker", "content", "layout", "open", "beside"]
+        } else {
+            &["file", "picker", "content", "layout"]
+        };
         let patch_count = if has_comparison && !reading_visible && shared_patch.is_none() { patch.rows.len() } else { 0 };
         let hunk_count = if has_comparison && !reading_visible && shared_patch.is_none() { patch.hunks.len() } else { 0 };
         let active_hunk = self.git_graph_compare_hunk.filter(|index| *index < hunk_count).map_or(0, |index| index + 1);
@@ -947,7 +971,7 @@ impl Workbench {
                     .flex_col()
                     .when(ready || file_count > 0, |pane| {
                         pane.child(
-                            native_git_compare_viewport::compare_toolbar_row("graph-mode", &["file", "picker", "content", "layout"])
+                            native_git_compare_viewport::compare_toolbar_row("graph-mode", graph_toolbar_controls)
                                 .h(px(28.)).min_w_0().flex_shrink_0().flex().items_center().gap_1().px_1()
                                 .border_b_1().border_color(rgb(BORDER))
                                 .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(TEXT))
@@ -998,6 +1022,68 @@ impl Workbench {
                                         cx.notify();
                                     }
                                 }))))
+                                .when_some(open_target, |bar, (open_root, open_relative)| {
+                                    let open_expected = open_snapshot.clone();
+                                    let beside_expected = open_snapshot.clone();
+                                    let beside_root = open_root.clone();
+                                    let beside_relative = open_relative.clone();
+                                    bar.child(icon_button(
+                                        "git-graph-open-file",
+                                        UiIcon::File,
+                                        tr(locale, "Open File"),
+                                        false,
+                                    ).w(px(24.)).h(px(24.)).flex_shrink_0()
+                                        .on_click(cx.listener(move |view, event: &gpui::ClickEvent, window, cx| {
+                                            let Some(expected) = open_expected.as_ref() else { return; };
+                                            if !view.comparison_snapshot_is_current(generation, expected, true) {
+                                                return;
+                                            }
+                                            let Some(path) = alera_gpui_desktop::git_branch_compare::resolve_compared_worktree_file(
+                                                view.model.root(),
+                                                &open_root,
+                                                &open_relative,
+                                            ) else {
+                                                view.model.set_status("Worktree file is missing or cannot be opened; no Git original was modified");
+                                                cx.notify();
+                                                return;
+                                            };
+                                            if Self::is_open_beside_modifier(&event.modifiers()) {
+                                                if view.open_file_beside(&path, window, cx) {
+                                                    view.persist_session();
+                                                }
+                                            } else if view.open_main_working_editor_path(&path, cx).is_ok() {
+                                                view.persist_session();
+                                            } else {
+                                                view.model.set_status("Worktree file is missing or cannot be opened; no Git original was modified");
+                                            }
+                                            cx.notify();
+                                        })))
+                                    .child(icon_button(
+                                        "git-graph-open-beside",
+                                        UiIcon::PanelRight,
+                                        tr(locale, "Open in Other Pane"),
+                                        false,
+                                    ).w(px(24.)).h(px(24.)).flex_shrink_0()
+                                        .on_click(cx.listener(move |view, _, window, cx| {
+                                            let Some(expected) = beside_expected.as_ref() else { return; };
+                                            if !view.comparison_snapshot_is_current(generation, expected, true) {
+                                                return;
+                                            }
+                                            let Some(path) = alera_gpui_desktop::git_branch_compare::resolve_compared_worktree_file(
+                                                view.model.root(),
+                                                &beside_root,
+                                                &beside_relative,
+                                            ) else {
+                                                view.model.set_status("Worktree file is missing or cannot be opened; no Git original was modified");
+                                                cx.notify();
+                                                return;
+                                            };
+                                            if view.open_file_beside(&path, window, cx) {
+                                                view.persist_session();
+                                            }
+                                            cx.notify();
+                                        })))
+                                })
                         )
                     })
                     .when_some(reading_bar, |pane, bar| pane.child(bar))

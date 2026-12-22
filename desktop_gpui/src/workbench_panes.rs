@@ -44,6 +44,86 @@ pub fn primary_pinned_row_visible(
     )
 }
 
+/// Classic's explicit split-pane opening chord (`Ctrl+Alt` on Windows/Linux,
+/// `Cmd+Option` on macOS), distinct from `Ctrl`/`Cmd` multi-selection and
+/// `Shift` range selection.
+pub fn is_open_beside_chord(
+    control: bool,
+    platform: bool,
+    alt: bool,
+    shift: bool,
+    mac: bool,
+) -> bool {
+    alt && !shift && if mac { platform } else { control }
+}
+
+/// Pure routing decision for opening a file in the opposite workbench pane
+/// without duplicating a mutable editor buffer or emptying the primary pane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenBesidePlan {
+    /// The file already belongs to the destination pane; just activate it.
+    Focus { pane: PaneSlot },
+    /// Move the existing live editor tab into `destination` and focus it.
+    MoveAndFocus {
+        destination: PaneSlot,
+        split_right: bool,
+    },
+    /// Open the file fresh in `destination` and focus it.
+    OpenIn {
+        destination: PaneSlot,
+        split_right: bool,
+    },
+    /// The file is the sole tab in Primary; moving it would leave Primary empty.
+    BlockedKeepOneInPrimary,
+}
+
+pub fn plan_open_beside(
+    layout: &WorkbenchPaneLayout,
+    existing_pane: Option<PaneSlot>,
+) -> OpenBesidePlan {
+    let has_secondary = layout.has_secondary();
+    let opposite = match layout.focused_pane() {
+        PaneSlot::Primary => PaneSlot::Secondary,
+        PaneSlot::Secondary => PaneSlot::Primary,
+    };
+    match existing_pane {
+        Some(source) if has_secondary => {
+            if source == opposite {
+                OpenBesidePlan::Focus { pane: source }
+            } else if source == PaneSlot::Primary && layout.primary.len() <= 1 {
+                OpenBesidePlan::BlockedKeepOneInPrimary
+            } else {
+                OpenBesidePlan::MoveAndFocus {
+                    destination: opposite,
+                    split_right: false,
+                }
+            }
+        }
+        Some(_) => {
+            if layout.primary.len() >= 2 {
+                OpenBesidePlan::MoveAndFocus {
+                    destination: PaneSlot::Secondary,
+                    split_right: true,
+                }
+            } else {
+                OpenBesidePlan::BlockedKeepOneInPrimary
+            }
+        }
+        None if has_secondary => OpenBesidePlan::OpenIn {
+            destination: opposite,
+            split_right: false,
+        },
+        None if !layout.primary.is_empty() => OpenBesidePlan::OpenIn {
+            destination: PaneSlot::Secondary,
+            split_right: true,
+        },
+        None => OpenBesidePlan::OpenIn {
+            destination: PaneSlot::Primary,
+            split_right: false,
+        },
+    }
+}
+
 /// Classic tab navigation follows the focused pane's logical strip order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TabShortcut {
@@ -2029,5 +2109,97 @@ mod tests {
         expect(&panes, PaneSlot::Primary, &ids);
         assert!(!panes.has_secondary());
         assert_unique(&panes);
+    }
+
+    #[test]
+    fn open_beside_chord_matches_classic_platform_modifiers() {
+        assert!(is_open_beside_chord(true, false, true, false, false));
+        assert!(!is_open_beside_chord(false, true, true, false, false));
+        assert!(!is_open_beside_chord(true, false, true, true, false));
+        assert!(!is_open_beside_chord(true, false, false, false, false));
+        assert!(!is_open_beside_chord(false, false, true, false, false));
+
+        assert!(is_open_beside_chord(false, true, true, false, true));
+        assert!(!is_open_beside_chord(true, false, true, false, true));
+        assert!(!is_open_beside_chord(false, true, true, true, true));
+        assert!(!is_open_beside_chord(false, true, false, false, true));
+    }
+
+    #[test]
+    fn open_beside_plan_routes_new_and_existing_files_without_emptying_primary() {
+        let mut panes = WorkbenchPaneLayout::new();
+        assert_eq!(
+            plan_open_beside(&panes, None),
+            OpenBesidePlan::OpenIn {
+                destination: PaneSlot::Primary,
+                split_right: false,
+            }
+        );
+
+        let a = editor(1, 1);
+        let b = editor(1, 2);
+        panes.reconcile(&[a.clone()]);
+        assert_eq!(
+            plan_open_beside(&panes, None),
+            OpenBesidePlan::OpenIn {
+                destination: PaneSlot::Secondary,
+                split_right: true,
+            }
+        );
+        assert_eq!(
+            plan_open_beside(&panes, Some(PaneSlot::Primary)),
+            OpenBesidePlan::BlockedKeepOneInPrimary
+        );
+
+        panes.reconcile(&[a.clone(), b.clone()]);
+        assert_eq!(
+            plan_open_beside(&panes, Some(PaneSlot::Primary)),
+            OpenBesidePlan::MoveAndFocus {
+                destination: PaneSlot::Secondary,
+                split_right: true,
+            }
+        );
+
+        assert!(panes.split_with(&b));
+        panes.focus_pane(PaneSlot::Primary);
+        assert_eq!(
+            plan_open_beside(&panes, None),
+            OpenBesidePlan::OpenIn {
+                destination: PaneSlot::Secondary,
+                split_right: false,
+            }
+        );
+        assert_eq!(
+            plan_open_beside(&panes, Some(PaneSlot::Secondary)),
+            OpenBesidePlan::Focus {
+                pane: PaneSlot::Secondary,
+            }
+        );
+        assert_eq!(
+            plan_open_beside(&panes, Some(PaneSlot::Primary)),
+            OpenBesidePlan::BlockedKeepOneInPrimary
+        );
+
+        panes.focus_pane(PaneSlot::Secondary);
+        assert_eq!(
+            plan_open_beside(&panes, None),
+            OpenBesidePlan::OpenIn {
+                destination: PaneSlot::Primary,
+                split_right: false,
+            }
+        );
+        assert_eq!(
+            plan_open_beside(&panes, Some(PaneSlot::Primary)),
+            OpenBesidePlan::Focus {
+                pane: PaneSlot::Primary,
+            }
+        );
+        assert_eq!(
+            plan_open_beside(&panes, Some(PaneSlot::Secondary)),
+            OpenBesidePlan::MoveAndFocus {
+                destination: PaneSlot::Primary,
+                split_right: false,
+            }
+        );
     }
 }

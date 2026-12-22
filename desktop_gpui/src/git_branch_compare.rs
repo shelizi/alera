@@ -43,6 +43,37 @@ impl ComparedFile {
             (None, None) => "(unknown)".into(),
         }
     }
+
+    /// Working-tree path candidate for a committed comparison entry. Deleted
+    /// files (`status == "D"` or missing `new_path`) never map back to disk.
+    pub fn working_relative_path(&self) -> Option<&Path> {
+        if self.status == "D" {
+            return None;
+        }
+        self.new_path.as_deref()
+    }
+}
+
+/// Resolve a committed comparison file to an existing regular file strictly
+/// inside `workspace_root`, rejecting traversal and external roots.
+pub fn resolve_compared_worktree_file(
+    workspace_root: &Path,
+    comparison_root: &Path,
+    relative: &Path,
+) -> Option<PathBuf> {
+    if relative.as_os_str().is_empty()
+        || !relative
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)))
+    {
+        return None;
+    }
+    let workspace = dunce::canonicalize(workspace_root).ok()?;
+    let target = dunce::canonicalize(comparison_root.join(relative)).ok()?;
+    if !target.starts_with(&workspace) || !target.is_file() {
+        return None;
+    }
+    Some(target)
 }
 
 #[derive(Debug, Clone)]

@@ -90,7 +90,7 @@ impl NativeManagementPanel {
             let verified = self.bots.sessions.iter().find(|session| &session.id == id);
             let label = verified
                 .map(session_label)
-                .unwrap_or_else(|| t("Session Not Verified"));
+                .unwrap_or_else(|| t("Unverified Host session"));
             let (bot_id, open_id, choose_id) = (bot.id.clone(), id.clone(), id.clone());
             let is_home = bot.home_session_id.as_ref() == Some(id);
             let change_home = BotEdit::SetHome {
@@ -159,10 +159,22 @@ impl NativeManagementPanel {
                         )
                     })),
                 )
+                .when(verified.is_none(), |row| {
+                    row.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child(t("Unverified links are not opened. Refresh to check the Host.")),
+                    )
+                })
                 .child(
-                    bot_button(format!("bots-unlink-{id}"), t("Unlink"), action_locked).on_click(
-                        cx.listener(move |view, _, _, cx| view.edit_bot(unlink.clone(), cx)),
-                    ),
+                    bot_button(format!("bots-unlink-{id}"), t("Unlink"), action_locked)
+                        .when(verified.is_none(), |button| {
+                            button.tooltip(t("Remove Unverified Link"))
+                        })
+                        .on_click(
+                            cx.listener(move |view, _, _, cx| view.edit_bot(unlink.clone(), cx)),
+                        ),
                 );
             if let Some(target) = bot.worktrees_by_session.get(id).cloned() {
                 let clear = BotEdit::SetWorktree {

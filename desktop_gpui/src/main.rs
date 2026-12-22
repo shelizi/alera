@@ -222,7 +222,7 @@ use alera_gpui_desktop::terminal_stream_bridge::{
     TerminalStreamRetryGate,
 };
 use alera_gpui_desktop::visual_tokens::{
-    clamp_context_sidebar_width, clamp_projects_sidebar_width,
+    clamp_context_sidebar_width, clamp_projects_sidebar_width, context_sidebar_expanded,
     primary_inner_terminal_render_size,
     mixed_pane_content_heights, ACTIVE, AGENT_BLOCKED, AGENT_DONE,
     AGENT_WAITING, BG, BORDER, BORDER_ACTIVE, EDITOR_TOOLBAR_HEIGHT, ELEVATED, MUTED, PANEL,
@@ -236,7 +236,8 @@ use alera_gpui_desktop::workbench_layout_store::{
     SavedWorkbenchPane, SCRATCH_EDITOR_KEY_PREFIX, WORKBENCH_LAYOUT_VERSION,
 };
 use alera_gpui_desktop::workbench_panes::{
-    primary_pinned_row_visible, PaneAttachGuard, PaneAxis, PaneDirection, PaneSlot, TabShortcut, WorkbenchPaneLayout,
+    is_open_beside_chord, plan_open_beside, primary_pinned_row_visible, OpenBesidePlan,
+    PaneAttachGuard, PaneAxis, PaneDirection, PaneSlot, TabShortcut, WorkbenchPaneLayout,
 };
 use alera_gpui_desktop::workbench_tabs::{
     WorkbenchTab, WorkbenchTabIdentity, WorkbenchTabKind, WorkbenchTabs,
@@ -825,6 +826,7 @@ enum GitChangeMenuAction {
     AddToGitIgnore,
     Original,
     OpenWorkingFile,
+    OpenWorkingFileBeside,
     OpenExternal,
     CopyFiles,
     CutFiles,
@@ -895,6 +897,7 @@ enum ExplorerMenuAction {
     Clipboard(ExplorerClipboardMode),
     Paste,
     OpenInAlera,
+    OpenInOtherPane,
     OpenDefaultApplication,
     RevealInFileManager,
     ViewCurrentGitDiff,
@@ -921,6 +924,7 @@ impl ExplorerMenuAction {
             Self::Clipboard(ExplorerClipboardMode::Cut) => "Cut",
             Self::Paste => "Paste",
             Self::OpenInAlera => "Open in Alera",
+            Self::OpenInOtherPane => "Open in Other Pane",
             Self::OpenDefaultApplication => "Open with Default Application",
             Self::RevealInFileManager => "Show in file manager",
             Self::ViewCurrentGitDiff => "View current Git changes",
@@ -1763,6 +1767,27 @@ impl Workbench {
         self.click_explorer_file_internal(path, window, cx);
     }
 
+    fn is_open_beside_modifier(modifiers: &gpui::Modifiers) -> bool {
+        is_open_beside_chord(
+            modifiers.control,
+            modifiers.platform,
+            modifiers.alt,
+            modifiers.shift,
+            cfg!(target_os = "macos"),
+        )
+    }
+
+    fn open_explorer_file_beside(
+        &mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>,
+    ) {
+        self.cancel_implicit_code_open();
+        self.prepare_explorer_file_open(path);
+        if self.open_file_beside(path, window, cx) {
+            self.persist_session();
+        }
+        cx.notify();
+    }
+
     fn click_explorer_file_internal(
         &mut self,
         path: &Path,
@@ -2268,6 +2293,11 @@ impl Workbench {
             ExplorerMenuAction::OpenInAlera => {
                 if let Some(path) = self.explorer_selection.clone() {
                     self.open_explorer_file_in_alera(&path, window, cx);
+                }
+            }
+            ExplorerMenuAction::OpenInOtherPane => {
+                if let Some(path) = self.explorer_selection.clone() {
+                    self.open_explorer_file_beside(&path, window, cx);
                 }
             }
             ExplorerMenuAction::OpenDefaultApplication => {
@@ -2832,6 +2862,269 @@ impl Workbench {
                 !editor.tabs_empty() && editor.document().path() == Some(path.as_path())
             });
         if visible { Ok(()) } else { Err("not_visible") }
+    }
+
+    fn move_non_editor_tab_beside(
+        &mut self,
+        id: &WorkbenchTabIdentity,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if matches!(id, WorkbenchTabIdentity::Editor { .. }) {
+            return false;
+        }
+        let source = if self.mixed_panes.tabs_in(PaneSlot::Primary).contains(id) {
+            PaneSlot::Primary
+        } else if self.mixed_panes.tabs_in(PaneSlot::Secondary).contains(id) {
+            PaneSlot::Secondary
+        } else {
+            return false;
+        };
+        match plan_open_beside(&self.mixed_panes, Some(source)) {
+            OpenBesidePlan::Focus { .. } => {
+                self.mixed_panes.activate(id);
+                cx.notify();
+                true
+            }
+            OpenBesidePlan::BlockedKeepOneInPrimary => {
+                self.model.set_status(tr(
+                    self.settings_menu_locale,
+                    if self.mixed_panes.has_secondary() {
+                        "Keep at least one tab in the first pane"
+                    } else {
+                        "Open another tab before moving this file to a second pane"
+                    },
+                ));
+                cx.notify();
+                false
+            }
+            OpenBesidePlan::MoveAndFocus {
+                destination,
+                split_right,
+            } => {
+                if split_right && !self.can_open_in_new_secondary_pane() {
+                    self.model.set_status(tr(
+                        self.settings_menu_locale,
+                        "Cannot open another pane while restoring layout",
+                    ));
+                    cx.notify();
+                    return false;
+                }
+                if !self.split_input_handoff_ready(cx) {
+                    self.model.set_status(tr(
+                        self.settings_menu_locale,
+                        "Finish active input before opening in another pane",
+                    ));
+                    cx.notify();
+                    return false;
+                }
+                if !self.mixed_panes.move_to(id, destination) {
+                    return false;
+                }
+                if split_right && self.mixed_panes.has_secondary() {
+                    self.mixed_panes.set_direction(PaneDirection::Right);
+                }
+                self.mixed_panes.activate(id);
+                self.save_mixed_pane_layout(cx);
+                self.refresh_terminal_split_output(cx);
+                cx.notify();
+                true
+            }
+            OpenBesidePlan::OpenIn { .. } => false,
+        }
+    }
+
+    fn can_open_in_new_secondary_pane(&self) -> bool {
+        self.detached_host_window.is_none()
+            && self.mixed_layout_restore.is_none()
+            && !self.startup_preview_restore_pending
+            && !self.editor_transfer_in_progress
+    }
+
+    /// Open `candidate` in the opposite workbench pane (creating a horizontal
+    /// right split when needed) without duplicating a live mutable buffer or
+    /// emptying Primary. Matches Classic's open-in-other-pane semantics.
+    fn open_file_beside(
+        &mut self,
+        candidate: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Ok(path) = dunce::canonicalize(candidate) else {
+            self.model.set_status("Cannot open this file; refresh the workspace index");
+            cx.notify();
+            return false;
+        };
+        if !path.starts_with(self.model.root()) || !path.is_file() {
+            self.model.set_status("Cannot open this file; refresh the workspace index");
+            cx.notify();
+            return false;
+        }
+        if let Some(opened) = self.focus_detached_editor_path(&path, None, cx) {
+            self.explorer_preview_active = false;
+            return opened;
+        }
+        let existing = self.editor_instance_for_path(&path, cx);
+        let plan = plan_open_beside(&self.mixed_panes, existing.map(|(pane, _)| pane));
+        match plan {
+            OpenBesidePlan::Focus { pane } => {
+                let Some((_, instance)) = existing else {
+                    return false;
+                };
+                if !self.focus_editor_instance(pane, instance, cx) {
+                    return false;
+                }
+                self.release_primary_center_overlays(pane);
+                self.git_graph_center_open = false;
+                self.explorer_preview_active = false;
+                if let Some(editor) = self.editor_for_pane(pane) {
+                    window.focus(&editor.read(cx).focus_handle(cx), cx);
+                }
+                self.sync_mixed_tabs(cx);
+                cx.notify();
+                true
+            }
+            OpenBesidePlan::BlockedKeepOneInPrimary => {
+                if let Some((pane, instance)) = existing {
+                    let _ = self.focus_editor_instance(pane, instance, cx);
+                    self.release_primary_center_overlays(pane);
+                    self.git_graph_center_open = false;
+                    self.explorer_preview_active = false;
+                    if let Some(editor) = self.editor_for_pane(pane) {
+                        window.focus(&editor.read(cx).focus_handle(cx), cx);
+                    }
+                }
+                self.model.set_status(tr(
+                    self.settings_menu_locale,
+                    if self.mixed_panes.has_secondary() {
+                        "Keep at least one tab in the first pane"
+                    } else {
+                        "Open another tab before moving this file to a second pane"
+                    },
+                ));
+                cx.notify();
+                false
+            }
+            OpenBesidePlan::MoveAndFocus {
+                destination,
+                split_right,
+            } => {
+                let Some((_, instance)) = existing else {
+                    return false;
+                };
+                if split_right && !self.can_open_in_new_secondary_pane() {
+                    self.model.set_status(tr(
+                        self.settings_menu_locale,
+                        "Cannot open another pane while restoring layout",
+                    ));
+                    cx.notify();
+                    return false;
+                }
+                if !self.split_input_handoff_ready(cx) {
+                    self.model.set_status(tr(
+                        self.settings_menu_locale,
+                        "Finish active input before opening in another pane",
+                    ));
+                    cx.notify();
+                    return false;
+                }
+                let id = WorkbenchTabIdentity::Editor {
+                    editor_epoch: self.editor_epoch,
+                    instance,
+                };
+                if !self.transfer_editor_to_pane(&id, destination, cx) {
+                    return false;
+                }
+                if split_right && self.mixed_panes.has_secondary() {
+                    self.mixed_panes.set_direction(PaneDirection::Right);
+                }
+                if !self.focus_editor_instance(destination, instance, cx) {
+                    return false;
+                }
+                self.release_primary_center_overlays(destination);
+                self.git_graph_center_open = false;
+                self.explorer_preview_active = false;
+                if let Some(editor) = self.editor_for_pane(destination) {
+                    window.focus(&editor.read(cx).focus_handle(cx), cx);
+                }
+                self.save_mixed_pane_layout(cx);
+                self.refresh_terminal_split_output(cx);
+                cx.notify();
+                true
+            }
+            OpenBesidePlan::OpenIn {
+                destination,
+                split_right,
+            } => {
+                if split_right && !self.can_open_in_new_secondary_pane() {
+                    self.model.set_status(tr(
+                        self.settings_menu_locale,
+                        "Cannot open another pane while restoring layout",
+                    ));
+                    cx.notify();
+                    return false;
+                }
+                if destination == PaneSlot::Secondary && !self.split_input_handoff_ready(cx) {
+                    self.model.set_status(tr(
+                        self.settings_menu_locale,
+                        "Finish active input before opening in another pane",
+                    ));
+                    cx.notify();
+                    return false;
+                }
+                let root = self.model.root().to_path_buf();
+                let opened_status = if let Some(owner) = self.editor_for_pane(destination) {
+                    owner.update(cx, |editor, cx| editor.open_in_place(&root, &path, cx))
+                        .map(|effect| effect.status().to_owned())
+                } else {
+                    let mut tabs = EditorTabs::new(self.draft_store());
+                    match tabs.open_file(&root, &path) {
+                        Ok(effect) => {
+                            let status = effect.status().to_owned();
+                            match destination {
+                                PaneSlot::Primary => self.install_editor(tabs, cx),
+                                PaneSlot::Secondary => self.install_secondary_editor(tabs, cx),
+                            }
+                            Ok(status)
+                        }
+                        Err(error) => Err(error),
+                    }
+                };
+                match opened_status {
+                    Ok(status) => {
+                        self.model.set_status(status);
+                        self.model.release_path(&path);
+                        self.active_git_compare_tab = None;
+                        self.active_branch_range_tab = None;
+                        self.git_original_active = false;
+                        self.git_graph_center_open = false;
+                        self.explorer_preview_active = false;
+                        self.center_view = CenterView::Editor;
+                        self.release_primary_center_overlays(destination);
+                        self.sync_mixed_tabs(cx);
+                        if split_right && self.mixed_panes.has_secondary() {
+                            self.mixed_panes.set_direction(PaneDirection::Right);
+                        }
+                        if let Some((pane, instance)) = self.editor_instance_for_path(&path, cx) {
+                            let _ = self.focus_editor_instance(pane, instance, cx);
+                            if let Some(editor) = self.editor_for_pane(pane) {
+                                window.focus(&editor.read(cx).focus_handle(cx), cx);
+                            }
+                        }
+                        self.save_mixed_pane_layout(cx);
+                        cx.notify();
+                        true
+                    }
+                    Err(error) => {
+                        self.model.set_status(format!(
+                            "Cannot edit {}: {error}. Recovery draft kept for investigation when one exists.",
+                            path.display()
+                        ));
+                        cx.notify();
+                        false
+                    }
+                }
+            }
+        }
     }
 
     fn all_editor_files_and_active(
@@ -3511,6 +3804,13 @@ impl Workbench {
                         .set_status(format!("Opened worktree file {}", row.relative.display()));
                 } else if result == Err("file_missing") {
                     self.model.set_status("Worktree file is missing or cannot be opened; no Git original was modified");
+                }
+                cx.notify();
+            }
+            GitChangeMenuAction::OpenWorkingFileBeside => {
+                let path = self.model.root().join(&row.relative);
+                if self.open_file_beside(&path, window, cx) {
+                    self.persist_session();
                 }
                 cx.notify();
             }
@@ -6962,18 +7262,58 @@ impl Workbench {
                                     ..Default::default()
                                 }
                             )]);
-                            gpui_kit::component::list::ListItem::new(("content-search-result", index))
+                            let row_item = gpui_kit::component::list::ListItem::new(("content-search-result", index))
                                 .w_full().min_w_0().h(height).pl(px(11. + 14. * depth.min(12) as f32)).pr_1().py_0()
                                 .accessibility_label(detail.clone())
                                 .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window, cx))
                                 .child(div().w_full().min_w_0().flex().items_center().gap_2()
                                     .child(div().flex_shrink_0().text_xs().text_color(rgb(MUTED)).child(position))
                                     .child(div().min_w_0().flex_1().truncate().text_xs().child(highlighted)))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    if this.workspace_generation == generation && Arc::ptr_eq(&this.content_matches, &snapshot) {
-                                        this.open_content_search_hit(&hit, window, cx);
+                                .on_click(cx.listener({
+                                    let hit = hit.clone();
+                                    let snapshot = Arc::clone(&snapshot);
+                                    move |this, event: &gpui::ClickEvent, window, cx| {
+                                        if this.workspace_generation == generation && Arc::ptr_eq(&this.content_matches, &snapshot) {
+                                            this.open_content_search_hit_with_mode(
+                                                &hit,
+                                                Self::is_open_beside_modifier(&event.modifiers()),
+                                                window,
+                                                cx,
+                                            );
+                                        }
                                     }
-                                })).into_any_element()
+                                }));
+                            let menu_owner = cx.entity().downgrade();
+                            let menu_snapshot = Arc::clone(&snapshot);
+                            div()
+                                .id(("content-search-result-menu", index))
+                                .w_full()
+                                .child(row_item)
+                                .context_menu(move |menu, _, cx| {
+                                    let locale = menu_owner
+                                        .upgrade()
+                                        .map(|entity| entity.read(cx).settings_menu_locale)
+                                        .unwrap_or_else(|| UiLocale::from_preference("system"));
+                                    let owner = menu_owner.clone();
+                                    let hit = hit.clone();
+                                    let snapshot = Arc::clone(&menu_snapshot);
+                                    menu.item(
+                                        gpui_kit::component::menu::PopupMenuItem::new(tr(
+                                            locale,
+                                            "Open in Other Pane",
+                                        ))
+                                        .on_click(move |_, window, cx| {
+                                            let _ = owner.update(cx, |this, cx| {
+                                                if this.workspace_generation == generation
+                                                    && Arc::ptr_eq(&this.content_matches, &snapshot)
+                                                {
+                                                    this.open_content_search_hit_with_mode(&hit, true, window, cx);
+                                                }
+                                            });
+                                        }),
+                                    )
+                                })
+                                .into_any_element()
                         }
                     })
                 }).collect::<Vec<_>>()
@@ -7145,6 +7485,16 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_content_search_hit_with_mode(hit, false, window, cx);
+    }
+
+    fn open_content_search_hit_with_mode(
+        &mut self,
+        hit: &WorktreeContentMatch,
+        beside: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // A UI event can arrive after a new search has replaced the results.
         // Never switch worktrees or open a stale result from an old snapshot.
         if !self.content_matches.iter().any(|item| item == hit) {
@@ -7152,21 +7502,33 @@ impl Workbench {
             cx.notify();
             return;
         }
-        if let Ok(path) = hit.checked_path() {
-            let source = native_external_editor_ui::CodeOpenSource::Search {
-                hit: hit.clone(), ticket: self.content_request,
-                inputs: self.content_search_input_snapshot(cx),
-            };
-            if self.request_default_code_open(&path, source, false, window, cx) {
-                return;
+        if !beside {
+            if let Ok(path) = hit.checked_path() {
+                let source = native_external_editor_ui::CodeOpenSource::Search {
+                    hit: hit.clone(), ticket: self.content_request,
+                    inputs: self.content_search_input_snapshot(cx),
+                };
+                if self.request_default_code_open(&path, source, false, window, cx) {
+                    return;
+                }
             }
         }
-        self.open_checked_search_hit(hit, window, cx);
+        self.open_checked_search_hit_with_mode(hit, beside, window, cx);
     }
 
     fn open_reference_hit(
         &mut self,
         hit: &WorktreeContentMatch,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_reference_hit_with_mode(hit, false, window, cx);
+    }
+
+    fn open_reference_hit_with_mode(
+        &mut self,
+        hit: &WorktreeContentMatch,
+        beside: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -7176,7 +7538,7 @@ impl Workbench {
             cx.notify();
             return;
         }
-        self.open_checked_search_hit(hit, window, cx);
+        self.open_checked_search_hit_with_mode(hit, beside, window, cx);
     }
 
     /// Shared path validation, safe cross-worktree routing and Editor cursor
@@ -7184,6 +7546,16 @@ impl Workbench {
     fn open_checked_search_hit(
         &mut self,
         hit: &WorktreeContentMatch,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.open_checked_search_hit_with_mode(hit, false, window, cx)
+    }
+
+    fn open_checked_search_hit_with_mode(
+        &mut self,
+        hit: &WorktreeContentMatch,
+        beside: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -7213,7 +7585,11 @@ impl Workbench {
         if let Some(opened) = self.focus_detached_editor_path(&path, Some((line, column)), cx) {
             return opened;
         }
-        if let Some((pane, instance)) = self.editor_instance_for_path(&path, cx) {
+        if beside {
+            if !self.open_file_beside(&path, window, cx) {
+                return false;
+            }
+        } else if let Some((pane, instance)) = self.editor_instance_for_path(&path, cx) {
             if !self.focus_editor_instance(pane, instance, cx) { return false; }
             self.release_primary_center_overlays(pane);
             self.explorer_preview_active = false;
@@ -14896,7 +15272,9 @@ impl Render for Workbench {
                 initial_context_width,
             )
         };
-        let context_width = if self.right_sidebar_visible {
+        let context_expanded =
+            context_sidebar_expanded(self.right_sidebar_visible, window_width, projects_width);
+        let context_width = if context_expanded {
             clamp_context_sidebar_width(self.right_sidebar_width, window_width, projects_width)
         } else {
             PROJECTS_COLLAPSED_WIDTH
@@ -15376,7 +15754,7 @@ impl Render for Workbench {
                             .flex_shrink_0()
                             .flex()
                             .flex_col()
-                            .when(!self.right_sidebar_visible, |panel| panel.hidden())
+                            .when(!context_expanded, |panel| panel.hidden())
                             .bg(rgb(PANEL))
                             .border_l_1()
                             .border_color(rgb(BORDER))
@@ -15724,6 +16102,13 @@ impl Render for Workbench {
                                                     if this.workspace_generation != explorer_drag_generation { return; }
                                                     this.explorer_context_menu = None;
                                                     let modifiers = event.modifiers();
+                                                    if !hit.is_directory && Self::is_open_beside_modifier(&modifiers) {
+                                                        this.explorer_multi_selection.context_target(&clicked_path);
+                                                        this.explorer_selection = Some(clicked_path.clone());
+                                                        this.explorer_delete_confirmed = false;
+                                                        this.open_explorer_file_beside(&clicked_path, window, cx);
+                                                        return;
+                                                    }
                                                     if this.select_explorer_row(
                                                         &clicked_path,
                                                         visible_for_click.as_ref(),
@@ -15836,6 +16221,13 @@ impl Render for Workbench {
                                                     this.explorer_context_menu = None;
                                                     let clicked = this.model.root().join(&relative);
                                                     let modifiers = event.modifiers();
+                                                    if !is_directory && Self::is_open_beside_modifier(&modifiers) {
+                                                        this.explorer_multi_selection.context_target(&clicked);
+                                                        this.explorer_selection = Some(clicked.clone());
+                                                        this.explorer_delete_confirmed = false;
+                                                        this.open_explorer_file_beside(&clicked, window, cx);
+                                                        return;
+                                                    }
                                                     if this.select_explorer_row(
                                                         &clicked,
                                                         visible_for_click.as_ref(),
@@ -15924,6 +16316,13 @@ impl Render for Workbench {
                                                         || !this.model.entries().get(i).is_some_and(|entry| entry.path == file_path) { return; }
                                                     this.explorer_context_menu = None;
                                                     let modifiers = event.modifiers();
+                                                    if !is_directory && Self::is_open_beside_modifier(&modifiers) {
+                                                        this.explorer_multi_selection.context_target(&file_path);
+                                                        this.explorer_selection = Some(file_path.clone());
+                                                        this.explorer_delete_confirmed = false;
+                                                        this.open_explorer_file_beside(&file_path, window, cx);
+                                                        return;
+                                                    }
                                                     if this.select_explorer_row(
                                                         &file_path,
                                                         visible_for_click.as_ref(),
@@ -16068,19 +16467,60 @@ impl Render for Workbench {
                                                                     .build(window, cx)
                                                             })
                                                     ))
-                                                    .child(gpui_kit::component::list::ListItem::new(("reference-match", i))
-                                                        .w_full().min_w_0().h(px(REFERENCE_RESULT_ROW_HEIGHT)).px_3().py_1()
-                                                        .accessibility_label(format!("{} · {}", path.display(), position))
-                                                        .child(div().w_full().min_w_0().flex().flex_col().gap_1()
-                                                            .child(div().text_xs().text_color(rgb(MUTED)).child(position))
-                                                            .child(div().min_w_0().truncate().text_xs().child(snippet)))
-                                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                                            if this.workspace_generation == search_generation
-                                                                && Arc::ptr_eq(&this.references_matches, &snapshot)
-                                                            {
-                                                                this.open_reference_hit(&hit, window, cx);
-                                                            }
-                                                        })))
+                                                    .child({
+                                                        let row_item = gpui_kit::component::list::ListItem::new(("reference-match", i))
+                                                            .w_full().min_w_0().h(px(REFERENCE_RESULT_ROW_HEIGHT)).px_3().py_1()
+                                                            .accessibility_label(format!("{} · {}", path.display(), position))
+                                                            .child(div().w_full().min_w_0().flex().flex_col().gap_1()
+                                                                .child(div().text_xs().text_color(rgb(MUTED)).child(position))
+                                                                .child(div().min_w_0().truncate().text_xs().child(snippet)))
+                                                            .on_click(cx.listener({
+                                                                let hit = hit.clone();
+                                                                let snapshot = Arc::clone(&snapshot);
+                                                                move |this, event: &gpui::ClickEvent, window, cx| {
+                                                                    if this.workspace_generation == search_generation
+                                                                        && Arc::ptr_eq(&this.references_matches, &snapshot)
+                                                                    {
+                                                                        this.open_reference_hit_with_mode(
+                                                                            &hit,
+                                                                            Self::is_open_beside_modifier(&event.modifiers()),
+                                                                            window,
+                                                                            cx,
+                                                                        );
+                                                                    }
+                                                                }
+                                                            }));
+                                                        let menu_owner = cx.entity().downgrade();
+                                                        let menu_snapshot = Arc::clone(&snapshot);
+                                                        div()
+                                                            .id(("reference-match-menu", i))
+                                                            .w_full()
+                                                            .child(row_item)
+                                                            .context_menu(move |menu, _, cx| {
+                                                                let locale = menu_owner
+                                                                    .upgrade()
+                                                                    .map(|entity| entity.read(cx).settings_menu_locale)
+                                                                    .unwrap_or_else(|| UiLocale::from_preference("system"));
+                                                                let owner = menu_owner.clone();
+                                                                let hit = hit.clone();
+                                                                let snapshot = Arc::clone(&menu_snapshot);
+                                                                menu.item(
+                                                                    gpui_kit::component::menu::PopupMenuItem::new(tr(
+                                                                        locale,
+                                                                        "Open in Other Pane",
+                                                                    ))
+                                                                    .on_click(move |_, window, cx| {
+                                                                        let _ = owner.update(cx, |this, cx| {
+                                                                            if this.workspace_generation == search_generation
+                                                                                && Arc::ptr_eq(&this.references_matches, &snapshot)
+                                                                            {
+                                                                                this.open_reference_hit_with_mode(&hit, true, window, cx);
+                                                                            }
+                                                                        });
+                                                                    }),
+                                                                )
+                                                            })
+                                                    })
                                                     }).collect::<Vec<_>>()
                                                 },
                                             ).track_scroll(&self.references_results_scroll).flex_1().min_h_0().w_full()
@@ -16910,10 +17350,15 @@ impl Render for Workbench {
                                                 .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                                                     if this.workspace_generation != git_drag_generation { return; }
                                                     let modifiers = event.modifiers();
-                                                    let multi = modifiers.control || modifiers.platform;
-                                                    this.select_git_sidebar_item(GitSidebarSelectionItem::File(clicked_row.clone()), visible_for_click.as_ref(), multi, modifiers.shift);
+                                                    let open_beside = Self::is_open_beside_modifier(&modifiers);
+                                                    let multi = !open_beside && (modifiers.control || modifiers.platform);
+                                                    this.select_git_sidebar_item(GitSidebarSelectionItem::File(clicked_row.clone()), visible_for_click.as_ref(), multi, !open_beside && modifiers.shift);
                                                     window.focus(&this.git_keyboard_focus, cx);
-                                                    if !multi && !modifiers.shift {
+                                                    if open_beside {
+                                                        if this.open_file_beside(&git_file_path, window, cx) {
+                                                            this.persist_session();
+                                                        }
+                                                    } else if !multi && !modifiers.shift {
                                                         this.open_git_sidebar_file_diff(relative.clone(), preview_area, cx);
                                                     }
                                                     cx.notify();
@@ -17055,7 +17500,7 @@ impl Render for Workbench {
                             .flex_shrink_0()
                             .flex()
                             .flex_col()
-                            .when(self.right_sidebar_visible, |rail| rail.hidden())
+                            .when(context_expanded, |rail| rail.hidden())
                             .items_center()
                             .bg(rgb(PANEL))
                             .border_l_1()
@@ -17104,11 +17549,11 @@ impl Render for Workbench {
                         div()
                             .id("right-sidebar-resize-handle")
                             .relative()
-                            .when(!self.right_sidebar_visible, |handle| handle.hidden())
+                            .when(!context_expanded, |handle| handle.hidden())
                             .w(px(SIDEBAR_RESIZE_HANDLE_WIDTH))
                             .flex_shrink_0()
                             .h_full()
-                            .when(self.right_sidebar_visible, |divider| divider.child(
+                            .when(context_expanded, |divider| divider.child(
                                 // Kit owns the hit band, cursor and hover/pressed visuals.
                                 // Keep Workbench's clamped width and Host persistence.
                                 resize_handle::<(), Workbench>("right-sidebar-kit-resize-band", gpui::Axis::Horizontal)
@@ -19514,6 +19959,10 @@ fn main() {
                                 view.handle_committed_file_picker_navigation(key, window, cx)
                                     || view.handle_palette_navigation(key, window, cx)
                                     || view.handle_quick_open_navigation(key, window, cx)
+                            })
+                        } else if quick_open_ui::quick_open_beside_key(&event.keystroke) {
+                            owner.update(cx, |view, cx| {
+                                view.handle_quick_open_beside_enter(window, cx)
                             })
                         } else {
                             false

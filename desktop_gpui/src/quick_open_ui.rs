@@ -46,6 +46,19 @@ pub(super) fn search_navigation_key(key: &gpui::Keystroke) -> Option<&'static st
     }
 }
 
+/// Matches Classic's explicit open-in-other-pane chord on Enter/Return inside
+/// Quick Open (`Ctrl+Alt+Enter` on Windows/Linux, `Cmd+Option+Enter` on macOS).
+pub(super) fn quick_open_beside_key(key: &gpui::Keystroke) -> bool {
+    (key.key.eq_ignore_ascii_case("enter") || key.key.eq_ignore_ascii_case("return"))
+        && alera_gpui_desktop::workbench_panes::is_open_beside_chord(
+            key.modifiers.control,
+            key.modifiers.platform,
+            key.modifiers.alt,
+            key.modifiers.shift,
+            cfg!(target_os = "macos"),
+        )
+}
+
 /// Quick Open keyboard navigation targets the *current* result set.
 /// IME candidate selection owns Up/Down while a composition is active, and
 /// there is no synthetic selection when no files match the query.
@@ -966,6 +979,44 @@ mod tests {
                 key: key.to_owned(), key_char: None, modifiers: gpui::Modifiers::none(),
             }), None);
         }
+    }
+
+    #[test]
+    fn quick_open_beside_key_requires_classic_open_beside_chord() {
+        use super::quick_open_beside_key;
+        let beside_modifiers = gpui::Modifiers {
+            control: !cfg!(target_os = "macos"),
+            platform: cfg!(target_os = "macos"),
+            alt: true,
+            ..gpui::Modifiers::none()
+        };
+        assert!(quick_open_beside_key(&gpui::Keystroke {
+            key: "enter".to_owned(),
+            key_char: None,
+            modifiers: beside_modifiers,
+        }));
+        assert!(quick_open_beside_key(&gpui::Keystroke {
+            key: "return".to_owned(),
+            key_char: None,
+            modifiers: beside_modifiers,
+        }));
+        assert!(!quick_open_beside_key(&gpui::Keystroke {
+            key: "enter".to_owned(),
+            key_char: None,
+            modifiers: gpui::Modifiers::none(),
+        }));
+        let mut shifted = beside_modifiers;
+        shifted.shift = true;
+        assert!(!quick_open_beside_key(&gpui::Keystroke {
+            key: "enter".to_owned(),
+            key_char: None,
+            modifiers: shifted,
+        }));
+        assert!(!quick_open_beside_key(&gpui::Keystroke {
+            key: "down".to_owned(),
+            key_char: None,
+            modifiers: beside_modifiers,
+        }));
     }
 
     #[test]

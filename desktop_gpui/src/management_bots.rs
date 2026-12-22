@@ -286,6 +286,22 @@ impl BotProfile {
     }
 }
 
+pub fn should_clear_bot_creation(
+    pending_bot: &str,
+    pending_session: &str,
+    profiles: &[BotProfile],
+    sessions: &[BotSession],
+) -> bool {
+    let Some(bot) = profiles.iter().find(|profile| profile.id == pending_bot) else {
+        return true;
+    };
+    if bot.archived {
+        return true;
+    }
+    bot.session_ids.iter().any(|id| id == pending_session)
+        && sessions.iter().any(|session| session.id == pending_session)
+}
+
 pub fn active_bot_sessions(value: &serde_json::Value) -> io::Result<Vec<BotSession>> {
     let items = value["items"].as_array().ok_or_else(invalid)?;
     if items.len() > 512 {
@@ -615,5 +631,54 @@ mod tests {
             })
             .unwrap();
         assert_eq!(moved[1].session_ids, &[session]);
+    }
+
+    #[test]
+    fn pending_bot_creation_clears_only_when_verified_linked_archived_or_removed() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = BotStore::new(directory.path().to_owned());
+        let bot_id = store.apply(new("Helper")).unwrap()[0].id.clone();
+        let session_id = Uuid::new_v4().to_string();
+        let other_id = Uuid::new_v4().to_string();
+        let profiles = store.load().unwrap();
+
+        // Missing from Host and unlinked: keep Retry/Cancel available.
+        assert!(!should_clear_bot_creation(&bot_id, &session_id, &profiles, &[]));
+        // Verified on Host but not yet linked to the Bot: keep Retry so linking is not lost.
+        let verified = vec![BotSession {
+            id: session_id.clone(),
+            title: "Created".into(),
+        }];
+        assert!(!should_clear_bot_creation(
+            &bot_id,
+            &session_id,
+            &profiles,
+            &verified
+        ));
+        // Linked locally but not yet verified on Host: keep pending.
+        let linked = store
+            .apply(BotEdit::Link {
+                bot: bot_id.clone(),
+                session: session_id.clone(),
+            })
+            .unwrap();
+        assert!(!should_clear_bot_creation(&bot_id, &session_id, &linked, &[]));
+        assert!(!should_clear_bot_creation(
+            &bot_id,
+            &other_id,
+            &linked,
+            &verified
+        ));
+        // Verified on Host AND linked to the Bot: clear pending lock.
+        assert!(should_clear_bot_creation(
+            &bot_id,
+            &session_id,
+            &linked,
+            &verified
+        ));
+        // Archiving or deleting the Bot clears its pending creation lock.
+        let archived = store.apply(BotEdit::Archive(bot_id.clone())).unwrap();
+        assert!(should_clear_bot_creation(&bot_id, &other_id, &archived, &[]));
+        assert!(should_clear_bot_creation("missing-bot", &session_id, &archived, &[]));
     }
 }

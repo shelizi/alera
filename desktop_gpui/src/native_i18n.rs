@@ -695,6 +695,7 @@ mod tests {
             "Cut",
             "Paste",
             "Open in Alera",
+            "Open in Other Pane",
             "Show in file manager",
             "View current Git changes",
             "Copy path",
@@ -723,6 +724,44 @@ mod tests {
             .unwrap()
             .0;
         assert!(explorer_menu.contains("PopupMenuItem::new(tr(locale, action.label()))"));
+    }
+
+    #[test]
+    fn open_in_other_pane_labels_match_classic_in_all_locales() {
+        assert_eq!(tr(UiLocale::English, "Open in Other Pane"), "Open in Other Pane");
+        assert_eq!(
+            tr(UiLocale::TraditionalChinese, "Open in Other Pane"),
+            "在另一個窗格開啟"
+        );
+        assert_eq!(
+            tr(UiLocale::SimplifiedChinese, "Open in Other Pane"),
+            "在另一个窗格打开"
+        );
+        assert_eq!(
+            tr(UiLocale::Japanese, "Open in Other Pane"),
+            "別のペインで開く"
+        );
+        assert_eq!(tr(UiLocale::English, "Open File"), "Open File");
+        assert_eq!(tr(UiLocale::TraditionalChinese, "Open File"), "開啟檔案");
+        assert_eq!(tr(UiLocale::SimplifiedChinese, "Open File"), "打开文件");
+        assert_eq!(tr(UiLocale::Japanese, "Open File"), "ファイルを開く");
+        for source in [
+            "Open another tab before moving this file to a second pane",
+            "Keep at least one tab in the first pane",
+            "Cannot open another pane while restoring layout",
+            "Finish active input before opening in another pane",
+        ] {
+            assert_eq!(tr(UiLocale::English, source), source);
+            for locale in [
+                UiLocale::TraditionalChinese,
+                UiLocale::SimplifiedChinese,
+                UiLocale::Japanese,
+            ] {
+                let value = tr(locale, source);
+                assert!(!value.trim().is_empty(), "{source} / {}", locale.tag());
+                assert_ne!(value, source, "{source} / {}", locale.tag());
+            }
+        }
     }
 
     #[test]

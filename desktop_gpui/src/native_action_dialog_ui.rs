@@ -622,18 +622,28 @@ impl Workbench {
             })
     }
 
-    fn choose_quick_open_result(
+    pub(super) fn choose_quick_open_result_with_mode(
         &mut self,
         input_id: gpui::EntityId,
         generation: u64,
         query: &str,
         path: &Path,
+        beside: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.quick_open_input_is_current(input_id, generation, query, window, cx)
             && self.quick_open_matches(query).iter().any(|candidate| candidate == path)
         {
+            if beside {
+                if self.open_file_beside(path, window, cx) {
+                    self.quick_open = None;
+                    self.persist_session();
+                    window.close_dialog(cx);
+                    cx.notify();
+                }
+                return;
+            }
             let source = crate::native_external_editor_ui::CodeOpenSource::QuickOpen {
                 input: input_id, query: query.to_owned(),
             };
@@ -641,6 +651,25 @@ impl Workbench {
                 self.choose_quick_open_path_internal(path, window, cx);
             }
         }
+    }
+
+    pub(super) fn handle_quick_open_beside_enter(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(input) = self.quick_open.as_ref() else { return false; };
+        let input_id = input.entity_id();
+        let generation = self.workspace_generation;
+        let query = input.read(cx).query().to_owned();
+        if !self.quick_open_input_is_current(input_id, generation, &query, window, cx) {
+            return false;
+        }
+        let matches = self.quick_open_matches(&query);
+        if let Some(path) = matches.get(self.quick_open_selected_index.min(matches.len().saturating_sub(1))) {
+            self.choose_quick_open_result_with_mode(input_id, generation, &query, path, true, window, cx);
+        }
+        true
     }
 
     pub(super) fn handle_quick_open_navigation(
@@ -680,7 +709,7 @@ impl Workbench {
             cx.notify();
         } else if crate::quick_open_ui::quick_open_enter_accepts_match(key, false, count > 0) {
             if let Some(path) = matches.get(self.quick_open_selected_index.min(count.saturating_sub(1))) {
-                self.choose_quick_open_result(input_id, generation, &query, path, window, cx);
+                self.choose_quick_open_result_with_mode(input_id, generation, &query, path, false, window, cx);
             }
         }
         true
@@ -711,6 +740,16 @@ impl Workbench {
             format!("{total} files scanned · {count} matches (Quick Open exclusions applied)")
         };
         let workspace = self.model.root().to_path_buf();
+        let locale = self.settings_menu_locale;
+        let beside_hint = format!(
+            "{}: {}",
+            if cfg!(target_os = "macos") {
+                "Cmd+Option+Click"
+            } else {
+                "Ctrl+Alt+Click"
+            },
+            tr(locale, "Open in Other Pane")
+        );
         let content = div()
             .id("native-quick-open-content")
             .flex_1()
@@ -720,7 +759,17 @@ impl Workbench {
             .p_3()
             .gap_2()
             .child(div().child(input))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(indexed))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child(div().min_w_0().truncate().child(indexed))
+                    .child(div().flex_shrink_0().child(beside_hint)),
+            )
             .child(
                 gpui::uniform_list(
                     "native-quick-open-results", count,
@@ -766,17 +815,34 @@ impl Workbench {
                             .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
                                 window.prevent_default();
                             })
-                            .on_click(cx.listener(move |view, _, window, cx| {
-                                view.choose_quick_open_result(input_id, generation, &displayed_query, &path, window, cx);
+                            .on_click(cx.listener({
+                                let displayed_query = displayed_query.clone();
+                                let path = path.clone();
+                                move |view, event: &gpui::ClickEvent, window, cx| {
+                                    view.choose_quick_open_result_with_mode(
+                                        input_id,
+                                        generation,
+                                        &displayed_query,
+                                        &path,
+                                        Self::is_open_beside_modifier(&event.modifiers()),
+                                        window,
+                                        cx,
+                                    );
+                                }
                             }));
-                        if let Some(target) = external_target {
-                            div().id(("quick-open-external-menu", index)).w_full().child(row)
-                                .context_menu(Self::kit_selected_external_editor_menu(
-                                    cx.entity().downgrade(), target, generation,
-                                )).into_any_element()
-                        } else {
-                            row.into_any_element()
-                        }
+                        div()
+                            .id(("quick-open-external-menu", index))
+                            .w_full()
+                            .child(row)
+                            .context_menu(Self::kit_quick_open_context_menu(
+                                cx.entity().downgrade(),
+                                input_id,
+                                displayed_query,
+                                path,
+                                external_target,
+                                generation,
+                            ))
+                            .into_any_element()
                         }).collect::<Vec<_>>()
                     }),
                 ).track_scroll(&self.quick_open_results_scroll).flex_1().min_h_0().w_full(),

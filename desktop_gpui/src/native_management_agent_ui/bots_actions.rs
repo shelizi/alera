@@ -1,5 +1,7 @@
 use super::*;
-use alera_gpui_desktop::management_bots::{active_bot_sessions, BotStore, BotWorktree};
+use alera_gpui_desktop::management_bots::{
+    active_bot_sessions, should_clear_bot_creation, BotStore, BotWorktree,
+};
 use serde_json::json;
 
 impl NativeManagementPanel {
@@ -52,7 +54,6 @@ impl NativeManagementPanel {
 
     pub(super) fn select_bot_row(&mut self, id: &str, open_home: bool, cx: &mut Context<Self>) {
         if self.bots.busy
-            || !self.bots.ready
             || !self.current_bots_owner()
             || self.bots.creation.is_some()
             || self.bots.editor.is_some()
@@ -68,13 +69,23 @@ impl NativeManagementPanel {
         else {
             return;
         };
-        let home = if bot.archived {
+        let archived_needs_verify = bot.archived && !bot.session_ids.is_empty() && !self.bots.ready;
+        let home = if bot.archived || !self.bots.ready {
             None
         } else {
             bot.active_home(&self.bots.sessions)
                 .map(|session| session.id.clone())
         };
+        let ready = self.bots.ready;
         self.bots.selected_bot = Some(id.to_owned());
+        self.bots.error = None;
+        if archived_needs_verify {
+            self.refresh_bots(cx);
+            return;
+        }
+        if !ready {
+            return;
+        }
         if open_home {
             if let Some(home) = home {
                 self.list_due = true;
@@ -139,7 +150,27 @@ impl NativeManagementPanel {
                     }
                 }
                 match sessions {
-                    Ok(sessions) => view.bots.sessions = sessions,
+                    Ok(sessions) => {
+                        view.bots.sessions = sessions;
+                        if view.bots.ready
+                            && view.bots.creation.as_ref().is_some_and(|pending| {
+                                should_clear_bot_creation(
+                                    &pending.bot,
+                                    &pending.session,
+                                    &view.bots.profiles,
+                                    &view.bots.sessions,
+                                )
+                            })
+                        {
+                            view.bots.creation = None;
+                            view.bots.picker = None;
+                            if view.bots.error
+                                == Some("Session creation was not confirmed. Retry the same request.")
+                            {
+                                view.bots.error = None;
+                            }
+                        }
+                    }
                     Err(_) if view.bots.error.is_none() => {
                         view.bots.error = Some("Host sessions could not be verified.")
                     }
@@ -167,6 +198,10 @@ impl NativeManagementPanel {
         self.bots.error = None;
         let verifier = relay.clone();
         let new_bot = matches!(&edit, BotEdit::Upsert { id: None, .. });
+        let archived_id = match &edit {
+            BotEdit::Archive(id) => Some(id.clone()),
+            _ => None,
+        };
         cx.spawn(async move |owner, cx| {
             let result = cx
                 .background_spawn(async move {
@@ -200,6 +235,31 @@ impl NativeManagementPanel {
                         if new_bot {
                             view.bots.selected_bot =
                                 profiles.last().map(|profile| profile.id.clone());
+                        }
+                        if let Some(archived_id) = archived_id {
+                            if view
+                                .bots
+                                .creation
+                                .as_ref()
+                                .is_some_and(|pending| pending.bot == archived_id)
+                            {
+                                view.bots.creation = None;
+                                if view.bots.error
+                                    == Some(
+                                        "Session creation was not confirmed. Retry the same request.",
+                                    )
+                                {
+                                    view.bots.error = None;
+                                }
+                            }
+                            if !view.bots.show_archived
+                                && view.bots.selected_bot.as_deref() == Some(archived_id.as_str())
+                            {
+                                view.bots.selected_bot = profiles
+                                    .iter()
+                                    .find(|profile| !profile.archived)
+                                    .map(|profile| profile.id.clone());
+                            }
                         }
                         view.bots.profiles = profiles;
                         view.bots.picker = None;

@@ -551,6 +551,59 @@ impl Workbench {
         }
     }
 
+    pub(super) fn kit_quick_open_context_menu(
+        owner: gpui::WeakEntity<Self>,
+        input_id: gpui::EntityId,
+        query: String,
+        path: PathBuf,
+        external_target: Option<SelectedExternalEditorTarget>,
+        generation: u64,
+    ) -> impl Fn(
+        gpui_kit::component::menu::PopupMenu,
+        &mut Window,
+        &mut Context<gpui_kit::component::menu::PopupMenu>,
+    ) -> gpui_kit::component::menu::PopupMenu
+           + 'static {
+        move |mut menu, window, cx| {
+            let locale = owner
+                .upgrade()
+                .map(|entity| entity.read(cx).settings_menu_locale)
+                .unwrap_or_else(|| UiLocale::from_preference("system"));
+            let beside_owner = owner.clone();
+            let beside_query = query.clone();
+            let beside_path = path.clone();
+            menu = menu.item(
+                PopupMenuItem::new(tr(locale, "Open in Other Pane")).on_click(
+                    move |_, window, cx| {
+                        let _ = beside_owner.update(cx, |view, cx| {
+                            view.choose_quick_open_result_with_mode(
+                                input_id,
+                                generation,
+                                &beside_query,
+                                &beside_path,
+                                true,
+                                window,
+                                cx,
+                            );
+                        });
+                    },
+                ),
+            );
+            if let Some(target) = external_target.clone() {
+                menu = Self::append_selected_external_editor_items(
+                    menu.separator(),
+                    &owner,
+                    target,
+                    generation,
+                    locale,
+                    window,
+                    cx,
+                );
+            }
+            menu
+        }
+    }
+
     pub(super) fn kit_selected_external_editor_menu(
         owner: gpui::WeakEntity<Self>,
         target: SelectedExternalEditorTarget,
@@ -1004,6 +1057,7 @@ impl Workbench {
             if path.is_file() {
                 actions.extend([
                     ExplorerMenuAction::OpenInAlera,
+                    ExplorerMenuAction::OpenInOtherPane,
                     ExplorerMenuAction::OpenDefaultApplication,
                     ExplorerMenuAction::ViewCurrentGitDiff,
                     ExplorerMenuAction::GitHistory,
@@ -1174,6 +1228,10 @@ impl Workbench {
                 (
                     "Open worktree file in Alera",
                     GitChangeMenuAction::OpenWorkingFile,
+                ),
+                (
+                    "Open in Other Pane",
+                    GitChangeMenuAction::OpenWorkingFileBeside,
                 ),
                 (
                     "Open worktree file externally",

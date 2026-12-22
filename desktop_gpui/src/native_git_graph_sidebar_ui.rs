@@ -342,14 +342,194 @@ impl Workbench {
                             range.filter_map(|index| snapshot.comparison.files.get(index).map(|file| (index, file)))
                                 .map(|(index, file)| {
                                     let owner = cx.entity().downgrade();
+                                    let menu_owner = owner.clone();
                                     let comparison = snapshot.comparison.clone();
+                                    let menu_comparison = comparison.clone();
+                                    let menu_root = snapshot.root.clone();
                                     let key = key.clone();
+                                    let menu_key = key.clone();
                                     let stats = snapshot.stats.get(index).copied().flatten();
-                                    compared_file_row_with_stats(index, file, stats, move |action, _, cx| {
+                                    let status = file.status;
+                                    let working_relative = file.working_relative_path().map(Path::to_path_buf);
+                                    let row = compared_file_row_with_stats(index, file, stats, move |action, _, cx| {
                                         let _ = owner.update(cx, |view, cx| view.open_sidebar_commit_file(
                                             &key, ticket, &comparison, index, matches!(action, ComparedFileAction::Original), cx
                                         ));
-                                    })
+                                    });
+                                    div()
+                                        .id(("git-sidebar-commit-file-menu", index))
+                                        .w_full()
+                                        .child(row)
+                                        .context_menu(move |mut menu, _, cx| {
+                                            let locale = menu_owner
+                                                .upgrade()
+                                                .map(|entity| entity.read(cx).settings_menu_locale)
+                                                .unwrap_or_else(|| UiLocale::from_preference("system"));
+                                            let preview_owner = menu_owner.clone();
+                                            let preview_key = menu_key.clone();
+                                            let preview_comparison = menu_comparison.clone();
+                                            menu = menu.item(
+                                                gpui_kit::component::menu::PopupMenuItem::new(tr(
+                                                    locale,
+                                                    "Preview changes",
+                                                ))
+                                                .on_click(move |_, _, cx| {
+                                                    let _ = preview_owner.update(cx, |view, cx| {
+                                                        view.open_sidebar_commit_file(
+                                                            &preview_key,
+                                                            ticket,
+                                                            &preview_comparison,
+                                                            index,
+                                                            false,
+                                                            cx,
+                                                        );
+                                                    });
+                                                }),
+                                            );
+                                            if status != "A" {
+                                                let original_owner = menu_owner.clone();
+                                                let original_key = menu_key.clone();
+                                                let original_comparison = menu_comparison.clone();
+                                                menu = menu.item(
+                                                    gpui_kit::component::menu::PopupMenuItem::new(tr(
+                                                        locale,
+                                                        "Open committed source-side original as a read-only tab",
+                                                    ))
+                                                    .on_click(move |_, _, cx| {
+                                                        let _ = original_owner.update(cx, |view, cx| {
+                                                            view.open_sidebar_commit_file(
+                                                                &original_key,
+                                                                ticket,
+                                                                &original_comparison,
+                                                                index,
+                                                                true,
+                                                                cx,
+                                                            );
+                                                        });
+                                                    }),
+                                                );
+                                            }
+                                            let resolved = working_relative.as_ref().and_then(|rel| {
+                                                let entity = menu_owner.upgrade()?;
+                                                let view = entity.read(cx);
+                                                let path = alera_gpui_desktop::git_branch_compare::resolve_compared_worktree_file(
+                                                    view.model.root(),
+                                                    &menu_root,
+                                                    rel,
+                                                )?;
+                                                let workspace_root = dunce::canonicalize(view.model.root()).ok()?;
+                                                let workspace_rel = path.strip_prefix(&workspace_root).ok()?.to_path_buf();
+                                                Some((path, workspace_rel))
+                                            });
+                                            if let Some((_, workspace_rel)) = resolved {
+                                                let open_owner = menu_owner.clone();
+                                                let open_key = menu_key.clone();
+                                                let open_comparison = menu_comparison.clone();
+                                                let open_root = menu_root.clone();
+                                                let open_rel = working_relative.clone();
+                                                menu = menu.separator().item(
+                                                    gpui_kit::component::menu::PopupMenuItem::new(tr(
+                                                        locale,
+                                                        "Open File",
+                                                    ))
+                                                    .on_click(move |_, _, cx| {
+                                                        let _ = open_owner.update(cx, |view, cx| {
+                                                            if !open_key.matches_context(view)
+                                                                || !view
+                                                                    .git_sidebar_commit_inspector
+                                                                    .snapshot(&open_key, ticket)
+                                                                    .is_some_and(|current| {
+                                                                        Arc::ptr_eq(&current.comparison, &open_comparison)
+                                                                    })
+                                                            {
+                                                                return;
+                                                            }
+                                                            let Some(rel) = open_rel.as_deref() else { return; };
+                                                            let Some(path) = alera_gpui_desktop::git_branch_compare::resolve_compared_worktree_file(
+                                                                view.model.root(),
+                                                                &open_root,
+                                                                rel,
+                                                            ) else {
+                                                                view.model.set_status("Worktree file is missing or cannot be opened; no Git original was modified");
+                                                                cx.notify();
+                                                                return;
+                                                            };
+                                                            if view.open_main_working_editor_path(&path, cx).is_ok() {
+                                                                view.persist_session();
+                                                            }
+                                                            cx.notify();
+                                                        });
+                                                    }),
+                                                );
+                                                let beside_owner = menu_owner.clone();
+                                                let beside_key = menu_key.clone();
+                                                let beside_comparison = menu_comparison.clone();
+                                                let beside_root = menu_root.clone();
+                                                let beside_rel = working_relative.clone();
+                                                menu = menu.item(
+                                                    gpui_kit::component::menu::PopupMenuItem::new(tr(
+                                                        locale,
+                                                        "Open in Other Pane",
+                                                    ))
+                                                    .on_click(move |_, window, cx| {
+                                                        let _ = beside_owner.update(cx, |view, cx| {
+                                                            if !beside_key.matches_context(view)
+                                                                || !view
+                                                                    .git_sidebar_commit_inspector
+                                                                    .snapshot(&beside_key, ticket)
+                                                                    .is_some_and(|current| {
+                                                                        Arc::ptr_eq(&current.comparison, &beside_comparison)
+                                                                    })
+                                                            {
+                                                                return;
+                                                            }
+                                                            let Some(rel) = beside_rel.as_deref() else { return; };
+                                                            let Some(path) = alera_gpui_desktop::git_branch_compare::resolve_compared_worktree_file(
+                                                                view.model.root(),
+                                                                &beside_root,
+                                                                rel,
+                                                            ) else {
+                                                                view.model.set_status("Worktree file is missing or cannot be opened; no Git original was modified");
+                                                                cx.notify();
+                                                                return;
+                                                            };
+                                                            if view.open_file_beside(&path, window, cx) {
+                                                                view.persist_session();
+                                                            }
+                                                            cx.notify();
+                                                        });
+                                                    }),
+                                                );
+                                                let history_owner = menu_owner.clone();
+                                                let history_key = menu_key.clone();
+                                                let history_comparison = menu_comparison.clone();
+                                                menu = menu.item(
+                                                    gpui_kit::component::menu::PopupMenuItem::new(tr(
+                                                        locale,
+                                                        "View File History",
+                                                    ))
+                                                    .on_click(move |_, _, cx| {
+                                                        let _ = history_owner.update(cx, |view, cx| {
+                                                            if !history_key.matches_context(view)
+                                                                || !view
+                                                                    .git_sidebar_commit_inspector
+                                                                    .snapshot(&history_key, ticket)
+                                                                    .is_some_and(|current| {
+                                                                        Arc::ptr_eq(&current.comparison, &history_comparison)
+                                                                    })
+                                                            {
+                                                                return;
+                                                            }
+                                                            view.right_sidebar_view = RightSidebarView::Git;
+                                                            view.right_sidebar_visible = true;
+                                                            view.save_sidebar_layout(cx);
+                                                            view.open_git_change_file_history(&workspace_rel, cx);
+                                                        });
+                                                    }),
+                                                );
+                                            }
+                                            menu
+                                        })
                                 }).collect::<Vec<_>>()
                         })
                     ).track_scroll(&entry.scroll).h(px(COMPARED_FILE_ROW_HEIGHT * count.min(5) as f32)).w_full().flex_shrink_0()

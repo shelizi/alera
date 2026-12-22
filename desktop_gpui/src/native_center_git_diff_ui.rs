@@ -314,6 +314,17 @@ impl Workbench {
         let can_previous_hunk = valid && !self.git_diff_loading && previous_available;
         let can_next_hunk = valid && !self.git_diff_loading && next_available;
         let count = rows.len();
+        let open_target = (!all_changes && valid)
+            .then(|| {
+                scoped_path.clone().or_else(|| {
+                    self.center_git_diff_source
+                        .as_ref()
+                        .map(|source| source.relative.clone())
+                })
+            })
+            .flatten()
+            .filter(|relative| self.model.root().join(relative).is_file());
+        let locale = self.settings_menu_locale;
         let (reading_bar, reading_body) = self.center_reading_ui(false,cx);
         let reading_visible = reading_body.is_some();
         div()
@@ -362,6 +373,43 @@ impl Workbench {
                                 )
                             }),
                     )
+                    .when_some(open_target, |header, relative| {
+                        let open_path = self.model.root().join(&relative);
+                        let beside_path = open_path.clone();
+                        header
+                            .child(
+                                native_components::compact_action(
+                                    "central-git-diff-open-file",
+                                    tr(locale, "Open File"),
+                                    true,
+                                )
+                                .on_click(cx.listener(move |view, event: &gpui::ClickEvent, window, cx| {
+                                    if Self::is_open_beside_modifier(&event.modifiers()) {
+                                        if view.open_file_beside(&open_path, window, cx) {
+                                            view.persist_session();
+                                        }
+                                    } else if view.open_main_working_editor_path(&open_path, cx).is_ok() {
+                                        view.persist_session();
+                                    } else {
+                                        view.model.set_status("Worktree file is missing or cannot be opened; no Git original was modified");
+                                    }
+                                    cx.notify();
+                                })),
+                            )
+                            .child(
+                                native_components::compact_action(
+                                    "central-git-diff-open-beside",
+                                    tr(locale, "Open in Other Pane"),
+                                    true,
+                                )
+                                .on_click(cx.listener(move |view, _, window, cx| {
+                                    if view.open_file_beside(&beside_path, window, cx) {
+                                        view.persist_session();
+                                    }
+                                    cx.notify();
+                                })),
+                            )
+                    })
                     .child(
                         native_components::compact_action("central-git-diff-close", "Close Diff", true)
                             .on_click(cx.listener(|view, _, _, cx| {
