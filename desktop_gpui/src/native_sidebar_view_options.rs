@@ -40,6 +40,114 @@ impl SidebarViewOptions {
     }
 }
 
+
+#[cfg(test)]
+mod projects_filter_characterization {
+    use super::*;
+    use alera_gpui_desktop::runtime_catalog::RuntimeWorkspace;
+
+    fn entry(path: &str, is_primary: bool) -> WorktreeEntry {
+        WorktreeEntry {
+            path: PathBuf::from(path),
+            branch: Some(if is_primary { "main" } else { "feature" }.into()),
+            detached: false,
+            locked: false,
+            prunable: false,
+            is_primary,
+        }
+    }
+
+    fn registration(id: &str, entry: &WorktreeEntry, tag_ids: &[&str]) -> RuntimeWorkspace {
+        RuntimeWorkspace {
+            id: id.into(),
+            project_id: "project".into(),
+            name: "Same display name".into(),
+            path: entry.path.clone(),
+            branch: entry.branch.clone(),
+            is_pinned: false,
+            tag_names: vec!["Review".into()],
+            tag_ids: tag_ids.iter().map(|id| (*id).to_owned()).collect(),
+            section_id: None,
+            parent_workspace_id: None,
+            is_archived: false,
+        }
+    }
+
+    #[test]
+    fn no_filter_accepts_unregistered_rows_and_reset_drops_all_filter_choices() {
+        let catalog = SidebarCatalogIndex::new(None);
+        let primary = entry("fixtures/primary", true);
+        let linked = entry("fixtures/linked", false);
+        let mut options = SidebarViewOptions {
+            project_roots: HashSet::from([primary.path.clone()]),
+            tag_ids: HashSet::from(["review".into()]),
+            primary_only: Some(true),
+            active_only: true,
+        };
+        assert!(options.is_filtered());
+        options = SidebarViewOptions::default();
+        assert!(!options.is_filtered());
+        assert!(options.includes_worktree(&primary, &catalog, false));
+        assert!(options.includes_worktree(&linked, &catalog, false));
+
+        // The parent projection, not the per-worktree predicate, filters roots.
+        options.project_roots.insert(primary.path.clone());
+        assert!(options.is_filtered());
+        assert!(options.includes_worktree(&linked, &catalog, false));
+    }
+
+    #[test]
+    fn primary_and_active_filters_are_independent_and_compose() {
+        let catalog = SidebarCatalogIndex::new(None);
+        let primary = entry("fixtures/primary", true);
+        let linked = entry("fixtures/linked", false);
+        for primary_only in [None, Some(true), Some(false)] {
+            for active_only in [false, true] {
+                let options = SidebarViewOptions {
+                    primary_only,
+                    active_only,
+                    ..Default::default()
+                };
+                assert_eq!(options.is_filtered(), primary_only.is_some() || active_only);
+                for row in [&primary, &linked] {
+                    for active in [false, true] {
+                        let expected = (!active_only || active)
+                            && primary_only.is_none_or(|kind| kind == row.is_primary);
+                        assert_eq!(options.includes_worktree(row, &catalog, active), expected);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tags_match_any_registration_on_the_same_path_by_id_not_display_name() {
+        let primary = entry("fixtures/primary", true);
+        let linked = entry("fixtures/linked", false);
+        let unregistered = entry("fixtures/unregistered", false);
+        let catalog = RuntimeCatalog {
+            workspaces: vec![
+                registration("primary", &primary, &["different"]),
+                registration("linked-first", &linked, &["different"]),
+                registration("linked-second", &linked, &["review"]),
+            ],
+            ..Default::default()
+        };
+        let catalog = SidebarCatalogIndex::new(Some(&catalog));
+        let mut options = SidebarViewOptions {
+            tag_ids: HashSet::from(["missing".into(), "review".into()]),
+            ..Default::default()
+        };
+        assert!(options.is_filtered());
+        assert!(options.includes_worktree(&linked, &catalog, false));
+        assert!(!options.includes_worktree(&primary, &catalog, true));
+        assert!(!options.includes_worktree(&unregistered, &catalog, true));
+        options.active_only = true;
+        assert!(!options.includes_worktree(&linked, &catalog, false));
+        assert!(options.includes_worktree(&linked, &catalog, true));
+    }
+}
+
 impl Workbench {
     /// Both Native and Classic consume the same versioned Host record.
     /// A slow tree refresh must not overwrite a just-confirmed sort change.
@@ -242,6 +350,13 @@ impl Workbench {
             .flex()
             .flex_col()
             .gap_2()
+            .child(
+                action_button("projects-open-bots", crate::native_management_agent_ui::bots_label(self.settings_menu_locale), false, false)
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        window.close_dialog(cx);
+                        view.open_management_bots(cx);
+                    })),
+            )
             // Match Classic's grouped project layout: compact, independent
             // dropdown rows with the selected value at the trailing edge.
             .child(self.render_sidebar_sort_row("project", "Sort Projects By", cx))
