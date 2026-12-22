@@ -1,13 +1,49 @@
 part of 'alera_localizations.dart';
 
 const Map<String, String> _japaneseShell = <String, String>{
+  'Bots': 'Bots',
   'Loading Bots…': 'Bot を読み込み中…',
   'New Bot': 'Bot を追加',
-  'Bot options': 'Bot オプション',
-  'Show archived': 'アーカイブ済みを表示',
+  'Edit Bot': 'Bot を編集',
+  'Save Bot': 'Bot を保存',
+  'Archive Bot': 'Bot をアーカイブ',
+  'Restore Bot': 'Bot を復元',
+  'Bot Options': 'Bot オプション',
+  'Show Archived': 'アーカイブ済みを表示',
+  'New Session': '新しいセッション',
+  'Retry Same Session': '同じセッションを再試行',
+  'Link Existing Session': '既存セッションをリンク',
+  'Create Session': 'セッションを作成',
+  'Session Title': 'セッション名',
+  'Available Provider': '利用可能なプロバイダー',
+  'Purpose (Local Note; Not Sent to Agent)': '用途（ローカルメモ、Agent には送信されません）',
+  'Unlink Session (Does Not Delete It)': 'リンク解除（削除されません）',
+  'Remove Unverified Link': '未確認リンクを削除',
+  'Global to this local Host, separate from Projects.':
+      'このローカル Host 共通で、プロジェクトとは別に管理されます。',
+  'Creates a stopped session with MCP disabled.': 'MCP を無効にした停止状態のセッションを作成します。',
   'No Bots yet.': 'まだ Bot はありません。',
+  'No linked sessions yet.': 'リンクされたセッションはまだありません。',
+  'No unlinked active Management Agent sessions.':
+      'リンク可能なアクティブ管理 Agent セッションがありません。',
+  'No available Management Agent providers.': '利用可能な管理 Agent プロバイダーがありません。',
+  'Archived session': 'アーカイブ済みセッション',
+  'Unverified Host session': '未確認の Host セッション',
+  'Unverified links are not opened. Refresh to check the Host.':
+      '未確認リンクは開けません。更新して Host を確認してください。',
   'Home session is not available.': 'ホームセッションを開けません。',
   'Could not verify the home session.': 'ホームセッションを確認できませんでした。',
+  'Could not load local Bots. No saved data was replaced.':
+      'ローカル Bot を読み込めませんでした。保存済みデータは変更されていません。',
+  'Could not verify Host sessions. Try Refresh.':
+      'Host セッションを確認できませんでした。更新を試してください。',
+  'Could not save the Bot.': 'Bot を保存できませんでした。',
+  'Could not change the Bot archive state.': 'Bot のアーカイブ状態を変更できませんでした。',
+  'Could not remove the local link. The Host session was not changed.':
+      'ローカルリンクを削除できませんでした。Host セッションは変更されていません。',
+  'Could not verify or link the session.': 'セッションを確認またはリンクできませんでした。',
+  'Session creation could not be verified. Refresh or retry the same request.':
+      'セッション作成を確認できませんでした。更新するか同じリクエストを再試行してください。',
   'Enable Word Wrap': '折り返しを有効にする',
   'Disable Word Wrap': '折り返しを無効にする',
   'Favorite Branches': 'お気に入りブランチ',

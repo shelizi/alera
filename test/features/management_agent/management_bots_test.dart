@@ -44,6 +44,8 @@ final class _Host implements RuntimeHostClient {
     {'id': otherId, 'title': 'Unlinked', 'provider': 'claude'},
   ];
   Map<String, Object?>? created;
+  bool failNextCreate = false;
+  bool persistOnFailedCreate = false;
 
   @override
   Stream<RuntimeHostEvent> get runtimeEvents => const Stream.empty();
@@ -75,6 +77,14 @@ final class _Host implements RuntimeHostClient {
           'provider': payload['provider'],
           'title': payload['title'],
         };
+        if (failNextCreate) {
+          failNextCreate = false;
+          if (persistOnFailedCreate) {
+            persistOnFailedCreate = false;
+            records.add(row);
+          }
+          throw StateError('Simulated create timeout');
+        }
         records.add(row);
         return {'record': row};
       default:
@@ -378,7 +388,7 @@ void main() {
     expect(original?.sessionId, oldId);
     expect(original?.host, same(host));
 
-    await tester.tap(find.text('Link existing session'));
+    await tester.tap(find.text('Link Existing Session'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Unlinked'));
     await tester.pumpAndSettle();
@@ -390,7 +400,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('codex').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Create session'));
+    await tester.tap(find.text('Create Session'));
     await tester.pumpAndSettle();
 
     expect(host.created!['mcpEnabled'], false);
@@ -496,6 +506,172 @@ void main() {
         'managementAgent.sessions',
         'managementAgent.sessions',
       ]);
+    },
+  );
+
+  testWidgets(
+    'failed session creation retries same ID and clears pending on Refresh or Archive',
+    (tester) async {
+      const secondBotId = '00000000-0000-4000-8000-000000000002';
+      final host = _Host()
+        ..failNextCreate = true
+        ..persistOnFailedCreate = true;
+      final store = _MemoryStore()
+        ..bots = [
+          bot,
+          const ManagementBot(id: secondBotId, name: 'Second Bot', purpose: ''),
+        ];
+      final navigation = ManagementBotNavigation();
+      addTearDown(navigation.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [runtimeHostClientProvider.overrideWithValue(host)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: ManagementBotsPane(store: store, navigation: navigation),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('management-bot-new-session')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('management-bot-session-provider')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('codex').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Create Session'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Retry Same Session'), findsOneWidget);
+      final reservedId = host.created!['managementSessionId'] as String;
+      expect(store.bots.first.sessionIds, contains(reservedId));
+
+      // Refresh verifies the Host already created it and clears pending state.
+      await tester.tap(find.text('Refresh'));
+      await tester.pumpAndSettle();
+      expect(find.text('New Session'), findsOneWidget);
+      expect(find.text('Retry Same Session'), findsNothing);
+
+      // Simulate another failed create, then archive the bot; other bot stays unblocked.
+      host.failNextCreate = true;
+      await tester.tap(find.byKey(const Key('management-bot-new-session')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('management-bot-session-provider')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('codex').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Create Session'));
+      await tester.pumpAndSettle();
+      expect(find.text('Retry Same Session'), findsOneWidget);
+
+      await tester.tap(find.text('Archive Bot'));
+      await tester.pumpAndSettle();
+      // Selection moves to Second Bot, whose New Session button must be enabled.
+      final newSessionBtn = tester.widget<TextButton>(
+        find.byKey(const Key('management-bot-new-session')),
+      );
+      expect(newSessionBtn.onPressed, isNotNull);
+
+      // Show Archived -> Restore Bot works and preserves sessions.
+      await tester.tap(find.text('Show Archived'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('management-bot-$botId')));
+      await tester.pumpAndSettle();
+      expect(find.text('Restore Bot'), findsOneWidget);
+      await tester.tap(find.text('Restore Bot'));
+      await tester.pumpAndSettle();
+      expect(store.bots.first.archived, isFalse);
+    },
+  );
+
+  testWidgets(
+    'selecting empty or archived Bot in sidebar clears stale error and loads archived sessions',
+    (tester) async {
+      const emptyBotId = '00000000-0000-4000-8000-000000000003';
+      const archivedBotId = '00000000-0000-4000-8000-000000000004';
+      final host = _Host();
+      host.records.removeWhere((r) => r['id'] == oldId);
+      final store = _MemoryStore()
+        ..bots = [
+          bot,
+          const ManagementBot(id: emptyBotId, name: 'Empty Bot', purpose: ''),
+          const ManagementBot(
+            id: archivedBotId,
+            name: 'Archived Bot',
+            purpose: '',
+            sessionIds: [otherId],
+            archived: true,
+          ),
+        ];
+      final navigation = ManagementBotNavigation();
+      addTearDown(navigation.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [runtimeHostClientProvider.overrideWithValue(host)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: ManagementBotsPane(
+                store: store,
+                navigation: navigation,
+                sidebarListMaxHeight: 240,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Trigger Home session unavailable error on first bot.
+      await tester.tap(find.byKey(const ValueKey('management-bot-$botId')));
+      await tester.pumpAndSettle();
+      expect(find.text('Home session is not available.'), findsOneWidget);
+
+      // Selecting Empty Bot clears the stale error.
+      final emptyBotRow = find.byKey(
+        const ValueKey('management-bot-$emptyBotId'),
+      );
+      await tester.scrollUntilVisible(
+        emptyBotRow,
+        100,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const Key('sidebar-bots-scroll')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.tap(emptyBotRow);
+      await tester.pumpAndSettle();
+      expect(find.text('Home session is not available.'), findsNothing);
+
+      // Show archived and tap Archived Bot: verifies its session without opening.
+      await tester.tap(find.byKey(const Key('sidebar-bots-more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show Archived'));
+      await tester.pumpAndSettle();
+      final archivedBotRow = find.byKey(
+        const ValueKey('management-bot-$archivedBotId'),
+      );
+      await tester.scrollUntilVisible(
+        archivedBotRow,
+        100,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const Key('sidebar-bots-scroll')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.tap(archivedBotRow);
+      await tester.pumpAndSettle();
+      expect(find.text('Unlinked'), findsOneWidget);
+      expect(navigation.value, isNull);
     },
   );
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera/src/app/localization/alera_localizations.dart';
+import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_navigation.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
@@ -187,6 +188,9 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
     setState(() {
       _sessions = verified;
       _sessionReady = true;
+      if (_pending != null && verified.containsKey(_pending!.id)) {
+        _pending = null;
+      }
     });
   }
 
@@ -216,7 +220,7 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
           purpose: result.purpose,
         );
     await _save(original == null ? [..._bots, bot] : _replace(bot), bot.id);
-  }, 'Could not save the Bot.');
+  }, context.tr('Could not save the Bot.'));
 
   void _setShowArchived(bool value) {
     setState(() {
@@ -228,10 +232,22 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
   }
 
   Future<void> _selectBotHome(ManagementBot bot) async {
-    setState(() => _selected = bot.id);
+    setState(() {
+      _selected = bot.id;
+      _error = null;
+    });
     // A Bot's first linked conversation is its home. Never fall back to a
     // different session if the exact home is no longer available.
-    if (bot.archived || bot.sessionIds.isEmpty) return;
+    if (bot.sessionIds.isEmpty) return;
+    if (bot.archived) {
+      if (!_sessionReady) {
+        await _run(
+          _loadSessions,
+          context.tr('Could not verify Host sessions. Try Refresh.'),
+        );
+      }
+      return;
+    }
     final id = bot.sessionIds.first;
     await _run(() async {
       await _loadSessions();
@@ -254,19 +270,27 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
           ? next.where((item) => !item.archived).firstOrNull?.id
           : updated.id,
     );
-  }, 'Could not change the Bot archive state.');
+    if (mounted && updated.archived && _pending?.botId == bot.id) {
+      setState(() => _pending = null);
+    }
+  }, context.tr('Could not change the Bot archive state.'));
 
-  Future<void> _unlink(ManagementBot bot, String id) => _run(() async {
-    await _save(
-      _replace(
-        bot.copyWith(
-          sessionIds: [...bot.sessionIds]..remove(id),
-          worktreesBySession: {...bot.worktreesBySession}..remove(id),
+  Future<void> _unlink(ManagementBot bot, String id) => _run(
+    () async {
+      await _save(
+        _replace(
+          bot.copyWith(
+            sessionIds: [...bot.sessionIds]..remove(id),
+            worktreesBySession: {...bot.worktreesBySession}..remove(id),
+          ),
         ),
-      ),
-      bot.id,
-    );
-  }, 'Could not remove the local link. The Host session was not changed.');
+        bot.id,
+      );
+    },
+    context.tr(
+      'Could not remove the local link. The Host session was not changed.',
+    ),
+  );
 
   Future<void> _chooseWorktree(
     ManagementBot bot,
@@ -338,12 +362,14 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
     ];
     final id = await _dialog<String>(
       (context) => SimpleDialog(
-        title: const Text('Link existing session'),
+        title: Text(context.tr('Link Existing Session')),
         children: [
           if (choices.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('No unlinked active Management Agent sessions.'),
+            Padding(
+              padding: const EdgeInsets.all(AleraTokens.space16),
+              child: Text(
+                context.tr('No unlinked active Management Agent sessions.'),
+              ),
             ),
           for (final row in choices)
             SimpleDialogOption(
@@ -358,7 +384,7 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
       _replace(bot.copyWith(sessionIds: [...bot.sessionIds, id])),
       bot.id,
     );
-  }, 'Could not verify or link the session.');
+  }, context.tr('Could not verify or link the session.'));
 
   Future<void> _create(ManagementBot bot) => _run(
     () async {
@@ -375,7 +401,9 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
             row['provider'] as String,
       }.toList()..sort();
       if (providers.isEmpty) {
-        setState(() => _error = 'No available Management Agent providers.');
+        setState(
+          () => _error = context.tr('No available Management Agent providers.'),
+        );
         return;
       }
       final choice = await _dialog<({String title, String provider})>(
@@ -399,7 +427,9 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
       setState(() => _pending = ticket);
       await _completeCreate(ticket);
     },
-    'Session creation could not be verified. Refresh or retry the same request.',
+    context.tr(
+      'Session creation could not be verified. Refresh or retry the same request.',
+    ),
   );
 
   Future<void> _completeCreate(_NewSession ticket) async {
@@ -443,10 +473,13 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
     }
     return ListView(
       key: const Key('management-bots-pane'),
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(AleraTokens.space12),
       children: [
-        const Text('Bots', style: TextStyle(fontWeight: FontWeight.bold)),
-        const Text('Global to this local Host, separate from Projects.'),
+        Text(
+          context.tr('Bots'),
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+        Text(context.tr('Global to this local Host, separate from Projects.')),
         if (widget.isCurrentWorktree != null)
           Text(
             context.tr(
@@ -454,21 +487,21 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
             ),
           ),
         Wrap(
-          spacing: 4,
+          spacing: AleraTokens.space4,
           children: [
             TextButton(
               key: const Key('management-bot-add'),
               onPressed: _loaded && !_busy && _bots.length < 100
                   ? () => unawaited(_editBot())
                   : null,
-              child: const Text('New Bot'),
+              child: Text(context.tr('New Bot')),
             ),
             TextButton(
               onPressed: _busy ? null : () => unawaited(_refresh()),
-              child: const Text('Refresh'),
+              child: Text(context.tr('Refresh')),
             ),
             FilterChip(
-              label: const Text('Show archived'),
+              label: Text(context.tr('Show Archived')),
               selected: _showArchived,
               onSelected: _busy ? null : _setShowArchived,
             ),
@@ -477,7 +510,7 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
         if (_busy && !_dialogOpen) const LinearProgressIndicator(),
         if (_error != null)
           Text(
-            _error!,
+            context.tr(_error!),
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
         ..._botRows(),
@@ -492,28 +525,33 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
   Widget _botRow(ManagementBot profile, {required bool sidebar}) => ListTile(
     key: ValueKey('management-bot-${profile.id}'),
     contentPadding: sidebar
-        ? const EdgeInsets.symmetric(horizontal: 6)
+        ? const EdgeInsets.symmetric(horizontal: AleraTokens.space6)
         : EdgeInsets.zero,
     dense: true,
     visualDensity: sidebar ? VisualDensity.compact : null,
-    minLeadingWidth: sidebar ? 16 : null,
+    minLeadingWidth: sidebar ? AleraTokens.space16 : null,
     selected: profile.id == _selected,
     selectedTileColor: sidebar
         ? Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.35)
         : null,
     shape: sidebar
-        ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(6))
+        ? RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AleraTokens.radiusMd),
+          )
         : null,
     leading: Icon(
       profile.archived ? Icons.archive_outlined : Icons.smart_toy_outlined,
-      size: sidebar ? 16 : null,
+      size: sidebar ? AleraTokens.iconLg : null,
     ),
     title: Text(profile.name, maxLines: 1, overflow: TextOverflow.ellipsis),
     onTap: _busy
         ? null
         : sidebar
         ? () => unawaited(_selectBotHome(profile))
-        : () => setState(() => _selected = profile.id),
+        : () => setState(() {
+            _selected = profile.id;
+            _error = null;
+          }),
   );
 
   List<Widget> _botRows() => [
@@ -524,15 +562,19 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
     const Divider(),
     if (bot.purpose.isNotEmpty) SelectableText(bot.purpose),
     Wrap(
-      spacing: 4,
+      spacing: AleraTokens.space4,
       children: [
         TextButton(
           onPressed: _busy ? null : () => unawaited(_editBot(bot)),
-          child: const Text('Edit Bot'),
+          child: Text(context.tr('Edit Bot')),
         ),
         TextButton(
           onPressed: _busy ? null : () => unawaited(_archive(bot)),
-          child: Text(bot.archived ? 'Restore Bot' : 'Archive Bot'),
+          child: Text(
+            bot.archived
+                ? context.tr('Restore Bot')
+                : context.tr('Archive Bot'),
+          ),
         ),
         if (!bot.archived) ...[
           TextButton(
@@ -541,12 +583,14 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
                 ? null
                 : () => unawaited(_create(bot)),
             child: Text(
-              pending?.botId == bot.id ? 'Retry same session' : 'New session',
+              pending?.botId == bot.id
+                  ? context.tr('Retry Same Session')
+                  : context.tr('New Session'),
             ),
           ),
           TextButton(
             onPressed: _busy ? null : () => unawaited(_link(bot)),
-            child: const Text('Link existing session'),
+            child: Text(context.tr('Link Existing Session')),
           ),
         ],
       ],
@@ -567,12 +611,13 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
               if (_record(row)['provider'] case final String provider) provider,
               if (_live(row)['pendingApprovals'] case final int n when n > 0)
                 '$n pending',
-              if (_record(row)['archived'] == true) 'Archived session',
+              if (_record(row)['archived'] == true)
+                context.tr('Archived session'),
             ].join(' · '),
           ),
           onTap: _sessionReady && !_busy ? () => widget.onOpen(id) : null,
           trailing: IconButton(
-            tooltip: 'Unlink session (does not delete it)',
+            tooltip: context.tr('Unlink Session (Does Not Delete It)'),
             icon: const Icon(Icons.link_off),
             onPressed: _busy ? null : () => unawaited(_unlink(bot, id)),
           ),
@@ -581,9 +626,9 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
       ] else
         ListTile(
           dense: true,
-          title: const Text('Unverified Host session'),
+          title: Text(context.tr('Unverified Host session')),
           trailing: IconButton(
-            tooltip: 'Remove unverified link',
+            tooltip: context.tr('Remove Unverified Link'),
             icon: const Icon(Icons.link_off),
             onPressed: _busy || pending?.id == id
                 ? null
@@ -591,8 +636,12 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
           ),
         ),
     if (bot.sessionIds.any((id) => !_sessions.containsKey(id)))
-      const Text('Unverified links are not opened. Refresh to check the Host.'),
-    if (bot.sessionIds.isEmpty) const Text('No linked sessions yet.'),
+      Text(
+        context.tr(
+          'Unverified links are not opened. Refresh to check the Host.',
+        ),
+      ),
+    if (bot.sessionIds.isEmpty) Text(context.tr('No linked sessions yet.')),
   ];
 
   Widget _sidebarSection(double maxHeight) {
@@ -605,7 +654,7 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+          padding: const EdgeInsets.symmetric(horizontal: AleraTokens.space6),
           child: Row(
             children: [
               Expanded(
@@ -616,7 +665,9 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
                     key: const Key('sidebar-bots-collapse'),
                     style: TextButton.styleFrom(
                       alignment: Alignment.centerLeft,
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AleraTokens.space4,
+                      ),
                       minimumSize: const Size(0, 34),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       textStyle: theme.textTheme.labelMedium,
@@ -627,7 +678,7 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
                       _sectionExpanded
                           ? Icons.expand_more
                           : Icons.chevron_right,
-                      size: 16,
+                      size: AleraTokens.iconLg,
                     ),
                     label: Text(
                       context.tr('Bots'),
@@ -639,20 +690,21 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
               IconButton(
                 key: const Key('management-bot-add'),
                 tooltip: context.tr('New Bot'),
-                icon: const Icon(Icons.add, size: 17),
+                icon: const Icon(Icons.add, size: AleraTokens.iconXl),
                 visualDensity: VisualDensity.compact,
                 onPressed: canAdd
                     ? () {
-                        if (!_sectionExpanded)
+                        if (!_sectionExpanded) {
                           setState(() => _sectionExpanded = true);
+                        }
                         unawaited(_editBot());
                       }
                     : null,
               ),
               PopupMenuButton<String>(
                 key: const Key('sidebar-bots-more'),
-                tooltip: context.tr('Bot options'),
-                icon: const Icon(Icons.more_horiz, size: 17),
+                tooltip: context.tr('Bot Options'),
+                icon: const Icon(Icons.more_horiz, size: AleraTokens.iconXl),
                 enabled: !_busy,
                 onSelected: (action) {
                   if (action == 'refresh') unawaited(_refresh());
@@ -666,7 +718,7 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
                   CheckedPopupMenuItem(
                     value: 'archived',
                     checked: _showArchived,
-                    child: Text(context.tr('Show archived')),
+                    child: Text(context.tr('Show Archived')),
                   ),
                 ],
               ),
@@ -680,24 +732,38 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
               key: const Key('sidebar-bots-scroll'),
               shrinkWrap: true,
               primary: false,
-              padding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
+              padding: const EdgeInsets.fromLTRB(
+                AleraTokens.space6,
+                0,
+                AleraTokens.space6,
+                AleraTokens.space4,
+              ),
               children: [
                 if (!_loaded && _busy)
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AleraTokens.space6,
+                    ),
                     child: Text(context.tr('Loading Bots…')),
                   ),
                 if (_error != null)
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AleraTokens.space6,
+                    ),
                     child: Text(
-                      _error!,
+                      context.tr(_error!),
                       style: TextStyle(color: theme.colorScheme.error),
                     ),
                   ),
                 if (_loaded && visible.isEmpty)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
+                    padding: const EdgeInsets.fromLTRB(
+                      AleraTokens.space6,
+                      AleraTokens.space2,
+                      AleraTokens.space6,
+                      AleraTokens.space6,
+                    ),
                     child: Text(
                       context.tr('No Bots yet.'),
                       style: theme.textTheme.bodySmall,
@@ -708,7 +774,9 @@ class _ManagementBotsViewState extends State<_ManagementBotsView> {
                   if (profile.id == _selected)
                     for (final child in _botDetails(profile, _pending))
                       Padding(
-                        padding: const EdgeInsets.only(left: 16),
+                        padding: const EdgeInsets.only(
+                          left: AleraTokens.space16,
+                        ),
                         child: child,
                       ),
                 ],
@@ -743,7 +811,9 @@ class _BotDetailsDialogState extends State<_BotDetailsDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.original == null ? 'New Bot' : 'Edit Bot'),
+    title: Text(
+      widget.original == null ? context.tr('New Bot') : context.tr('Edit Bot'),
+    ),
     content: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -752,7 +822,7 @@ class _BotDetailsDialogState extends State<_BotDetailsDialog> {
           controller: _name,
           autofocus: true,
           maxLength: 80,
-          decoration: const InputDecoration(labelText: 'Name'),
+          decoration: InputDecoration(labelText: context.tr('Name')),
           onChanged: (_) => setState(() {}),
         ),
         TextField(
@@ -761,8 +831,8 @@ class _BotDetailsDialogState extends State<_BotDetailsDialog> {
           maxLength: 500,
           minLines: 2,
           maxLines: 3,
-          decoration: const InputDecoration(
-            labelText: 'Purpose (local note; not sent to the Agent)',
+          decoration: InputDecoration(
+            labelText: context.tr('Purpose (Local Note; Not Sent to Agent)'),
           ),
         ),
       ],
@@ -770,7 +840,7 @@ class _BotDetailsDialogState extends State<_BotDetailsDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: Text(context.tr('Cancel')),
       ),
       FilledButton(
         onPressed: _name.text.trim().isEmpty
@@ -779,7 +849,7 @@ class _BotDetailsDialogState extends State<_BotDetailsDialog> {
                 name: _name.text.trim(),
                 purpose: _purpose.text.trim(),
               )),
-        child: const Text('Save Bot'),
+        child: Text(context.tr('Save Bot')),
       ),
     ],
   );
@@ -809,32 +879,34 @@ class _SessionDetailsDialogState extends State<_SessionDetailsDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('New session'),
+    title: Text(context.tr('New Session')),
     content: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         TextField(
           controller: _title,
           maxLength: 80,
-          decoration: const InputDecoration(labelText: 'Session title'),
+          decoration: InputDecoration(labelText: context.tr('Session Title')),
           onChanged: (_) => setState(() {}),
         ),
         DropdownButtonFormField<String>(
           key: const Key('management-bot-session-provider'),
-          decoration: const InputDecoration(labelText: 'Available provider'),
+          decoration: InputDecoration(
+            labelText: context.tr('Available Provider'),
+          ),
           items: [
             for (final provider in widget.providers)
               DropdownMenuItem(value: provider, child: Text(provider)),
           ],
           onChanged: (value) => setState(() => _provider = value),
         ),
-        const Text('Creates a stopped session with MCP disabled.'),
+        Text(context.tr('Creates a stopped session with MCP disabled.')),
       ],
     ),
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: Text(context.tr('Cancel')),
       ),
       FilledButton(
         onPressed: _provider == null || _title.text.trim().isEmpty
@@ -843,7 +915,7 @@ class _SessionDetailsDialogState extends State<_SessionDetailsDialog> {
                 title: _title.text.trim(),
                 provider: _provider!,
               )),
-        child: const Text('Create session'),
+        child: Text(context.tr('Create Session')),
       ),
     ],
   );
