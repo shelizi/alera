@@ -813,13 +813,44 @@ pub fn poll(
     )
 }
 
+pub fn poll_exact(
+    relay: &ManagementRelay,
+    selected: Option<String>,
+    include_archived: bool,
+    refresh_list: bool,
+    cache: ManagementCache,
+    refresh_history: bool,
+) -> io::Result<ManagementPoll> {
+    poll_selection(
+        |method, payload| relay.request(method, payload),
+        selected,
+        include_archived,
+        refresh_list,
+        cache,
+        refresh_history,
+        false,
+    )
+}
+
 fn poll_with(
+    request: impl FnMut(&str, Value) -> io::Result<Value>,
+    selected: Option<String>,
+    include_archived: bool,
+    refresh_list: bool,
+    cache: ManagementCache,
+    refresh_history: bool,
+) -> io::Result<ManagementPoll> {
+    poll_selection(request, selected, include_archived, refresh_list, cache, refresh_history, true)
+}
+
+fn poll_selection(
     mut request: impl FnMut(&str, Value) -> io::Result<Value>,
     selected: Option<String>,
     include_archived: bool,
     refresh_list: bool,
     mut cache: ManagementCache,
     refresh_history: bool,
+    allow_fallback: bool,
 ) -> io::Result<ManagementPoll> {
     let mut list_failed = false;
     let sessions = if refresh_list {
@@ -850,12 +881,16 @@ fn poll_with(
         if session_id.as_ref().is_none_or(|s| {
             !list
                 .iter()
-                .any(|row| row["record"]["id"].as_str() == Some(s))
+                .any(|row| {
+                    row["record"]["id"].as_str() == Some(s)
+                        && (allow_fallback || row["record"]["archived"] == false)
+                })
         }) {
-            session_id = list
-                .first()
-                .and_then(|row| row["record"]["id"].as_str())
-                .map(str::to_owned);
+            session_id = if allow_fallback {
+                list.first().and_then(|row| row["record"]["id"].as_str()).map(str::to_owned)
+            } else {
+                None
+            };
             cache = ManagementCache::default();
         }
     }
@@ -871,6 +906,9 @@ fn poll_with(
         });
     };
     let view = request("sessionStatus", json!({"managementSessionId":session}))?;
+    if !allow_fallback && view["record"]["archived"] != false {
+        return Err(invalid());
+    }
     let scope = ManagementScope::from_view(session, &view)?;
     if scope.is_none()
         && matches!(
@@ -1057,6 +1095,30 @@ mod tests {
         assert!(Arc::ptr_eq(&original, &cache.message_snapshot()));
         assert!(cache.has_older);
     }
+    #[test]
+    fn bot_selection_does_not_request_a_different_sessions_status() {
+        let saved = uuid();
+        let other = uuid();
+        for (id, archived) in [(&other, false), (&saved, true)] {
+            let result = poll_selection(
+                |method, payload| {
+                    assert_eq!(method, "sessions");
+                    assert_eq!(payload["includeArchived"], true);
+                    Ok(json!({"items":[{"record":{"id":id,"archived":archived}}]}))
+                },
+                Some(saved.clone()),
+                true,
+                true,
+                ManagementCache::default(),
+                true,
+                false,
+            ).unwrap();
+            assert!(result.session_id.is_none());
+            assert!(result.view.is_none());
+            assert_eq!(result.sessions.unwrap().len(), 1);
+        }
+    }
+
     #[test]
     fn management_unchanged_poll_reuses_large_event_maps_and_message_snapshot() {
         let s = uuid();

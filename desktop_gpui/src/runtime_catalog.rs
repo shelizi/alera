@@ -2,6 +2,7 @@
 //! catalog. The existing CLI owns database access; the GPUI preview only
 //! consumes its JSON and never writes another shadow catalog.
 use crate::worktree_manager::{WorktreeManager, WorktreeReadSnapshot};
+use crate::management_bots::BotWorktree;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::io::{self, ErrorKind};
@@ -54,6 +55,8 @@ pub struct RuntimeCatalog {
     /// Authoritative Host update timestamps, in Unix milliseconds.
     pub project_updated_ms: HashMap<String, i64>,
     pub workspace_updated_ms: HashMap<String, i64>,
+    /// Exact generation-safe identities for local, active navigation only.
+    pub workspace_navigation_identity: HashMap<String, BotWorktree>,
 }
 
 /// Borrow the current RuntimeCatalog for one sidebar projection. Preserve
@@ -173,6 +176,19 @@ pub(crate) fn parse_runtime_catalog_with_snapshot(
         ));
     }
 
+    fn unique_ids(rows: &[Value]) -> HashSet<&str> {
+        let mut seen = HashSet::new();
+        let mut duplicates = HashSet::new();
+        for id in rows.iter().filter_map(|row| row["id"].as_str()) {
+            if !seen.insert(id) {
+                duplicates.insert(id);
+            }
+        }
+        seen.retain(|id| !duplicates.contains(id));
+        seen
+    }
+    let unique_projects = unique_ids(project_items);
+    let unique_workspaces = unique_ids(workspace_items);
     let mut catalog = RuntimeCatalog::default();
     let mut project_ids = HashSet::new();
     for value in project_items {
@@ -252,6 +268,21 @@ pub(crate) fn parse_runtime_catalog_with_snapshot(
             .collect();
         if let Some(at) = timestamp_ms(value.get("updatedAt")) {
             catalog.workspace_updated_ms.insert(id.clone(), at);
+        }
+        if unique_projects.contains(project_id.as_str())
+            && unique_workspaces.contains(id.as_str())
+            && value["status"] == "active"
+            && value["hostId"] == "local"
+            && value["archivedAt"].is_null()
+        {
+            if let Some(instance_id) = display_text(value.get("instanceId"), 256) {
+                catalog.workspace_navigation_identity.insert(id.clone(), BotWorktree {
+                    project_id: project_id.clone(),
+                    workspace_id: id.clone(),
+                    host_id: "local".into(),
+                    instance_id: Some(instance_id),
+                });
+            }
         }
         catalog.workspaces.push(RuntimeWorkspace {
             id,

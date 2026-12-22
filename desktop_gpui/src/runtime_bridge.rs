@@ -184,6 +184,10 @@ impl RuntimeCliBridge {
         crate::management_runtime_bridge::ManagementRelay::new(self.executable.clone(),self.runtime_dir.clone())
     }
 
+    pub fn management_metadata_directory(&self) -> &Path {
+        &self.runtime_dir
+    }
+
     pub fn owns_management_relay(&self, relay:&crate::management_runtime_bridge::ManagementRelay)->bool {
         relay.matches(&self.executable,&self.runtime_dir)
     }

@@ -296,7 +296,7 @@ mod tests {
                 "All pinned/unpinned Primary/Secondary/stacked Tab paths must use current Host branding",
             );
         }
-        let sidebar = sidebar_agent_row_source(source);
+        let sidebar = sidebar_agent_row_source(include_str!("native_projects_sidebar_render.rs"));
         let brand = sidebar.find("sidebar_agent_identity_icon(&agent_type, selected)").expect("fixed Agent logo");
         let status = sidebar.find("agent_run_indicator(state, 10.0)").expect("status indicator");
         let title = sidebar.find(".child(agent_caption)").expect("agent title");
@@ -337,7 +337,7 @@ mod tests {
         // title and its live Agent tooltip, plus optional job feedback.
         assert!(tab.contains("tab_tooltip_title = agent_tooltip.as_ref().map("));
         assert!(tab.contains("tab_tooltip_title.clone()"));
-        let sidebar = sidebar_agent_row_source(main);
+        let sidebar = sidebar_agent_row_source(include_str!("native_projects_sidebar_render.rs"));
         assert!(sidebar.contains("agent_run_indicator("));
         assert!(sidebar.contains("state.tooltip(&agent_type, agent_ui_locale)"));
     }
@@ -345,18 +345,19 @@ mod tests {
     #[test]
     fn agent_status_summary_and_host_row_share_live_only_state_colors() {
         let source = include_str!("main.rs");
+        let projects = include_str!("native_projects_sidebar_render.rs");
         // Both summary surfaces must render from the same *current* Host
         // inventory, not from the last stale Terminal output or local profile.
         assert!(source.contains(
             "AgentStateSummary::from_sessions(&self.terminals.sessions, agent_inventory_current)"
         ));
-        assert!(source.contains("AgentVisualState::for_session(session, agent_inventory_current)"));
+        assert!(projects.contains("AgentVisualState::for_session(session, agent_inventory_current)"));
         // Keep the rendered calls, but do not couple this test to rustfmt
         // indentation or whether the helper is namespace-qualified.
         let compact = source.split_whitespace().collect::<String>();
         assert!(!source.contains(r#".id("runtime-tools-toggle")"#));
         assert!(!source.contains(r#".id("terminal-sessions-scroll")"#));
-        assert!(source.contains("project-tree-session:{index}:{workspace_id}:{tab_id}:{handle}"));
+        assert!(projects.contains("project-tree-session:{index}:{workspace_id}:{tab_id}:{handle}"));
         assert!(source.contains("reconcile_current_workspace_sessions"));
         assert!(compact.contains("close_verified_host_tab(target.clone(),false,cx)"));
         assert!(compact.contains("close_verified_host_tab(target.clone(),true,cx)"));
@@ -371,11 +372,11 @@ mod tests {
         assert!(source.contains(".w(px(TAB_ATTENTION_DOT_SIZE))"));
         // Kit owns row backgrounds. Check the actual session row binding and
         // both theme branches instead of requiring the old hand-painted div.
-        let row = sidebar_agent_row_source(source).split("project-tree-session:{index}:{workspace_id}:{tab_id}:{handle}")
+        let row = sidebar_agent_row_source(include_str!("native_projects_sidebar_render.rs")).split("project-tree-session:{index}:{workspace_id}:{tab_id}:{handle}")
             .nth(1).expect("session row");
         let row = row.split(".on_click(").next().expect("session row chrome");
         assert!(row.contains(".selected(selected)"));
-        let sidebar = sidebar_agent_row_source(source);
+        let sidebar = sidebar_agent_row_source(include_str!("native_projects_sidebar_render.rs"));
         assert!(sidebar.contains("h == &handle && w == &workspace_id && t == &tab_id"));
         assert!(sidebar.contains("view.open_sidebar_agent_tab("));
         let theme = include_str!("native_ui_theme.rs");
@@ -576,6 +577,7 @@ mod tests {
         assert!(source.contains("cx.observe(&explorer_filter_input"));
         assert!(source.contains("let explorer_filter_active = !explorer_filter_query.is_empty()"));
 
+        let projects = include_str!("native_projects_sidebar_render.rs");
         for expected in [
             "projects-view-options",
             "projects-new-workspace",
@@ -587,7 +589,7 @@ mod tests {
             ".context_menu(Self::sidebar_workspace_context_menu(",
             "sidebar_options_modal_open",
         ] {
-            assert!(source.contains(expected), "Missing modal route: {expected}");
+            assert!(projects.contains(expected), "Missing modal route: {expected}");
         }
         let modal = include_str!("native_project_sidebar_modal_ui.rs");
         for expected in [
@@ -717,6 +719,11 @@ mod tests {
             "projects-sidebar-rail",
         ] {
             let needle = format!(r#".id("{id}")"#);
+            let source = if id == "projects-sidebar-expanded" {
+                include_str!("native_projects_sidebar_render.rs")
+            } else {
+                source
+            };
             let start = source
                 .find(&needle)
                 .unwrap_or_else(|| panic!("Missing panel {id}"));
@@ -770,6 +777,16 @@ mod tests {
     }
 
     #[test]
+    fn expanded_project_sidebar_keeps_bot_index_above_projects_without_replacing_the_tree() {
+        let source = include_str!("native_projects_sidebar_render.rs");
+        let brand = source.find(r#".id("projects-brand-header")"#).unwrap();
+        let bots = source.find(".child(self.render_projects_bots(cx))").unwrap();
+        let search = source.find(r#".id("projects-sidebar-search")"#).unwrap();
+        let projects = source.find(r#".id("project-tree-panel")"#).unwrap();
+        assert!(brand < bots && bots < search && search < projects);
+    }
+
+    #[test]
     fn sidebars_keep_width_when_center_contains_long_content() {
         // Without shrink=0, a long terminal line or tab label can squeeze
         // the right sidebar down to a sliver and place the remainder offscreen.
@@ -783,6 +800,11 @@ mod tests {
             "projects-sidebar-resize-handle",
         ] {
             let needle = format!(r#".id("{id}")"#);
+            let source = if id == "projects-sidebar-expanded" {
+                include_str!("native_projects_sidebar_render.rs")
+            } else {
+                source
+            };
             let start = source
                 .find(&needle)
                 .unwrap_or_else(|| panic!("Missing panel {id}"));
