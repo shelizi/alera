@@ -42,7 +42,11 @@ mod native_terminal_grid_ui;
 mod native_detached_editor_ui;
 mod native_mcp_editor_ui;
 mod native_popup_ui;
+mod native_projects_sidebar_chrome;
 mod native_projects_sidebar_render;
+mod native_workbench_terminal_render;
+mod native_workbench_search_render;
+mod native_workbench_window_setup;
 mod native_project_sidebar_ui;
 mod native_project_sidebar_modal_ui;
 mod native_sidebar_view_options;
@@ -10896,49 +10900,6 @@ impl Workbench {
         }
     }
 
-    /// Render one bounded page, scoped to the exact retained Host tab.
-    /// Paging is local-only and never authorizes Terminal input.
-    fn render_terminal_transcript(
-        &self, target: Option<TerminalTabContextTarget>, surface: &'static str,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
-        use alera_gpui_desktop::terminal::TranscriptPageMove;
-        let Some((target, page)) = target.and_then(|target| {
-            let index = self.terminals.index_for_context(&target)?;
-            Some((target, self.terminals.tabs.get(index)?.transcript_page()))
-        }) else {
-            return div().into_any_element();
-        };
-        let locale = self.settings_menu_locale;
-        let nav = |id: &'static str, label: String, movement: TranscriptPageMove, enabled: bool| {
-            let target = target.clone();
-            Button::new(id).ghost().compact().label(label).disabled(!enabled)
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    if view.terminals.view_mode != TerminalViewMode::Transcript { return; }
-                    let Some(index) = view.terminals.index_for_context(&target) else { return; };
-                    if view.terminals.tabs[index].navigate_transcript(movement) { cx.notify(); }
-                }))
-        };
-        let details = format!("{:.0}–{:.0} / {:.0} KiB",
-            page.start as f64 / 1024., page.end as f64 / 1024., page.retained_bytes as f64 / 1024.);
-        let dropped = page.discarded_bytes;
-        div().id(surface).flex_1().min_h_0().min_w_0().flex().flex_col()
-            .child(native_git_compare_viewport::compare_toolbar_row(surface, &["older", "newer", "latest"])
-                .flex().flex_wrap().flex_shrink_0().items_center().gap_1()
-                .text_xs().text_color(rgb(MUTED))
-                .child(nav("transcript-older", tr(locale, "Previous page"), TranscriptPageMove::Older, page.start > 0))
-                .child(nav("transcript-newer", tr(locale, "Next page"), TranscriptPageMove::Newer, page.end < page.retained_bytes))
-                .child(nav("transcript-latest", tr(locale, "Latest output"), TranscriptPageMove::Latest, !page.following_latest))
-                .child(div().min_w_0().child(details))
-                .when(dropped > 0, |row| row.child(div().min_w_0().child(format!("{}: {:.0} KiB", tr(locale, "Earlier output discarded"), dropped as f64 / 1024.)))))
-            .child(div().id(("transcript-page-scroll", if page.following_latest { u64::MAX } else { page.discarded_bytes + page.start as u64 }))
-                .flex_1().min_h_0().min_w_0().overflow_x_scroll().overflow_y_scroll()
-                .child(if page.text.is_empty() {
-                    tr(locale, "No terminal content yet. Auto updates are enabled by default.")
-                } else { page.text }))
-            .into_any_element()
-    }
-
     fn has_copyable_terminal_selection_for_pane(&self, pane: PaneSlot) -> bool {
         if self.terminals.view_mode != TerminalViewMode::Screen {
             return false;
@@ -14990,45 +14951,6 @@ impl Render for Workbench {
                 .and_then(|index| self.terminals.tabs.get(index)).is_some_and(|tab| tab.running))
             .cloned();
         let index_loading = self.file_index_loading;
-        let content_query = self.content_query.clone();
-        let content_loading = self.content_loading;
-        let content_search_all = self.content_search_scope == WorktreeContentScope::AllWorktrees;
-        let content_worktrees_searched = self.content_worktrees_searched;
-        let content_worktrees_skipped = self.content_worktrees_skipped;
-        let content_results_total = self.content_matches.len();
-        let content_no_results = content_results_total == 0
-            && !content_loading
-            && self.content_error.is_none()
-            && !self.content_searched_query.is_empty();
-        let content_results = Arc::clone(&self.content_matches);
-        let content_status = if content_loading {
-            if content_search_all {
-                "Searching registered Git worktrees…".to_string()
-            } else {
-                "Searching current workspace text…".to_string()
-            }
-        } else if let Some(error) = &self.content_error {
-            error.clone()
-        } else if self.content_searched_query.is_empty() {
-            tr(self.settings_menu_locale, "Search in files…")
-        } else {
-            format!(
-                "{} match(es) · {} worktree(s){}{}",
-                content_results_total,
-                content_worktrees_searched,
-                if self.content_truncated {
-                    " · partial results"
-                } else {
-                    ""
-                },
-                if content_worktrees_skipped > 0 {
-                    " · some worktrees skipped"
-                } else {
-                    ""
-                },
-
-            )
-        };
         let reference_count = self.references_matches.len();
         let reference_symbol = self.references_symbol.clone();
         let reference_truncated = self.references_truncated;
@@ -16022,188 +15944,7 @@ impl Render for Workbench {
                             )
                             ))
                             .when(self.right_sidebar_view == RightSidebarView::Search, |sidebar| sidebar.child(
-                                div().id("right-search-panel").flex_1().min_h_0().min_w_0()
-                                    .flex().flex_col().overflow_hidden()
-                            .child(
-                                div()
-                                    .id("right-search-header")
-                                    .h(px(SECTION_HEADER_HEIGHT))
-                                    .px_3()
-                                    .flex()
-                                    .items_center()
-                                    .border_b_1()
-                                    .border_color(rgb(BORDER))
-                                    .gap_1().flex_shrink_0().min_w_0()
-                                    .child(div().flex_1().min_w_0().truncate().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).child(tr(self.settings_menu_locale, "Search")))
-                                    .child(icon_button("content-search-clear", UiIcon::Close, tr(self.settings_menu_locale, "Clear search results"), false)
-                                        .disabled(self.workspace_replace.is_some())
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.cancel_content_search_worker();
-                                            this.content_request = this.content_request.wrapping_add(1);
-                                            if let Some(input) = this.content_query.clone() {
-                                                input.update(cx, |input, cx| input.clear(cx));
-                                            }
-                                            this.content_include_input.update(cx, |input, cx| input.clear(cx));
-                                            this.content_exclude_input.update(cx, |input, cx| input.clear(cx));
-                                            this.content_input_snapshot = this.content_search_input_snapshot(cx);
-                                            this.clear_content_search_matches();
-                                            this.content_loading = false;
-                                            this.content_error = None;
-                                            this.content_truncated = false;
-                                            this.content_searched_query.clear();
-                                            this.content_worktrees_searched = 0;
-                                            this.content_worktrees_skipped = 0;
-                                            cx.notify();
-                                        })))
-                                    .child(icon_button("content-search-tree", if self.content_view_as_tree { UiIcon::List } else { UiIcon::Graph },
-                                        tr(self.settings_menu_locale, if self.content_view_as_tree { "View as list" } else { "View as tree" }), self.content_view_as_tree)
-                                        .disabled(self.workspace_replace.is_some())
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.content_view_as_tree = !this.content_view_as_tree;
-                                            this.content_results_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
-                                            cx.notify();
-                                        })))
-                                    .child(icon_button("content-search-refresh", UiIcon::Refresh, tr(self.settings_menu_locale, "Refresh"), content_loading)
-                                        .disabled(content_loading || self.workspace_replace.is_some())
-                                        .on_click(cx.listener(|this, _, _, cx| this.search_project_contents(cx)))),
-                            )
-                            .child(
-                                div()
-                                    .id("content-search-panel")
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .key_context("AleraGpuiSearch")
-                                    .flex_1()
-                                    .min_h_0()
-                                    .flex()
-                                    .flex_col()
-                                    .px_3()
-                                    .py_1()
-                                    .child(if let Some(input) = content_query {
-                                        div()
-                                            .flex_1()
-                                            .min_h_0()
-                                            .mt_2()
-                                            .flex()
-                                            .flex_col()
-                                            .gap_1()
-                                            .child(div()
-                                                .flex()
-                                                .items_center()
-                                                .gap_1()
-                                                .child(self.render_workspace_replace_toggle(cx))
-                                                .child(div().flex_1().min_w_0().child(input))
-                                                .child(icon_button("content-search-run", UiIcon::Search, "Search selected content scope (Ctrl/Cmd+Enter)", content_loading)
-                                                    .when(self.workspace_replace.is_some(), |button| button.hidden())
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.search_project_contents(cx);
-                                                    }))))
-                                            .child(if self.workspace_replace.is_some() {
-                                                self.render_workspace_replace_panel(cx)
-                                            } else {
-                                                div().flex_1().min_h_0().flex().flex_col().gap_1()
-                                            .child(div().flex().items_center().gap_1().min_w_0()
-                                                .child(Button::new("content-search-match-case").ghost().compact().label("Aa")
-                                                    .selected(self.content_search_options.case_sensitive).tooltip(tr(self.settings_menu_locale, "Match case"))
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.content_search_options.case_sensitive = !this.content_search_options.case_sensitive;
-                                                        this.refresh_content_search_options(cx);
-                                                    })))
-                                                .child(Button::new("content-search-whole-word").ghost().compact().label("ab")
-                                                    .selected(self.content_search_options.whole_word).tooltip(tr(self.settings_menu_locale, "Match whole word"))
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.content_search_options.whole_word = !this.content_search_options.whole_word;
-                                                        this.refresh_content_search_options(cx);
-                                                    })))
-                                                .child(Button::new("content-search-regex").ghost().compact().label(".*")
-                                                    .selected(self.content_search_options.regex).tooltip(tr(self.settings_menu_locale, "Use regular expression"))
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.content_search_options.regex = !this.content_search_options.regex;
-                                                        this.refresh_content_search_options(cx);
-                                                    })))
-                                                .child(div().flex_1())
-                                                .child(Button::new("content-search-ignored").ghost().compact().label("Ignore")
-                                                    .selected(self.content_include_ignored)
-                                                    .tooltip(tr(self.settings_menu_locale, if self.content_include_ignored { "Ignore ignored files" } else { "Search ignored files" }))
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.content_include_ignored = !this.content_include_ignored;
-                                                        this.refresh_content_search_options(cx);
-                                                    })))
-                                                .child(Button::new("content-search-details").ghost().compact().label("…")
-                                                    .selected(self.content_details_visible || self.content_search_has_path_filters(cx))
-                                                    .tooltip(tr(self.settings_menu_locale, if self.content_details_visible { "Hide details" } else { "Show details" }))
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.content_details_visible = !this.content_details_visible;
-                                                        cx.notify();
-                                                    })))
-                                                .child(icon_button("content-search-collapse-all", if self.content_collapsed_files.is_empty() && (!self.content_view_as_tree || self.content_collapsed_dirs.is_empty()) { UiIcon::CollapseAll } else { UiIcon::ExpandAll },
-                                                    tr(self.settings_menu_locale, if self.content_collapsed_files.is_empty() && (!self.content_view_as_tree || self.content_collapsed_dirs.is_empty()) { "Collapse All" } else { "Expand All" }), false)
-                                                    .disabled(content_results_total == 0)
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        if this.content_collapsed_files.is_empty() && (!this.content_view_as_tree || this.content_collapsed_dirs.is_empty()) {
-                                                            this.content_collapsed_files = this.content_matches.iter().map(content_file_key).collect();
-                                                            if this.content_view_as_tree {
-                                                                this.content_collapsed_dirs = content_directory_keys(&this.content_matches, this.content_search_scope == WorktreeContentScope::AllWorktrees);
-                                                            }
-                                                        } else {
-                                                            this.content_collapsed_files.clear();
-                                                            this.content_collapsed_dirs.clear();
-                                                        }
-                                                        this.content_results_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
-                                                        cx.notify();
-                                                    }))))
-                                            .when(self.content_details_visible, |panel| panel.child(
-                                                div().flex().flex_col().min_w_0().gap_1()
-                                                    .child(div().text_xs().text_color(rgb(MUTED)).child(tr(self.settings_menu_locale, "Files to include")))
-                                                    .child(self.content_include_input.clone())
-                                                    .child(div().text_xs().text_color(rgb(MUTED)).child(tr(self.settings_menu_locale, "Files to exclude")))
-                                                    .child(self.content_exclude_input.clone())
-                                            ))
-                                            .child(
-                                                ButtonGroup::new("content-search-scope")
-                                                    .small()
-                                                    .outline()
-                                                    .child(Button::new("content-scope-current").label(tr(self.settings_menu_locale, "Current worktree")).selected(!content_search_all))
-                                                    .child(Button::new("content-scope-all-worktrees").label(tr(self.settings_menu_locale, "All Git worktrees")).selected(content_search_all))
-                                                    .on_click(cx.listener(|this, selected: &Vec<usize>, _, cx| {
-                                                        let next = match selected.as_slice() {
-                                                            [0] => WorktreeContentScope::Current,
-                                                            [1] => WorktreeContentScope::AllWorktrees,
-                                                            _ => return,
-                                                        };
-                                                        if this.workspace_replace.is_none() && this.content_search_scope != next {
-                                                            this.content_search_scope = next;
-                                                            this.search_project_contents(cx);
-                                                        }
-                                                    })),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(rgb(MUTED))
-                                                    .child(content_status),
-                                            )
-                                            .child(
-                                                div()
-                                                    .id("content-search-results")
-                                                    .flex_1().min_h_0().flex().flex_col()
-                                                    .when(content_results_total > 0, |results| {
-                                                        results.child(self.render_grouped_content_results(content_results, search_generation, content_search_all, cx))
-                                                    })
-                                                    .when(content_no_results, |results| results.child(
-                                                        div()
-                                                            .px_2()
-                                                            .py_3()
-                                                            .text_xs()
-                                                            .text_color(rgb(MUTED))
-                                                            .child("No matching lines in the selected worktree scope"),
-                                                    )),
-                                            ).into_any_element()
-                                            })
-                                    } else {
-                                        div().h(px(0.0))
-                                    }),
-                            )
+                                self.render_content_search_panel(search_generation, cx),
                             ))
                             .when(self.right_sidebar_view == RightSidebarView::References && self.semantic_navigation.visible(), |sidebar| sidebar.child(self.render_semantic_navigation(cx)))
                             .when(self.right_sidebar_view == RightSidebarView::References && !self.semantic_navigation.visible(), |sidebar| sidebar.child(
@@ -18185,194 +17926,24 @@ impl Render for Workbench {
                                                 PaneSlot::Primary,
                                             ))
                                             })
-                                            .child(if let Some((title, transcript_target, preview_stamp, preview_selected_rows, styled_rows)) = terminal_secondary_output {
-                                                let focus_target=transcript_target.clone();
-                                                let copy_target=transcript_target.clone();
-                                                let drop_target=transcript_target.clone();
-                                                let release_target=transcript_target.clone();
-                                                let padding_release_target=transcript_target.clone();
-                                                let padding_move_target=transcript_target.clone();
-                                                div()
-                                                    .id("terminal-secondary-preview")
-                                                    .flex_1()
-                                                    .min_h_0()
-                                                    .min_w_0()
-                                                    .flex()
-                                                    .flex_col()
-                                                    .bg(rgb(terminal_theme_bg))
-                                                    .when(terminal_split_horizontal, |pane| pane.border_l_1())
-                                                    .when(!terminal_split_horizontal, |pane| pane.border_t_1())
-                                                    .border_color(rgb(BORDER))
-                                                    .child(native_git_compare_viewport::compare_toolbar_row("legacy-preview", &["focus","copy"])
-                                                        .id("terminal-secondary-focus")
-                                                        .h(px(TERMINAL_INNER_SPLIT_HEADER_HEIGHT))
-                                                        // PTY rows reserve this exact 28px: prevent
-                                                        // Flex shrinking the focus header in short panes.
-                                                        .flex_shrink_0()
-                                                        .min_w_0()
-                                                        .flex()
-                                                        .items_center()
-                                                        .px_2()
-                                                        .bg(rgb(PANEL))
-                                                        .text_sm()
-                                                        .child(div().id("terminal-secondary-focus-label").flex_1().min_w_0().truncate().cursor_pointer().child(format!(
-                                                            "{}: {title} · {}",
-                                                            tr(self.settings_menu_locale, "Second pane"),
-                                                            tr(self.settings_menu_locale, "Click to focus"),
-                                                        )).on_click(cx.listener(move|this,_,window,cx|{
-                                                            if this.legacy_preview_target_is_current(&focus_target)&&this.switch_terminal_split_focus(cx){
-                                                                window.focus(&this.terminal_input.read(cx).focus_handle(cx),cx);
-                                                            }
-                                                        })))
-                                                        .when(styled_rows.is_some(),|header|header.child(
-                                                            div().id("terminal-secondary-copy").flex_shrink_0().px_1().cursor_pointer()
-                                                                .text_color(rgb(MUTED)).child(tr(self.settings_menu_locale,"Copy selected rows"))
-                                                                .on_click(cx.listener(move|this,_,_,cx|{
-                                                                    if this.legacy_preview_target_is_current(&copy_target){
-                                                                        this.copy_terminal_text_for_pane(PaneSlot::Secondary,true,cx);
-                                                                    }
-                                                                    cx.stop_propagation();
-                                                                }))
-                                                        ))
-                                                        .on_drop(cx.listener(move|this, drag: &TerminalTabDrag, _, cx| {
-                                                            if !this.legacy_preview_target_is_current(&drop_target)
-                                                                ||this.terminal_pointer_capture.is_some()
-                                                                ||this.terminal_key_sending||!this.terminal_key_queue.is_empty()
-                                                                ||this.terminal_input.read(cx).composing()||this.secondary_terminal_input.read(cx).composing()
-                                                                ||drag.workspace_generation != this.workspace_generation {
-                                                                return;
-                                                            }
-                                                            if !drag.target.as_ref().is_some_and(|target| {
-                                                                target.handle == drag.handle &&
-                                                                this.terminals.context_target_is_live(target)
-                                                            }) {
-                                                                return;
-                                                            }
-                                                            if this.terminal_panes.drop_tab_on_secondary(&mut this.terminals, &drag.handle) {
-                                                                this.terminal_drag_edge_pane=None;
-                                                                this.terminal_line_selection=None;
-                                                                this.terminal_key_release_gate.clear();
-                                                                this.terminal_focus_lease=None;
-                                                                this.clear_terminal_text_inputs(cx);
-                                                                this.terminal_key_queue.clear();
-                                                                this.terminal_key_queue_target = None;
-                                                                this.save_terminal_layout();
-                                                                this.refresh_terminal_output(cx);
-                                                                this.refresh_terminal_split_output(cx);
-                                                                cx.notify();
-                                                            }
-                                                        })))
-                                                    .child(div()
-                                                        .id("terminal-secondary-scroll")
-                                                        // The mouse may be released in padding rather
-                                                        // than on a text row. Complete only this gesture.
-                                                        .on_mouse_up(gpui::MouseButton::Left,cx.listener(move|this,_,_,cx|{
-                                                            this.finish_legacy_preview_gesture(&padding_release_target,cx);
-                                                        }))
-                                                        .on_mouse_move(cx.listener(move|this,_,_,_cx|{
-                                                            if this.legacy_preview_target_is_current(&padding_move_target)
-                                                                &&this.terminal_drag_edge_pane==Some(PaneSlot::Secondary){
-                                                                this.terminal_drag_edge_pane=None;
-                                                                if let Some(selection)=this.terminal_line_selection.as_mut(){selection.clear_drag_edge();}
-                                                            }
-                                                        }))
-                                                        .on_mouse_up_out(gpui::MouseButton::Left,cx.listener(move|this,_,_,cx|{
-                                                            this.finish_legacy_preview_gesture(&release_target,cx);
-                                                        }))
-                                                        .on_drop(cx.listener(|this, drag: &SidebarPathDrag, window, cx| {
-                                                            this.drop_sidebar_path(drag, PaneSlot::Primary, true, window, cx);
-                                                        }))
-                                                        .relative()
-                                                        .child(native_terminal_grid_ui::probe(inner_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance))
-                                                        .flex_1()
-                                                        .min_h_0()
-                                                        .min_w_0()
-                                                        .bg(rgb(terminal_theme_bg))
-                                                        .text_color(rgb(terminal_theme_fg))
-                                                        .when(styled_rows.is_some(), |pane| pane.overflow_x_scroll().overflow_y_scroll().whitespace_nowrap())
-                                                        .when(styled_rows.is_none(), |pane| pane.flex().flex_col().overflow_hidden())
-                                                        .px(px(terminal_appearance.padding_x))
-                                                        .py(px(terminal_appearance.padding_y))
-                                                        .font_family(terminal_font_family.clone())
-                                                        .font_weight(gpui::FontWeight(terminal_appearance.font_weight as f32))
-                                                        .text_size(px(terminal_font_size))
-                                                        .child(if let Some(rows) = styled_rows {
-                                                            div()
-                                                                .id("terminal-secondary-colored-grid")
-                                                                .flex()
-                                                                .flex_col()
-                                                                .whitespace_nowrap()
-                                                                .children(rows.into_iter().enumerate().map(|(row_index, row)| {
-                                                                    let (line_selected,word)=preview_selected_rows.get(row_index).cloned().unwrap_or_default();
-                                                                    let selected=line_selected;
-                                                                    let hit=native_terminal_grid_ui::RowHit::default();
-                                                                    #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
-                                                                    native_git_graph_workbench_smoke::record_legacy_preview_row(row_index,hit.clone(),terminal_cell_width_px,terminal_row_height_px);
-                                                                    let down_hit=hit.clone();
-                                                                    let move_hit=hit.clone();
-                                                                    let up_hit=hit.clone();
-                                                                    let wheel_hit=hit.clone();
-                                                                    let down_target=transcript_target.clone();
-                                                                    let move_target=transcript_target.clone();
-                                                                    let up_target=transcript_target.clone();
-                                                                    let wheel_target=transcript_target.clone();
-                                                                    let columns=row.columns;
-                                                                    div()
-                                                                        .id(("terminal-secondary-colored-row", row_index))
-                                                                        .whitespace_nowrap()
-                                                                        .flex_shrink_0()
-                                                                        .h(px(terminal_font_size * terminal_line_height))
-                                                                        .line_height(px(terminal_font_size * terminal_line_height))
-                                                                        .bg(rgb(if selected{terminal_theme_selection}else{terminal_theme_bg}))
-                                                                        .on_mouse_down(gpui::MouseButton::Left,cx.listener(move|this,event:&gpui::MouseDownEvent,window,cx|{
-                                                                            if window.is_window_active()&&this.legacy_preview_frame_is_current(&down_target,preview_stamp){
-                                                                                if let Some(sample)=down_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
-                                                                                    this.terminal_pointer_down(PaneSlot::Secondary,sample,event.click_count,event.modifiers,cx);
-                                                                                    cx.stop_propagation();
-                                                                                }
-                                                                            }
-                                                                        }))
-                                                                        .on_mouse_move(cx.listener(move|this,event:&gpui::MouseMoveEvent,window,cx|{
-                                                                            if window.is_window_active()&&event.pressed_button==Some(gpui::MouseButton::Left)
-                                                                                &&this.legacy_preview_frame_is_current(&move_target,preview_stamp){
-                                                                                if let Some(sample)=move_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
-                                                                                    this.terminal_pointer_move(PaneSlot::Secondary,sample,Some(TerminalPointerButton::Left),event.modifiers,cx);
-                                                                                    cx.stop_propagation();
-                                                                                }
-                                                                            }
-                                                                        }))
-                                                                        .on_mouse_up(gpui::MouseButton::Left,cx.listener(move|this,event:&gpui::MouseUpEvent,window,cx|{
-                                                                            if this.legacy_preview_target_is_current(&up_target){
-                                                                                if this.legacy_preview_frame_is_current(&up_target,preview_stamp){
-                                                                                    let sample=up_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor());
-                                                                                    this.terminal_pointer_up(PaneSlot::Secondary,sample,cx);
-                                                                                }else{this.finish_legacy_preview_gesture(&up_target,cx);}
-                                                                                cx.stop_propagation();
-                                                                            }
-                                                                        }))
-                                                                        .on_scroll_wheel(cx.listener(move|this,event:&gpui::ScrollWheelEvent,window,cx|{
-                                                                            if this.legacy_preview_frame_is_current(&wheel_target,preview_stamp){
-                                                                                if let Some(sample)=wheel_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
-                                                                                    let lines=native_terminal_grid_ui::wheel_lines(event,terminal_row_height_px);
-                                                                                    if this.terminal_pointer_wheel(PaneSlot::Secondary,sample,lines,event.modifiers,cx){cx.stop_propagation();}
-                                                                                }
-                                                                            }
-                                                                        }))
-                                                                        .child(
-                                                                            native_terminal_grid_ui::row_with_hit(
-                                                                                row, terminal_cell_width_px, terminal_row_height_px,
-                                                                                terminal_font_size, terminal_theme_bg, selected, terminal_appearance,Some(hit),word.map(|range|(range,terminal_theme_selection)),
-                                                                            ),
-                                                                        )
-                                                                }))
-                                                                .into_any_element()
-                                                        } else {
-                                                            self.render_terminal_transcript(Some(transcript_target), "inner-split-transcript", cx)
-                                                        }))
-                                                    .into_any_element()
-                                            } else {
-                                                div().h(px(0.0)).into_any_element()
-                                            })
+                                            .child(self.render_legacy_terminal_preview(
+                                                terminal_secondary_output,
+                                                inner_fit_target.clone(),
+                                                viewport_observations.clone(),
+                                                native_workbench_terminal_render::LegacyTerminalPreviewStyle {
+                                                    terminal_split_horizontal,
+                                                    terminal_font_family: &terminal_font_family,
+                                                    terminal_font_size,
+                                                    terminal_line_height,
+                                                    terminal_cell_width_px,
+                                                    terminal_row_height_px,
+                                                    terminal_appearance,
+                                                    terminal_theme_bg,
+                                                    terminal_theme_fg,
+                                                    terminal_theme_selection,
+                                                },
+                                                cx,
+                                            ))
                                             .children(self.render_terminal_corner_tools(PaneSlot::Primary, cx)),
                                     )
                                     .into_any_element()
@@ -18742,30 +18313,7 @@ impl Render for Workbench {
                         .into_any_element()
                         }
                     )
-                    .child(
-                        div()
-                            .id("projects-sidebar-resize-handle")
-                            .relative()
-                            .when(self.projects_sidebar_collapsed, |handle| handle.hidden())
-                            .w(px(SIDEBAR_RESIZE_HANDLE_WIDTH))
-                            .flex_shrink_0()
-                            .h_full()
-                            .when(!self.projects_sidebar_collapsed, |divider| divider.child(
-                                // Kit owns the hit band, cursor and hover/pressed visuals.
-                                // Keep Workbench's clamped width and Host persistence.
-                                resize_handle::<(), Workbench>("projects-sidebar-kit-resize-band", gpui::Axis::Horizontal)
-                                    .inside(HandleEdge::Leading)
-                                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
-                                        this.sidebar_resize_drag = Some(SidebarResizeDrag {
-                                            side: SidebarResizeSide::Projects,
-                                            start_x: f32::from(event.position.x),
-                                            start_width: this.projects_sidebar_width,
-                                        });
-                                        cx.stop_propagation();
-                                        cx.notify();
-                                    })),
-                            )),
-                    )
+                    .child(self.render_projects_resize_handle(cx))
                     .child(self.render_projects_sidebar(
                         projects_width,
                         workspace_root,
@@ -18774,73 +18322,7 @@ impl Render for Workbench {
                         active_sidebar_session,
                         cx,
                     ))
-                    .child(
-                        div()
-                            .id("projects-sidebar-rail")
-                            .w(px(PROJECTS_COLLAPSED_WIDTH))
-                            .flex_shrink_0()
-                            .flex()
-                            .flex_col()
-                            .when(!self.projects_sidebar_collapsed, |rail| rail.hidden())
-                            .items_center()
-                            .bg(rgb(PANEL))
-                            .border_r_1()
-                            .border_color(rgb(BORDER))
-                            .child(
-                                div()
-                                    .h(px(SECTION_HEADER_HEIGHT))
-                                    .flex()
-                                    .items_center()
-                                    .child(icon_button(
-                                        "projects-sidebar-expand", UiIcon::PanelLeft, "Expand Sidebar", false,
-                                    ).on_click(cx.listener(|this, _, _, cx| {
-                                        this.set_projects_sidebar_collapsed(false, cx);
-                                    }))),
-                            )
-                            .child(icon_button(
-                                "projects-sidebar-rail-open", UiIcon::NewFolder, "Open project folder", false,
-                            ).on_click(cx.listener(|this, _, _, cx| {
-                                this.pick_workspace(cx);
-                            })))
-                            .child(div().flex_1())
-                            .child(
-                                div()
-                                    .id("projects-sidebar-rail-footer")
-                                    .w_full()
-                                    .flex_shrink_0()
-                                    .border_t_1()
-                                    .border_color(rgb(BORDER))
-                                    .py_2()
-                                    .flex()
-                                    .flex_col()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        icon_button(
-                                            "projects-sidebar-rail-agents", UiIcon::Bot, "Global Agents", self.global_agent_maximized,
-                                        ).on_click(cx.listener(|view, _, _, cx| {
-                                            view.open_global_agent_dashboard(cx);
-                                        })),
-                                    )
-                                    .child(
-                                        icon_button("native-automations-open-collapsed", UiIcon::History, "Automations", false)
-                                            .on_click(cx.listener(|view, _, window, cx| view.open_automations(window, cx))),
-                                    )
-                                    .child(
-                                        icon_button("native-command-palette-open-collapsed", UiIcon::Keyboard, tr(self.settings_menu_locale, "Command Palette"), false)
-                                            .on_click(cx.listener(|view, _, window, cx| view.open_command_palette(window, cx))),
-                                    )
-                                    .child(
-                                        icon_button("native-settings-open-collapsed", UiIcon::Settings, "Settings", self.settings_section.is_some())
-                                            .on_click(cx.listener(|view, _, _, cx| {
-                                                if let Err(code) = view.show_native_settings_section("application", cx) {
-                                                    view.model.set_status(format!("Native settings unavailable: {code}"));
-                                                    cx.notify();
-                                                }
-                                            })),
-                                    ),
-                            ),
-                    ),
+                    .child(self.render_projects_rail(cx)),
             )
             .child(
                 div()
@@ -19078,87 +18560,10 @@ fn main() {
         // Match Classic's Lucide action set in addition to Codicon Git glyphs.
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx: &mut App| {
-            gpui_kit::init(cx);
-            // Kit initializes its global palette in Light mode. Alera Native
-            // has a deliberately dark shell regardless of Windows appearance.
-            // Configure Kit once at the root so buttons, menus, tabs and
-            // dialogs share the same Classic-derived semantic colors.
-            native_ui_theme::install_alera_dark_theme(cx);
-            // Flutter embeds these licensed typefaces. Without explicitly
-            // registering them GPUI silently falls back to a Windows font even
-            // if font_family("Inter") is set on the native workbench root.
-            if let Err(error) = cx.text_system().add_fonts(vec![
-                Cow::Borrowed(include_bytes!("../../assets/fonts/Inter-Variable.ttf").as_slice()),
-                Cow::Borrowed(
-                    include_bytes!("../../assets/fonts/JetBrainsMono-Variable.ttf").as_slice(),
-                ),
-                Cow::Borrowed(
-                    include_bytes!("../../assets/fonts/VSCodeCodicons-0.0.46-24.ttf").as_slice(),
-                ),
-            ]) {
-                eprintln!("Alera GPUI: cannot load bundled desktop fonts: {error}");
-            }
-            trace_native_startup(startup_started, "fonts_and_theme_loaded");
-            bind_editor_keys(cx);
-            #[cfg(windows)]
-            native_document_preview_ui::bind_document_find_keys(cx);
-            cx.bind_keys(native_workbench_shortcuts::classic_workbench_key_bindings());
-            cx.bind_keys([
-                KeyBinding::new("ctrl-p", ToggleFileSearch, None),
-                KeyBinding::new("cmd-p", ToggleFileSearch, None),
-                KeyBinding::new("ctrl-c", ExplorerCopy, Some("AleraGpuiExplorer")),
-                KeyBinding::new("cmd-c", ExplorerCopy, Some("AleraGpuiExplorer")),
-                KeyBinding::new("ctrl-x", ExplorerCut, Some("AleraGpuiExplorer")),
-                KeyBinding::new("cmd-x", ExplorerCut, Some("AleraGpuiExplorer")),
-                KeyBinding::new("ctrl-v", ExplorerPaste, Some("AleraGpuiExplorer")),
-                KeyBinding::new("cmd-v", ExplorerPaste, Some("AleraGpuiExplorer")),
-                KeyBinding::new("ctrl-c", GitCopyFiles, Some("AleraGpuiGit")),
-                KeyBinding::new("cmd-c", GitCopyFiles, Some("AleraGpuiGit")),
-                KeyBinding::new("ctrl-x", GitCutFiles, Some("AleraGpuiGit")),
-                KeyBinding::new("cmd-x", GitCutFiles, Some("AleraGpuiGit")),
-                KeyBinding::new("ctrl-v", GitPasteFiles, Some("AleraGpuiGit")),
-                KeyBinding::new("cmd-v", GitPasteFiles, Some("AleraGpuiGit")),
-                KeyBinding::new("ctrl-a", ExplorerSelectAll, Some("AleraGpuiExplorer")),
-                KeyBinding::new("cmd-a", ExplorerSelectAll, Some("AleraGpuiExplorer")),
-                KeyBinding::new("f2", ExplorerRename, Some("AleraGpuiExplorer")),
-                KeyBinding::new("delete", ExplorerDelete, Some("AleraGpuiExplorer")),
-                KeyBinding::new("f5", ExplorerRefresh, Some("AleraGpuiExplorer")),
-                KeyBinding::new("up", ExplorerUp, Some("AleraGpuiExplorer")),
-                KeyBinding::new("down", ExplorerDown, Some("AleraGpuiExplorer")),
-                KeyBinding::new("home", ExplorerFirst, Some("AleraGpuiExplorer")),
-                KeyBinding::new("end", ExplorerLast, Some("AleraGpuiExplorer")),
-                KeyBinding::new("enter", ExplorerOpen, Some("AleraGpuiExplorer")),
-                KeyBinding::new("space", ExplorerPreview, Some("AleraGpuiExplorer")),
-                KeyBinding::new("ctrl-n", ExplorerNewFile, Some("AleraGpuiExplorer")),
-                KeyBinding::new("cmd-n", ExplorerNewFile, Some("AleraGpuiExplorer")),
-                KeyBinding::new("ctrl-shift-n", ExplorerNewFolder, Some("AleraGpuiExplorer")),
-                KeyBinding::new("cmd-shift-n", ExplorerNewFolder, Some("AleraGpuiExplorer")),
-                KeyBinding::new("ctrl-shift-f", ToggleContentSearch, None),
-                KeyBinding::new("cmd-shift-f", ToggleContentSearch, None),
-                KeyBinding::new("ctrl-alt-g", OpenGlobalAgentHistory, None),
-                KeyBinding::new("cmd-alt-g", OpenGlobalAgentHistory, None),
-                KeyBinding::new("ctrl-enter", RunContentSearch, Some("AleraGpuiSearch")),
-                KeyBinding::new("cmd-enter", RunContentSearch, Some("AleraGpuiSearch")),
-                KeyBinding::new("shift-f12", FindTextReferences, Some("AleraGpuiEditor")),
-                KeyBinding::new("f7", ConflictNextDifference, Some("AleraGpuiConflict")),
-                KeyBinding::new("shift-f7", ConflictPreviousDifference, Some("AleraGpuiConflict")),
-                KeyBinding::new("alt-u", ConflictToggleContext, Some("AleraGpuiConflict")),
-            ]);
-            native_git_compare_viewport::install_compare_key_bindings(cx);
-            native_keyboard_settings_ui::install_shared_keymap(&Default::default(), cx)
-                .expect("install Classic-compatible default keymap");
-            let bounds = Bounds::centered(None, size(px(1200.0), px(800.0)), cx);
-            let mut options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                ..Default::default()
-            };
-            if graph_smoke && !matches!(std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref(),Ok("ghostty-legacy-preview"|"ghostty-ime")) {
-                // UI Automation requires a visible ancestor hierarchy. Only
-                // the explicit navigation smoke shows its isolated fixture.
-                options.show = native_preview_smoke
-                    && std::env::var("ALERA_GPUI_NATIVE_NAVIGATION_SMOKE").as_deref() == Ok("1");
-                options.focus = false;
-            }
+            native_workbench_window_setup::initialize_application(cx, startup_started);
+            let options = native_workbench_window_setup::initial_window_options(
+                cx, graph_smoke, native_preview_smoke,
+            );
             let (_handle, _view) = gpui_kit::open_window(
                 options,
                 cx,

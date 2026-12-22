@@ -490,7 +490,7 @@ mod tests {
 
     #[test]
     fn inner_split_terminal_header_is_localized_in_every_ui_language() {
-        let source = include_str!("main.rs");
+        let source = include_str!("native_workbench_terminal_render.rs");
         let focus = source
             .split_once(r#".id("terminal-secondary-focus")"#)
             .unwrap()

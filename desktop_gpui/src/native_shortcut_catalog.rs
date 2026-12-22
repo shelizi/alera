@@ -373,9 +373,42 @@ mod tests {
     }
 
     #[test]
+    fn shortcut_startup_preserves_registration_order_and_smoke_window_defaults() {
+        let startup = include_str!("native_workbench_window_setup.rs");
+        let entry = include_str!("main.rs");
+        let init = entry.find("native_workbench_window_setup::initialize_application(cx, startup_started)").unwrap();
+        let options = entry.find("native_workbench_window_setup::initial_window_options(").unwrap();
+        let open = entry.find("let (_handle, _view) = gpui_kit::open_window(").unwrap();
+        assert!(init < options && options < open);
+        let ordered = [
+            "gpui_kit::init(cx);",
+            "native_ui_theme::install_alera_dark_theme(cx);",
+            "cx.text_system().add_fonts(",
+            "bind_editor_keys(cx);",
+            "native_document_preview_ui::bind_document_find_keys(cx);",
+            "cx.bind_keys(native_workbench_shortcuts::classic_workbench_key_bindings());",
+            r#"KeyBinding::new("ctrl-c", ExplorerCopy, Some("AleraGpuiExplorer"))"#,
+            r#"KeyBinding::new("ctrl-c", GitCopyFiles, Some("AleraGpuiGit"))"#,
+            "native_git_compare_viewport::install_compare_key_bindings(cx);",
+            "native_keyboard_settings_ui::install_shared_keymap(&Default::default(), cx)",
+            "Bounds::centered(None, size(px(1200.0), px(800.0)), cx)",
+        ];
+        let mut remaining = startup;
+        for expected in ordered {
+            remaining = remaining.split_once(expected).unwrap_or_else(|| panic!("Missing or out of order: {expected}")).1;
+        }
+        assert!(startup.contains("if graph_smoke && !matches!("));
+        assert!(startup.contains(r#"Ok("ghostty-legacy-preview"|"ghostty-ime")"#));
+        assert!(startup.contains("options.show = native_preview_smoke"));
+        assert!(startup.contains(r#"std::env::var("ALERA_GPUI_NATIVE_NAVIGATION_SMOKE").as_deref() == Ok("1")"#));
+        assert!(startup.contains("options.focus = false;"));
+    }
+
+    #[test]
     fn advertised_bindings_exist_in_real_registration_sources() {
         let sources = [
             include_str!("main.rs"),
+            include_str!("native_workbench_window_setup.rs"),
             include_str!("native_workbench_shortcuts.rs"),
             include_str!("editor_ui.rs"),
             include_str!("editor_find_ui.rs"),

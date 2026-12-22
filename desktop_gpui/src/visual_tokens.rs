@@ -707,6 +707,28 @@ mod tests {
     }
 
     #[test]
+    fn projects_rail_reopens_the_same_panel_and_resize_captures_only_expanded_topology() {
+        let source = include_str!("native_projects_sidebar_chrome.rs");
+        let (handle, rail) = source.split_once("fn render_projects_rail(").unwrap();
+        assert!(handle.contains(r#".id("projects-sidebar-resize-handle")"#));
+        assert!(handle.contains(".when(self.projects_sidebar_collapsed, |handle| handle.hidden())"));
+        assert!(handle.contains(".when(!self.projects_sidebar_collapsed, |divider|"));
+        assert!(handle.contains(".inside(HandleEdge::Leading)"));
+        assert!(handle.contains(".on_mouse_down(gpui::MouseButton::Left"));
+        assert!(handle.contains("side: SidebarResizeSide::Projects"));
+        assert!(handle.contains("start_width: this.projects_sidebar_width"));
+        assert!(handle.contains("cx.stop_propagation()"));
+        assert!(rail.contains(r#".id("projects-sidebar-rail")"#));
+        assert!(rail.contains(".when(!self.projects_sidebar_collapsed, |rail| rail.hidden())"));
+        assert!(rail.contains(".w(px(PROJECTS_COLLAPSED_WIDTH))"));
+        assert!(rail.contains("this.set_projects_sidebar_collapsed(false, cx)"));
+        assert!(rail.contains("this.pick_workspace(cx)"));
+        assert!(rail.contains("view.open_command_palette(window, cx)"));
+        let shortcuts = include_str!("native_workbench_shortcuts.rs");
+        assert!(shortcuts.contains("self.set_projects_sidebar_collapsed(!self.projects_sidebar_collapsed, cx)"));
+    }
+
+    #[test]
     fn collapsed_panels_stay_hidden_after_flex_display_is_applied() {
         // GPUI Styled::flex() sets display:Flex and silently overrides a
         // previous hidden() (display:None). A GUI smoke test caught both
@@ -721,6 +743,8 @@ mod tests {
             let needle = format!(r#".id("{id}")"#);
             let source = if id == "projects-sidebar-expanded" {
                 include_str!("native_projects_sidebar_render.rs")
+            } else if id == "projects-sidebar-rail" {
+                include_str!("native_projects_sidebar_chrome.rs")
             } else {
                 source
             };
@@ -741,6 +765,19 @@ mod tests {
                 "{id}: .flex() overrides .hidden() when called after it"
             );
         }
+    }
+
+    #[test]
+    fn search_sidebar_keeps_scope_mutation_behind_replace_guard_and_reuses_snapshot() {
+        let source = include_str!("native_workbench_search_render.rs");
+        let search = source.split_once(r#".id("right-search-panel")"#).unwrap().1;
+        assert!(search.contains(r#".key_context("AleraGpuiSearch")"#));
+        assert!(search.contains("this.content_request = this.content_request.wrapping_add(1)"));
+        assert!(search.contains("if this.workspace_replace.is_none() && this.content_search_scope != next"));
+        assert!(search.contains(".when(self.workspace_replace.is_some(), |button| button.hidden())"));
+        assert!(search.contains("self.render_workspace_replace_panel(cx)"));
+        assert!(search.contains("self.render_grouped_content_results(content_results, search_generation, content_search_all, cx)"));
+        assert!(search.contains(".when(content_no_results, |results|"));
     }
 
     #[test]
@@ -767,7 +804,9 @@ mod tests {
         let explorer = source.split(".id(\"right-explorer-panel\")").nth(1).unwrap()
             .split("RightSidebarView::Search, |sidebar| sidebar.child(").next().unwrap();
         assert!(!explorer.contains(".id(\"right-search-header\")"));
-        assert!(source.contains(".id(\"right-search-panel\")"));
+        let search = source.split_once(".when(self.right_sidebar_view == RightSidebarView::Search, |sidebar| sidebar.child(").unwrap().1;
+        assert!(search.trim_start().starts_with("self.render_content_search_panel(search_generation, cx)"));
+        assert!(include_str!("native_workbench_search_render.rs").contains(".id(\"right-search-panel\")"));
         assert!(source.contains("self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Git && !self.scoped_git.active() && git_graph_open"));
         let graph = source.split_once(".id(\"git-graph-panel\")").expect("Git history footer").1
             .split_once(".id(\"right-sidebar-rail\")").expect("sidebar boundary").0;
@@ -802,6 +841,8 @@ mod tests {
             let needle = format!(r#".id("{id}")"#);
             let source = if id == "projects-sidebar-expanded" {
                 include_str!("native_projects_sidebar_render.rs")
+            } else if matches!(id, "projects-sidebar-rail" | "projects-sidebar-resize-handle") {
+                include_str!("native_projects_sidebar_chrome.rs")
             } else {
                 source
             };
@@ -886,7 +927,7 @@ mod tests {
     #[test]
     fn inner_terminal_header_keeps_its_reserved_height_and_truncates_long_titles() {
         let source = include_str!("main.rs");
-        let focus = source
+        let focus = include_str!("native_workbench_terminal_render.rs")
             .split_once(r#".id("terminal-secondary-focus")"#)
             .unwrap()
             .1
@@ -949,13 +990,11 @@ mod tests {
             "legacy second Terminal must read styled VT rows, not only plain screen contents"
         );
         assert!(normalized.contains("TerminalViewMode::Transcript=>None"));
-        let view = source
+        let view = include_str!("native_workbench_terminal_render.rs")
             .split_once(r#".id("terminal-secondary-scroll")"#)
             .unwrap()
             .1
-            .split_once(r#".id("mixed-secondary-content")"#)
-            .unwrap()
-            .0;
+            .split_once("fn render_terminal_transcript(").unwrap().0;
         assert!(
             view.contains(".child(if let Some(rows) = styled_rows"),
             "legacy inner Terminal must render colored rows in Screen mode"
@@ -971,8 +1010,8 @@ mod tests {
             view.contains("self.render_terminal_transcript(Some(transcript_target), \"inner-split-transcript\", cx)"),
             "legacy inner Terminal must retain plain Transcript mode"
         );
-        let transcript = source.split_once("fn render_terminal_transcript(").unwrap().1
-            .split_once("fn copy_terminal_text_for_pane(").unwrap().0;
+        let transcript = include_str!("native_workbench_terminal_render.rs")
+            .split_once("fn render_terminal_transcript(").unwrap().1;
         assert!(transcript.contains("self.terminals.index_for_context(&target)?"));
         assert!(transcript.contains(".transcript_page()"));
         assert!(transcript.contains(".overflow_x_scroll().overflow_y_scroll()"));
@@ -980,10 +1019,29 @@ mod tests {
     }
 
     #[test]
+    fn terminal_preview_keeps_three_transcript_surfaces_and_exact_pointer_identity() {
+        let source = include_str!("main.rs");
+        for surface in ["primary-transcript", "inner-split-transcript", "mixed-secondary-transcript"] {
+            let renderer = if surface == "inner-split-transcript" {
+                include_str!("native_workbench_terminal_render.rs")
+            } else { source };
+            assert!(renderer.contains(&format!("{surface:?}")));
+        }
+        let preview = include_str!("native_workbench_terminal_render.rs")
+            .split_once(r#".id("terminal-secondary-preview")"#).unwrap().1
+            .split_once("fn render_terminal_transcript(").unwrap().0;
+        assert!(preview.contains("this.legacy_preview_target_is_current(&focus_target)"));
+        assert!(preview.contains("this.legacy_preview_frame_is_current(&down_target,preview_stamp)"));
+        assert!(preview.contains("this.legacy_preview_frame_is_current(&wheel_target,preview_stamp)"));
+        assert!(preview.contains(".on_mouse_up_out(gpui::MouseButton::Left"));
+        assert!(preview.contains("this.terminals.context_target_is_live(target)"));
+    }
+
+    #[test]
     fn legacy_terminal_inner_split_has_directional_seam_and_full_bleed_background() {
         // The inner Terminal split is distinct from mixed Workbench panes.
         // Both views must inherit the same VT canvas even with long output.
-        let source = include_str!("main.rs");
+        let source = include_str!("native_workbench_terminal_render.rs");
         let preview = source
             .split_once(r#".id("terminal-secondary-preview")"#)
             .unwrap()
@@ -1163,7 +1221,7 @@ mod tests {
         // PTY sizing must now observe the actual scroll viewport, not use
         // the shell-chrome estimate used as the first-frame IME fallback.
         assert!(source.contains("native_terminal_grid_ui::probe(primary_fit_target.clone()"));
-        assert!(source.contains("native_terminal_grid_ui::probe(inner_fit_target.clone()"));
+        assert!(include_str!("native_workbench_terminal_render.rs").contains("native_terminal_grid_ui::probe(inner_fit_target.clone()"));
         let probe = include_str!("native_terminal_grid_ui.rs");
         assert!(probe.contains("window.content_mask().bounds"));
         assert!(probe.contains("estimate_terminal_viewport_with_appearance(width, height, cell_width, row_height, appearance)"));
@@ -1249,8 +1307,9 @@ mod tests {
             0.0
         );
         let source = include_str!("main.rs");
-        assert!(source.contains(".h(px(TERMINAL_INNER_SPLIT_HEADER_HEIGHT))"));
-        let secondary = source.split_once(r#".id("terminal-secondary-focus")"#).unwrap().1;
+        let terminal_render = include_str!("native_workbench_terminal_render.rs");
+        assert!(terminal_render.contains(".h(px(TERMINAL_INNER_SPLIT_HEADER_HEIGHT))"));
+        let secondary = terminal_render.split_once(r#".id("terminal-secondary-focus")"#).unwrap().1;
         let viewport = secondary.split_once(r#".id("terminal-secondary-scroll")"#).unwrap().1;
         assert!(viewport.contains("native_terminal_grid_ui::probe(inner_fit_target.clone()"));
         assert!(!source.contains("let height = inner_secondary_terminal_render_height("));
