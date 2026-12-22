@@ -1,0 +1,170 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
+import 'package:alera/src/shared/infra/storage/alera_support_directory.dart';
+import 'package:path/path.dart' as p;
+import 'package:uuid/uuid.dart';
+
+/// Local grouping and navigation metadata, with no access or execution scope.
+final class ManagementBot {
+  const ManagementBot({
+    required this.id,
+    required this.name,
+    required this.purpose,
+    this.archived = false,
+    this.sessionIds = const [],
+    this.worktreesBySession = const {},
+  });
+
+  final String id;
+  final String name;
+  final String purpose;
+  final bool archived;
+  final List<String> sessionIds;
+  final Map<String, ManagementBotWorktree> worktreesBySession;
+
+  static final _uuid = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+  );
+  static bool validId(Object? id) => id is String && _uuid.hasMatch(id);
+
+  ManagementBot copyWith({
+    String? name,
+    String? purpose,
+    bool? archived,
+    List<String>? sessionIds,
+    Map<String, ManagementBotWorktree>? worktreesBySession,
+  }) => ManagementBot(
+    id: id,
+    name: name ?? this.name,
+    purpose: purpose ?? this.purpose,
+    archived: archived ?? this.archived,
+    sessionIds: sessionIds ?? this.sessionIds,
+    worktreesBySession: worktreesBySession ?? this.worktreesBySession,
+  );
+
+  Map<String, Object> toJson() => {
+    'id': id,
+    'name': name,
+    'purpose': purpose,
+    'archived': archived,
+    'sessionIds': sessionIds,
+    if (worktreesBySession.isNotEmpty)
+      'worktreesBySession': worktreesBySession.map(
+        (id, target) => MapEntry(id, target.toJson()),
+      ),
+  };
+
+  static ManagementBot fromJson(Object? input) {
+    if (input is! Map ||
+        !validId(input['id']) ||
+        input['name'] is! String ||
+        (input['name'] as String).trim().isEmpty ||
+        (input['name'] as String).length > 80 ||
+        input['purpose'] is! String ||
+        (input['purpose'] as String).length > 500 ||
+        input['archived'] is! bool ||
+        input['sessionIds'] is! List ||
+        !(input['sessionIds'] as List).every(validId)) {
+      throw const FormatException('Invalid local Bot metadata.');
+    }
+    final sessionIds = List<String>.unmodifiable(input['sessionIds'] as List);
+    final rawTargets = input['worktreesBySession'];
+    final targets = <String, ManagementBotWorktree>{};
+    if (rawTargets != null) {
+      if (rawTargets is! Map || !rawTargets.keys.every(sessionIds.contains)) {
+        throw const FormatException(
+          'Bot worktree destination has no linked session.',
+        );
+      }
+      for (final entry in rawTargets.entries) {
+        targets[entry.key as String] = ManagementBotWorktree.fromJson(
+          entry.value,
+        );
+      }
+    }
+    return ManagementBot(
+      id: input['id'] as String,
+      name: input['name'] as String,
+      purpose: input['purpose'] as String,
+      archived: input['archived'] as bool,
+      sessionIds: sessionIds,
+      worktreesBySession: Map.unmodifiable(targets),
+    );
+  }
+}
+
+abstract interface class ManagementBotsRepository {
+  Future<List<ManagementBot>> load();
+  Future<void> save(List<ManagementBot> bots);
+}
+
+final class ManagementBotsStore implements ManagementBotsRepository {
+  ManagementBotsStore(this._hostDirectory);
+
+  factory ManagementBotsStore.localHost() => ManagementBotsStore(() async {
+    final support = await aleraApplicationSupportDirectory();
+    return Directory(p.join(support.path, 'terminal_host'));
+  });
+
+  final Future<Directory> Function() _hostDirectory;
+  static const _fileName = 'management-bots-v1.json';
+  static const _maxBytes = 262144;
+
+  Future<File> _file() async =>
+      File(p.join((await _hostDirectory()).path, _fileName));
+
+  static List<ManagementBot> decode(String json) {
+    final value = jsonDecode(json);
+    if (value is! Map ||
+        value['version'] != 1 ||
+        value['bots'] is! List ||
+        (value['bots'] as List).length > 100) {
+      throw const FormatException('Unsupported local Bot metadata.');
+    }
+    final bots = (value['bots'] as List).map(ManagementBot.fromJson).toList();
+    final botIds = <String>{};
+    final sessionIds = <String>{};
+    for (final bot in bots) {
+      if (!botIds.add(bot.id) || !bot.sessionIds.every(sessionIds.add)) {
+        throw const FormatException('Duplicate local Bot identity.');
+      }
+    }
+    return List.unmodifiable(bots);
+  }
+
+  @override
+  Future<List<ManagementBot>> load() async {
+    final file = await _file();
+    if (!await file.exists()) return const [];
+    if (await file.length() > _maxBytes) {
+      throw const FormatException('Local Bot metadata is too large.');
+    }
+    return decode(await file.readAsString());
+  }
+
+  @override
+  Future<void> save(List<ManagementBot> bots) async {
+    final bytes = utf8.encode(
+      jsonEncode({
+        'version': 1,
+        'bots': bots.map((bot) => bot.toJson()).toList(),
+      }),
+    );
+    if (bytes.length > _maxBytes) {
+      throw const FormatException('Local Bot metadata is too large.');
+    }
+    // Validate before replacing an existing profile document.
+    decode(utf8.decode(bytes));
+    final file = await _file();
+    await file.parent.create(recursive: true);
+    final temporary = File('${file.path}.${const Uuid().v4()}.tmp');
+    try {
+      await temporary.writeAsBytes(bytes, flush: true);
+      await temporary.rename(file.path);
+    } finally {
+      if (await temporary.exists()) await temporary.delete();
+    }
+  }
+}

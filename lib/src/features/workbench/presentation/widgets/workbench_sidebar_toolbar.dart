@@ -12,8 +12,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Sub-toolbar that sits below the sidebar search and exposes view options,
 /// the collapse-all toggle and the create-workspace shortcut.
-class const WorkbenchSidebarToolbar({super.key, required this.onAddWorkspace})
-    extends ConsumerWidget {
+class const WorkbenchSidebarToolbar({
+  super.key,
+  required this.onAddWorkspace,
+  this.sectionTitle,
+}) extends ConsumerWidget {
+  /// When used as a section heading, keep the Projects label regardless of
+  /// how the worktrees below it are grouped.
+  final String? sectionTitle;
+
   /// Invoked when the user wants to add a workspace. Receives `null` when no
   /// project is currently active so the caller can show a picker; otherwise
   /// the caller is expected to create a workspace under the active project.
@@ -34,11 +41,13 @@ class const WorkbenchSidebarToolbar({super.key, required this.onAddWorkspace})
       (project) => project.supportsLinkedWorkspaces,
     );
 
-    final title = prefs.groupBy == WorkbenchGroupBy.project
-        ? 'Projects'
-        : prefs.groupBy == WorkbenchGroupBy.section
-        ? 'Sections'
-        : 'Workspaces';
+    final title =
+        sectionTitle ??
+        (prefs.groupBy == WorkbenchGroupBy.project
+            ? 'Projects'
+            : prefs.groupBy == WorkbenchGroupBy.section
+            ? 'Sections'
+            : 'Workspaces');
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AleraTokens.space12,
@@ -46,22 +55,34 @@ class const WorkbenchSidebarToolbar({super.key, required this.onAddWorkspace})
       ),
       child: Row(
         children: <Widget>[
-          Text(
-            title,
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: AleraTokens.foreground,
-              fontWeight: .w600,
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: Semantics(
+                    header: sectionTitle != null,
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: AleraTokens.foreground,
+                        fontWeight: .w600,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AleraTokens.space6),
+                Text(
+                  count.toString(),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: AleraTokens.foregroundFaint,
+                    fontWeight: .w500,
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: AleraTokens.space6),
-          Text(
-            count.toString(),
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: AleraTokens.foregroundFaint,
-              fontWeight: .w500,
-            ),
-          ),
-          const Spacer(),
           AleraIconButton(
             tooltip: 'Go Back',
             onPressed: controller.canGoBack

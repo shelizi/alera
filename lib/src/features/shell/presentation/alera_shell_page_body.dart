@@ -5,6 +5,8 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
   String? _lastErrorMessage;
   late final WorkbenchGitRepositoryLifecycleMonitor _gitRepositoryMonitor;
   late final RuntimeHostClient _mcpRuntimeHostClient;
+  final _botNavigation = ManagementBotNavigation();
+  final _botsStore = ManagementBotsStore.localHost();
   final String _mcpWindowId = const Uuid().v4();
   StreamSubscription<RuntimeHostEvent>? _mcpUiSubscription;
   Timer? _mcpUiRegistrationRetry;
@@ -104,6 +106,7 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
     _stopMcpUiBridge();
     WidgetsBinding.instance.removeObserver(this);
     _gitRepositoryMonitor.dispose();
+    _botNavigation.dispose();
     super.dispose();
   }
 
@@ -257,7 +260,10 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
                     child: Row(
                       crossAxisAlignment: .stretch,
                       children: <Widget>[
-                        const ProjectWorkbenchSidebar(),
+                        ProjectWorkbenchSidebar(
+                          botsStore: _botsStore,
+                          botNavigation: _botNavigation,
+                        ),
                         Expanded(
                           // Keep Editor/Terminal widgets mounted while the
                           // center Dashboard is shown; PTYs are not recreated.
@@ -661,7 +667,7 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
                         const ResourceStatusBarControl(),
                         const KeepAliveStatusBarControl(),
                         const RuntimeHostStatusBarControl(),
-                        const ManagementAgentDock(),
+                        ManagementAgentDock(botNavigation: _botNavigation),
                       ],
                     ),
                   ),

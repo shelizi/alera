@@ -566,6 +566,7 @@ class ManagementAgentPanel extends StatefulWidget {
     this.mobileAccess,
     this.connected = true,
     this.active = true,
+    this.navigationTarget,
   });
   final ManagementAgentClient client;
   final ManagementSessionMemory memory;
@@ -577,6 +578,7 @@ class ManagementAgentPanel extends StatefulWidget {
   final ManagementJson? mobileAccess;
   final bool connected;
   final bool active;
+  final ({Object request, String id})? navigationTarget;
   @override
   State<ManagementAgentPanel> createState() => _ManagementAgentPanelState();
 }
@@ -605,6 +607,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   ManagementJson? _preferences;
   List<ManagementJson> _providers = [];
   String? _sessionId;
+  String? _queuedNavigationId;
   String? _prefProvider;
   bool _mcpEnabled = true;
   bool _mcpAutoApprove = true;
@@ -687,6 +690,16 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   @override
   void didUpdateWidget(covariant ManagementAgentPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final target = widget.navigationTarget;
+    if (target != null &&
+        !identical(target.request, oldWidget.navigationTarget?.request)) {
+      if (_busy) {
+        _queuedNavigationId = target.id;
+      } else if (_canRead) {
+        _settings = false;
+        _select(target.id);
+      }
+    }
     if (!_canRead ||
         oldWidget.mobileAccess?['mode'] != widget.mobileAccess?['mode'] ||
         oldWidget.connected != widget.connected ||
@@ -1232,6 +1245,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
           _fresh = false;
         });
         _listDirty = true;
+        final requested = _queuedNavigationId;
+        _queuedNavigationId = null;
+        if (requested != null && _canRead) {
+          _settings = false;
+          _select(requested, refresh: false);
+        }
         await _refresh();
       }
     }

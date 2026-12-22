@@ -1,6 +1,13 @@
 part of 'alera_localizations.dart';
 
 const Map<String, String> _traditionalChineseShell = <String, String>{
+  'Loading Bots…': '正在讀取 Bots…',
+  'New Bot': '新增 Bot',
+  'Bot options': 'Bot 選項',
+  'Show archived': '顯示已封存',
+  'No Bots yet.': '還沒有 Bot。',
+  'Home session is not available.': '主對話無法開啟。',
+  'Could not verify the home session.': '無法驗證主對話。',
   'Enable Word Wrap': '啟用自動換行',
   'Disable Word Wrap': '停用自動換行',
   'Favorite Branches': '我的最愛分支',
@@ -658,4 +665,15 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'Automation cancellation requested': '已要求取消自動化',
   'Waiting run resumed': '等待中的執行已繼續',
   'Waiting run extended': '已延長等待中的執行',
+  'Choose a Project and Worktree': '選擇專案與工作樹',
+  'No available worktrees.': '沒有可用的工作樹。',
+  'Clear Worktree': '清除工作樹',
+  'Saved worktree is unavailable. Choose another.': '已儲存的工作樹無法使用。請另選一個。',
+  'Choose Worktree': '選擇工作樹',
+  'Go to Worktree': '前往工作樹',
+  'Worktree is no longer available.': '該工作樹已無法使用。',
+  'Could not save the worktree destination.': '無法儲存工作樹目的地。',
+  'Could not open the worktree.': '無法開啟工作樹。',
+  'Saved worktrees are for navigation only. They do not change where an Agent runs.':
+      '儲存的工作樹僅供導覽，不會改變 Agent 的執行位置。',
 };
