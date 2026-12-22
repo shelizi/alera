@@ -64,13 +64,16 @@ impl NativeManagementPanel {
             .bots
             .profiles
             .iter()
-            .find(|bot| bot.id == id && !bot.archived)
+            .find(|bot| bot.id == id && (self.bots.show_archived || !bot.archived))
         else {
             return;
         };
-        let home = bot
-            .active_home(&self.bots.sessions)
-            .map(|session| session.id.clone());
+        let home = if bot.archived {
+            None
+        } else {
+            bot.active_home(&self.bots.sessions)
+                .map(|session| session.id.clone())
+        };
         self.bots.selected_bot = Some(id.to_owned());
         if open_home {
             if let Some(home) = home {

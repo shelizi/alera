@@ -19,12 +19,26 @@ impl NativeManagementPanel {
             .overflow_y_scroll()
             .when(wide, |rows| rows.flex_1())
             .when(!wide, |rows| rows.max_h(px(156.)));
-        for bot in self.bots.profiles.iter().filter(|bot| !bot.archived) {
+        let has_archived = self.bots.profiles.iter().any(|bot| bot.archived);
+        let visible_count = self
+            .bots
+            .profiles
+            .iter()
+            .filter(|bot| self.bots.show_archived || !bot.archived)
+            .count();
+        for bot in self
+            .bots
+            .profiles
+            .iter()
+            .filter(|bot| self.bots.show_archived || !bot.archived)
+        {
             let selected = self.bots.selected_bot.as_ref() == Some(&bot.id);
             let open = bot.id.clone();
             let detail = bot.id.clone();
             let title = bot.name.clone();
-            let home_status = if bot.active_home(&self.bots.sessions).is_some() {
+            let home_status = if bot.archived {
+                "Archived"
+            } else if bot.active_home(&self.bots.sessions).is_some() {
                 "Home Chat"
             } else if bot.home_session_id.is_some() {
                 "Home Chat unavailable"
@@ -83,7 +97,7 @@ impl NativeManagementPanel {
                     ),
             );
         }
-        if self.bots.ready && self.bots.profiles.iter().all(|bot| bot.archived) {
+        if self.bots.ready && visible_count == 0 {
             rows = rows.child(
                 div()
                     .text_xs()
@@ -134,6 +148,34 @@ impl NativeManagementPanel {
                             ),
                     ),
             )
+            .when(has_archived || self.bots.show_archived, |pane| {
+                pane.child(
+                    bot_button(
+                        "bots-toggle-archived",
+                        t(if self.bots.show_archived {
+                            "Hide Archived"
+                        } else {
+                            "Show Archived"
+                        }),
+                        row_locked,
+                    )
+                    .on_click(cx.listener(|panel, _, _, cx| {
+                        panel.bots.show_archived = !panel.bots.show_archived;
+                        if !panel.bots.show_archived
+                            && panel.bots.selected_bot.as_ref().is_some_and(|id| {
+                                panel
+                                    .bots
+                                    .profiles
+                                    .iter()
+                                    .any(|bot| &bot.id == id && bot.archived)
+                            })
+                        {
+                            panel.bots.selected_bot = None;
+                        }
+                        cx.notify();
+                    })),
+                )
+            })
             .child(rows)
     }
 }

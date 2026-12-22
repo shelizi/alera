@@ -30,6 +30,7 @@ pub(super) struct NativeBots {
     owner: Option<ManagementRelay>,
     profiles: Vec<BotProfile>,
     selected_bot: Option<String>,
+    show_archived: bool,
     sessions: Vec<BotSession>,
     catalog: Option<RuntimeCatalog>,
     can_import: bool,
@@ -169,7 +170,7 @@ impl NativeManagementPanel {
             self.bots
                 .profiles
                 .iter()
-                .find(|bot| &bot.id == id && !bot.archived)
+                .find(|bot| &bot.id == id && (self.bots.show_archived || !bot.archived))
         }) {
             content = content.child(self.render_bot_profile(bot, cx));
         } else if self.bots.ready && self.bots.editor.is_none() && self.bots.picker.is_none() {
@@ -297,7 +298,7 @@ impl NativeManagementPanel {
                     choices = choices.child(
                         bot_button(
                             format!("bots-provider-{provider}"),
-                            provider.clone(),
+                            provider_label(&provider).to_owned(),
                             self.bots.creation.is_some(),
                         )
                         .on_click(cx.listener(move |view, _, _, cx| {

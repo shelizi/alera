@@ -9,9 +9,59 @@ impl NativeManagementPanel {
         let t = |source| bot_text(self.locale, source);
         let locked = self.bots.busy || !self.current_bots_owner() || self.bots.creation.is_some();
         let id = bot.id.clone();
+        let edit_id = id.clone();
         let archive = BotEdit::Archive(id.clone());
+        let unarchive = BotEdit::Unarchive(id.clone());
         let link_bot = id.clone();
         let new_bot = id.clone();
+        let action_locked = locked || bot.archived;
+        let mut actions_row = div().flex().flex_wrap().gap_1();
+        if bot.archived {
+            actions_row = actions_row.child(
+                bot_button(format!("bots-restore-{}", bot.id), t("Restore Bot"), locked)
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.edit_bot(unarchive.clone(), cx)
+                    })),
+            );
+        } else {
+            actions_row = actions_row
+                .child(
+                    bot_button(format!("bots-edit-{id}"), t("Edit"), locked).on_click(
+                        cx.listener(move |view, _, _, cx| {
+                            view.begin_bot_edit(Some(edit_id.clone()), cx)
+                        }),
+                    ),
+                )
+                .child(
+                    bot_button(format!("bots-archive-{}", bot.id), t("Archive Bot"), locked)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.edit_bot(archive.clone(), cx)
+                        })),
+                )
+                .child(
+                    bot_button(
+                        format!("bots-choose-session-{}", bot.id),
+                        t("Link Existing Session"),
+                        locked,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.begin_bot_picker(BotPicker::Link(link_bot.clone()), cx)
+                    })),
+                )
+                .child(
+                    bot_button(
+                        format!("bots-new-session-{}", bot.id),
+                        t("New Session"),
+                        locked,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.begin_bot_picker(
+                            BotPicker::Provider(new_bot.clone(), Vec::new()),
+                            cx,
+                        )
+                    })),
+                );
+        }
         let mut card = div()
             .id(format!("bot-profile-{id}"))
             .p_2()
@@ -35,48 +85,7 @@ impl NativeManagementPanel {
                         .child(bot.purpose.clone()),
                 )
             })
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_1()
-                    .child(
-                        bot_button(format!("bots-edit-{id}"), t("Edit"), locked).on_click(
-                            cx.listener(move |view, _, _, cx| {
-                                view.begin_bot_edit(Some(id.clone()), cx)
-                            }),
-                        ),
-                    )
-                    .child(
-                        bot_button(format!("bots-archive-{}", bot.id), t("Archive Bot"), locked)
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.edit_bot(archive.clone(), cx)
-                            })),
-                    )
-                    .child(
-                        bot_button(
-                            format!("bots-choose-session-{}", bot.id),
-                            t("Link Existing Session"),
-                            locked,
-                        )
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.begin_bot_picker(BotPicker::Link(link_bot.clone()), cx)
-                        })),
-                    )
-                    .child(
-                        bot_button(
-                            format!("bots-new-session-{}", bot.id),
-                            t("New Session"),
-                            locked,
-                        )
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.begin_bot_picker(
-                                BotPicker::Provider(new_bot.clone(), Vec::new()),
-                                cx,
-                            )
-                        })),
-                    ),
-            );
+            .child(actions_row);
         for id in &bot.session_ids {
             let verified = self.bots.sessions.iter().find(|session| &session.id == id);
             let label = verified
@@ -106,7 +115,7 @@ impl NativeManagementPanel {
                     bot_button(
                         format!("bots-open-{id}"),
                         label,
-                        locked || verified.is_none(),
+                        action_locked || verified.is_none(),
                     )
                     .on_click(cx.listener(move |view, _, _, cx| {
                         if view.current_bots_owner()
@@ -131,7 +140,7 @@ impl NativeManagementPanel {
                         } else {
                             "Set Home Chat"
                         }),
-                        locked || (!is_home && verified.is_none()),
+                        action_locked || (!is_home && verified.is_none()),
                     )
                     .on_click(
                         cx.listener(move |view, _, _, cx| view.edit_bot(change_home.clone(), cx)),
@@ -141,7 +150,7 @@ impl NativeManagementPanel {
                     bot_button(
                         format!("bots-save-target-{id}"),
                         t("Choose Worktree"),
-                        locked || verified.is_none(),
+                        action_locked || verified.is_none(),
                     )
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.begin_bot_picker(
@@ -151,7 +160,7 @@ impl NativeManagementPanel {
                     })),
                 )
                 .child(
-                    bot_button(format!("bots-unlink-{id}"), t("Unlink"), locked).on_click(
+                    bot_button(format!("bots-unlink-{id}"), t("Unlink"), action_locked).on_click(
                         cx.listener(move |view, _, _, cx| view.edit_bot(unlink.clone(), cx)),
                     ),
                 );
@@ -166,7 +175,7 @@ impl NativeManagementPanel {
                         bot_button(
                             format!("bots-follow-target-{id}"),
                             t("Go to Worktree"),
-                            locked || verified.is_none(),
+                            action_locked || verified.is_none(),
                         )
                         .on_click(cx.listener(move |view, _, _, cx| {
                             view.go_to_bot_worktree(target.clone(), cx)
@@ -176,7 +185,7 @@ impl NativeManagementPanel {
                         bot_button(
                             format!("bots-clear-target-{id}"),
                             t("Clear Worktree"),
-                            locked,
+                            action_locked,
                         )
                         .on_click(
                             cx.listener(move |view, _, _, cx| view.edit_bot(clear.clone(), cx)),

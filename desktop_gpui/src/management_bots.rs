@@ -54,6 +54,7 @@ pub enum BotEdit {
         purpose: String,
     },
     Archive(String),
+    Unarchive(String),
     Link {
         bot: String,
         session: String,
@@ -192,6 +193,13 @@ impl BotStore {
             BotEdit::Archive(id) => {
                 let index = find(&bots, &id)?;
                 bots[index].archived = true;
+            }
+            BotEdit::Unarchive(id) => {
+                let index = bots
+                    .iter()
+                    .position(|candidate| candidate.id == id && candidate.archived)
+                    .ok_or_else(invalid)?;
+                bots[index].archived = false;
             }
             BotEdit::Link { bot, session } => {
                 let index = find(&bots, &bot)?;
@@ -570,5 +578,42 @@ mod tests {
             assert!(store.apply(new("Must not overwrite")).is_err());
             assert_eq!(fs::read(&path).unwrap(), bytes);
         }
+    }
+
+    #[test]
+    fn archived_bot_can_be_restored_and_its_session_unlinked() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = BotStore::new(directory.path().to_owned());
+        let first = store.apply(new("First")).unwrap()[0].id.clone();
+        let second = store.apply(new("Second")).unwrap()[1].id.clone();
+        let session = Uuid::new_v4().to_string();
+        store
+            .apply(BotEdit::Link {
+                bot: first.clone(),
+                session: session.clone(),
+            })
+            .unwrap();
+        let archived = store.apply(BotEdit::Archive(first.clone())).unwrap();
+        assert!(archived[0].archived);
+        // Archiving an already archived bot or unarchiving an active bot fails.
+        assert!(store.apply(BotEdit::Archive(first.clone())).is_err());
+        assert!(store.apply(BotEdit::Unarchive(second.clone())).is_err());
+        // Restoring makes the bot editable again so the session can be moved.
+        let restored = store.apply(BotEdit::Unarchive(first.clone())).unwrap();
+        assert!(!restored[0].archived);
+        assert_eq!(restored[0].session_ids, &[session.clone()]);
+        store
+            .apply(BotEdit::Unlink {
+                bot: first,
+                session: session.clone(),
+            })
+            .unwrap();
+        let moved = store
+            .apply(BotEdit::Link {
+                bot: second,
+                session: session.clone(),
+            })
+            .unwrap();
+        assert_eq!(moved[1].session_ids, &[session]);
     }
 }

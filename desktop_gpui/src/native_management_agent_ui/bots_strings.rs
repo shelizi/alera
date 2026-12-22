@@ -16,7 +16,12 @@ pub(in crate::native_management_agent_ui) fn bot_text(locale: UiLocale, source: 
             "目的（ローカルメモ）",
         ],
         "Refresh Bots" => ["重新整理機器人", "刷新机器人", "ボットを更新"],
+        "Edit" => ["編輯", "编辑", "編集"],
         "Archive Bot" => ["封存機器人", "归档机器人", "ボットをアーカイブ"],
+        "Restore Bot" => ["還原機器人", "恢复机器人", "ボットを復元"],
+        "Show Archived" => ["顯示已封存", "显示已归档", "アーカイブ済みを表示"],
+        "Hide Archived" => ["隱藏已封存", "隐藏已归档", "アーカイブ済みを隠す"],
+        "Archived" => ["已封存", "已归档", "アーカイブ済み"],
         "Import Classic Bots" => [
             "匯入 Classic 機器人",
             "导入 Classic 机器人",
