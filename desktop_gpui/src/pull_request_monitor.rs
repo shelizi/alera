@@ -65,6 +65,84 @@ fn repository(root: &Path) -> Option<String> {
     github_repository(remote.url().ok()?)
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PullRequestFilter {
+    #[default]
+    Open,
+    Closed,
+    All,
+}
+
+impl PullRequestFilter {
+    pub const ALL: [Self; 3] = [Self::Open, Self::Closed, Self::All];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Open => "Open",
+            Self::Closed => "Closed",
+            Self::All => "All",
+        }
+    }
+
+    const fn graphql_states(self) -> &'static str {
+        match self {
+            Self::Open => "[OPEN]",
+            Self::Closed => "[CLOSED,MERGED]",
+            Self::All => "[OPEN,CLOSED,MERGED]",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PullRequestListItem {
+    pub number: u64,
+    pub title: String,
+    pub state: State,
+    pub author: String,
+    pub head_ref: String,
+    pub base_ref: String,
+    pub is_draft: bool,
+    pub url: String,
+    pub head_is_same_repo: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PullRequestListResult {
+    pub repository: String,
+    pub items: Vec<PullRequestListItem>,
+}
+
+const MAX_LIST_PULL_REQUESTS: usize = 30;
+const MAX_PR_TITLE_CHARS: usize = 240;
+const MAX_PR_AUTHOR_CHARS: usize = 64;
+const MAX_PR_REF_CHARS: usize = 256;
+
+fn sanitize_single_line(raw: &str, max_chars: usize) -> String {
+    raw.chars()
+        .map(|ch| if matches!(ch, '\n' | '\r' | '\t') { ' ' } else { ch })
+        .filter(|ch| !ch.is_control())
+        .take(max_chars)
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+fn pr_state(state: &str, is_draft: bool, rollup: Option<&str>) -> Option<(State, bool)> {
+    let open = state == "OPEN";
+    let failed = open && matches!(rollup, Some("FAILURE" | "ERROR"));
+    let mapped = match state {
+        "MERGED" => State::Merged,
+        "CLOSED" => State::Closed,
+        "OPEN" if failed => State::Failed,
+        "OPEN" if matches!(rollup, Some("PENDING" | "EXPECTED")) => State::Running,
+        "OPEN" if is_draft => State::Draft,
+        "OPEN" if matches!(rollup, None | Some("SUCCESS")) => State::Ready,
+        "OPEN" => State::Unknown,
+        _ => return None,
+    };
+    Some((mapped, failed))
+}
+
 fn summary(node: &Value, repository: &str, branch: &str) -> Option<Summary> {
     if node["headRefName"].as_str()? != branch ||
         !node["headRepository"]["nameWithOwner"].as_str()?.eq_ignore_ascii_case(repository) {
@@ -75,18 +153,59 @@ fn summary(node: &Value, repository: &str, branch: &str) -> Option<Summary> {
     if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) { return None; }
     let rollup = node["commits"]["nodes"].as_array().and_then(|nodes| nodes.first())
         .and_then(|node| node["commit"]["statusCheckRollup"]["state"].as_str());
-    let open = node["state"] == "OPEN";
-    let failed = open && matches!(rollup, Some("FAILURE" | "ERROR"));
-    let state = match node["state"].as_str()? {
-        "MERGED" => State::Merged, "CLOSED" => State::Closed,
-        "OPEN" if failed => State::Failed,
-        "OPEN" if matches!(rollup, Some("PENDING" | "EXPECTED")) => State::Running,
-        "OPEN" if node["isDraft"] == true => State::Draft,
-        "OPEN" if matches!(rollup, None | Some("SUCCESS")) => State::Ready,
-        "OPEN" => State::Unknown,
-        _ => return None,
-    };
+    let (state, failed) = pr_state(node["state"].as_str()?, node["isDraft"] == true, rollup)?;
     Some(Summary { number, sha, state, failed, url: format!("https://github.com/{repository}/pull/{number}") })
+}
+
+fn list_query(filter: PullRequestFilter) -> String {
+    format!(
+        "query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{pullRequests(first:{MAX_LIST_PULL_REQUESTS},states:{},orderBy:{{field:UPDATED_AT,direction:DESC}}){{nodes{{number title state isDraft headRefName baseRefName headRepository{{nameWithOwner}} author{{login}} commits(last:1){{nodes{{commit{{statusCheckRollup{{state}}}}}}}}}}}}}}}}",
+        filter.graphql_states()
+    )
+}
+
+fn parse_pull_request_list(data: &Value, repository: &str) -> Vec<PullRequestListItem> {
+    let Some(nodes) = data["pullRequests"]["nodes"].as_array() else {
+        return Vec::new();
+    };
+    nodes
+        .iter()
+        .take(MAX_LIST_PULL_REQUESTS)
+        .filter_map(|node| {
+            let number = node["number"].as_u64().filter(|n| *n > 0)?;
+            let title = sanitize_single_line(node["title"].as_str()?, MAX_PR_TITLE_CHARS);
+            if title.is_empty() {
+                return None;
+            }
+            let is_draft = node["isDraft"] == true;
+            let rollup = node["commits"]["nodes"]
+                .as_array()
+                .and_then(|items| items.first())
+                .and_then(|item| item["commit"]["statusCheckRollup"]["state"].as_str());
+            let (state, _) = pr_state(node["state"].as_str()?, is_draft, rollup)?;
+            let head_ref = sanitize_single_line(node["headRefName"].as_str()?, MAX_PR_REF_CHARS);
+            let base_ref = sanitize_single_line(node["baseRefName"].as_str()?, MAX_PR_REF_CHARS);
+            let author = node["author"]["login"]
+                .as_str()
+                .map(|raw| sanitize_single_line(raw, MAX_PR_AUTHOR_CHARS))
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| "ghost".to_owned());
+            let head_is_same_repo = node["headRepository"]["nameWithOwner"]
+                .as_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case(repository));
+            Some(PullRequestListItem {
+                number,
+                title,
+                state,
+                author,
+                head_ref,
+                base_ref,
+                is_draft,
+                url: format!("https://github.com/{repository}/pull/{number}"),
+                head_is_same_repo,
+            })
+        })
+        .collect()
 }
 
 fn batch_query(branches: &[String], previous: &[u64]) -> String {
@@ -103,16 +222,21 @@ fn batch_query(branches: &[String], previous: &[u64]) -> String {
     format!("query({variables}){{repository(owner:$owner,name:$name){{{body}}}}} fragment Status on PullRequest{{number state isDraft headRefName headRefOid headRepository{{nameWithOwner}} commits(last:1){{nodes{{commit{{statusCheckRollup{{state}}}}}}}}}}")
 }
 
-fn request(repository: &str, branches: &[String], previous: &[u64]) -> io::Result<Value> {
+fn run_graphql_query(
+    repository: &str,
+    query: &str,
+    string_vars: &[(&str, &str)],
+    int_vars: &[(&str, u64)],
+) -> io::Result<Value> {
     let (owner, name) = repository.split_once('/').ok_or_else(|| io::Error::other("Invalid repository"))?;
     let mut command = alera_core::child_process::windowless_command("gh");
     command.args(["api", "graphql", "--hostname", "github.com", "-f"])
         .arg(format!("owner={owner}")).arg("-f").arg(format!("name={name}"))
-        .arg("-f").arg(format!("query={}",batch_query(branches,previous)))
+        .arg("-f").arg(format!("query={query}"))
         .env("GH_PROMPT_DISABLED", "1").env("GH_NO_UPDATE_NOTIFIER", "1")
         .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    for (index, branch) in branches.iter().enumerate() { command.arg("-f").arg(format!("branch{index}={branch}")); }
-    for (index, number) in previous.iter().enumerate() { command.arg("-F").arg(format!("number{index}={number}")); }
+    for (key, value) in string_vars { command.arg("-f").arg(format!("{key}={value}")); }
+    for (key, value) in int_vars { command.arg("-F").arg(format!("{key}={value}")); }
     let mut child = command.spawn()?;
     let stdout = child.stdout.take().ok_or_else(|| io::Error::other("GitHub CLI pipe missing"))?;
     let reader = std::thread::spawn(move || {
@@ -128,6 +252,40 @@ fn request(repository: &str, branches: &[String], previous: &[u64]) -> io::Resul
         return Err(io::Error::other("GitHub status incomplete"));
     }
     Ok(payload["data"]["repository"].clone())
+}
+
+fn request(repository: &str, branches: &[String], previous: &[u64]) -> io::Result<Value> {
+    let query = batch_query(branches, previous);
+    let branch_keys: Vec<_> = (0..branches.len()).map(|index| format!("branch{index}")).collect();
+    let number_keys: Vec<_> = (0..previous.len()).map(|index| format!("number{index}")).collect();
+    let string_vars: Vec<_> = branch_keys
+        .iter()
+        .zip(branches.iter())
+        .map(|(key, value)| (key.as_str(), value.as_str()))
+        .collect();
+    let int_vars: Vec<_> = number_keys
+        .iter()
+        .zip(previous.iter())
+        .map(|(key, value)| (key.as_str(), *value))
+        .collect();
+    run_graphql_query(repository, &query, &string_vars, &int_vars)
+}
+
+pub fn list_pull_requests(
+    root: &Path,
+    filter: PullRequestFilter,
+) -> Result<PullRequestListResult, String> {
+    let repo = repository(root)
+        .ok_or_else(|| "No supported GitHub origin remote found.".to_owned())?;
+    let data = run_graphql_query(&repo, &list_query(filter), &[], &[]).map_err(|_| {
+        "GitHub CLI query failed. Check that gh is installed and authenticated for github.com."
+            .to_owned()
+    })?;
+    let items = parse_pull_request_list(&data, &repo);
+    Ok(PullRequestListResult {
+        repository: repo,
+        items,
+    })
 }
 
 pub struct Refresh {
@@ -206,5 +364,76 @@ mod tests {
         let query=batch_query(&["feature/injection".into()],&[12]);
         assert!(query.contains("$branch0:String!") && query.contains("$number0:Int!"));
         assert!(!query.contains("feature/injection"));
+    }
+
+    #[test]
+    fn list_query_uses_variables_and_requested_states() {
+        let open = list_query(PullRequestFilter::Open);
+        assert!(open.contains("$owner:String!,$name:String!"));
+        assert!(open.contains("states:[OPEN]"));
+        assert!(list_query(PullRequestFilter::Closed).contains("states:[CLOSED,MERGED]"));
+        assert!(list_query(PullRequestFilter::All).contains("states:[OPEN,CLOSED,MERGED]"));
+    }
+
+    #[test]
+    fn parse_pull_request_list_validates_states_authors_urls_and_forks() {
+        let payload = json!({
+            "pullRequests": {
+                "nodes": [
+                    {
+                        "number": 42,
+                        "title": "Add\nreview\tlist\u{0007}",
+                        "state": "OPEN",
+                        "isDraft": false,
+                        "headRefName": "feat/pr-list",
+                        "baseRefName": "main",
+                        "headRepository": {"nameWithOwner": "Owner/Repo"},
+                        "author": {"login": "alice"},
+                        "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}
+                    },
+                    {
+                        "number": 43,
+                        "title": "Fork draft",
+                        "state": "OPEN",
+                        "isDraft": true,
+                        "headRefName": "patch-1",
+                        "baseRefName": "main",
+                        "headRepository": {"nameWithOwner": "contrib/repo"},
+                        "author": null,
+                        "commits": {"nodes": []}
+                    },
+                    {
+                        "number": 0,
+                        "title": "Invalid number",
+                        "state": "OPEN",
+                        "isDraft": false,
+                        "headRefName": "bad",
+                        "baseRefName": "main"
+                    },
+                    {
+                        "number": 44,
+                        "title": "   \n  ",
+                        "state": "OPEN",
+                        "isDraft": false,
+                        "headRefName": "empty-title",
+                        "baseRefName": "main"
+                    }
+                ]
+            }
+        });
+        let items = parse_pull_request_list(&payload, "owner/repo");
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].number, 42);
+        assert_eq!(items[0].title, "Add review list");
+        assert_eq!(items[0].state, State::Failed);
+        assert_eq!(items[0].author, "alice");
+        assert_eq!(items[0].url, "https://github.com/owner/repo/pull/42");
+        assert!(items[0].head_is_same_repo);
+        assert_eq!(items[1].number, 43);
+        assert_eq!(items[1].state, State::Draft);
+        assert!(items[1].is_draft);
+        assert_eq!(items[1].author, "ghost");
+        assert!(!items[1].head_is_same_repo);
+        assert_eq!(items[1].url, "https://github.com/owner/repo/pull/43");
     }
 }

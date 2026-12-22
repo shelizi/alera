@@ -396,6 +396,36 @@ _version: 2
   zh-TW: "開啟檔案"
   zh-CN: "打开文件"
   ja: "ファイルを開く"
+"Open committed source-side original as a read-only tab":
+  en: "Open committed source-side original as a read-only tab"
+  zh-TW: "以唯讀分頁開啟此提交的原始檔案"
+  zh-CN: "以只读标签页打开此提交的原始文件"
+  ja: "このコミットの元のファイルを読み取り専用タブで開く"
+"Open Pull Requests in browser":
+  en: "Open Pull Requests in browser"
+  zh-TW: "在瀏覽器中開啟 Pull Requests"
+  zh-CN: "在浏览器中打开 Pull Requests"
+  ja: "ブラウザーで Pull Requests を開く"
+"Closed":
+  en: "Closed"
+  zh-TW: "已關閉"
+  zh-CN: "已关闭"
+  ja: "クローズ済み"
+"Loading pull requests...":
+  en: "Loading pull requests..."
+  zh-TW: "正在載入 Pull Requests..."
+  zh-CN: "正在加载 Pull Requests..."
+  ja: "Pull Requests を読み込み中..."
+"No pull requests found.":
+  en: "No pull requests found."
+  zh-TW: "找不到符合條件的 Pull Requests。"
+  zh-CN: "未找到符合条件的 Pull Requests。"
+  ja: "該当する Pull Requests が見つかりません。"
+"Open in browser":
+  en: "Open in browser"
+  zh-TW: "點選項目可在瀏覽器開啟"
+  zh-CN: "点击条目可在浏览器中打开"
+  ja: "項目をクリックしてブラウザーで開く"
 "Open another tab before moving this file to a second pane":
   en: "Open another tab before moving this file to a second pane"
   zh-TW: "請先開啟另一個分頁，再將此檔案移至第二個窗格"

@@ -1,6 +1,18 @@
 //! Classic-compatible sidebar PR state and opt-in failure notification.
 use super::*;
-use alera_gpui_desktop::pull_request_monitor::{self as monitor, Snapshot, Target, State};
+use alera_gpui_desktop::pull_request_monitor::{
+    self as monitor, Observation, PullRequestFilter, PullRequestListItem, Snapshot, State, Target,
+};
+
+fn pr_state_color(state: State) -> u32 {
+    match state {
+        State::Failed => 0xe66b6b,
+        State::Running => AGENT_WAITING,
+        State::Ready => AGENT_DONE,
+        State::Merged => 0xb392f0,
+        _ => MUTED,
+    }
+}
 
 #[derive(Default)]
 pub(super) struct PullRequestUi {
@@ -10,6 +22,14 @@ pub(super) struct PullRequestUi {
     last_poll: Option<Instant>,
     status: String,
     notification_epoch: u64,
+    list_filter: PullRequestFilter,
+    list_loading: bool,
+    list_generation: u64,
+    list_request: u64,
+    list_repo: Option<String>,
+    list_items: Vec<PullRequestListItem>,
+    list_error: Option<String>,
+    list_loaded: bool,
 }
 
 impl Workbench {
@@ -149,14 +169,336 @@ impl Workbench {
         let observed = self.pull_request_ui.observations.get(path)?;
         if branch != Some(observed.target.branch.as_str()) { return None; }
         let summary = observed.summary.as_ref()?;
-        let color = match summary.state {
-            State::Failed => 0xe66b6b,
-            State::Running => AGENT_WAITING,
-            State::Ready => AGENT_DONE,
-            State::Merged => 0xb392f0,
-            _ => MUTED,
-        };
+        let color = pr_state_color(summary.state);
         let text = format!("#{} {}",summary.number,summary.state.label());
         Some(div().flex_shrink_0().text_xs().text_color(rgb(color)).child(text).into_any_element())
+    }
+
+    fn reset_pull_request_list_for_workspace(&mut self) {
+        if self.pull_request_ui.list_generation != self.workspace_generation {
+            self.pull_request_ui.list_generation = self.workspace_generation;
+            self.pull_request_ui.list_request = self.pull_request_ui.list_request.wrapping_add(1);
+            self.pull_request_ui.list_loading = false;
+            self.pull_request_ui.list_repo = None;
+            self.pull_request_ui.list_items.clear();
+            self.pull_request_ui.list_error = None;
+            self.pull_request_ui.list_loaded = false;
+        }
+    }
+
+    fn set_pull_request_filter(&mut self, next: PullRequestFilter, cx: &mut Context<Self>) {
+        self.reset_pull_request_list_for_workspace();
+        if self.pull_request_ui.list_filter == next && self.pull_request_ui.list_loaded {
+            return;
+        }
+        self.pull_request_ui.list_filter = next;
+        self.refresh_pull_request_list(true, cx);
+    }
+
+    pub(super) fn refresh_pull_request_list(&mut self, force: bool, cx: &mut Context<Self>) {
+        self.reset_pull_request_list_for_workspace();
+        if !force && (self.pull_request_ui.list_loading || self.pull_request_ui.list_loaded) {
+            return;
+        }
+        let generation = self.workspace_generation;
+        let filter = self.pull_request_ui.list_filter;
+        let root = self.model.root().to_path_buf();
+        self.pull_request_ui.list_request = self.pull_request_ui.list_request.wrapping_add(1);
+        let request = self.pull_request_ui.list_request;
+        self.pull_request_ui.list_loading = true;
+        self.pull_request_ui.list_error = None;
+        cx.notify();
+        cx.spawn(async move |owner, cx| {
+            let result = cx
+                .background_spawn(async move { monitor::list_pull_requests(&root, filter) })
+                .await;
+            let _ = owner.update(cx, |view, cx| {
+                if view.workspace_generation != generation
+                    || view.pull_request_ui.list_request != request
+                {
+                    return;
+                }
+                view.pull_request_ui.list_loading = false;
+                view.pull_request_ui.list_loaded = true;
+                match result {
+                    Ok(snapshot) => {
+                        view.pull_request_ui.list_repo = Some(snapshot.repository);
+                        view.pull_request_ui.list_items = snapshot.items;
+                        view.pull_request_ui.list_error = None;
+                    }
+                    Err(error) => {
+                        view.pull_request_ui.list_items.clear();
+                        view.pull_request_ui.list_error = Some(error);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn render_pull_request_panel(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        self.reset_pull_request_list_for_workspace();
+        let locale = self.settings_menu_locale;
+        let filter = self.pull_request_ui.list_filter;
+        let loading = self.pull_request_ui.list_loading;
+        let loaded = self.pull_request_ui.list_loaded;
+        let repo = self.pull_request_ui.list_repo.clone();
+        let error = self.pull_request_ui.list_error.clone();
+        let items = self.pull_request_ui.list_items.clone();
+        let browser_url = self.review_browser_url.clone();
+        let browser_error = self.review_browser_error.clone();
+        div()
+            .id("right-pr-browser-panel")
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .overflow_hidden()
+            .child(
+                div()
+                    .h(px(SECTION_HEADER_HEIGHT))
+                    .px_2()
+                    .border_b_1()
+                    .border_color(rgb(BORDER))
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .flex_shrink_0()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .truncate()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(tr(locale, "Pull Requests").to_uppercase()),
+                    )
+                    .when(browser_url.is_some(), |header| {
+                        header.child(
+                            icon_button(
+                                "pr-header-open-browser",
+                                UiIcon::PanelRight,
+                                tr(locale, "Open Pull Requests in browser"),
+                                false,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_pull_requests_in_browser(cx);
+                            })),
+                        )
+                    })
+                    .child(
+                        icon_button(
+                            "pr-refresh-remote",
+                            UiIcon::Refresh,
+                            tr(locale, "Refresh"),
+                            loading,
+                        )
+                        .disabled(loading)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.refresh_review_browser_url();
+                            this.refresh_pull_request_list(true, cx);
+                        })),
+                    ),
+            )
+            .child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .border_b_1()
+                    .border_color(rgb(BORDER))
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .flex_shrink_0()
+                    .children(PullRequestFilter::ALL.into_iter().map(|option| {
+                        native_components::choice_button(
+                            match option {
+                                PullRequestFilter::Open => "pr-filter-open",
+                                PullRequestFilter::Closed => "pr-filter-closed",
+                                PullRequestFilter::All => "pr-filter-all",
+                            },
+                            tr(locale, option.label()),
+                            filter == option,
+                            !loading,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_pull_request_filter(option, cx);
+                        }))
+                    })),
+            )
+            .when_some(repo, |panel, repo| {
+                panel.child(
+                    div()
+                        .px_3()
+                        .py_1()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .truncate()
+                        .flex_shrink_0()
+                        .child(repo),
+                )
+            })
+            .child(
+                div()
+                    .id("pr-list-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .when(loading, |body| {
+                        body.child(
+                            div()
+                                .px_3()
+                                .py_3()
+                                .text_xs()
+                                .text_color(rgb(MUTED))
+                                .child(tr(locale, "Loading pull requests...")),
+                        )
+                    })
+                    .when_some(error, |body, message| {
+                        body.child(
+                            div()
+                                .px_3()
+                                .py_2()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(div().text_xs().text_color(rgb(MUTED)).child(message))
+                                .when(browser_url.is_some(), |box_div| {
+                                    box_div.child(
+                                        native_components::action_button(
+                                            "pr-open-browser",
+                                            tr(locale, "Open Pull Requests in browser"),
+                                            true,
+                                            false,
+                                        )
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.open_pull_requests_in_browser(cx);
+                                        })),
+                                    )
+                                }),
+                        )
+                    })
+                    .when(!loading && loaded && items.is_empty() && self.pull_request_ui.list_error.is_none(), |body| {
+                        body.child(
+                            div()
+                                .px_3()
+                                .py_3()
+                                .text_xs()
+                                .text_color(rgb(MUTED))
+                                .child(tr(locale, "No pull requests found.")),
+                        )
+                    })
+                    .children(items.into_iter().enumerate().map(|(index, item)| {
+                        let color = pr_state_color(item.state);
+                        let url = item.url.clone();
+                        let tooltip_text = format!(
+                            "#{} {} ({})\n{} -> {}{}",
+                            item.number,
+                            item.title,
+                            item.state.label(),
+                            item.head_ref,
+                            item.base_ref,
+                            if item.head_is_same_repo { "" } else { " (fork)" }
+                        );
+                        let branch_line = format!(
+                            "{} · {} -> {}{}",
+                            item.author,
+                            item.head_ref,
+                            item.base_ref,
+                            if item.head_is_same_repo { "" } else { " (fork)" }
+                        );
+                        gpui_kit::component::list::ListItem::new(("pr-list-item", index))
+                            .w_full()
+                            .min_w_0()
+                            .px_3()
+                            .py_2()
+                            .border_b_1()
+                            .border_color(rgb(BORDER))
+                            .tooltip(move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(tooltip_text.clone())
+                                    .build(window, cx)
+                            })
+                            .child(
+                                div()
+                                    .w_full()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .min_w_0()
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(
+                                                div()
+                                                    .flex_shrink_0()
+                                                    .text_xs()
+                                                    .text_color(rgb(MUTED))
+                                                    .child(format!("#{}", item.number)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .truncate()
+                                                    .text_sm()
+                                                    .text_color(rgb(TEXT))
+                                                    .child(item.title),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex_shrink_0()
+                                                    .text_xs()
+                                                    .text_color(rgb(color))
+                                                    .child(item.state.label()),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_xs()
+                                            .text_color(rgb(MUTED))
+                                            .child(branch_line),
+                                    ),
+                            )
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.open_url(&url);
+                            }))
+                    }))
+                    .when(browser_url.is_none(), |body| {
+                        body.child(
+                            div()
+                                .px_3()
+                                .py_2()
+                                .text_xs()
+                                .text_color(rgb(MUTED))
+                                .child(browser_error.unwrap_or_else(|| {
+                                    "No supported remote found; check Git remote settings and refresh"
+                                        .into()
+                                })),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .px_3()
+                    .py_2()
+                    .border_t_1()
+                    .border_color(rgb(BORDER))
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .flex_shrink_0()
+                    .child(tr(locale, "Open in browser")),
+            )
+            .into_any_element()
     }
 }

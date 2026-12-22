@@ -746,6 +746,25 @@ mod tests {
         assert_eq!(tr(UiLocale::SimplifiedChinese, "Open File"), "打开文件");
         assert_eq!(tr(UiLocale::Japanese, "Open File"), "ファイルを開く");
         for source in [
+            "Open committed source-side original as a read-only tab",
+            "Open Pull Requests in browser",
+            "Closed",
+            "Loading pull requests...",
+            "No pull requests found.",
+            "Open in browser",
+        ] {
+            assert_eq!(tr(UiLocale::English, source), source);
+            for locale in [
+                UiLocale::TraditionalChinese,
+                UiLocale::SimplifiedChinese,
+                UiLocale::Japanese,
+            ] {
+                let value = tr(locale, source);
+                assert!(!value.trim().is_empty(), "{source} / {}", locale.tag());
+                assert_ne!(value, source, "{source} / {}", locale.tag());
+            }
+        }
+        for source in [
             "Open another tab before moving this file to a second pane",
             "Keep at least one tab in the first pane",
             "Cannot open another pane while restoring layout",

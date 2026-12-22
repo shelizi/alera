@@ -7050,6 +7050,7 @@ impl Workbench {
         self.right_sidebar_visible = true;
         self.explorer_context_menu = None;
         self.refresh_review_browser_url();
+        self.refresh_pull_request_list(false, cx);
         self.save_sidebar_layout(cx);
         cx.notify();
     }
@@ -16528,59 +16529,7 @@ impl Render for Workbench {
                                     ),
                             ))
                             .when(self.right_sidebar_view == RightSidebarView::PullRequests, |sidebar| sidebar.child(
-                                div()
-                                    .id("right-pr-browser-panel")
-                                    .flex_1()
-                                    .min_h_0()
-                                    .flex()
-                                    .flex_col()
-                                    .min_w_0().overflow_hidden()
-                                    .child(
-                                        div()
-                                            .h(px(SECTION_HEADER_HEIGHT))
-                                            .px_2()
-                                            .border_b_1()
-                                            .border_color(rgb(BORDER))
-                                            .flex()
-                                            .items_center()
-                                            .gap_2()
-                                            .child(div().min_w_0().flex_1().text_xs()
-                                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                                .child("PULL REQUESTS"))
-                                            .child(icon_button(
-                                                "pr-refresh-remote", UiIcon::Refresh, "Refresh Git remote", false,
-                                            ).on_click(cx.listener(|this, _, _, cx| {
-                                                this.refresh_review_browser_url();
-                                                cx.notify();
-                                            }))),
-                                    )
-                                    .child(div().px_3().py_3().text_xs().text_color(rgb(MUTED))
-                                        .child("Open the repository's PR/MR page in your browser. Authentication stays in your browser."))
-                                    .child(if let Some(url) = self.review_browser_url.clone() {
-                                        div()
-                                            .px_3().py_2()
-                                            .flex().flex_col().gap_2()
-                                            .child(div().text_xs().text_color(rgb(MUTED)).child(url))
-                                            .child(
-                                                native_components::action_button(
-                                                    "pr-open-browser", "Open Pull Requests in browser", true, false,
-                                                )
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.open_pull_requests_in_browser(cx);
-                                                    })),
-                                            )
-                                            .into_any_element()
-                                    } else {
-                                        div()
-                                            .px_3().py_2()
-                                            .text_xs().text_color(rgb(MUTED))
-                                            .child(self.review_browser_error.clone().unwrap_or_else(|| {
-                                                "No supported remote found; check Git remote settings and refresh".into()
-                                            }))
-                                            .into_any_element()
-                                    })
-                                    .child(div().px_3().py_3().text_xs().text_color(rgb(MUTED))
-                                        .child("In-app PR listing, review, comments and creation require the Native forge provider controller and are not connected yet.")),
+                                self.render_pull_request_panel(cx),
                             ))
                             .when(self.right_sidebar_view == RightSidebarView::Git && self.scoped_git.active(), |sidebar| sidebar.child(self.render_scoped_git_sidebar(cx)))
                             .when(self.right_sidebar_view == RightSidebarView::Git && !self.scoped_git.active(), |sidebar| sidebar.child(
