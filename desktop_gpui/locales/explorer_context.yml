@@ -756,3 +756,48 @@ _version: 2
   zh-TW: "合併前請先解決衝突。"
   zh-CN: "合并前请先解决冲突。"
   ja: "マージする前に競合を解決してください。"
+"Edit Pull Request":
+  en: "Edit Pull Request"
+  zh-TW: "編輯 Pull Request"
+  zh-CN: "编辑 Pull Request"
+  ja: "Pull Request を編集"
+"Title":
+  en: "Title"
+  zh-TW: "標題"
+  zh-CN: "标题"
+  ja: "タイトル"
+"Base Branch":
+  en: "Base Branch"
+  zh-TW: "基底分支"
+  zh-CN: "基础分支"
+  ja: "ベースブランチ"
+"Head Branch":
+  en: "Head Branch"
+  zh-TW: "來源分支"
+  zh-CN: "来源分支"
+  ja: "ヘッドブランチ"
+"Create Pull Request":
+  en: "Create Pull Request"
+  zh-TW: "建立 Pull Request"
+  zh-CN: "创建 Pull Request"
+  ja: "Pull Request を作成"
+"Pull request updated.":
+  en: "Pull request updated."
+  zh-TW: "已更新 Pull Request。"
+  zh-CN: "已更新 Pull Request。"
+  ja: "Pull Request を更新しました。"
+"Pull request created.":
+  en: "Pull request created."
+  zh-TW: "已建立 Pull Request。"
+  zh-CN: "已创建 Pull Request。"
+  ja: "Pull Request を作成しました。"
+"No changes to save.":
+  en: "No changes to save."
+  zh-TW: "沒有需要儲存的變更。"
+  zh-CN: "没有需要保存的更改。"
+  ja: "保存する変更はありません。"
+"Switch to a branch before creating a pull request.":
+  en: "Switch to a branch before creating a pull request."
+  zh-TW: "建立 Pull Request 前請先切換至分支。"
+  zh-CN: "创建 Pull Request 前请先切换至分支。"
+  ja: "Pull Request を作成する前にブランチへ切り替えてください。"

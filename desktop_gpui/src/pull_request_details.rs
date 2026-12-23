@@ -311,7 +311,7 @@ fn parse_pull_request_details(data: &Value, repository: &str) -> Option<PullRequ
     })
 }
 
-fn valid_compare_branch_name(name: &str) -> bool {
+pub(super) fn valid_compare_branch_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= MAX_PR_REF_CHARS
         && !name.starts_with('/')

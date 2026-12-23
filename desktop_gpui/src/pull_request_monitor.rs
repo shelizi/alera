@@ -19,9 +19,11 @@ pub use comments::{
 #[path = "pull_request_actions.rs"]
 mod actions;
 pub use actions::{
-    build_close_args, build_comment_args, build_draft_toggle_args, build_merge_args,
-    close_pull_request, merge_pull_request, post_pull_request_comment, set_pull_request_draft,
-    validate_comment_body, MergeMethod, MAX_PR_COMMENT_SUBMIT_BYTES,
+    build_close_args, build_comment_args, build_create_args, build_draft_toggle_args,
+    build_edit_args, build_merge_args, close_pull_request, create_pull_request,
+    edit_pull_request, merge_pull_request, parse_created_pr_number, post_pull_request_comment,
+    set_pull_request_draft, validate_comment_body, validate_pr_body_optional,
+    validate_pr_branch_name, validate_pr_title, MergeMethod, MAX_PR_COMMENT_SUBMIT_BYTES,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]

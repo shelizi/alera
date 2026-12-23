@@ -815,6 +815,15 @@ mod tests {
             "Pull request merged.",
             "Pull request closed.",
             "Resolve merge conflicts before merging.",
+            "Edit Pull Request",
+            "Title",
+            "Base Branch",
+            "Head Branch",
+            "Create Pull Request",
+            "Pull request updated.",
+            "Pull request created.",
+            "No changes to save.",
+            "Switch to a branch before creating a pull request.",
         ] {
             assert_eq!(tr(UiLocale::English, source), source);
             for locale in [

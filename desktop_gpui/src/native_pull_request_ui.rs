@@ -10,6 +10,8 @@ use std::collections::BTreeSet;
 mod detail_ui;
 #[path = "native_pull_request_comments_ui.rs"]
 mod comments_ui;
+#[path = "native_pull_request_create_ui.rs"]
+mod create_ui;
 
 fn pr_state_color(state: State) -> u32 {
     match state {
@@ -54,6 +56,14 @@ pub(super) struct PullRequestUi {
     action_error: Option<String>,
     comment_composing: bool,
     comment_input: Option<Entity<QuickOpenInput>>,
+    editing: bool,
+    edit_title_input: Option<Entity<QuickOpenInput>>,
+    edit_base_input: Option<Entity<QuickOpenInput>>,
+    create_open: bool,
+    create_draft: bool,
+    create_title_input: Option<Entity<QuickOpenInput>>,
+    create_base_input: Option<Entity<QuickOpenInput>>,
+    create_body_input: Option<Entity<QuickOpenInput>>,
 }
 
 impl Workbench {
@@ -227,6 +237,13 @@ impl Workbench {
             self.pull_request_ui.action_error = None;
             self.pull_request_ui.comment_composing = false;
             self.pull_request_ui.comment_input = None;
+            self.pull_request_ui.editing = false;
+            self.pull_request_ui.edit_title_input = None;
+            self.pull_request_ui.edit_base_input = None;
+            self.pull_request_ui.create_open = false;
+            self.pull_request_ui.create_title_input = None;
+            self.pull_request_ui.create_base_input = None;
+            self.pull_request_ui.create_body_input = None;
         }
     }
 
@@ -310,6 +327,9 @@ impl Workbench {
 
     pub(super) fn render_pull_request_panel(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
         self.reset_pull_request_list_for_workspace();
+        if self.pull_request_ui.create_open {
+            return self.render_pull_request_create_panel(cx);
+        }
         if self.pull_request_ui.selected_number.is_some() {
             return self.render_pull_request_detail_panel(cx);
         }
@@ -361,6 +381,17 @@ impl Workbench {
                             .text_xs()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(tr(locale, "Pull Requests").to_uppercase()),
+                    )
+                    .child(
+                        icon_button(
+                            "pr-header-create",
+                            UiIcon::Add,
+                            tr(locale, "Create Pull Request"),
+                            false,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_pull_request_create_panel(window, cx);
+                        })),
                     )
                     .when(browser_url.is_some(), |header| {
                         header.child(

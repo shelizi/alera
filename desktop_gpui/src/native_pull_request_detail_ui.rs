@@ -45,6 +45,9 @@ impl Workbench {
             self.pull_request_ui.action_error = None;
             self.pull_request_ui.comment_composing = false;
             self.pull_request_ui.comment_input = None;
+            self.pull_request_ui.editing = false;
+            self.pull_request_ui.edit_title_input = None;
+            self.pull_request_ui.edit_base_input = None;
         }
         self.pull_request_ui.detail_error = None;
         self.pull_request_ui.detail_loading = true;
@@ -103,6 +106,9 @@ impl Workbench {
         self.pull_request_ui.action_error = None;
         self.pull_request_ui.comment_composing = false;
         self.pull_request_ui.comment_input = None;
+        self.pull_request_ui.editing = false;
+        self.pull_request_ui.edit_title_input = None;
+        self.pull_request_ui.edit_base_input = None;
         cx.notify();
     }
 
@@ -252,6 +258,155 @@ impl Workbench {
                     }),
             )
             .into_any_element()
+    }
+
+    fn start_editing_pull_request(
+        &mut self,
+        title: String,
+        base_branch: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.pull_request_ui.action_busy {
+            return;
+        }
+        let locale = self.settings_menu_locale;
+        let title_input = cx.new(|cx| QuickOpenInput::with_placeholder(tr(locale, "Title"), cx));
+        title_input.update(cx, |input, cx| {
+            let _ = input.set_query(&title, cx);
+        });
+        cx.observe(&title_input, |_: &mut Workbench, _, cx| cx.notify())
+            .detach();
+        let base_input = cx.new(|cx| QuickOpenInput::with_placeholder(tr(locale, "Base Branch"), cx));
+        base_input.update(cx, |input, cx| {
+            let _ = input.set_query(&base_branch, cx);
+        });
+        cx.observe(&base_input, |_: &mut Workbench, _, cx| cx.notify())
+            .detach();
+        self.pull_request_ui.editing = true;
+        self.pull_request_ui.action_error = None;
+        self.pull_request_ui.edit_title_input = Some(title_input.clone());
+        self.pull_request_ui.edit_base_input = Some(base_input);
+        window.focus(&title_input.read(cx).focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    fn cancel_editing_pull_request(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pull_request_ui.action_busy {
+            return;
+        }
+        for input in [
+            self.pull_request_ui.edit_title_input.clone(),
+            self.pull_request_ui.edit_base_input.clone(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if !input.update(cx, |input, cx| input.form_action_ready(window, cx)) {
+                return;
+            }
+        }
+        self.pull_request_ui.editing = false;
+        self.pull_request_ui.action_error = None;
+        self.pull_request_ui.edit_title_input = None;
+        self.pull_request_ui.edit_base_input = None;
+        cx.notify();
+    }
+
+    fn save_pull_request_edit(
+        &mut self,
+        number: u64,
+        original_title: String,
+        original_base: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.pull_request_ui.action_busy {
+            return;
+        }
+        let (Some(title_input), Some(base_input)) = (
+            self.pull_request_ui.edit_title_input.clone(),
+            self.pull_request_ui.edit_base_input.clone(),
+        ) else {
+            return;
+        };
+        for input in [&title_input, &base_input] {
+            if !input.update(cx, |input, cx| input.form_action_ready(window, cx)) {
+                return;
+            }
+        }
+        let next_title = title_input.read(cx).query().trim().to_owned();
+        let next_base = base_input.read(cx).query().trim().to_owned();
+        let title_update = (next_title != original_title).then_some(next_title);
+        let base_update = (next_base != original_base).then_some(next_base);
+        if title_update.is_none() && base_update.is_none() {
+            self.pull_request_ui.editing = false;
+            self.pull_request_ui.edit_title_input = None;
+            self.pull_request_ui.edit_base_input = None;
+            self.pull_request_ui.action_error = None;
+            self.model
+                .set_status(tr(self.settings_menu_locale, "No changes to save."));
+            cx.notify();
+            return;
+        }
+        if let Err(error) = monitor::build_edit_args(
+            "owner/repo",
+            number,
+            title_update.as_deref(),
+            base_update.as_deref(),
+        ) {
+            self.pull_request_ui.action_error = Some(error.to_owned());
+            cx.notify();
+            return;
+        }
+        self.pull_request_ui.action_busy = true;
+        self.pull_request_ui.action_error = None;
+        self.pull_request_ui.action_request =
+            self.pull_request_ui.action_request.wrapping_add(1);
+        let request = self.pull_request_ui.action_request;
+        let generation = self.workspace_generation;
+        let root = self.model.root().to_path_buf();
+        cx.notify();
+        cx.spawn(async move |owner, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    monitor::edit_pull_request(
+                        &root,
+                        number,
+                        title_update.as_deref(),
+                        base_update.as_deref(),
+                    )
+                })
+                .await;
+            let _ = owner.update(cx, |view, cx| {
+                if view.workspace_generation != generation
+                    || view.pull_request_ui.action_request != request
+                    || view.pull_request_ui.selected_number != Some(number)
+                {
+                    return;
+                }
+                view.pull_request_ui.action_busy = false;
+                match result {
+                    Ok(()) => {
+                        view.pull_request_ui.editing = false;
+                        view.pull_request_ui.edit_title_input = None;
+                        view.pull_request_ui.edit_base_input = None;
+                        view.pull_request_ui.action_error = None;
+                        view.model.set_status(tr(
+                            view.settings_menu_locale,
+                            "Pull request updated.",
+                        ));
+                        view.open_pull_request_detail(number, cx);
+                        view.refresh_pull_request_list(true, cx);
+                    }
+                    Err(error) => {
+                        view.pull_request_ui.action_error = Some(error);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn confirm_pull_request_mutation(
@@ -415,6 +570,15 @@ impl Workbench {
             .action_error
             .clone()
             .filter(|_| !self.pull_request_ui.comment_composing);
+        let editing = self.pull_request_ui.editing;
+        let edit_title_input = editing
+            .then(|| self.pull_request_ui.edit_title_input.clone())
+            .flatten();
+        let edit_base_input = editing
+            .then(|| self.pull_request_ui.edit_base_input.clone())
+            .flatten();
+        let original_title = details.title.clone();
+        let original_base = details.base_ref.clone();
         let branch_line = format!(
             "{} · {} -> {}{}",
             details.author,
@@ -502,15 +666,121 @@ impl Workbench {
                                             .child(tr(locale, "Conflicting")),
                                     )
                                 },
-                            ),
+                            )
+                            .when(is_open && !editing, |row| {
+                                let edit_title = original_title.clone();
+                                let edit_base = original_base.clone();
+                                row.child(div().flex_1()).child(
+                                    icon_button(
+                                        "pr-detail-edit",
+                                        UiIcon::Edit,
+                                        tr(locale, "Edit Pull Request"),
+                                        false,
+                                    )
+                                    .disabled(action_busy || detail_loading)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.start_editing_pull_request(
+                                            edit_title.clone(),
+                                            edit_base.clone(),
+                                            window,
+                                            cx,
+                                        );
+                                    })),
+                                )
+                            }),
                     )
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(rgb(TEXT))
-                            .child(details.title),
-                    )
+                    .when(!editing, |col| {
+                        col.child(
+                            div()
+                                .text_sm()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(rgb(TEXT))
+                                .child(details.title.clone()),
+                        )
+                    })
+                    .when(editing, |col| {
+                        let save_title = original_title.clone();
+                        let save_base = original_base.clone();
+                        col.child(
+                            div()
+                                .id("pr-detail-edit-form")
+                                .p_2()
+                                .border_1()
+                                .border_color(rgb(BORDER))
+                                .rounded_md()
+                                .bg(rgb(PANEL))
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .when_some(edit_title_input, |form, input| {
+                                    form.child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .gap_1()
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(rgb(MUTED))
+                                                    .child(tr(locale, "Title")),
+                                            )
+                                            .child(div().id("pr-edit-title").child(input)),
+                                    )
+                                })
+                                .when_some(edit_base_input, |form, input| {
+                                    form.child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .gap_1()
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(rgb(MUTED))
+                                                    .child(tr(locale, "Base Branch")),
+                                            )
+                                            .child(div().id("pr-edit-base").child(input)),
+                                    )
+                                })
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_end()
+                                        .gap_1()
+                                        .child(
+                                            native_components::action_button(
+                                                "pr-edit-cancel",
+                                                tr(locale, "Cancel"),
+                                                false,
+                                                false,
+                                            )
+                                            .disabled(action_busy)
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.cancel_editing_pull_request(window, cx);
+                                            })),
+                                        )
+                                        .child(
+                                            native_components::action_button(
+                                                "pr-edit-save",
+                                                tr(locale, "Save"),
+                                                true,
+                                                false,
+                                            )
+                                            .disabled(action_busy)
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.save_pull_request_edit(
+                                                    number,
+                                                    save_title.clone(),
+                                                    save_base.clone(),
+                                                    window,
+                                                    cx,
+                                                );
+                                            })),
+                                        ),
+                                ),
+                        )
+                    })
                     .child(div().text_xs().text_color(rgb(MUTED)).child(branch_line))
                     .child(div().text_xs().text_color(rgb(MUTED)).child(stats_line)),
             )
