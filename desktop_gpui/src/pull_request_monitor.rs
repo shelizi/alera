@@ -3,6 +3,19 @@
 use std::{collections::{BTreeMap, BTreeSet, HashMap}, io::{self, Read}, path::{Path, PathBuf}, process::Stdio, time::Duration};
 use serde_json::Value;
 
+#[path = "pull_request_details.rs"]
+mod details;
+pub use details::{
+    fetch_pull_request_details, resolve_pr_compare_refs, CheckGroup, PullRequestCheck,
+    PullRequestDetails, ReviewDecision, FORK_COMPARE_HINT, MISSING_REF_COMPARE_HINT,
+};
+#[path = "pull_request_comments.rs"]
+mod comments;
+pub use comments::{
+    fetch_pull_request_comments, format_comment_timestamp, parse_pull_request_comments,
+    CommentKind, PullRequestComment,
+};
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Target {
     pub root: PathBuf,

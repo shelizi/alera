@@ -1,8 +1,15 @@
 //! Classic-compatible sidebar PR state and opt-in failure notification.
 use super::*;
 use alera_gpui_desktop::pull_request_monitor::{
-    self as monitor, Observation, PullRequestFilter, PullRequestListItem, Snapshot, State, Target,
+    self as monitor, CheckGroup, PullRequestComment, PullRequestDetails, PullRequestFilter,
+    PullRequestListItem, Snapshot, State, Target,
 };
+use std::collections::BTreeSet;
+
+#[path = "native_pull_request_detail_ui.rs"]
+mod detail_ui;
+#[path = "native_pull_request_comments_ui.rs"]
+mod comments_ui;
 
 fn pr_state_color(state: State) -> u32 {
     match state {
@@ -30,6 +37,17 @@ pub(super) struct PullRequestUi {
     list_items: Vec<PullRequestListItem>,
     list_error: Option<String>,
     list_loaded: bool,
+    selected_number: Option<u64>,
+    detail_loading: bool,
+    detail_request: u64,
+    detail: Option<PullRequestDetails>,
+    detail_error: Option<String>,
+    collapsed_check_groups: BTreeSet<CheckGroup>,
+    comments_loading: bool,
+    comments_request: u64,
+    comments: Vec<PullRequestComment>,
+    comments_error: Option<String>,
+    comments_loaded: bool,
 }
 
 impl Workbench {
@@ -183,6 +201,19 @@ impl Workbench {
             self.pull_request_ui.list_items.clear();
             self.pull_request_ui.list_error = None;
             self.pull_request_ui.list_loaded = false;
+            self.pull_request_ui.selected_number = None;
+            self.pull_request_ui.detail_loading = false;
+            self.pull_request_ui.detail_request =
+                self.pull_request_ui.detail_request.wrapping_add(1);
+            self.pull_request_ui.detail = None;
+            self.pull_request_ui.detail_error = None;
+            self.pull_request_ui.collapsed_check_groups.clear();
+            self.pull_request_ui.comments_loading = false;
+            self.pull_request_ui.comments_request =
+                self.pull_request_ui.comments_request.wrapping_add(1);
+            self.pull_request_ui.comments.clear();
+            self.pull_request_ui.comments_error = None;
+            self.pull_request_ui.comments_loaded = false;
         }
     }
 
@@ -239,6 +270,9 @@ impl Workbench {
 
     pub(super) fn render_pull_request_panel(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
         self.reset_pull_request_list_for_workspace();
+        if self.pull_request_ui.selected_number.is_some() {
+            return self.render_pull_request_detail_panel(cx);
+        }
         let locale = self.settings_menu_locale;
         let filter = self.pull_request_ui.list_filter;
         let loading = self.pull_request_ui.list_loading;
@@ -395,12 +429,13 @@ impl Workbench {
                     })
                     .children(items.into_iter().enumerate().map(|(index, item)| {
                         let color = pr_state_color(item.state);
-                        let url = item.url.clone();
+                        let number = item.number;
+                        let state_label = tr(locale, item.state.label());
                         let tooltip_text = format!(
                             "#{} {} ({})\n{} -> {}{}",
                             item.number,
                             item.title,
-                            item.state.label(),
+                            state_label,
                             item.head_ref,
                             item.base_ref,
                             if item.head_is_same_repo { "" } else { " (fork)" }
@@ -458,7 +493,7 @@ impl Workbench {
                                                     .flex_shrink_0()
                                                     .text_xs()
                                                     .text_color(rgb(color))
-                                                    .child(item.state.label()),
+                                                    .child(state_label),
                                             ),
                                     )
                                     .child(
@@ -470,23 +505,26 @@ impl Workbench {
                                             .child(branch_line),
                                     ),
                             )
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.open_url(&url);
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.open_pull_request_detail(number, cx);
                             }))
                     }))
-                    .when(browser_url.is_none(), |body| {
-                        body.child(
-                            div()
-                                .px_3()
-                                .py_2()
-                                .text_xs()
-                                .text_color(rgb(MUTED))
-                                .child(browser_error.unwrap_or_else(|| {
-                                    "No supported remote found; check Git remote settings and refresh"
-                                        .into()
-                                })),
-                        )
-                    }),
+                    .when(
+                        browser_url.is_none() && self.pull_request_ui.list_error.is_none(),
+                        |body| {
+                            body.child(
+                                div()
+                                    .px_3()
+                                    .py_2()
+                                    .text_xs()
+                                    .text_color(rgb(MUTED))
+                                    .child(browser_error.unwrap_or_else(|| {
+                                        "No supported remote found; check Git remote settings and refresh"
+                                            .into()
+                                    })),
+                            )
+                        },
+                    ),
             )
             .child(
                 div()
@@ -497,7 +535,7 @@ impl Workbench {
                     .text_xs()
                     .text_color(rgb(MUTED))
                     .flex_shrink_0()
-                    .child(tr(locale, "Open in browser")),
+                    .child(tr(locale, "Select a pull request to view details")),
             )
             .into_any_element()
     }

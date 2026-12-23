@@ -446,3 +446,183 @@ _version: 2
   zh-TW: "請先完成目前的輸入，再於另一個窗格開啟"
   zh-CN: "请先完成当前输入，再在另一个窗格打开"
   ja: "別のペインで開く前に現在の入力を完了してください"
+"Ready":
+  en: "Ready"
+  zh-TW: "就緒"
+  zh-CN: "就绪"
+  ja: "準備完了"
+"Running":
+  en: "Running"
+  zh-TW: "執行中"
+  zh-CN: "运行中"
+  ja: "実行中"
+"Failed":
+  en: "Failed"
+  zh-TW: "失敗"
+  zh-CN: "失败"
+  ja: "失敗"
+"Merged":
+  en: "Merged"
+  zh-TW: "已合併"
+  zh-CN: "已合并"
+  ja: "マージ済み"
+"Checks":
+  en: "Checks"
+  zh-TW: "檢查"
+  zh-CN: "检查"
+  ja: "チェック"
+"No checks reported":
+  en: "No checks reported"
+  zh-TW: "尚未回報任何檢查結果"
+  zh-CN: "尚未回报任何检查结果"
+  ja: "報告されたチェック結果はありません"
+"Open In Browser":
+  en: "Open In Browser"
+  zh-TW: "在瀏覽器中開啟"
+  zh-CN: "在浏览器中打开"
+  ja: "ブラウザーで開く"
+"Open Check":
+  en: "Open Check"
+  zh-TW: "開啟檢查"
+  zh-CN: "打开检查"
+  ja: "チェックを開く"
+"Back":
+  en: "Back"
+  zh-TW: "返回"
+  zh-CN: "返回"
+  ja: "戻る"
+"Changes requested":
+  en: "Changes requested"
+  zh-TW: "需要變更"
+  zh-CN: "需要修改"
+  ja: "変更が要求されています"
+"Review required":
+  en: "Review required"
+  zh-TW: "需要審查"
+  zh-CN: "需要审查"
+  ja: "レビューが必要です"
+"Failing":
+  en: "Failing"
+  zh-TW: "失敗"
+  zh-CN: "失败"
+  ja: "失敗"
+"In Progress":
+  en: "In Progress"
+  zh-TW: "進行中"
+  zh-CN: "进行中"
+  ja: "進行中"
+"Successful":
+  en: "Successful"
+  zh-TW: "成功"
+  zh-CN: "成功"
+  ja: "成功"
+"Failure":
+  en: "Failure"
+  zh-TW: "失敗"
+  zh-CN: "失败"
+  ja: "失敗"
+"Error":
+  en: "Error"
+  zh-TW: "錯誤"
+  zh-CN: "错误"
+  ja: "エラー"
+"Timed Out":
+  en: "Timed Out"
+  zh-TW: "已逾時"
+  zh-CN: "已超时"
+  ja: "タイムアウト"
+"Cancelled":
+  en: "Cancelled"
+  zh-TW: "已取消"
+  zh-CN: "已取消"
+  ja: "キャンセル済み"
+"Action Required":
+  en: "Action Required"
+  zh-TW: "需要處理"
+  zh-CN: "需要处理"
+  ja: "対応が必要"
+"Pending":
+  en: "Pending"
+  zh-TW: "等待中"
+  zh-CN: "等待中"
+  ja: "保留中"
+"Queued":
+  en: "Queued"
+  zh-TW: "排隊中"
+  zh-CN: "排队中"
+  ja: "キュー待ち"
+"Success":
+  en: "Success"
+  zh-TW: "成功"
+  zh-CN: "成功"
+  ja: "成功"
+"Neutral":
+  en: "Neutral"
+  zh-TW: "中性"
+  zh-CN: "中性"
+  ja: "中立"
+"Skipped":
+  en: "Skipped"
+  zh-TW: "已略過"
+  zh-CN: "已跳过"
+  ja: "スキップ"
+"Description":
+  en: "Description"
+  zh-TW: "說明"
+  zh-CN: "说明"
+  ja: "説明"
+"Loading pull request details...":
+  en: "Loading pull request details..."
+  zh-TW: "正在載入 Pull Request 詳細資訊..."
+  zh-CN: "正在加载 Pull Request 详情..."
+  ja: "Pull Request の詳細を読み込み中..."
+"Select a pull request to view details":
+  en: "Select a pull request to view details"
+  zh-TW: "點選項目可檢視詳細資訊與檢查狀態"
+  zh-CN: "点击条目可查看详情和检查状态"
+  ja: "項目をクリックして詳細とチェック結果を表示"
+"Fork PRs cannot be compared with local branches yet.":
+  en: "Fork PRs cannot be compared with local branches yet."
+  zh-TW: "目前無法將 Fork PR 與本機分支進行比較。"
+  zh-CN: "暂不支持将 Fork PR 与本地分支进行比较。"
+  ja: "Fork PR はまだローカルブランチと比較できません。"
+"Fetch origin to compare these branches locally.":
+  en: "Fetch origin to compare these branches locally."
+  zh-TW: "請先擷取 origin 以在本機比較這些分支。"
+  zh-CN: "请先获取 origin 以在本地比较这些分支。"
+  ja: "これらのブランチをローカルで比較するには origin をフェッチしてください。"
+"Comments":
+  en: "Comments"
+  zh-TW: "留言"
+  zh-CN: "评论"
+  ja: "コメント"
+"No comments yet":
+  en: "No comments yet"
+  zh-TW: "目前還沒有留言"
+  zh-CN: "当前还没有评论"
+  ja: "まだコメントはありません"
+"Loading comments...":
+  en: "Loading comments..."
+  zh-TW: "正在載入留言..."
+  zh-CN: "正在加载评论..."
+  ja: "コメントを読み込み中..."
+"Resolved":
+  en: "Resolved"
+  zh-TW: "已解決"
+  zh-CN: "已解决"
+  ja: "解決済み"
+"Open Comment":
+  en: "Open Comment"
+  zh-TW: "開啟留言"
+  zh-CN: "打开评论"
+  ja: "コメントを開く"
+"Open Comment Location":
+  en: "Open Comment Location"
+  zh-TW: "開啟留言位置"
+  zh-CN: "打开评论位置"
+  ja: "コメントの位置を開く"
+"Commented":
+  en: "Commented"
+  zh-TW: "已留言"
+  zh-CN: "已评论"
+  ja: "コメント済み"

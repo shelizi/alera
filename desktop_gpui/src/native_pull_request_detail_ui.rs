@@ -1,0 +1,530 @@
+//! In-app read-only GitHub Pull Request details view with grouped checks and branch compare.
+use super::*;
+use alera_gpui_desktop::pull_request_monitor::{
+    self as monitor, CheckGroup, PullRequestCheck, PullRequestDetails, ReviewDecision,
+};
+
+fn check_group_color(group: CheckGroup) -> u32 {
+    match group {
+        CheckGroup::Failing => 0xe66b6b,
+        CheckGroup::InProgress => AGENT_WAITING,
+        CheckGroup::Successful => AGENT_DONE,
+    }
+}
+
+fn review_decision_color(decision: ReviewDecision) -> u32 {
+    match decision {
+        ReviewDecision::Approved => AGENT_DONE,
+        ReviewDecision::ChangesRequested => 0xe66b6b,
+        ReviewDecision::ReviewRequired => AGENT_WAITING,
+    }
+}
+
+impl Workbench {
+    pub(super) fn open_pull_request_detail(&mut self, number: u64, cx: &mut Context<Self>) {
+        self.reset_pull_request_list_for_workspace();
+        let switching = self.pull_request_ui.selected_number != Some(number);
+        self.pull_request_ui.selected_number = Some(number);
+        if switching {
+            self.pull_request_ui.detail = None;
+            self.pull_request_ui.collapsed_check_groups.clear();
+            self.pull_request_ui.comments.clear();
+            self.pull_request_ui.comments_error = None;
+            self.pull_request_ui.comments_loaded = false;
+        }
+        self.pull_request_ui.detail_error = None;
+        self.pull_request_ui.detail_loading = true;
+        self.pull_request_ui.detail_request =
+            self.pull_request_ui.detail_request.wrapping_add(1);
+        let request = self.pull_request_ui.detail_request;
+        let generation = self.workspace_generation;
+        let root = self.model.root().to_path_buf();
+        self.refresh_pull_request_comments(number, cx);
+        cx.notify();
+        cx.spawn(async move |owner, cx| {
+            let result = cx
+                .background_spawn(async move { monitor::fetch_pull_request_details(&root, number) })
+                .await;
+            let _ = owner.update(cx, |view, cx| {
+                if view.workspace_generation != generation
+                    || view.pull_request_ui.detail_request != request
+                    || view.pull_request_ui.selected_number != Some(number)
+                {
+                    return;
+                }
+                view.pull_request_ui.detail_loading = false;
+                match result {
+                    Ok(details) => {
+                        view.pull_request_ui.detail = Some(details);
+                        view.pull_request_ui.detail_error = None;
+                    }
+                    Err(error) => {
+                        view.pull_request_ui.detail = None;
+                        view.pull_request_ui.detail_error = Some(error);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn close_pull_request_detail(&mut self, cx: &mut Context<Self>) {
+        self.pull_request_ui.selected_number = None;
+        self.pull_request_ui.detail_loading = false;
+        self.pull_request_ui.detail_request =
+            self.pull_request_ui.detail_request.wrapping_add(1);
+        self.pull_request_ui.detail = None;
+        self.pull_request_ui.detail_error = None;
+        self.pull_request_ui.collapsed_check_groups.clear();
+        self.pull_request_ui.comments_loading = false;
+        self.pull_request_ui.comments_request =
+            self.pull_request_ui.comments_request.wrapping_add(1);
+        self.pull_request_ui.comments.clear();
+        self.pull_request_ui.comments_error = None;
+        self.pull_request_ui.comments_loaded = false;
+        cx.notify();
+    }
+
+    fn toggle_check_group(&mut self, group: CheckGroup, cx: &mut Context<Self>) {
+        if !self.pull_request_ui.collapsed_check_groups.remove(&group) {
+            self.pull_request_ui.collapsed_check_groups.insert(group);
+        }
+        cx.notify();
+    }
+
+    fn compare_pull_request_branches(
+        &mut self,
+        base: String,
+        head: String,
+        beside: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.start_branch_range_tab(base, head, None, None, cx) {
+            return;
+        }
+        if beside {
+            if let Some(instance) = self.active_branch_range_tab {
+                let identity = WorkbenchTabIdentity::GitBranchCompare(instance);
+                self.move_non_editor_tab_beside(&identity, cx);
+            }
+        }
+    }
+
+    pub(super) fn render_pull_request_detail_panel(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        self.reset_pull_request_list_for_workspace();
+        let locale = self.settings_menu_locale;
+        let number = self.pull_request_ui.selected_number.unwrap_or(0);
+        let loading = self.pull_request_ui.detail_loading;
+        let error = self.pull_request_ui.detail_error.clone();
+        let detail = self.pull_request_ui.detail.clone();
+        let collapsed = self.pull_request_ui.collapsed_check_groups.clone();
+        let fallback_url = detail
+            .as_ref()
+            .map(|item| item.url.clone())
+            .or_else(|| {
+                self.pull_request_ui
+                    .list_items
+                    .iter()
+                    .find(|item| item.number == number)
+                    .map(|item| item.url.clone())
+            })
+            .or_else(|| self.review_browser_url.clone());
+
+        div()
+            .id("right-pr-detail-panel")
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .overflow_hidden()
+            .child(
+                div()
+                    .h(px(SECTION_HEADER_HEIGHT))
+                    .px_2()
+                    .border_b_1()
+                    .border_color(rgb(BORDER))
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .flex_shrink_0()
+                    .child(
+                        icon_button(
+                            "pr-detail-back",
+                            UiIcon::ChevronLeft,
+                            tr(locale, "Back"),
+                            false,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.close_pull_request_detail(cx);
+                        })),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .truncate()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(format!("#{number}")),
+                    )
+                    .child(
+                        icon_button(
+                            "pr-detail-refresh",
+                            UiIcon::Refresh,
+                            tr(locale, "Refresh"),
+                            loading,
+                        )
+                        .disabled(loading || number == 0)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.open_pull_request_detail(number, cx);
+                        })),
+                    ),
+            )
+            .child(
+                div()
+                    .id("pr-detail-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .overflow_y_scroll()
+                    .p_3()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .when(loading && detail.is_none(), |body| {
+                        body.child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(MUTED))
+                                .child(tr(locale, "Loading pull request details...")),
+                        )
+                    })
+                    .when_some(error, |body, message| {
+                        let open_url = fallback_url.clone();
+                        body.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(div().text_xs().text_color(rgb(MUTED)).child(message))
+                                .when_some(open_url, |box_div, url| {
+                                    box_div.child(
+                                        native_components::action_button(
+                                            "pr-detail-error-open-browser",
+                                            tr(locale, "Open In Browser"),
+                                            true,
+                                            false,
+                                        )
+                                        .on_click(cx.listener(move |_, _, _, cx| {
+                                            cx.open_url(&url);
+                                        })),
+                                    )
+                                }),
+                        )
+                    })
+                    .when_some(detail, |body, details| {
+                        body.child(self.render_pr_detail_content(details, &collapsed, cx))
+                    }),
+            )
+            .into_any_element()
+    }
+
+    fn render_pr_detail_content(
+        &self,
+        details: PullRequestDetails,
+        collapsed: &std::collections::BTreeSet<CheckGroup>,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        let state_color = pr_state_color(details.state);
+        let branch_line = format!(
+            "{} · {} -> {}{}",
+            details.author,
+            details.head_ref,
+            details.base_ref,
+            if details.head_is_same_repo {
+                ""
+            } else {
+                " (fork)"
+            }
+        );
+        let open_url = details.url.clone();
+        let stats_line = format!(
+            "+{} -{} · {} {}",
+            details.additions,
+            details.deletions,
+            details.changed_files,
+            tr(locale, "Files changed")
+        );
+        let checks_heading = if details.checks.is_empty() {
+            tr(locale, "Checks").to_owned()
+        } else {
+            format!("{} ({})", tr(locale, "Checks"), details.checks.len())
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(rgb(state_color))
+                                    .child(tr(locale, details.state.label())),
+                            )
+                            .when_some(details.review_decision, |row, decision| {
+                                row.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(rgb(review_decision_color(decision)))
+                                        .child(tr(locale, decision.label())),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgb(TEXT))
+                            .child(details.title),
+                    )
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(branch_line))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(stats_line)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        native_components::action_button(
+                            "pr-detail-open-browser",
+                            tr(locale, "Open In Browser"),
+                            true,
+                            false,
+                        )
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.open_url(&open_url);
+                        })),
+                    )
+                    .when_some(details.compare_refs.clone(), |row, (base, head)| {
+                        let base_beside = base.clone();
+                        let head_beside = head.clone();
+                        row.child(
+                            native_components::action_button(
+                                "pr-detail-compare",
+                                tr(locale, "Compare Branches"),
+                                false,
+                                false,
+                            )
+                            .on_click(cx.listener(
+                                move |this, event: &gpui::ClickEvent, _, cx| {
+                                    let beside = Self::is_open_beside_modifier(&event.modifiers());
+                                    this.compare_pull_request_branches(
+                                        base.clone(),
+                                        head.clone(),
+                                        beside,
+                                        cx,
+                                    );
+                                },
+                            )),
+                        )
+                        .child(
+                            icon_button(
+                                "pr-detail-compare-beside",
+                                UiIcon::PanelRight,
+                                tr(locale, "Open in Other Pane"),
+                                false,
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.compare_pull_request_branches(
+                                    base_beside.clone(),
+                                    head_beside.clone(),
+                                    true,
+                                    cx,
+                                );
+                            })),
+                        )
+                    }),
+            )
+            .when_some(details.compare_hint, |col, hint| {
+                col.child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, hint)))
+            })
+            .when(!details.body.is_empty(), |col| {
+                col.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(rgb(MUTED))
+                                .child(tr(locale, "Description")),
+                        )
+                        .child(
+                            div()
+                                .p_2()
+                                .border_1()
+                                .border_color(rgb(BORDER))
+                                .rounded_md()
+                                .bg(rgb(PANEL))
+                                .text_xs()
+                                .text_color(rgb(TEXT))
+                                .child(details.body),
+                        ),
+                )
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgb(MUTED))
+                            .child(checks_heading),
+                    )
+                    .child(self.render_pr_checks(&details.checks, collapsed, cx)),
+            )
+            .child(self.render_pr_comments_section(cx))
+            .into_any_element()
+    }
+
+    fn render_pr_checks(
+        &self,
+        checks: &[PullRequestCheck],
+        collapsed: &std::collections::BTreeSet<CheckGroup>,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        if checks.is_empty() {
+            return div()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .child(tr(locale, "No checks reported"))
+                .into_any_element();
+        }
+        let mut container = div().flex().flex_col().gap_1();
+        for group in CheckGroup::ALL {
+            let group_checks: Vec<_> = checks.iter().filter(|check| check.group == group).collect();
+            if group_checks.is_empty() {
+                continue;
+            }
+            let is_collapsed = collapsed.contains(&group);
+            let group_color = check_group_color(group);
+            let chevron = if is_collapsed {
+                UiIcon::ChevronRight
+            } else {
+                UiIcon::ChevronDown
+            };
+            let group_id = match group {
+                CheckGroup::Failing => "pr-checks-group-failing",
+                CheckGroup::InProgress => "pr-checks-group-in-progress",
+                CheckGroup::Successful => "pr-checks-group-successful",
+            };
+            let header = div()
+                .id(group_id)
+                .px_1()
+                .py_1()
+                .flex()
+                .items_center()
+                .gap_1()
+                .cursor_pointer()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .child(icon(chevron, 14., MUTED))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(format!("{} ({})", tr(locale, group.label()), group_checks.len())),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.toggle_check_group(group, cx);
+                }));
+            container = container.child(header);
+            if is_collapsed {
+                continue;
+            }
+            for (index, check) in group_checks.into_iter().enumerate() {
+                let row_id = (group_id, index);
+                let check_url = check.url.clone();
+                let clickable = check_url.is_some();
+                let name = check.name.clone();
+                let status = tr(locale, check.status_label);
+                let tooltip = if clickable {
+                    format!("{name} ({status})\n{}", tr(locale, "Open Check"))
+                } else {
+                    format!("{name} ({status})")
+                };
+                let mut row = div()
+                    .id(row_id)
+                    .px_2()
+                    .py_1()
+                    .border_1()
+                    .border_color(rgb(BORDER))
+                    .rounded_sm()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tooltip.clone())
+                            .build(window, cx)
+                    })
+                    .child(
+                        div()
+                            .w(px(6.))
+                            .h(px(6.))
+                            .rounded_full()
+                            .bg(rgb(group_color))
+                            .flex_shrink_0(),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_xs()
+                            .text_color(rgb(TEXT))
+                            .child(name),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_xs()
+                            .text_color(rgb(group_color))
+                            .child(status),
+                    );
+                if let Some(url) = check_url {
+                    row = row.cursor_pointer().on_click(cx.listener(move |_, _, _, cx| {
+                        cx.open_url(&url);
+                    }));
+                }
+                container = container.child(row);
+            }
+        }
+        container.into_any_element()
+    }
+}
