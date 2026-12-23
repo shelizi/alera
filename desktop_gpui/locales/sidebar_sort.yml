@@ -65,3 +65,18 @@ _version: 2
   zh-TW: "無法儲存排序設定"
   zh-CN: "无法保存排序设置"
   ja: "並び順設定を保存できませんでした"
+"Show Agents As List":
+  en: "Show Agents As List"
+  zh-TW: "以列表顯示 Agent"
+  zh-CN: "以列表显示 Agent"
+  ja: "Agent を一覧で表示"
+"Show Agent Runs":
+  en: "Show Agent Runs"
+  zh-TW: "顯示 Agent 執行"
+  zh-CN: "显示 Agent 执行"
+  ja: "Agent の実行を表示"
+"Hide Agent Runs":
+  en: "Hide Agent Runs"
+  zh-TW: "隱藏 Agent 執行"
+  zh-CN: "隐藏 Agent 执行"
+  ja: "Agent の実行を非表示"

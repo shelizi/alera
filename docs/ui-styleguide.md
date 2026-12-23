@@ -85,6 +85,7 @@ Motion:
 - Default Material button shape uses `radiusLg`.
 - Default Material button minimum height is `34`.
 - Confirmation dialogs use equal-width secondary and primary footer actions.
+- Sidebar agents show as one icon per agent below the workspace name, without a cap: extra icons wrap onto further lines. A status badge marks waiting, blocked, interrupted, working and unread completed runs; a viewed completion has no badge. Clicking an icon opens that agent's tab, and the trailing chevron opens the detailed rows. `Show Agents As List` in View Options replaces the icons with one row per agent.
 
 ## Surface Model
 

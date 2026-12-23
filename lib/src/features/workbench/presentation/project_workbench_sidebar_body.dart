@@ -330,6 +330,7 @@ class const _SidebarBody({
             activeTabId: state.activeTabIdByWorkspace[row.workspace.id],
             showProject: row.showProjectChip,
             expanded: row.expanded,
+            showAgentsAsList: state.viewPrefs.showAgentsAsList,
             visibleChildCount: row.visibleChildCount,
             childrenCollapsed: row.childrenCollapsed,
             isPinnedCopy: row.isPinnedCopy,

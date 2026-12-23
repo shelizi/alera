@@ -33,34 +33,26 @@ class _AgentRunRowState extends ConsumerState<_AgentRunRow> {
         (settings) => settings.agents.showTaskSummariesInSidebar,
       ),
     );
-    final groupLabel = context.tr(workspaceAgentGroupLabel(widget.displayKind));
-    final presentation = agentSessionPresentation(
-      showTaskSummaries: showTaskSummaries,
+    final (:description, :tooltip, :progress) = _agentRunText(
+      context,
       tab: widget.tab,
       status: widget.status,
+      displayKind: widget.displayKind,
+      showTaskSummaries: showTaskSummaries,
       showTabTitle: showTabTitle,
     );
-    final description =
-        presentation?.taskTitle ??
-        _agentRunDescription(
-          widget.status,
-          displayKind: widget.displayKind,
-          groupLabel: groupLabel,
-        );
-    final progress = presentation?.progress ?? '';
-    final tooltip = presentation != null
-        ? agentSessionTooltip(
-            presentation,
-            (label) => context.tr(label),
-            stateLabel: groupLabel,
-          )
-        : description;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
-        onSecondaryTapDown: (details) =>
-            unawaited(_openContextMenu(context, details.globalPosition)),
+        onSecondaryTapDown: (details) => unawaited(
+          _openAgentRunContextMenu(
+            context,
+            ref,
+            tab: widget.tab,
+            globalPosition: details.globalPosition,
+          ),
+        ),
         child: AnimatedContainer(
           width: .infinity,
           duration: AleraTokens.durationFast,
@@ -192,42 +184,99 @@ class _AgentRunRowState extends ConsumerState<_AgentRunRow> {
       ),
     );
   }
+}
 
-  Future<void> _openContextMenu(
-    BuildContext context,
-    Offset globalPosition,
-  ) async {
-    if (ref.read(agentTitleAvailableProvider).value != true) {
-      return;
-    }
-    final overlay =
-        Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
-    final selected = await showMenu<String>(
-      context: context,
-      position: RelativeRect.fromRect(
-        Rect.fromPoints(globalPosition, globalPosition),
-        Offset.zero & overlay.size,
-      ),
-      items: <PopupMenuEntry<String>>[
+typedef _AgentRunText = ({String description, String tooltip, String progress});
+
+/// The detailed row and the icon strip describe a run with the same text.
+_AgentRunText _agentRunText(
+  BuildContext context, {
+  required WorkspaceTabRecord tab,
+  required AgentStatusEntry status,
+  required WorkspaceAgentGroupKind displayKind,
+  required bool showTaskSummaries,
+  required bool showTabTitle,
+}) {
+  final groupLabel = context.tr(workspaceAgentGroupLabel(displayKind));
+  final presentation = agentSessionPresentation(
+    showTaskSummaries: showTaskSummaries,
+    tab: tab,
+    status: status,
+    showTabTitle: showTabTitle,
+  );
+  final description =
+      presentation?.taskTitle ??
+      _agentRunDescription(
+        status,
+        displayKind: displayKind,
+        groupLabel: groupLabel,
+      );
+  return (
+    description: description,
+    tooltip: presentation == null
+        ? description
+        : agentSessionTooltip(
+            presentation,
+            (label) => context.tr(label),
+            stateLabel: groupLabel,
+          ),
+    progress: presentation?.progress ?? '',
+  );
+}
+
+/// [onClose] adds a close action for surfaces without their own close button.
+Future<void> _openAgentRunContextMenu(
+  BuildContext context,
+  WidgetRef ref, {
+  required WorkspaceTabRecord tab,
+  required Offset globalPosition,
+  VoidCallback? onClose,
+}) async {
+  final titlesAvailable = ref.read(agentTitleAvailableProvider).value == true;
+  if (!titlesAvailable && onClose == null) {
+    return;
+  }
+  final overlay =
+      Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
+  final selected = await showMenu<String>(
+    context: context,
+    position: RelativeRect.fromRect(
+      Rect.fromPoints(globalPosition, globalPosition),
+      Offset.zero & overlay.size,
+    ),
+    items: <PopupMenuEntry<String>>[
+      if (titlesAvailable)
         AleraDropdownEntry<String>(
           value: 'generateTitle',
-          label: agentTitleActionLabel(widget.tab.payload),
-          enabled: !isAgentTitleGenerating(widget.tab.payload),
+          label: agentTitleActionLabel(tab.payload),
+          enabled: !isAgentTitleGenerating(tab.payload),
           leading: const Icon(AleraIcons.ai, size: 16),
         ),
-      ],
+      if (onClose != null)
+        const AleraDropdownEntry<String>(
+          value: 'close',
+          label: 'Close Terminal',
+          leading: Icon(AleraIcons.close, size: 16),
+        ),
+    ],
+  );
+  if (!context.mounted) {
+    return;
+  }
+  if (selected == 'close') {
+    onClose?.call();
+    return;
+  }
+  if (selected != 'generateTitle') {
+    return;
+  }
+  try {
+    await ref.read(agentTitleServiceProvider).generate(tab);
+  } on Object catch (error) {
+    AleraToast.publish(
+      message: 'Could not generate title: $error',
+      tone: .error,
     );
-    if (selected != 'generateTitle' || !context.mounted) {
-      return;
-    }
-    try {
-      await ref.read(agentTitleServiceProvider).generate(widget.tab);
-    } on Object catch (error) {
-      AleraToast.publish(
-        message: 'Could not generate title: $error',
-        tone: .error,
-      );
-    }
   }
 }
 

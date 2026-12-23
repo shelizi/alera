@@ -50,6 +50,7 @@ mod native_workbench_search_render;
 mod native_workbench_window_setup;
 mod native_project_sidebar_ui;
 mod native_project_sidebar_modal_ui;
+mod native_sidebar_agent_icons;
 mod native_sidebar_view_options;
 mod native_review_links;
 mod native_settings_catalog_ui;
@@ -8885,6 +8886,7 @@ impl Workbench {
             context_is_references: self.right_sidebar_view == RightSidebarView::References,
             context_is_pull_requests: self.right_sidebar_view == RightSidebarView::PullRequests,
             context_is_agent_context: self.right_sidebar_view == RightSidebarView::AgentContext,
+            agents_as_list: self.sidebar_view_options.agents_as_list,
         }
     }
 
@@ -8933,6 +8935,7 @@ impl Workbench {
         if self.sidebar_resize_drag.is_none() && !self.sidebar_save_busy {
             self.projects_sidebar_collapsed = settings.sidebar_layout.projects_collapsed;
             self.projects_sidebar_width = settings.sidebar_layout.projects_width;
+            self.sidebar_view_options.agents_as_list = settings.sidebar_layout.agents_as_list;
             self.right_sidebar_visible = settings.sidebar_layout.context_visible;
             self.right_sidebar_width = settings.sidebar_layout.context_width;
             self.right_sidebar_view = if settings.sidebar_layout.context_is_agent_context {
@@ -19455,7 +19458,9 @@ fn main() {
                             project_tree_request: 0,
                             collapsed_project_roots: HashSet::new(),
                             collapsed_worktree_paths: HashSet::new(),
-                            sidebar_view_options: Default::default(),
+                            sidebar_view_options: native_sidebar_view_options::SidebarViewOptions::new(
+                                native_settings.sidebar_layout.agents_as_list,
+                            ),
                             sidebar_back: VecDeque::new(),
                             sidebar_forward: VecDeque::new(),
                             show_recent_workspaces: false,

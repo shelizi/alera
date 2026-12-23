@@ -227,6 +227,23 @@ void main() {
       expect(_activeDot(), findsOneWidget);
     });
 
+    testWidgets('toggles agents between icons and a list', (tester) async {
+      final controller = _ViewOptionsTestController(
+        WorkbenchState(projects: <Project>[_project('project-1', 'Alera')]),
+      );
+
+      await _pumpButton(tester, controller);
+      await tester.tap(_viewOptionsButton());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show Agents As List'));
+      await tester.pumpAndSettle();
+      expect(controller.state.viewPrefs.showAgentsAsList, isTrue);
+
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(_activeDot(), findsNothing);
+    });
+
     testWidgets('available project rows animate their hover state', (
       tester,
     ) async {
@@ -393,6 +410,13 @@ class _ViewOptionsTestController(final WorkbenchState _seed)
   void setShowActiveWorkspacesOnly(bool show) {
     state = state.copyWith(
       viewPrefs: state.viewPrefs.copyWith(showActiveWorkspacesOnly: show),
+    );
+  }
+
+  @override
+  void setShowAgentsAsList(bool show) {
+    state = state.copyWith(
+      viewPrefs: state.viewPrefs.copyWith(showAgentsAsList: show),
     );
   }
 

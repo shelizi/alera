@@ -95,6 +95,10 @@ Use **Choose Worktree** to bookmark an exact registered local Project/Worktree f
 
 **Import Classic Bots** copies a compatible snapshot to an empty GPUI profile when it finds Classic metadata for the same Runtime Host directory. GPUI and Classic write separate Bot metadata files to prevent one app overwriting the other. Their Host sessions are shared, not their copies of Bot notes or bookmarks.
 
+## Sidebar agent icons
+
+Each running session shows as one icon below its worktree, with no limit: icons wrap onto further lines as the sidebar narrows. A badge marks working, waiting, blocked, interrupted and unread completed agents. Click an icon to open that session, hover it for the title and state, and use the chevron to open the detailed rows. **Projects → View Options → Show Agents As List** keeps one row per agent instead; that choice is saved with the GPUI sidebar layout.
+
 ## Host-backed Project Settings editing (S07/S08)
 
 **Settings → Projects → Project Settings** reads the selected registered

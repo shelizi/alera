@@ -44,6 +44,8 @@ pub enum SidebarVirtualKind {
     Project { group: usize },
     Section { group: usize, workspace: usize },
     Workspace { group: usize, workspace: usize },
+    /// One wrapped line of agent icons: agents `start..end` of the workspace.
+    AgentIcons { group: usize, workspace: usize, start: usize, end: usize },
     Agent { group: usize, workspace: usize, agent: usize },
     Error { group: usize },
 }
@@ -60,14 +62,37 @@ pub fn sidebar_section_title(row: &SidebarWorktreeRow) -> Option<&str> {
     })
 }
 
+pub const SIDEBAR_AGENT_ICON_CELL: f32 = 24.0;
+/// Panel padding, right border and the expand chevron beside the icon lines.
+const SIDEBAR_AGENT_ICON_CHROME: f32 = 16.0 + 1.0 + SIDEBAR_AGENT_ICON_CELL;
+
+/// Left inset shared by a workspace's agent icon lines and detailed rows.
+pub fn sidebar_agent_indent(depth: usize) -> f32 {
+    24.0 + depth.min(8) as f32 * 12.0
+}
+
+pub fn sidebar_agent_icons_per_line(sidebar_width: f32, depth: usize) -> usize {
+    let available = sidebar_width - SIDEBAR_AGENT_ICON_CHROME - sidebar_agent_indent(depth);
+    ((available / SIDEBAR_AGENT_ICON_CELL).floor() as usize).max(1)
+}
+
+/// How one workspace's agents are laid out below its row.
+pub struct SidebarAgentLayout {
+    /// Whether each agent has an inline summary, in display order.
+    pub summaries: Vec<bool>,
+    /// Icon line capacity, or `None` when only detailed rows are shown.
+    pub icons_per_line: Option<usize>,
+    pub detailed_rows: bool,
+}
+
 /// Preserve full logical ordering and exact identities independently of UI realization.
-pub fn append_sidebar_virtual_group<I: IntoIterator<Item = bool>>(
+pub fn append_sidebar_virtual_group(
     output: &mut Vec<SidebarVirtualRow>,
     group: usize,
     collapsed: bool,
     has_error: bool,
     workspaces: &[(SidebarWorktreeRow, bool)],
-    mut agent_summaries: impl FnMut(&std::path::Path) -> I,
+    mut agent_layout: impl FnMut(&SidebarWorktreeRow) -> SidebarAgentLayout,
 ) {
     let mut push = |kind, height| output.push(SidebarVirtualRow { kind, height });
     push(SidebarVirtualKind::Project { group }, 36);
@@ -77,8 +102,18 @@ pub fn append_sidebar_virtual_group<I: IntoIterator<Item = bool>>(
                 push(SidebarVirtualKind::Section { group, workspace }, 22);
             }
             push(SidebarVirtualKind::Workspace { group, workspace }, 28);
-            for (agent, summary) in agent_summaries(&row.entry.path).into_iter().enumerate() {
-                push(SidebarVirtualKind::Agent { group, workspace, agent }, if summary { 44 } else { 28 });
+            let layout = agent_layout(row);
+            if let Some(per_line) = layout.icons_per_line {
+                let count = layout.summaries.len();
+                for start in (0..count).step_by(per_line.max(1)) {
+                    let end = (start + per_line.max(1)).min(count);
+                    push(SidebarVirtualKind::AgentIcons { group, workspace, start, end }, 26);
+                }
+            }
+            if layout.detailed_rows {
+                for (agent, summary) in layout.summaries.into_iter().enumerate() {
+                    push(SidebarVirtualKind::Agent { group, workspace, agent }, if summary { 44 } else { 28 });
+                }
             }
         }
     }
@@ -915,6 +950,38 @@ mod tests {
         assert_eq!(visible(&HashSet::new()).len(), rows.len());
     }
 
+    fn detailed_agents() -> SidebarAgentLayout {
+        SidebarAgentLayout { summaries: vec![false, true], icons_per_line: None, detailed_rows: true }
+    }
+
+    #[test]
+    fn agent_icons_wrap_without_a_cap_and_precede_expanded_rows() {
+        let rows = vec![SidebarWorktreeRow { entry: git_entry("main", true), depth: 0, section_header: None }];
+        let visible: Vec<_> = visible_worktree_rows(rows, &HashSet::new()).collect();
+        let project = |detailed_rows| {
+            let mut output = Vec::new();
+            append_sidebar_virtual_group(&mut output, 0, false, false, &visible, |_| SidebarAgentLayout {
+                summaries: vec![false; 11], icons_per_line: Some(4), detailed_rows,
+            });
+            output.into_iter().skip(2).map(|row| row.kind).collect::<Vec<_>>()
+        };
+        let lines: Vec<_> = [(0, 4), (4, 8), (8, 11)].into_iter()
+            .map(|(start, end)| SidebarVirtualKind::AgentIcons { group: 0, workspace: 0, start, end })
+            .collect();
+        assert_eq!(project(false), lines);
+        let expanded = project(true);
+        assert_eq!(expanded[..3], lines);
+        assert_eq!(expanded.len(), 3 + 11);
+        assert_eq!(expanded[3], SidebarVirtualKind::Agent { group: 0, workspace: 0, agent: 0 });
+    }
+
+    #[test]
+    fn agent_icon_capacity_follows_width_and_depth_but_never_reaches_zero() {
+        assert_eq!(sidebar_agent_icons_per_line(315.0, 0), 10);
+        assert_eq!(sidebar_agent_icons_per_line(315.0, 2), 9);
+        assert_eq!(sidebar_agent_icons_per_line(40.0, 8), 1);
+    }
+
     #[test]
     fn virtual_projection_preserves_order_sections_and_agent_heights() {
         let rows = vec![
@@ -924,7 +991,7 @@ mod tests {
         ];
         let visible: Vec<_> = visible_worktree_rows(rows.clone(), &HashSet::new()).collect();
         let mut projection = Vec::new();
-        append_sidebar_virtual_group(&mut projection, 3, false, true, &visible, |_| [false, true]);
+        append_sidebar_virtual_group(&mut projection, 3, false, true, &visible, |_| detailed_agents());
         assert_eq!(projection.len(), 12);
         assert_eq!(projection[0], SidebarVirtualRow { kind: SidebarVirtualKind::Project { group: 3 }, height: 36 });
         assert_eq!(projection[1].kind, SidebarVirtualKind::Section { group: 3, workspace: 0 });
@@ -936,10 +1003,10 @@ mod tests {
         assert_eq!(visible.iter().map(|(row, _)| row.entry.path.as_path()).collect::<Vec<_>>(),
             [std::path::Path::new("main"), std::path::Path::new("sibling")]);
         projection.clear();
-        append_sidebar_virtual_group(&mut projection, 3, false, false, &visible, |_| [false, true]);
+        append_sidebar_virtual_group(&mut projection, 3, false, false, &visible, |_| detailed_agents());
         assert_eq!(projection.len(), 8);
         projection.clear();
-        append_sidebar_virtual_group(&mut projection, 3, true, true, &visible, |_| -> [bool; 0] { panic!("collapsed project must not traverse agents") });
+        append_sidebar_virtual_group(&mut projection, 3, true, true, &visible, |_| -> SidebarAgentLayout { panic!("collapsed project must not traverse agents") });
         assert_eq!(projection.len(), 2);
     }
 

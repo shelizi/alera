@@ -68,6 +68,9 @@ pub struct NativeSidebarLayout {
     /// Optional context tab for older Native settings snapshots.
     #[serde(default)]
     pub context_is_agent_context: bool,
+    /// Omitted at its default so older GPUI versions can still read the file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub agents_as_list: bool,
 }
 
 impl Default for NativeSidebarLayout {
@@ -82,6 +85,7 @@ impl Default for NativeSidebarLayout {
             context_is_references: false,
             context_is_pull_requests: false,
             context_is_agent_context: false,
+            agents_as_list: false,
         }
     }
 }
@@ -1506,6 +1510,7 @@ mod tests {
             context_is_references: false,
             context_is_pull_requests: false,
             context_is_agent_context: false,
+            agents_as_list: true,
         };
         let result = store
             .compare_and_set_sidebar_layout(&initial, &next)

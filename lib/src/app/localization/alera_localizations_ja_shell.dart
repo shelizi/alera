@@ -176,6 +176,7 @@ const Map<String, String> _japaneseShell = <String, String>{
   'Done (Unread)': '完了（未読）',
   'Show Agent Runs': 'Agent の実行を表示',
   'Hide Agent Runs': 'Agent の実行を非表示',
+  'Show Agents As List': 'Agent を一覧で表示',
   'Copy Commit Hash': 'Commit ハッシュをコピー',
   'Copy Commit Subject': 'Commit の件名をコピー',
   'Add Tag…': 'タグを追加…',
