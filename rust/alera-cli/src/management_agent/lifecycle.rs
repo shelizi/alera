@@ -7,6 +7,8 @@ use super::*;
 const IDLE_RECLAIM: Duration = Duration::from_secs(10 * 60);
 /// How soon a conversation that was not closable is looked at again.
 const RECLAIM_RETRY: Duration = Duration::from_secs(60);
+/// Agents read their instructions when a conversation is loaded.
+const RELOAD_AFTER: Duration = Duration::from_secs(1);
 const MAX_CHOICE_FILE_BYTES: u64 = 64 * 1024;
 
 impl State {
@@ -55,6 +57,18 @@ impl ManagementAgent {
             .ok_or(ManagerError::Busy)?;
         oldest.request_stop();
         Ok(())
+    }
+
+    /// New instructions only reach an Agent when it loads the conversation, so
+    /// one that started earlier is closed as soon as it is idle. The next
+    /// message opens it again.
+    pub fn reload_instructions(&self, id: &str, changed: std::time::SystemTime) {
+        let Some(run) = self.named.get(id).filter(|_| self.named_is_active(id)) else {
+            return;
+        };
+        if state(&run.shared).started_at < changed {
+            reclaim_after(&run.shared, &run.commands, RELOAD_AFTER);
+        }
     }
 
     /// Archiving closes an idle adapter first. A live turn is never cut off.
@@ -125,13 +139,15 @@ fn reclaim_after(shared: &Shared, commands: &mpsc::Sender<Command>, idle: Durati
 
 /// Explicit model and mode choices live beside, not inside, the conversation
 /// folder: the Agent works in that folder and must not pick its own mode.
-pub(super) fn choice_file(conversation: &Path) -> Option<PathBuf> {
-    let name = conversation.file_name()?.to_str()?;
+pub(super) fn choice_file(folder: &Path, session: &str) -> Option<PathBuf> {
+    let mut runtime = folder.parent()?;
+    if runtime.ends_with(crate::management_bot_instructions::BOTS) {
+        runtime = runtime.parent()?;
+    }
     Some(
-        conversation
-            .parent()?
+        runtime
             .join("management-agent-choices")
-            .join(format!("{name}.json")),
+            .join(format!("management-agent-{session}.json")),
     )
 }
 
@@ -283,7 +299,9 @@ mod tests {
     fn choices_are_kept_outside_the_agent_folder() {
         let root = tempfile::tempdir().unwrap();
         let conversation = root.path().join("management-agent-x");
-        let path = choice_file(&conversation).unwrap();
+        let path = choice_file(&conversation, "x").unwrap();
+        let shared = root.path().join("bots").join("some-bot");
+        assert_eq!(choice_file(&shared, "x").unwrap(), path);
         assert!(!path.starts_with(&conversation));
         assert!(read_choices(&path).is_empty());
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

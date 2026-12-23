@@ -122,6 +122,7 @@ struct State {
     event_bytes: usize,
     cursor: u64,
     last_activity: tokio::time::Instant,
+    started_at: std::time::SystemTime,
 }
 
 impl State {
@@ -153,6 +154,7 @@ impl State {
             event_bytes: 0,
             cursor: 0,
             last_activity: tokio::time::Instant::now(),
+            started_at: std::time::SystemTime::now(),
         }
     }
 
@@ -738,7 +740,7 @@ impl ManagementAgent {
             self.named.remove(&evict);
         }
         self.make_room()?;
-        let choices = lifecycle::choice_file(&cwd);
+        let choices = lifecycle::choice_file(&cwd, &record.id);
         let run = Self::spawn_run(
             record.provider,
             executable,

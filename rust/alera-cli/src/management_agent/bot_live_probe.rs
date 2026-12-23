@@ -1,7 +1,7 @@
 //! Explicit live check with installed adapters: can an Agent use the memory of
 //! its Bot, and when does it notice a new purpose?
 use super::*;
-use crate::management_bot_instructions::BotInstructions;
+use crate::management_bot_instructions::{conversation_folder, BotInstructions};
 
 struct Reply {
     text: String,
@@ -62,22 +62,22 @@ async fn installed_agent_uses_bot_memory_and_purpose() {
         .into_iter()
         .find(|p| json!(p) == json!(std::env::var("ALERA_BOT_PROBE").unwrap()))
         .expect("ALERA_BOT_PROBE names an Agent");
-    let root = tempfile::tempdir().unwrap();
+    // A sandbox may allow the system's temporary folder, unlike a real runtime.
+    let root = tempfile::tempdir_in(std::env::var("ALERA_BOT_PROBE_ROOT").unwrap()).unwrap();
     let runtime = dunce::canonicalize(root.path()).unwrap();
     let id = uuid::Uuid::new_v4().to_string();
     let bot = uuid::Uuid::new_v4().to_string();
-    let cwd = runtime.join(format!("management-agent-{id}"));
-    let write = |word: &str| {
+    let write = |word: &str, unused: bool| {
         BotInstructions::new(
             &bot,
             "Probe",
             &format!("When asked for the purpose word, answer {word}."),
         )
         .unwrap()
-        .write(&runtime, &cwd)
+        .write(&runtime, &id, unused)
         .unwrap()
     };
-    write("COPPER");
+    write("COPPER", true);
     let memory = runtime.join("bots").join(&bot).join("MEMORY.md");
     std::fs::write(&memory, "# Memory\n\n- The memory word is WILLOW.\n").unwrap();
     let store = RuntimeStore::open(&runtime.join("db")).await.unwrap();
@@ -94,7 +94,7 @@ async fn installed_agent_uses_bot_memory_and_purpose() {
                 &record,
                 store.clone(),
                 Some(executable.clone()),
-                cwd.clone(),
+                conversation_folder(&runtime, &id),
                 || {},
             )
             .unwrap();
@@ -107,15 +107,8 @@ async fn installed_agent_uses_bot_memory_and_purpose() {
             )
             .await;
             report["read"] = json!({"text":words.text,"permissions":words.permissions});
-            write("SILVER");
+            let changed = write("SILVER", false);
             if words.permissions.is_empty() {
-                let live = ask(
-                    &owner,
-                    &id,
-                    "Reply only with your purpose word. Do not use tools.",
-                )
-                .await;
-                report["editedWhileRunning"] = json!(live.text);
                 let note = ask(
                     &owner,
                     &id,
@@ -125,6 +118,14 @@ async fn installed_agent_uses_bot_memory_and_purpose() {
                 report["write"] = json!({"permissions":note.permissions,
                     "saved":std::fs::read_to_string(&memory).unwrap().contains("Oslo")});
             }
+            owner.reload_instructions(&id, changed);
+            timeout(Duration::from_secs(30), async {
+                while owner.named_is_active(&id) {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            })
+            .await
+            .expect("an idle Agent reloads after its purpose changed");
         } else {
             let resumed = ask(
                 &owner,

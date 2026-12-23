@@ -2,7 +2,7 @@
 //! is the single live owner. UI selection is never an execution target.
 use super::ServerActor;
 use crate::management_agent::ManagerError;
-use crate::management_bot_instructions::BotInstructions;
+use crate::management_bot_instructions::{conversation_folder, BotInstructions};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::management_acp::ManagementProvider;
 use alera_core::runtime::ManagementSessionRecord;
@@ -356,7 +356,7 @@ impl ServerActor {
                     .adapter_paths
                     .get(&record.provider)
                     .map(PathBuf::from);
-                let cwd = self.runtime_dir.join(format!("management-agent-{id}"));
+                let cwd = conversation_folder(&self.runtime_dir, id);
                 let inbox = self.inbox.clone();
                 let result = self.management_agent.start_named(
                     &record,
@@ -384,18 +384,22 @@ impl ServerActor {
                     purpose,
                 )
                 .ok_or_else(|| HostError::format("Invalid Bot instructions."))?;
-                self.runtime_store
+                let record = self
+                    .runtime_store
                     .management_session(id)
                     .await
                     .map_err(|_| HostError::state("Management session unavailable."))?
                     .ok_or_else(|| HostError::state("Management session not found."))?;
+                let unused = !record.launch_attempted && record.native_session_id.is_none();
                 let runtime = self.runtime_dir.clone();
-                let conversation = runtime.join(format!("management-agent-{id}"));
-                tokio::task::spawn_blocking(move || bot.write(&runtime, &conversation))
-                    .await
-                    .ok()
-                    .and_then(Result::ok)
-                    .ok_or_else(|| HostError::state("Bot instructions could not be saved."))?;
+                let session = id.to_owned();
+                let changed =
+                    tokio::task::spawn_blocking(move || bot.write(&runtime, &session, unused))
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                        .ok_or_else(|| HostError::state("Bot instructions could not be saved."))?;
+                self.management_agent.reload_instructions(id, changed);
                 Ok(json!({"saved":true}))
             }
             "managementAgent.flushHistory" => {
@@ -542,9 +546,7 @@ mod tests {
         const METHOD: &str = "managementAgent.setSessionInstructions";
         let write =
             json!({"managementSessionId":session,"botId":bot,"name":"Scout","purpose":"Watch CI"});
-        let folder = actor
-            .runtime_dir
-            .join(format!("management-agent-{session}"));
+        let folder = actor.runtime_dir.join("bots").join(&bot);
         // The conversation must exist first.
         assert!(actor
             .handle_management_agent_request(1, METHOD, &write)
