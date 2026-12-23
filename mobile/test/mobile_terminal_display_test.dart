@@ -11,6 +11,7 @@ import 'package:alera_mobile/src/features/terminal/domain/mobile_terminal_displa
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_view.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_display_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -179,7 +180,10 @@ void main() {
       await _tap(tester, find.byTooltip('Enter reading mode'));
       expect(_view(tester).terminal, same(terminal));
       expect(_view(tester).readOnly, isTrue);
-      expect(_view(tester).controller!.suspendedPointerInputs, isTrue);
+      expect(_view(tester).controller!.suspendedPointerInputs, isFalse);
+      expect(_view(tester).controller!.pointerInput.inputs, {
+        PointerInput.scroll,
+      });
       expect(find.byTooltip('Send'), findsNothing);
       expect(find.byTooltip('More terminal keys'), findsNothing);
       expect(
@@ -202,6 +206,10 @@ void main() {
       await _tap(tester, find.text('Exit'));
       expect(_view(tester).terminal, same(terminal));
       expect(_view(tester).controller!.suspendedPointerInputs, isFalse);
+      expect(_view(tester).controller!.pointerInput.inputs, {
+        PointerInput.tap,
+        PointerInput.scroll,
+      });
       expect(tester.widget<TextField>(_field).controller!.text, 'not sent');
       expect(terminal.buffer.getText(), contains('live history'));
       expect(client.writes, isEmpty);
@@ -219,7 +227,7 @@ void main() {
       expect(_view(tester).readOnly, isFalse);
       client.emitOutput(
         'session-tab-1',
-        .fromList(utf8.encode('\x1b[?1049h\x1b[?1000h\x1b[?1006hTUI')),
+        .fromList(utf8.encode('\x1b[?1049h\x1b[?1003;1006hTUI')),
       );
       await tester.pumpAndSettle();
       final terminal = _view(tester).terminal;
@@ -227,16 +235,32 @@ void main() {
       await _tap(tester, find.byTooltip('Enter reading mode'));
       expect(_view(tester).hardwareKeyboardOnly, isTrue);
       expect(_view(tester).readOnly, isTrue);
+      expect(_view(tester).controller!.pointerInput.inputs, {
+        PointerInput.scroll,
+      });
       client.writes.clear();
       await tester.tapAt(tester.getCenter(find.byType(TerminalView)));
       await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(client.writes, isEmpty);
+      // Scrolling an alternate-screen TUI still routes wheel reports in reading mode.
+      await tester.drag(
+        find.byType(TerminalView),
+        const Offset(0, 220),
+        kind: PointerDeviceKind.touch,
+      );
+      await tester.pumpAndSettle();
+      final scrollPayload = client.writes.map(utf8.decode).join();
+      expect(scrollPayload, contains('\x1b[<64;'));
       await _tap(tester, find.text('Exit'));
       expect(_view(tester).terminal, same(terminal));
       expect(_view(tester).readOnly, isFalse);
       expect(_view(tester).controller!.suspendedPointerInputs, isFalse);
+      expect(_view(tester).controller!.pointerInput.inputs, {
+        PointerInput.tap,
+        PointerInput.scroll,
+      });
       expect(find.byTooltip('Switch To Compose Input'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },

@@ -829,7 +829,14 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
 
   void _applyReadingInputPolicy() {
     _focusNode.canRequestFocus = widget.active && !widget.reading;
-    _controller.setSuspendPointerInput(widget.reading || !widget.active);
+    _controller.setSuspendPointerInput(!widget.active);
+    // Reading mode blocks taps and keyboard input while keeping wheel scroll
+    // routing active so alternate-screen TUIs can still scroll their history.
+    _controller.setPointerInputs(
+      widget.reading
+          ? const PointerInputs({PointerInput.scroll})
+          : const PointerInputs({PointerInput.tap, PointerInput.scroll}),
+    );
     if (widget.reading || !widget.active) _focusNode.unfocus();
   }
 
@@ -1723,6 +1730,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
                             key: _terminalViewKey,
                             shortcuts: clipboardTerminalShortcuts,
                             shiftOverridesMouseReporting: true,
+                            touchScrollLinesPerWheelEvent: 3,
                             controller: _controller,
                             scrollController: _scrollController,
                             focusNode: _focusNode,

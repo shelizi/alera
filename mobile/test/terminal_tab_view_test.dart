@@ -13,6 +13,7 @@ import 'package:alera_mobile/src/features/terminal/domain/mobile_terminal_restor
 import 'package:alera_mobile/src/features/terminal/domain/mobile_lazy_terminal.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -959,6 +960,34 @@ void main() {
     expect(find.text('Reconnecting terminal'), findsNothing);
     expect(find.text('Terminal unavailable'), findsNothing);
   });
+
+  testWidgets(
+    'restored alt-screen SGR mouse snapshot routes touch drag to wheel events',
+    (tester) async {
+      final client = FakeTerminalClient()
+        ..tabs = <WorkspaceTabSummary>[fakeTab(id: 'tab-1', title: 'Grok')]
+        ..attachmentSnapshot = utf8.encode(
+          '\x1b[?1049h\x1b[?2004h\x1b[?1003h\x1b[?1006h\x1b[HGrok TUI\x1b[K',
+        )
+        ..attachmentSnapshotCols = 80
+        ..attachmentSnapshotRows = 24;
+      addTearDown(client.dispose);
+      await _pumpTab(tester, client);
+      final terminal = _terminalOf(tester);
+      expect(terminal.isUsingAltBuffer, isTrue);
+      expect(terminal.mouseMode, MouseMode.upDownScrollMove);
+      expect(terminal.mouseReportMode, MouseReportMode.sgr);
+
+      client.writes.clear();
+      await tester.drag(
+        find.byType(TerminalView),
+        const Offset(0, 220),
+        kind: PointerDeviceKind.touch,
+      );
+      await tester.pumpAndSettle();
+      expect(client.writes.map(utf8.decode).join(), contains('\x1b[<64;'));
+    },
+  );
 }
 
 Terminal _terminalOf(WidgetTester tester) {
