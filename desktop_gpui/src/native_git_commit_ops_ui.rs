@@ -90,6 +90,8 @@ impl Workbench {
             cx.notify(); return;
         }
         let title = operation.label();
+        let locale = self.settings_menu_locale;
+        let current_branch = self.git_snapshot.as_ref().map(|snapshot| snapshot.branch.clone());
         let root = self.model.root().to_path_buf();
         let source = target.source.clone();
         let branch = target.source_control_branch.clone();
@@ -163,10 +165,17 @@ impl Workbench {
                 if let Some(apply) = &plan.commit_apply { apply.changed_paths.clone() }
                 else { plan.replay.iter().zip(&plan.replay_subjects).map(|(oid,subject)|format!("{} · {subject}",&oid[..8])).collect::<Vec<_>>() }
             }).unwrap_or_default();
+            let is_merge_conflict = operation == GitGraphCommitOperation::Merge
+                && current
+                && matches!(&reviewed, Some(Err(error)) if error.starts_with("Merge conflicts;"));
             let submit_owner = owner.clone();
             let submit_target = target.clone();
             let submit_repository=repository.clone();
             let submit_armed = armed.clone();
+            let resolve_owner = owner.clone();
+            let resolve_target = target.clone();
+            let resolve_armed = armed.clone();
+            let resolve_branch = current_branch.clone();
             let cancel_armed = armed.clone();
             let close_armed = armed.clone();
             let footer_cancel = armed.clone();
@@ -182,22 +191,65 @@ impl Workbench {
                     .child(div().text_sm().child(detail))
                     .when(!reviewed_rows.is_empty(),|body|body.child(div().id("graph-reviewed-items").max_h(px(160.)).overflow_y_scroll().flex().flex_col().gap_1()
                         .children(reviewed_rows.into_iter().enumerate().map(|(index,row)|div().id(("graph-reviewed-item",index)).text_xs().text_color(rgb(MUTED)).child(row)))))
-                    .child(div().text_sm().child(warning))
+                    .child(div().text_sm().child(if is_merge_conflict {
+                        alera_gpui_desktop::native_i18n::tr(locale, "Click to start the merge and automatically open the conflict resolver.")
+                    } else {
+                        warning.to_owned()
+                    }))
                     .child(div().flex().items_center().justify_end().gap_2()
                         .child(native_components::graph_review_action("commit-cancel",true,native_components::action_button("graph-commit-review-cancel","Cancel",false,false)
                             .on_click(move |_,window,cx|{footer_cancel.set(false);window.close_dialog(cx);})))
-                        .child(native_components::graph_review_action("commit-confirm",ready,native_components::action_button("graph-commit-review-confirm",title,!matches!(operation,GitGraphCommitOperation::HardReset | GitGraphCommitOperation::SoftReset | GitGraphCommitOperation::MixedReset | GitGraphCommitOperation::Drop | GitGraphCommitOperation::Rebase),matches!(operation,GitGraphCommitOperation::HardReset | GitGraphCommitOperation::SoftReset | GitGraphCommitOperation::MixedReset | GitGraphCommitOperation::Drop | GitGraphCommitOperation::Rebase))
-                            .on_click(move |_,window,cx|{
-                                if !ready || !submit_armed.replace(false) {return;}
-                                let Some(Ok((plan,source))) = reviewed.clone() else {return;};
-                                let _ = submit_owner.update(cx,|view,cx|{
-                                    if view.git_action_request != action_request || view.git_action_busy || !submit_target.current_in(view) {
-                                        view.git_action_status = "Reviewed commit or workspace changed; refresh Graph".into();cx.notify();return;
-                                    }
-                                    view.run_git_action(GitUiAction::ApplyGraphCommit{repository:submit_repository.clone(),plan,source},cx);
-                                });
-                                window.close_dialog(cx);
-                            })))))
+                        .when(is_merge_conflict, |actions| {
+                            actions.child(native_components::graph_review_action(
+                                "merge-start-resolve",
+                                true,
+                                native_components::action_button(
+                                    "graph-merge-start-resolve",
+                                    alera_gpui_desktop::native_i18n::tr(locale, "Start Merge & Resolve Conflicts"),
+                                    true,
+                                    false,
+                                )
+                                .on_click(move |_, window, cx| {
+                                    if !resolve_armed.replace(false) { return; }
+                                    let reference = resolve_target
+                                        .source_control_branch
+                                        .clone()
+                                        .unwrap_or_else(|| resolve_target.source.commit_oid.clone());
+                                    let source_label = resolve_target
+                                        .source_control_branch
+                                        .clone()
+                                        .unwrap_or_else(|| resolve_target.subject.clone());
+                                    let target_branch = resolve_branch.clone();
+                                    let owner = resolve_owner.clone();
+                                    window.close_dialog(cx);
+                                    window.defer(cx, move |window, cx| {
+                                        let _ = owner.update(cx, |view, cx| {
+                                            view.start_merge_and_open_conflicts(
+                                                reference,
+                                                source_label,
+                                                target_branch,
+                                                window,
+                                                cx,
+                                            );
+                                        });
+                                    });
+                                }),
+                            ))
+                        })
+                        .when(!is_merge_conflict, |actions| {
+                            actions.child(native_components::graph_review_action("commit-confirm",ready,native_components::action_button("graph-commit-review-confirm",title,!matches!(operation,GitGraphCommitOperation::HardReset | GitGraphCommitOperation::SoftReset | GitGraphCommitOperation::MixedReset | GitGraphCommitOperation::Drop | GitGraphCommitOperation::Rebase),matches!(operation,GitGraphCommitOperation::HardReset | GitGraphCommitOperation::SoftReset | GitGraphCommitOperation::MixedReset | GitGraphCommitOperation::Drop | GitGraphCommitOperation::Rebase))
+                                .on_click(move |_,window,cx|{
+                                    if !ready || !submit_armed.replace(false) {return;}
+                                    let Some(Ok((plan,source))) = reviewed.clone() else {return;};
+                                    let _ = submit_owner.update(cx,|view,cx|{
+                                        if view.git_action_request != action_request || view.git_action_busy || !submit_target.current_in(view) {
+                                            view.git_action_status = "Reviewed commit or workspace changed; refresh Graph".into();cx.notify();return;
+                                        }
+                                        view.run_git_action(GitUiAction::ApplyGraphCommit{repository:submit_repository.clone(),plan,source},cx);
+                                    });
+                                    window.close_dialog(cx);
+                                })))
+                        })))
         });
         cx.notify();
     }

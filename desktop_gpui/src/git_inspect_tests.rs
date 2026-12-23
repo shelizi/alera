@@ -36,6 +36,7 @@ fn scoped_filter_preserves_full_status_and_invalidates_old_selection_and_actions
     let snapshot = GitSnapshot {
         branch: "main".into(), upstream: None, upstream_configured: false,
         has_stashes: false, has_head_commit: true,
+        merge_in_progress: false, merge_message: None,
         changed_files: vec![
             change("Src/Alpha.rs", Status::WT_MODIFIED),
             change("Src/文件.rs", Status::WT_MODIFIED | Status::INDEX_MODIFIED),

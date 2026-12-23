@@ -1,0 +1,247 @@
+# Native GPUI classic-parity merge conflict resolution dialog and Source Control banner.
+_version: 2
+"Resolve Merge Conflicts":
+  en: "Resolve Merge Conflicts"
+  zh-TW: "解決合併衝突"
+  zh-CN: "解决合并冲突"
+  ja: "マージ競合を解決"
+"Conflicts":
+  en: "Conflicts"
+  zh-TW: "衝突"
+  zh-CN: "冲突"
+  ja: "競合"
+"Manual Edit":
+  en: "Manual Edit"
+  zh-TW: "手動編輯"
+  zh-CN: "手动编辑"
+  ja: "手動編集"
+"Accept Both":
+  en: "Accept Both"
+  zh-TW: "保留兩者"
+  zh-CN: "保留两者"
+  ja: "両方を採用"
+"Accept All Current":
+  en: "Accept All Current"
+  zh-TW: "全部採用目前變更"
+  zh-CN: "全部采用当前更改"
+  ja: "すべて現在の変更を採用"
+"Accept All Incoming":
+  en: "Accept All Incoming"
+  zh-TW: "全部採用傳入變更"
+  zh-CN: "全部采用传入更改"
+  ja: "すべて取り込む変更を採用"
+"Keep Base":
+  en: "Keep Base"
+  zh-TW: "保留共同基底"
+  zh-CN: "保留共同基底"
+  ja: "ベースを保持"
+"Keep Current":
+  en: "Keep Current"
+  zh-TW: "保留目前版本"
+  zh-CN: "保留当前版本"
+  ja: "現在の版を保持"
+"Keep Incoming":
+  en: "Keep Incoming"
+  zh-TW: "保留傳入版本"
+  zh-CN: "保留传入版本"
+  ja: "取り込む版を保持"
+"Delete File":
+  en: "Delete File"
+  zh-TW: "刪除檔案"
+  zh-CN: "删除文件"
+  ja: "ファイルを削除"
+"Undo":
+  en: "Undo"
+  zh-TW: "復原"
+  zh-CN: "撤销"
+  ja: "元に戻す"
+"Apply & Mark Resolved":
+  en: "Apply & Mark Resolved"
+  zh-TW: "套用並標記為已解決"
+  zh-CN: "应用并标记为已解决"
+  ja: "適用して解決済みにする"
+"Save & Mark Resolved":
+  en: "Save & Mark Resolved"
+  zh-TW: "儲存並標記為已解決"
+  zh-CN: "保存并标记为已解决"
+  ja: "保存して解決済みにする"
+"Complete Merge":
+  en: "Complete Merge"
+  zh-TW: "完成合併"
+  zh-CN: "完成合并"
+  ja: "マージを完了"
+"Abort Merge":
+  en: "Abort Merge"
+  zh-TW: "中止合併"
+  zh-CN: "中止合并"
+  ja: "マージを中止"
+"Confirm Abort Merge":
+  en: "Confirm Abort Merge"
+  zh-TW: "確認中止合併"
+  zh-CN: "确认中止合并"
+  ja: "マージ中止を確定"
+"Merge Commit Message":
+  en: "Merge Commit Message"
+  zh-TW: "合併 Commit 訊息"
+  zh-CN: "合并 Commit 消息"
+  ja: "マージコミットメッセージ"
+"No unresolved conflicts":
+  en: "No unresolved conflicts"
+  zh-TW: "沒有未解決的衝突"
+  zh-CN: "没有未解决的冲突"
+  ja: "未解決の競合はありません"
+"All Conflicts Resolved":
+  en: "All Conflicts Resolved"
+  zh-TW: "所有衝突皆已解決"
+  zh-CN: "所有冲突已解决"
+  ja: "すべての競合を解決しました"
+"All merge conflicts are resolved. Commit to complete the merge.":
+  en: "All merge conflicts are resolved. Commit to complete the merge."
+  zh-TW: "所有合併衝突皆已解決。請提交以完成合併。"
+  zh-CN: "所有合并冲突已解决。请提交以完成合并。"
+  ja: "すべてのマージ競合が解決されました。コミットしてマージを完了してください。"
+"Merge conflicts must be resolved before committing.":
+  en: "Merge conflicts must be resolved before committing."
+  zh-TW: "提交前必須先解決合併衝突。"
+  zh-CN: "提交前必须先解决合并冲突。"
+  ja: "コミットする前にマージ競合を解決してください。"
+"Binary conflict file. Accept Current or Accept Incoming to resolve, or resolve externally.":
+  en: "Binary conflict file. Accept Current or Accept Incoming to resolve, or resolve externally."
+  zh-TW: "二進位衝突檔案。請採用目前變更或傳入變更來解決，或改用外部工具處理。"
+  zh-CN: "二进制冲突文件。请采用当前更改或传入更改来解决，或改用外部工具处理。"
+  ja: "バイナリファイルの競合です。現在の変更または取り込む変更を採用するか、外部ツールで解決してください。"
+"Symlink or submodule conflicts must be resolved manually outside this dialog.":
+  en: "Symlink or submodule conflicts must be resolved manually outside this dialog."
+  zh-TW: "符號連結或子模組衝突必須在此對話框外手動解決。"
+  zh-CN: "符号链接或子模块冲突必须在此对话框外手动解决。"
+  ja: "シンボリックリンクまたはサブモジュールの競合は、このダイアログ外で手動解決してください。"
+"Conflict markers are still present in the editor.":
+  en: "Conflict markers are still present in the editor."
+  zh-TW: "編輯器中仍有衝突標記。"
+  zh-CN: "编辑器中仍有冲突标记。"
+  ja: "エディターに競合マーカーが残っています。"
+"Conflict markers could not be parsed cleanly. Edit the merged result manually.":
+  en: "Conflict markers could not be parsed cleanly. Edit the merged result manually."
+  zh-TW: "無法完整解析衝突標記，請手動編輯合併結果。"
+  zh-CN: "无法完整解析冲突标记，请手动编辑合并结果。"
+  ja: "競合マーカーを正しく解析できませんでした。マージ結果を手動で編集してください。"
+"Current (Ours)":
+  en: "Current (Ours)"
+  zh-TW: "目前 (Ours)"
+  zh-CN: "当前 (Ours)"
+  ja: "現在 (Ours)"
+"Incoming (Theirs)":
+  en: "Incoming (Theirs)"
+  zh-TW: "傳入 (Theirs)"
+  zh-CN: "传入 (Theirs)"
+  ja: "取り込み (Theirs)"
+"Base":
+  en: "Base"
+  zh-TW: "基底 (Base)"
+  zh-CN: "基底 (Base)"
+  ja: "ベース (Base)"
+"(deleted)":
+  en: "(deleted)"
+  zh-TW: "（已刪除）"
+  zh-CN: "（已删除）"
+  ja: "（削除済み）"
+"Merge in Progress":
+  en: "Merge in Progress"
+  zh-TW: "合併進行中"
+  zh-CN: "合并进行中"
+  ja: "マージ進行中"
+"Deleted on current branch":
+  en: "Deleted on current branch"
+  zh-TW: "已在目前分支刪除"
+  zh-CN: "已在当前分支删除"
+  ja: "現在のブランチで削除済み"
+"Deleted on incoming branch":
+  en: "Deleted on incoming branch"
+  zh-TW: "已在傳入分支刪除"
+  zh-CN: "已在传入分支删除"
+  ja: "取り込みブランチで削除済み"
+"Merged result has no conflict markers.":
+  en: "Merged result has no conflict markers."
+  zh-TW: "合併結果沒有衝突標記。"
+  zh-CN: "合并结果没有冲突标记。"
+  ja: "マージ結果に競合マーカーはありません。"
+"Choose a side to keep or delete this file.":
+  en: "Choose a side to keep or delete this file."
+  zh-TW: "請選擇要保留或刪除此檔案的版本。"
+  zh-CN: "请选择要保留或删除此文件的版本。"
+  ja: "保持する側または削除を選択してください。"
+"Delete/Modify":
+  en: "Delete/Modify"
+  zh-TW: "刪除／修改"
+  zh-CN: "删除／修改"
+  ja: "削除／変更"
+"Add/Add":
+  en: "Add/Add"
+  zh-TW: "新增／新增"
+  zh-CN: "新增／新增"
+  ja: "追加／追加"
+"Text Conflict":
+  en: "Text Conflict"
+  zh-TW: "文字衝突"
+  zh-CN: "文本冲突"
+  ja: "テキスト競合"
+"Binary":
+  en: "Binary"
+  zh-TW: "二進位"
+  zh-CN: "二进制"
+  ja: "バイナリ"
+"Special":
+  en: "Special"
+  zh-TW: "特殊檔案"
+  zh-CN: "特殊文件"
+  ja: "特殊ファイル"
+"Edit the merged content directly, then save to mark the file resolved.":
+  en: "Edit the merged content directly, then save to mark the file resolved."
+  zh-TW: "請直接編輯合併內容，儲存後即可將檔案標記為已解決。"
+  zh-CN: "请直接编辑合并内容，保存后即可将文件标记为已解决。"
+  ja: "マージ内容を直接編集し、保存すると解決済みになります。"
+"Resolved Output":
+  en: "Resolved Output"
+  zh-TW: "已解決結果"
+  zh-CN: "已解决结果"
+  ja: "解決結果"
+"Start Merge & Resolve Conflicts":
+  en: "Start Merge & Resolve Conflicts"
+  zh-TW: "開始合併並解決衝突"
+  zh-CN: "开始合并并解决冲突"
+  ja: "マージを開始して競合を解決"
+"Compare in Tab":
+  en: "Compare in Tab"
+  zh-TW: "在分頁中比較"
+  zh-CN: "在标签页中比较"
+  ja: "タブで比較"
+"No merge conflicts remain.":
+  en: "No merge conflicts remain."
+  zh-TW: "已無剩餘的合併衝突。"
+  zh-CN: "已无剩余的合并冲突。"
+  ja: "未解決のマージ競合はありません。"
+"Aborting restores the repository to its pre-merge state. Click Confirm Abort Merge again to abort.":
+  en: "Aborting restores the repository to its pre-merge state. Click Confirm Abort Merge again to abort."
+  zh-TW: "中止合併會將 Repository 還原至合併前的狀態。請再次點擊「確認中止合併」。"
+  zh-CN: "中止合并会将 Repository 还原至合并前的状态。请再次点击「确认中止合并」。"
+  ja: "中止するとリポジトリはマージ前の状態に戻ります。もう一度「マージ中止を確定」をクリックしてください。"
+"Merge completed":
+  en: "Merge completed"
+  zh-TW: "合併已完成"
+  zh-CN: "合并已完成"
+  ja: "マージを完了しました"
+"Merge aborted":
+  en: "Merge aborted"
+  zh-TW: "已中止合併"
+  zh-CN: "已中止合并"
+  ja: "マージを中止しました"
+"File resolved":
+  en: "File resolved"
+  zh-TW: "已解決檔案"
+  zh-CN: "已解决文件"
+  ja: "ファイルを解決しました"
+"Click to start the merge and automatically open the conflict resolver.":
+  en: "Click to start the merge and automatically open the conflict resolver."
+  zh-TW: "點擊開始合併，並自動開啟衝突解決視窗。"
+  zh-CN: "点击开始合并，并自动打开冲突解决窗口。"
+  ja: "クリックしてマージを開始し、競合解決ダイアログを自動で開きます。"

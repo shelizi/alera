@@ -108,7 +108,7 @@ pub fn classic_primary_action(
     let conflicts = changes.iter().any(|row| row.area == GitChangeArea::Conflicts);
     let staged = changes.iter().any(|row| row.area == GitChangeArea::Staged);
     let stageable = changes.iter().any(|row| row.area.can_stage());
-    if !conflicts && staged && !message.trim().is_empty() {
+    if !conflicts && (staged || snapshot.merge_in_progress) && !message.trim().is_empty() {
         return Some(GitPrimaryAction::Commit);
     }
     if conflicts {
@@ -152,6 +152,8 @@ pub struct GitSnapshot {
     pub upstream_configured: bool,
     pub has_stashes: bool,
     pub has_head_commit: bool,
+    pub merge_in_progress: bool,
+    pub merge_message: Option<String>,
     pub changed_files: Vec<GitChange>,
     pub truncated: bool,
     pub repository_root: PathBuf,
@@ -312,7 +314,9 @@ pub fn status_first_primary_action(
     let snapshot = snapshot.filter(|_| !busy)?;
     let rows = snapshot.visible_rows("");
     if rows.iter().any(|row| row.area == GitChangeArea::Conflicts) { return None; }
-    if !message.trim().is_empty() && rows.iter().any(|row| row.area == GitChangeArea::Staged) {
+    if !message.trim().is_empty()
+        && (rows.iter().any(|row| row.area == GitChangeArea::Staged) || snapshot.merge_in_progress)
+    {
         return Some(GitPrimaryAction::Commit);
     }
     if !snapshot.truncated && rows.iter().any(|row| row.area.can_stage()) {
@@ -506,6 +510,8 @@ impl GitSnapshot {
                 upstream_configured: true,
                 has_stashes: false,
                 has_head_commit: identity.head_oid.is_some(),
+                merge_in_progress: repo.state() == git2::RepositoryState::Merge,
+                merge_message: crate::git_merge_resolution::read_cleaned_merge_message(repo),
                 changed_files,
                 truncated,
                 repository_root: identity.root.clone(),

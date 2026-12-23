@@ -9,6 +9,7 @@ mod native_components;
 mod native_file_icons;
 mod native_explorer_tooltip;
 mod native_git_conflict_ui;
+mod native_merge_resolution_ui;
 mod native_git_favorites_ui;
 mod native_git_file_compare_ui;
 mod native_git_compare_viewport;
@@ -505,6 +506,8 @@ mod gpui_git_toolbar_menu_tests {
             upstream_configured: false,
             has_stashes: false,
             has_head_commit: true,
+            merge_in_progress: false,
+            merge_message: None,
             repository_root: PathBuf::from("repo"),
             changed_files: vec![
                 GitChange {
@@ -1229,6 +1232,8 @@ struct Workbench {
     git_conflict_loading: bool,
     git_conflict_request: u64,
     git_conflict_confirm_armed: bool,
+    git_merge_message_prefilled: bool,
+    git_merge_abort_armed: bool,
     git_filter_input: Entity<QuickOpenInput>,
     git_graph_search_input: Entity<QuickOpenInput>,
     git_branch_picker_input: Entity<QuickOpenInput>,
@@ -4037,8 +4042,25 @@ impl Workbench {
                 if view.git_action_request == action_ticket && !view.git_action_busy {
                     match result {
                         Ok(read) => {
+                            let merge_in_progress = read.snapshot.merge_in_progress;
+                            let merge_message = read.snapshot.merge_message.clone();
                             view.git_snapshot = Some(read.snapshot);
                             view.git_error = None;
+                            if merge_in_progress {
+                                if !view.git_merge_message_prefilled {
+                                    if let Some(msg) = merge_message.as_deref() {
+                                        if view.git_commit_input.read(cx).query().trim().is_empty() {
+                                            view.git_commit_input.update(cx, |input, cx| {
+                                                input.set_query(msg, cx);
+                                            });
+                                        }
+                                        view.git_merge_message_prefilled = true;
+                                    }
+                                }
+                            } else {
+                                view.git_merge_message_prefilled = false;
+                                view.git_merge_abort_armed = false;
+                            }
                             if !trailing {
                                 view.git_metadata_queue.enqueue(read.identity);
                             }
@@ -5111,15 +5133,20 @@ impl Workbench {
             | GitSourceControlMenuAction::CommitPush
             | GitSourceControlMenuAction::CommitSync => {
                 let message = self.git_commit_input.read(cx).query().trim().to_owned();
+                let merge_in_progress = self
+                    .git_snapshot
+                    .as_ref()
+                    .is_some_and(|snapshot| snapshot.merge_in_progress);
                 let rows = self
                     .git_snapshot
                     .as_ref()
                     .map(|snapshot| snapshot.visible_rows(""))
                     .unwrap_or_default();
-                if message.is_empty()
-                    || !rows.iter().any(|row| row.area == GitChangeArea::Staged)
-                    || rows.iter().any(|row| row.area == GitChangeArea::Conflicts)
-                {
+                let has_conflicts = rows.iter().any(|row| row.area == GitChangeArea::Conflicts);
+                let has_staged = rows.iter().any(|row| row.area == GitChangeArea::Staged);
+                if action == GitSourceControlMenuAction::Commit && merge_in_progress && !has_conflicts {
+                    self.complete_merge_from_source_control(cx);
+                } else if message.is_empty() || !has_staged || has_conflicts {
                     self.git_action_status =
                         "Enter a commit message and stage conflict-free changes first".into();
                     cx.notify();
@@ -5251,7 +5278,15 @@ impl Workbench {
         );
         match action {
             Some(GitPrimaryAction::Commit) => {
-                self.run_git_action(GitUiAction::Commit(message), cx);
+                if self
+                    .git_snapshot
+                    .as_ref()
+                    .is_some_and(|snapshot| snapshot.merge_in_progress)
+                {
+                    self.complete_merge_from_source_control(cx);
+                } else {
+                    self.run_git_action(GitUiAction::Commit(message), cx);
+                }
             }
             Some(GitPrimaryAction::StageAll) => {
                 let Some(snapshot) = self.git_snapshot.as_ref() else {
@@ -15510,6 +15545,11 @@ impl Render for Workbench {
 
         let git_menu_has_staged = git_all_changes.iter().any(|row| row.area == GitChangeArea::Staged);
         let git_menu_has_conflicts = git_all_changes.iter().any(|row| row.area == GitChangeArea::Conflicts);
+        let git_merge_in_progress = self
+            .git_snapshot
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.merge_in_progress);
+        let git_merge_abort_armed = self.git_merge_abort_armed;
         let git_ai_active = git_ai_generate_loading || git_ai_prompt_loading;
         let git_ai_can_start = git_menu_has_snapshot && git_menu_has_staged
             && !git_menu_has_conflicts && !self.git_loading && !git_action_busy;
@@ -16619,26 +16659,132 @@ impl Render for Workbench {
 
                                     ),
                             )
-                            .when_some(git_current_index_conflict, |panel, (relative, count)| {
+                            .when(git_current_index_conflict.is_some() || git_merge_in_progress, |panel| {
+                                let has_conflicts = git_current_index_conflict.is_some();
+                                let accent = if has_conflicts {
+                                    alera_gpui_desktop::visual_tokens::AGENT_WAITING
+                                } else {
+                                    alera_gpui_desktop::visual_tokens::AGENT_DONE
+                                };
+                                let title = match &git_current_index_conflict {
+                                    Some((_, count)) => format!(
+                                        "{} ({count})",
+                                        tr(self.settings_menu_locale, "Merge in Progress")
+                                    ),
+                                    None => tr(self.settings_menu_locale, "Merge in Progress"),
+                                };
+                                let description = tr(
+                                    self.settings_menu_locale,
+                                    if has_conflicts {
+                                        "Merge conflicts must be resolved before committing."
+                                    } else {
+                                        "All merge conflicts are resolved. Commit to complete the merge."
+                                    },
+                                );
+                                let abort_label = tr(
+                                    self.settings_menu_locale,
+                                    if git_merge_abort_armed {
+                                        "Confirm Abort Merge"
+                                    } else {
+                                        "Abort Merge"
+                                    },
+                                );
                                 panel.child(
                                     div()
                                         .id("git-current-merge-conflicts")
-                                        .h(px(36.0))
-                                        .px_2()
-                                        .flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .cursor_pointer()
+                                        .mx_2()
+                                        .my_1()
+                                        .p_2()
+                                        .rounded_md()
+                                        .border_1()
+                                        .border_color(rgb(accent))
                                         .bg(rgb(ELEVATED))
-                                        .hover(|style| style.bg(rgb(ACTIVE)))
-                                        .child(icon(UiIcon::GitMerge, 15.0, TEXT))
-                                        .child(div().min_w_0().flex_1().text_sm().child(format!(
-                                            "{} ({count})",
-                                            tr(self.settings_menu_locale, "View merge conflicts (read-only)")
-                                        )))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.open_index_git_conflict(relative.clone(), cx);
-                                        }))
+                                        .flex()
+                                        .flex_col()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap_2()
+                                                .child(icon(UiIcon::GitMerge, 15.0, accent))
+                                                .child(
+                                                    div()
+                                                        .min_w_0()
+                                                        .flex_1()
+                                                        .text_sm()
+                                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                        .child(title),
+                                                ),
+                                        )
+                                        .child(div().text_xs().text_color(rgb(MUTED)).child(description))
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .flex_wrap()
+                                                .items_center()
+                                                .gap_1()
+                                                .when_some(git_current_index_conflict.clone(), |row, (relative, _)| {
+                                                    row.child(
+                                                        native_components::action_button(
+                                                            "git-open-merge-resolver",
+                                                            tr(self.settings_menu_locale, "Resolve Merge Conflicts"),
+                                                            true,
+                                                            false,
+                                                        )
+                                                        .small()
+                                                        .on_click(cx.listener(|this, _, window, cx| {
+                                                            let target = this
+                                                                .git_snapshot
+                                                                .as_ref()
+                                                                .map(|snapshot| snapshot.branch.clone());
+                                                            this.open_merge_conflict_resolution_dialog(
+                                                                None, target, window, cx,
+                                                            );
+                                                        })),
+                                                    )
+                                                    .child(
+                                                        native_components::action_button(
+                                                            "git-compare-conflict-tab",
+                                                            tr(self.settings_menu_locale, "Compare in Tab"),
+                                                            false,
+                                                            false,
+                                                        )
+                                                        .small()
+                                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                                            this.open_index_git_conflict(relative.clone(), cx);
+                                                        })),
+                                                    )
+                                                })
+                                                .when(!has_conflicts && git_merge_in_progress, |row| {
+                                                    row.child(
+                                                        native_components::action_button(
+                                                            "git-complete-merge-banner",
+                                                            tr(self.settings_menu_locale, "Complete Merge"),
+                                                            true,
+                                                            false,
+                                                        )
+                                                        .small()
+                                                        .disabled(git_action_busy)
+                                                        .on_click(cx.listener(|this, _, _, cx| {
+                                                            this.complete_merge_from_source_control(cx);
+                                                        })),
+                                                    )
+                                                })
+                                                .child(
+                                                    native_components::action_button(
+                                                        "git-abort-merge-banner",
+                                                        abort_label,
+                                                        false,
+                                                        true,
+                                                    )
+                                                    .small()
+                                                    .disabled(git_action_busy)
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.abort_merge_from_source_control(cx);
+                                                    })),
+                                                ),
+                                        ),
                                 )
                             })
                             // Classic puts the commit form before history and file groups.
@@ -16699,6 +16845,7 @@ impl Render for Workbench {
                                     .child(div().flex().items_center().gap_1()
                                         .child(div().flex_1().min_w_0().child(Button::new("git-primary-action")
                                             .label(tr(self.settings_menu_locale, match git_primary_action {
+                                                Some(GitPrimaryAction::Commit) if git_merge_in_progress && !git_menu_has_conflicts => "Complete Merge",
                                                 Some(GitPrimaryAction::Commit) => "Commit",
                                                 Some(GitPrimaryAction::StageAll) => "Stage All",
                                                 Some(GitPrimaryAction::Fetch) => "Fetch",
@@ -16734,7 +16881,7 @@ impl Render for Workbench {
                                                     );
                                                     let groups: &[&[(&str, GitSourceControlMenuAction, bool)]] = &[
                                                         &[
-                                                            ("Commit", GitSourceControlMenuAction::Commit, git_menu_has_staged && !git_menu_has_conflicts),
+                                                            (if git_merge_in_progress && !git_menu_has_conflicts { "Complete Merge" } else { "Commit" }, GitSourceControlMenuAction::Commit, (git_menu_has_staged || git_merge_in_progress) && !git_menu_has_conflicts),
                                                             ("Commit & Push", GitSourceControlMenuAction::CommitPush, git_metadata_ready && git_menu_has_staged && !git_menu_has_conflicts),
                                                             ("Commit & Sync", GitSourceControlMenuAction::CommitSync, git_menu_has_staged && !git_menu_has_conflicts && git_menu_has_upstream),
                                                             ("Commit Amend", GitSourceControlMenuAction::Amend, git_menu_has_staged && !git_menu_has_conflicts && git_menu_has_head_commit),
@@ -19433,6 +19580,8 @@ fn main() {
                             git_conflict_loading: false,
                             git_conflict_request: 0,
                             git_conflict_confirm_armed: false,
+                            git_merge_message_prefilled: false,
+                            git_merge_abort_armed: false,
                             git_filter_input,
                             git_graph_search_input,
                             git_branch_picker_input,

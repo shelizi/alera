@@ -15,6 +15,11 @@ fn provisional_status_never_infers_remote_actions() {
     assert_eq!(status_first_primary_action(Some(&truncated), "", false, false), None);
     let conflicted = snapshot(&[Status::CONFLICTED, Status::INDEX_MODIFIED], None, false);
     assert_eq!(status_first_primary_action(Some(&conflicted), "message", false, false), None);
+    let mut resolved_merge = snapshot(&[], None, false);
+    resolved_merge.merge_in_progress = true;
+    assert_eq!(status_first_primary_action(Some(&resolved_merge), "Merge branch 'feature'", false, false), Some(Commit));
+    assert_eq!(status_first_primary_action(Some(&resolved_merge), "Merge branch 'feature'", false, true), Some(Commit));
+    assert_eq!(status_first_primary_action(Some(&resolved_merge), "", false, true), Some(PublishBranch));
 }
 
 #[test]
@@ -107,6 +112,8 @@ fn snapshot(
         upstream_configured: tracking.is_some(),
         has_stashes: false,
         has_head_commit: true,
+        merge_in_progress: false,
+        merge_message: None,
         upstream: tracking.map(|(ahead, behind)| GitUpstreamState {
             name: "origin/main".into(),
             ahead,
