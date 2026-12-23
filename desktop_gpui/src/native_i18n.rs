@@ -805,6 +805,16 @@ mod tests {
             "Draft status updated.",
             "This will convert the pull request to draft on GitHub.",
             "This will mark the pull request as ready for review on GitHub.",
+            "Create Merge Commit",
+            "Squash and Merge",
+            "Rebase and Merge",
+            "Close Pull Request",
+            "Conflicting",
+            "This will close the pull request without merging it.",
+            "This will merge the pull request on GitHub.",
+            "Pull request merged.",
+            "Pull request closed.",
+            "Resolve merge conflicts before merging.",
         ] {
             assert_eq!(tr(UiLocale::English, source), source);
             for locale in [

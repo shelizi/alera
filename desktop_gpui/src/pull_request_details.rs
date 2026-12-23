@@ -18,6 +18,13 @@ impl ReviewDecision {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MergeableState {
+    Mergeable,
+    Conflicting,
+    Unknown,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CheckGroup {
     Failing,
@@ -65,6 +72,7 @@ pub struct PullRequestDetails {
     pub base_ref: String,
     pub head_is_same_repo: bool,
     pub is_draft: bool,
+    pub mergeable: MergeableState,
     pub url: String,
     pub body: String,
     pub review_decision: Option<ReviewDecision>,
@@ -192,7 +200,7 @@ fn parse_check_context(node: &Value) -> Option<PullRequestCheck> {
 }
 
 fn detail_query() -> &'static str {
-    "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number title state isDraft body reviewDecision additions deletions changedFiles headRefName baseRefName headRepository{nameWithOwner} author{login} files(first:50){nodes{path additions deletions changeType}} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}}}}"
+    "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number title state isDraft mergeable body reviewDecision additions deletions changedFiles headRefName baseRefName headRepository{nameWithOwner} author{login} files(first:50){nodes{path additions deletions changeType}} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}}}}"
 }
 
 fn parse_changed_file(node: &Value) -> Option<PullRequestChangedFile> {
@@ -222,6 +230,11 @@ fn parse_pull_request_details(data: &Value, repository: &str) -> Option<PullRequ
         return None;
     }
     let is_draft = node["isDraft"] == true;
+    let mergeable = match node["mergeable"].as_str() {
+        Some("MERGEABLE") => MergeableState::Mergeable,
+        Some("CONFLICTING") => MergeableState::Conflicting,
+        _ => MergeableState::Unknown,
+    };
     let commit = node["commits"]["nodes"]
         .as_array()
         .and_then(|items| items.first())
@@ -284,6 +297,7 @@ fn parse_pull_request_details(data: &Value, repository: &str) -> Option<PullRequ
         base_ref,
         head_is_same_repo,
         is_draft,
+        mergeable,
         url: format!("https://github.com/{repository}/pull/{number}"),
         body,
         review_decision,
@@ -400,6 +414,7 @@ mod detail_tests {
                 "title": "Align\nPR details\u{0007}",
                 "state": "OPEN",
                 "isDraft": false,
+                "mergeable": "CONFLICTING",
                 "body": "Line 1\r\nLine 2\u{0000}\n\tIndented",
                 "reviewDecision": "CHANGES_REQUESTED",
                 "additions": 120,
@@ -462,6 +477,7 @@ mod detail_tests {
         assert_eq!(details.number, 77);
         assert_eq!(details.title, "Align PR details");
         assert_eq!(details.state, State::Failed);
+        assert_eq!(details.mergeable, MergeableState::Conflicting);
         assert_eq!(details.url, "https://github.com/owner/repo/pull/77");
         assert_eq!(details.body, "Line 1\nLine 2\n\tIndented");
         assert_eq!(details.review_decision, Some(ReviewDecision::ChangesRequested));

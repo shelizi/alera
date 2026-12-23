@@ -706,3 +706,53 @@ _version: 2
   zh-TW: "這會在 GitHub 上將此 Pull Request 標記為可供 Review。"
   zh-CN: "这会在 GitHub 上将此 Pull Request 标记为可供 Review。"
   ja: "GitHub 上でこの Pull Request をレビュー準備完了にします。"
+"Create Merge Commit":
+  en: "Create Merge Commit"
+  zh-TW: "建立 Merge Commit"
+  zh-CN: "创建 Merge Commit"
+  ja: "マージコミットを作成"
+"Squash and Merge":
+  en: "Squash and Merge"
+  zh-TW: "Squash 並合併"
+  zh-CN: "Squash 并合并"
+  ja: "スカッシュしてマージ"
+"Rebase and Merge":
+  en: "Rebase and Merge"
+  zh-TW: "Rebase 並合併"
+  zh-CN: "Rebase 并合并"
+  ja: "リベースしてマージ"
+"Close Pull Request":
+  en: "Close Pull Request"
+  zh-TW: "關閉 Pull Request"
+  zh-CN: "关闭 Pull Request"
+  ja: "Pull Request をクローズ"
+"Conflicting":
+  en: "Conflicting"
+  zh-TW: "有衝突"
+  zh-CN: "有冲突"
+  ja: "競合あり"
+"This will close the pull request without merging it.":
+  en: "This will close the pull request without merging it."
+  zh-TW: "這會關閉 Pull Request，但不會合併。"
+  zh-CN: "这会关闭 Pull Request，但不会合并。"
+  ja: "マージせずにこの Pull Request をクローズします。"
+"This will merge the pull request on GitHub.":
+  en: "This will merge the pull request on GitHub."
+  zh-TW: "這會在 GitHub 上合併此 Pull Request。"
+  zh-CN: "这会在 GitHub 上合并此 Pull Request。"
+  ja: "GitHub 上でこの Pull Request をマージします。"
+"Pull request merged.":
+  en: "Pull request merged."
+  zh-TW: "已合併 Pull Request。"
+  zh-CN: "已合并 Pull Request。"
+  ja: "Pull Request をマージしました。"
+"Pull request closed.":
+  en: "Pull request closed."
+  zh-TW: "已關閉 Pull Request。"
+  zh-CN: "已关闭 Pull Request。"
+  ja: "Pull Request をクローズしました。"
+"Resolve merge conflicts before merging.":
+  en: "Resolve merge conflicts before merging."
+  zh-TW: "合併前請先解決衝突。"
+  zh-CN: "合并前请先解决冲突。"
+  ja: "マージする前に競合を解決してください。"

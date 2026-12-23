@@ -6,9 +6,9 @@ use serde_json::Value;
 #[path = "pull_request_details.rs"]
 mod details;
 pub use details::{
-    fetch_pull_request_details, resolve_pr_compare_refs, CheckGroup, PullRequestChangedFile,
-    PullRequestCheck, PullRequestDetails, ReviewDecision, FORK_COMPARE_HINT,
-    MISSING_REF_COMPARE_HINT,
+    fetch_pull_request_details, resolve_pr_compare_refs, CheckGroup, MergeableState,
+    PullRequestChangedFile, PullRequestCheck, PullRequestDetails, ReviewDecision,
+    FORK_COMPARE_HINT, MISSING_REF_COMPARE_HINT,
 };
 #[path = "pull_request_comments.rs"]
 mod comments;
@@ -19,8 +19,9 @@ pub use comments::{
 #[path = "pull_request_actions.rs"]
 mod actions;
 pub use actions::{
-    build_comment_args, build_draft_toggle_args, post_pull_request_comment,
-    set_pull_request_draft, validate_comment_body, MAX_PR_COMMENT_SUBMIT_BYTES,
+    build_close_args, build_comment_args, build_draft_toggle_args, build_merge_args,
+    close_pull_request, merge_pull_request, post_pull_request_comment, set_pull_request_draft,
+    validate_comment_body, MergeMethod, MAX_PR_COMMENT_SUBMIT_BYTES,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]

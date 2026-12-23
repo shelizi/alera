@@ -5,6 +5,33 @@ use std::io::Write;
 
 pub const MAX_PR_COMMENT_SUBMIT_BYTES: usize = 8192;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MergeMethod {
+    MergeCommit,
+    Squash,
+    Rebase,
+}
+
+impl MergeMethod {
+    pub const ALL: [Self; 3] = [Self::MergeCommit, Self::Squash, Self::Rebase];
+
+    pub const fn flag(self) -> &'static str {
+        match self {
+            Self::MergeCommit => "--merge",
+            Self::Squash => "--squash",
+            Self::Rebase => "--rebase",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::MergeCommit => "Create Merge Commit",
+            Self::Squash => "Squash and Merge",
+            Self::Rebase => "Rebase and Merge",
+        }
+    }
+}
+
 pub fn validate_comment_body(raw: &str) -> Result<String, &'static str> {
     let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
     let cleaned: String = normalized
@@ -65,6 +92,33 @@ pub fn build_draft_toggle_args(
     Ok(args)
 }
 
+pub fn build_merge_args(
+    repo: &str,
+    number: u64,
+    method: MergeMethod,
+) -> Result<Vec<String>, &'static str> {
+    validate_action_target(repo, number)?;
+    Ok(vec![
+        "pr".to_owned(),
+        "merge".to_owned(),
+        number.to_string(),
+        "--repo".to_owned(),
+        repo.to_owned(),
+        method.flag().to_owned(),
+    ])
+}
+
+pub fn build_close_args(repo: &str, number: u64) -> Result<Vec<String>, &'static str> {
+    validate_action_target(repo, number)?;
+    Ok(vec![
+        "pr".to_owned(),
+        "close".to_owned(),
+        number.to_string(),
+        "--repo".to_owned(),
+        repo.to_owned(),
+    ])
+}
+
 fn run_gh_mutation(root: &Path, args: &[String], stdin_body: Option<&str>) -> Result<(), String> {
     let mut command = alera_core::child_process::windowless_command("gh");
     command
@@ -119,6 +173,20 @@ pub fn set_pull_request_draft(root: &Path, number: u64, make_draft: bool) -> Res
     run_gh_mutation(root, &args, None)
 }
 
+pub fn merge_pull_request(root: &Path, number: u64, method: MergeMethod) -> Result<(), String> {
+    let repo = repository(root)
+        .ok_or_else(|| "No supported GitHub origin remote found.".to_owned())?;
+    let args = build_merge_args(&repo, number, method).map_err(str::to_owned)?;
+    run_gh_mutation(root, &args, None)
+}
+
+pub fn close_pull_request(root: &Path, number: u64) -> Result<(), String> {
+    let repo = repository(root)
+        .ok_or_else(|| "No supported GitHub origin remote found.".to_owned())?;
+    let args = build_close_args(&repo, number).map_err(str::to_owned)?;
+    run_gh_mutation(root, &args, None)
+}
+
 #[cfg(test)]
 mod action_tests {
     use super::*;
@@ -160,5 +228,31 @@ mod action_tests {
             vec!["pr", "ready", "7", "--repo", "owner/repo", "--undo"]
         );
         assert!(build_draft_toggle_args("owner/repo", 0, true).is_err());
+    }
+
+    #[test]
+    fn build_merge_args_matches_gh_cli_contract() {
+        assert_eq!(
+            build_merge_args("owner/repo", 9, MergeMethod::MergeCommit).unwrap(),
+            vec!["pr", "merge", "9", "--repo", "owner/repo", "--merge"]
+        );
+        assert_eq!(
+            build_merge_args("owner/repo", 9, MergeMethod::Squash).unwrap(),
+            vec!["pr", "merge", "9", "--repo", "owner/repo", "--squash"]
+        );
+        assert_eq!(
+            build_merge_args("owner/repo", 9, MergeMethod::Rebase).unwrap(),
+            vec!["pr", "merge", "9", "--repo", "owner/repo", "--rebase"]
+        );
+        assert!(build_merge_args("owner/repo", 0, MergeMethod::Squash).is_err());
+    }
+
+    #[test]
+    fn build_close_args_matches_gh_cli_contract() {
+        assert_eq!(
+            build_close_args("owner/repo", 12).unwrap(),
+            vec!["pr", "close", "12", "--repo", "owner/repo"]
+        );
+        assert!(build_close_args("owner/repo?x=1", 12).is_err());
     }
 }

@@ -1,9 +1,16 @@
 //! In-app read-only GitHub Pull Request details view with grouped checks and branch compare.
 use super::*;
 use alera_gpui_desktop::pull_request_monitor::{
-    self as monitor, CheckGroup, PullRequestChangedFile, PullRequestCheck, PullRequestDetails,
-    ReviewDecision,
+    self as monitor, CheckGroup, MergeMethod, MergeableState, PullRequestChangedFile,
+    PullRequestCheck, PullRequestDetails, ReviewDecision,
 };
+
+#[derive(Clone, Copy)]
+enum ReviewMutation {
+    Draft(bool),
+    Merge(MergeMethod),
+    Close,
+}
 
 fn check_group_color(group: CheckGroup) -> u32 {
     match group {
@@ -247,10 +254,10 @@ impl Workbench {
             .into_any_element()
     }
 
-    fn confirm_pull_request_draft_toggle(
+    fn confirm_pull_request_mutation(
         &mut self,
         number: u64,
-        make_draft: bool,
+        mutation: ReviewMutation,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -258,22 +265,24 @@ impl Workbench {
             return;
         }
         let locale = self.settings_menu_locale;
-        let label = tr(
-            locale,
-            if make_draft {
-                "Convert To Draft"
-            } else {
-                "Mark Ready For Review"
-            },
-        );
-        let message = tr(
-            locale,
-            if make_draft {
-                "This will convert the pull request to draft on GitHub."
-            } else {
-                "This will mark the pull request as ready for review on GitHub."
-            },
-        );
+        let (label, message) = match mutation {
+            ReviewMutation::Draft(true) => (
+                tr(locale, "Convert To Draft"),
+                tr(locale, "This will convert the pull request to draft on GitHub."),
+            ),
+            ReviewMutation::Draft(false) => (
+                tr(locale, "Mark Ready For Review"),
+                tr(locale, "This will mark the pull request as ready for review on GitHub."),
+            ),
+            ReviewMutation::Merge(method) => (
+                tr(locale, method.label()),
+                tr(locale, "This will merge the pull request on GitHub."),
+            ),
+            ReviewMutation::Close => (
+                tr(locale, "Close Pull Request"),
+                tr(locale, "This will close the pull request without merging it."),
+            ),
+        };
         let title = format!("{label} PR #{number}?");
         let owner = cx.entity().downgrade();
         window.open_dialog(cx, move |dialog, _, _| {
@@ -293,7 +302,7 @@ impl Workbench {
                         .gap_2()
                         .child(
                             native_components::action_button(
-                                "pr-draft-confirm-cancel",
+                                "pr-mutation-confirm-cancel",
                                 tr(locale, "Cancel"),
                                 false,
                                 false,
@@ -304,7 +313,7 @@ impl Workbench {
                         )
                         .child(
                             native_components::action_button(
-                                "pr-draft-confirm-ok",
+                                "pr-mutation-confirm-ok",
                                 label.clone(),
                                 true,
                                 false,
@@ -312,7 +321,7 @@ impl Workbench {
                             .on_click(move |_, window, cx| {
                                 window.close_dialog(cx);
                                 let _ = confirm_owner.update(cx, |view, cx| {
-                                    view.apply_pull_request_draft_toggle(number, make_draft, cx);
+                                    view.apply_pull_request_mutation(number, mutation, cx);
                                 });
                             }),
                         ),
@@ -320,10 +329,10 @@ impl Workbench {
         });
     }
 
-    fn apply_pull_request_draft_toggle(
+    fn apply_pull_request_mutation(
         &mut self,
         number: u64,
-        make_draft: bool,
+        mutation: ReviewMutation,
         cx: &mut Context<Self>,
     ) {
         if self.pull_request_ui.action_busy
@@ -338,11 +347,24 @@ impl Workbench {
         let request = self.pull_request_ui.action_request;
         let generation = self.workspace_generation;
         let root = self.model.root().to_path_buf();
+        let success_key = match mutation {
+            ReviewMutation::Draft(_) => "Draft status updated.",
+            ReviewMutation::Merge(_) => "Pull request merged.",
+            ReviewMutation::Close => "Pull request closed.",
+        };
         cx.notify();
         cx.spawn(async move |owner, cx| {
             let result = cx
                 .background_spawn(async move {
-                    monitor::set_pull_request_draft(&root, number, make_draft)
+                    match mutation {
+                        ReviewMutation::Draft(make_draft) => {
+                            monitor::set_pull_request_draft(&root, number, make_draft)
+                        }
+                        ReviewMutation::Merge(method) => {
+                            monitor::merge_pull_request(&root, number, method)
+                        }
+                        ReviewMutation::Close => monitor::close_pull_request(&root, number),
+                    }
                 })
                 .await;
             let _ = owner.update(cx, |view, cx| {
@@ -356,10 +378,8 @@ impl Workbench {
                 match result {
                     Ok(()) => {
                         view.pull_request_ui.action_error = None;
-                        view.model.set_status(tr(
-                            view.settings_menu_locale,
-                            "Draft status updated.",
-                        ));
+                        view.model
+                            .set_status(tr(view.settings_menu_locale, success_key));
                         view.open_pull_request_detail(number, cx);
                         view.refresh_pull_request_list(true, cx);
                     }
@@ -471,7 +491,18 @@ impl Workbench {
                                         .text_color(rgb(review_decision_color(decision)))
                                         .child(tr(locale, decision.label())),
                                 )
-                            }),
+                            })
+                            .when(
+                                is_open && details.mergeable == MergeableState::Conflicting,
+                                |row| {
+                                    row.child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(0xe66b6b))
+                                            .child(tr(locale, "Conflicting")),
+                                    )
+                                },
+                            ),
                     )
                     .child(
                         div()
@@ -531,9 +562,28 @@ impl Workbench {
                             )
                             .disabled(action_busy || detail_loading)
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.confirm_pull_request_draft_toggle(
+                                this.confirm_pull_request_mutation(
                                     number,
-                                    make_draft,
+                                    ReviewMutation::Draft(make_draft),
+                                    window,
+                                    cx,
+                                );
+                            })),
+                        )
+                    })
+                    .when(is_open, |row| {
+                        row.child(
+                            native_components::action_button(
+                                "pr-detail-close",
+                                tr(locale, "Close Pull Request"),
+                                false,
+                                false,
+                            )
+                            .disabled(action_busy || detail_loading)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.confirm_pull_request_mutation(
+                                    number,
+                                    ReviewMutation::Close,
                                     window,
                                     cx,
                                 );
@@ -580,6 +630,52 @@ impl Workbench {
                         )
                     }),
             )
+            .when(is_open && !details.is_draft, |col| {
+                let conflicting = details.mergeable == MergeableState::Conflicting;
+                col.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_1()
+                                .children(MergeMethod::ALL.into_iter().map(|method| {
+                                    let id = match method {
+                                        MergeMethod::MergeCommit => "pr-detail-merge-commit",
+                                        MergeMethod::Squash => "pr-detail-merge-squash",
+                                        MergeMethod::Rebase => "pr-detail-merge-rebase",
+                                    };
+                                    native_components::action_button(
+                                        id,
+                                        tr(locale, method.label()),
+                                        false,
+                                        false,
+                                    )
+                                    .disabled(action_busy || detail_loading || conflicting)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.confirm_pull_request_mutation(
+                                            number,
+                                            ReviewMutation::Merge(method),
+                                            window,
+                                            cx,
+                                        );
+                                    }))
+                                })),
+                        )
+                        .when(conflicting, |section| {
+                            section.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(0xe66b6b))
+                                    .child(tr(locale, "Resolve merge conflicts before merging.")),
+                            )
+                        }),
+                )
+            })
             .when_some(action_error, |col, message| {
                 col.child(div().text_xs().text_color(rgb(0xe66b6b)).child(message))
             })
