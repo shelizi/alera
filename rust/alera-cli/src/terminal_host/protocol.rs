@@ -424,39 +424,59 @@ pub fn encode_bytes(bytes: &[u8]) -> String {
 /// Encode a logical byte stream in two slices, without materializing the
 /// joined input. Only the final block may carry base64 padding.
 pub(super) fn encode_byte_slices(first: &[u8], second: &[u8]) -> String {
-    if first.is_empty() {
-        return encode_bytes(second);
-    }
-    if second.is_empty() {
-        return encode_bytes(first);
-    }
-    let len = first
-        .len()
-        .checked_add(second.len())
+    encode_three_byte_slices(&[], first, second)
+}
+
+/// Encode a logical byte stream across up to three slices without materializing
+/// a joined buffer. Only the final block carries base64 padding.
+pub(super) fn encode_three_byte_slices(first: &[u8], second: &[u8], third: &[u8]) -> String {
+    let slices = [first, second, third];
+    let len = slices
+        .iter()
+        .try_fold(0usize, |acc, slice| acc.checked_add(slice.len()))
         .expect("byte length overflow");
+    if len == 0 {
+        return String::new();
+    }
     let encoded_len = base64::encoded_len(len, true).expect("base64 length overflow");
     let mut output = vec![0; encoded_len];
-    let split = first.len() / 3 * 3;
-    let mut written = STANDARD
-        .encode_slice(&first[..split], &mut output)
-        .expect("exact base64 capacity");
+    let mut written = 0usize;
+    let mut carry = [0u8; 3];
+    let mut carry_len = 0usize;
 
-    let tail = &first[split..];
-    let second_start = if tail.is_empty() {
-        0
-    } else {
-        let take = (3 - tail.len()).min(second.len());
-        let mut bridge = [0; 3];
-        bridge[..tail.len()].copy_from_slice(tail);
-        bridge[tail.len()..tail.len() + take].copy_from_slice(&second[..take]);
+    for mut slice in slices {
+        if slice.is_empty() {
+            continue;
+        }
+        if carry_len > 0 {
+            let take = (3 - carry_len).min(slice.len());
+            carry[carry_len..carry_len + take].copy_from_slice(&slice[..take]);
+            carry_len += take;
+            slice = &slice[take..];
+            if carry_len == 3 {
+                written += STANDARD
+                    .encode_slice(&carry, &mut output[written..])
+                    .expect("exact base64 capacity");
+                carry_len = 0;
+            }
+        }
+        let full = slice.len() / 3 * 3;
+        if full > 0 {
+            written += STANDARD
+                .encode_slice(&slice[..full], &mut output[written..])
+                .expect("exact base64 capacity");
+        }
+        let rem = &slice[full..];
+        if !rem.is_empty() {
+            carry[..rem.len()].copy_from_slice(rem);
+            carry_len = rem.len();
+        }
+    }
+    if carry_len > 0 {
         written += STANDARD
-            .encode_slice(&bridge[..tail.len() + take], &mut output[written..])
+            .encode_slice(&carry[..carry_len], &mut output[written..])
             .expect("exact base64 capacity");
-        take
-    };
-    written += STANDARD
-        .encode_slice(&second[second_start..], &mut output[written..])
-        .expect("exact base64 capacity");
+    }
     debug_assert_eq!(written, encoded_len);
     String::from_utf8(output).expect("base64 is ASCII")
 }

@@ -28,6 +28,12 @@ impl Session {
         let output_stream_bytes = checkpoint
             .output_stream_bytes
             .max(checkpoint.buffer.len() as u64);
+        let mut mode_tracker = TerminalModeTracker::default();
+        let seed_start = output_stream_bytes.saturating_sub((first.len() + second.len()) as u64);
+        mode_tracker.feed(seed_start, first);
+        if !second.is_empty() {
+            mode_tracker.feed(seed_start.saturating_add(first.len() as u64), second);
+        }
         let buffer = ScrollbackBuffer::from_owned(max_bytes, checkpoint.buffer);
         Some(Session {
             #[cfg(unix)]
@@ -79,6 +85,7 @@ impl Session {
             durable_output_batch_sequence: 0,
             output_stream_bytes,
             title_tracker,
+            mode_tracker,
         })
     }
 }

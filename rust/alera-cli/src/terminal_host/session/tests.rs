@@ -105,6 +105,7 @@ pub(super) fn test_session() -> Session {
         durable_output_batch_sequence: 0,
         output_stream_bytes: 0,
         title_tracker: TerminalTitleTracker::default(),
+        mode_tracker: TerminalModeTracker::default(),
     }
 }
 
@@ -1067,4 +1068,93 @@ fn empty_output_does_not_arm_either_batch() {
     assert!(!session.output_batch_due(0));
     assert!(!session.durable_output_batch_due(0));
     assert_eq!(session.output_stream_range(), (0, 0));
+}
+
+#[test]
+fn truncated_snapshot_restores_evicted_alt_screen_and_sgr_mouse_modes() {
+    use crate::terminal_host::protocol::decode_bytes;
+
+    let mut session = test_session();
+    session.set_max_bytes(256);
+    session.append_output(b"\x1b[?1049h\x1b[?1003;1006h\x1b[?2004h");
+    // Un-truncated snapshot still contains the startup modes verbatim.
+    let initial = decode_bytes(session.attachment_payload(false, 256).get("snapshotBase64")).unwrap();
+    assert_eq!(initial, b"\x1b[?1049h\x1b[?1003;1006h\x1b[?2004h");
+
+    // Push enough in-place TUI redraws to evict the startup sequence from the ring.
+    for frame in 0..20 {
+        session.append_output(format!("\x1b[Hframe-{frame:02} redraw line\x1b[K\r\n").as_bytes());
+    }
+    let truncated =
+        decode_bytes(session.attachment_payload(false, 128).get("snapshotBase64")).unwrap();
+    let expected_prefix = b"\x1b[?1049h\x1b[?2004h\x1b[?1003h\x1b[?1006h";
+    assert!(
+        truncated.starts_with(expected_prefix),
+        "expected mode prefix ahead of truncated tail: {:?}",
+        String::from_utf8_lossy(&truncated)
+    );
+
+    // Resync restore payload must carry the same restored mode prefix.
+    let resync = decode_bytes(session.restore_payload(128).get("snapshotBase64")).unwrap();
+    assert_eq!(resync, truncated);
+
+    // Snapshot prefix reuse hashes the exact wire snapshot (mode prefix + tail).
+    let mut hasher = sha2::Sha256::new();
+    use sha2::Digest;
+    hasher.update(&truncated);
+    let digest = hex::encode(hasher.finalize());
+    let proof = json!({
+        "sessionId": session.id,
+        "cols": session.current_dims.0,
+        "rows": session.current_dims.1,
+        "bytes": truncated.len(),
+        "sha256": digest,
+    });
+    session.append_output(b"\x1b[Hlive");
+    let reused = session.attachment_payload_with_snapshot_prefix(128, Some(&proof));
+    // Once the ring rolled further, proof mismatches and falls back cleanly with the prefix.
+    let rebuilt = decode_bytes(reused.get("snapshotBase64")).unwrap();
+    if reused.get("snapshotReusedBytes").is_some() {
+        assert_eq!(rebuilt, b"\x1b[Hlive");
+    } else {
+        assert!(rebuilt.starts_with(expected_prefix));
+        assert!(rebuilt.ends_with(b"\x1b[Hlive"));
+    }
+
+    // Without further ring eviction, snapshot prefix proof matches and sends only the suffix.
+    session.set_max_bytes(4096);
+    let stable =
+        decode_bytes(session.attachment_payload(false, 4096).get("snapshotBase64")).unwrap();
+    assert!(stable.starts_with(expected_prefix));
+    let mut stable_hasher = sha2::Sha256::new();
+    stable_hasher.update(&stable);
+    let stable_proof = json!({
+        "sessionId": session.id,
+        "cols": session.current_dims.0,
+        "rows": session.current_dims.1,
+        "bytes": stable.len(),
+        "sha256": hex::encode(stable_hasher.finalize()),
+    });
+    session.append_output(b"TAIL");
+    let delta = session.attachment_payload_with_snapshot_prefix(4096, Some(&stable_proof));
+    assert_eq!(
+        delta.get("snapshotReusedBytes").and_then(Value::as_u64),
+        Some(stable.len() as u64)
+    );
+    assert_eq!(
+        decode_bytes(delta.get("snapshotBase64")).unwrap(),
+        b"TAIL"
+    );
+
+    // After the TUI exits and those exit sequences are evicted, no mode prefix is emitted.
+    session.set_max_bytes(128);
+    session.append_output(b"\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1049l");
+    session.append_output(&b"plain shell line\r\n".repeat(16));
+    let after_exit =
+        decode_bytes(session.attachment_payload(false, 128).get("snapshotBase64")).unwrap();
+    assert!(
+        !after_exit.starts_with(b"\x1b[?"),
+        "exited TUI must not emit mode prefix: {:?}",
+        String::from_utf8_lossy(&after_exit)
+    );
 }

@@ -301,8 +301,9 @@ impl Session {
         &self,
         restore_bytes: usize,
     ) -> Option<PortableCheckpointInput> {
-        let (a, b) = self.buffer.tail_slices(restore_bytes);
-        let len = a.len().checked_add(b.len())?;
+        let (mode_prefix, a, b) = self.snapshot_tail_segments(restore_bytes);
+        let raw_len = a.len().checked_add(b.len())?;
+        let len = mode_prefix.len().checked_add(raw_len)?;
         let (cols, rows) = self.current_dims;
         if !self.running()
             || !(MIN_INPUT..=MAX_INPUT).contains(&len)
@@ -316,6 +317,7 @@ impl Session {
             return None;
         }
         let mut bytes = Vec::with_capacity(len);
+        bytes.extend_from_slice(&mode_prefix);
         bytes.extend_from_slice(a);
         bytes.extend_from_slice(b);
         Some(PortableCheckpointInput {
@@ -323,7 +325,7 @@ impl Session {
             instance_id: self.instance_id,
             workspace_id: self.workspace_id.clone(),
             tab_id: self.tab_id.clone(),
-            start_cursor: end.checked_sub(len as u64)?,
+            start_cursor: end.checked_sub(raw_len as u64)?,
             end_cursor: end,
             cols,
             rows,

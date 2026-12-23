@@ -12,7 +12,9 @@ use crate::terminal_host::history_repository::{
     TerminalHostCheckpoint, TerminalHostHistoryRepository,
 };
 use crate::terminal_host::host_error::{HostError, HostResult};
-use crate::terminal_host::protocol::{encode_byte_slices, TerminalHostLaunch};
+use crate::terminal_host::protocol::{
+    encode_byte_slices, encode_three_byte_slices, TerminalHostLaunch,
+};
 use crate::terminal_host::resources::ShellProcess;
 
 #[cfg(test)]
@@ -28,6 +30,7 @@ mod input_queue;
 mod instance_state;
 mod io_threads;
 mod line_checkpoint;
+mod mode_tracker;
 mod output_backpressure;
 mod output_batching;
 pub(super) mod portable_checkpoint;
@@ -51,6 +54,7 @@ use input_queue::PtyDeferredWrite;
 use input_queue::PtyWrite;
 use instance_state::next_session_instance_id;
 use io_threads::{spawn_reader, spawn_writer};
+use mode_tracker::TerminalModeTracker;
 use pty_spawn::{spawn_pty, SpawnedPty};
 use title_tracker::TerminalTitleTracker;
 #[cfg(windows)]
@@ -215,6 +219,7 @@ pub struct Session {
     durable_output_batch_sequence: i64,
     output_stream_bytes: u64,
     title_tracker: TerminalTitleTracker,
+    mode_tracker: TerminalModeTracker,
 }
 
 /// Identity of the last checkpoint handed to this session's write-behind
@@ -384,6 +389,13 @@ impl Session {
 
         let mut title_tracker = TerminalTitleTracker::default();
         title_tracker.seed(initial_scrollback);
+        let output_stream_bytes = resumed_output_stream_bytes(
+            initial_output_stream_bytes.max(replay_start_cursor.unwrap_or(0)),
+            initial_scrollback.len(),
+        );
+        let mut mode_tracker = TerminalModeTracker::default();
+        let mode_seed_start = output_stream_bytes.saturating_sub(initial_scrollback.len() as u64);
+        mode_tracker.feed(mode_seed_start, initial_scrollback);
         let mut session = Session {
             #[cfg(unix)]
             child_reaper: Arc::default(),
@@ -432,11 +444,9 @@ impl Session {
             durable_output_batch_gen: 0,
             durable_output_batch_armed: false,
             durable_output_batch_sequence,
-            output_stream_bytes: resumed_output_stream_bytes(
-                initial_output_stream_bytes.max(replay_start_cursor.unwrap_or(0)),
-                initial_scrollback.len(),
-            ),
+            output_stream_bytes,
             title_tracker,
+            mode_tracker,
         };
         history.queue_checkpoint(session.checkpoint(None), max_bytes);
         session.remember_queued_checkpoint(max_bytes);
@@ -497,6 +507,8 @@ impl Session {
             self.portable_history = None;
         }
         self.buffer.set_max_bytes(max_bytes);
+        let (base_cursor, _) = self.output_stream_range();
+        self.mode_tracker.prune_before(base_cursor);
     }
 
     pub fn attach(&mut self, client_id: u64) {
@@ -693,8 +705,12 @@ impl Session {
         &mut self,
         data: Vec<u8>,
     ) -> (Option<u64>, Option<u64>, Option<String>) {
+        let start_offset = self.output_stream_bytes;
         self.output_stream_bytes = self.output_stream_bytes.saturating_add(data.len() as u64);
         self.buffer.append(&data);
+        self.mode_tracker.feed(start_offset, &data);
+        let (base_cursor, _) = self.output_stream_range();
+        self.mode_tracker.prune_before(base_cursor);
         let title_change = self.title_tracker.feed(&data);
         self.append_output_batches(data);
         let output_generation = if self.output_batch.is_empty() || self.output_batch_armed {
@@ -750,9 +766,17 @@ impl Session {
         json!({ "sessionId": self.id, "error": message })
     }
 
-    fn encode_snapshot_tail(&self, restore_bytes: usize) -> String {
+    pub(super) fn snapshot_tail_segments(&self, restore_bytes: usize) -> (Vec<u8>, &[u8], &[u8]) {
         let (first, second) = self.buffer.tail_slices(restore_bytes);
-        encode_byte_slices(first, second)
+        let tail_len = first.len() + second.len();
+        let start_cursor = self.output_stream_bytes.saturating_sub(tail_len as u64);
+        let prefix = self.mode_tracker.restore_prefix_at(start_cursor);
+        (prefix, first, second)
+    }
+
+    fn encode_snapshot_tail(&self, restore_bytes: usize) -> String {
+        let (prefix, first, second) = self.snapshot_tail_segments(restore_bytes);
+        encode_three_byte_slices(&prefix, first, second)
     }
 
     pub fn attachment_payload(&self, created: bool, restore_bytes: usize) -> Value {
@@ -794,8 +818,8 @@ impl Session {
         use sha2::{Digest, Sha256};
         const MAX_PREFIX_BYTES: usize = 4 * 1024 * 1024;
         const MAX_LARGE_PREFIX_BYTES: usize = 10 * 1024 * 1024;
-        let (first, second) = self.buffer.tail_slices(restore_bytes);
-        let total = first.len() + second.len();
+        let (mode_prefix, first, second) = self.snapshot_tail_segments(restore_bytes);
+        let total = mode_prefix.len() + first.len() + second.len();
         let reused = prefix.and_then(|proof| {
             let count = usize::try_from(proof.get("bytes")?.as_u64()?).ok()?;
             let digest = proof.get("sha256")?.as_str()?;
@@ -815,17 +839,31 @@ impl Session {
             {
                 return None;
             }
-            let split = count.min(first.len());
             let mut hash = Sha256::new();
-            hash.update(&first[..split]);
-            hash.update(&second[..count - split]);
+            let mut remaining = count;
+            for slice in [mode_prefix.as_slice(), first, second] {
+                let take = remaining.min(slice.len());
+                if take > 0 {
+                    hash.update(&slice[..take]);
+                    remaining -= take;
+                }
+            }
             (hex::encode(hash.finalize()) == digest).then_some(count)
         });
         let Some(count) = reused else {
             return self.attachment_payload(false, restore_bytes);
         };
         let (cols, rows) = self.current_dims;
-        let split = count.min(first.len());
+        let mut skip = count;
+        let mut suffix = [&[][..]; 3];
+        for (slot, slice) in suffix.iter_mut().zip([mode_prefix.as_slice(), first, second]) {
+            if skip >= slice.len() {
+                skip -= slice.len();
+            } else {
+                *slot = &slice[skip..];
+                skip = 0;
+            }
+        }
         json!({
             "sessionId": self.id,
             "created": false,
@@ -837,7 +875,7 @@ impl Session {
             "snapshotCols": cols,
             "snapshotRows": rows,
             "snapshotReusedBytes": count,
-            "snapshotBase64": encode_byte_slices(&first[split..], &second[count - split..]),
+            "snapshotBase64": encode_three_byte_slices(suffix[0], suffix[1], suffix[2]),
         })
     }
 

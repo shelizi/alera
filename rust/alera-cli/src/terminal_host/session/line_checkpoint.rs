@@ -96,6 +96,10 @@ impl Session {
     ) -> Option<Value> {
         let (first, second) = self.buffer.tail_slices(restore_bytes);
         let length = first.len() + second.len();
+        let start_cursor = self.output_stream_bytes.saturating_sub(length as u64);
+        if !self.mode_tracker.modes_at(start_cursor).is_default() {
+            return None;
+        }
         let (cols, rows) = self.current_dims;
         if !(MIN_BYTES..=MAX_BYTES).contains(&length)
             || !(20..=240).contains(&cols)
