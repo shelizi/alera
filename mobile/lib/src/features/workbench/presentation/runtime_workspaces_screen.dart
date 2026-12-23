@@ -1,4 +1,7 @@
+import 'package:alera_mobile/src/app/app_navigation.dart';
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+import 'package:alera_mobile/src/app/navigation/last_opened_location.dart';
+import 'package:alera_mobile/src/app/navigation/last_opened_location_coordinator.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/section_picker_sheet.dart';
 
 import 'dart:async';
@@ -57,16 +60,27 @@ enum _ScreenMenuAction {
   renameHost,
 }
 
-enum _HostSection {
-  workspaces('Workspace', 'Workspaces', AleraIcons.workspaces),
-  agents('Agents', 'Agent Dashboard', Icons.smart_toy_outlined),
-  tabs('Tabs', 'Find Existing Tab', Icons.tab),
-  quotas('Quotas', 'Quotas', Icons.speed);
+extension _MobileHostSectionUi on MobileHostSection {
+  String get label => switch (this) {
+    MobileHostSection.workspaces => 'Workspace',
+    MobileHostSection.agents => 'Agents',
+    MobileHostSection.tabs => 'Tabs',
+    MobileHostSection.quotas => 'Quotas',
+  };
 
-  _HostSection(this.label, this.tooltip, this.icon);
-  final String label;
-  final String tooltip;
-  final IconData icon;
+  String get tooltip => switch (this) {
+    MobileHostSection.workspaces => 'Workspaces',
+    MobileHostSection.agents => 'Agent Dashboard',
+    MobileHostSection.tabs => 'Find Existing Tab',
+    MobileHostSection.quotas => 'Quotas',
+  };
+
+  IconData get icon => switch (this) {
+    MobileHostSection.workspaces => AleraIcons.workspaces,
+    MobileHostSection.agents => Icons.smart_toy_outlined,
+    MobileHostSection.tabs => Icons.tab,
+    MobileHostSection.quotas => Icons.speed,
+  };
 }
 
 /// One route per paired host, with four independently retained sections.
@@ -74,6 +88,8 @@ enum _HostSection {
 class const RuntimeWorkspacesScreen({
   super.key,
   required final PairedHostProfile host,
+  final MobileHostSection initialSection = MobileHostSection.workspaces,
+  final bool recordInitialLocation = true,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<RuntimeWorkspacesScreen> createState() =>
@@ -82,23 +98,64 @@ class const RuntimeWorkspacesScreen({
 
 class _RuntimeWorkspacesScreenState
     extends ConsumerState<RuntimeWorkspacesScreen> {
-  _HostSection _selected = _HostSection.workspaces;
-  final _visited = <_HostSection>{_HostSection.workspaces};
+  late MobileHostSection _selected;
+  late final Set<MobileHostSection> _visited;
+  late final LastOpenedLocationCoordinator _locationCoordinator;
+  ModalRoute<dynamic>? _route;
   ManagementSessionMemory _managementMemory = ManagementSessionMemory();
   MobileManagementHostIdentity? _managementIdentity;
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = widget.initialSection;
+    _visited = <MobileHostSection>{widget.initialSection};
+    _locationCoordinator = ref.read(lastOpenedLocationCoordinatorProvider);
+    aleraRouteObserver.addRoutePopListener(_handleRoutePop);
+    if (widget.recordInitialLocation) {
+      _recordCurrentHost();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+  }
+
+  @override
+  void dispose() {
+    aleraRouteObserver.removeRoutePopListener(_handleRoutePop);
+    super.dispose();
+  }
+
+  void _handleRoutePop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (mounted && route is PageRoute && identical(previousRoute, _route)) {
+      _recordCurrentHost();
+    }
+  }
+
+  void _recordCurrentHost() {
+    _locationCoordinator.recordHost(
+      hostId: widget.host.id,
+      runtimeId: widget.host.runtimeId,
+      section: _selected,
+    );
+  }
 
   @override
   void didUpdateWidget(RuntimeWorkspacesScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.host.id != widget.host.id) {
-      _selected = _HostSection.workspaces;
+      _selected = MobileHostSection.workspaces;
       _visited
         ..clear()
         ..add(_selected);
+      _recordCurrentHost();
     }
   }
 
-  void _select(_HostSection section) {
+  void _select(MobileHostSection section) {
     if (!mounted ||
         section == _selected ||
         ModalRoute.of(context)?.isCurrent == false) {
@@ -109,24 +166,25 @@ class _RuntimeWorkspacesScreenState
       _selected = section;
       _visited.add(section);
     });
+    _recordCurrentHost();
   }
 
   void _swipe(int direction) {
     final next = _selected.index + direction;
-    if (next >= 0 && next < _HostSection.values.length) {
-      _select(_HostSection.values[next]);
+    if (next >= 0 && next < MobileHostSection.values.length) {
+      _select(MobileHostSection.values[next]);
     }
   }
 
-  Widget _page(_HostSection section, PairedHostProfile host) =>
+  Widget _page(MobileHostSection section, PairedHostProfile host) =>
       switch (section) {
-        _HostSection.workspaces => _WorkspaceOverview(host: host),
-        _HostSection.agents => MobileAgentDashboardScreen(
+        MobileHostSection.workspaces => _WorkspaceOverview(host: host),
+        MobileHostSection.agents => MobileAgentDashboardScreen(
           hostId: host.id,
-          onFindExistingTab: () => _select(_HostSection.tabs),
+          onFindExistingTab: () => _select(MobileHostSection.tabs),
         ),
-        _HostSection.tabs => MobileExistingTabsScreen(hostId: host.id),
-        _HostSection.quotas => AgentQuotasScreen(host: host),
+        MobileHostSection.tabs => MobileExistingTabsScreen(hostId: host.id),
+        MobileHostSection.quotas => AgentQuotasScreen(host: host),
       };
 
   @override
@@ -233,16 +291,16 @@ class _RuntimeWorkspacesScreenState
 /// Each section owns its primary scroll controller. A single host route
 /// must not share one PrimaryScrollController among four mounted lists.
 class const _HostSectionPages({
-  required final _HostSection selected,
-  required final Set<_HostSection> visited,
-  required final Widget Function(_HostSection) builder,
+  required final MobileHostSection selected,
+  required final Set<MobileHostSection> visited,
+  required final Widget Function(MobileHostSection) builder,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) => IndexedStack(
     index: selected.index,
     sizing: StackFit.expand,
     children: [
-      for (final section in _HostSection.values)
+      for (final section in MobileHostSection.values)
         if (visited.contains(section))
           _RetainedHostSection(
             key: ValueKey(section),
@@ -526,8 +584,8 @@ class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
 /// Four compact destinations, with an accessible selected state. Normal
 /// phone widths show all four; large text or narrow windows scroll instead.
 class const _HostSectionBar({
-  required final _HostSection selected,
-  required final ValueChanged<_HostSection> onSelected,
+  required final MobileHostSection selected,
+  required final ValueChanged<MobileHostSection> onSelected,
 }) extends StatefulWidget {
   @override
   State<_HostSectionBar> createState() => _HostSectionBarState();
@@ -536,7 +594,7 @@ class const _HostSectionBar({
 class _HostSectionBarState extends State<_HostSectionBar> {
   final _scroll = ScrollController();
   final _keys = {
-    for (final section in _HostSection.values) section: GlobalKey(),
+    for (final section in MobileHostSection.values) section: GlobalKey(),
   };
   int _revision = 0;
 
@@ -577,14 +635,14 @@ class _HostSectionBarState extends State<_HostSectionBar> {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
-          final width = (constraints.maxWidth / _HostSection.values.length)
+          final width = (constraints.maxWidth / MobileHostSection.values.length)
               .clamp(56.0 * scale.clamp(1.0, double.infinity), double.infinity);
           return SingleChildScrollView(
             controller: _scroll,
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                for (final section in _HostSection.values)
+                for (final section in MobileHostSection.values)
                   SizedBox(
                     key: _keys[section],
                     width: width,

@@ -1,4 +1,5 @@
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+import 'package:alera_mobile/src/app/navigation/last_opened_location_coordinator.dart';
 
 import 'dart:async';
 import 'dart:math';
@@ -407,6 +408,13 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     _replayCache = ref.read(mobileTerminalReplayCacheProvider);
     _visits = ref.read(workspaceTabVisitCacheProvider);
     _restoreSelection();
+    ref
+        .read(lastOpenedLocationCoordinatorProvider)
+        .recordWorkspace(
+          hostId: widget.hostId,
+          workspaceId: widget.workspace.id,
+          tabId: widget.initialTabId,
+        );
   }
 
   @override
@@ -440,6 +448,13 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
       _warmClient = null;
       _cancelPendingSwipeAttach();
       _restoreSelection();
+      ref
+          .read(lastOpenedLocationCoordinatorProvider)
+          .recordWorkspace(
+            hostId: widget.hostId,
+            workspaceId: widget.workspace.id,
+            tabId: widget.initialTabId,
+          );
       _creating = false;
       _choosingTab = false;
       _pinning = false;
@@ -1344,6 +1359,13 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
         client != null &&
         ModalRoute.of(context)?.isCurrent != false) {
       _visits.rememberSelection(scope, selectedTab);
+      ref
+          .read(lastOpenedLocationCoordinatorProvider)
+          .recordWorkspace(
+            hostId: scope.$1,
+            workspaceId: scope.$2,
+            tabId: selectedTab.id,
+          );
       if (_selectedTabId == null) {
         _rememberedSelection = (
           tabId: selectedTab.id,
