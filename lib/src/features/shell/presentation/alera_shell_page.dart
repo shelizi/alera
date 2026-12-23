@@ -6,7 +6,9 @@ import 'package:uuid/uuid.dart';
 
 import 'package:alera/src/design_system/buttons/alera_icon_button.dart';
 import 'package:alera/src/features/workbench/application/branch_compare_current_service.dart';
+import 'package:alera/src/features/shell/application/branch_create_local_service.dart';
 import 'package:alera/src/features/shell/application/branch_merge_into_current_service.dart';
+import 'package:alera/src/features/shell/presentation/workspace_branch_create_dialog.dart';
 import 'package:alera/src/features/workbench/application/workbench_branch_favorites.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart'
     show existingWorktreeForBranch;

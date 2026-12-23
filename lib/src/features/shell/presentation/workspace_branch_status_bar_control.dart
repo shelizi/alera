@@ -381,6 +381,142 @@ class _WorkspaceBranchStatusBarControlState
     }
   }
 
+  bool _hasUnsavedEditorChanges(String workspaceId) {
+    final tabs = ref.read(workbenchControllerProvider).tabsFor(workspaceId);
+    if (tabs.isEmpty) return false;
+    final editorSessions = ref.read(editorSessionRegistryProvider);
+    return tabs.any((tab) => editorSessions.isDirty(tab.id));
+  }
+
+  Future<void> _createBranch() async {
+    if (_switching) return;
+    _menu.close();
+    final path = widget.sourceControlScope.path;
+    final workspaceId = widget.workspace.id;
+    final git = ref.read(gitBackendProvider);
+    final String expectedBranch;
+    final GitRepositoryState repoState;
+    var hasPendingChanges = false;
+    try {
+      expectedBranch = await git.currentBranch(path);
+      repoState = await git.repositoryState(path);
+      try {
+        hasPendingChanges = (await git.status(path)).entries.isNotEmpty;
+      } on Object {
+        // BranchCreateLocalService re-validates working-tree cleanliness before
+        // switching if the preflight status read could not complete.
+      }
+    } catch (error) {
+      if (mounted) {
+        AleraToast.show(context, message: error.toString(), tone: .error);
+      }
+      return;
+    }
+    if (!mounted) return;
+    if (!repoState.hasHeadCommit) {
+      AleraToast.show(
+        context,
+        message: context.tr('A branch requires an existing commit.'),
+        tone: .error,
+      );
+      return;
+    }
+    if (repoState.hasConflicts || repoState.mergeInProgress) {
+      AleraToast.show(
+        context,
+        message: context.tr(
+          'Finish the current Git operation before creating a branch.',
+        ),
+        tone: .error,
+      );
+      return;
+    }
+    final input = await showWorkspaceBranchCreateDialog(
+      context,
+      currentBranch: expectedBranch,
+      existingBranches: _branches.toSet(),
+      validateBranchName: git.isValidBranchName,
+      hasPendingChanges: hasPendingChanges,
+      hasUnsavedEditorChanges: () => _hasUnsavedEditorChanges(workspaceId),
+      unsavedChangesListenable: ref.read(editorSessionRegistryProvider),
+    );
+    if (!mounted || input == null) return;
+    final activeWorkspaceBeforeCreate = ref
+        .read(workbenchControllerProvider)
+        .activeWorkspaceId;
+    if (activeWorkspaceBeforeCreate != null &&
+        activeWorkspaceBeforeCreate != workspaceId) {
+      return;
+    }
+    setState(() => _switching = true);
+    try {
+      final result = await BranchCreateLocalService(git).create(
+        path: path,
+        expectedCurrentBranch: expectedBranch,
+        branchName: input.name,
+        switchAfterCreate: input.switchAfterCreate,
+        switchToBranch: widget.onSwitchBranch,
+        hasUnsavedEditorChanges: () => _hasUnsavedEditorChanges(workspaceId),
+      );
+      if (!mounted) return;
+      ref.invalidate(workspaceSourceControlControllerProvider(path));
+      final activeWorkspaceAfterCreate = ref
+          .read(workbenchControllerProvider)
+          .activeWorkspaceId;
+      final stillActive =
+          activeWorkspaceAfterCreate == null ||
+          activeWorkspaceAfterCreate == workspaceId;
+      if (result.switched && stillActive) {
+        setState(() => _current = result.branch);
+      }
+      await _loadBranches();
+      if (!mounted) return;
+      if (result.switchError != null) {
+        AleraToast.show(
+          context,
+          message: context.trTemplate(
+            'Created local branch {branch}, but did not switch: {error}',
+            {'branch': result.branch, 'error': context.tr(result.switchError!)},
+          ),
+          tone: .error,
+        );
+      } else if (result.switched) {
+        AleraToast.show(
+          context,
+          message: context.trTemplate(
+            'Created and switched to local branch {branch}',
+            {'branch': result.branch},
+          ),
+          tone: .success,
+        );
+      } else {
+        AleraToast.show(
+          context,
+          message: context.trTemplate('Created local branch {branch}', {
+            'branch': result.branch,
+          }),
+          tone: .success,
+        );
+      }
+    } on BranchCreateLocalException catch (error) {
+      if (mounted) {
+        AleraToast.show(
+          context,
+          message: context.tr(error.message),
+          tone: .error,
+        );
+        unawaited(_loadBranches());
+      }
+    } catch (error) {
+      if (mounted) {
+        AleraToast.show(context, message: error.toString(), tone: .error);
+        unawaited(_loadBranches());
+      }
+    } finally {
+      if (mounted) setState(() => _switching = false);
+    }
+  }
+
   void _selectBranch(String branch) {
     _menu.close();
     if (_switching || branch == _current) return;
@@ -476,6 +612,32 @@ class _WorkspaceBranchStatusBarControlState
             padding: const EdgeInsets.all(AleraTokens.space6),
             child: Column(
               children: <Widget>[
+                SizedBox(
+                  height: 30,
+                  width: double.infinity,
+                  child: TextButton.icon(
+                    key: const ValueKey<String>('workspace-branch-create'),
+                    onPressed: _switching
+                        ? null
+                        : () => unawaited(_createBranch()),
+                    style: TextButton.styleFrom(
+                      alignment: Alignment.centerLeft,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AleraTokens.space6,
+                      ),
+                      minimumSize: const Size(0, 30),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(AleraIcons.add, size: 14),
+                    label: Text(
+                      context.tr('Create Local Branch'),
+                      maxLines: 1,
+                      overflow: .ellipsis,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AleraTokens.space4),
                 SizedBox(
                   height: 34,
                   child: TextField(

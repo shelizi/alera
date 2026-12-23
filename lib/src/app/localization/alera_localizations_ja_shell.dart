@@ -217,6 +217,29 @@ const Map<String, String> _japaneseShell = <String, String>{
   'Create Branch Here': 'ここにブランチを作成',
   'Branch Name': 'ブランチ名',
   'Create Branch': 'ブランチを作成',
+  'Create Local Branch': 'ローカルブランチを作成',
+  'New Branch Name': '新しいブランチ名',
+  'Switch After Creating': '作成後に新しいブランチへ切り替える',
+  'The new branch starts at the current commit.': '現在のコミットから新しいブランチを作成します。',
+  'Branch name is required.': 'ブランチ名を入力してください。',
+  'Enter a valid local branch name.': '有効なローカルブランチ名を入力してください。',
+  'Name already exists. Choose a different name.':
+      'その名前はすでに使われています。別の名前を入力してください。',
+  'Branch context changed. Close and reopen branch search.':
+      '現在のブランチが変更されました。メニューを開き直してください。',
+  'A branch requires an existing commit.': 'ブランチを作成するには既存のコミットが必要です。',
+  'Finish the current Git operation before creating a branch.':
+      'ブランチを作成する前に現在の Git 操作を完了してください。',
+  'Save unsaved editor buffers before changing Git':
+      'Git を変更する前に未保存のエディター内容を保存してください',
+  'Save, commit, or stash working tree changes before switching, or clear "Switch After Creating".':
+      '切り替える前に作業ツリーの変更をコミットまたは退避するか、「作成後に新しいブランチへ切り替える」のチェックを外してください。',
+  'Current branch changed after creation.': '作成後に現在のブランチが変更されました。',
+  'Created local branch {branch}': 'ローカルブランチ {branch} を作成しました',
+  'Created and switched to local branch {branch}':
+      'ローカルブランチ {branch} を作成して切り替えました',
+  'Created local branch {branch}, but did not switch: {error}':
+      'ローカルブランチ {branch} を作成しましたが、切り替えられませんでした: {error}',
   'Create Worktree': 'Worktree を作成',
   'Create Archive': 'アーカイブを作成',
   'Archive Path': 'アーカイブのパス',

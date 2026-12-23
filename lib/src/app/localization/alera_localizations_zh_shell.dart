@@ -216,6 +216,26 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'Create Branch Here': '在此建立 Branch',
   'Branch Name': 'Branch 名稱',
   'Create Branch': '建立 Branch',
+  'Create Local Branch': '新增本機分支',
+  'New Branch Name': '新分支名稱',
+  'Switch After Creating': '建立後切換至新分支',
+  'The new branch starts at the current commit.': '新分支會從目前的提交建立。',
+  'Branch name is required.': '請輸入分支名稱。',
+  'Enter a valid local branch name.': '請輸入有效的本機分支名稱。',
+  'Name already exists. Choose a different name.': '分支已存在，請輸入其他名稱。',
+  'Branch context changed. Close and reopen branch search.':
+      '目前分支已變更，請關閉後重新開啟選單。',
+  'A branch requires an existing commit.': '建立分支前必須至少有一個提交。',
+  'Finish the current Git operation before creating a branch.':
+      '建立分支前請先完成目前的 Git 操作。',
+  'Save unsaved editor buffers before changing Git': '變更 Git 前請先儲存未儲存的編輯器內容',
+  'Save, commit, or stash working tree changes before switching, or clear "Switch After Creating".':
+      '切換分支前請先提交或暫存工作區變更，或取消勾選「建立後切換至新分支」。',
+  'Current branch changed after creation.': '建立後目前分支已變更。',
+  'Created local branch {branch}': '已建立本機分支 {branch}',
+  'Created and switched to local branch {branch}': '已建立並切換至本機分支 {branch}',
+  'Created local branch {branch}, but did not switch: {error}':
+      '已建立本機分支 {branch}，但未切換：{error}',
   'Create Worktree': '建立 Worktree',
   'Create Archive': '建立封存檔',
   'Archive Path': '封存檔路徑',
