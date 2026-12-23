@@ -6,44 +6,81 @@ const Map<String, String> _japaneseShell = <String, String>{
   'New Bot': 'Bot を追加',
   'Edit Bot': 'Bot を編集',
   'Save Bot': 'Bot を保存',
+  'Create Bot': 'Bot を作成',
+  'Delete Bot': 'Bot を削除',
+  'Pin Bot': 'Bot をピン留め',
+  'Unpin Bot': 'Bot のピン留めを解除',
+  'Search Bots': 'Bots を検索',
+  'Search bots and chats': 'Bot とチャットを検索',
+  'No Bots match.': '一致する Bot はありません。',
+  'Sort Manually': '手動で並べ替え',
+  'Sort by Attention and Activity': '要対応と更新順で並べ替え',
+  'Sort by Name': '名前順で並べ替え',
+  'Browse Templates': 'テンプレートを見る',
+  'Start From Scratch': '最初から作成',
+  'Your AI Teammate': 'あなたの AI チームメイト',
+  'Give it a job. It remembers what matters.': '仕事を任せれば、大切なことを覚えてくれます。',
+  'Picture': 'アイコン',
+  'Who It Is and What It Does': '役割と担当する仕事',
+  'Optional. You can also tell it in its first chat.':
+      '任意です。最初のチャットで伝えることもできます。',
+  'Agent for New Chats': '新しいチャットのエージェント',
+  'Checking available Agents…': '利用できるエージェントを確認中…',
+  'No Agent is ready to use. Install and sign in to one first.':
+      '利用できるエージェントがありません。先にインストールしてサインインしてください。',
+  'The Agent of this Bot is not available on this computer. Edit the Bot to choose another.':
+      'この Bot のエージェントはこのコンピューターで利用できません。Bot を編集して別のものを選んでください。',
+  'The Bot was saved, but its chat is not ready yet. Select the Bot to try again.':
+      'Bot は保存されましたが、チャットの準備ができていません。Bot を選択して再試行してください。',
+  'Could not open the chat. Select the Bot to try again.':
+      'チャットを開けませんでした。Bot を選択して再試行してください。',
+  'The purpose of this Bot could not be shared with its Agent. Restart Alera and open the Bot again.':
+      'この Bot の役割をエージェントに渡せませんでした。Alera を再起動して Bot を開き直してください。',
+  'This Bot was removed.': 'この Bot は削除されました。',
+  'This chat was removed.': 'このチャットは削除されました。',
+  'Could not rename the chat.': 'チャットの名前を変更できませんでした。',
+  'Could not remove the chat. Wait for its current reply, then try again.':
+      'チャットを削除できませんでした。現在の返信が終わってから再試行してください。',
+  'Could not delete the Bot. Wait for its current reply, then try again.':
+      'Bot を削除できませんでした。現在の返信が終わってから再試行してください。',
+  'The Bot is removed and its chats are archived. This does not delete any project files.':
+      'Bot を削除し、チャットをアーカイブします。プロジェクトのファイルは削除されません。',
+  'The chat is archived and no longer shown under this Bot.':
+      'チャットをアーカイブし、この Bot に表示しないようにします。',
+  'Home Chat': 'ホームチャット',
+  'New Chat': '新しいチャット',
+  'Rename Chat': 'チャットの名前を変更',
+  'Remove Chat': 'チャットを削除',
+  'Needs You': '要対応',
+  'Opening…': '開いています…',
+  'More Actions': 'その他の操作',
+  'Dismiss': '閉じる',
+  'Code Reviewer': 'コードレビュアー',
+  'Review the changes I point you to. Look for bugs, missing tests and unclear code, and list what matters most first.':
+      '指定した変更をレビューし、不具合、不足しているテスト、分かりにくいコードを重要な順に挙げてください。',
+  'Bug Investigator': '不具合調査担当',
+  'Reproduce the bug I describe, find its cause and suggest the smallest safe fix before changing anything.':
+      '説明した不具合を再現して原因を特定し、変更前に最小で安全な修正案を示してください。',
+  'Test Writer': 'テスト作成担当',
+  'Find important behavior without tests and add focused ones that follow the style of the project.':
+      'テストのない重要な動作を見つけ、プロジェクトの作法に沿ったテストを追加してください。',
+  'Release Helper': 'リリース担当',
+  'Summarize what changed since the last release, draft release notes and check that nothing is missing.':
+      '前回のリリース以降の変更をまとめ、リリースノートを下書きし、漏れがないか確認してください。',
+  'Docs Keeper': 'ドキュメント担当',
+  'Compare the documentation with the current code and suggest updates where they no longer match.':
+      'ドキュメントと現在のコードを比べ、食い違う箇所の更新を提案してください。',
+  'Research Assistant': '調査アシスタント',
+  'Look into the questions I ask, compare options and answer with a short recommendation and its sources.':
+      '質問を調べて選択肢を比較し、短い提案と出典で答えてください。',
   'Archive Bot': 'Bot をアーカイブ',
   'Restore Bot': 'Bot を復元',
   'Bot Options': 'Bot オプション',
   'Show Archived': 'アーカイブ済みを表示',
-  'New Session': '新しいセッション',
-  'Retry Same Session': '同じセッションを再試行',
-  'Link Existing Session': '既存セッションをリンク',
-  'Create Session': 'セッションを作成',
-  'Session Title': 'セッション名',
-  'Available Provider': '利用可能なプロバイダー',
-  'Purpose (Local Note; Not Sent to Agent)': '用途（ローカルメモ、Agent には送信されません）',
-  'Unlink Session (Does Not Delete It)': 'リンク解除（削除されません）',
-  'Remove Unverified Link': '未確認リンクを削除',
-  'Global to this local Host, separate from Projects.':
-      'このローカル Host 共通で、プロジェクトとは別に管理されます。',
-  'Creates a stopped session with MCP disabled.': 'MCP を無効にした停止状態のセッションを作成します。',
-  'No Bots yet.': 'まだ Bot はありません。',
-  'No linked sessions yet.': 'リンクされたセッションはまだありません。',
-  'No unlinked active Management Agent sessions.':
-      'リンク可能なアクティブ管理 Agent セッションがありません。',
-  'No available Management Agent providers.': '利用可能な管理 Agent プロバイダーがありません。',
-  'Archived session': 'アーカイブ済みセッション',
-  'Unverified Host session': '未確認の Host セッション',
-  'Unverified links are not opened. Refresh to check the Host.':
-      '未確認リンクは開けません。更新して Host を確認してください。',
-  'Home session is not available.': 'ホームセッションを開けません。',
-  'Could not verify the home session.': 'ホームセッションを確認できませんでした。',
   'Could not load local Bots. No saved data was replaced.':
       'ローカル Bot を読み込めませんでした。保存済みデータは変更されていません。',
-  'Could not verify Host sessions. Try Refresh.':
-      'Host セッションを確認できませんでした。更新を試してください。',
   'Could not save the Bot.': 'Bot を保存できませんでした。',
   'Could not change the Bot archive state.': 'Bot のアーカイブ状態を変更できませんでした。',
-  'Could not remove the local link. The Host session was not changed.':
-      'ローカルリンクを削除できませんでした。Host セッションは変更されていません。',
-  'Could not verify or link the session.': 'セッションを確認またはリンクできませんでした。',
-  'Session creation could not be verified. Refresh or retry the same request.':
-      'セッション作成を確認できませんでした。更新するか同じリクエストを再試行してください。',
   'Enable Word Wrap': '折り返しを有効にする',
   'Disable Word Wrap': '折り返しを無効にする',
   'Favorite Branches': 'お気に入りブランチ',

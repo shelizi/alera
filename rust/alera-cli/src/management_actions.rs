@@ -237,6 +237,14 @@ impl ActionBook {
             }
         }
     }
+    /// True while a proposal awaits a decision or its outcome is in flight.
+    pub(crate) fn has_active(&self) -> bool {
+        self.entries.iter().any(|e| {
+            e.phase.active()
+                && !(e.phase == Phase::Pending && e.created.elapsed() >= TTL)
+                && !e.delivery_timed_out()
+        })
+    }
     pub(crate) fn status(&self, id: &str) -> Option<Value> {
         self.entries.iter().find(|e| e.id == id).map(Entry::wire)
     }

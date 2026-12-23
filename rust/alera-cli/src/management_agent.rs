@@ -19,6 +19,8 @@ use tokio::{
     time::timeout,
 };
 
+mod lifecycle;
+
 const COMMAND_CAPACITY: usize = 16;
 const MAX_EVENTS: usize = 2048;
 const MAX_HISTORY_BYTES: usize = 4 * 1024 * 1024;
@@ -117,6 +119,7 @@ struct State {
     events: VecDeque<RetainedEvent>,
     event_bytes: usize,
     cursor: u64,
+    last_activity: tokio::time::Instant,
 }
 
 impl State {
@@ -147,6 +150,7 @@ impl State {
             events: VecDeque::new(),
             event_bytes: 0,
             cursor: 0,
+            last_activity: tokio::time::Instant::now(),
         }
     }
 
@@ -156,6 +160,7 @@ impl State {
             value = json!({"kind":"omitted","reason":"eventTooLarge","originalBytes":bytes});
             bytes = serde_json::to_vec(&value).map_or(0, |v| v.len());
         }
+        self.last_activity = tokio::time::Instant::now();
         self.cursor += 1;
         self.event_bytes += bytes;
         self.events.push_back(RetainedEvent {
@@ -330,6 +335,7 @@ struct SessionPersistence {
     store: RuntimeStore,
     id: String,
     gate: Arc<tokio::sync::Mutex<()>>,
+    choices: Option<PathBuf>,
 }
 
 impl Run {
@@ -706,7 +712,7 @@ impl ManagementAgent {
         {
             return Err(ManagerError::State);
         }
-        if self.named_is_active(&record.id) || self.occupied_count() >= MAX_RUNNING_SESSIONS {
+        if self.named_is_active(&record.id) {
             return Err(ManagerError::Busy);
         }
         if self.named.get(&record.id).is_some_and(|r| {
@@ -729,6 +735,8 @@ impl ManagementAgent {
                 .ok_or(ManagerError::Busy)?;
             self.named.remove(&evict);
         }
+        self.make_room()?;
+        let choices = lifecycle::choice_file(&cwd);
         let run = Self::spawn_run(
             record.provider,
             executable,
@@ -739,9 +747,11 @@ impl ManagementAgent {
                 store,
                 id: record.id.clone(),
                 gate: Arc::new(tokio::sync::Mutex::new(())),
+                choices,
             }),
             on_finished,
         )?;
+        lifecycle::reclaim_when_idle(&run.shared, &run.commands);
         let status = state(&run.shared).status();
         self.named.insert(record.id.clone(), run);
         Ok(status)
@@ -1245,11 +1255,16 @@ async fn run_process(
                     });
                 }
             }
+            if let (Some(p), true) = (&persistence, resume.is_some()) {
+                state(&shared).stage = "sessionConfig";
+                replay.extend(lifecycle::restore_choices(&mut process.session, p).await?);
+            }
             {
                 let mut s = state(&shared);
                 if s.phase == Phase::Stopping {
                     return Err(AcpError::Failed);
                 }
+                s.last_activity = tokio::time::Instant::now();
                 s.native_session_id = process.session.session_id().map(str::to_owned);
                 s.config_options = process.session.config_options().to_vec();
                 s.native_bound = persistence.is_some();
@@ -1553,8 +1568,12 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                             Err(AcpError::InvalidState)=>(false,Vec::new()),
                             Err(error)=>return Err(error),
                         };
+                        if confirmed {
+                            if let Some(p)=persistence {lifecycle::remember_choice(p,&config_id,&value).await;}
+                        }
                         let mut s=state(shared);
                         if s.phase==Phase::Stopping {continue}
+                        s.last_activity=tokio::time::Instant::now();
                         s.config_options=session.config_options().to_vec();
                         s.config_change_pending=false;
                         s.config_change_error=if confirmed {None}else{Some("Agent did not confirm the configuration change.")};
@@ -2235,6 +2254,7 @@ mod tests {
             store: store.clone(),
             id: id.clone(),
             gate: Arc::new(tokio::sync::Mutex::new(())),
+            choices: None,
         };
         flush_history(&shared, &persistence).await.unwrap();
         flush_history(&shared, &persistence).await.unwrap();
@@ -2426,6 +2446,7 @@ mod tests {
                     store: store.clone(),
                     id: id.clone(),
                     gate: Arc::new(tokio::sync::Mutex::new(())),
+                    choices: None,
                 };
 
                 let (client, adapter) = duplex(65536);

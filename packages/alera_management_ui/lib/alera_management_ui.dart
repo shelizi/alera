@@ -44,7 +44,7 @@ String _phaseLabel(String? phase) => switch (phase) {
   'running' => 'Working',
   'cancelling' => 'Cancelling',
   'stopping' => 'Stopping',
-  'stopped' => 'Stopped',
+  'stopped' => 'Idle',
   'failed' => 'Failed',
   _ => 'Loading',
 };
@@ -629,6 +629,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   bool _restoreOffset = false;
   bool _historyCaughtUp = false;
   int _selectionEpoch = 0;
+  String? _preparedId;
+  Future<String?>? _preparing;
   int _scrollInteractionEpoch = 0;
   bool _userScrolling = false;
   DateTime? _lastList;
@@ -678,8 +680,18 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       _restoreOffset = true;
     }
     _draft.addListener(_rememberDraft);
+    _draftFocus.addListener(_prepareAgent);
+    if (widget.navigationTarget != null) _focusComposer();
     _scroll.addListener(_rememberScroll);
     unawaited(_refresh());
+  }
+
+  /// Opening a chat on purpose is a request to write in it.
+  void _focusComposer() {
+    if (_mobile) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _draftFocus.requestFocus();
+    });
   }
 
   void _rememberDraft() {
@@ -698,6 +710,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       } else if (_canRead) {
         _settings = false;
         _select(target.id);
+        _focusComposer();
       }
     }
     if (!_canRead ||
@@ -764,7 +777,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     _probeTimer?.cancel();
     _draft.removeListener(_rememberDraft);
     _draft.dispose();
-    _draftFocus.dispose();
+    _draftFocus
+      ..removeListener(_prepareAgent)
+      ..dispose();
     _scroll.removeListener(_rememberScroll);
     _scroll.dispose();
     _adapter.dispose();
@@ -780,6 +795,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     _rememberScroll();
     setState(() {
       _sessionId = id;
+      _preparedId = null;
+      _preparing = null;
       _showSessions = false;
       _showReceiptArchive = false;
       _search.clear();
@@ -1113,6 +1130,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       setState(() {
         _status = live;
         _view = view;
+        // Kept until the Host reports the start, so a message sent in between
+        // joins it instead of asking again.
+        if (live['phase'] != 'stopped') _preparing = null;
         // A verified status may carry a newer durable title while the
         // lightweight session list is throttled or temporarily unavailable.
         final revision = record['revision'];
@@ -1135,6 +1155,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         if (_error?.startsWith('Could not refresh Management Agent') == true)
           _error = null;
       });
+      _prepareAgent();
       if (!cache.historyLoaded) {
         final page = await widget.client.history(id);
         if (!_isCurrent(id, epoch)) return;
@@ -1521,10 +1542,39 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         _memory.pendingPrompt(_sessionId!) == null &&
         ((_phase == 'ready' && _scope != null) ||
             (_phase == 'starting' && _generation != null) ||
-            (['stopped', 'failed'].contains(_phase) &&
+            (['stopped', 'failed', 'stopping'].contains(_phase) &&
                 _view['recoveryRequired'] != true &&
                 (record['launchAttempted'] != true ||
                     _view['canResume'] == true)));
+  }
+
+  /// Opens the Agent as soon as someone is about to write, so models are
+  /// listed and the first reply is quick. Browsing alone opens nothing.
+  void _prepareAgent() {
+    final id = _sessionId;
+    if (!_draftFocus.hasFocus ||
+        id == null ||
+        _preparedId == id ||
+        _phase != 'stopped' ||
+        !_canSubmitDraft) {
+      return;
+    }
+    _preparedId = id;
+    // Best effort. Sending starts the Agent itself and reports problems.
+    final preparing = widget.client
+        .start(id)
+        .then<String?>(
+          (started) => started['managementSessionId'] == id
+              ? started['generation'] as String?
+              : null,
+          onError: (Object _) => null,
+        );
+    _preparing = preparing;
+    unawaited(
+      preparing.then((_) {
+        if (!_disposed) unawaited(_refresh());
+      }),
+    );
   }
 
   void _submitDraft() {
@@ -1552,7 +1602,25 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
           return;
         }
         String? generation = _generation;
-        if (_phase != 'starting') {
+        final deadline = DateTime.now().add(const Duration(seconds: 60));
+        // A message sent while the Agent is already being opened joins that
+        // start. A second one would be refused.
+        final preparing = _phase == 'stopped' ? _preparing : null;
+        final prepared = preparing == null ? null : await preparing;
+        if (!_isCurrent(id, epoch) || !_canControl) return;
+        if (prepared != null) {
+          generation = prepared;
+        } else if (_phase != 'starting') {
+          // An idle adapter may be closing right now. Its conversation is
+          // loaded again as soon as that finishes.
+          var closing = _phase == 'stopping';
+          while (closing && DateTime.now().isBefore(deadline)) {
+            await Future<void>.delayed(const Duration(milliseconds: 450));
+            if (!_isCurrent(id, epoch) || !_canControl) return;
+            final view = await widget.client.status(id);
+            closing = managementJson(view['live'])['phase'] == 'stopping';
+          }
+          if (!_isCurrent(id, epoch) || !_canControl) return;
           final started = await widget.client.start(id);
           if (!_isCurrent(id, epoch) || !_canControl) return;
           if (started['managementSessionId'] != id ||
@@ -1561,7 +1629,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
           }
           generation = started['generation'] as String;
         }
-        final deadline = DateTime.now().add(const Duration(seconds: 60));
         while (DateTime.now().isBefore(deadline)) {
           if (!_isCurrent(id, epoch) || !_canControl || _draft.text != text)
             return;
@@ -2455,7 +2522,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     final record = managementJson(row['record']);
     final live = managementJson(row['live']);
     final archived = record['archived'] == true;
-    final inactive = const ['stopped', 'failed'].contains(live['phase']);
+    // The Host closes an idle Agent itself before archiving.
+    final inactive = const [
+      'stopped',
+      'failed',
+      'ready',
+    ].contains(live['phase']);
     final operation = await showMenu<String>(
       context: context,
       position: RelativeRect.fromSize(
@@ -2489,6 +2561,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         !const [
           'stopped',
           'failed',
+          'ready',
         ].contains(managementJson(latest['live'])['phase']))
       return;
     await _run(() => _editSession(current, 'archive'));
@@ -2741,7 +2814,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     final unavailable = managementText(
       context,
       !_active && _fresh
-          ? 'Model: resume to check'
+          ? 'Model: loads when you write'
           : _fresh && _phase == 'ready'
           ? 'Model: no options reported'
           : 'Model: waiting for Agent',
@@ -3238,26 +3311,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                 if (pos != null) pos.jumpTo(pos.maxScrollExtent);
               },
             ),
-          if (_active)
-            TextButton(
-              style: _mobile ? null : _compactTextStyle,
-              onPressed:
-                  _busy ||
-                      !_fresh ||
-                      !_canControl ||
-                      scope == null ||
-                      _phase == 'stopping'
-                  ? null
-                  : () => unawaited(
-                      _run(() async {
-                        await widget.client.stop(scope);
-                      }),
-                    ),
-              child: ManagementText(
-                _phase == 'stopping' ? 'Stopping…' : 'Stop',
-              ),
-            )
-          else
+          // The Host opens and closes Agents by itself. Only a failure needs
+          // a person, and only to ask for another attempt.
+          if (_phase == 'failed' &&
+              !archived &&
+              !recoveryRequired &&
+              (!attempted || canResume))
             FilledButton(
               style: _mobile
                   ? null
@@ -3266,20 +3325,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
-              onPressed:
-                  _busy ||
-                      !_fresh ||
-                      !_canControl ||
-                      archived ||
-                      recoveryRequired ||
-                      (attempted && !canResume)
+              onPressed: _busy || !_fresh || !_canControl
                   ? null
                   : () => unawaited(
                       _run(() async {
                         await widget.client.start(id);
                       }),
                     ),
-              child: ManagementText(native ? 'Resume' : 'Start'),
+              child: const ManagementText('Try Again'),
             ),
         ],
       ),
@@ -3339,13 +3392,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                 ),
             ],
           ),
-        if (_phase == 'stopping')
-          const Padding(
-            padding: EdgeInsets.all(8),
-            child: ManagementText(
-              'Closing adapter and preserving the original conversation…',
-            ),
-          ),
         if (!_active &&
             _status['shutdownOutcome'] is String &&
             _status['shutdownOutcome'] != 'graceful')
@@ -3354,7 +3400,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
             child: Text(
               managementText(
                 context,
-                'Adapter exit was not confirmed graceful: {outcome}. Native history may be incomplete; Resume uses the original session only.',
+                'Adapter exit was not confirmed graceful: {outcome}. Native history may be incomplete; Your next message uses the original session only.',
                 {
                   'outcome': managementText(
                     context,
@@ -3369,8 +3415,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
             padding: const EdgeInsets.all(8),
             child: ManagementText(
               _status['failureStage'] == 'sessionLoad'
-                  ? 'Original session could not be loaded. Saved history is retained; Resume retries only that conversation.'
-                  : 'The original session is retained. Resume retries only that conversation.',
+                  ? 'Original session could not be loaded. Saved history is retained; Try Again retries only that conversation.'
+                  : 'The original session is retained. Try Again retries only that conversation.',
             ),
           ),
         if (_status['error'] is String)

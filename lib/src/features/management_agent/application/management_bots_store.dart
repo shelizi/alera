@@ -6,7 +6,8 @@ import 'package:alera/src/shared/infra/storage/alera_support_directory.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
-/// Local grouping and navigation metadata, with no access or execution scope.
+/// A persistent assistant with its own conversations. The first conversation
+/// is its Home. Conversations are created for the Bot, never borrowed.
 final class ManagementBot {
   const ManagementBot({
     required this.id,
@@ -15,6 +16,9 @@ final class ManagementBot {
     this.archived = false,
     this.sessionIds = const [],
     this.worktreesBySession = const {},
+    this.avatar,
+    this.provider,
+    this.pinned = false,
   });
 
   final String id;
@@ -23,6 +27,15 @@ final class ManagementBot {
   final bool archived;
   final List<String> sessionIds;
   final Map<String, ManagementBotWorktree> worktreesBySession;
+
+  /// A picture ID from the built-in set. An unknown ID uses the default.
+  final String? avatar;
+
+  /// The Agent used for new chats. Existing chats keep their own.
+  final String? provider;
+  final bool pinned;
+
+  String? get homeSessionId => sessionIds.firstOrNull;
 
   static final _uuid = RegExp(
     r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
@@ -35,6 +48,9 @@ final class ManagementBot {
     bool? archived,
     List<String>? sessionIds,
     Map<String, ManagementBotWorktree>? worktreesBySession,
+    String? avatar,
+    String? provider,
+    bool? pinned,
   }) => ManagementBot(
     id: id,
     name: name ?? this.name,
@@ -42,6 +58,9 @@ final class ManagementBot {
     archived: archived ?? this.archived,
     sessionIds: sessionIds ?? this.sessionIds,
     worktreesBySession: worktreesBySession ?? this.worktreesBySession,
+    avatar: avatar ?? this.avatar,
+    provider: provider ?? this.provider,
+    pinned: pinned ?? this.pinned,
   );
 
   Map<String, Object> toJson() => {
@@ -54,6 +73,9 @@ final class ManagementBot {
       'worktreesBySession': worktreesBySession.map(
         (id, target) => MapEntry(id, target.toJson()),
       ),
+    'avatar': ?avatar,
+    'provider': ?provider,
+    if (pinned) 'pinned': true,
   };
 
   static ManagementBot fromJson(Object? input) {
@@ -69,6 +91,13 @@ final class ManagementBot {
         !(input['sessionIds'] as List).every(validId)) {
       throw const FormatException('Invalid local Bot metadata.');
     }
+    String? optional(String key) {
+      final value = input[key];
+      return value is String && value.isNotEmpty && value.length <= 64
+          ? value
+          : null;
+    }
+
     final sessionIds = List<String>.unmodifiable(input['sessionIds'] as List);
     final rawTargets = input['worktreesBySession'];
     final targets = <String, ManagementBotWorktree>{};
@@ -91,6 +120,9 @@ final class ManagementBot {
       archived: input['archived'] as bool,
       sessionIds: sessionIds,
       worktreesBySession: Map.unmodifiable(targets),
+      avatar: optional('avatar'),
+      provider: optional('provider'),
+      pinned: input['pinned'] == true,
     );
   }
 }

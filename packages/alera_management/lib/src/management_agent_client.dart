@@ -76,6 +76,20 @@ class ManagementAgentClient {
     'archived': archived,
   });
 
+  /// Writes the Bot's purpose and shared memory location into the working
+  /// folder its Agent reads. Takes effect the next time the chat loads.
+  Future<ManagementJson> setInstructions({
+    required String id,
+    required String botId,
+    required String name,
+    required String purpose,
+  }) => request('setSessionInstructions', {
+    'managementSessionId': id,
+    'botId': botId,
+    'name': name,
+    'purpose': purpose,
+  });
+
   Future<ManagementJson> status(String id) =>
       request('sessionStatus', {'managementSessionId': id});
   Future<ManagementJson> start(String id) =>

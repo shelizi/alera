@@ -2,874 +2,574 @@ import 'dart:async';
 
 import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
+import 'package:alera/src/design_system/forms/alera_search_field.dart';
+import 'package:alera/src/design_system/forms/alera_text_field.dart';
+import 'package:alera/src/design_system/icons/alera_icons.dart';
+import 'package:alera/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
+import 'package:alera/src/features/management_agent/application/management_bot_listing.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_navigation.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
+import 'package:alera/src/features/management_agent/application/management_bots_controller.dart';
 import 'package:alera/src/features/management_agent/application/management_bots_store.dart';
+import 'package:alera/src/features/management_agent/presentation/management_bot_avatar.dart';
+import 'package:alera/src/features/management_agent/presentation/management_bot_editor_dialog.dart';
+import 'package:alera/src/features/management_agent/presentation/management_bot_row.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bot_worktree_picker.dart';
+import 'package:alera/src/features/management_agent/presentation/management_bots_empty_card.dart';
+import 'package:alera/src/features/management_agent/presentation/management_bots_header.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:uuid/uuid.dart';
 
+/// The Bots section above Projects.
 class ManagementBotsPane extends ConsumerWidget {
   const ManagementBotsPane({
     super.key,
     required this.store,
     required this.navigation,
+    required this.maxListHeight,
     this.worktrees = const [],
     this.isCurrentWorktree,
     this.onOpenWorktree,
-    this.sidebarListMaxHeight,
   });
   final ManagementBotsRepository store;
   final ManagementBotNavigation navigation;
+  final double maxListHeight;
   final List<ManagementBotWorktreeChoice> worktrees;
   final bool Function(ManagementBotWorktree)? isCurrentWorktree;
   final Future<bool> Function(ManagementBotWorktree)? onOpenWorktree;
 
-  /// A non-null height embeds a bounded, collapsible section above Projects.
-  final double? sidebarListMaxHeight;
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final host = ref.watch(runtimeHostClientProvider);
-    return _ManagementBotsView(
+    bool current() => identical(ref.read(runtimeHostClientProvider), host);
+    return _ManagementBotsSection(
       key: ObjectKey(host),
       store: store,
       client: ManagementAgentClient(host.runtimeRequest),
+      maxListHeight: maxListHeight,
       worktrees: worktrees,
-      sidebarListMaxHeight: sidebarListMaxHeight,
-      isCurrentWorktree: isCurrentWorktree == null
-          ? null
-          : (target) =>
-                identical(ref.read(runtimeHostClientProvider), host) &&
-                isCurrentWorktree!(target),
-      onOpenWorktree: onOpenWorktree == null
-          ? null
-          : (target) async =>
-                identical(ref.read(runtimeHostClientProvider), host) &&
-                await onOpenWorktree!(target),
+      isCurrentWorktree: (target) =>
+          current() && (isCurrentWorktree?.call(target) ?? false),
+      onOpenWorktree: (target) async =>
+          current() && (await onOpenWorktree?.call(target) ?? false),
       onOpen: (id) {
-        if (identical(ref.read(runtimeHostClientProvider), host)) {
-          navigation.open(host, id);
-        }
+        if (current()) navigation.open(host, id);
       },
     );
   }
 }
 
-typedef _NewSession = ({
-  String botId,
-  String id,
-  String provider,
-  String title,
-});
+enum _BotAction { newChat, edit, pin, unpin, archive, restore, delete }
 
-class _ManagementBotsView extends StatefulWidget {
-  const _ManagementBotsView({
+enum _ChatAction { rename, chooseWorktree, openWorktree, remove }
+
+class _ManagementBotsSection extends StatefulWidget {
+  const _ManagementBotsSection({
     super.key,
     required this.store,
     required this.client,
-    required this.onOpen,
+    required this.maxListHeight,
     required this.worktrees,
     required this.isCurrentWorktree,
     required this.onOpenWorktree,
-    required this.sidebarListMaxHeight,
+    required this.onOpen,
   });
 
   final ManagementBotsRepository store;
   final ManagementAgentClient client;
-  final ValueChanged<String> onOpen;
+  final double maxListHeight;
   final List<ManagementBotWorktreeChoice> worktrees;
-  final bool Function(ManagementBotWorktree)? isCurrentWorktree;
-  final Future<bool> Function(ManagementBotWorktree)? onOpenWorktree;
-  final double? sidebarListMaxHeight;
+  final bool Function(ManagementBotWorktree) isCurrentWorktree;
+  final Future<bool> Function(ManagementBotWorktree) onOpenWorktree;
+  final ValueChanged<String> onOpen;
 
   @override
-  State<_ManagementBotsView> createState() => _ManagementBotsViewState();
+  State<_ManagementBotsSection> createState() => _ManagementBotsSectionState();
 }
 
-class _ManagementBotsViewState extends State<_ManagementBotsView> {
-  List<ManagementBot> _bots = const [];
-  Map<String, ManagementJson> _sessions = const {};
-  String? _selected;
-  bool _showArchived = false;
-  bool _sectionExpanded = true;
-  bool _loaded = false;
-  bool _sessionReady = false;
-  bool _busy = false;
-  bool _dialogOpen = false;
-  String? _error;
-  _NewSession? _pending;
+class _ManagementBotsSectionState extends State<_ManagementBotsSection>
+    with WidgetsBindingObserver {
+  static const _presenceInterval = Duration(seconds: 4);
 
-  ManagementBot? get _bot => _bots.where((b) => b.id == _selected).firstOrNull;
+  late final _controller = ManagementBotsController(widget.store, widget.client)
+    ..addListener(_changed);
+  Timer? _presence;
+  bool _expanded = true;
+  bool _searching = false;
+  bool _showArchived = false;
+  String _query = '';
+  ManagementBotSort _sort = ManagementBotSort.manual;
+  String? _selectedBot;
+  String? _selectedChat;
 
   @override
   void initState() {
     super.initState();
-    if (widget.sidebarListMaxHeight == null) {
-      unawaited(_refresh());
-    } else {
-      // Mounting Projects must not wait on the Host or open a conversation.
-      unawaited(
-        _run(
-          _loadProfiles,
-          'Could not load local Bots. No saved data was replaced.',
-        ),
-      );
-    }
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_controller.load());
+    _watchPresence();
   }
 
-  Future<void> _run(Future<void> Function() action, String failure) async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await action();
-    } catch (_) {
-      if (mounted) setState(() => _error = failure);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _presence?.cancel();
+    _controller
+      ..removeListener(_changed)
+      ..dispose();
+    super.dispose();
   }
 
-  Future<T?> _dialog<T>(WidgetBuilder builder) async {
-    setState(() => _dialogOpen = true);
-    try {
-      return await showDialog<T>(context: context, builder: builder);
-    } finally {
-      if (mounted) setState(() => _dialogOpen = false);
-    }
+  void _changed() {
+    if (mounted) setState(() {});
   }
 
-  Future<void> _loadProfiles() async {
-    if (_loaded) return;
-    final loaded = await widget.store.load();
-    if (!mounted) return;
-    setState(() {
-      _loaded = true;
-      _bots = loaded;
-      if (widget.sidebarListMaxHeight == null) {
-        _selected ??= loaded.where((bot) => !bot.archived).firstOrNull?.id;
-      }
-    });
-  }
-
-  Future<void> _refresh() => _run(
-    () async {
-      await _loadProfiles();
-      if (!mounted) return;
-      await _loadSessions();
-    },
-    _loaded
-        ? 'Could not verify Host sessions. Try Refresh.'
-        : 'Could not load local Bots. No saved data was replaced.',
-  );
-
-  Future<void> _loadSessions() async {
-    if (mounted) setState(() => _sessionReady = false);
-    final rows = await widget.client.sessions(includeArchived: true);
-    if (!mounted) return;
-    final verified = <String, ManagementJson>{};
-    final seen = <String>{};
-    for (final row in rows) {
-      final record = _record(row);
-      final id = record['id'];
-      if (id is! String || !ManagementBot.validId(id)) continue;
-      if (seen.add(id)) {
-        verified[id] = row;
-      } else {
-        verified.remove(id);
-      }
-    }
-    setState(() {
-      _sessions = verified;
-      _sessionReady = true;
-      if (_pending != null && verified.containsKey(_pending!.id)) {
-        _pending = null;
-      }
-    });
-  }
-
-  Future<void> _save(List<ManagementBot> next, String? selected) async {
-    await widget.store.save(next);
-    if (!mounted) return;
-    setState(() {
-      _bots = List.unmodifiable(next);
-      _selected = selected;
-    });
-  }
-
-  List<ManagementBot> _replace(ManagementBot bot) => [
-    for (final item in _bots) item.id == bot.id ? bot : item,
-  ];
-
-  Future<void> _editBot([ManagementBot? original]) => _run(() async {
-    final result = await _dialog<({String name, String purpose})>(
-      (context) => _BotDetailsDialog(original: original),
+  void _watchPresence() {
+    _presence ??= Timer.periodic(
+      _presenceInterval,
+      (_) => unawaited(_controller.refresh()),
     );
-    if (!mounted || result == null) return;
-    final bot =
-        original?.copyWith(name: result.name, purpose: result.purpose) ??
-        ManagementBot(
-          id: const Uuid().v4(),
-          name: result.name,
-          purpose: result.purpose,
-        );
-    await _save(original == null ? [..._bots, bot] : _replace(bot), bot.id);
-  }, context.tr('Could not save the Bot.'));
-
-  void _setShowArchived(bool value) {
-    setState(() {
-      _showArchived = value;
-      if (!value && _bot?.archived == true) {
-        _selected = _bots.where((bot) => !bot.archived).firstOrNull?.id;
-      }
-    });
   }
 
-  Future<void> _selectBotHome(ManagementBot bot) async {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      _presence?.cancel();
+      _presence = null;
+    } else if (state == AppLifecycleState.resumed && _presence == null) {
+      _watchPresence();
+      unawaited(_controller.refresh());
+    }
+  }
+
+  void _show(String bot, String? chat) {
+    if (!mounted || chat == null) return;
     setState(() {
-      _selected = bot.id;
-      _error = null;
+      _selectedBot = bot;
+      _selectedChat = chat;
     });
-    // A Bot's first linked conversation is its home. Never fall back to a
-    // different session if the exact home is no longer available.
-    if (bot.sessionIds.isEmpty) return;
-    if (bot.archived) {
-      if (!_sessionReady) {
-        await _run(
-          _loadSessions,
-          context.tr('Could not verify Host sessions. Try Refresh.'),
-        );
-      }
+    widget.onOpen(chat);
+  }
+
+  Future<void> _openBot(ManagementBot bot) async {
+    setState(() => _selectedBot = bot.id);
+    if (bot.archived) return;
+    _show(bot.id, await _controller.openHome(bot.id));
+  }
+
+  Future<void> _editBot({ManagementBot? original, bool browse = false}) async {
+    final draft = await showDialog<ManagementBotDraft>(
+      context: context,
+      builder: (_) => ManagementBotEditorDialog(
+        original: original,
+        browseTemplates: browse,
+        loadProviders: _controller.availableProviders,
+      ),
+    );
+    if (!mounted || draft == null) return;
+    if (original != null) {
+      await _controller.edit(original.id, draft);
       return;
     }
-    final id = bot.sessionIds.first;
-    await _run(() async {
-      await _loadSessions();
-      if (!mounted) return;
-      final row = _sessions[id];
-      if (row == null || _record(row)['archived'] == true) {
-        setState(() => _error = context.tr('Home session is not available.'));
-        return;
-      }
-      widget.onOpen(id);
-    }, context.tr('Could not verify the home session.'));
+    setState(() => _expanded = true);
+    final chat = await _controller.create(draft);
+    final owner = _controller.bots
+        .where((bot) => bot.sessionIds.contains(chat))
+        .firstOrNull;
+    if (owner != null) _show(owner.id, chat);
   }
 
-  Future<void> _archive(ManagementBot bot) => _run(() async {
-    final updated = bot.copyWith(archived: !bot.archived);
-    final next = _replace(updated);
-    await _save(
-      next,
-      updated.archived && !_showArchived
-          ? next.where((item) => !item.archived).firstOrNull?.id
-          : updated.id,
-    );
-    if (mounted && updated.archived && _pending?.botId == bot.id) {
-      setState(() => _pending = null);
-    }
-  }, context.tr('Could not change the Bot archive state.'));
-
-  Future<void> _unlink(ManagementBot bot, String id) => _run(
-    () async {
-      await _save(
-        _replace(
-          bot.copyWith(
-            sessionIds: [...bot.sessionIds]..remove(id),
-            worktreesBySession: {...bot.worktreesBySession}..remove(id),
-          ),
+  Future<bool> _confirm(String title, String message, String action) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (_) => AleraConfirmDialog(
+          title: title,
+          message: message,
+          confirmLabel: action,
+          destructive: true,
         ),
-        bot.id,
-      );
-    },
-    context.tr(
-      'Could not remove the local link. The Host session was not changed.',
-    ),
-  );
+      ) ??
+      false;
 
-  Future<void> _chooseWorktree(
-    ManagementBot bot,
-    String sessionId,
-  ) => _run(() async {
-    final choice = await _dialog<ManagementBotWorktreeSelection>(
-      (_) => ManagementBotWorktreePicker(
-        choices: widget.worktrees,
-        saved: bot.worktreesBySession[sessionId],
-      ),
-    );
-    if (!mounted || choice == null) return;
-    final targets = {...bot.worktreesBySession};
-    final target = choice.target;
-    if (target == null) {
-      targets.remove(sessionId);
-    } else {
-      if (widget.isCurrentWorktree?.call(target) != true) {
-        setState(() => _error = context.tr('Worktree is no longer available.'));
-        return;
-      }
-      targets[sessionId] = target;
+  Future<void> _botAction(ManagementBot bot, _BotAction action) async {
+    switch (action) {
+      case _BotAction.newChat:
+        _show(bot.id, await _controller.newChat(bot.id));
+      case _BotAction.edit:
+        await _editBot(original: bot);
+      case _BotAction.pin || _BotAction.unpin:
+        await _controller.setPinned(bot.id, pinned: action == _BotAction.pin);
+      case _BotAction.archive || _BotAction.restore:
+        await _controller.setArchived(
+          bot.id,
+          archived: action == _BotAction.archive,
+        );
+      case _BotAction.delete:
+        if (await _confirm(
+          'Delete Bot',
+          'The Bot is removed and its chats are archived. This does not delete any project files.',
+          'Delete Bot',
+        )) {
+          await _controller.remove(bot.id);
+        }
     }
-    await _save(_replace(bot.copyWith(worktreesBySession: targets)), bot.id);
-  }, context.tr('Could not save the worktree destination.'));
+  }
 
-  Widget _worktreeActions(ManagementBot bot, String sessionId) {
-    final target = bot.worktreesBySession[sessionId];
-    final choice = target == null
-        ? null
-        : resolveManagementBotWorktree(widget.worktrees, target);
-    return ManagementBotWorktreeActions(
-      sessionId: sessionId,
-      target: target,
-      choice: choice,
-      onChoose: !_busy && _sessionReady && !bot.archived
-          ? () => unawaited(_chooseWorktree(bot, sessionId))
-          : null,
-      onOpen:
-          !_busy &&
-              _sessionReady &&
-              !bot.archived &&
-              target != null &&
-              choice != null
-          ? () => unawaited(
-              _run(() async {
-                final opened = await widget.onOpenWorktree?.call(target);
-                if (mounted && opened != true) {
-                  setState(
-                    () =>
-                        _error = context.tr('Worktree is no longer available.'),
-                  );
-                }
-              }, context.tr('Could not open the worktree.')),
+  Future<void> _chatAction(
+    ManagementBot bot,
+    String chat,
+    _ChatAction action,
+  ) async {
+    switch (action) {
+      case _ChatAction.rename:
+        final title = await showDialog<String>(
+          context: context,
+          builder: (_) =>
+              _RenameChatDialog(title: _controller.chats[chat]?.title ?? ''),
+        );
+        if (title != null) await _controller.renameChat(chat, title);
+      case _ChatAction.chooseWorktree:
+        final choice = await showDialog<ManagementBotWorktreeSelection>(
+          context: context,
+          builder: (_) => ManagementBotWorktreePicker(
+            choices: widget.worktrees,
+            saved: bot.worktreesBySession[chat],
+          ),
+        );
+        if (!mounted || choice == null) return;
+        final target = choice.target;
+        if (target != null && !widget.isCurrentWorktree(target)) {
+          _controller.report('Worktree is no longer available.');
+          return;
+        }
+        await _controller.setWorktree(bot.id, chat, target);
+      case _ChatAction.openWorktree:
+        final target = bot.worktreesBySession[chat];
+        if (target == null || !await widget.onOpenWorktree(target)) {
+          _controller.report('Worktree is no longer available.');
+        }
+      case _ChatAction.remove:
+        if (await _confirm(
+          'Remove Chat',
+          'The chat is archived and no longer shown under this Bot.',
+          'Remove Chat',
+        )) {
+          await _controller.removeChat(bot.id, chat);
+        }
+    }
+  }
+
+  void _drop(ManagementBot moved, ManagementBot target) {
+    setState(() => _sort = ManagementBotSort.manual);
+    unawaited(_controller.reorder(moved.id, target.id));
+  }
+
+  Widget _botRow(ManagementBot bot) {
+    final presence = managementBotPresence(bot, _controller.chats);
+    final row = ManagementBotRow<_BotAction>(
+      key: ValueKey('management-bot-${bot.id}'),
+      leading: ManagementBotAvatar(
+        picture: bot.avatar,
+        presence: presence,
+        muted: bot.archived,
+      ),
+      title: bot.name,
+      tooltip: bot.purpose,
+      presence: presence,
+      selected: bot.id == _selectedBot,
+      muted: bot.archived,
+      busy: bot.id == _controller.busyBotId,
+      trailing: bot.pinned
+          ? const Icon(
+              AleraIcons.pin,
+              size: AleraTokens.iconSm,
+              color: AleraTokens.foregroundFaint,
             )
           : null,
-    );
-  }
-
-  Future<void> _link(ManagementBot bot) => _run(() async {
-    await _loadSessions();
-    if (!mounted) return;
-    final claimed = _bots.expand((bot) => bot.sessionIds).toSet();
-    final choices = [
-      for (final row in _sessions.entries)
-        if (!claimed.contains(row.key) &&
-            _record(row.value)['archived'] != true)
-          row,
-    ];
-    final id = await _dialog<String>(
-      (context) => SimpleDialog(
-        title: Text(context.tr('Link Existing Session')),
-        children: [
-          if (choices.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(AleraTokens.space16),
-              child: Text(
-                context.tr('No unlinked active Management Agent sessions.'),
-              ),
-            ),
-          for (final row in choices)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, row.key),
-              child: Text(_title(row.value)),
-            ),
+      onTap: () => unawaited(_openBot(bot)),
+      onAction: (action) => unawaited(_botAction(bot, action)),
+      actions: [
+        if (!bot.archived) ...[
+          (
+            value: _BotAction.newChat,
+            label: 'New Chat',
+            icon: AleraIcons.add,
+            enabled: true,
+          ),
+          (
+            value: _BotAction.edit,
+            label: 'Edit Bot',
+            icon: AleraIcons.edit,
+            enabled: true,
+          ),
+          (
+            value: bot.pinned ? _BotAction.unpin : _BotAction.pin,
+            label: bot.pinned ? 'Unpin Bot' : 'Pin Bot',
+            icon: bot.pinned ? AleraIcons.pinOff : AleraIcons.pin,
+            enabled: true,
+          ),
         ],
+        (
+          value: bot.archived ? _BotAction.restore : _BotAction.archive,
+          label: bot.archived ? 'Restore Bot' : 'Archive Bot',
+          icon: bot.archived ? AleraIcons.unarchive : AleraIcons.archive,
+          enabled: true,
+        ),
+        (
+          value: _BotAction.delete,
+          label: 'Delete Bot',
+          icon: AleraIcons.delete,
+          enabled: true,
+        ),
+      ],
+    );
+    if (bot.archived) return row;
+    return DragTarget<ManagementBot>(
+      onWillAcceptWithDetails: (details) => details.data.id != bot.id,
+      onAcceptWithDetails: (details) => _drop(details.data, bot),
+      builder: (context, incoming, _) => DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(
+              color: incoming.isEmpty ? Colors.transparent : AleraTokens.info,
+            ),
+          ),
+        ),
+        child: Draggable<ManagementBot>(
+          data: bot,
+          affinity: Axis.vertical,
+          feedback: Material(
+            type: MaterialType.transparency,
+            child: ManagementBotAvatar(
+              picture: bot.avatar,
+              size: AleraTokens.space32,
+            ),
+          ),
+          child: row,
+        ),
       ),
     );
-    if (!mounted || id == null) return;
-    await _save(
-      _replace(bot.copyWith(sessionIds: [...bot.sessionIds, id])),
-      bot.id,
-    );
-  }, context.tr('Could not verify or link the session.'));
-
-  Future<void> _create(ManagementBot bot) => _run(
-    () async {
-      final pending = _pending;
-      if (pending != null) {
-        if (pending.botId == bot.id) await _completeCreate(pending);
-        return;
-      }
-      final rows = await widget.client.providers();
-      if (!mounted) return;
-      final providers = {
-        for (final row in rows)
-          if (row['available'] == true && row['provider'] is String)
-            row['provider'] as String,
-      }.toList()..sort();
-      if (providers.isEmpty) {
-        setState(
-          () => _error = context.tr('No available Management Agent providers.'),
-        );
-        return;
-      }
-      final choice = await _dialog<({String title, String provider})>(
-        (context) =>
-            _SessionDetailsDialog(defaultTitle: bot.name, providers: providers),
-      );
-      if (!mounted || choice == null) return;
-      final ticket = (
-        botId: bot.id,
-        id: const Uuid().v4(),
-        provider: choice.provider,
-        title: choice.title,
-      );
-      // Reserve the original ID before sending a create request. The Host
-      // creates a stopped record and the sidebar never calls start or prompt.
-      await _save(
-        _replace(bot.copyWith(sessionIds: [...bot.sessionIds, ticket.id])),
-        bot.id,
-      );
-      if (!mounted) return;
-      setState(() => _pending = ticket);
-      await _completeCreate(ticket);
-    },
-    context.tr(
-      'Session creation could not be verified. Refresh or retry the same request.',
-    ),
-  );
-
-  Future<void> _completeCreate(_NewSession ticket) async {
-    final result = await widget.client.createSession(
-      id: ticket.id,
-      provider: ticket.provider,
-      title: ticket.title,
-      mcpEnabled: false,
-    );
-    if (_record(result)['id'] != ticket.id) {
-      throw const FormatException('Management session identity mismatch.');
-    }
-    if (!mounted) return;
-    setState(() {
-      _sessions = {..._sessions, ticket.id: result};
-      _sessionReady = true;
-      _pending = null;
-    });
-    widget.onOpen(ticket.id);
   }
 
-  static ManagementJson _record(ManagementJson row) =>
-      row['record'] is Map ? managementJson(row['record']) : const {};
-  static ManagementJson _live(ManagementJson row) =>
-      row['live'] is Map ? managementJson(row['live']) : const {};
-  static String _title(ManagementJson row) {
-    final title = _record(row)['title'];
-    return title is String ? title : 'Management Agent session';
+  /// Home opens from the Bot itself, so chats are listed once there is
+  /// more than one, or when the user may need the actions of Home.
+  Iterable<Widget> _chatRows(ManagementBot bot) sync* {
+    if (bot.id != _selectedBot || bot.archived) return;
+    for (final (index, id) in bot.sessionIds.indexed) {
+      final chat = _controller.chats[id];
+      final target = bot.worktreesBySession[id];
+      final place = target == null
+          ? null
+          : resolveManagementBotWorktree(widget.worktrees, target);
+      final title = chat?.title ?? '';
+      yield ManagementBotRow<_ChatAction>(
+        key: ValueKey('management-bot-session-$id'),
+        indent: AleraTokens.space20,
+        leading: Icon(
+          index == 0 ? Icons.home_outlined : Icons.chat_bubble_outline,
+          size: AleraTokens.iconMd,
+          color: AleraTokens.foregroundMuted,
+        ),
+        title: index == 0
+            ? context.tr('Home Chat')
+            : title.isEmpty || title == 'New session'
+            ? context.tr('New Chat')
+            : title,
+        tooltip: [
+          if (chat?.provider case final String provider)
+            managementBotProviderName(provider),
+          if (place != null) '${place.project.name} / ${place.workspace.name}',
+        ].join(' · '),
+        presence: chat?.presence ?? ManagementBotPresence.idle,
+        selected: id == _selectedChat,
+        onTap: () async =>
+            _show(bot.id, await _controller.openChat(bot.id, id)),
+        onAction: (action) => unawaited(_chatAction(bot, id, action)),
+        actions: [
+          (
+            value: _ChatAction.rename,
+            label: 'Rename Chat',
+            icon: AleraIcons.edit,
+            enabled: chat != null && index != 0,
+          ),
+          (
+            value: _ChatAction.chooseWorktree,
+            label: 'Choose Worktree',
+            icon: AleraIcons.gitBranch,
+            enabled: true,
+          ),
+          (
+            value: _ChatAction.openWorktree,
+            label: 'Go to Worktree',
+            icon: AleraIcons.external,
+            enabled: place != null,
+          ),
+          (
+            value: _ChatAction.remove,
+            label: 'Remove Chat',
+            icon: AleraIcons.archive,
+            enabled: true,
+          ),
+        ],
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final bot = _bot;
-    final pending = _pending;
-    final sidebarMaxHeight = widget.sidebarListMaxHeight;
-    if (sidebarMaxHeight != null) {
-      return Material(
-        type: MaterialType.transparency,
-        child: _sidebarSection(sidebarMaxHeight),
-      );
-    }
-    return ListView(
-      key: const Key('management-bots-pane'),
-      padding: const EdgeInsets.all(AleraTokens.space12),
-      children: [
-        Text(
-          context.tr('Bots'),
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-        Text(context.tr('Global to this local Host, separate from Projects.')),
-        if (widget.isCurrentWorktree != null)
-          Text(
-            context.tr(
-              'Saved worktrees are for navigation only. They do not change where an Agent runs.',
-            ),
-          ),
-        Wrap(
-          spacing: AleraTokens.space4,
-          children: [
-            TextButton(
-              key: const Key('management-bot-add'),
-              onPressed: _loaded && !_busy && _bots.length < 100
-                  ? () => unawaited(_editBot())
-                  : null,
-              child: Text(context.tr('New Bot')),
-            ),
-            TextButton(
-              onPressed: _busy ? null : () => unawaited(_refresh()),
-              child: Text(context.tr('Refresh')),
-            ),
-            FilterChip(
-              label: Text(context.tr('Show Archived')),
-              selected: _showArchived,
-              onSelected: _busy ? null : _setShowArchived,
-            ),
-          ],
-        ),
-        if (_busy && !_dialogOpen) const LinearProgressIndicator(),
-        if (_error != null)
-          Text(
-            context.tr(_error!),
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        ..._botRows(),
-        if (bot != null) ..._botDetails(bot, pending),
-      ],
-    );
-  }
-
-  Iterable<ManagementBot> get _visibleBots =>
-      _bots.where((bot) => _showArchived || !bot.archived);
-
-  Widget _botRow(ManagementBot profile, {required bool sidebar}) => ListTile(
-    key: ValueKey('management-bot-${profile.id}'),
-    contentPadding: sidebar
-        ? const EdgeInsets.symmetric(horizontal: AleraTokens.space6)
-        : EdgeInsets.zero,
-    dense: true,
-    visualDensity: sidebar ? VisualDensity.compact : null,
-    minLeadingWidth: sidebar ? AleraTokens.space16 : null,
-    selected: profile.id == _selected,
-    selectedTileColor: sidebar
-        ? Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.35)
-        : null,
-    shape: sidebar
-        ? RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AleraTokens.radiusMd),
-          )
-        : null,
-    leading: Icon(
-      profile.archived ? Icons.archive_outlined : Icons.smart_toy_outlined,
-      size: sidebar ? AleraTokens.iconLg : null,
-    ),
-    title: Text(profile.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-    onTap: _busy
-        ? null
-        : sidebar
-        ? () => unawaited(_selectBotHome(profile))
-        : () => setState(() {
-            _selected = profile.id;
-            _error = null;
-          }),
-  );
-
-  List<Widget> _botRows() => [
-    for (final profile in _visibleBots) _botRow(profile, sidebar: false),
-  ];
-
-  List<Widget> _botDetails(ManagementBot bot, _NewSession? pending) => [
-    const Divider(),
-    if (bot.purpose.isNotEmpty) SelectableText(bot.purpose),
-    Wrap(
-      spacing: AleraTokens.space4,
-      children: [
-        TextButton(
-          onPressed: _busy ? null : () => unawaited(_editBot(bot)),
-          child: Text(context.tr('Edit Bot')),
-        ),
-        TextButton(
-          onPressed: _busy ? null : () => unawaited(_archive(bot)),
-          child: Text(
-            bot.archived
-                ? context.tr('Restore Bot')
-                : context.tr('Archive Bot'),
-          ),
-        ),
-        if (!bot.archived) ...[
-          TextButton(
-            key: const Key('management-bot-new-session'),
-            onPressed: _busy || (pending != null && pending.botId != bot.id)
-                ? null
-                : () => unawaited(_create(bot)),
-            child: Text(
-              pending?.botId == bot.id
-                  ? context.tr('Retry Same Session')
-                  : context.tr('New Session'),
-            ),
-          ),
-          TextButton(
-            onPressed: _busy ? null : () => unawaited(_link(bot)),
-            child: Text(context.tr('Link Existing Session')),
-          ),
-        ],
-      ],
-    ),
-    for (final id in bot.sessionIds)
-      if (_sessions[id] case final row?) ...[
-        ListTile(
-          key: ValueKey('management-bot-session-$id'),
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          title: Text(
-            _title(row),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          subtitle: Text(
-            [
-              if (_record(row)['provider'] case final String provider) provider,
-              if (_live(row)['pendingApprovals'] case final int n when n > 0)
-                '$n pending',
-              if (_record(row)['archived'] == true)
-                context.tr('Archived session'),
-            ].join(' · '),
-          ),
-          onTap: _sessionReady && !_busy ? () => widget.onOpen(id) : null,
-          trailing: IconButton(
-            tooltip: context.tr('Unlink Session (Does Not Delete It)'),
-            icon: const Icon(Icons.link_off),
-            onPressed: _busy ? null : () => unawaited(_unlink(bot, id)),
-          ),
-        ),
-        if (widget.isCurrentWorktree != null) _worktreeActions(bot, id),
-      ] else
-        ListTile(
-          dense: true,
-          title: Text(context.tr('Unverified Host session')),
-          trailing: IconButton(
-            tooltip: context.tr('Remove Unverified Link'),
-            icon: const Icon(Icons.link_off),
-            onPressed: _busy || pending?.id == id
-                ? null
-                : () => unawaited(_unlink(bot, id)),
-          ),
-        ),
-    if (bot.sessionIds.any((id) => !_sessions.containsKey(id)))
-      Text(
-        context.tr(
-          'Unverified links are not opened. Refresh to check the Host.',
-        ),
-      ),
-    if (bot.sessionIds.isEmpty) Text(context.tr('No linked sessions yet.')),
-  ];
-
-  Widget _sidebarSection(double maxHeight) {
     final theme = Theme.of(context);
-    final canAdd = _loaded && !_busy && _bots.length < 100;
-    final visible = _visibleBots.toList(growable: false);
-    return Column(
-      key: const Key('sidebar-bots-section'),
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AleraTokens.space6),
-          child: Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  expanded: _sectionExpanded,
-                  child: TextButton.icon(
-                    key: const Key('sidebar-bots-collapse'),
-                    style: TextButton.styleFrom(
-                      alignment: Alignment.centerLeft,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AleraTokens.space4,
-                      ),
-                      minimumSize: const Size(0, 34),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      textStyle: theme.textTheme.labelMedium,
-                    ),
-                    onPressed: () =>
-                        setState(() => _sectionExpanded = !_sectionExpanded),
-                    icon: Icon(
-                      _sectionExpanded
-                          ? Icons.expand_more
-                          : Icons.chevron_right,
-                      size: AleraTokens.iconLg,
-                    ),
-                    label: Text(
-                      context.tr('Bots'),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-              ),
-              IconButton(
-                key: const Key('management-bot-add'),
-                tooltip: context.tr('New Bot'),
-                icon: const Icon(Icons.add, size: AleraTokens.iconXl),
-                visualDensity: VisualDensity.compact,
-                onPressed: canAdd
-                    ? () {
-                        if (!_sectionExpanded) {
-                          setState(() => _sectionExpanded = true);
-                        }
-                        unawaited(_editBot());
-                      }
-                    : null,
-              ),
-              PopupMenuButton<String>(
-                key: const Key('sidebar-bots-more'),
-                tooltip: context.tr('Bot Options'),
-                icon: const Icon(Icons.more_horiz, size: AleraTokens.iconXl),
-                enabled: !_busy,
-                onSelected: (action) {
-                  if (action == 'refresh') unawaited(_refresh());
-                  if (action == 'archived') _setShowArchived(!_showArchived);
-                },
-                itemBuilder: (context) => [
-                  PopupMenuItem(
-                    value: 'refresh',
-                    child: Text(context.tr('Refresh')),
-                  ),
-                  CheckedPopupMenuItem(
-                    value: 'archived',
-                    checked: _showArchived,
-                    child: Text(context.tr('Show Archived')),
-                  ),
-                ],
-              ),
-            ],
+    final rows = listManagementBots(
+      _controller.bots,
+      _controller.chats,
+      sort: _sort,
+      showArchived: _showArchived,
+      query: _searching ? _query : '',
+    );
+    final hasActive = _controller.bots.any((bot) => !bot.archived);
+    final error = _controller.error;
+    void addBot() => unawaited(_editBot());
+    void browse() => unawaited(_editBot(browse: true));
+    return Material(
+      type: MaterialType.transparency,
+      child: Column(
+        key: const Key('sidebar-bots-section'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ManagementBotsHeader(
+            expanded: _expanded,
+            waiting: _controller.bots
+                .where(
+                  (bot) =>
+                      !bot.archived &&
+                      managementBotPresence(bot, _controller.chats) ==
+                          ManagementBotPresence.needsYou,
+                )
+                .length,
+            searching: _searching,
+            canSearch: _controller.bots.isNotEmpty,
+            sort: _sort,
+            showArchived: _showArchived,
+            onToggle: () => setState(() => _expanded = !_expanded),
+            onSearch: () => setState(() {
+              _searching = !_searching;
+              _expanded = true;
+              _query = '';
+            }),
+            onSort: (sort) => setState(() => _sort = sort),
+            onShowArchived: () =>
+                setState(() => _showArchived = !_showArchived),
+            onNewBot: _controller.canAdd ? addBot : null,
+            onBrowseTemplates: _controller.canAdd ? browse : null,
           ),
-        ),
-        if (_sectionExpanded && maxHeight > 0)
-          ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: maxHeight),
-            child: ListView(
-              key: const Key('sidebar-bots-scroll'),
-              shrinkWrap: true,
-              primary: false,
-              padding: const EdgeInsets.fromLTRB(
-                AleraTokens.space6,
-                0,
-                AleraTokens.space6,
-                AleraTokens.space4,
-              ),
-              children: [
-                if (!_loaded && _busy)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AleraTokens.space6,
+          if (_expanded && widget.maxListHeight > 0)
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: widget.maxListHeight),
+              child: ListView(
+                key: const Key('sidebar-bots-scroll'),
+                shrinkWrap: true,
+                primary: false,
+                padding: const EdgeInsets.fromLTRB(
+                  AleraTokens.space6,
+                  0,
+                  AleraTokens.space6,
+                  AleraTokens.space6,
+                ),
+                children: [
+                  if (_searching)
+                    Padding(
+                      padding: const EdgeInsets.only(
+                        bottom: AleraTokens.space4,
+                      ),
+                      child: AleraSearchField(
+                        key: const Key('sidebar-bots-search-field'),
+                        dense: true,
+                        autofocus: true,
+                        hintText: 'Search bots and chats',
+                        onChanged: (value) => setState(() => _query = value),
+                      ),
                     ),
-                    child: Text(context.tr('Loading Bots…')),
-                  ),
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AleraTokens.space6,
+                  if (error != null)
+                    _BotsError(
+                      message: error,
+                      onDismiss: _controller.clearError,
+                      onRetry: _controller.loaded
+                          ? null
+                          : () => unawaited(_controller.load()),
                     ),
-                    child: Text(
-                      context.tr(_error!),
-                      style: TextStyle(color: theme.colorScheme.error),
-                    ),
-                  ),
-                if (_loaded && visible.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      AleraTokens.space6,
-                      AleraTokens.space2,
-                      AleraTokens.space6,
-                      AleraTokens.space6,
-                    ),
-                    child: Text(
-                      context.tr('No Bots yet.'),
+                  if (!_controller.loaded && error == null)
+                    Text(
+                      context.tr('Loading Bots…'),
                       style: theme.textTheme.bodySmall,
                     ),
-                  ),
-                for (final profile in visible) ...[
-                  _botRow(profile, sidebar: true),
-                  if (profile.id == _selected)
-                    for (final child in _botDetails(profile, _pending))
-                      Padding(
-                        padding: const EdgeInsets.only(
-                          left: AleraTokens.space16,
-                        ),
-                        child: child,
+                  if (_controller.loaded && !hasActive && !_showArchived)
+                    ManagementBotsEmptyCard(
+                      onNewBot: _controller.canAdd ? addBot : null,
+                      onBrowseTemplates: _controller.canAdd ? browse : null,
+                    )
+                  else if (_controller.loaded && rows.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(AleraTokens.space6),
+                      child: Text(
+                        context.tr('No Bots match.'),
+                        style: theme.textTheme.bodySmall,
                       ),
+                    ),
+                  for (final bot in rows) ...[_botRow(bot), ..._chatRows(bot)],
                 ],
-              ],
+              ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-class _BotDetailsDialog extends StatefulWidget {
-  const _BotDetailsDialog({this.original});
-  final ManagementBot? original;
+class _BotsError extends StatelessWidget {
+  const _BotsError({
+    required this.message,
+    required this.onDismiss,
+    required this.onRetry,
+  });
+
+  final String message;
+  final VoidCallback onDismiss;
+  final VoidCallback? onRetry;
 
   @override
-  State<_BotDetailsDialog> createState() => _BotDetailsDialogState();
-}
-
-class _BotDetailsDialogState extends State<_BotDetailsDialog> {
-  late final _name = TextEditingController(text: widget.original?.name ?? '');
-  late final _purpose = TextEditingController(
-    text: widget.original?.purpose ?? '',
-  );
-
-  @override
-  void dispose() {
-    _name.dispose();
-    _purpose.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(
-      widget.original == null ? context.tr('New Bot') : context.tr('Edit Bot'),
-    ),
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: AleraTokens.space6),
+    child: Row(
       children: [
-        TextField(
-          key: const Key('management-bot-name'),
-          controller: _name,
-          autofocus: true,
-          maxLength: 80,
-          decoration: InputDecoration(labelText: context.tr('Name')),
-          onChanged: (_) => setState(() {}),
-        ),
-        TextField(
-          key: const Key('management-bot-purpose'),
-          controller: _purpose,
-          maxLength: 500,
-          minLines: 2,
-          maxLines: 3,
-          decoration: InputDecoration(
-            labelText: context.tr('Purpose (Local Note; Not Sent to Agent)'),
+        Expanded(
+          child: Text(
+            context.tr(message),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: AleraTokens.error),
           ),
+        ),
+        TextButton(
+          onPressed: onRetry ?? onDismiss,
+          child: Text(context.tr(onRetry == null ? 'Dismiss' : 'Retry')),
         ),
       ],
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: Text(context.tr('Cancel')),
-      ),
-      FilledButton(
-        onPressed: _name.text.trim().isEmpty
-            ? null
-            : () => Navigator.pop(context, (
-                name: _name.text.trim(),
-                purpose: _purpose.text.trim(),
-              )),
-        child: Text(context.tr('Save Bot')),
-      ),
-    ],
   );
 }
 
-class _SessionDetailsDialog extends StatefulWidget {
-  const _SessionDetailsDialog({
-    required this.defaultTitle,
-    required this.providers,
-  });
-  final String defaultTitle;
-  final List<String> providers;
+class _RenameChatDialog extends StatefulWidget {
+  const _RenameChatDialog({required this.title});
+  final String title;
 
   @override
-  State<_SessionDetailsDialog> createState() => _SessionDetailsDialogState();
+  State<_RenameChatDialog> createState() => _RenameChatDialogState();
 }
 
-class _SessionDetailsDialogState extends State<_SessionDetailsDialog> {
-  late final _title = TextEditingController(text: widget.defaultTitle);
-  String? _provider;
+class _RenameChatDialogState extends State<_RenameChatDialog> {
+  late final _title = TextEditingController(text: widget.title);
 
   @override
   void dispose() {
@@ -877,46 +577,25 @@ class _SessionDetailsDialogState extends State<_SessionDetailsDialog> {
     super.dispose();
   }
 
+  void _submit() {
+    final value = _title.text.trim();
+    if (value.isNotEmpty) Navigator.pop(context, value);
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(context.tr('New Session')),
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        TextField(
-          controller: _title,
-          maxLength: 80,
-          decoration: InputDecoration(labelText: context.tr('Session Title')),
-          onChanged: (_) => setState(() {}),
-        ),
-        DropdownButtonFormField<String>(
-          key: const Key('management-bot-session-provider'),
-          decoration: InputDecoration(
-            labelText: context.tr('Available Provider'),
-          ),
-          items: [
-            for (final provider in widget.providers)
-              DropdownMenuItem(value: provider, child: Text(provider)),
-          ],
-          onChanged: (value) => setState(() => _provider = value),
-        ),
-        Text(context.tr('Creates a stopped session with MCP disabled.')),
-      ],
+    title: Text(context.tr('Rename Chat')),
+    content: AleraTextField(
+      controller: _title,
+      autofocus: true,
+      onSubmitted: (_) => _submit(),
     ),
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
         child: Text(context.tr('Cancel')),
       ),
-      FilledButton(
-        onPressed: _provider == null || _title.text.trim().isEmpty
-            ? null
-            : () => Navigator.pop(context, (
-                title: _title.text.trim(),
-                provider: _provider!,
-              )),
-        child: Text(context.tr('Create Session')),
-      ),
+      FilledButton(onPressed: _submit, child: Text(context.tr('Rename'))),
     ],
   );
 }

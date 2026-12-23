@@ -273,6 +273,7 @@ class Fixture {
         'shutdownOutcome': shutdownOutcome = 'pending',
       },
       'mobile.management.startSession' => {
+        'accepted': !(stopped = false),
         'phase': phaseOverride = 'starting',
         'managementSessionId': session,
         'generation': generation,
@@ -563,7 +564,7 @@ void main() {
       );
       expect(find.byTooltip('New session (default Agent)'), findsOneWidget);
       expect(find.byTooltip('Jump to latest message'), findsOneWidget);
-      expect(find.widgetWithText(TextButton, 'Stop'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Stop'), findsNothing);
       expect(find.text('Switch to another tab'), findsOneWidget);
       final status = find.textContaining('Turn:');
       expect(status, findsOneWidget);
@@ -638,7 +639,7 @@ void main() {
     await tester.pumpWidget(panel(f, policy: access));
     await settle(tester);
     expect(find.text('Agent: Claude Code'), findsOneWidget);
-    expect(find.text('Model: resume to check'), findsOneWidget);
+    expect(find.text('Model: loads when you write'), findsOneWidget);
     final selector = find.byKey(const ValueKey('management-quick-agent'));
     final input = find.byKey(const ValueKey('management-agent-input-$session'));
     expect(
@@ -1678,63 +1679,53 @@ void main() {
       await disposePanel(tester);
     },
   );
-  testWidgets('Stop preserves original identity and reports forced exit', (
-    tester,
-  ) async {
-    final f = Fixture();
-    tester.view.physicalSize = const Size(1024, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(panel(f, policy: access, expanded: true));
-    await settle(tester);
-    final stop = find.widgetWithText(TextButton, 'Stop');
-    await tester.ensureVisible(stop);
-    await tester.tap(stop);
-    await settle(tester);
-    expect(
-      f.requests.where((r) => r.$1 == 'mobile.management.stop').single.$2,
-      {'managementSessionId': session, 'generation': generation},
-    );
-    expect(
-      find.text('Closing adapter and preserving the original conversation…'),
-      findsOneWidget,
-    );
-    expect(
-      tester
-          .widget<TextButton>(find.widgetWithText(TextButton, 'Stopping…'))
-          .onPressed,
-      isNull,
-    );
-    f.stopped = true;
-    f.phaseOverride = 'stopped';
-    f.shutdownOutcome = 'forced';
-    await tester.pump(const Duration(seconds: 2));
-    await settle(tester);
-    expect(
-      find.textContaining(
-        'Adapter exit was not confirmed graceful: forced termination',
-      ),
-      findsOneWidget,
-    );
-    final resume = find.widgetWithText(FilledButton, 'Resume');
-    await tester.ensureVisible(resume);
-    await tester.tap(resume);
-    await settle(tester);
-    expect(
-      f.requests
-          .where((r) => r.$1 == 'mobile.management.startSession')
-          .single
-          .$2,
-      {'managementSessionId': session},
-    );
-    expect(
-      f.requests.where((r) => r.$1 == 'mobile.management.createSession'),
-      isEmpty,
-    );
-    expect(tester.takeException(), isNull);
-    await disposePanel(tester);
-  });
+  testWidgets(
+    'an Agent closed by the Host reopens the original chat on focus',
+    (tester) async {
+      final f = Fixture();
+      tester.view.physicalSize = const Size(1024, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(panel(f, policy: access, expanded: true));
+      await settle(tester);
+      f.stopped = true;
+      f.phaseOverride = 'stopped';
+      f.shutdownOutcome = 'forced';
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+      expect(
+        find.textContaining(
+          'Adapter exit was not confirmed graceful: forced termination',
+        ),
+        findsOneWidget,
+      );
+      for (final label in ['Start', 'Stop', 'Resume']) {
+        expect(find.text(label), findsNothing);
+      }
+      expect(
+        f.requests.where((r) => r.$1 == 'mobile.management.startSession'),
+        isEmpty,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('management-agent-input-$session')),
+      );
+      await settle(tester);
+      expect(
+        f.requests
+            .where((r) => r.$1 == 'mobile.management.startSession')
+            .single
+            .$2,
+        {'managementSessionId': session},
+      );
+      expect(
+        f.requests.where((r) => r.$1 == 'mobile.management.createSession'),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+      await disposePanel(tester);
+    },
+  );
   testWidgets('failed native load retains history and retries exact session', (
     tester,
   ) async {
@@ -1749,7 +1740,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('nonzero exit'), findsOneWidget);
-    final resume = find.widgetWithText(FilledButton, 'Resume');
+    final resume = find.widgetWithText(FilledButton, 'Try Again');
     await tester.ensureVisible(resume);
     await tester.tap(resume);
     await settle(tester);
@@ -1767,7 +1758,9 @@ void main() {
     expect(tester.takeException(), isNull);
     await disposePanel(tester);
   });
-  testWidgets('Devin preserves each same-kind permission scope', (tester) async {
+  testWidgets('Devin preserves each same-kind permission scope', (
+    tester,
+  ) async {
     final ids = [for (var i = 1; i <= 5; i++) 'scope-$i'];
     final f = Fixture()
       ..permission = {
@@ -2494,10 +2487,6 @@ void main() {
         ),
       );
       expect(send.onPressed, isNull);
-      final stop = tester.widget<TextButton>(
-        find.widgetWithText(TextButton, 'Stop'),
-      );
-      expect(stop.onPressed, isNull);
       expect(
         f.requests.every(
           (r) => [
@@ -2562,7 +2551,6 @@ void main() {
     );
     // The simulated Host returns the exact start generation; its subsequent
     // status is not ready until the Agent finishes starting.
-    f.stopped = false;
     await tester.tap(find.byTooltip('Send'));
     await tester.pump();
     expect(

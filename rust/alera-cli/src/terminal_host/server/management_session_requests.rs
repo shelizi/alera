@@ -2,6 +2,7 @@
 //! is the single live owner. UI selection is never an execution target.
 use super::ServerActor;
 use crate::management_agent::ManagerError;
+use crate::management_bot_instructions::BotInstructions;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::management_acp::ManagementProvider;
 use alera_core::runtime::ManagementSessionRecord;
@@ -75,6 +76,7 @@ pub(super) fn is_session_request(method: &str) -> bool {
             | "managementAgent.attention"
             | "managementAgent.sessionHistory"
             | "managementAgent.startSession"
+            | "managementAgent.setSessionInstructions"
             | "managementAgent.flushHistory"
     )
 }
@@ -173,10 +175,12 @@ impl ServerActor {
                 let title = input(payload, "title")?;
                 let pinned = flag(payload, "pinned", None)?;
                 let archived = flag(payload, "archived", None)?;
-                if archived && self.management_agent.named_is_active(id) {
-                    return Err(HostError::state(
-                        "Stop the management session before archiving.",
-                    ));
+                if archived {
+                    self.management_agent.close_for_archive(id).map_err(|_| {
+                        HostError::state(
+                            "Wait for the current response, or cancel it, before archiving.",
+                        )
+                    })?;
                 }
                 let record = self
                     .runtime_store
@@ -367,6 +371,32 @@ impl ServerActor {
                     self.cancel_shutdown_timer();
                 }
                 result.map_err(manager_error)
+            }
+            "managementAgent.setSessionInstructions" => {
+                fields(payload, &["managementSessionId", "botId", "name", "purpose"])?;
+                let id = id(payload)?;
+                let purpose = payload["purpose"]
+                    .as_str()
+                    .ok_or_else(|| HostError::format("Invalid purpose."))?;
+                let bot = BotInstructions::new(
+                    input(payload, "botId")?,
+                    input(payload, "name")?,
+                    purpose,
+                )
+                .ok_or_else(|| HostError::format("Invalid Bot instructions."))?;
+                self.runtime_store
+                    .management_session(id)
+                    .await
+                    .map_err(|_| HostError::state("Management session unavailable."))?
+                    .ok_or_else(|| HostError::state("Management session not found."))?;
+                let runtime = self.runtime_dir.clone();
+                let conversation = runtime.join(format!("management-agent-{id}"));
+                tokio::task::spawn_blocking(move || bot.write(&runtime, &conversation))
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .ok_or_else(|| HostError::state("Bot instructions could not be saved."))?;
+                Ok(json!({"saved":true}))
             }
             "managementAgent.flushHistory" => {
                 fields(payload, &["managementSessionId"])?;

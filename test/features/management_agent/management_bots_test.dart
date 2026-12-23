@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:alera/src/features/management_agent/application/management_bot_listing.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_navigation.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
 import 'package:alera/src/features/management_agent/application/management_bots_store.dart';
@@ -13,6 +14,7 @@ import 'package:alera/src/features/workbench/presentation/project_workbench_side
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -38,14 +40,30 @@ final class _MemoryStore implements ManagementBotsRepository {
 }
 
 final class _Host implements RuntimeHostClient {
-  final requests = <String>[];
+  final requests = <(String, Map<String, Object?>)>[];
   final records = <Map<String, Object?>>[
-    {'id': oldId, 'title': 'Existing', 'provider': 'codex'},
-    {'id': otherId, 'title': 'Unlinked', 'provider': 'claude'},
+    {
+      'id': oldId,
+      'title': 'Existing',
+      'provider': 'codex',
+      'revision': 1,
+      'updatedAt': '2026-01-01',
+    },
+    {'id': otherId, 'title': 'Someone Else', 'provider': 'claude'},
   ];
-  Map<String, Object?>? created;
+  final live = <String, Map<String, Object?>>{};
+  List<String> providers = ['codex', 'claude'];
   bool failNextCreate = false;
-  bool persistOnFailedCreate = false;
+  bool knowsInstructions = true;
+
+  Iterable<Map<String, Object?>> calls(String method) => requests
+      .where((call) => call.$1 == 'managementAgent.$method')
+      .map((call) => call.$2);
+
+  Map<String, Object?> _row(Map<String, Object?> record) => {
+    'record': Map.of(record),
+    'live': live[record['id']] ?? {'phase': 'stopped'},
+  };
 
   @override
   Stream<RuntimeHostEvent> get runtimeEvents => const Stream.empty();
@@ -56,37 +74,47 @@ final class _Host implements RuntimeHostClient {
     Map<String, Object?> payload = const {},
     Duration? timeout,
   ]) async {
-    requests.add(type);
+    requests.add((type, Map.of(payload)));
     switch (type) {
       case 'managementAgent.sessions':
-        return {
-          'items': [
-            for (final row in records) {'record': row},
-          ],
-        };
+        return {'items': records.map(_row).toList()};
       case 'managementAgent.providers':
         return {
           'items': [
-            {'provider': 'codex', 'available': true},
+            for (final id in providers) {'provider': id, 'available': true},
           ],
         };
+      case 'managementAgent.preferences':
+        return {
+          'preferences': {'mcpEnabled': true},
+        };
+      case 'managementAgent.setSessionInstructions':
+        if (!knowsInstructions) throw StateError('Unknown request');
+        return {'saved': true};
       case 'managementAgent.createSession':
-        created = Map.of(payload);
-        final row = {
+        if (failNextCreate) {
+          failNextCreate = false;
+          throw StateError('Simulated create timeout');
+        }
+        records.add({
           'id': payload['managementSessionId'],
           'provider': payload['provider'],
           'title': payload['title'],
-        };
-        if (failNextCreate) {
-          failNextCreate = false;
-          if (persistOnFailedCreate) {
-            persistOnFailedCreate = false;
-            records.add(row);
-          }
-          throw StateError('Simulated create timeout');
+          'revision': 0,
+        });
+        return _row(records.last);
+      case 'managementAgent.updateSession':
+        final record = records.firstWhere(
+          (row) => row['id'] == payload['managementSessionId'],
+        );
+        if (payload['expectedRevision'] != record['revision']) {
+          throw StateError('Conflict');
         }
-        records.add(row);
-        return {'record': row};
+        record
+          ..['title'] = payload['title']
+          ..['archived'] = payload['archived']
+          ..['revision'] = (record['revision']! as int) + 1;
+        return _row(record);
       default:
         throw StateError('Unexpected Host call: $type');
     }
@@ -131,101 +159,345 @@ class _SidebarController extends WorkbenchController {
   );
 }
 
-void main() {
-  testWidgets(
-    'stacked Classic sidebar keeps Projects visible while using Bots',
-    (tester) async {
-      tester.view.physicalSize = const Size(360, 475);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final host = _Host();
-      final store = _MemoryStore()
-        ..bots = [
-          bot.copyWith(sessionIds: [oldId, otherId]),
-        ];
-      final navigation = ManagementBotNavigation();
-      addTearDown(navigation.dispose);
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            runtimeHostClientProvider.overrideWithValue(host),
-            workbenchControllerProvider.overrideWith(_SidebarController.new),
-          ],
-          child: MaterialApp(
-            home: Scaffold(
-              body: Align(
-                alignment: Alignment.topLeft,
-                child: ProjectWorkbenchSidebar(
-                  botsStore: store,
-                  botNavigation: navigation,
-                ),
+Future<void> _pumpSection(
+  WidgetTester tester,
+  _Host host,
+  _MemoryStore store,
+  ManagementBotNavigation navigation, {
+  List<ManagementBotWorktreeChoice> Function()? worktrees,
+  List<String>? opened,
+}) async {
+  tester.view.physicalSize = const Size(900, 900);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  addTearDown(navigation.dispose);
+  final available = worktrees ?? () => const [];
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [runtimeHostClientProvider.overrideWithValue(host)],
+      child: MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 300,
+              child: ManagementBotsPane(
+                store: store,
+                navigation: navigation,
+                maxListHeight: 500,
+                worktrees: available(),
+                isCurrentWorktree: (target) =>
+                    resolveManagementBotWorktree(available(), target) != null,
+                onOpenWorktree: (target) async {
+                  final choice = resolveManagementBotWorktree(
+                    available(),
+                    target,
+                  );
+                  if (choice == null) return false;
+                  opened?.add(choice.workspace.id);
+                  return true;
+                },
               ),
             ),
           ),
         ),
-      );
-      await tester.pumpAndSettle();
-      final bots = find.byKey(const Key('sidebar-bots-section'));
-      final projects = find.byKey(const Key('sidebar-projects-section'));
-      final tree = find.text('Duplicate Project');
-      final row = find.byKey(const ValueKey('management-bot-$botId'));
-      final toggle = find.byKey(const Key('sidebar-bots-collapse'));
-
-      expect(bots, findsOneWidget);
-      expect(projects, findsOneWidget);
-      expect(tree, findsOneWidget);
-      expect(row, findsOneWidget);
-      expect(
-        tester.getTopLeft(bots).dy,
-        lessThan(tester.getTopLeft(projects).dy),
-      );
-      expect(navigation.value, isNull);
-
-      await tester.tap(toggle);
-      await tester.pumpAndSettle();
-      expect(row, findsNothing);
-      expect(projects, findsOneWidget);
-      expect(tree, findsOneWidget);
-
-      // The + action remains available while the section is collapsed.
-      await tester.tap(find.byKey(const Key('management-bot-add')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('management-bot-name')), findsOneWidget);
-      await tester.enterText(
-        find.byKey(const Key('management-bot-name')),
-        'Task helper',
-      );
-      await tester.pump();
-      await tester.tap(find.text('Save Bot'));
-      await tester.pumpAndSettle();
-      expect(
-        store.bots.map((profile) => profile.name),
-        contains('Task helper'),
-      );
-      expect(projects, findsOneWidget);
-      expect(tree, findsOneWidget);
-
-      await tester.tap(row);
-      await tester.pumpAndSettle();
-      final opened = navigation.value;
-      expect(opened?.sessionId, oldId);
-      expect(opened?.host, same(host));
-
-      // Another valid conversation exists but cannot be substituted for Home.
-      host.records.removeWhere((record) => record['id'] == oldId);
-      await tester.tap(row);
-      await tester.pumpAndSettle();
-      expect(navigation.value, same(opened));
-      expect(find.text('Home session is not available.'), findsOneWidget);
-      expect(tree, findsOneWidget);
-      expect(
-        host.requests.where((type) => type.startsWith('managementAgent.')),
-        everyElement('managementAgent.sessions'),
-      );
-      expect(tester.takeException(), isNull);
-    },
+      ),
+    ),
   );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _menu(WidgetTester tester, Finder row, String action) async {
+  await tester.tap(row, buttons: kSecondaryButton);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(action).last);
+  await tester.pumpAndSettle();
+}
+
+final _botRow = find.byKey(const ValueKey('management-bot-$botId'));
+
+void main() {
+  testWidgets('stacked sidebar keeps Projects visible while using Bots', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 475);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final host = _Host();
+    final navigation = ManagementBotNavigation();
+    addTearDown(navigation.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          runtimeHostClientProvider.overrideWithValue(host),
+          workbenchControllerProvider.overrideWith(_SidebarController.new),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: ProjectWorkbenchSidebar(
+                botsStore: _MemoryStore(),
+                botNavigation: navigation,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final bots = find.byKey(const Key('sidebar-bots-section'));
+    final projects = find.byKey(const Key('sidebar-projects-section'));
+    final tree = find.text('Duplicate Project');
+    expect(
+      tester.getTopLeft(bots).dy,
+      lessThan(tester.getTopLeft(projects).dy),
+    );
+    expect(_botRow, findsOneWidget);
+    expect(navigation.value, isNull);
+
+    await tester.tap(find.byKey(const Key('sidebar-bots-collapse')));
+    await tester.pumpAndSettle();
+    expect(_botRow, findsNothing);
+    expect(tree, findsOneWidget);
+    await tester.tap(find.byKey(const Key('sidebar-bots-collapse')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(_botRow);
+    await tester.pumpAndSettle();
+    expect(navigation.value?.sessionId, oldId);
+    expect(navigation.value?.host, same(host));
+    expect(tree, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a new Bot gets its own chat without starting anything', (
+    tester,
+  ) async {
+    final host = _Host();
+    final store = _MemoryStore()..bots = [];
+    final navigation = ManagementBotNavigation();
+    await _pumpSection(tester, host, store, navigation);
+    expect(find.byKey(const Key('sidebar-bots-empty')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('sidebar-bots-empty-new')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('management-bot-name')),
+      'Scout',
+    );
+    await tester.enterText(
+      find.byKey(const Key('management-bot-purpose')),
+      'Watch CI',
+    );
+    await tester.pump();
+    expect(store.bots, isEmpty);
+    await tester.tap(find.byKey(const Key('management-bot-save')));
+    await tester.pumpAndSettle();
+
+    final created = store.bots.single;
+    final chat = created.sessionIds.single;
+    expect([oldId, otherId], isNot(contains(chat)));
+    expect(navigation.value?.sessionId, chat);
+    expect(host.calls('createSession').single, {
+      'managementSessionId': chat,
+      'provider': 'claude',
+      'title': 'Scout',
+      'mcpEnabled': true,
+    });
+    expect(host.calls('setSessionInstructions').single, {
+      'managementSessionId': chat,
+      'botId': created.id,
+      'name': 'Scout',
+      'purpose': 'Watch CI',
+    });
+    expect(host.calls('startSession'), isEmpty);
+    expect(find.text('Home Chat'), findsOneWidget);
+    // Conversations of others are never offered or shown.
+    expect(find.text('Someone Else'), findsNothing);
+  });
+
+  testWidgets('an interrupted creation continues with the same chat', (
+    tester,
+  ) async {
+    final host = _Host()..failNextCreate = true;
+    final store = _MemoryStore()..bots = [];
+    final navigation = ManagementBotNavigation();
+    await _pumpSection(tester, host, store, navigation);
+    await tester.tap(find.byKey(const Key('management-bot-add')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Browse Templates').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Release Helper'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('management-bot-save')));
+    await tester.pumpAndSettle();
+    expect(navigation.value, isNull);
+    expect(find.textContaining('its chat is not ready yet'), findsOneWidget);
+    final saved = store.bots.single;
+    expect(saved.name, 'Release Helper');
+
+    await tester.tap(find.byKey(ValueKey('management-bot-${saved.id}')));
+    await tester.pumpAndSettle();
+    expect(navigation.value?.sessionId, saved.sessionIds.single);
+    expect(store.bots.single.sessionIds, saved.sessionIds);
+    expect(
+      host.calls('createSession').map((call) => call['managementSessionId']),
+      [saved.sessionIds.single, saved.sessionIds.single],
+    );
+    expect(find.textContaining('its chat is not ready yet'), findsNothing);
+  });
+
+  testWidgets('chats are added, removed and archived with their Bot', (
+    tester,
+  ) async {
+    final host = _Host();
+    final store = _MemoryStore();
+    final navigation = ManagementBotNavigation();
+    await _pumpSection(tester, host, store, navigation);
+    await _menu(tester, _botRow, 'New Chat');
+    expect(store.bots.single.sessionIds, hasLength(2));
+    final chat = store.bots.single.sessionIds.last;
+    expect(navigation.value?.sessionId, chat);
+
+    await _menu(
+      tester,
+      find.byKey(ValueKey('management-bot-session-$chat')),
+      'Remove Chat',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove Chat'));
+    await tester.pumpAndSettle();
+    expect(store.bots.single.sessionIds, [oldId]);
+    expect(
+      host.records.firstWhere((row) => row['id'] == chat)['archived'],
+      isTrue,
+    );
+
+    await _menu(tester, _botRow, 'Delete Bot');
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete Bot'));
+    await tester.pumpAndSettle();
+    expect(store.bots, isEmpty);
+    expect(host.records.first['archived'], isTrue);
+    expect(host.records[1]['archived'], isNull);
+    expect(host.calls('stop'), isEmpty);
+  });
+
+  testWidgets('a waiting Bot is visible, and archive can be undone', (
+    tester,
+  ) async {
+    final host = _Host()
+      ..live[oldId] = {'phase': 'running', 'pendingApprovals': 1};
+    final store = _MemoryStore();
+    final navigation = ManagementBotNavigation();
+    await _pumpSection(tester, host, store, navigation);
+    expect(find.text('Needs You'), findsOneWidget);
+    expect(find.byKey(const Key('sidebar-bots-waiting')), findsOneWidget);
+    host.live[oldId] = {'phase': 'running'};
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Working'), findsOneWidget);
+
+    await _menu(tester, _botRow, 'Archive Bot');
+    expect(_botRow, findsNothing);
+    await tester.tap(find.byKey(const Key('sidebar-bots-more')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show Archived'));
+    await tester.pumpAndSettle();
+    await _menu(tester, _botRow, 'Restore Bot');
+    expect(store.bots.single.archived, isFalse);
+    expect(store.bots.single.sessionIds, [oldId]);
+  });
+
+  testWidgets('an older Host still opens the chat and explains the limit', (
+    tester,
+  ) async {
+    final host = _Host()..knowsInstructions = false;
+    final navigation = ManagementBotNavigation();
+    await _pumpSection(tester, host, _MemoryStore(), navigation);
+    await tester.tap(_botRow);
+    await tester.pumpAndSettle();
+    expect(navigation.value?.sessionId, oldId);
+    expect(find.textContaining('could not be shared'), findsOneWidget);
+  });
+
+  testWidgets('a worktree bookmark opens the exact worktree or stops', (
+    tester,
+  ) async {
+    final host = _Host();
+    final store = _MemoryStore();
+    final navigation = ManagementBotNavigation();
+    final opened = <String>[];
+    var available = [_first, _second];
+    await _pumpSection(
+      tester,
+      host,
+      store,
+      navigation,
+      worktrees: () => available,
+      opened: opened,
+    );
+    await tester.tap(_botRow);
+    await tester.pumpAndSettle();
+    final chat = find.byKey(const ValueKey('management-bot-session-$oldId'));
+    await _menu(tester, chat, 'Choose Worktree');
+    await tester.tap(find.text('/second'));
+    await tester.pumpAndSettle();
+    expect(
+      store.bots.single.worktreesBySession[oldId]!.matches(_second.workspace),
+      isTrue,
+    );
+    await _menu(tester, chat, 'Go to Worktree');
+    expect(opened, ['tree-b']);
+    available = [_first];
+    await _menu(tester, chat, 'Go to Worktree');
+    expect(opened, ['tree-b']);
+    expect(find.text('Worktree is no longer available.'), findsOneWidget);
+  });
+
+  test('order, search and optional fields', () {
+    ManagementBot named(int id, String name, {bool pinned = false}) =>
+        ManagementBot(
+          id: '00000000-0000-4000-8000-00000000010$id',
+          name: name,
+          purpose: '',
+          pinned: pinned,
+          sessionIds: ['00000000-0000-4000-8000-00000000020$id'],
+        );
+    final bots = [
+      named(1, 'Zed'),
+      named(2, 'Amy'),
+      named(3, 'Max', pinned: true),
+    ];
+    ManagementBotChat chat(int id, {int pending = 0, String at = ''}) =>
+        ManagementBotChat(
+          id: '00000000-0000-4000-8000-00000000020$id',
+          title: id == 2 ? 'Fix login' : '',
+          pendingApprovals: pending,
+          updatedAt: at,
+        );
+    List<String> names(ManagementBotSort sort, {String query = ''}) =>
+        listManagementBots(
+          bots,
+          {
+            for (final row in [
+              chat(1, at: '2026-02'),
+              chat(2, pending: 1, at: '2026-01'),
+              chat(3),
+            ])
+              row.id: row,
+          },
+          sort: sort,
+          query: query,
+        ).map((bot) => bot.name).toList();
+    expect(names(ManagementBotSort.manual), ['Max', 'Zed', 'Amy']);
+    expect(names(ManagementBotSort.name), ['Max', 'Amy', 'Zed']);
+    expect(names(ManagementBotSort.smart), ['Max', 'Amy', 'Zed']);
+    expect(names(ManagementBotSort.manual, query: 'LOGIN'), ['Amy']);
+
+    final full = bot.copyWith(avatar: 'pet', provider: 'codex', pinned: true);
+    expect(ManagementBot.fromJson(full.toJson()).toJson(), full.toJson());
+    expect(bot.toJson().keys, isNot(contains('pinned')));
+  });
 
   test(
     'bookmarks resolve by project, workspace, host and instance, not name',
@@ -359,319 +631,4 @@ void main() {
       throwsFormatException,
     );
   });
-
-  testWidgets('Bots links, opens and creates exact stopped Host sessions', (
-    tester,
-  ) async {
-    final host = _Host();
-    final store = _MemoryStore();
-    final navigation = ManagementBotNavigation();
-    final container = ProviderContainer(
-      overrides: [runtimeHostClientProvider.overrideWithValue(host)],
-    );
-    addTearDown(container.dispose);
-    addTearDown(navigation.dispose);
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          home: Scaffold(
-            body: ManagementBotsPane(store: store, navigation: navigation),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Existing'));
-    await tester.pump();
-    final original = navigation.value;
-    expect(original?.sessionId, oldId);
-    expect(original?.host, same(host));
-
-    await tester.tap(find.text('Link Existing Session'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Unlinked'));
-    await tester.pumpAndSettle();
-    expect(store.bots.single.sessionIds, [oldId, otherId]);
-
-    await tester.tap(find.byKey(const Key('management-bot-new-session')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('management-bot-session-provider')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('codex').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Create Session'));
-    await tester.pumpAndSettle();
-
-    expect(host.created!['mcpEnabled'], false);
-    final newId = host.created!['managementSessionId'];
-    expect(store.bots.single.sessionIds, [oldId, otherId, newId]);
-    expect(navigation.value?.sessionId, newId);
-    expect(host.requests, [
-      'managementAgent.sessions',
-      'managementAgent.sessions',
-      'managementAgent.providers',
-      'managementAgent.createSession',
-    ]);
-  });
-
-  testWidgets(
-    'explicit bookmark persists; opening uses the exact worktree or stops',
-    (tester) async {
-      final host = _Host();
-      final store = _MemoryStore();
-      final navigation = ManagementBotNavigation();
-      final container = ProviderContainer(
-        overrides: [runtimeHostClientProvider.overrideWithValue(host)],
-      );
-      addTearDown(container.dispose);
-      addTearDown(navigation.dispose);
-      var available = [_first, _second];
-      final opened = <String>[];
-      Widget page() => UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          home: Scaffold(
-            body: ManagementBotsPane(
-              store: store,
-              navigation: navigation,
-              worktrees: available,
-              isCurrentWorktree: (target) =>
-                  resolveManagementBotWorktree(available, target) != null,
-              onOpenWorktree: (target) async {
-                final choice = resolveManagementBotWorktree(available, target);
-                if (choice == null) return false;
-                opened.add(choice.workspace.id);
-                return true;
-              },
-            ),
-          ),
-        ),
-      );
-
-      final choose = find.byKey(
-        const ValueKey('management-bot-choose-worktree-$oldId'),
-      );
-      final open = find.byKey(
-        const ValueKey('management-bot-open-worktree-$oldId'),
-      );
-      await tester.pumpWidget(page());
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(choose);
-      await tester.tap(choose);
-      await tester.pumpAndSettle();
-      expect(find.text('/first'), findsOneWidget);
-      expect(find.text('/second'), findsOneWidget);
-      await tester.tap(find.text('/second'));
-      await tester.pumpAndSettle();
-      expect(
-        store.bots.single.worktreesBySession[oldId]!.matches(_second.workspace),
-        isTrue,
-      );
-      expect(opened, isEmpty);
-      expect(navigation.value, isNull);
-
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
-      await tester.pumpWidget(page());
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(open);
-      await tester.tap(open);
-      await tester.pumpAndSettle();
-      expect(opened, ['tree-b']);
-      expect(navigation.value, isNull);
-
-      available = [_first];
-      await tester.tap(open);
-      await tester.pumpAndSettle();
-      expect(opened, ['tree-b']);
-      expect(find.text('Worktree is no longer available.'), findsOneWidget);
-      await tester.pumpWidget(page());
-      await tester.pumpAndSettle();
-      expect(tester.widget<TextButton>(open).onPressed, isNull);
-      expect(
-        find.text('Saved worktree is unavailable. Choose another.'),
-        findsOneWidget,
-      );
-
-      await tester.ensureVisible(choose);
-      await tester.tap(choose);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Clear Worktree'));
-      await tester.pumpAndSettle();
-      expect(store.bots.single.worktreesBySession, isEmpty);
-      expect(open, findsNothing);
-      expect(opened, ['tree-b']);
-      expect(host.requests, [
-        'managementAgent.sessions',
-        'managementAgent.sessions',
-      ]);
-    },
-  );
-
-  testWidgets(
-    'failed session creation retries same ID and clears pending on Refresh or Archive',
-    (tester) async {
-      const secondBotId = '00000000-0000-4000-8000-000000000002';
-      final host = _Host()
-        ..failNextCreate = true
-        ..persistOnFailedCreate = true;
-      final store = _MemoryStore()
-        ..bots = [
-          bot,
-          const ManagementBot(id: secondBotId, name: 'Second Bot', purpose: ''),
-        ];
-      final navigation = ManagementBotNavigation();
-      addTearDown(navigation.dispose);
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [runtimeHostClientProvider.overrideWithValue(host)],
-          child: MaterialApp(
-            home: Scaffold(
-              body: ManagementBotsPane(store: store, navigation: navigation),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const Key('management-bot-new-session')));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const Key('management-bot-session-provider')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('codex').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Create Session'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Retry Same Session'), findsOneWidget);
-      final reservedId = host.created!['managementSessionId'] as String;
-      expect(store.bots.first.sessionIds, contains(reservedId));
-
-      // Refresh verifies the Host already created it and clears pending state.
-      await tester.tap(find.text('Refresh'));
-      await tester.pumpAndSettle();
-      expect(find.text('New Session'), findsOneWidget);
-      expect(find.text('Retry Same Session'), findsNothing);
-
-      // Simulate another failed create, then archive the bot; other bot stays unblocked.
-      host.failNextCreate = true;
-      await tester.tap(find.byKey(const Key('management-bot-new-session')));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const Key('management-bot-session-provider')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('codex').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Create Session'));
-      await tester.pumpAndSettle();
-      expect(find.text('Retry Same Session'), findsOneWidget);
-
-      await tester.tap(find.text('Archive Bot'));
-      await tester.pumpAndSettle();
-      // Selection moves to Second Bot, whose New Session button must be enabled.
-      final newSessionBtn = tester.widget<TextButton>(
-        find.byKey(const Key('management-bot-new-session')),
-      );
-      expect(newSessionBtn.onPressed, isNotNull);
-
-      // Show Archived -> Restore Bot works and preserves sessions.
-      await tester.tap(find.text('Show Archived'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('management-bot-$botId')));
-      await tester.pumpAndSettle();
-      expect(find.text('Restore Bot'), findsOneWidget);
-      await tester.tap(find.text('Restore Bot'));
-      await tester.pumpAndSettle();
-      expect(store.bots.first.archived, isFalse);
-    },
-  );
-
-  testWidgets(
-    'selecting empty or archived Bot in sidebar clears stale error and loads archived sessions',
-    (tester) async {
-      const emptyBotId = '00000000-0000-4000-8000-000000000003';
-      const archivedBotId = '00000000-0000-4000-8000-000000000004';
-      final host = _Host();
-      host.records.removeWhere((r) => r['id'] == oldId);
-      final store = _MemoryStore()
-        ..bots = [
-          bot,
-          const ManagementBot(id: emptyBotId, name: 'Empty Bot', purpose: ''),
-          const ManagementBot(
-            id: archivedBotId,
-            name: 'Archived Bot',
-            purpose: '',
-            sessionIds: [otherId],
-            archived: true,
-          ),
-        ];
-      final navigation = ManagementBotNavigation();
-      addTearDown(navigation.dispose);
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [runtimeHostClientProvider.overrideWithValue(host)],
-          child: MaterialApp(
-            home: Scaffold(
-              body: ManagementBotsPane(
-                store: store,
-                navigation: navigation,
-                sidebarListMaxHeight: 240,
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      // Trigger Home session unavailable error on first bot.
-      await tester.tap(find.byKey(const ValueKey('management-bot-$botId')));
-      await tester.pumpAndSettle();
-      expect(find.text('Home session is not available.'), findsOneWidget);
-
-      // Selecting Empty Bot clears the stale error.
-      final emptyBotRow = find.byKey(
-        const ValueKey('management-bot-$emptyBotId'),
-      );
-      await tester.scrollUntilVisible(
-        emptyBotRow,
-        100,
-        scrollable: find
-            .descendant(
-              of: find.byKey(const Key('sidebar-bots-scroll')),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      await tester.tap(emptyBotRow);
-      await tester.pumpAndSettle();
-      expect(find.text('Home session is not available.'), findsNothing);
-
-      // Show archived and tap Archived Bot: verifies its session without opening.
-      await tester.tap(find.byKey(const Key('sidebar-bots-more')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Show Archived'));
-      await tester.pumpAndSettle();
-      final archivedBotRow = find.byKey(
-        const ValueKey('management-bot-$archivedBotId'),
-      );
-      await tester.scrollUntilVisible(
-        archivedBotRow,
-        100,
-        scrollable: find
-            .descendant(
-              of: find.byKey(const Key('sidebar-bots-scroll')),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      await tester.tap(archivedBotRow);
-      await tester.pumpAndSettle();
-      expect(find.text('Unlinked'), findsOneWidget);
-      expect(navigation.value, isNull);
-    },
-  );
 }

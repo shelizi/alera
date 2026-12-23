@@ -149,7 +149,7 @@ class _ProjectWorkbenchSidebarState
                       isCurrentWorktree: (target) =>
                           _currentBotWorktree(target) != null,
                       onOpenWorktree: _openBotWorktree,
-                      sidebarListMaxHeight: (constraints.maxHeight * 0.32 - 34)
+                      maxListHeight: (constraints.maxHeight * 0.32 - 34)
                           .clamp(0.0, 240.0)
                           .toDouble(),
                     ),

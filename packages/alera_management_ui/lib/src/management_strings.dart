@@ -44,7 +44,7 @@ const managementStrings = <String, List<String>>{
     '新对话 · {agent}',
     '新規セッション · {agent}',
   ],
-  'Model: resume to check': ['模型：恢復後查詢', '模型：恢复后查询', 'モデル：再開後に確認'],
+  'Model: loads when you write': ['模型：開始輸入後載入', '模型：开始输入后加载', 'モデル：入力時に読み込み'],
   'Model: no options reported': ['模型：未提供選項', '模型：未提供选项', 'モデル：選択肢の報告なし'],
   'Model: waiting for Agent': ['模型：等待 Agent', '模型：等待 Agent', 'モデル：エージェント待機中'],
   'Model selection unavailable': [
@@ -188,8 +188,8 @@ const managementStrings = <String, List<String>>{
   'Compact panel': ['縮小面板', '缩小面板', 'パネルを縮小'],
   'Send': ['送出', '发送', '送信'],
   'Stop': ['停止', '停止', '停止'],
-  'Start': ['啟動', '启动', '起動'],
-  'Resume': ['恢復對話', '恢复会话', '再開'],
+  'Try Again': ['重試', '重试', '再試行'],
+  'Idle': ['閒置', '空闲', '待機中'],
   'Latest': ['最新訊息', '最新消息', '最新へ'],
   'Jump to latest message': ['跳至最新訊息', '跳至最新消息', '最新メッセージへ移動'],
   'Clear': ['清除', '清除', 'クリア'],
@@ -381,28 +381,24 @@ const managementStrings = <String, List<String>>{
     '等待在桌面端审核。',
     'デスクトップでの確認待ちです。',
   ],
-  'Closing adapter and preserving the original conversation…': [
-    '正在關閉介接器並保留原始對話…',
-    '正在关闭适配器并保留原始会话…',
-    'アダプターを終了し、元の会話を保持しています…',
-  ],
-  'Adapter exit was not confirmed graceful: {outcome}. Native history may be incomplete; Resume uses the original session only.':
+  'Adapter exit was not confirmed graceful: {outcome}. Native history may be incomplete; Your next message uses the original session only.':
       [
-        '未確認介接器正常結束：{outcome}。原生歷史可能不完整，恢復僅使用原始對話。',
-        '未确认适配器正常退出：{outcome}。原生历史可能不完整，恢复仅使用原始会话。',
-        'アダプターの正常終了を確認できません：{outcome}。履歴が不完全な可能性があります。再開は元のセッションのみを使用します。',
+        '未確認介接器正常結束：{outcome}。原生歷史可能不完整，下一則訊息只會使用原始對話。',
+        '未确认适配器正常退出：{outcome}。原生历史可能不完整，下一条消息只会使用原始会话。',
+        'アダプターの正常終了を確認できません：{outcome}。履歴が不完全な可能性があります。次のメッセージは元のセッションのみを使用します。',
       ],
-  'Original session could not be loaded. Saved history is retained; Resume retries only that conversation.':
+  'Original session could not be loaded. Saved history is retained; Try Again retries only that conversation.':
       [
-        '無法載入原始對話，已保留歷史；恢復僅重試該對話。',
-        '无法加载原始会话，已保留历史；恢复仅重试该会话。',
-        '元のセッションを読み込めません。履歴は保持され、再開は元の会話のみ再試行します。',
+        '無法載入原始對話，已保留歷史；重試只會使用該對話。',
+        '无法加载原始会话，已保留历史；重试只会使用该会话。',
+        '元のセッションを読み込めません。履歴は保持され、再試行は元の会話のみが対象です。',
       ],
-  'The original session is retained. Resume retries only that conversation.': [
-    '原始對話已保留，恢復僅重試該對話。',
-    '原始会话已保留，恢复仅重试该会话。',
-    '元のセッションは保持されています。再開はその会話のみ再試行します。',
-  ],
+  'The original session is retained. Try Again retries only that conversation.':
+      [
+        '原始對話已保留，重試只會使用該對話。',
+        '原始会话已保留，重试只会使用该会话。',
+        '元のセッションは保持されています。再試行はその会話のみが対象です。',
+      ],
   'Some live history has not been saved.': [
     '部分即時歷史尚未儲存。',
     '部分实时历史尚未保存。',
