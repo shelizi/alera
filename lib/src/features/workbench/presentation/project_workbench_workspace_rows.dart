@@ -12,7 +12,6 @@ class const _WorkspaceRow({
   required final String? activeTabId,
   required final bool showProject,
   required final bool expanded,
-  required final bool showAgentsAsList,
   required final bool isPinnedCopy,
   required final VoidCallback onTap,
   required final VoidCallback onOpenFolder,
@@ -355,13 +354,12 @@ class _WorkspaceRowState extends State<_WorkspaceRow> {
                         ],
                       ],
                     ),
-                    if (hasAgents && !widget.showAgentsAsList) ...<Widget>[
-                      const SizedBox(height: AleraTokens.space2),
+                    if (hasAgents)
                       Padding(
                         padding: const EdgeInsets.only(
                           left: AleraTokens.space20,
                         ),
-                        child: _WorkspaceAgentIcons(
+                        child: _WorkspaceAgentSection(
                           workspace: widget.workspace,
                           runs: widget.agentRuns,
                           groups: widget.agentRunGroups,
@@ -373,26 +371,6 @@ class _WorkspaceRowState extends State<_WorkspaceRow> {
                           onCloseTerminal: widget.onCloseTerminal,
                         ),
                       ),
-                    ],
-                    if (hasAgents &&
-                        (widget.showAgentsAsList ||
-                            widget.expanded)) ...<Widget>[
-                      const SizedBox(height: AleraTokens.space4),
-                      Padding(
-                        padding: const EdgeInsets.only(
-                          left: AleraTokens.space20,
-                        ),
-                        child: _WorkspaceAgentRunList(
-                          workspace: widget.workspace,
-                          runs: widget.agentRuns,
-                          groups: widget.agentRunGroups,
-                          workspaceIsActive: widget.isActive,
-                          activeTabId: widget.activeTabId,
-                          onSelectTerminal: widget.onSelectTerminal,
-                          onCloseTerminal: widget.onCloseTerminal,
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),

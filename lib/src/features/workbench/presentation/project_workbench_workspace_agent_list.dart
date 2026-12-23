@@ -1,5 +1,60 @@
 part of 'project_workbench_sidebar.dart';
 
+/// A workspace's agents: the icon strip, with the detailed rows below it when
+/// expanded, or only the rows when the user prefers the list layout.
+class const _WorkspaceAgentSection({
+  required final Workspace workspace,
+  required final List<WorkspaceAgentRun> runs,
+  required final List<WorkspaceAgentRunGroup> groups,
+  required final bool workspaceIsActive,
+  required final String? activeTabId,
+  required final bool expanded,
+  required final VoidCallback onToggle,
+  required final _TerminalTabCallback onSelectTerminal,
+  required final _TerminalTabCallback onCloseTerminal,
+}) extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final asList = ref.watch(
+      workbenchControllerProvider.select(
+        (state) => state.viewPrefs.showAgentsAsList,
+      ),
+    );
+    return Column(
+      crossAxisAlignment: .stretch,
+      mainAxisSize: .min,
+      children: <Widget>[
+        if (!asList) ...<Widget>[
+          const SizedBox(height: AleraTokens.space2),
+          _WorkspaceAgentIcons(
+            workspace: workspace,
+            runs: runs,
+            groups: groups,
+            workspaceIsActive: workspaceIsActive,
+            activeTabId: activeTabId,
+            expanded: expanded,
+            onToggle: onToggle,
+            onSelectTerminal: onSelectTerminal,
+            onCloseTerminal: onCloseTerminal,
+          ),
+        ],
+        if (asList || expanded) ...<Widget>[
+          const SizedBox(height: AleraTokens.space4),
+          _WorkspaceAgentRunList(
+            workspace: workspace,
+            runs: runs,
+            groups: groups,
+            workspaceIsActive: workspaceIsActive,
+            activeTabId: activeTabId,
+            onSelectTerminal: onSelectTerminal,
+            onCloseTerminal: onCloseTerminal,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class const _WorkspaceAgentRunList({
   required final Workspace workspace,
   required final List<WorkspaceAgentRun> runs,
