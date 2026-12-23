@@ -1,15 +1,35 @@
-# Classic Bots
+# Bots
 
-The left sidebar is stacked: **Bots** is a collapsible section above **Projects**, and the existing project and worktree tree always stays available. The Bots header has **+** for creating a local Bot and **…** for refresh and archived profiles. Its list has a bounded independent scroll region so it cannot take over the project tree.
+A Bot is a persistent assistant with its own name, picture, purpose, Agent and conversations. The section sits above **Projects** in the left sidebar of both desktop apps (Classic and GPUI), and the project tree always stays available below it. This page describes Classic; the GPUI app behaves the same unless noted.
 
-Click a Bot to open its home conversation in the existing Management Agent dock. Home is the first linked conversation; Alera rechecks that exact session on the current Host. If it no longer exists or is archived, the Bot stays selected but does not open a substitute or create a session. Bots without linked conversations show their available actions in the sidebar.
+## Conversations
 
-A Bot has a name, a local notes-only purpose and zero or more linked session IDs. Archiving a Bot hides the grouping without stopping, archiving or deleting its Host conversations. Removing a link affects only the grouping. A Host conversation can be linked to at most one Bot.
+* **New Bot** asks for a name, an optional purpose, a picture and an Agent, or starts from a template. The user's default management Agent is preselected when it is available.
+* Every Bot gets its own conversations. The first one is its Home Chat, and **New Chat** adds more. A conversation of another Bot or of Management Agent is never linked or reused. The conversation ID is reserved before the Host request, so an interrupted creation continues with the same conversation.
+* Clicking a Bot opens its Home Chat as a tab in the main work area. A chat has at most one tab. Tabs belong to no Project: switching or removing a Project or worktree never closes them, and they are saved in `management-bot-tabs-v1.json` (GPUI: `management-bot-tabs-gpui-v1.json`), apart from Workspace tabs.
+* **Workspace** at the start of the tab strip returns to the editor and Terminals. Closing a chat tab closes only the view: the conversation, its Agent and the draft stay. Close Tab, Next Tab and Previous Tab act on Bot chats while one is on screen.
+* After a restart the tabs are listed again without covering the Workspace. A chat that was archived or removed is explained and never replaced by another one. Drafts are kept in memory only.
+* The Management Agent dock remains for quick questions. Selecting a chat there that is open in a tab switches to the tab, so a conversation never has two composers.
+* Archiving or deleting a Bot archives the conversations made for it and closes their tabs. Conversations that an earlier version had linked to a Bot stay untouched.
 
-* **Link Existing Session** lists available, unassigned management conversations from this Host. Stale/unverified links are not used for navigation.
-* **New Session** asks for an available provider and creates a stopped Host conversation with MCP disabled. It never starts a process or sends the Bot purpose. A failed response can be retried in the same pane with the same reserved conversation ID. After reopening the pane, refresh to resolve unverified links; no creation is automatically replayed.
-* Selecting a linked session opens that exact conversation in the existing Management Agent dock. Pending approvals and drafts remain scoped to the original Host session and generation. The dock's original entry remains.
-* **Choose Worktree** saves an optional local destination for that linked session. The chooser shows the project, workspace, and path so identical names remain distinguishable. It does not switch the active Project, create a Terminal or change where the Management Agent runs.
-* **Go to Worktree** opens that exact entry in the existing workbench without creating a new Terminal. It never opens a substitute if the saved worktree was removed, archived, or is no longer verifiable. To edit the destination, choose a different worktree or use **Clear Worktree**. An absent destination never falls back to the current Project.
+## Purpose and memory
 
-The versioned metadata inside the local terminal Host support directory contains Bot details and stable navigation IDs, not paths, access grants or transcripts. Existing Bot profiles with no saved worktree remain valid. There is no sync to mobile or GPUI, no per-Bot provider/model default and no automatic objective prompt. Management Agent models and execution remain Host-scoped. To run a workspace-scoped Agent, open the exact worktree and use its existing Terminal workflow.
+The purpose is given to the Agent as its instructions. The Host writes it to `AGENTS.md` (and a `CLAUDE.md` that refers to it) in the folder of the Bot, next to a `MEMORY.md` that all chats of the Bot share and that the Agent may update. A changed purpose reaches an open chat by itself: an idle Agent is closed and loads the instructions with the next message, and a running turn finishes first.
+
+Bots saved by an earlier version, where the purpose was only a local note, ask once before the text is shared.
+
+## Starting and stopping
+
+There is nothing to start or stop. See the lifecycle section of `management-agent-acp.md`.
+
+## Dropping paths
+
+Dragging a worktree or a file from the sidebars onto the chat composer inserts its absolute path at the caret as plain text. Paths with spaces are wrapped in backticks. Nothing is sent, and neither the working folder nor the permissions of the Agent change. The GPUI app accepts worktrees.
+
+## Worktree bookmarks
+
+**Choose Worktree** saves an optional destination for a chat, and **Go to Worktree** opens exactly that worktree without creating a Terminal. A removed, archived or replaced worktree is never substituted. The bookmark does not change where the Agent runs.
+
+## Storage
+
+Bot metadata is stored per app in the local terminal Host support directory: Classic in `management-bots-v1.json`, GPUI in its own file. GPUI can import a snapshot of the Classic Bots, without the ownership of their conversations. Conversations live in the Host and are shared. Bots are not available on mobile.

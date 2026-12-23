@@ -1008,6 +1008,8 @@ struct ProjectCopyRowInputs {
 
 struct Workbench {
     management_panel: Option<Entity<native_management_agent_ui::NativeManagementPanel>>,
+    /// Bot chats in the main work area. They survive Workspace switches.
+    bot_tabs: native_management_agent_ui::CenterBotTabs,
     model: WorkbenchModel,
     agent_context_selection: Option<(String, String, String, String)>,
     agent_context_expanded: HashSet<String>,
@@ -6147,6 +6149,7 @@ impl Workbench {
             self.mixed_panes.focus_pane(PaneSlot::Primary);
             self.clear_dashboard_popup_state();
             self.global_agent_maximized = false;
+            self.bot_tabs.state.visible = false;
             self.global_agent_history_open = false;
             self.git_original_active = true;
             self.explorer_preview_active = false;
@@ -8370,6 +8373,7 @@ impl Workbench {
             return;
         }
         if canonical == self.model.root() {
+            self.bot_tabs.state.visible = false;
             self.initial_terminal_pending = initialize_empty_terminal;
             self.show_recent_workspaces = true;
             self.model.set_status("Workspace already open");
@@ -8396,6 +8400,7 @@ impl Workbench {
             }
         };
         self.startup_preview_restore_pending = false;
+        self.bot_tabs.state.visible = false;
         // Preserve only tab identities/display mode, never PTY output or
         // credentials. Other workspaces never inherit this local layout.
         self.save_mixed_pane_layout(cx);
@@ -13116,6 +13121,7 @@ impl Workbench {
         // touching the Agent Host session or unsaved editor contents.
         self.clear_dashboard_popup_state();
         self.global_agent_maximized = false;
+        self.bot_tabs.state.visible = false;
         self.global_agent_history_open = false;
         // Selecting or dragging an actual Tab is a newer user focus intent.
         // Never let an older Host recheck or deferred navigation steal it.
@@ -14797,6 +14803,7 @@ impl Workbench {
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_management_panel(cx);
+        self.sync_bot_tabs(cx);
         self.sync_mixed_tabs(cx);
         if let Some((epoch, notice)) = self.agent_navigation.take_deferred() {
             // Toast clicks and historical Host lookups share this queued
@@ -14855,7 +14862,7 @@ impl Render for Workbench {
         let terminal_appearance = alera_gpui_desktop::terminal::TerminalGridAppearance::from_shared(&self.settings_extra_values);
         let can_blink = terminal_appearance.cursor_blink && terminal_appearance.cursor_opacity > 0.0
             && window.is_window_active() && self.center_view == CenterView::Terminal
-            && self.terminals.view_mode == TerminalViewMode::Screen && !self.global_agent_maximized
+            && self.terminals.view_mode == TerminalViewMode::Screen && !self.global_agent_maximized && !self.bot_chat_visible()
             && self.workbench_shortcut_ready(window, cx);
         let primary_blinks = can_blink && (self.terminal_input.read(cx).focus_handle(cx).is_focused(window)
             || self.terminal_keyboard_focus.is_focused(window));
@@ -15326,7 +15333,7 @@ impl Render for Workbench {
         );
         let show_center_git_conflict = !git_original_is_active && self.center_git_conflict_visible();
         #[cfg(windows)]
-        self.prepare_native_document_preview(native_document_selected && !self.global_agent_maximized
+        self.prepare_native_document_preview(native_document_selected && !self.global_agent_maximized && !self.bot_chat_visible()
             && !graph_in_primary && compare_in_primary.is_none() && branch_range_in_primary.is_none()
             && conflict_in_primary.is_none() && !show_center_git_diff && !show_center_git_conflict, window, cx);
         let editor_toolbar_visible = show_editor_toolbar && !graph_in_primary
@@ -17665,7 +17672,15 @@ impl Render for Workbench {
                                     })),
                             )),
                     )
-                    .child(
+                    .child(div()
+                        .id("native-center-with-bot-tabs")
+                        .flex_1()
+                        .min_w_0()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .children(self.bot_tab_strip(cx))
+                        .child(
                         // Central page routing: only one child owns the center
                         // height. No absolute modal and no hidden flex sibling.
                         if self.global_agent_maximized {
@@ -17701,6 +17716,14 @@ impl Render for Workbench {
                                         ),
                                 )
                                 .child(native_global_agents_ui::panel(self, cx))
+                                .into_any_element()
+                        } else if let Some(page) = self.bot_chat_visible().then(|| self.bot_page()).flatten() {
+                            div()
+                                .id("native-bot-center-page")
+                                .flex_1()
+                                .min_w_0()
+                                .min_h_0()
+                                .child(page)
                                 .into_any_element()
                         } else {
                         // Stacked panes carry their own tab chrome, so reverse
@@ -18885,7 +18908,7 @@ impl Render for Workbench {
                             )
                         .into_any_element()
                         }
-                    )
+                    ))
                     .child(self.render_projects_resize_handle(cx))
                     .child(self.render_projects_sidebar(
                         projects_width,
@@ -19353,6 +19376,7 @@ fn main() {
                             .detach();
                         let mut workbench = Workbench {
                             management_panel: None,
+                            bot_tabs: Default::default(),
                             tree: WorkspaceTree::new_with_persisted_expansion(model.root(), initial_visibility, session_store.as_ref())
                                 .ok(),
                             explorer_warm_cache: Default::default(),

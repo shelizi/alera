@@ -1603,5 +1603,15 @@
     "結果未知",
     "结果未知",
     "結果不明"
+  ],
+  "This chat was archived or removed, so it cannot be shown here. Archived chats are listed in Management Agent.": [
+    "這個聊天已封存或移除，無法在這裡顯示。封存的聊天列在管理 Agent 中。",
+    "此聊天已归档或移除，无法在这里显示。已归档的聊天列在管理 Agent 中。",
+    "このチャットはアーカイブまたは削除されたため、ここには表示できません。アーカイブしたチャットは管理 Agent に表示されます。"
+  ],
+  "This chat was created without Alera tools. Start a new chat of this Bot to use them.": [
+    "這個聊天建立時未啟用 Alera 工具。要使用工具，請為這個 Bot 開新聊天。",
+    "此聊天创建时未启用 Alera 工具。要使用工具，请为这个 Bot 新建聊天。",
+    "このチャットは Alera ツールなしで作成されました。ツールを使うには、この Bot の新しいチャットを開始してください。"
   ]
 }

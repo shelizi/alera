@@ -408,6 +408,47 @@ impl QuickOpenInput {
     /// Publish only text whose native marked range has ended. Invalid
     /// commits are restored by the next render, and no action may use them
     /// while the native widget and the committed adapter value disagree.
+    /// Inserts text at the real caret of a multiline form, keeps the draft and
+    /// moves the keyboard here. `text` sees the draft around the caret.
+    pub(super) fn insert_at_caret(
+        &mut self,
+        text: impl FnOnce(&str, &str) -> Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.ensure_native_form(window, cx);
+        if self.native_composing || self.native_value_dirty {
+            return false;
+        }
+        let Some(NativeFormInput::Multiline(state)) = &self.native_form else {
+            return false;
+        };
+        let state = state.clone();
+        let value = state.read(cx).value().to_string();
+        let mut range = state.read(cx).selected_range();
+        // A form that nobody clicked yet reports its start, not a caret.
+        if range == (0..0) && !self.focus_handle(cx).is_focused(window) {
+            range = value.len()..value.len();
+        }
+        let (Some(before), Some(after)) = (value.get(..range.start), value.get(range.end..)) else {
+            return false;
+        };
+        let Some(text) = text(before, after) else {
+            return false;
+        };
+        if before.len() + text.len() + after.len() > self.max_input_bytes {
+            return false;
+        }
+        let range = byte_to_utf16(&value, range.start)..byte_to_utf16(&value, range.end);
+        state.update(cx, |state, cx| {
+            EntityInputHandler::replace_text_in_range(state, Some(range), &text, window, cx);
+        });
+        let value = state.read(cx).value().to_string();
+        self.publish_committed_native_value(value, cx);
+        window.focus(&self.focus_handle(cx), cx);
+        true
+    }
+
     fn publish_committed_native_value(&mut self, value: String, cx: &mut Context<Self>) {
         let was_composing = std::mem::take(&mut self.native_composing);
         if value.len() > self.max_input_bytes

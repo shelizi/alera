@@ -29,7 +29,9 @@ import 'package:alera/src/features/language_intelligence/presentation/language_i
 import 'package:alera/src/features/runtime_host/presentation/runtime_host_status_bar.dart';
 import 'package:alera/src/features/management_agent/presentation/management_agent_dock.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_navigation.dart';
+import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
 import 'package:alera/src/features/management_agent/application/management_bots_store.dart';
+import 'package:alera/src/features/management_agent/presentation/management_bot_chat_tabs.dart';
 import 'package:alera/src/features/resource_manager/presentation/resource_status_bar_control.dart';
 import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';

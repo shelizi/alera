@@ -42,6 +42,8 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'Could not delete the Bot. Wait for its current reply, then try again.':
       '無法刪除 Bot，請等目前的回覆完成後再試。',
   'Home Chat': '主對話',
+  'Bot Chat': 'Bot 聊天',
+  'Drop to insert the path': '放開以插入路徑',
   'New Chat': '新對話',
   'Rename Chat': '重新命名對話',
   'Remove Chat': '移除對話',

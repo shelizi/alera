@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
-import 'package:alera/src/features/management_agent/application/management_bot_navigation.dart';
+import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
+import 'package:alera/src/features/management_agent/presentation/management_composer_drop_target.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,11 +11,12 @@ import 'package:alera_management_ui/alera_management_ui.dart';
 export 'package:alera_management_ui/alera_management_ui.dart'
     show ManagementAgentPanel;
 
-/// A global dock. Hiding it destroys the view and polling timer, not the
-/// Host process. Cached conversation, selection and draft survive collapse.
+/// A global dock for quick questions. Hiding it destroys the view and polling
+/// timer, not the Host process. Cached conversation, selection and draft
+/// survive collapse. A chat open in the main work area is shown there instead.
 class ManagementAgentDock extends ConsumerStatefulWidget {
-  const ManagementAgentDock({super.key, this.botNavigation});
-  final ManagementBotNavigation? botNavigation;
+  const ManagementAgentDock({super.key, required this.onShowChat});
+  final ValueChanged<String> onShowChat;
   @override
   ConsumerState<ManagementAgentDock> createState() =>
       _ManagementAgentDockState();
@@ -22,46 +24,8 @@ class ManagementAgentDock extends ConsumerStatefulWidget {
 
 class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
   final _portal = OverlayPortalController();
-  ManagementSessionMemory _memory = ManagementSessionMemory();
-  Object? _hostIdentity;
   bool _open = false;
   bool _expanded = false;
-  ManagementBotOpenRequest? _botTarget;
-  @override
-  void initState() {
-    super.initState();
-    widget.botNavigation?.addListener(_openBotTarget);
-  }
-
-  @override
-  void didUpdateWidget(covariant ManagementAgentDock oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.botNavigation != widget.botNavigation) {
-      oldWidget.botNavigation?.removeListener(_openBotTarget);
-      widget.botNavigation?.addListener(_openBotTarget);
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.botNavigation?.removeListener(_openBotTarget);
-    super.dispose();
-  }
-
-  void _openBotTarget() {
-    final target = widget.botNavigation?.value;
-    if (target == null ||
-        !identical(_hostIdentity, target.host) ||
-        !identical(ref.read(runtimeHostClientProvider), target.host)) {
-      return;
-    }
-    if (!_open) _memory.selectedId = target.sessionId;
-    setState(() {
-      _botTarget = target;
-      _open = true;
-    });
-    _portal.show();
-  }
 
   void _toggleSize() => setState(() => _expanded = !_expanded);
   void _toggle() {
@@ -73,16 +37,16 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
     }
   }
 
+  void _showInWorkArea(String id) {
+    if (_open) _toggle();
+    widget.onShowChat(id);
+  }
+
   @override
   Widget build(BuildContext context) {
     final host = ref.watch(runtimeHostClientProvider);
-    if (!identical(_hostIdentity, host)) {
-      // A changed connection must not inherit another Host's drafts or
-      // cached approval state. The previous panel owns its old memory.
-      _hostIdentity = host;
-      _memory = ManagementSessionMemory();
-      _botTarget = null;
-    }
+    final tabs = ref.watch(managementBotTabsProvider);
+    final memory = ref.read(managementBotTabsProvider.notifier).memory;
     return OverlayPortal(
       controller: _portal,
       overlayChildBuilder: (context) {
@@ -101,13 +65,13 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
           child: ManagementAgentPanel(
             key: ObjectKey(host),
             client: ManagementAgentClient(host.runtimeRequest),
-            memory: _memory,
+            memory: memory,
             onClose: _toggle,
             expanded: _expanded,
             onToggleSize: _toggleSize,
-            navigationTarget: _botTarget == null
-                ? null
-                : (request: _botTarget!, id: _botTarget!.sessionId),
+            sessionsElsewhere: {for (final tab in tabs.tabs) tab.sessionId},
+            onShowElsewhere: _showInWorkArea,
+            composerBuilder: managementComposerDropTarget,
           ),
         );
       },
@@ -118,7 +82,10 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
         open: _open,
         load: ManagementAgentClient(host.runtimeRequest).attention,
         onTap: (target) {
-          if (!_open && target != null) _memory.selectedId = target;
+          if (!_open && target != null) {
+            if (tabs.contains(target)) return _showInWorkArea(target);
+            memory.selectedId = target;
+          }
           _toggle();
         },
       ),

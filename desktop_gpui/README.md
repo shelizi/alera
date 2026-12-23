@@ -83,17 +83,11 @@ macOS app-bundle icon packaging remains a separate distribution concern.
 
 ## GPUI Bots
 
-The expanded left sidebar shows **Bots** above **Projects**. Click a Bot to open its exact Home Chat, or use **+** to create a Bot profile in the Management dock. The Projects tree, search, and worktree actions remain just below the Bot list.
+The expanded left sidebar shows **Bots** above **Projects**. Bots own their conversations, start and stop their Agents automatically and open as tabs in the main work area. `docs/classic-bots-v1.md` describes the behavior shared with Classic.
 
-You can also open the full **Bots** dock from the status bar, the Management Agent header, or **Projects → View Options**.
+The **Bots** button in the status bar opens the detail view in the Management dock, where the name, purpose, picture, Agent, order and worktree bookmarks are edited.
 
-The dock shows a compact **Bots** index with a **+** button and a separate detail area. In the expanded dock the index sits beside the details. Choose **Set Home Chat** on an explicitly linked session: clicking the Bot name then opens only that exact Home Chat. Use the details button to manage the Bot without opening a conversation. If Home Chat is unset, archived or otherwise unavailable, the row opens details instead of substituting a different session.
-
-Bots group existing Management Agent sessions using a local name and purpose. Archiving a Bot or unlinking a session does not stop or delete a Host session. Explicitly choose an available provider to create a stopped session with MCP off. Opening a linked session opens that exact session, never a similarly named one. No Bot action starts an Agent or sends its notes.
-
-Use **Choose Worktree** to bookmark an exact registered local Project/Worktree for a linked session. **Go to Worktree** switches the view without creating a Terminal or changing where the Agent runs. An archived, removed, or replaced worktree is never substituted.
-
-**Import Classic Bots** copies a compatible snapshot to an empty GPUI profile when it finds Classic metadata for the same Runtime Host directory. GPUI and Classic write separate Bot metadata files to prevent one app overwriting the other. Their Host sessions are shared, not their copies of Bot notes or bookmarks.
+**Import Classic Bots** copies a compatible snapshot to an empty GPUI profile when it finds Classic metadata for the same Runtime Host directory. GPUI and Classic write separate metadata files so that neither overwrites the other. Their Host conversations are shared, and imported ones are never archived with the imported Bot.
 
 ## Host-backed Project Settings editing (S07/S08)
 

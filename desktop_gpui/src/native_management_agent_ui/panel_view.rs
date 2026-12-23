@@ -10,7 +10,14 @@ impl NativeManagementPanel {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(self.t("Create a management session to get started."))
+                .p_4()
+                .child(self.t(if !self.center {
+                    "Create a management session to get started."
+                } else if self.fresh {
+                    "This chat was archived or removed, so it cannot be shown here. Archived chats are listed in Management Agent."
+                } else {
+                    "Loading"
+                }))
                 .into_any_element();
         };
         let record = self
@@ -134,7 +141,7 @@ impl NativeManagementPanel {
                         cx.notify();
                     })),
                 )
-                .child(
+                .when(!self.center, |toolbar| toolbar.child(
                     localized_action(
                         self.locale,
                         "management-pin",
@@ -171,7 +178,7 @@ impl NativeManagementPanel {
                             cx,
                         )
                     })),
-                );
+                ));
             if self.view["receiptArchiveVersion"] == 1 {
                 toolbar = toolbar.child(
                     localized_action(
@@ -249,6 +256,15 @@ impl NativeManagementPanel {
                                 cx.stop_propagation();
                             },
                         ))
+                        .rounded_md()
+                        .drag_over::<crate::native_project_sidebar_ui::SidebarPathDrag>(
+                            |style, _, _, _| style.bg(rgb(BORDER_ACTIVE)),
+                        )
+                        .on_drop(cx.listener(
+                            |panel, drag: &crate::native_project_sidebar_ui::SidebarPathDrag, window, cx| {
+                                panel.drop_path(drag, window, cx);
+                            },
+                        ))
                         .child(local.draft.clone()),
                 )
                 .child(
@@ -313,6 +329,11 @@ impl NativeManagementPanel {
             .p_2()
             .child(header)
             .child(toolbar);
+        if self.center && record["mcpEnabled"] == false {
+            chat = chat.child(div().text_xs().text_color(rgb(MUTED)).child(self.t(
+                "This chat was created without Alera tools. Start a new chat of this Bot to use them.",
+            )));
+        }
         if self.view["recoveryRequired"] == true {
             chat =
                 chat.child(div().text_xs().child(
@@ -392,22 +413,28 @@ impl Render for NativeManagementPanel {
         let bots_mode = self.mode == Mode::Bots;
         let mut panel = div()
             .id("native-management-panel")
-            .absolute()
-            .right(px(8.))
-            .bottom(px(STATUS_BAR_HEIGHT + 8.))
             .key_context("AleraManagementAgent")
-            .w(px(w))
-            .h(px(h))
+            .map(|panel| {
+                if self.center {
+                    return panel.size_full();
+                }
+                panel
+                    .absolute()
+                    .right(px(8.))
+                    .bottom(px(STATUS_BAR_HEIGHT + 8.))
+                    .w(px(w))
+                    .h(px(h))
+                    .border_1()
+                    .border_color(rgb(BORDER_ACTIVE))
+                    .rounded_md()
+            })
             .bg(rgb(PANEL))
-            .border_1()
-            .border_color(rgb(BORDER_ACTIVE))
-            .rounded_md()
             .overflow_hidden()
             .flex()
             .flex_col()
             .text_sm()
             .text_color(rgb(TEXT))
-            .child(
+            .when(!self.center, |panel| panel.child(
                 div()
                     .flex()
                     .items_center()
@@ -494,7 +521,7 @@ impl Render for NativeManagementPanel {
                         icon_button("management-close", UiIcon::Close, self.t("Close"), false)
                             .on_click(cx.listener(|panel, _, _, cx| panel.toggle(cx))),
                     ),
-            );
+            ));
         if bots_mode {
             return panel.child(self.render_bots_mode(w >= 680.0, cx)).into_any_element();
         }
@@ -610,7 +637,7 @@ impl Render for NativeManagementPanel {
                     .unwrap_or_else(|| self.t("Choose session"))
             };
             panel = panel
-                .child(
+                .when(!self.center, |panel| panel.child(
                     action("management-picker", label, true).on_click(cx.listener(
                         |panel, _, _, cx| {
                             panel.mode = if panel.mode == Mode::Sessions {
@@ -621,7 +648,7 @@ impl Render for NativeManagementPanel {
                             cx.notify();
                         },
                     )),
-                )
+                ))
                 .child(if self.mode == Mode::Sessions {
                     self.session_list(cx)
                 } else {

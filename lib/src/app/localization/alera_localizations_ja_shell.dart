@@ -44,6 +44,8 @@ const Map<String, String> _japaneseShell = <String, String>{
   'Could not delete the Bot. Wait for its current reply, then try again.':
       'Bot を削除できませんでした。現在の返信が終わってから再試行してください。',
   'Home Chat': 'ホームチャット',
+  'Bot Chat': 'Bot チャット',
+  'Drop to insert the path': 'ドロップしてパスを挿入',
   'New Chat': '新しいチャット',
   'Rename Chat': 'チャットの名前を変更',
   'Remove Chat': 'チャットを削除',

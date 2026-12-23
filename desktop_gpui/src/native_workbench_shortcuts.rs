@@ -63,6 +63,7 @@ impl Workbench {
             && self.explorer_action.is_none()
             && !self.sidebar_options_modal_open
             && self.global_agent_inspector.is_none()
+            && !self.bot_chat_visible()
             && self.management_panel.as_ref().is_none_or(|panel| !panel.read(cx).is_open())
     }
 
@@ -530,6 +531,14 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let step = match shortcut {
+            TabShortcut::Next => Some(true),
+            TabShortcut::Previous => Some(false),
+            _ => None,
+        };
+        if step.is_some() && self.bot_tab_shortcut(step, window, cx) {
+            return;
+        }
         if !self.workbench_shortcut_ready(window, cx) {
             return;
         }
@@ -544,6 +553,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.bot_tab_shortcut(None, window, cx) {
+            return;
+        }
         if !self.workbench_shortcut_ready(window, cx) || self.global_agent_maximized {
             return;
         }

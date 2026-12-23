@@ -16,6 +16,11 @@ use std::{
 };
 mod bots;
 use bots::{bot_text, BotWorktreeNavigation, NativeBots};
+mod center_tabs;
+pub(crate) use center_tabs::CenterBotTabs;
+use center_tabs::BotChatEvent;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod center_smoke;
 mod chat_content;
 mod markdown_view;
 mod panel_view;
@@ -108,6 +113,12 @@ pub(super) struct NativeManagementPanel {
     attention_polling: bool,
     last_attention: Option<Instant>,
     open: bool,
+    /// A page of the main work area, which shows one chat and nothing else.
+    center: bool,
+    /// Chats open in the main work area. They never get a second composer here.
+    elsewhere: std::collections::HashSet<String>,
+    center_chat: Option<String>,
+    drag_generation: u64,
     expanded: bool,
     mode: Mode,
     busy: bool,
@@ -308,6 +319,10 @@ impl NativeManagementPanel {
             attention_polling: false,
             last_attention: None,
             open: false,
+            center: false,
+            elsewhere: Default::default(),
+            center_chat: None,
+            drag_generation: 0,
             expanded: false,
             mode: Mode::Chat,
             busy: false,
@@ -392,6 +407,9 @@ impl NativeManagementPanel {
                 self.attention.acknowledge(&target);
                 self.select(Some(target), cx);
                 cx.emit(ManagementAttentionChanged);
+                if !self.open {
+                    return;
+                }
             }
             self.refresh(cx);
         }
@@ -494,11 +512,18 @@ impl NativeManagementPanel {
             },
         );
     }
+    fn draft_text(&self, id: &str, cx: &gpui::App) -> Option<String> {
+        let text = self.local.get(id)?.draft.read(cx).query();
+        (!text.is_empty()).then(|| text.to_owned())
+    }
     fn select(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         self.select_with_policy(id, false, cx);
     }
 
     fn select_with_policy(&mut self, id: Option<String>, exact: bool, cx: &mut Context<Self>) {
+        if id.as_ref().is_some_and(|id| self.show_elsewhere(id, cx)) {
+            return;
+        }
         self.quick_agent_choices = None;
         self.session_options_open = false;
         let policy_changed = self.exact_bot_selection != exact;
@@ -626,7 +651,8 @@ impl NativeManagementPanel {
         .detach();
     }
     fn refresh_attention(&mut self, cx: &mut Context<Self>) {
-        if self.busy
+        if self.center
+            || self.busy
             || self.polling
             || self.attention_polling
             || self
@@ -782,6 +808,19 @@ impl NativeManagementPanel {
                             panel.sessions = items;
                             panel.last_list = Some(Instant::now());
                             panel.list_due = false;
+                        }
+                        if poll
+                            .session_id
+                            .as_ref()
+                            .is_some_and(|id| !panel.center && panel.elsewhere.contains(id))
+                        {
+                            // The replacement is already open in a tab.
+                            let next = panel.first_free_session();
+                            if panel.selected != next {
+                                panel.select(next, cx);
+                            }
+                            cx.notify();
+                            return;
                         }
                         if panel.selected != poll.session_id {
                             // The polling owner can choose a replacement when
@@ -2018,6 +2057,10 @@ impl Workbench {
                     view.switch_workspace_without_terminal(event.0.clone(), cx);
                 }
             }).detach();
+            cx.subscribe(&panel, |view, _, event: &BotChatEvent, cx| {
+                view.on_bot_chat_event(event, cx);
+            })
+            .detach();
             cx.subscribe(&panel, |_, _, _: &ManagementAttentionChanged, cx| {
                 cx.notify()
             })

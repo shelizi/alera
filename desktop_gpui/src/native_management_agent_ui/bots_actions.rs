@@ -324,9 +324,9 @@ impl NativeManagementPanel {
         };
         self.bots_task(
             move |store, _| store.apply(edit),
-            move |view, result, _| match result {
+            move |view, result, cx| match result {
                 Ok(profiles) => {
-                    view.bots.profiles = profiles;
+                    view.use_edited_profiles(profiles, cx);
                     view.bots.picker = None;
                     if archived.is_some() && view.bots.selected_bot == archived {
                         view.bots.selected_bot = None;
@@ -408,20 +408,47 @@ impl NativeManagementPanel {
 
     /// Opening a Bot is a request to write to it, so its Agent warms up.
     fn show_bot_chat(&mut self, chat: String, cx: &mut Context<Self>) {
-        if self.busy || self.pending_send.is_some() {
-            return;
+        // The sidebar and the page are enough. A dock that was only used to
+        // reach this Bot would cover the page.
+        if self.mode == Mode::Bots {
+            self.open = false;
+            self.mode = Mode::Chat;
         }
-        if !self.open {
-            self.open = true;
-            self.epoch = self.epoch.wrapping_add(1);
-            self.fresh = false;
+        cx.emit(BotChatEvent::Open { chat, focus: true });
+    }
+
+    /// Replaces the profiles after an edit and closes the pages of chats that
+    /// no active Bot has any more.
+    fn use_edited_profiles(&mut self, profiles: Vec<BotProfile>, cx: &mut Context<Self>) {
+        fn chats(profiles: &[BotProfile]) -> impl Iterator<Item = &String> {
+            profiles
+                .iter()
+                .filter(|bot| !bot.archived)
+                .flat_map(|bot| &bot.session_ids)
         }
-        self.last_sync_failure = None;
-        self.list_due = true;
-        self.history_due = true;
-        self.select_with_policy(Some(chat.clone()), true, cx);
-        self.warm_start_due = Some(chat.clone());
-        self.focus_new_draft = Some(chat);
+        let gone: Vec<String> = chats(&self.bots.profiles)
+            .filter(|chat| !chats(&profiles).any(|kept| kept == *chat))
+            .cloned()
+            .collect();
+        self.bots.profiles = profiles;
+        if !gone.is_empty() {
+            cx.emit(BotChatEvent::Closed(gone));
+        }
+    }
+
+    pub(in crate::native_management_agent_ui) fn bot_tab_label(&self, chat: &str) -> Option<String> {
+        let bot = self
+            .bots
+            .profiles
+            .iter()
+            .find(|bot| bot.session_ids.iter().any(|id| id == chat))?;
+        let title = self
+            .bot_chat_title(chat)
+            .filter(|title| bot.home() != Some(chat) && *title != bot.name);
+        Some(match title {
+            Some(title) => format!("{} · {title}", bot.name),
+            None => bot.name.clone(),
+        })
     }
 
     fn begin_bot_edit(
@@ -592,12 +619,12 @@ impl NativeManagementPanel {
                 };
                 store.apply(edit).map_err(|_| SAVE_FAILED)
             },
-            |view, result: Result<_, &'static str>, _| {
+            |view, result: Result<_, &'static str>, cx| {
                 view.bots.confirm = None;
                 match result {
                     Ok(profiles) => {
                         view.bots.last_presence = None;
-                        view.bots.profiles = profiles;
+                        view.use_edited_profiles(profiles, cx);
                         view.list_due = true;
                     }
                     Err(error) => view.bots.error = Some(error),

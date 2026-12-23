@@ -7,14 +7,26 @@ The named-session backend permits at most four occupied ACP processes,
 including the interim unscoped Classic conversation. Conversations are
 independent of Project, Workspace, worktree, terminal tab and desktop window.
 Classic, GPUI and mobile must use the same Host-owned session registry.
-Closing a panel does not stop a conversation. Stop is explicit; a normal Host
-shutdown/restart is blocked while a management agent is active.
+Closing a panel does not stop a conversation. A normal Host shutdown/restart
+is blocked while a management agent is active.
 
 This increment exposes management inventory and reviewed settings, terminal
 creation and exact historical resume proposals. Only an authenticated desktop
 decision may apply a proposal. Shell command execution and Agent steering are
 not yet exposed. No terminal compatibility mode is implemented. ACP client
 filesystem/terminal capabilities are disabled.
+
+## Automatic lifecycle
+
+Desktop and mobile panels have no Start, Stop or Resume. A conversation is durable, its ACP process is not:
+
+- The Agent starts when someone begins to write or sends a message. Browsing a conversation starts nothing. After a failure the panel offers Try Again.
+- An Agent that has been idle for ten minutes is closed, and the exact conversation is loaded again with the next message. A turn, a pending approval, a pending configuration change or unsaved history keeps it open. An adapter without session/load is never closed this way.
+- When all four slots are taken, the least recently used idle Agent makes room. If none is idle, the request is refused.
+- Archiving a conversation closes its idle Agent first and is refused during a turn.
+- Explicit model and mode choices are remembered under `management-agent-choices` in the runtime directory and applied again after a load, if the adapter still offers them.
+
+`managementAgent.setSessionInstructions` (desktop only: `managementSessionId`, `botId`, `name`, `purpose`) writes the instructions of a Bot. Its conversations run in `bots/{botId}` of the runtime directory, because Agents may only write inside the folder they run in and all chats of a Bot share one `MEMORY.md`. A conversation that ran before it belonged to a Bot keeps the folder it is stored under. When the text changed, an idle Agent that started earlier is closed, so that it loads the new instructions. The verb is additive and does not change the protocol version.
 
 ## Providers
 

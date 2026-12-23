@@ -54,8 +54,14 @@ class ManagementBotsPane extends ConsumerWidget {
           current() && (isCurrentWorktree?.call(target) ?? false),
       onOpenWorktree: (target) async =>
           current() && (await onOpenWorktree?.call(target) ?? false),
-      onOpen: (id) {
-        if (current()) navigation.open(host, id);
+      onOpen: (id, label) {
+        if (current()) navigation.open(host, id, label);
+      },
+      onNamed: (labels) {
+        if (current()) navigation.onChatsNamed?.call(labels);
+      },
+      onRemoved: (ids) {
+        if (current()) navigation.onChatsRemoved?.call(ids);
       },
     );
   }
@@ -75,6 +81,8 @@ class _ManagementBotsSection extends StatefulWidget {
     required this.isCurrentWorktree,
     required this.onOpenWorktree,
     required this.onOpen,
+    required this.onNamed,
+    required this.onRemoved,
   });
 
   final ManagementBotsRepository store;
@@ -83,7 +91,9 @@ class _ManagementBotsSection extends StatefulWidget {
   final List<ManagementBotWorktreeChoice> worktrees;
   final bool Function(ManagementBotWorktree) isCurrentWorktree;
   final Future<bool> Function(ManagementBotWorktree) onOpenWorktree;
-  final ValueChanged<String> onOpen;
+  final void Function(String id, String label) onOpen;
+  final ValueChanged<Map<String, String>> onNamed;
+  final ValueChanged<List<String>> onRemoved;
 
   @override
   State<_ManagementBotsSection> createState() => _ManagementBotsSectionState();
@@ -123,7 +133,32 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
   }
 
   void _changed() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    widget.onNamed({
+      for (final bot in _controller.bots)
+        for (final chat in bot.sessionIds) chat: _label(bot, chat),
+    });
+  }
+
+  String _label(ManagementBot bot, String chat) {
+    final title = _controller.chats[chat]?.title ?? '';
+    return chat == bot.homeSessionId || title.isEmpty || title == bot.name
+        ? bot.name
+        : '${bot.name} · ${title == 'New session' ? context.tr('New Chat') : title}';
+  }
+
+  /// Only a change that really happened closes the open chats.
+  void _closeRemoved(ManagementBot before) {
+    if (!mounted) return;
+    final now = _controller.bots
+        .where((bot) => bot.id == before.id && !bot.archived)
+        .firstOrNull;
+    final gone = [
+      for (final chat in before.sessionIds)
+        if (now == null || !now.sessionIds.contains(chat)) chat,
+    ];
+    if (gone.isNotEmpty) widget.onRemoved(gone);
   }
 
   void _watchPresence() {
@@ -151,7 +186,8 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
       _selectedBot = bot;
       _selectedChat = chat;
     });
-    widget.onOpen(chat);
+    final owner = _controller.bots.where((item) => item.id == bot).firstOrNull;
+    widget.onOpen(chat, owner == null ? '' : _label(owner, chat));
   }
 
   Future<void> _openBot(ManagementBot bot) async {
@@ -255,6 +291,7 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
           bot.id,
           archived: action == _BotAction.archive,
         );
+        _closeRemoved(bot);
       case _BotAction.delete:
         if (await _confirm(
           'Delete Bot',
@@ -262,6 +299,7 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
           'Delete Bot',
         )) {
           await _controller.remove(bot.id);
+          _closeRemoved(bot);
         }
     }
   }
@@ -306,6 +344,7 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
           'Remove Chat',
         )) {
           await _controller.removeChat(bot.id, chat);
+          _closeRemoved(bot);
         }
     }
   }

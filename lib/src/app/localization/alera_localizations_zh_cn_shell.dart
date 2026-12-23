@@ -42,6 +42,8 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'Could not delete the Bot. Wait for its current reply, then try again.':
       '无法删除 Bot，请等当前回复完成后再试。',
   'Home Chat': '主对话',
+  'Bot Chat': 'Bot 聊天',
+  'Drop to insert the path': '松开以插入路径',
   'New Chat': '新对话',
   'Rename Chat': '重命名对话',
   'Remove Chat': '移除对话',

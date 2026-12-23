@@ -555,6 +555,20 @@ class _ManagementReceiptArchiveState extends State<_ManagementReceiptArchive> {
   }
 }
 
+/// What a surrounding app may do with the draft, without owning the composer.
+abstract interface class ManagementComposerEditor {
+  bool get editable;
+
+  /// Changes the draft and moves the keyboard there. Nothing is ever sent.
+  void edit(TextEditingValue Function(TextEditingValue draft) change);
+}
+
+typedef ManagementComposerBuilder = Widget Function(
+  BuildContext context,
+  ManagementComposerEditor editor,
+  Widget composer,
+);
+
 class ManagementAgentPanel extends StatefulWidget {
   const ManagementAgentPanel({
     super.key,
@@ -567,6 +581,10 @@ class ManagementAgentPanel extends StatefulWidget {
     this.connected = true,
     this.active = true,
     this.navigationTarget,
+    this.onlySessionId,
+    this.sessionsElsewhere = const {},
+    this.onShowElsewhere,
+    this.composerBuilder,
   });
   final ManagementAgentClient client;
   final ManagementSessionMemory memory;
@@ -579,11 +597,23 @@ class ManagementAgentPanel extends StatefulWidget {
   final bool connected;
   final bool active;
   final ({Object request, String id})? navigationTarget;
+
+  /// Shows exactly this conversation as a plain page: no other one can be
+  /// chosen, and a missing one is explained instead of replaced.
+  final String? onlySessionId;
+
+  /// Conversations another panel already shows. They are handed to
+  /// [onShowElsewhere], so a conversation never has two composers.
+  final Set<String> sessionsElsewhere;
+  final ValueChanged<String>? onShowElsewhere;
+  final ManagementComposerBuilder? composerBuilder;
   @override
   State<ManagementAgentPanel> createState() => _ManagementAgentPanelState();
 }
 
-class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
+class _ManagementAgentPanelState extends State<ManagementAgentPanel>
+    implements ManagementComposerEditor {
+  bool get _single => widget.onlySessionId != null;
   bool get _mobile => widget.mobileAccess != null;
   bool get _canControl =>
       widget.connected &&
@@ -674,7 +704,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   void initState() {
     super.initState();
     _sessions = List.of(_memory.sessionSummaries);
-    _sessionId = _memory.selectedId;
+    _sessionId = widget.onlySessionId ?? _memory.selectedId;
+    if (widget.sessionsElsewhere.contains(_sessionId)) _sessionId = null;
     if (_sessionId != null) {
       _draft.text = _memory.draft(_sessionId!);
       _restoreOffset = true;
@@ -712,6 +743,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         _select(target.id);
         _focusComposer();
       }
+    }
+    if (_sessionId != null && widget.sessionsElsewhere.contains(_sessionId)) {
+      _select(_firstSession(_sessions));
     }
     if (!_canRead ||
         oldWidget.mobileAccess?['mode'] != widget.mobileAccess?['mode'] ||
@@ -787,7 +821,43 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     super.dispose();
   }
 
+  @override
+  bool get editable =>
+      !_mobile &&
+      _canControl &&
+      !_settings &&
+      !_gone &&
+      _record != null &&
+      _record!['archived'] != true;
+
+  @override
+  void edit(TextEditingValue Function(TextEditingValue draft) change) {
+    if (!editable) return;
+    _draft.value = change(_draft.value);
+    _draftFocus.requestFocus();
+  }
+
+  /// Another conversation is never chosen for a page that shows only one.
+  bool get _gone =>
+      _single &&
+      _listLoaded &&
+      !_sessions.any(
+        (row) => managementJson(row['record'])['id'] == widget.onlySessionId,
+      );
+
+  String? _firstSession(List<ManagementJson> sessions) => sessions
+      .map((row) => managementJson(row['record'])['id'])
+      .whereType<String>()
+      .where((id) => !widget.sessionsElsewhere.contains(id))
+      .firstOrNull;
+
   void _select(String? id, {bool refresh = true}) {
+    if (_single && id != widget.onlySessionId) return;
+    if (id != null && widget.sessionsElsewhere.contains(id)) {
+      if (_showSessions) _toggleSessionList();
+      widget.onShowElsewhere?.call(id);
+      return;
+    }
     if (_sessionId == id) {
       if (_showSessions) _toggleSessionList();
       return;
@@ -917,6 +987,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     _probePolls = 0;
     _scheduleProbePoll();
   }
+
+  Widget _composer(Widget composer) =>
+      widget.composerBuilder?.call(context, this, composer) ?? composer;
 
   bool get _hasCheckingProbe => _providers.any(
     (p) =>
@@ -1071,16 +1144,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
             _lastList = DateTime.now();
           });
           final pending = _memory.pendingCreate;
-          if (pending != null && ids.contains(pending['id'])) {
+          if (_single) {
+            if (!ids.contains(_sessionId)) return;
+          } else if (pending != null && ids.contains(pending['id'])) {
             _memory.pendingCreate = null;
             _select(pending['id'] as String, refresh: false);
           } else if (_sessionId == null || !ids.contains(_sessionId)) {
-            _select(
-              sessions.isEmpty
-                  ? null
-                  : managementJson(sessions.first['record'])['id'] as String,
-              refresh: false,
-            );
+            _select(_firstSession(sessions), refresh: false);
           }
         } catch (_) {
           if (!mounted || !_canRead || requestEpoch != _selectionEpoch || _busy)
@@ -2437,28 +2507,30 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       padding: _mobile ? const EdgeInsets.all(8) : EdgeInsets.zero,
       icon: const Icon(Icons.more_vert, size: 18),
       itemBuilder: (context) => [
-        if (_canControl && _memory.pendingCreate == null)
+        if (!_single && _canControl && _memory.pendingCreate == null)
           PopupMenuItem(
             value: 'newWithOptions',
             child: Text(label('New session with options')),
           ),
         if (record != null && _canControl && _fresh) ...[
           PopupMenuItem(value: 'rename', child: Text(label('Rename'))),
-          PopupMenuItem(
-            value: 'pin',
-            child: Text(label(record['pinned'] == true ? 'Unpin' : 'Pin')),
-          ),
-          PopupMenuItem(
-            value: 'archive',
-            enabled: _fresh && !_active,
-            child: Text(
-              label(
-                record['archived'] == true
-                    ? 'Restore archived session'
-                    : 'Archive',
+          if (!_single)
+            PopupMenuItem(
+              value: 'pin',
+              child: Text(label(record['pinned'] == true ? 'Unpin' : 'Pin')),
+            ),
+          if (!_single)
+            PopupMenuItem(
+              value: 'archive',
+              enabled: _fresh && !_active,
+              child: Text(
+                label(
+                  record['archived'] == true
+                      ? 'Restore archived session'
+                      : 'Archive',
+                ),
               ),
             ),
-          ),
         ],
         if (record != null &&
             _fresh &&
@@ -2469,12 +2541,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
             value: 'operationHistory',
             child: Text(label('Operation history')),
           ),
-        CheckedPopupMenuItem(
-          value: 'showArchived',
-          checked: _memory.includeArchived,
-          child: Text(label('Show archived')),
-        ),
-        if (_memory.pendingCreate != null)
+        if (!_single)
+          CheckedPopupMenuItem(
+            value: 'showArchived',
+            checked: _memory.includeArchived,
+            child: Text(label('Show archived')),
+          ),
+        if (!_single && _memory.pendingCreate != null)
           PopupMenuItem(
             value: 'discardCreate',
             child: Text(label('Discard pending creation')),
@@ -3334,6 +3407,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                     ),
               child: const ManagementText('Try Again'),
             ),
+          if (_single) _sessionMenu(_record),
         ],
       ),
     );
@@ -3345,6 +3419,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: statusControls,
+          ),
+        if (_single && record['mcpEnabled'] == false)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: ManagementText(
+              'This chat was created without Alera tools. Start a new chat of this Bot to use them.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ),
         if (recoveryRequired)
           const Padding(
@@ -3560,85 +3642,87 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
           ),
         ),
         const Divider(height: 1),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: Focus(
-                  canRequestFocus: false,
-                  onKeyEvent: (_, event) {
-                    if (_mobile ||
-                        event.logicalKey != LogicalKeyboardKey.enter ||
-                        HardwareKeyboard.instance.isShiftPressed ||
-                        HardwareKeyboard.instance.isControlPressed ||
-                        HardwareKeyboard.instance.isAltPressed ||
-                        HardwareKeyboard.instance.isMetaPressed ||
-                        (_draft.value.composing.isValid &&
-                            !_draft.value.composing.isCollapsed)) {
-                      return KeyEventResult.ignored;
-                    }
-                    if (event is KeyDownEvent) _submitDraft();
-                    return KeyEventResult.handled;
-                  },
-                  child: TextField(
-                    key: ValueKey('management-agent-input-$id'),
-                    focusNode: _draftFocus,
-                    controller: _draft,
-                    minLines: 1,
-                    maxLines: 5,
-                    enabled:
-                        !archived &&
-                        (!_mobile ||
-                            widget.mobileAccess!['canControl'] == true),
-                    decoration: InputDecoration(
-                      hintText: managementText(
-                        context,
-                        'Ask Management Agent…',
+        _composer(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Focus(
+                    canRequestFocus: false,
+                    onKeyEvent: (_, event) {
+                      if (_mobile ||
+                          event.logicalKey != LogicalKeyboardKey.enter ||
+                          HardwareKeyboard.instance.isShiftPressed ||
+                          HardwareKeyboard.instance.isControlPressed ||
+                          HardwareKeyboard.instance.isAltPressed ||
+                          HardwareKeyboard.instance.isMetaPressed ||
+                          (_draft.value.composing.isValid &&
+                              !_draft.value.composing.isCollapsed)) {
+                        return KeyEventResult.ignored;
+                      }
+                      if (event is KeyDownEvent) _submitDraft();
+                      return KeyEventResult.handled;
+                    },
+                    child: TextField(
+                      key: ValueKey('management-agent-input-$id'),
+                      focusNode: _draftFocus,
+                      controller: _draft,
+                      minLines: 1,
+                      maxLines: 5,
+                      enabled:
+                          !archived &&
+                          (!_mobile ||
+                              widget.mobileAccess!['canControl'] == true),
+                      decoration: InputDecoration(
+                        hintText: managementText(
+                          context,
+                          'Ask Management Agent…',
+                        ),
+                        filled: true,
+                        fillColor: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerLow,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        helperText: _mobile
+                            ? null
+                            : managementText(
+                                context,
+                                'Enter to send · Shift+Enter for newline',
+                              ),
+                        isDense: true,
                       ),
-                      filled: true,
-                      fillColor: Theme.of(context)
-                          .colorScheme
-                          .surfaceContainerLow,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      helperText: _mobile
-                          ? null
-                          : managementText(
-                              context,
-                              'Enter to send · Shift+Enter for newline',
-                            ),
-                      isDense: true,
                     ),
                   ),
                 ),
-              ),
-              if (_phase == 'running' || _phase == 'queued')
-                IconButton(
-                  tooltip: managementText(context, 'Cancel turn'),
-                  onPressed:
-                      _busy ||
-                          !_fresh ||
-                          !_canControl ||
-                          scope == null ||
-                          turn == null
-                      ? null
-                      : () => unawaited(
-                          _run(() async {
-                            await widget.client.cancel(scope, turn);
-                          }),
-                        ),
-                  icon: const Icon(Icons.stop_circle_outlined),
-                )
-              else
-                IconButton(
-                  tooltip: managementText(context, 'Send'),
-                  onPressed: _canSubmitDraft ? _submitDraft : null,
-                  icon: const Icon(Icons.send),
-                ),
-            ],
+                if (_phase == 'running' || _phase == 'queued')
+                  IconButton(
+                    tooltip: managementText(context, 'Cancel turn'),
+                    onPressed:
+                        _busy ||
+                            !_fresh ||
+                            !_canControl ||
+                            scope == null ||
+                            turn == null
+                        ? null
+                        : () => unawaited(
+                            _run(() async {
+                              await widget.client.cancel(scope, turn);
+                            }),
+                          ),
+                    icon: const Icon(Icons.stop_circle_outlined),
+                  )
+                else
+                  IconButton(
+                    tooltip: managementText(context, 'Send'),
+                    onPressed: _canSubmitDraft ? _submitDraft : null,
+                    icon: const Icon(Icons.send),
+                  ),
+              ],
+            ),
           ),
         ),
         _modelSelectors(scope, archived),
@@ -3650,82 +3734,83 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   Widget build(BuildContext context) {
     return Material(
       color: Theme.of(context).colorScheme.surface,
-      elevation: 12,
-      borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
+      elevation: _single ? 0 : 12,
+      borderRadius: _single ? null : BorderRadius.circular(12),
+      clipBehavior: _single ? Clip.none : Clip.antiAlias,
       child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 10, right: 2, top: 4),
-            child: Row(
-              children: [
-                const Icon(Icons.smart_toy_outlined, size: 18),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Tooltip(
-                    message: managementText(context, 'Management Agent'),
-                    child: ManagementText(
-                      'Management Agent',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium,
+          if (!_single)
+            Padding(
+              padding: const EdgeInsets.only(left: 10, right: 2, top: 4),
+              child: Row(
+                children: [
+                  const Icon(Icons.smart_toy_outlined, size: 18),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Tooltip(
+                      message: managementText(context, 'Management Agent'),
+                      child: ManagementText(
+                        'Management Agent',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
                     ),
                   ),
-                ),
-                IconButton(
-                  tooltip: managementText(context, 'Refresh'),
-                  onPressed: _busy
-                      ? null
-                      : () {
-                          _listDirty = true;
-                          _lastHistory = null;
-                          unawaited(_refresh());
-                        },
-                  icon: const Icon(Icons.refresh, size: 18),
-                ),
-                if (!_mobile)
                   IconButton(
-                    tooltip: managementText(context, 'Settings'),
+                    tooltip: managementText(context, 'Refresh'),
                     onPressed: _busy
                         ? null
                         : () {
-                            _rememberScroll();
-                            _restoreOffset = true;
-                            setState(() {
-                              _settings = !_settings;
-                              _showReceiptArchive = false;
-                            });
-                            _probeEpoch++;
-                            _probeTimer?.cancel();
-                            if (_settings)
-                              unawaited(_run(_loadPreferences));
-                            else
-                              _restoreScroll();
+                            _listDirty = true;
+                            _lastHistory = null;
+                            unawaited(_refresh());
                           },
-                    icon: const Icon(Icons.settings_outlined, size: 18),
+                    icon: const Icon(Icons.refresh, size: 18),
                   ),
-                if (widget.onToggleSize != null)
+                  if (!_mobile)
+                    IconButton(
+                      tooltip: managementText(context, 'Settings'),
+                      onPressed: _busy
+                          ? null
+                          : () {
+                              _rememberScroll();
+                              _restoreOffset = true;
+                              setState(() {
+                                _settings = !_settings;
+                                _showReceiptArchive = false;
+                              });
+                              _probeEpoch++;
+                              _probeTimer?.cancel();
+                              if (_settings)
+                                unawaited(_run(_loadPreferences));
+                              else
+                                _restoreScroll();
+                            },
+                      icon: const Icon(Icons.settings_outlined, size: 18),
+                    ),
+                  if (widget.onToggleSize != null)
+                    IconButton(
+                      tooltip: managementText(
+                        context,
+                        widget.expanded ? 'Compact panel' : 'Expand panel',
+                      ),
+                      onPressed: widget.onToggleSize,
+                      icon: Icon(
+                        widget.expanded
+                            ? Icons.fullscreen_exit
+                            : Icons.fullscreen,
+                        size: 18,
+                      ),
+                    ),
                   IconButton(
-                    tooltip: managementText(
-                      context,
-                      widget.expanded ? 'Compact panel' : 'Expand panel',
-                    ),
-                    onPressed: widget.onToggleSize,
-                    icon: Icon(
-                      widget.expanded
-                          ? Icons.fullscreen_exit
-                          : Icons.fullscreen,
-                      size: 18,
-                    ),
+                    tooltip: managementText(context, 'Collapse'),
+                    onPressed: widget.onClose,
+                    icon: const Icon(Icons.close, size: 18),
                   ),
-                IconButton(
-                  tooltip: managementText(context, 'Collapse'),
-                  onPressed: widget.onClose,
-                  icon: const Icon(Icons.close, size: 18),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
           if (_mobile && !_canRead)
             const Padding(
               padding: EdgeInsets.all(6),
@@ -3753,15 +3838,27 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
-          if (_memory.pendingCreate != null)
+          if (!_single && _memory.pendingCreate != null)
             const Padding(
               padding: EdgeInsets.all(6),
               child: ManagementText(
                 'Session creation is pending. Retry using the same session ID.',
               ),
             ),
-          const Divider(height: 1),
-          if (_settings)
+          if (!_single) const Divider(height: 1),
+          if (_gone)
+            const Expanded(
+              child: Center(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: ManagementText(
+                    'This chat was archived or removed, so it cannot be shown here. Archived chats are listed in Management Agent.',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            )
+          else if (_settings)
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(12),
@@ -3783,6 +3880,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                   }
                   final inlineSessionSelector =
                       !_mobile &&
+                      !_single &&
                       constraints.maxWidth >= 360 &&
                       MediaQuery.textScalerOf(context).scale(14) <= 16 &&
                       !_showSessions &&
@@ -3791,7 +3889,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                       _cache != null;
                   return Column(
                     children: [
-                      if (!inlineSessionSelector) _sessionSelector(),
+                      if (!inlineSessionSelector && !_single)
+                        _sessionSelector(),
                       Expanded(
                         child: _showSessions
                             ? _sidebar(compact: true)

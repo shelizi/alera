@@ -48,7 +48,8 @@ impl NativeManagementPanel {
             .unwrap_or_default();
         let on_screen = (self.open && self.mode == Mode::Chat)
             .then_some(self.selected.as_ref())
-            .flatten();
+            .flatten()
+            .or(self.center_chat.as_ref());
         let profiles: &[BotProfile] = if owned { &self.bots.profiles } else { &[] };
         let rows = list_bots(
             profiles,

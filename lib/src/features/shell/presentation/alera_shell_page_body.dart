@@ -5,7 +5,12 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
   String? _lastErrorMessage;
   late final WorkbenchGitRepositoryLifecycleMonitor _gitRepositoryMonitor;
   late final RuntimeHostClient _mcpRuntimeHostClient;
-  final _botNavigation = ManagementBotNavigation();
+  late final _botNavigation = ManagementBotNavigation(
+    onChatsNamed: (labels) =>
+        ref.read(managementBotTabsProvider.notifier).rename(labels),
+    onChatsRemoved: (ids) =>
+        ref.read(managementBotTabsProvider.notifier).closeAll(ids),
+  )..addListener(_openBotChat);
   final _botsStore = ManagementBotsStore.localHost();
   final String _mcpWindowId = const Uuid().v4();
   StreamSubscription<RuntimeHostEvent>? _mcpUiSubscription;
@@ -14,6 +19,24 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
   int _mcpUiRegistrationFailures = 0;
   int _mcpUiConnectionGeneration = 0;
   Future<void> _mcpUiQueue = Future<void>.value();
+
+  void _openBotChat() {
+    final target = _botNavigation.value;
+    if (target != null &&
+        identical(ref.read(runtimeHostClientProvider), target.host)) {
+      _showBotChat(target.sessionId, target.label);
+    }
+  }
+
+  void _showBotChat(String id, [String label = '']) {
+    ref.read(globalAgentDashboardNavigationProvider.notifier).close();
+    ref.read(managementBotTabsProvider.notifier).open(id, label: label);
+  }
+
+  void _showWorkspace() {
+    ref.read(globalAgentDashboardNavigationProvider.notifier).close();
+    ref.read(managementBotTabsProvider.notifier).showWorkspace();
+  }
 
   @override
   void initState() {
@@ -155,9 +178,17 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
         if (ref.read(globalAgentDashboardNavigationProvider)) {
           ref.read(globalAgentDashboardNavigationProvider.notifier).close();
         }
+        ref.read(managementBotTabsProvider.notifier).showWorkspace();
       },
     );
     final dashboardOpen = ref.watch(globalAgentDashboardNavigationProvider);
+    final (hasBotChats, botChatVisible) = ref.watch(
+      managementBotTabsProvider.select(
+        (state) => (state.tabs.isNotEmpty, state.visible),
+      ),
+    );
+    final botChatOpen = botChatVisible && !dashboardOpen;
+    final workspaceCovered = dashboardOpen || botChatVisible;
     ref.watch(terminalHostWarmupCoordinatorProvider);
     ref.watch(runtimeAgentStatusSyncProvider);
     // Keep the native hook receiver and Host presence forwarding alive while
@@ -265,31 +296,47 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
                           botNavigation: _botNavigation,
                         ),
                         Expanded(
-                          // Keep Editor/Terminal widgets mounted while the
-                          // center Dashboard is shown; PTYs are not recreated.
-                          child: Stack(
-                            fit: StackFit.expand,
+                          child: Column(
                             children: [
-                              ExcludeFocus(
-                                excluding: dashboardOpen,
-                                child: Offstage(
-                                  offstage: dashboardOpen,
-                                  child: TickerMode(
-                                    enabled: !dashboardOpen,
-                                    child: _buildContent(
-                                      bootstrapped: shell.bootstrapped,
-                                      hasProjects: shell.hasProjects,
-                                      project: project,
-                                      workspace: workspace,
-                                      sourceControlScope: sourceControlScope,
-                                      tabs: shell.tabs,
-                                      layout: shell.layout,
+                              if (hasBotChats)
+                                ManagementBotTabStrip(
+                                  covered: dashboardOpen,
+                                  onShowWorkspace: _showWorkspace,
+                                  onShowChat: _showBotChat,
+                                ),
+                              Expanded(
+                                key: const Key('alera-work-area'),
+                                // Keep Editor/Terminal widgets mounted while a page
+                                // covers them; PTYs are not recreated.
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    ExcludeFocus(
+                                      excluding: workspaceCovered,
+                                      child: Offstage(
+                                        offstage: workspaceCovered,
+                                        child: TickerMode(
+                                          enabled: !workspaceCovered,
+                                          child: _buildContent(
+                                            bootstrapped: shell.bootstrapped,
+                                            hasProjects: shell.hasProjects,
+                                            project: project,
+                                            workspace: workspace,
+                                            sourceControlScope:
+                                                sourceControlScope,
+                                            tabs: shell.tabs,
+                                            layout: shell.layout,
+                                          ),
+                                        ),
+                                      ),
                                     ),
-                                  ),
+                                    if (dashboardOpen)
+                                      const GlobalAgentDashboardPage(),
+                                    if (botChatOpen)
+                                      const ManagementBotChatPage(),
+                                  ],
                                 ),
                               ),
-                              if (dashboardOpen)
-                                const GlobalAgentDashboardPage(),
                             ],
                           ),
                         ),
@@ -667,7 +714,7 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
                         const ResourceStatusBarControl(),
                         const KeepAliveStatusBarControl(),
                         const RuntimeHostStatusBarControl(),
-                        ManagementAgentDock(botNavigation: _botNavigation),
+                        ManagementAgentDock(onShowChat: _showBotChat),
                       ],
                     ),
                   ),

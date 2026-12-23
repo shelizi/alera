@@ -7,6 +7,14 @@ pub(in crate::native_management_agent_ui) fn bot_text(locale: UiLocale, source: 
         UiLocale::Japanese => 2,
     };
     let translations = match source {
+        "Workspace" => ["工作區", "工作区", "ワークスペース"],
+        "Bot Chat" => ["機器人聊天", "机器人聊天", "ボットのチャット"],
+        "Close Tab" => ["關閉分頁", "关闭标签页", "タブを閉じる"],
+        "Close a Bot tab before opening another one." => [
+            "請先關閉一個機器人分頁，再開啟新的。",
+            "请先关闭一个机器人标签页，再打开新的。",
+            "新しく開く前に、ボットのタブを 1 つ閉じてください。",
+        ],
         "Bots" => ["機器人", "机器人", "ボット"],
         "New Bot" => ["新增機器人", "新建机器人", "ボットを追加"],
         "Bot Name" => ["機器人名稱", "机器人名称", "ボット名"],
