@@ -351,26 +351,52 @@ class _WorkspaceBranchStatusBarControlState
     _menu.close();
     setState(() => _switching = true);
     try {
+      final backend = ref.read(gitBackendProvider);
       final result = await BranchMergeIntoCurrentService(
-        ref.read(gitBackendProvider),
+        backend,
       ).merge(path: path, sourceBranch: source, expectedCurrentBranch: target);
-      if (mounted) {
-        ref.invalidate(workspaceSourceControlControllerProvider(path));
-        AleraToast.show(
-          context,
-          message: result.conflicted
-              ? context.trTemplate(
-                  'Merge conflicts in {branch}. Resolve them in Source Control.',
-                  {'branch': target},
-                )
-              : context.trTemplate('Merged {source} into {target}', {
-                  'source': source,
-                  'target': target,
-                }),
-          tone: result.conflicted ? .error : .success,
-        );
-        unawaited(_loadBranches());
+      if (!mounted) return;
+      ref.invalidate(workspaceSourceControlControllerProvider(path));
+      if (result.conflicted) {
+        final inProgress = await backend
+            .mergeInProgress(path)
+            .catchError((_) => false);
+        if (!mounted) return;
+        if (inProgress) {
+          // Clear the status-bar spinner before presenting the modal so the
+          // background chrome does not look frozen while resolving conflicts.
+          setState(() => _switching = false);
+          final outcome = await showWorkspaceGitMergeResolutionDialog(
+            context,
+            path: path,
+            sourceBranch: source,
+            targetBranch: target,
+          );
+          if (!mounted) return;
+          ref.invalidate(workspaceSourceControlControllerProvider(path));
+          if (outcome == MergeResolutionOutcome.unresolved || outcome == null) {
+            final workbench = ref.read(workbenchControllerProvider.notifier);
+            workbench.setRightSidebarVisible(true);
+            workbench.setContextPanelTab(WorkbenchContextPanelTab.gitDiff);
+          }
+          unawaited(_loadBranches());
+          return;
+        }
       }
+      AleraToast.show(
+        context,
+        message: result.conflicted
+            ? context.trTemplate(
+                'Merge conflicts in {branch}. Resolve them in Source Control.',
+                {'branch': target},
+              )
+            : context.trTemplate('Merged {source} into {target}', {
+                'source': source,
+                'target': target,
+              }),
+        tone: result.conflicted ? .error : .success,
+      );
+      unawaited(_loadBranches());
     } catch (error) {
       if (mounted) {
         ref.invalidate(workspaceSourceControlControllerProvider(path));

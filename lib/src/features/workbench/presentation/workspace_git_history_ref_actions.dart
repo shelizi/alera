@@ -3,6 +3,7 @@ import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_history_input_dialogs.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_history_ref_dialogs.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_history_ref_menus.dart';
+import 'package:alera/src/features/workbench/presentation/workspace_git_merge_resolution_dialog.dart';
 import 'package:alera/src/shared/infra/git/git_backend.dart';
 import 'package:alera/src/shared/infra/git/git_commit_ops_models.dart';
 import 'package:alera/src/shared/infra/git/git_diff_models.dart';
@@ -128,18 +129,18 @@ Future<void> runGitHistoryRefMenuAction({
       if (!confirmed || !context.mounted) {
         return;
       }
-      await _runGitHistoryMutation(
+      await _runMergeIntoCurrentBranch(
         context: context,
-        operation: () async {
-          await backend.mergeRef(path: path, ref: itemRef.name);
-        },
+        backend: backend,
+        path: path,
+        ref: itemRef.name,
+        sourceBranch: itemRef.name,
+        targetBranch: currentBranch,
         successMessage: context.trTemplate('Merged {branch}', {
           'branch': itemRef.name,
         }),
         onMutationSuccess: onMutationSuccess,
         errorMessage: errorMessage,
-        conflictMessage:
-            'Merge conflicts occurred. Resolve conflicts in Source Control.',
       );
     case GitHistoryRefMenuAction.rebaseOntoCurrentBranch:
       final confirmed = await showGitHistoryRebaseConfirmation(

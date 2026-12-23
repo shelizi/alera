@@ -2,6 +2,7 @@ import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/features/ai_assist/application/ai_assist_errors.dart';
 import 'package:alera/src/features/workbench/application/workspace_service.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_history_ref_actions.dart';
+import 'package:alera/src/features/workbench/presentation/workspace_git_merge_resolution_dialog.dart';
 import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera/src/shared/infra/git/git_backend.dart';
@@ -138,22 +139,62 @@ Future<bool> runGitHistoryCommitMenuAction({
       if (!confirmed || !context.mounted) {
         return true;
       }
-      String? mergeCommitId;
-      await _runGitHistoryMutation(
-        context: context,
-        operation: () async {
-          mergeCommitId = await backend.mergeRef(path: path, ref: item.id);
-        },
-        successMessage: () => mergeCommitId == null
-            ? context.trTemplate('Current branch fast-forwarded to {commit}', {
-                'commit': gitHistoryItemShortId(item),
-              })
-            : context.trTemplate('Merge commit created from {commit}', {
-                'commit': gitHistoryItemShortId(item),
-              }),
-        conflictMessage: 'Merge stopped with conflicts. Resolve conflicts in Source Control.',
-        onMutationSuccess: onMutationSuccess,
-      );
+      try {
+        final mergeCommitId = await backend.mergeRef(path: path, ref: item.id);
+        if (!context.mounted) {
+          return true;
+        }
+        AleraToast.show(
+          context,
+          message: mergeCommitId == null
+              ? context.trTemplate(
+                  'Current branch fast-forwarded to {commit}',
+                  {'commit': gitHistoryItemShortId(item)},
+                )
+              : context.trTemplate('Merge commit created from {commit}', {
+                  'commit': gitHistoryItemShortId(item),
+                }),
+          tone: .success,
+        );
+        await onMutationSuccess();
+      } on GitConflictException catch (error) {
+        final inProgress = await backend
+            .mergeInProgress(path)
+            .catchError((_) => false);
+        if (!context.mounted) {
+          return true;
+        }
+        if (!inProgress) {
+          AleraToast.show(
+            context,
+            message: context.tr(gitHistoryErrorMessage(error)),
+            tone: .error,
+          );
+          return true;
+        }
+        await onMutationSuccess();
+        if (!context.mounted) {
+          return true;
+        }
+        await showWorkspaceGitMergeResolutionDialog(
+          context,
+          path: path,
+          sourceBranch: gitHistoryItemShortId(item),
+          targetBranch: branch,
+        );
+        if (context.mounted) {
+          await onMutationSuccess();
+        }
+      } catch (error) {
+        if (!context.mounted) {
+          return true;
+        }
+        AleraToast.show(
+          context,
+          message: context.tr(gitHistoryErrorMessage(error)),
+          tone: .error,
+        );
+      }
     case GitHistoryCommitMenuAction.rebaseCurrentBranch:
       final branch = currentBranchName?.trim();
       if (branch == null || branch.isEmpty) {

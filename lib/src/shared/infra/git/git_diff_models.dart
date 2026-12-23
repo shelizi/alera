@@ -105,6 +105,8 @@ class const GitRepositoryState({
   final int behind = 0,
   final bool hasConflicts = false,
   final String? headMessage,
+  final bool mergeInProgress = false,
+  final String? mergeMessage,
 }) {
   bool get hasUpstream => upstream != null && upstream!.isNotEmpty;
   bool get hasHeadCommit => headMessage != null;

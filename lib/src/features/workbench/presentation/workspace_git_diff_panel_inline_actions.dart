@@ -141,7 +141,7 @@ extension _WorkspaceGitDiffPanelActions on _WorkspaceGitDiffPanelState {
       case _SourceControlMenuAction.fetch:
         await _run(() => _notifier.fetch(), successMessage: 'Fetched');
       case _SourceControlMenuAction.pull:
-        await _run(() => _notifier.pull(), successMessage: 'Pulled');
+        await _pullWithConflictAutoOpen();
       case _SourceControlMenuAction.push:
         await _run(() => _notifier.push(), successMessage: 'Pushed');
       case _SourceControlMenuAction.publishBranch:
@@ -247,6 +247,42 @@ extension _WorkspaceGitDiffPanelActions on _WorkspaceGitDiffPanelState {
       () => _notifier.discardArea(area, filePath: filePath),
       successMessage: 'Changes discarded',
     );
+  }
+
+  Future<void> _pullWithConflictAutoOpen() async {
+    try {
+      await _notifier.pull();
+      if (mounted) {
+        AleraToast.show(context, message: 'Pulled', tone: .success);
+        _invalidateGitHistoryAfterMutation();
+      }
+    } on GitConflictException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      final inProgress = await ref
+          .read(gitBackendProvider)
+          .mergeInProgress(widget.sourceControlScope.path)
+          .catchError((_) => false);
+      if (!mounted) {
+        return;
+      }
+      if (inProgress) {
+        AleraToast.show(
+          context,
+          message:
+              'Pull stopped with merge conflicts. Resolve them to finish the merge.',
+          tone: .error,
+        );
+        await _openMergeResolver();
+        return;
+      }
+      AleraToast.show(context, message: _messageFor(error), tone: .error);
+    } catch (error) {
+      if (mounted) {
+        AleraToast.show(context, message: _messageFor(error), tone: .error);
+      }
+    }
   }
 
   Future<bool> _run(

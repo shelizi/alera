@@ -192,4 +192,78 @@ fn repository_state_includes_head_message() {
     let state = git_repository_state(path_str(repo.path())).unwrap();
 
     assert_eq!(state.head_message.as_deref(), Some("initial"));
+    assert!(!state.merge_in_progress);
+    assert_eq!(state.merge_message, None);
+}
+
+#[test]
+fn merge_commit_succeeds_after_accepting_current_for_all_conflicts() {
+    let repo = init_repo();
+    let root = path_str(repo.path());
+    run_git(repo.path(), &["checkout", "-b", "feature"]);
+    std::fs::write(repo.path().join("README.md"), "feature\n").unwrap();
+    run_git(repo.path(), &["add", "README.md"]);
+    run_git(repo.path(), &["commit", "-m", "feature change"]);
+    run_git(repo.path(), &["checkout", "main"]);
+    std::fs::write(repo.path().join("README.md"), "main\n").unwrap();
+    run_git(repo.path(), &["add", "README.md"]);
+    run_git(repo.path(), &["commit", "-m", "main change"]);
+
+    let err = super::git_merge_ops::merge_ref(root.clone(), "feature".to_string())
+        .expect_err("merge conflict");
+    assert_eq!(err.kind, GitErrorKind::Conflict);
+
+    let conflicted = git_repository_state(root.clone()).unwrap();
+    assert!(conflicted.has_conflicts);
+    assert!(conflicted.merge_in_progress);
+    assert!(conflicted
+        .merge_message
+        .as_deref()
+        .is_some_and(|message| message.contains("feature")));
+
+    super::git_merge_ops::resolve_merge_conflict(root.clone(), "README.md".to_string(), true)
+        .unwrap();
+
+    let resolved = git_repository_state(root.clone()).unwrap();
+    assert!(!resolved.has_conflicts);
+    assert!(resolved.merge_in_progress);
+
+    let merge_message = resolved.merge_message.unwrap();
+    let oid = git_commit(root.clone(), merge_message).unwrap();
+    let opened = git2::Repository::open(repo.path()).unwrap();
+    let commit = opened.find_commit(git2::Oid::from_str(&oid).unwrap()).unwrap();
+    assert_eq!(commit.parent_count(), 2);
+
+    let after = git_repository_state(root).unwrap();
+    assert!(!after.has_conflicts);
+    assert!(!after.merge_in_progress);
+    assert_eq!(after.merge_message, None);
+}
+
+#[test]
+fn git_pull_reports_conflict_when_merge_conflicts_remain() {
+    let remote = tempfile::tempdir().unwrap();
+    run_git(remote.path(), &["init", "--bare", "--initial-branch=main"]);
+    let repo = init_repo();
+    run_git(repo.path(), &["remote", "add", "origin", &path_str(remote.path())]);
+    run_git(repo.path(), &["push", "-u", "origin", "main"]);
+
+    let peer = tempfile::tempdir().unwrap();
+    run_git(peer.path(), &["clone", &path_str(remote.path()), "."]);
+    configure_git_identity(peer.path());
+    std::fs::write(peer.path().join("README.md"), "remote edit\n").unwrap();
+    run_git(peer.path(), &["add", "README.md"]);
+    run_git(peer.path(), &["commit", "-m", "remote edit"]);
+    run_git(peer.path(), &["push"]);
+
+    std::fs::write(repo.path().join("README.md"), "local edit\n").unwrap();
+    run_git(repo.path(), &["add", "README.md"]);
+    run_git(repo.path(), &["commit", "-m", "local edit"]);
+    run_git(repo.path(), &["config", "pull.rebase", "false"]);
+
+    let err = git_pull(path_str(repo.path())).expect_err("pull conflict");
+    assert_eq!(err.kind, GitErrorKind::Conflict);
+    let state = git_repository_state(path_str(repo.path())).unwrap();
+    assert!(state.has_conflicts);
+    assert!(state.merge_in_progress);
 }

@@ -63,6 +63,8 @@ pub struct GitRepositoryState {
     pub behind: u32,
     pub has_conflicts: bool,
     pub head_message: Option<String>,
+    pub merge_in_progress: bool,
+    pub merge_message: Option<String>,
 }
 
 pub struct GitStashEntry {
@@ -744,6 +746,13 @@ pub fn git_repository_state(path: String) -> Result<GitRepositoryState, GitError
             .map(|message| message.trim_end_matches(['\r', '\n']).to_string())
     });
 
+    let merge_in_progress = repo.state() == RepositoryState::Merge;
+    let merge_message = if merge_in_progress {
+        read_merge_message(&repo)
+    } else {
+        None
+    };
+
     Ok(GitRepositoryState {
         branch,
         upstream,
@@ -751,7 +760,23 @@ pub fn git_repository_state(path: String) -> Result<GitRepositoryState, GitError
         behind,
         has_conflicts: repository_has_conflicts(&repo)?,
         head_message,
+        merge_in_progress,
+        merge_message,
     })
+}
+
+fn read_merge_message(repo: &Repository) -> Option<String> {
+    let raw = repo
+        .message()
+        .ok()
+        .or_else(|| std::fs::read_to_string(repo.path().join("MERGE_MSG")).ok())?;
+    let cleaned = raw
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let trimmed = cleaned.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
 pub fn git_stage(path: String, file_path: Option<String>) -> Result<(), GitError> {
@@ -943,12 +968,17 @@ pub fn git_commit(path: String, message: String) -> Result<String, GitError> {
     reject_out_of_scope_staged_entries(&repo, &path, first_parent, &index)?;
     let tree_id = index.write_tree().map_err(GitError::from_git2)?;
     let tree = repo.find_tree(tree_id).map_err(GitError::from_git2)?;
-    if let Some(parent) = first_parent {
-        if parent.tree_id() == tree_id {
-            return Err(GitError::new(
-                GitErrorKind::NothingToCommit,
-                "no staged changes",
-            ));
+    let repo_state = repo.state();
+    // Completing a merge commit with a tree matching HEAD (for example when
+    // accepting current for every conflict) must still record both parents.
+    if repo_state != RepositoryState::Merge {
+        if let Some(parent) = first_parent {
+            if parent.tree_id() == tree_id {
+                return Err(GitError::new(
+                    GitErrorKind::NothingToCommit,
+                    "no staged changes",
+                ));
+            }
         }
     }
     let signature = git_signature(&repo)?;
@@ -1028,7 +1058,17 @@ pub fn git_fetch(path: String) -> Result<(), GitError> {
 }
 
 pub fn git_pull(path: String) -> Result<(), GitError> {
-    git_cli_in_path(&path, &["pull"])
+    if let Err(error) = git_cli_in_path(&path, &["pull"]) {
+        if let Ok(repo) = open_repo(&path) {
+            if repo.state() == RepositoryState::Merge
+                && repository_has_conflicts(&repo).unwrap_or(false)
+            {
+                return Err(GitError::new(GitErrorKind::Conflict, error.context));
+            }
+        }
+        return Err(error);
+    }
+    Ok(())
 }
 
 /// Fast-forwards the selected branch without checking it out here. If it is

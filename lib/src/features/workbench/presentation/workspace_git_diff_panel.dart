@@ -150,6 +150,7 @@ class _WorkspaceGitDiffPanelState extends ConsumerState<WorkspaceGitDiffPanel> {
   late final WorkspaceGitHistoryLoader _historyLoader;
   late final WorkspaceGitCommitCompareCache _commitCompareCache;
   int _commitMessageGenerationId = 0;
+  bool _seededMergeMessage = false;
   final _GitDiffPreviewOpening _previewOpening = _GitDiffPreviewOpening();
   // Status objects are immutable and replaced by the controller on every
   // load, so identity-keyed caches let collapse toggles and unrelated
@@ -198,6 +199,42 @@ class _WorkspaceGitDiffPanelState extends ConsumerState<WorkspaceGitDiffPanel> {
       backend: backend,
       scopePath: widget.sourceControlScope.path,
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _maybeSeedMergeMessage(
+          ref
+              .read(
+                workspaceSourceControlControllerProvider(
+                  widget.sourceControlScope.path,
+                ),
+              )
+              .asData
+              ?.value,
+        );
+      }
+    });
+  }
+
+  void _maybeSeedMergeMessage(WorkspaceSourceControlState? data) {
+    if (data == null || data.isBusy) {
+      return;
+    }
+    if (!data.repositoryState.mergeInProgress) {
+      _seededMergeMessage = false;
+      return;
+    }
+    if (_seededMergeMessage || _messageController.text.trim().isNotEmpty) {
+      return;
+    }
+    final seed = data.repositoryState.mergeMessage?.trim();
+    if (seed != null && seed.isNotEmpty) {
+      _seededMergeMessage = true;
+      _messageController.text = seed;
+      _messageController.selection = TextSelection.collapsed(
+        offset: seed.length,
+      );
+      setState(() {});
+    }
   }
 
   @override
@@ -230,6 +267,7 @@ class _WorkspaceGitDiffPanelState extends ConsumerState<WorkspaceGitDiffPanel> {
       _gitFileClipboard = null;
       _gitFileDropRowKeys.clear();
       _generatingCommitMessage = false;
+      _seededMergeMessage = false;
       _historyCollapsed = true;
       _restorePanelUiState(widget.sourceControlScope.path);
       _historyLoader.rebind(widget.sourceControlScope.path);
@@ -257,11 +295,81 @@ class _WorkspaceGitDiffPanelState extends ConsumerState<WorkspaceGitDiffPanel> {
   void _setPanelState(VoidCallback fn) => setState(fn);
 
   Future<void> _openMergeResolver() async {
+    final repoState = ref
+        .read(
+          workspaceSourceControlControllerProvider(
+            widget.sourceControlScope.path,
+          ),
+        )
+        .asData
+        ?.value
+        .repositoryState;
     await showWorkspaceGitMergeResolutionDialog(
       context,
       path: widget.sourceControlScope.path,
+      targetBranch: repoState?.branch,
     );
     if (mounted) await _refresh();
+  }
+
+  Future<void> _abortMergeFromPanel() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => const AleraConfirmDialog(
+        title: 'Abort Merge?',
+        message: 'Aborting restores the repository to its pre-merge state.',
+        confirmLabel: 'Abort Merge',
+        destructive: true,
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    try {
+      await ref
+          .read(gitBackendProvider)
+          .abortMergeInProgress(widget.sourceControlScope.path);
+      if (mounted) {
+        AleraToast.show(context, message: 'Merge aborted', tone: .info);
+        await _notifier.refresh();
+        _invalidateGitHistoryAfterMutation();
+      }
+    } catch (error) {
+      if (mounted) {
+        AleraToast.show(context, message: _messageFor(error), tone: .error);
+      }
+    }
+  }
+
+  Future<void> _completeMergeFromPanel() async {
+    final state = ref
+        .read(
+          workspaceSourceControlControllerProvider(
+            widget.sourceControlScope.path,
+          ),
+        )
+        .asData
+        ?.value;
+    final entered = _messageController.text.trim();
+    final fallback = state?.repositoryState.mergeMessage?.trim() ?? '';
+    final message = entered.isNotEmpty ? entered : fallback;
+    if (message.isEmpty) {
+      _messageFocusNode.requestFocus();
+      AleraToast.show(
+        context,
+        message: 'Commit message is required to complete the merge.',
+        tone: .error,
+      );
+      return;
+    }
+    final completed = await _run(
+      () => _notifier.commit(message),
+      successMessage: 'Merge completed',
+    );
+    if (completed && mounted) {
+      _messageController.clear();
+      _setPanelState(() {});
+    }
   }
 
   void _focusFilter() {
@@ -364,6 +472,7 @@ class _WorkspaceGitDiffPanelState extends ConsumerState<WorkspaceGitDiffPanel> {
     ) {
       final previousData = previous?.asData?.value;
       final nextData = next.asData?.value;
+      _maybeSeedMergeMessage(nextData);
       if (previousData == null || nextData == null || nextData.isBusy) {
         return;
       }
@@ -413,6 +522,8 @@ class _WorkspaceGitDiffPanelState extends ConsumerState<WorkspaceGitDiffPanel> {
           onFilterChanged: () => _setPanelState(_changeSelection.clear),
           onRefresh: () => unawaited(_refresh()),
           onResolveConflicts: () => unawaited(_openMergeResolver()),
+          onCompleteMerge: () => unawaited(_completeMergeFromPanel()),
+          onAbortMerge: () => unawaited(_abortMergeFromPanel()),
           onClearSourceControlRoot: widget.onClearSourceControlRoot,
           onToggleCollapseAll: () =>
               _toggleAllVisibleNodes(state.asData?.value),

@@ -8,7 +8,7 @@ import 'git/git_intraline.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `canonical_repository_workdir`, `delete_workspace_relative_path`, `discard_status_entries`, `entries_for_area_and_scope`, `from_git2`, `from_io`, `get`, `git_cli_in_path`, `git_reading_diff_patch_internal`, `git_signature`, `git_status_entries_for_explorer`, `is_parent_discardable`, `is_submodule_worktree_only`, `load_full_index`, `new`, `new`, `new`, `open_repo`, `pathspec_string`, `reject_out_of_scope_staged_entries`, `reject_out_of_scope_stash_pop`, `reject_out_of_scope_tracked_changes`, `reject_tree_diff_out_of_scope`, `relative_path`, `remove_index_path_if_present`, `repo_path_is_in_scope`, `repo_relative_path_from_roots`, `repo_relative_path_from_workspace`, `repo_relative_path`, `repo_workdir_path_exists`, `resolve`, `scoped_pathspecs`, `split_clone_destination`, `stage_selected_path`, `stage_status_entries_with_resolver`, `stage_status_entries`, `stash_oid`, `unstage_selected_path`, `unstage_status_entries_with_lookup`, `unstage_status_entries_with_resolver`, `unstage_status_entries`, `workspace_path_is_in_scope`, `workspace_repo_relative_path`
+// These functions are ignored because they are not marked as `pub`: `canonical_repository_workdir`, `delete_workspace_relative_path`, `discard_status_entries`, `entries_for_area_and_scope`, `from_git2`, `from_io`, `get`, `git_cli_in_path`, `git_reading_diff_patch_internal`, `git_signature`, `git_status_entries_for_explorer`, `is_parent_discardable`, `is_submodule_worktree_only`, `load_full_index`, `new`, `new`, `new`, `open_repo`, `pathspec_string`, `read_merge_message`, `reject_out_of_scope_staged_entries`, `reject_out_of_scope_stash_pop`, `reject_out_of_scope_tracked_changes`, `reject_tree_diff_out_of_scope`, `relative_path`, `remove_index_path_if_present`, `repo_path_is_in_scope`, `repo_relative_path_from_roots`, `repo_relative_path_from_workspace`, `repo_relative_path`, `repo_workdir_path_exists`, `resolve`, `scoped_pathspecs`, `split_clone_destination`, `stage_selected_path`, `stage_status_entries_with_resolver`, `stage_status_entries`, `stash_oid`, `unstage_selected_path`, `unstage_status_entries_with_lookup`, `unstage_status_entries_with_resolver`, `unstage_status_entries`, `workspace_path_is_in_scope`, `workspace_repo_relative_path`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `HeadIndexEntries`, `MutationPathResolver`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
 
@@ -1204,6 +1204,8 @@ class GitRepositoryState {
   final int behind;
   final bool hasConflicts;
   final String? headMessage;
+  final bool mergeInProgress;
+  final String? mergeMessage;
 
   const GitRepositoryState({
     required this.branch,
@@ -1212,6 +1214,8 @@ class GitRepositoryState {
     required this.behind,
     required this.hasConflicts,
     this.headMessage,
+    required this.mergeInProgress,
+    this.mergeMessage,
   });
 
   @override
@@ -1221,7 +1225,9 @@ class GitRepositoryState {
       ahead.hashCode ^
       behind.hashCode ^
       hasConflicts.hashCode ^
-      headMessage.hashCode;
+      headMessage.hashCode ^
+      mergeInProgress.hashCode ^
+      mergeMessage.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1233,7 +1239,9 @@ class GitRepositoryState {
           ahead == other.ahead &&
           behind == other.behind &&
           hasConflicts == other.hasConflicts &&
-          headMessage == other.headMessage;
+          headMessage == other.headMessage &&
+          mergeInProgress == other.mergeInProgress &&
+          mergeMessage == other.mergeMessage;
 }
 
 class GitStashEntry {

@@ -7,6 +7,7 @@ part 'alera_localizations_dynamic_ja.dart';
 part 'alera_localizations_dynamic_zh_cn.dart';
 part 'alera_localizations_code_review.dart';
 part 'alera_localizations_git_history.dart';
+part 'alera_localizations_merge_conflicts.dart';
 part 'alera_localizations_sidebar_reorder.dart';
 part 'alera_localizations_tab_menu.dart';
 part 'alera_localizations_ja_agents.dart';
@@ -219,6 +220,7 @@ class AleraLocalizations {
     ..._traditionalChineseAgents,
     ..._traditionalChineseSettings,
     ..._traditionalChineseGitHistory,
+    ..._traditionalChineseMergeConflicts,
     ..._traditionalChineseCodeReview,
   };
 
@@ -262,6 +264,7 @@ class AleraLocalizations {
     ..._simplifiedChineseAgents,
     ..._simplifiedChineseSettings,
     ..._simplifiedChineseGitHistory,
+    ..._simplifiedChineseMergeConflicts,
     ..._simplifiedChineseCodeReview,
     ..._simplifiedChineseParity1,
     ..._simplifiedChineseParity2,
@@ -307,6 +310,7 @@ class AleraLocalizations {
     ..._japaneseAgents,
     ..._japaneseSettings,
     ..._japaneseGitHistory,
+    ..._japaneseMergeConflicts,
     ..._japaneseCodeReview,
     ..._japaneseParity1,
     ..._japaneseParity2,

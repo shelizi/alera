@@ -23,6 +23,8 @@ class const _SourceControlToolbar({
   required final VoidCallback onFilterChanged,
   required final VoidCallback onRefresh,
   required final VoidCallback onResolveConflicts,
+  required final VoidCallback onCompleteMerge,
+  required final VoidCallback onAbortMerge,
   required final VoidCallback? onClearSourceControlRoot,
   required final VoidCallback onToggleCollapseAll,
   required final bool canOpenChangesExternally,
@@ -41,12 +43,13 @@ class const _SourceControlToolbar({
     final busy = state.isLoading || (data?.isBusy ?? false);
     final hasStagedChanges = data?.hasStagedChanges ?? false;
     final hasConflicts = data?.repositoryState.hasConflicts ?? false;
+    final mergeInProgress = data?.repositoryState.mergeInProgress ?? false;
     final canGenerateCommitMessage =
         aiAssistSettings.enabled && !busy && !hasConflicts && hasStagedChanges;
     final canCommit =
         !busy &&
         !hasConflicts &&
-        hasStagedChanges &&
+        (hasStagedChanges || mergeInProgress) &&
         messageController.text.trim().isNotEmpty;
     final primaryAction = _primaryActionFor(
       data,
@@ -151,12 +154,16 @@ class const _SourceControlToolbar({
             ],
           ),
           const SizedBox(height: AleraTokens.space8),
-          if (hasConflicts)
-            OutlinedButton.icon(
-              onPressed: busy ? null : onResolveConflicts,
-              icon: const Icon(AleraIcons.gitMerge, size: 16),
-              label: Text(context.tr("Resolve Merge Conflicts")),
+          if (hasConflicts || mergeInProgress) ...<Widget>[
+            _SourceControlMergeBanner(
+              hasConflicts: hasConflicts,
+              busy: busy,
+              onResolveConflicts: onResolveConflicts,
+              onCompleteMerge: onCompleteMerge,
+              onAbortMerge: onAbortMerge,
             ),
+            const SizedBox(height: AleraTokens.space8),
+          ],
           _CommitMessageField(
             controller: messageController,
             focusNode: messageFocusNode,
@@ -272,6 +279,8 @@ class const _SourceControlToolbar({
     }
     if (repo.hasConflicts) {
       parts.add('conflicts');
+    } else if (repo.mergeInProgress) {
+      parts.add('merging');
     }
     if (state.action case final action?) {
       parts.add(_actionLabel(action));
@@ -417,7 +426,15 @@ class const _PrimaryActionButton({
   @override
   Widget build(BuildContext context) {
     final action = this.action;
-    final label = action == null ? 'Fetch' : _actionLabel(action);
+    final isCompletingMerge =
+        action == _SourceControlMenuAction.commit &&
+        !(state?.repositoryState.hasConflicts ?? false) &&
+        (state?.repositoryState.mergeInProgress ?? false);
+    final label = action == null
+        ? 'Fetch'
+        : isCompletingMerge
+        ? 'Complete Merge'
+        : _actionLabel(action);
     final icon = action == null ? AleraIcons.gitFetch : _actionIcon(action);
     final enabled = onPressed != null && !busy;
     final textStyle = Theme.of(context).textTheme.labelLarge
@@ -528,6 +545,7 @@ class const _PrimaryActionButton({
     final hasStashable = state?.hasStashableChanges ?? false;
     final hasStashes = state?.stashes.isNotEmpty ?? false;
     final hasConflicts = state?.repositoryState.hasConflicts ?? false;
+    final mergeInProgress = state?.repositoryState.mergeInProgress ?? false;
     final hasUpstream = state?.repositoryState.hasUpstream ?? false;
     final hasHeadCommit = state?.repositoryState.hasHeadCommit ?? false;
     final hasData = state != null;
@@ -537,8 +555,8 @@ class const _PrimaryActionButton({
     return <PopupMenuEntry<_SourceControlMenuAction>>[
       AleraDropdownEntry<_SourceControlMenuAction>(
         value: .commit,
-        label: 'Commit',
-        enabled: hasStaged && !hasConflicts,
+        label: mergeInProgress && !hasConflicts ? 'Complete Merge' : 'Commit',
+        enabled: (hasStaged || mergeInProgress) && !hasConflicts,
         leading: const Icon(AleraIcons.gitCommit, size: 16),
       ),
       AleraDropdownEntry<_SourceControlMenuAction>(
@@ -682,5 +700,84 @@ class const _PrimaryActionButton({
       _SourceControlMenuAction.refresh => AleraIcons.gitRefresh,
       _SourceControlMenuAction.openChangesExternally => AleraIcons.external,
     };
+  }
+}
+
+class const _SourceControlMergeBanner({
+  required final bool hasConflicts,
+  required final bool busy,
+  required final VoidCallback onResolveConflicts,
+  required final VoidCallback onCompleteMerge,
+  required final VoidCallback onAbortMerge,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final accent = hasConflicts ? AleraTokens.warning : AleraTokens.success;
+    final message = hasConflicts
+        ? 'Merge conflicts must be resolved before committing.'
+        : 'All merge conflicts are resolved. Commit to complete the merge.';
+    return Container(
+      key: const ValueKey<String>('source-control-merge-banner'),
+      padding: const EdgeInsets.all(AleraTokens.space8),
+      decoration: BoxDecoration(
+        color: AleraTokens.surfaceVariant,
+        borderRadius: BorderRadius.circular(AleraTokens.radiusMd),
+        border: Border.all(color: accent),
+      ),
+      child: Column(
+        crossAxisAlignment: .stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(AleraIcons.gitMerge, size: AleraTokens.iconMd, color: accent),
+              const SizedBox(width: AleraTokens.space6),
+              Expanded(
+                child: Text(
+                  context.tr('Merge in Progress'),
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: accent,
+                    fontWeight: .w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AleraTokens.space4),
+          Text(
+            context.tr(message),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: AleraTokens.foregroundMuted,
+            ),
+          ),
+          const SizedBox(height: AleraTokens.space8),
+          Wrap(
+            spacing: AleraTokens.space6,
+            runSpacing: AleraTokens.space6,
+            children: <Widget>[
+              if (hasConflicts)
+                FilledButton.tonal(
+                  key: const ValueKey<String>('source-control-resolve-conflicts'),
+                  onPressed: busy ? null : onResolveConflicts,
+                  child: Text(context.tr('Resolve Merge Conflicts')),
+                )
+              else
+                FilledButton.tonal(
+                  key: const ValueKey<String>('source-control-complete-merge'),
+                  onPressed: busy ? null : onCompleteMerge,
+                  child: Text(context.tr('Complete Merge')),
+                ),
+              OutlinedButton(
+                key: const ValueKey<String>('source-control-abort-merge'),
+                onPressed: busy ? null : onAbortMerge,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AleraTokens.error,
+                ),
+                child: Text(context.tr('Abort Merge')),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }

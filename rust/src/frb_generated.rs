@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -884863153;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -828752848;
 
 // Section: executor
 
@@ -5015,6 +5015,45 @@ fn wire__crate__api__git__git_merge_ops__resolve_merge_conflict_impl(
         },
     )
 }
+fn wire__crate__api__git__git_merge_ops__resolve_merge_conflict_content_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "resolve_merge_conflict_content",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            let api_file_path = <String>::sse_decode(&mut deserializer);
+            let api_content = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::git::GitError>((move || {
+                    let output_ok = crate::api::git::git_merge_ops::resolve_merge_conflict_content(
+                        api_path,
+                        api_file_path,
+                        api_content,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__clipboard__save_clipboard_image_as_temp_file_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -7159,12 +7198,16 @@ impl SseDecode for crate::api::git::git_merge_ops::GitMergeConflictPreview {
         let mut var_base = <Option<String>>::sse_decode(deserializer);
         let mut var_ours = <Option<String>>::sse_decode(deserializer);
         let mut var_theirs = <Option<String>>::sse_decode(deserializer);
+        let mut var_worktree = <Option<String>>::sse_decode(deserializer);
         let mut var_isBinary = <bool>::sse_decode(deserializer);
+        let mut var_isSpecial = <bool>::sse_decode(deserializer);
         return crate::api::git::git_merge_ops::GitMergeConflictPreview {
             base: var_base,
             ours: var_ours,
             theirs: var_theirs,
+            worktree: var_worktree,
             is_binary: var_isBinary,
+            is_special: var_isSpecial,
         };
     }
 }
@@ -7242,6 +7285,8 @@ impl SseDecode for crate::api::git::GitRepositoryState {
         let mut var_behind = <u32>::sse_decode(deserializer);
         let mut var_hasConflicts = <bool>::sse_decode(deserializer);
         let mut var_headMessage = <Option<String>>::sse_decode(deserializer);
+        let mut var_mergeInProgress = <bool>::sse_decode(deserializer);
+        let mut var_mergeMessage = <Option<String>>::sse_decode(deserializer);
         return crate::api::git::GitRepositoryState {
             branch: var_branch,
             upstream: var_upstream,
@@ -7249,6 +7294,8 @@ impl SseDecode for crate::api::git::GitRepositoryState {
             behind: var_behind,
             has_conflicts: var_hasConflicts,
             head_message: var_headMessage,
+            merge_in_progress: var_mergeInProgress,
+            merge_message: var_mergeMessage,
         };
     }
 }
@@ -9074,34 +9121,35 @@ fn pde_ffi_dispatcher_primary_impl(
 130 => wire__crate__api__agent_runtime_resources__replace_codex_runtime_resource_copy_impl(port, ptr, rust_vec_len, data_len),
 131 => wire__crate__api__workspace_search__replace_workspace_matches_impl(port, ptr, rust_vec_len, data_len),
 132 => wire__crate__api__git__git_merge_ops__resolve_merge_conflict_impl(port, ptr, rust_vec_len, data_len),
-133 => wire__crate__api__clipboard__save_clipboard_image_as_temp_file_impl(port, ptr, rust_vec_len, data_len),
-134 => wire__crate__api__workspace_search__search_workspace_impl(port, ptr, rust_vec_len, data_len),
-135 => wire__crate__api__workspace_search__search_workspace_cancelable_impl(port, ptr, rust_vec_len, data_len),
-136 => wire__crate__api__workspace_files__search_workspace_explorer_filter_session_impl(port, ptr, rust_vec_len, data_len),
-137 => wire__crate__api__workspace_files__search_workspace_quick_open_session_impl(port, ptr, rust_vec_len, data_len),
-138 => wire__crate__api__workspace_search__search_workspace_stream_impl(port, ptr, rust_vec_len, data_len),
-139 => wire__crate__api__agent_hooks__set_agent_hook_enabled_agents_impl(port, ptr, rust_vec_len, data_len),
-140 => wire__crate__api__clipboard__set_file_clipboard_impl(port, ptr, rust_vec_len, data_len),
-141 => wire__crate__api__keep_alive__set_keep_alive_impl(port, ptr, rust_vec_len, data_len),
-142 => wire__crate__api__agent_hooks__start_agent_hook_receiver_impl(port, ptr, rust_vec_len, data_len),
-143 => wire__crate__api__workspace_files__start_source_control_watcher_impl(port, ptr, rust_vec_len, data_len),
-144 => wire__crate__api__workspace_files__start_workspace_explorer_projection_session_impl(port, ptr, rust_vec_len, data_len),
-145 => wire__crate__api__workspace_files__start_workspace_explorer_watcher_impl(port, ptr, rust_vec_len, data_len),
-146 => wire__crate__api__workspace_files__start_workspace_quick_open_session_impl(port, ptr, rust_vec_len, data_len),
-147 => wire__crate__api__agent_hooks__stop_agent_hook_receiver_impl(port, ptr, rust_vec_len, data_len),
-148 => wire__crate__api__workspace_files__stop_source_control_watcher_impl(port, ptr, rust_vec_len, data_len),
-149 => wire__crate__api__workspace_files__stop_workspace_explorer_projection_session_impl(port, ptr, rust_vec_len, data_len),
-150 => wire__crate__api__workspace_files__stop_workspace_explorer_watcher_impl(port, ptr, rust_vec_len, data_len),
-151 => wire__crate__api__workspace_files__stop_workspace_quick_open_session_impl(port, ptr, rust_vec_len, data_len),
-152 => wire__crate__api__ai_dictation__transcribe_whisper_impl(port, ptr, rust_vec_len, data_len),
-153 => wire__crate__api__workspace_files__update_workspace_explorer_projection_session_impl(port, ptr, rust_vec_len, data_len),
-154 => wire__crate__api__workspace_files__update_workspace_explorer_watcher_impl(port, ptr, rust_vec_len, data_len),
-155 => wire__crate__api__agent_hooks__watch_agent_hook_event_batches_impl(port, ptr, rust_vec_len, data_len),
-156 => wire__crate__api__workspace_files__watch_source_control_events_impl(port, ptr, rust_vec_len, data_len),
-157 => wire__crate__api__workspace_files__watch_workspace_explorer_events_impl(port, ptr, rust_vec_len, data_len),
-158 => wire__crate__api__diagnostics__write_diagnostics_bundle_impl(port, ptr, rust_vec_len, data_len),
-159 => wire__crate__api__workspace_files__write_workspace_editor_text_file_impl(port, ptr, rust_vec_len, data_len),
-160 => wire__crate__api__workspace_files__write_workspace_text_file_impl(port, ptr, rust_vec_len, data_len),
+133 => wire__crate__api__git__git_merge_ops__resolve_merge_conflict_content_impl(port, ptr, rust_vec_len, data_len),
+134 => wire__crate__api__clipboard__save_clipboard_image_as_temp_file_impl(port, ptr, rust_vec_len, data_len),
+135 => wire__crate__api__workspace_search__search_workspace_impl(port, ptr, rust_vec_len, data_len),
+136 => wire__crate__api__workspace_search__search_workspace_cancelable_impl(port, ptr, rust_vec_len, data_len),
+137 => wire__crate__api__workspace_files__search_workspace_explorer_filter_session_impl(port, ptr, rust_vec_len, data_len),
+138 => wire__crate__api__workspace_files__search_workspace_quick_open_session_impl(port, ptr, rust_vec_len, data_len),
+139 => wire__crate__api__workspace_search__search_workspace_stream_impl(port, ptr, rust_vec_len, data_len),
+140 => wire__crate__api__agent_hooks__set_agent_hook_enabled_agents_impl(port, ptr, rust_vec_len, data_len),
+141 => wire__crate__api__clipboard__set_file_clipboard_impl(port, ptr, rust_vec_len, data_len),
+142 => wire__crate__api__keep_alive__set_keep_alive_impl(port, ptr, rust_vec_len, data_len),
+143 => wire__crate__api__agent_hooks__start_agent_hook_receiver_impl(port, ptr, rust_vec_len, data_len),
+144 => wire__crate__api__workspace_files__start_source_control_watcher_impl(port, ptr, rust_vec_len, data_len),
+145 => wire__crate__api__workspace_files__start_workspace_explorer_projection_session_impl(port, ptr, rust_vec_len, data_len),
+146 => wire__crate__api__workspace_files__start_workspace_explorer_watcher_impl(port, ptr, rust_vec_len, data_len),
+147 => wire__crate__api__workspace_files__start_workspace_quick_open_session_impl(port, ptr, rust_vec_len, data_len),
+148 => wire__crate__api__agent_hooks__stop_agent_hook_receiver_impl(port, ptr, rust_vec_len, data_len),
+149 => wire__crate__api__workspace_files__stop_source_control_watcher_impl(port, ptr, rust_vec_len, data_len),
+150 => wire__crate__api__workspace_files__stop_workspace_explorer_projection_session_impl(port, ptr, rust_vec_len, data_len),
+151 => wire__crate__api__workspace_files__stop_workspace_explorer_watcher_impl(port, ptr, rust_vec_len, data_len),
+152 => wire__crate__api__workspace_files__stop_workspace_quick_open_session_impl(port, ptr, rust_vec_len, data_len),
+153 => wire__crate__api__ai_dictation__transcribe_whisper_impl(port, ptr, rust_vec_len, data_len),
+154 => wire__crate__api__workspace_files__update_workspace_explorer_projection_session_impl(port, ptr, rust_vec_len, data_len),
+155 => wire__crate__api__workspace_files__update_workspace_explorer_watcher_impl(port, ptr, rust_vec_len, data_len),
+156 => wire__crate__api__agent_hooks__watch_agent_hook_event_batches_impl(port, ptr, rust_vec_len, data_len),
+157 => wire__crate__api__workspace_files__watch_source_control_events_impl(port, ptr, rust_vec_len, data_len),
+158 => wire__crate__api__workspace_files__watch_workspace_explorer_events_impl(port, ptr, rust_vec_len, data_len),
+159 => wire__crate__api__diagnostics__write_diagnostics_bundle_impl(port, ptr, rust_vec_len, data_len),
+160 => wire__crate__api__workspace_files__write_workspace_editor_text_file_impl(port, ptr, rust_vec_len, data_len),
+161 => wire__crate__api__workspace_files__write_workspace_text_file_impl(port, ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -10461,7 +10509,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::git::git_merge_ops::GitMergeC
             self.base.into_into_dart().into_dart(),
             self.ours.into_into_dart().into_dart(),
             self.theirs.into_into_dart().into_dart(),
+            self.worktree.into_into_dart().into_dart(),
             self.is_binary.into_into_dart().into_dart(),
+            self.is_special.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -10571,6 +10621,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::git::GitRepositoryState {
             self.behind.into_into_dart().into_dart(),
             self.has_conflicts.into_into_dart().into_dart(),
             self.head_message.into_into_dart().into_dart(),
+            self.merge_in_progress.into_into_dart().into_dart(),
+            self.merge_message.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -12679,7 +12731,9 @@ impl SseEncode for crate::api::git::git_merge_ops::GitMergeConflictPreview {
         <Option<String>>::sse_encode(self.base, serializer);
         <Option<String>>::sse_encode(self.ours, serializer);
         <Option<String>>::sse_encode(self.theirs, serializer);
+        <Option<String>>::sse_encode(self.worktree, serializer);
         <bool>::sse_encode(self.is_binary, serializer);
+        <bool>::sse_encode(self.is_special, serializer);
     }
 }
 
@@ -12732,6 +12786,8 @@ impl SseEncode for crate::api::git::GitRepositoryState {
         <u32>::sse_encode(self.behind, serializer);
         <bool>::sse_encode(self.has_conflicts, serializer);
         <Option<String>>::sse_encode(self.head_message, serializer);
+        <bool>::sse_encode(self.merge_in_progress, serializer);
+        <Option<String>>::sse_encode(self.merge_message, serializer);
     }
 }
 

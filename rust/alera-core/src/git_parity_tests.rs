@@ -160,6 +160,72 @@ fn merge_conflict_is_left_for_resolution_and_blocks_non_clean_operations() {
 }
 
 #[test]
+fn merge_conflict_preview_and_custom_content_resolve_nested_paths_and_reject_nul() {
+    let directory = init_repo();
+    fs::create_dir_all(directory.path().join("src/nested")).expect("create nested dirs");
+    commit_file(&directory, "src/nested/file.txt", "base\n", "base nested");
+    run_git(&directory, &["checkout", "-b", "feature"]);
+    commit_file(
+        &directory,
+        "src/nested/file.txt",
+        "feature line\n",
+        "feature nested",
+    );
+    run_git(&directory, &["checkout", "main"]);
+    commit_file(
+        &directory,
+        "src/nested/file.txt",
+        "main line\n",
+        "main nested",
+    );
+
+    let error = merge_ref(path_str(&directory), "feature").expect_err("nested conflict");
+    assert_eq!(error.kind, GitErrorKind::Conflict);
+    assert!(super::merge_in_progress(path_str(&directory)).expect("merge in progress"));
+    assert_eq!(
+        super::merge_conflicted_paths(path_str(&directory)).expect("list nested conflicts"),
+        vec!["src/nested/file.txt".to_string()]
+    );
+
+    let preview =
+        super::merge_conflict_preview(path_str(&directory), "src\\nested\\file.txt")
+            .expect("preview accepts normalized nested path");
+    assert_eq!(preview.base.as_deref(), Some("base\n"));
+    assert_eq!(preview.ours.as_deref(), Some("main line\n"));
+    assert_eq!(preview.theirs.as_deref(), Some("feature line\n"));
+    assert!(!preview.is_binary);
+    assert!(!preview.is_special);
+    let worktree = preview.worktree.expect("worktree conflict markers");
+    assert!(worktree.contains("<<<<<<<"));
+    assert!(worktree.contains(">>>>>>>"));
+
+    let nul_err = super::resolve_merge_conflict_content(
+        path_str(&directory),
+        "src/nested/file.txt",
+        "bad\0content",
+    )
+    .expect_err("reject NUL content");
+    assert_eq!(nul_err.kind, GitErrorKind::Conflict);
+
+    super::resolve_merge_conflict_content(
+        path_str(&directory),
+        "src/nested/file.txt",
+        "main line\nfeature line\n",
+    )
+    .expect("resolve with custom merged content");
+    assert!(super::merge_conflicted_paths(path_str(&directory))
+        .expect("no remaining conflicts")
+        .is_empty());
+    assert!(super::merge_in_progress(path_str(&directory)).expect("still waiting for commit"));
+    assert_eq!(
+        read_file(&directory, "src/nested/file.txt"),
+        "main line\nfeature line\n"
+    );
+    super::abort_merge_in_progress(path_str(&directory)).expect("abort merge");
+    assert!(!super::merge_in_progress(path_str(&directory)).expect("merge aborted"));
+}
+
+#[test]
 fn rebase_onto_replays_commits_and_aborts_conflicts() {
     let success = init_repo();
     let root = head_oid(&success);

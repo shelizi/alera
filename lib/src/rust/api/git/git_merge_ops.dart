@@ -38,6 +38,16 @@ Future<void> resolveMergeConflict({
   ours: ours,
 );
 
+Future<void> resolveMergeConflictContent({
+  required String path,
+  required String filePath,
+  required String content,
+}) => RustLib.instance.api.crateApiGitGitMergeOpsResolveMergeConflictContent(
+  path: path,
+  filePath: filePath,
+  content: content,
+);
+
 Future<void> abortMergeInProgress({required String path}) =>
     RustLib.instance.api.crateApiGitGitMergeOpsAbortMergeInProgress(path: path);
 
@@ -45,18 +55,27 @@ class GitMergeConflictPreview {
   final String? base;
   final String? ours;
   final String? theirs;
+  final String? worktree;
   final bool isBinary;
+  final bool isSpecial;
 
   const GitMergeConflictPreview({
     this.base,
     this.ours,
     this.theirs,
+    this.worktree,
     required this.isBinary,
+    required this.isSpecial,
   });
 
   @override
   int get hashCode =>
-      base.hashCode ^ ours.hashCode ^ theirs.hashCode ^ isBinary.hashCode;
+      base.hashCode ^
+      ours.hashCode ^
+      theirs.hashCode ^
+      worktree.hashCode ^
+      isBinary.hashCode ^
+      isSpecial.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -66,5 +85,7 @@ class GitMergeConflictPreview {
           base == other.base &&
           ours == other.ours &&
           theirs == other.theirs &&
-          isBinary == other.isBinary;
+          worktree == other.worktree &&
+          isBinary == other.isBinary &&
+          isSpecial == other.isSpecial;
 }

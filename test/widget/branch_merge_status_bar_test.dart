@@ -1,4 +1,6 @@
 import 'package:alera/src/features/shell/presentation/alera_shell_page.dart';
+import 'package:alera/src/shared/infra/git/git_exception.dart';
+import 'package:alera/src/shared/infra/git/git_merge_conflict_models.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
 import 'package:alera/src/features/workbench/application/workbench_state.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
@@ -525,4 +527,83 @@ void main() {
       isEmpty,
     );
   });
+
+  testWidgets(
+    'right click merge auto-opens conflict resolver when merge conflicts remain',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final git = FakeGitBackend()
+        ..sourceBranches = <String>['feature', 'main']
+        ..headBranch = 'main'
+        ..currentBranchesByPath['/repo'] = 'main'
+        ..mergeRefError = const GitConflictException('conflict')
+        ..mergeInProgressResult = true
+        ..mergeConflictedPathsResult = <String>['lib/conflict.dart']
+        ..mergeConflictPreviews['lib/conflict.dart'] =
+            const GitMergeConflictPreview(
+              base: 'base\n',
+              ours: 'main\n',
+              theirs: 'feature\n',
+              worktree:
+                  '<<<<<<< HEAD\nmain\n=======\nfeature\n>>>>>>> feature\n',
+            );
+      final now = DateTime.utc(2026, 12, 23);
+      final workspace = Workspace(
+        id: 'source-id',
+        projectId: 'project-id',
+        name: 'Source',
+        path: '/repo',
+        branch: 'main',
+        kind: .main,
+        status: .active,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [gitBackendProvider.overrideWithValue(git)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomRight,
+                child: WorkspaceBranchStatusBarControl(
+                  workspace: workspace,
+                  sourceControlScope: WorkspaceSourceControlScope(
+                    workspaceId: workspace.id,
+                    workspacePath: '/repo',
+                    path: '/repo',
+                  ),
+                  onSwitchBranch: (_) async {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('workspace-branch-status')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('workspace-branch-option:feature')),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('workspace-branch-merge-to:feature')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Merge'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Resolve Merge Conflicts'), findsOneWidget);
+      expect(find.text('feature -> main'), findsOneWidget);
+      expect(find.text('conflict.dart'), findsOneWidget);
+    },
+  );
 }

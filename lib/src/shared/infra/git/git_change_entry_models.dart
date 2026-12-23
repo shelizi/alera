@@ -261,7 +261,9 @@ bool gitRepositoryStateValuesEqual(
       left.ahead == right.ahead &&
       left.behind == right.behind &&
       left.hasConflicts == right.hasConflicts &&
-      left.headMessage == right.headMessage;
+      left.headMessage == right.headMessage &&
+      left.mergeInProgress == right.mergeInProgress &&
+      left.mergeMessage == right.mergeMessage;
 }
 
 bool gitStashEntryValuesEqual(GitStashEntry left, GitStashEntry right) {

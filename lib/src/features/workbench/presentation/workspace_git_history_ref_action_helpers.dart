@@ -138,6 +138,65 @@ Future<void> _checkoutRemoteBranch({
   }
 }
 
+Future<void> _runMergeIntoCurrentBranch({
+  required BuildContext context,
+  required GitBackend backend,
+  required String path,
+  required String ref,
+  required String? sourceBranch,
+  required String? targetBranch,
+  required String successMessage,
+  required Future<void> Function() onMutationSuccess,
+  required String Function(Object error) errorMessage,
+}) async {
+  try {
+    await backend.mergeRef(path: path, ref: ref);
+    if (!context.mounted) {
+      return;
+    }
+    await _completeGitHistoryMutation(
+      context: context,
+      successMessage: successMessage,
+      onMutationSuccess: onMutationSuccess,
+    );
+  } on GitConflictException catch (error) {
+    final inProgress = await backend.mergeInProgress(path).catchError((_) => false);
+    if (!context.mounted) {
+      return;
+    }
+    if (!inProgress) {
+      AleraToast.show(
+        context,
+        message: context.tr(errorMessage(error)),
+        tone: .error,
+      );
+      return;
+    }
+    await onMutationSuccess();
+    if (!context.mounted) {
+      return;
+    }
+    await showWorkspaceGitMergeResolutionDialog(
+      context,
+      path: path,
+      sourceBranch: sourceBranch,
+      targetBranch: targetBranch,
+    );
+    if (context.mounted) {
+      await onMutationSuccess();
+    }
+  } catch (error) {
+    if (!context.mounted) {
+      return;
+    }
+    AleraToast.show(
+      context,
+      message: context.tr(errorMessage(error)),
+      tone: .error,
+    );
+  }
+}
+
 Future<void> _runGitHistoryMutation({
   required BuildContext context,
   required Future<void> Function() operation,

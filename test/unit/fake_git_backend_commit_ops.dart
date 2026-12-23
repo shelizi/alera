@@ -12,6 +12,16 @@ mixin _FakeGitBackendCommitOps {
   GitException? dropCommitError;
   GitException? mergeRefError;
   String? mergeRefResult = 'merge123';
+  bool mergeInProgressResult = false;
+  GitException? mergeInProgressError;
+  List<String> mergeConflictedPathsResult = <String>[];
+  GitException? mergeConflictedPathsError;
+  Map<String, GitMergeConflictPreview> mergeConflictPreviews =
+      <String, GitMergeConflictPreview>{};
+  GitException? mergeConflictPreviewError;
+  GitException? resolveMergeConflictError;
+  GitException? resolveMergeConflictContentError;
+  GitException? abortMergeInProgressError;
   GitException? rebaseOntoError;
   GitException? createTagError;
   GitException? deleteTagError;
@@ -151,6 +161,95 @@ mixin _FakeGitBackendCommitOps {
       throw error;
     }
     return mergeRefResult;
+  }
+
+  Future<bool> mergeInProgress(String path) async {
+    calls.add(
+      GitBackendCall('mergeInProgress', <String, Object?>{'path': path}),
+    );
+    final error = mergeInProgressError;
+    if (error != null) {
+      throw error;
+    }
+    return mergeInProgressResult;
+  }
+
+  Future<List<String>> mergeConflictedPaths(String path) async {
+    calls.add(
+      GitBackendCall('mergeConflictedPaths', <String, Object?>{'path': path}),
+    );
+    final error = mergeConflictedPathsError;
+    if (error != null) {
+      throw error;
+    }
+    return List<String>.of(mergeConflictedPathsResult);
+  }
+
+  Future<GitMergeConflictPreview> mergeConflictPreview({
+    required String path,
+    required String filePath,
+  }) async {
+    calls.add(
+      GitBackendCall('mergeConflictPreview', <String, Object?>{
+        'path': path,
+        'filePath': filePath,
+      }),
+    );
+    final error = mergeConflictPreviewError;
+    if (error != null) {
+      throw error;
+    }
+    return mergeConflictPreviews[filePath] ?? const GitMergeConflictPreview();
+  }
+
+  Future<void> resolveMergeConflict({
+    required String path,
+    required String filePath,
+    required bool ours,
+  }) async {
+    calls.add(
+      GitBackendCall('resolveMergeConflict', <String, Object?>{
+        'path': path,
+        'filePath': filePath,
+        'ours': ours,
+      }),
+    );
+    final error = resolveMergeConflictError;
+    if (error != null) {
+      throw error;
+    }
+    mergeConflictedPathsResult.remove(filePath);
+  }
+
+  Future<void> resolveMergeConflictContent({
+    required String path,
+    required String filePath,
+    required String content,
+  }) async {
+    calls.add(
+      GitBackendCall('resolveMergeConflictContent', <String, Object?>{
+        'path': path,
+        'filePath': filePath,
+        'content': content,
+      }),
+    );
+    final error = resolveMergeConflictContentError;
+    if (error != null) {
+      throw error;
+    }
+    mergeConflictedPathsResult.remove(filePath);
+  }
+
+  Future<void> abortMergeInProgress(String path) async {
+    calls.add(
+      GitBackendCall('abortMergeInProgress', <String, Object?>{'path': path}),
+    );
+    final error = abortMergeInProgressError;
+    if (error != null) {
+      throw error;
+    }
+    mergeInProgressResult = false;
+    mergeConflictedPathsResult.clear();
   }
 
   Future<void> rebaseOnto({
