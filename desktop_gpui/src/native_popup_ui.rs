@@ -174,7 +174,7 @@ impl Workbench {
                             {
                                 view.new_editor_in_pane(new_file_target.pane(), cx);
                             } else {
-                                view.model.set_status(tr(
+                                view.model.set_info_status(tr(
                                     view.settings_menu_locale,
                                     "Pane changed; reopen New Tab",
                                 ));
@@ -709,7 +709,7 @@ impl Workbench {
         }
         if let Some(ref path) = path {
             if !path.starts_with(self.model.root()) || !path.exists() {
-                self.model.set_status(tr(
+                self.model.set_info_status(tr(
                     self.settings_menu_locale,
                     "Explorer item changed; refresh the folder",
                 ));
@@ -779,7 +779,7 @@ impl Workbench {
                                 && view.model.keep_preview_open(ticket)
                             {
                                 view.model
-                                    .set_status(tr(view.settings_menu_locale, "Preview kept open"));
+                                    .set_quiet_status(tr(view.settings_menu_locale, "Preview kept open"));
                                 view.persist_session();
                                 cx.notify();
                             } else {
@@ -983,7 +983,7 @@ impl Workbench {
                                         view.mixed_tab_context = Some(identity.clone());
                                         view.apply_mixed_tab_context(action, window, cx);
                                     } else {
-                                        view.model.set_status(tr(
+                                        view.model.set_info_status(tr(
                                             view.settings_menu_locale,
                                             "Tab changed; action cancelled",
                                         ));

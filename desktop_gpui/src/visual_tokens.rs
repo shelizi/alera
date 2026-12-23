@@ -363,11 +363,10 @@ mod tests {
     fn agent_status_summary_and_host_row_share_live_only_state_colors() {
         let source = include_str!("main.rs");
         let projects = include_str!("native_projects_sidebar_render.rs");
-        // Both summary surfaces must render from the same *current* Host
+        // Agent rows must render from the *current* Host
         // inventory, not from the last stale Terminal output or local profile.
-        assert!(source.contains(
-            "AgentStateSummary::from_sessions(&self.terminals.sessions, agent_inventory_current)"
-        ));
+        // Classic keeps Agent counts out of the status bar.
+        assert!(!source.contains("agent_state_summary"));
         assert!(projects.contains("AgentVisualState::for_session(session, agent_inventory_current)"));
         // Keep the rendered calls, but do not couple this test to rustfmt
         // indentation or whether the helper is namespace-qualified.
@@ -378,9 +377,6 @@ mod tests {
         assert!(source.contains("reconcile_current_workspace_sessions"));
         assert!(compact.contains("close_verified_host_tab(target.clone(),false,cx)"));
         assert!(compact.contains("close_verified_host_tab(target.clone(),true,cx)"));
-        assert!(
-            compact.contains("agent_state_summary_chips(agent_state_summary,agent_ui_locale,true,")
-        );
         assert!(source.contains("let inventory_current = !self.terminals.session_list_is_stale();"));
         assert!(source.contains("if is_agent && inventory_current && tab.running"));
         assert!(source.contains("AgentVisualState::from_hook(state, tab.interrupted).color()"));
@@ -1359,5 +1355,52 @@ mod tests {
                 "GPUI agent Hook color drift: {name}",
             );
         }
+    }
+
+    #[test]
+    fn resource_manager_entry_and_panel_match_classic_structure() {
+        let main = include_str!("main.rs");
+        let branch_pos = main
+            .find(".child(self.render_status_branch_popover(")
+            .expect("status branch popover");
+        let resource_pos = main
+            .find(".child(self.resource_chip(window, cx))")
+            .expect("resource manager chip");
+        let keep_alive_pos = main
+            .find(".child(self.render_keep_alive_chip(cx))")
+            .expect("keep alive chip");
+        let runtime_pos = main
+            .find(".child(self.render_runtime_host_chip(cx))")
+            .expect("runtime host chip");
+        let management_pos = main
+            .find(".child(self.render_management_entry(cx))")
+            .expect("management agent entry");
+        assert!(
+            branch_pos < resource_pos
+                && resource_pos < keep_alive_pos
+                && keep_alive_pos < runtime_pos
+                && runtime_pos < management_pos,
+            "status bar order must match Classic: branch, resources, keep alive, runtime, management agent"
+        );
+        assert!(!main.contains("native-runtime-status"));
+        assert!(!main.contains("execution_plans_chip"));
+        let quota = include_str!("native_agent_quota_ui.rs");
+        assert!(quota.contains("UiIcon::Server"));
+        assert!(quota.contains("\"Local\""));
+        let branch = include_str!("native_git_graph_center_ui.rs");
+        assert!(!branch.contains("NATIVE_APP_NAME"));
+        let mgmt = include_str!("native_management_agent_ui.rs");
+        assert!(!mgmt.contains("native-management-bots-dock"));
+        let ui = include_str!("native_resource_ui.rs");
+        let icons = include_str!("native_ui_icons.rs");
+        assert!(icons.contains("CLASSIC_ACTIVITY_SVG"));
+        assert!(icons.contains("CLASSIC_COFFEE_SVG"));
+        assert!(ui.contains("UiIcon::Activity"));
+        assert!(ui.contains("UiIcon::Terminal"));
+        assert!(ui.contains(".border_l_1()"));
+        assert!(ui.contains(".bg(rgb(ELEVATED))"));
+        assert!(ui.contains("PathBuilder::stroke(px(1.0))"));
+        assert!(!ui.contains("↳"));
+        assert!(!ui.contains("—"));
     }
 }

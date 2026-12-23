@@ -2231,7 +2231,7 @@ impl RuntimeCliBridge {
 
     pub fn diagnostics_log_directory(&self) -> PathBuf { self.runtime_dir.join("logs") }
 
-    fn runtime_status_bytes(&self) -> io::Result<Vec<u8>> {
+    pub(crate) fn runtime_status_bytes(&self) -> io::Result<Vec<u8>> {
         if !self.runtime_dir.join("host.json").is_file()
             && !self.runtime_dir.join("runtime-host.json").is_file()
         {

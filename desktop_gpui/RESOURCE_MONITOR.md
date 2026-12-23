@@ -1,13 +1,11 @@
 # GPUI resource monitor
 
-Click the CPU and RAM indicator in the status bar to open Resource Manager.
-The chip shows Alera totals. The system line reports logical cores and machine
-memory. The Host and GPUI rows are separate from project, workspace and
-running terminal rows. CPU is expressed as a percentage of machine capacity.
+Hover the memory and running-session indicator (next to the branch selector) in the status bar to peek at Resource Manager, or click it to pin the panel, matching Classic's entry point.
+The chip shows total Alera memory and running session count. The totals strip shows Alera CPU and memory totals plus machine RAM share, logical cores, and machine memory. Project, workspace, and running terminal rows sit in an aligned tree above a separate Alera section for GPUI and Runtime Host, with read-only workspace tab assessment and Host saved-link checks below. CPU is expressed as a percentage of machine capacity.
 
-Choose CPU or RAM to sort within each level. A dash indicates missing data
+Choose CPU or Memory in the column header to sort within each level. A hyphen indicates missing data
 or a CPU sample that is still warming up. Group totals include measured
-running sessions only. Each memory sparkline uses its own recent range.
+running sessions only. Each memory sparkline draws a polyline over its own recent range.
 The panel is read-only and cannot terminate processes.
 
 GPUI requests the authenticated Runtime Host's existing resources.snapshot

@@ -164,7 +164,7 @@ impl Workbench {
         let selected = initial_head.or_else(|| self.git_history_options.selected_ref.clone())
             .map(|name| if name.starts_with("refs/") { name } else { branch_key(&name, false) });
         let Some((mut base, mut head)) = default_pair(&branches, current.as_deref(), selected.as_deref()) else {
-            self.model.set_status(tr(self.settings_menu_locale, "At least two existing branches are required"));
+            self.model.set_info_status(tr(self.settings_menu_locale, "At least two existing branches are required"));
             cx.notify(); return;
         };
         // A branch context menu seeds the reviewed branch even when it is main.
@@ -256,7 +256,7 @@ impl Workbench {
                         if selecting_base { draft.base = reference; } else { draft.head = reference; }
                         cx.notify();
                     });
-                }, |_, _, _| {}, move |cx| { let _ = tree_owner.update(cx, |_, cx| cx.notify()); })
+                }, |_, _, _| {}, move |cx| { let _ = tree_owner.update(cx, |_, cx| cx.notify()); }, None)
         };
         let slot = |base: bool, value: &str, active: bool, cx: &mut Context<Self>| {
             div().flex().flex_col().gap_1().flex_1().min_w_0()
@@ -361,7 +361,7 @@ impl Workbench {
         let instance = self.next_branch_range_id;
         let workspace = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
-        let file_filter=InlineComparedFileFilter::new(cx);
+        let file_filter=InlineComparedFileFilter::new(self.settings_menu_locale,cx);
         self.git_branch_range_tabs.push(NativeBranchRangeTab {
             instance, base: base.clone(), head: head.clone(), root: None, snapshot: None,
             loading: true, error: None, show_all: false, selected: None, file_request: 0, file_loading: false,
@@ -799,7 +799,7 @@ impl Workbench {
         let indices = snapshot.as_ref().filter(|_| inline_files).map(|snapshot|
             filter.sync(&snapshot.files,selected,&files_scroll,cx)).unwrap_or_default();
         let filtered_count = indices.len();
-        let filter_controls = inline_files.then(||filter.controls(&format!("range-files-filter-{instance}"),filtered_count,count,cx));
+        let filter_controls = inline_files.then(||filter.controls(&format!("range-files-filter-{instance}"),filtered_count,count,self.settings_menu_locale,cx));
         let files = if let Some(snapshot) = snapshot.filter(|_| inline_files) {
             let list_filter=filter.clone();
             gpui::uniform_list(("branch-range-files", instance as usize), filtered_count,

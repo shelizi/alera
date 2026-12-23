@@ -357,6 +357,13 @@ impl Workbench {
                         view.open_management_bots(cx);
                     })),
             )
+            .child(
+                action_button("projects-open-execution-plans", tr(self.settings_menu_locale, "Execution Plans"), false, false)
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        window.close_dialog(cx);
+                        view.open_execution_plans(cx);
+                    })),
+            )
             // Match Classic's grouped project layout: compact, independent
             // dropdown rows with the selected value at the trailing edge.
             .child(self.render_sidebar_sort_row("project", "Sort Projects By", cx))

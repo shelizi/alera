@@ -80,24 +80,14 @@ impl Workbench {
         .detach();
     }
 
-    pub(super) fn execution_plans_chip(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        div()
-            .id("execution-plans-chip")
-            .text_xs()
-            .px_1()
-            .cursor_pointer()
-            .whitespace_nowrap()
-            .child(tr(self.settings_menu_locale, "Execution Plans"))
-            .on_click(cx.listener(|view, _, _, cx| {
-                if view.execution_plans.is_open() {
-                    view.execution_plans.close();
-                    cx.notify();
-                } else {
-                    view.monitor.open = false;
-                    view.load_execution_plans(false, cx);
-                }
-            }))
-            .into_any_element()
+    pub(super) fn open_execution_plans(&mut self, cx: &mut Context<Self>) {
+        if self.execution_plans.is_open() {
+            self.execution_plans.close();
+            cx.notify();
+        } else {
+            self.close_resources(cx);
+            self.load_execution_plans(false, cx);
+        }
     }
 
     pub(super) fn execution_plans_panel(

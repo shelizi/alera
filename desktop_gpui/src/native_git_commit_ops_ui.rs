@@ -77,6 +77,11 @@ impl Workbench {
         if branch.is_empty() {
             self.git_action_status="Select a local source branch before merging".into();cx.notify();return;
         }
+        self.open_branch_merge_review(branch,window,cx);
+    }
+
+    /// Review merging one local branch into the checked-out branch.
+    pub(super) fn open_branch_merge_review(&mut self, branch: String, window: &mut Window, cx: &mut Context<Self>) {
         self.git_sensitive_armed=None;
         self.git_conflict_confirm_armed=false;
         self.open_graph_commit_review(GraphCommitTarget::source_control(self,branch),GitGraphCommitOperation::Merge,window,cx);

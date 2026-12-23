@@ -13,6 +13,8 @@ use gpui_kit::component::{Icon, Sizable as _};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UiIcon {
     Add,
+    Activity,
+    Coffee,
     /// Classic Settings categories use semantic Lucide pictograms.
     User,
     Sliders,
@@ -89,6 +91,8 @@ impl UiIcon {
     pub const fn glyph(self) -> char {
         match self {
             Self::User
+            | Self::Activity
+            | Self::Coffee
             | Self::Sliders
             | Self::Bot
             | Self::Gauge
@@ -191,6 +195,7 @@ fn lucide_name(kind: UiIcon) -> Option<LucideIcon> {
         UiIcon::Smartphone => LucideIcon::Smartphone,
         UiIcon::Server => LucideIcon::Server,
         UiIcon::Add => LucideIcon::Plus,
+        UiIcon::Activity | UiIcon::Coffee => return None, // Classic Lucide SVGs below.
         UiIcon::NewFile => LucideIcon::FilePlus,
         UiIcon::NewFolder => LucideIcon::FolderPlus,
         UiIcon::Folder => LucideIcon::Folder,
@@ -276,6 +281,19 @@ const CLASSIC_MAXIMIZE_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" 
 <path d="M16 21h3a2 2 0 0 0 2-2v-3"/>
 </svg>"#;
 
+// Lucide `activity` (ISC), matching Classic's AleraIcons.resources.
+const CLASSIC_ACTIVITY_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>
+</svg>"#;
+
+// Lucide `coffee` (ISC), matching Classic's AleraIcons.keepAlive.
+const CLASSIC_COFFEE_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<path d="M10 2v2"/>
+<path d="M14 2v2"/>
+<path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/>
+<path d="M6 2v2"/>
+</svg>"#;
+
 pub fn icon(icon: UiIcon, size_px: f32, color: u32) -> Div {
     let frame = div()
         .w(px(size_px))
@@ -292,6 +310,8 @@ pub fn icon(icon: UiIcon, size_px: f32, color: u32) -> Div {
         );
     }
     if let Some(svg) = match icon {
+        UiIcon::Activity => Some(CLASSIC_ACTIVITY_SVG),
+        UiIcon::Coffee => Some(CLASSIC_COFFEE_SVG),
         UiIcon::History => Some(CLASSIC_HISTORY_SVG),
         UiIcon::PinOff => Some(CLASSIC_PIN_OFF_SVG),
         _ => None,
