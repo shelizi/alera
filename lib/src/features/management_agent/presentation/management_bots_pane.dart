@@ -156,8 +156,55 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
 
   Future<void> _openBot(ManagementBot bot) async {
     setState(() => _selectedBot = bot.id);
-    if (bot.archived) return;
+    if (bot.archived || !await _settlePurpose(bot)) return;
     _show(bot.id, await _controller.openHome(bot.id));
+  }
+
+  /// Earlier versions promised that this text is never sent.
+  Future<bool> _settlePurpose(ManagementBot bot) async {
+    if (!bot.needsPurposeChoice) return true;
+    final shares = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.tr('Share the Purpose With Its Agent?')),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: AleraTokens.dialogCompactWidth,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: AleraTokens.space12,
+            children: [
+              Text(
+                context.tr(
+                  'This Bot was saved when its purpose was only a local note. Bots now use it as their instructions.',
+                ),
+              ),
+              Text(bot.purpose),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(context.tr('Keep Private')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(context.tr('Share')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || shares == null) return false;
+    await _controller.setSharesPurpose(bot.id, shares: shares);
+    return mounted;
+  }
+
+  Future<void> _openChat(ManagementBot bot, String chat) async {
+    if (!await _settlePurpose(bot)) return;
+    _show(bot.id, await _controller.openChat(bot.id, chat));
   }
 
   Future<void> _editBot({ManagementBot? original, bool browse = false}) async {
@@ -197,6 +244,7 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
   Future<void> _botAction(ManagementBot bot, _BotAction action) async {
     switch (action) {
       case _BotAction.newChat:
+        if (!await _settlePurpose(bot)) return;
         _show(bot.id, await _controller.newChat(bot.id));
       case _BotAction.edit:
         await _editBot(original: bot);
@@ -210,7 +258,7 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
       case _BotAction.delete:
         if (await _confirm(
           'Delete Bot',
-          'The Bot is removed and its chats are archived. This does not delete any project files.',
+          'The Bot is removed and the chats made for it are archived. Chats linked by an earlier version stay in Management Agent. No project files are deleted.',
           'Delete Bot',
         )) {
           await _controller.remove(bot.id);
@@ -254,7 +302,7 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
       case _ChatAction.remove:
         if (await _confirm(
           'Remove Chat',
-          'The chat is archived and no longer shown under this Bot.',
+          'The chat is no longer shown under this Bot. It is archived if it was made for this Bot.',
           'Remove Chat',
         )) {
           await _controller.removeChat(bot.id, chat);
@@ -385,8 +433,7 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
         ].join(' · '),
         presence: chat?.presence ?? ManagementBotPresence.idle,
         selected: id == _selectedChat,
-        onTap: () async =>
-            _show(bot.id, await _controller.openChat(bot.id, id)),
+        onTap: () => unawaited(_openChat(bot, id)),
         onAction: (action) => unawaited(_chatAction(bot, id, action)),
         actions: [
           (

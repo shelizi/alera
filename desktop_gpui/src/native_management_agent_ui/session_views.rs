@@ -37,7 +37,7 @@ impl NativeManagementPanel {
             let revision = r["revision"].clone();
             let archived = r["archived"] == true;
             let enabled = self.fresh && !self.busy
-                && (archived || matches!(l["phase"].as_str(), Some("stopped" | "failed")));
+                && (archived || matches!(l["phase"].as_str(), Some("stopped" | "failed" | "ready")));
             let archive_label = self.t(if archived { "Restore archived session" } else { "Archive" });
             rows = rows.child(
                 div()
@@ -91,7 +91,7 @@ impl NativeManagementPanel {
                                     let Some(row) = panel.sessions.iter().find(|row| row["record"]["id"] == menu_id) else { return; };
                                     let record = &row["record"];
                                     if record["revision"] != revision || (record["archived"] == true) != archived { return; }
-                                    if !archived && !matches!(row["live"]["phase"].as_str(), Some("stopped" | "failed")) { return; }
+                                    if !archived && !matches!(row["live"]["phase"].as_str(), Some("stopped" | "failed" | "ready")) { return; }
                                     let record = record.clone();
                                     panel.update_record(record.clone(), field(&record, "title"), record["pinned"] == true, !archived, cx);
                                 });

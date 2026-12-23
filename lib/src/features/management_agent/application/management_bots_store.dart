@@ -19,6 +19,8 @@ final class ManagementBot {
     this.avatar,
     this.provider,
     this.pinned = false,
+    this.ownSessionIds = const [],
+    this.sharesPurpose,
   });
 
   final String id;
@@ -34,6 +36,19 @@ final class ManagementBot {
   /// The Agent used for new chats. Existing chats keep their own.
   final String? provider;
   final bool pinned;
+
+  /// The conversations created for this Bot. Earlier versions also linked
+  /// existing ones without saying so, and those are never archived with it.
+  final List<String> ownSessionIds;
+
+  /// Whether the Agent may read [purpose]. Unknown for a Bot saved while it was
+  /// still promised to be a local note.
+  final bool? sharesPurpose;
+
+  bool get needsPurposeChoice =>
+      sharesPurpose == null && purpose.trim().isNotEmpty;
+
+  String get sharedPurpose => sharesPurpose == true ? purpose : '';
 
   String? get homeSessionId => sessionIds.firstOrNull;
 
@@ -51,6 +66,8 @@ final class ManagementBot {
     String? avatar,
     String? provider,
     bool? pinned,
+    List<String>? ownSessionIds,
+    bool? sharesPurpose,
   }) => ManagementBot(
     id: id,
     name: name ?? this.name,
@@ -61,6 +78,8 @@ final class ManagementBot {
     avatar: avatar ?? this.avatar,
     provider: provider ?? this.provider,
     pinned: pinned ?? this.pinned,
+    ownSessionIds: ownSessionIds ?? this.ownSessionIds,
+    sharesPurpose: sharesPurpose ?? this.sharesPurpose,
   );
 
   Map<String, Object> toJson() => {
@@ -76,6 +95,8 @@ final class ManagementBot {
     'avatar': ?avatar,
     'provider': ?provider,
     if (pinned) 'pinned': true,
+    if (ownSessionIds.isNotEmpty) 'ownSessionIds': ownSessionIds,
+    'sharesPurpose': ?sharesPurpose,
   };
 
   static ManagementBot fromJson(Object? input) {
@@ -123,6 +144,15 @@ final class ManagementBot {
       avatar: optional('avatar'),
       provider: optional('provider'),
       pinned: input['pinned'] == true,
+      ownSessionIds: [
+        if (input['ownSessionIds'] case final List own)
+          for (final id in sessionIds)
+            if (own.contains(id)) id,
+      ],
+      sharesPurpose: switch (input['sharesPurpose']) {
+        final bool value => value,
+        _ => null,
+      },
     );
   }
 }

@@ -43,10 +43,6 @@ const Map<String, String> _japaneseShell = <String, String>{
       'チャットを削除できませんでした。現在の返信が終わってから再試行してください。',
   'Could not delete the Bot. Wait for its current reply, then try again.':
       'Bot を削除できませんでした。現在の返信が終わってから再試行してください。',
-  'The Bot is removed and its chats are archived. This does not delete any project files.':
-      'Bot を削除し、チャットをアーカイブします。プロジェクトのファイルは削除されません。',
-  'The chat is archived and no longer shown under this Bot.':
-      'チャットをアーカイブし、この Bot に表示しないようにします。',
   'Home Chat': 'ホームチャット',
   'New Chat': '新しいチャット',
   'Rename Chat': 'チャットの名前を変更',
@@ -73,6 +69,14 @@ const Map<String, String> _japaneseShell = <String, String>{
   'Research Assistant': '調査アシスタント',
   'Look into the questions I ask, compare options and answer with a short recommendation and its sources.':
       '質問を調べて選択肢を比較し、短い提案と出典で答えてください。',
+  'Share the Purpose With Its Agent?': '役割をエージェントに渡しますか？',
+  'This Bot was saved when its purpose was only a local note. Bots now use it as their instructions.':
+      'この Bot は、役割がローカルメモだった頃に保存されました。現在は Bot への指示として使われます。',
+  'Share': '渡す',
+  'The Bot is removed and the chats made for it are archived. Chats linked by an earlier version stay in Management Agent. No project files are deleted.': 'Bot を削除し、この Bot 用に作られたチャットをアーカイブします。以前のバージョンで関連付けたチャットは Management Agent に残ります。プロジェクトのファイルは削除されません。',
+  'The chat is no longer shown under this Bot. It is archived if it was made for this Bot.':
+      'このチャットは Bot に表示されなくなります。この Bot 用に作られたものはアーカイブされます。',
+  'Keep Private': '渡さない',
   'Archive Bot': 'Bot をアーカイブ',
   'Restore Bot': 'Bot を復元',
   'Bot Options': 'Bot オプション',

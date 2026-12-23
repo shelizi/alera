@@ -41,10 +41,6 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
       '無法移除對話，請等目前的回覆完成後再試。',
   'Could not delete the Bot. Wait for its current reply, then try again.':
       '無法刪除 Bot，請等目前的回覆完成後再試。',
-  'The Bot is removed and its chats are archived. This does not delete any project files.':
-      'Bot 會被移除，其對話會封存。不會刪除任何專案檔案。',
-  'The chat is archived and no longer shown under this Bot.':
-      '對話會封存，且不再顯示於此 Bot 下。',
   'Home Chat': '主對話',
   'New Chat': '新對話',
   'Rename Chat': '重新命名對話',
@@ -71,6 +67,15 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'Research Assistant': '研究助理',
   'Look into the questions I ask, compare options and answer with a short recommendation and its sources.':
       '研究我提出的問題、比較選項，並以簡短建議與來源回答。',
+  'Share the Purpose With Its Agent?': '要將用途提供給 Agent 嗎？',
+  'This Bot was saved when its purpose was only a local note. Bots now use it as their instructions.':
+      '此 Bot 儲存時，用途僅是本機備註。現在 Bot 會把用途當作指示。',
+  'Share': '提供',
+  'The Bot is removed and the chats made for it are archived. Chats linked by an earlier version stay in Management Agent. No project files are deleted.':
+      'Bot 會被移除，為它建立的對話會封存。舊版連結進來的對話會保留在 Management Agent。不會刪除任何專案檔案。',
+  'The chat is no longer shown under this Bot. It is archived if it was made for this Bot.':
+      '此對話不再顯示於此 Bot 下。若是為此 Bot 建立的對話，則會封存。',
+  'Keep Private': '不提供',
   'Archive Bot': '封存 Bot',
   'Restore Bot': '還原 Bot',
   'Bot Options': 'Bot 選項',

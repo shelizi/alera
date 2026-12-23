@@ -27,6 +27,8 @@ const bot = ManagementBot(
   name: 'Release helper',
   purpose: 'Local note',
   sessionIds: [oldId],
+  ownSessionIds: [oldId],
+  sharesPurpose: true,
 );
 
 final class _MemoryStore implements ManagementBotsRepository {
@@ -55,6 +57,7 @@ final class _Host implements RuntimeHostClient {
   List<String> providers = ['codex', 'claude'];
   bool failNextCreate = false;
   bool knowsInstructions = true;
+  String? defaultProvider;
 
   Iterable<Map<String, Object?>> calls(String method) => requests
       .where((call) => call.$1 == 'managementAgent.$method')
@@ -86,7 +89,10 @@ final class _Host implements RuntimeHostClient {
         };
       case 'managementAgent.preferences':
         return {
-          'preferences': {'mcpEnabled': true},
+          'preferences': {
+            'mcpEnabled': true,
+            'defaultProvider': defaultProvider,
+          },
         };
       case 'managementAgent.setSessionInstructions':
         if (!knowsInstructions) throw StateError('Unknown request');
@@ -380,6 +386,45 @@ void main() {
     expect(host.records.first['archived'], isTrue);
     expect(host.records[1]['archived'], isNull);
     expect(host.calls('stop'), isEmpty);
+  });
+
+  testWidgets('a Bot of an earlier version asks before sharing its note', (
+    tester,
+  ) async {
+    final host = _Host()..defaultProvider = 'codex';
+    final store = _MemoryStore()
+      ..bots = [
+        ManagementBot.fromJson({
+          ...bot.toJson()..remove('sharesPurpose'),
+          'purpose': 'My private note',
+          'sessionIds': [otherId],
+        }),
+      ];
+    final navigation = ManagementBotNavigation();
+    await _pumpSection(tester, host, store, navigation);
+    await tester.tap(_botRow);
+    await tester.pumpAndSettle();
+    expect(find.text('My private note'), findsOneWidget);
+    expect(host.calls('setSessionInstructions'), isEmpty);
+    await tester.tap(find.text('Keep Private'));
+    await tester.pumpAndSettle();
+    expect(navigation.value?.sessionId, otherId);
+    expect(host.calls('setSessionInstructions').single['purpose'], '');
+    expect(store.bots.single.sharesPurpose, isFalse);
+
+    // The default Agent wins over the alphabetical first one.
+    await _menu(tester, _botRow, 'New Chat');
+    expect(host.calls('createSession').single['provider'], 'codex');
+    final chat = store.bots.single.ownSessionIds.single;
+
+    await _menu(tester, _botRow, 'Delete Bot');
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete Bot'));
+    await tester.pumpAndSettle();
+    expect(store.bots, isEmpty);
+    bool archived(String id) =>
+        host.records.firstWhere((row) => row['id'] == id)['archived'] == true;
+    expect(archived(chat), isTrue);
+    expect(archived(otherId), isFalse, reason: 'It was only linked.');
   });
 
   testWidgets('a waiting Bot is visible, and archive can be undone', (

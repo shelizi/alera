@@ -19,6 +19,8 @@ use tokio::{
     time::timeout,
 };
 
+#[cfg(test)]
+mod bot_live_probe;
 mod lifecycle;
 
 const COMMAND_CAPACITY: usize = 16;

@@ -41,10 +41,6 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
       '无法移除对话，请等当前回复完成后再试。',
   'Could not delete the Bot. Wait for its current reply, then try again.':
       '无法删除 Bot，请等当前回复完成后再试。',
-  'The Bot is removed and its chats are archived. This does not delete any project files.':
-      'Bot 会被移除，其对话会归档。不会删除任何项目文件。',
-  'The chat is archived and no longer shown under this Bot.':
-      '对话会归档，且不再显示在此 Bot 下。',
   'Home Chat': '主对话',
   'New Chat': '新对话',
   'Rename Chat': '重命名对话',
@@ -71,6 +67,15 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'Research Assistant': '研究助理',
   'Look into the questions I ask, compare options and answer with a short recommendation and its sources.':
       '研究我提出的问题、比较选项，并以简短建议与来源回答。',
+  'Share the Purpose With Its Agent?': '要将用途提供给 Agent 吗？',
+  'This Bot was saved when its purpose was only a local note. Bots now use it as their instructions.':
+      '此 Bot 保存时，用途仅是本地备注。现在 Bot 会把用途作为指示。',
+  'Share': '提供',
+  'The Bot is removed and the chats made for it are archived. Chats linked by an earlier version stay in Management Agent. No project files are deleted.':
+      'Bot 会被移除，为它创建的对话会归档。旧版关联进来的对话会保留在 Management Agent。不会删除任何项目文件。',
+  'The chat is no longer shown under this Bot. It is archived if it was made for this Bot.':
+      '此对话不再显示在此 Bot 下。若是为此 Bot 创建的对话，则会归档。',
+  'Keep Private': '不提供',
   'Archive Bot': '归档 Bot',
   'Restore Bot': '恢复 Bot',
   'Bot Options': 'Bot 选项',

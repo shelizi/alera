@@ -492,7 +492,7 @@ impl NativeManagementPanel {
         {
             let label =
                 if self.fresh && matches!(live["phase"].as_str(), Some("stopped" | "failed")) {
-                    "Model: resume to check"
+                    "Model: loads when you write"
                 } else if self.fresh && live["phase"] == "ready" {
                     "Model: no options reported"
                 } else {

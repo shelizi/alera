@@ -9,7 +9,6 @@ impl NativeManagementPanel {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let t = |source| bot_text(self.locale, source);
-        let row_locked = locked || self.bots.editor.is_some() || self.bots.picker.is_some();
         let mut rows = div()
             .id("native-bot-index-rows")
             .flex()
@@ -19,85 +18,64 @@ impl NativeManagementPanel {
             .overflow_y_scroll()
             .when(wide, |rows| rows.flex_1())
             .when(!wide, |rows| rows.max_h(px(156.)));
-        let has_archived = self.bots.profiles.iter().any(|bot| bot.archived);
-        let visible_count = self
-            .bots
-            .profiles
-            .iter()
-            .filter(|bot| self.bots.show_archived || !bot.archived)
-            .count();
-        for bot in self
-            .bots
-            .profiles
-            .iter()
-            .filter(|bot| self.bots.show_archived || !bot.archived)
-        {
+        let shown = list_bots(
+            &self.bots.profiles,
+            &self.bots.sessions,
+            self.bots.sort,
+            "",
+            self.bots.show_archived,
+        );
+        let empty = shown.is_empty();
+        for bot in shown {
             let selected = self.bots.selected_bot.as_ref() == Some(&bot.id);
-            let open = bot.id.clone();
-            let detail = bot.id.clone();
-            let title = bot.name.clone();
-            let home_status = if bot.archived {
-                "Archived"
-            } else if bot.active_home(&self.bots.sessions).is_some() {
-                "Home Chat"
-            } else if bot.home_session_id.is_some() {
-                "Home Chat unavailable"
+            let (open, detail) = (bot.id.clone(), bot.id.clone());
+            let presence = bot.presence(&self.bots.sessions);
+            let note = if bot.archived {
+                Some("Archived")
             } else {
-                "No Home Chat"
+                presence_label(presence)
             };
             rows = rows.child(
                 div()
-                    .id(format!("native-bot-index-row-{}", bot.id))
+                    .id(gpui::SharedString::from(format!("native-bot-index-row-{}", bot.id)))
                     .flex()
                     .items_center()
-                    .justify_between()
                     .gap_1()
                     .px_1()
                     .py_1()
                     .rounded_md()
-                    .border_1()
-                    .border_color(rgb(if selected { BORDER_ACTIVE } else { BORDER }))
+                    .cursor_pointer()
+                    .hover(|row| row.bg(rgb(ELEVATED)))
+                    .when(selected, |row| row.bg(rgb(ACTIVE)))
+                    .on_click(cx.listener(move |panel, _, _, cx| {
+                        panel.run_bot_command(BotCommand::Open(open.clone()), cx)
+                    }))
+                    .child(bot_picture(bot.avatar.as_deref(), presence))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .items_start()
-                            .child(
-                                Button::new(format!("native-bot-index-open-{}", bot.id))
-                                    .small()
-                                    .ghost()
-                                    .child(icon(UiIcon::Bot, 14.0, TEXT))
-                                    .label(title)
-                                    .disabled(row_locked)
-                                    .on_click(cx.listener(move |panel, _, _, cx| {
-                                        panel.select_bot_row(&open, true, cx)
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .px_1()
-                                    .text_color(rgb(MUTED))
-                                    .child(t(home_status)),
-                            ),
+                            .child(div().truncate().child(bot.name.clone()))
+                            .when_some(note, |cell, note| {
+                                cell.child(div().text_xs().text_color(rgb(MUTED)).child(t(note)))
+                            }),
                     )
                     .child(
                         icon_button(
                             format!("native-bot-index-details-{}", bot.id),
                             UiIcon::Settings,
                             &t("Bot Details"),
-                            selected,
+                            false,
                         )
-                        .disabled(row_locked)
+                        .disabled(locked)
                         .on_click(cx.listener(move |panel, _, _, cx| {
-                            panel.select_bot_row(&detail, false, cx)
+                            cx.stop_propagation();
+                            panel.run_bot_command(BotCommand::Details(detail.clone()), cx)
                         })),
                     ),
             );
         }
-        if self.bots.ready && visible_count == 0 {
+        if self.bots.ready && empty {
             rows = rows.child(
                 div()
                     .text_xs()
@@ -106,6 +84,7 @@ impl NativeManagementPanel {
                     .child(t("No active Bots.")),
             );
         }
+        let has_archived = self.bots.profiles.iter().any(|bot| bot.archived);
         div()
             .id("native-bot-index")
             .flex()
@@ -120,7 +99,6 @@ impl NativeManagementPanel {
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
                     .gap_1()
                     .child(
                         div()
@@ -131,24 +109,19 @@ impl NativeManagementPanel {
                             .child(t("Bots")),
                     )
                     .child(
-                        icon_button(
-                            "bots-reload",
-                            UiIcon::Refresh,
-                            &t("Refresh Bots"),
-                            self.bots.busy,
-                        )
-                        .disabled(self.bots.busy || self.bots.creation.is_some())
-                        .on_click(cx.listener(|panel, _, _, cx| panel.refresh_bots(cx))),
+                        icon_button("bots-reload", UiIcon::Refresh, &t("Refresh Bots"), false)
+                            .disabled(self.bots.busy)
+                            .on_click(cx.listener(|panel, _, _, cx| panel.refresh_bots(cx))),
                     )
                     .child(
                         icon_button("bots-new", UiIcon::Add, &t("New Bot"), false)
-                            .disabled(row_locked)
-                            .on_click(
-                                cx.listener(|panel, _, _, cx| panel.begin_bot_edit(None, cx)),
-                            ),
+                            .disabled(locked)
+                            .on_click(cx.listener(|panel, _, _, cx| {
+                                panel.run_bot_command(BotCommand::Create(None), cx)
+                            })),
                     ),
             )
-            .when(has_archived || self.bots.show_archived, |pane| {
+            .when(has_archived, |pane| {
                 pane.child(
                     bot_button(
                         "bots-toggle-archived",
@@ -157,22 +130,10 @@ impl NativeManagementPanel {
                         } else {
                             "Show Archived"
                         }),
-                        row_locked,
+                        false,
                     )
                     .on_click(cx.listener(|panel, _, _, cx| {
-                        panel.bots.show_archived = !panel.bots.show_archived;
-                        if !panel.bots.show_archived
-                            && panel.bots.selected_bot.as_ref().is_some_and(|id| {
-                                panel
-                                    .bots
-                                    .profiles
-                                    .iter()
-                                    .any(|bot| &bot.id == id && bot.archived)
-                            })
-                        {
-                            panel.bots.selected_bot = None;
-                        }
-                        cx.notify();
+                        panel.run_bot_command(BotCommand::ToggleArchived, cx)
                     })),
                 )
             })

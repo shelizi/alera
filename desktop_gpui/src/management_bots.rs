@@ -21,7 +21,7 @@ pub struct BotWorktree {
     pub instance_id: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BotProfile {
     pub id: String,
@@ -33,6 +33,21 @@ pub struct BotProfile {
     pub home_session_id: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub worktrees_by_session: BTreeMap<String, BotWorktree>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
+    /// Agent for new chats. Existing chats keep theirs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+    /// The conversations created for this Bot. Earlier versions also linked
+    /// existing ones without saying so, and those are never archived with it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own_session_ids: Vec<String>,
+    /// Whether the Agent may read the purpose. Unknown for a Bot saved while
+    /// it was still promised to be a local note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shares_purpose: Option<bool>,
 }
 
 #[derive(Clone)]
@@ -52,9 +67,20 @@ pub enum BotEdit {
         id: Option<String>,
         name: String,
         purpose: String,
+        avatar: Option<String>,
+        provider: Option<String>,
     },
+    Pin(String, bool),
+    SharePurpose(String, bool),
+    /// Swaps places with the neighbor that is shown above or below.
+    Move {
+        id: String,
+        up: bool,
+    },
+    Delete(String),
     Archive(String),
     Unarchive(String),
+    /// Adds a conversation reserved for this Bot.
     Link {
         bot: String,
         session: String,
@@ -100,6 +126,8 @@ fn validate(profiles: &[BotProfile]) -> io::Result<()> {
                 .session_ids
                 .iter()
                 .all(|id| valid_session_id(id) && sessions.insert(id))
+            || !profile.avatar.as_deref().is_none_or(valid_key)
+            || !profile.provider.as_deref().is_none_or(valid_key)
             || profile
                 .home_session_id
                 .as_ref()
@@ -171,24 +199,62 @@ impl BotStore {
                 .ok_or_else(invalid)
         };
         match edit {
-            BotEdit::Upsert { id, name, purpose } => {
+            BotEdit::Upsert {
+                id,
+                name,
+                purpose,
+                avatar,
+                provider,
+            } => {
                 let name = name.trim().to_owned();
                 let purpose = purpose.trim().to_owned();
                 if let Some(id) = id {
                     let index = find(&bots, &id)?;
                     bots[index].name = name;
                     bots[index].purpose = purpose;
+                    bots[index].avatar = avatar;
+                    bots[index].provider = provider;
+                    bots[index].shares_purpose = Some(true);
                 } else {
                     bots.push(BotProfile {
                         id: Uuid::new_v4().to_string(),
                         name,
                         purpose,
-                        archived: false,
-                        session_ids: Vec::new(),
-                        home_session_id: None,
-                        worktrees_by_session: BTreeMap::new(),
+                        avatar,
+                        provider,
+                        shares_purpose: Some(true),
+                        ..Default::default()
                     });
                 }
+            }
+            BotEdit::Pin(id, pinned) => {
+                let index = find(&bots, &id)?;
+                bots[index].pinned = pinned;
+            }
+            BotEdit::SharePurpose(id, shares) => {
+                let index = find(&bots, &id)?;
+                bots[index].shares_purpose = Some(shares);
+            }
+            BotEdit::Move { id, up } => {
+                let index = find(&bots, &id)?;
+                let shown = |bot: &BotProfile| !bot.archived && bot.pinned == bots[index].pinned;
+                let neighbor = if up {
+                    bots[..index].iter().rposition(shown)
+                } else {
+                    bots[index + 1..]
+                        .iter()
+                        .position(shown)
+                        .map(|offset| index + 1 + offset)
+                };
+                if let Some(neighbor) = neighbor {
+                    bots.swap(index, neighbor);
+                }
+            }
+            BotEdit::Delete(id) => {
+                if !bots.iter().any(|bot| bot.id == id) {
+                    return Err(invalid());
+                }
+                bots.retain(|bot| bot.id != id);
             }
             BotEdit::Archive(id) => {
                 let index = find(&bots, &id)?;
@@ -208,11 +274,13 @@ impl BotStore {
                 {
                     return Err(invalid());
                 }
-                bots[index].session_ids.push(session);
+                bots[index].session_ids.push(session.clone());
+                bots[index].own_session_ids.push(session);
             }
             BotEdit::Unlink { bot, session } => {
                 let index = find(&bots, &bot)?;
                 bots[index].session_ids.retain(|id| id != &session);
+                bots[index].own_session_ids.retain(|id| id != &session);
                 if bots[index].home_session_id.as_ref() == Some(&session) {
                     bots[index].home_session_id = None;
                 }
@@ -249,6 +317,10 @@ impl BotStore {
                     return Err(invalid());
                 }
                 bots = read(&self.directory.join(CLASSIC_FILE))?;
+                // Classic keeps using these, so they are not this copy's to archive.
+                for bot in &mut bots {
+                    bot.own_session_ids.clear();
+                }
             }
         }
         validate(&bots)?;
@@ -267,67 +339,126 @@ impl BotStore {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A Host conversation as the Bots section shows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BotSession {
     pub id: String,
     pub title: String,
+    pub revision: u64,
+    pub pinned: bool,
+    pub archived: bool,
+    pub working: bool,
+    pub waiting: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BotPresence {
+    NeedsYou,
+    Working,
+    #[default]
+    Idle,
 }
 
 impl BotProfile {
-    /// Home navigation is an explicit link to one active Host session.
-    pub fn active_home<'a>(&self, sessions: &'a [BotSession]) -> Option<&'a BotSession> {
-        let id = self.home_session_id.as_ref()?;
-        if self.archived || !self.session_ids.contains(id) {
-            return None;
+    /// Home is the conversation the user chose, or else the first one.
+    pub fn home(&self) -> Option<&str> {
+        self.home_session_id
+            .as_ref()
+            .filter(|id| self.session_ids.contains(id))
+            .or(self.session_ids.first())
+            .map(String::as_str)
+    }
+
+    pub fn needs_purpose_choice(&self) -> bool {
+        self.shares_purpose.is_none() && !self.purpose.trim().is_empty()
+    }
+
+    pub fn shared_purpose(&self) -> &str {
+        if self.shares_purpose == Some(true) {
+            &self.purpose
+        } else {
+            ""
         }
-        let mut exact = sessions.iter().filter(|session| &session.id == id);
-        let home = exact.next()?;
-        exact.next().is_none().then_some(home)
+    }
+
+    pub fn presence(&self, sessions: &[BotSession]) -> BotPresence {
+        let mut own = sessions
+            .iter()
+            .filter(|row| !row.archived && self.session_ids.contains(&row.id));
+        if own.clone().any(|row| row.waiting) {
+            BotPresence::NeedsYou
+        } else if own.any(|row| row.working) {
+            BotPresence::Working
+        } else {
+            BotPresence::Idle
+        }
     }
 }
 
-pub fn should_clear_bot_creation(
-    pending_bot: &str,
-    pending_session: &str,
-    profiles: &[BotProfile],
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BotSort {
+    #[default]
+    Manual,
+    Attention,
+    Name,
+}
+
+/// Pinned Bots always come first. The rest of the order is the chosen one.
+pub fn list_bots<'a>(
+    bots: &'a [BotProfile],
     sessions: &[BotSession],
-) -> bool {
-    let Some(bot) = profiles.iter().find(|profile| profile.id == pending_bot) else {
-        return true;
-    };
-    if bot.archived {
-        return true;
+    sort: BotSort,
+    query: &str,
+    archived: bool,
+) -> Vec<&'a BotProfile> {
+    let query = query.trim().to_lowercase();
+    let mut shown: Vec<_> = bots
+        .iter()
+        .filter(|bot| archived || !bot.archived)
+        .filter(|bot| {
+            query.is_empty()
+                || bot.name.to_lowercase().contains(&query)
+                || bot.purpose.to_lowercase().contains(&query)
+                || sessions.iter().any(|row| {
+                    bot.session_ids.contains(&row.id) && row.title.to_lowercase().contains(&query)
+                })
+        })
+        .collect();
+    match sort {
+        BotSort::Manual => {}
+        BotSort::Attention => shown.sort_by_key(|bot| bot.presence(sessions)),
+        BotSort::Name => shown.sort_by_key(|bot| bot.name.to_lowercase()),
     }
-    bot.session_ids.iter().any(|id| id == pending_session)
-        && sessions.iter().any(|session| session.id == pending_session)
+    shown.sort_by_key(|bot| (bot.archived, !bot.pinned));
+    shown
 }
 
-pub fn active_bot_sessions(value: &serde_json::Value) -> io::Result<Vec<BotSession>> {
+pub fn bot_chats(value: &serde_json::Value) -> io::Result<Vec<BotSession>> {
     let items = value["items"].as_array().ok_or_else(invalid)?;
-    if items.len() > 512 {
-        return Err(invalid());
-    }
     let mut seen = HashSet::new();
-    let mut sessions = Vec::new();
+    let mut sessions = Vec::with_capacity(items.len());
     for item in items {
-        let record = &item["record"];
+        let (record, live) = (&item["record"], &item["live"]);
         let id = record["id"]
             .as_str()
             .filter(|id| valid_session_id(id))
             .ok_or_else(invalid)?;
-        let title = record["title"]
-            .as_str()
-            .filter(|title| title.len() <= 256)
-            .ok_or_else(invalid)?;
+        let title = record["title"].as_str().ok_or_else(invalid)?;
         if !seen.insert(id) {
             return Err(invalid());
         }
-        if record["archived"] == false {
-            sessions.push(BotSession {
-                id: id.to_owned(),
-                title: title.to_owned(),
-            });
-        }
+        sessions.push(BotSession {
+            id: id.to_owned(),
+            title: title.to_owned(),
+            revision: record["revision"].as_u64().unwrap_or_default(),
+            pinned: record["pinned"] == true,
+            archived: record["archived"] == true,
+            working: matches!(
+                live["phase"].as_str(),
+                Some("starting" | "queued" | "running" | "cancelling")
+            ),
+            waiting: live["pendingApprovals"].as_u64().unwrap_or_default() > 0,
+        });
     }
     Ok(sessions)
 }
@@ -371,6 +502,8 @@ mod tests {
             id: None,
             name: name.into(),
             purpose: "Local notes".into(),
+            avatar: Some("bug".into()),
+            provider: Some("codex".into()),
         }
     }
 
@@ -449,15 +582,18 @@ mod tests {
                 "record":{"id":id,"title":"Same Display Name","archived":archived}
             })
         };
-        let sessions = active_bot_sessions(&serde_json::json!({"items":[
+        let sessions = bot_chats(&serde_json::json!({"items":[
             item(&a, false), item(&b, false), item(&c, true)
         ]}))
         .unwrap();
         assert_eq!(
-            sessions.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
-            vec![a.as_str(), b.as_str()]
+            sessions
+                .iter()
+                .map(|s| (s.id.as_str(), s.archived))
+                .collect::<Vec<_>>(),
+            [(a.as_str(), false), (b.as_str(), false), (c.as_str(), true)]
         );
-        assert!(active_bot_sessions(
+        assert!(bot_chats(
             &serde_json::json!({"items":[item(&a, false), item(&a, false)]})
         )
         .is_err());
@@ -515,10 +651,6 @@ mod tests {
         let bot = store.apply(new("Bot")).unwrap()[0].id.clone();
         let first = Uuid::new_v4().to_string();
         let second = Uuid::new_v4().to_string();
-        let make_session = |id: &str| BotSession {
-            id: id.into(),
-            title: "Same Name".into(),
-        };
         store
             .apply(BotEdit::Link {
                 bot: bot.clone(),
@@ -544,12 +676,7 @@ mod tests {
             })
             .unwrap();
         let profile = store.load().unwrap().pop().unwrap();
-        let both = [make_session(&first), make_session(&second)];
-        assert_eq!(profile.active_home(&both).unwrap().id, second);
-        assert!(profile.active_home(&both[..1]).is_none());
-        assert!(profile
-            .active_home(&[make_session(&second), make_session(&second)])
-            .is_none());
+        assert_eq!(profile.home(), Some(second.as_str()));
         let unlinked = store
             .apply(BotEdit::Unlink {
                 bot,
@@ -557,8 +684,7 @@ mod tests {
             })
             .unwrap();
         assert!(unlinked[0].home_session_id.is_none());
-        assert_eq!(unlinked[0].session_ids, &[first]);
-        assert!(unlinked[0].active_home(&both).is_none());
+        assert_eq!(unlinked[0].home(), Some(first.as_str()));
     }
 
     #[test]
@@ -634,51 +760,53 @@ mod tests {
     }
 
     #[test]
-    fn pending_bot_creation_clears_only_when_verified_linked_archived_or_removed() {
+    fn order_pins_search_and_deletion_keep_every_other_bot() {
         let directory = tempfile::tempdir().unwrap();
         let store = BotStore::new(directory.path().to_owned());
-        let bot_id = store.apply(new("Helper")).unwrap()[0].id.clone();
-        let session_id = Uuid::new_v4().to_string();
-        let other_id = Uuid::new_v4().to_string();
-        let profiles = store.load().unwrap();
-
-        // Missing from Host and unlinked: keep Retry/Cancel available.
-        assert!(!should_clear_bot_creation(&bot_id, &session_id, &profiles, &[]));
-        // Verified on Host but not yet linked to the Bot: keep Retry so linking is not lost.
-        let verified = vec![BotSession {
-            id: session_id.clone(),
-            title: "Created".into(),
-        }];
-        assert!(!should_clear_bot_creation(
-            &bot_id,
-            &session_id,
-            &profiles,
-            &verified
-        ));
-        // Linked locally but not yet verified on Host: keep pending.
-        let linked = store
+        for name in ["Zed", "Amy", "Max"] {
+            store.apply(new(name)).unwrap();
+        }
+        let ids: Vec<_> = store
+            .load()
+            .unwrap()
+            .into_iter()
+            .map(|bot| bot.id)
+            .collect();
+        let chat = Uuid::new_v4().to_string();
+        store
             .apply(BotEdit::Link {
-                bot: bot_id.clone(),
-                session: session_id.clone(),
+                bot: ids[1].clone(),
+                session: chat.clone(),
             })
             .unwrap();
-        assert!(!should_clear_bot_creation(&bot_id, &session_id, &linked, &[]));
-        assert!(!should_clear_bot_creation(
-            &bot_id,
-            &other_id,
-            &linked,
-            &verified
-        ));
-        // Verified on Host AND linked to the Bot: clear pending lock.
-        assert!(should_clear_bot_creation(
-            &bot_id,
-            &session_id,
-            &linked,
-            &verified
-        ));
-        // Archiving or deleting the Bot clears its pending creation lock.
-        let archived = store.apply(BotEdit::Archive(bot_id.clone())).unwrap();
-        assert!(should_clear_bot_creation(&bot_id, &other_id, &archived, &[]));
-        assert!(should_clear_bot_creation("missing-bot", &session_id, &archived, &[]));
+        store.apply(BotEdit::Pin(ids[2].clone(), true)).unwrap();
+        // A pinned Bot has no unpinned neighbor to trade places with.
+        let move_up = |id: &String| BotEdit::Move {
+            id: id.clone(),
+            up: true,
+        };
+        store.apply(move_up(&ids[2])).unwrap();
+        let bots = store.load().unwrap();
+        let rows = [BotSession {
+            id: chat,
+            title: "Fix login".into(),
+            waiting: true,
+            ..Default::default()
+        }];
+        let names = |bots: &[BotProfile], sort, query| {
+            list_bots(bots, &rows, sort, query, false)
+                .iter()
+                .map(|bot| bot.name.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(&bots, BotSort::Manual, ""), ["Max", "Zed", "Amy"]);
+        assert_eq!(names(&bots, BotSort::Name, ""), ["Max", "Amy", "Zed"]);
+        assert_eq!(names(&bots, BotSort::Attention, ""), ["Max", "Amy", "Zed"]);
+        assert_eq!(names(&bots, BotSort::Manual, "LOGIN"), ["Amy"]);
+        let moved = store.apply(move_up(&ids[1])).unwrap();
+        assert_eq!(names(&moved, BotSort::Manual, ""), ["Max", "Amy", "Zed"]);
+        let left = store.apply(BotEdit::Delete(ids[1].clone())).unwrap();
+        assert_eq!(names(&left, BotSort::Manual, ""), ["Max", "Zed"]);
+        assert!(store.apply(BotEdit::Delete(ids[1].clone())).is_err());
     }
 }

@@ -32,6 +32,8 @@ fn native_bots_mode_hidden_dock() {
             id: None,
             name: "Local fixture".into(),
             purpose: "A local-only note".into(),
+            avatar: None,
+            provider: None,
         })
         .unwrap();
     let bot_id = saved[0].id.clone();
@@ -88,6 +90,7 @@ fn native_bots_mode_hidden_dock() {
                 .update(cx, |_, window, _| window.resize(size(px(720.), px(680.))))
                 .expect("resize hidden Bots dock window");
             cx.spawn(async move |cx| {
+                let mut asked = false;
                 let deadline = Instant::now() + Duration::from_secs(15);
                 while Instant::now() < deadline {
                     cx.background_executor()
@@ -100,57 +103,32 @@ fn native_bots_mode_hidden_dock() {
                             if panel.read(cx).bots.busy {
                                 return None;
                             }
-                            panel.update(cx, |panel, cx| {
+                            let verified = panel.update(cx, |panel, cx| {
+                                if asked {
+                                    // The missing Host is explained; no other chat opens.
+                                    return Some(
+                                        panel.bots.error
+                                            == Some("Could not open the chat. Select the Bot to try again.")
+                                            && panel.selected.is_none()
+                                            && panel.mode == Mode::Bots
+                                            && panel.pending_send.is_none(),
+                                    );
+                                }
                                 let initial = !panel.open
-                                    && !panel.exact_bot_selection
                                     && panel.bots.ready
                                     && panel.bots.profiles.len() == 1
-                                    && panel.bots.profiles[0].name == "Local fixture"
-                                    && panel.bots.profiles[0].purpose == "A local-only note"
-                                    && panel.bots.sessions.is_empty()
+                                    && panel.bots.profiles[0].home() == Some(home)
                                     && panel.selected.is_none();
-                                if !initial {
-                                    return;
+                                panel.run_bot_command(BotCommand::Details(bot_id.clone()), cx);
+                                if !initial || !panel.open || panel.mode != Mode::Bots {
+                                    return Some(false);
                                 }
-                                panel.open_projects_sidebar_bot(None, cx);
-                                if !panel.open || panel.mode != Mode::Bots || panel.bots.editor.is_none() {
-                                    return;
-                                }
-                                panel.bots.editor = None;
-                                panel.bots.sessions = vec![BotSession {
-                                    id: neighbor.into(),
-                                    title: "Same name".into(),
-                                }];
-                                panel.open_projects_sidebar_bot(Some(&bot_id), cx);
-                                if panel.mode != Mode::Bots || panel.selected.is_some() {
-                                    return;
-                                }
-                                panel.expanded = true;
-                                cx.notify();
+                                asked = true;
+                                panel.run_bot_command(BotCommand::Open(bot_id.clone()), cx);
+                                None
                             });
                             window.draw(cx).clear(cx);
-                            let verified = panel.update(cx, |panel, cx| {
-                                if panel.mode != Mode::Bots
-                                    || panel.selected.is_some()
-                                    || panel.bots.selected_bot.as_deref() != Some(bot_id.as_str())
-                                {
-                                    return false;
-                                }
-                                panel.bots.sessions.push(BotSession {
-                                    id: home.into(),
-                                    title: "Same name".into(),
-                                });
-                                panel.open = false;
-                                panel.mode = Mode::Sessions;
-                                panel.open_projects_sidebar_bot(Some(&bot_id), cx);
-                                panel.mode == Mode::Chat
-                                    && panel.open
-                                    && panel.pending_send.is_none()
-                                    && panel.bots.creation.is_none()
-                                    && panel.exact_bot_selection
-                                    && panel.selected.as_deref() == Some(home)
-                            });
-                            Some(verified)
+                            verified
                         })
                         .expect("render hidden Bots mode");
                     if let Some(ready) = ready {
@@ -167,6 +145,6 @@ fn native_bots_mode_hidden_dock() {
     assert_eq!(
         *result.borrow(),
         Some(true),
-        "The sidebar must leave the dock closed until clicked and open only the exact available Home Chat"
+        "The sidebar must leave the dock closed until clicked and never open another chat instead of Home"
     );
 }

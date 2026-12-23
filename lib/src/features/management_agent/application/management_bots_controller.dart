@@ -141,18 +141,23 @@ class ManagementBotsController extends ChangeNotifier {
     return bot;
   }
 
+  /// The default Agent of the user comes first when it can be used.
   Future<List<String>> availableProviders() async {
     final rows = await _client.providers();
-    return {
+    final available = {
       for (final row in rows)
         if (row['available'] == true && row['provider'] is String)
           row['provider']! as String,
     }.toList()..sort();
+    final chosen = (await _preferences())['defaultProvider'];
+    if (available.remove(chosen)) available.insert(0, chosen! as String);
+    return available;
   }
 
   /// Creates the Bot together with its own Home and returns the Home ID.
   Future<String?> create(ManagementBotDraft draft) => _serial(
     () async {
+      final home = const Uuid().v4();
       final bot = ManagementBot(
         id: const Uuid().v4(),
         name: draft.name.trim(),
@@ -161,7 +166,9 @@ class ManagementBotsController extends ChangeNotifier {
         provider: draft.provider,
         // Reserved before the request, so an interrupted creation continues
         // with the same conversation when the Bot is opened.
-        sessionIds: [const Uuid().v4()],
+        sessionIds: [home],
+        ownSessionIds: [home],
+        sharesPurpose: true,
       );
       await _save([bot, ..._bots]);
       return _prepareChat(bot, bot.sessionIds.first);
@@ -177,6 +184,7 @@ class ManagementBotsController extends ChangeNotifier {
             purpose: draft.purpose.trim(),
             avatar: draft.avatar,
             provider: draft.provider,
+            sharesPurpose: true,
           ),
         );
         for (final chat in bot.sessionIds) {
@@ -191,7 +199,10 @@ class ManagementBotsController extends ChangeNotifier {
     () async {
       var bot = _find(id);
       if (bot.sessionIds.isEmpty) {
-        bot = await _update(bot.copyWith(sessionIds: [const Uuid().v4()]));
+        final home = const Uuid().v4();
+        bot = await _update(
+          bot.copyWith(sessionIds: [home], ownSessionIds: [home]),
+        );
       }
       return _prepareChat(bot, bot.sessionIds.first);
     },
@@ -210,7 +221,10 @@ class ManagementBotsController extends ChangeNotifier {
       final bot = _find(id);
       final chat = const Uuid().v4();
       final next = await _update(
-        bot.copyWith(sessionIds: [...bot.sessionIds, chat]),
+        bot.copyWith(
+          sessionIds: [...bot.sessionIds, chat],
+          ownSessionIds: [...bot.ownSessionIds, chat],
+        ),
       );
       return _prepareChat(next, chat, title: 'New session');
     },
@@ -232,10 +246,7 @@ class ManagementBotsController extends ChangeNotifier {
     final known = _chats[id];
     if (known == null) {
       final provider = await _providerFor(bot);
-      final preferences = await _client.preferences();
-      final values = preferences['preferences'] is Map
-          ? managementJson(preferences['preferences'])
-          : const <String, Object?>{};
+      final values = await _preferences();
       final result = await _client.createSession(
         id: id,
         provider: provider,
@@ -253,6 +264,13 @@ class ManagementBotsController extends ChangeNotifier {
     }
     await _instruct(bot, id);
     return id;
+  }
+
+  Future<Map<String, Object?>> _preferences() async {
+    final result = await _client.preferences();
+    return result['preferences'] is Map
+        ? managementJson(result['preferences'])
+        : const {};
   }
 
   Future<String> _providerFor(ManagementBot bot) async {
@@ -279,7 +297,7 @@ class ManagementBotsController extends ChangeNotifier {
         id: id,
         botId: bot.id,
         name: bot.name,
-        purpose: bot.purpose,
+        purpose: bot.sharedPurpose,
       );
     } catch (_) {
       _error = 'The purpose of this Bot could not be shared with its Agent. Restart Alera and open the Bot again.';
@@ -319,17 +337,19 @@ class ManagementBotsController extends ChangeNotifier {
   Future<void> removeChat(String id, String chat) => _serial(() async {
     final bot = _find(id);
     await _readChats();
-    await _archiveOnHost([chat]);
+    await _archiveOnHost(bot, [chat]);
     await _update(
       bot.copyWith(
         sessionIds: [...bot.sessionIds]..remove(chat),
+        ownSessionIds: [...bot.ownSessionIds]..remove(chat),
         worktreesBySession: {...bot.worktreesBySession}..remove(chat),
       ),
     );
   }, 'Could not remove the chat. Wait for its current reply, then try again.');
 
-  Future<void> _archiveOnHost(Iterable<String> ids) async {
-    for (final id in ids) {
+  /// Conversations that were only linked to the Bot stay as they are.
+  Future<void> _archiveOnHost(ManagementBot bot, Iterable<String> ids) async {
+    for (final id in ids.where(bot.ownSessionIds.contains)) {
       final known = _chats[id];
       if (known != null && !known.archived) {
         await _setChat(known, archived: true);
@@ -341,7 +361,7 @@ class ManagementBotsController extends ChangeNotifier {
     () async {
       final bot = _find(id);
       if (bot.sessionIds.isNotEmpty) await _readChats();
-      await _archiveOnHost(bot.sessionIds);
+      await _archiveOnHost(bot, bot.sessionIds);
       await _save([
         for (final item in _bots)
           if (item.id != id) item,
@@ -355,6 +375,12 @@ class ManagementBotsController extends ChangeNotifier {
       _serial(() async {
         await _update(_find(id).copyWith(archived: archived));
       }, 'Could not change the Bot archive state.');
+
+  /// Answers the one-time question for a Bot saved by an earlier version.
+  Future<void> setSharesPurpose(String id, {required bool shares}) =>
+      _serial(() async {
+        await _update(_find(id).copyWith(sharesPurpose: shares));
+      }, 'Could not save the Bot.');
 
   Future<void> setPinned(String id, {required bool pinned}) =>
       _serial(() async {

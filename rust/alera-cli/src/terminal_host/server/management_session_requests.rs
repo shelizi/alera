@@ -523,4 +523,66 @@ mod tests {
             json!([])
         );
     }
+    #[tokio::test]
+    async fn bot_instructions_are_written_for_one_known_session_from_the_desktop_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, _) = ClientHandle::test_channels();
+        let (phone, _) = ClientHandle::test_channels();
+        let mut actor = test_actor(
+            &dir,
+            HashMap::from([
+                (1, super::super::ClientState::local(app, true)),
+                (2, mobile_client(phone, "phone")),
+            ]),
+            HashMap::new(),
+        )
+        .await;
+        let session = uuid::Uuid::new_v4().to_string();
+        let bot = uuid::Uuid::new_v4().to_string();
+        const METHOD: &str = "managementAgent.setSessionInstructions";
+        let write =
+            json!({"managementSessionId":session,"botId":bot,"name":"Scout","purpose":"Watch CI"});
+        let folder = actor
+            .runtime_dir
+            .join(format!("management-agent-{session}"));
+        // The conversation must exist first.
+        assert!(actor
+            .handle_management_agent_request(1, METHOD, &write)
+            .await
+            .is_err());
+        assert!(!folder.exists());
+        actor
+            .handle_management_agent_request(
+                1,
+                "managementAgent.createSession",
+                &json!({"managementSessionId":session,"provider":"claude","title":"Scout"}),
+            )
+            .await
+            .unwrap();
+        assert!(actor
+            .handle_management_agent_request(2, METHOD, &write)
+            .await
+            .is_err());
+        let mut unknown = write.clone();
+        unknown["path"] = json!("elsewhere");
+        let mut foreign = write.clone();
+        foreign["botId"] = json!("../escape");
+        for refused in [unknown, foreign] {
+            assert!(actor
+                .handle_management_agent_request(1, METHOD, &refused)
+                .await
+                .is_err());
+        }
+        assert!(!folder.exists());
+        assert_eq!(
+            actor
+                .handle_management_agent_request(1, METHOD, &write)
+                .await
+                .unwrap(),
+            json!({"saved":true})
+        );
+        let text = std::fs::read_to_string(folder.join("AGENTS.md")).unwrap();
+        assert!(text.contains("Watch CI"));
+        assert!(!actor.management_agent.is_active());
+    }
 }

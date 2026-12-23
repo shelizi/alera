@@ -73,43 +73,17 @@ impl NativeManagementPanel {
                 ),
             );
         }
-        if phase_active(phase) {
-            if let Some(scope) = scope.clone() {
-                header = header.child(
-                    localized_action(
-                        self.locale,
-                        "management-stop",
-                        if phase == "stopping" {
-                            "Stopping…"
-                        } else {
-                            "Stop"
-                        },
-                        enabled && phase != "stopping",
-                    )
-                    .on_click(cx.listener(move |panel, _, _, cx| {
-                        panel.scoped(scope.clone(), "stop", json!({}), cx)
-                    })),
-                );
-            }
-        } else {
+        if phase == "failed" {
             let target = id.clone();
-            let can_start = enabled
-                && !archived
-                && self.view["recoveryRequired"] != true
-                && (record["launchAttempted"] != true || self.view["canResume"] == true);
             header = header.child(
                 localized_action(
                     self.locale,
-                    "management-start",
-                    if record["nativeSessionId"].is_string() {
-                        "Resume"
-                    } else {
-                        "Start"
-                    },
-                    can_start,
+                    "management-try-again",
+                    "Try Again",
+                    self.can_start(),
                 )
                 .on_click(cx.listener(move |panel, _, _, cx| {
-                    if panel.selected.as_deref() == Some(target.as_str()) && panel.fresh {
+                    if panel.selected.as_deref() == Some(target.as_str()) && panel.can_start() {
                         panel.request(
                             "startSession",
                             json!({"managementSessionId":target}),
@@ -356,19 +330,12 @@ impl NativeManagementPanel {
                     .child(self.t("Adapter cannot resume the original conversation.")),
             );
         }
-        if phase == "stopping" {
-            chat = chat.child(
-                div()
-                    .text_xs()
-                    .child(self.t("Closing adapter and preserving the original conversation…")),
-            );
-        }
         if !phase_active(phase)
             && live["shutdownOutcome"].is_string()
             && live["shutdownOutcome"] != "graceful"
         {
             chat = chat.child(div().text_xs().child(self.tf(
-                "Adapter exit was not confirmed graceful: {outcome}. Native history may be incomplete; Resume uses the original session only.",
+                "Adapter exit was not confirmed graceful: {outcome}. Native history may be incomplete; Your next message uses the original session only.",
                 &[("outcome", &self.t(adapter_exit_label(&live["shutdownOutcome"])))]
             )));
         }
@@ -378,9 +345,9 @@ impl NativeManagementPanel {
         {
             chat = chat.child(div().text_xs().child(self.t(
                 if live["failureStage"] == "sessionLoad" {
-                    "Original session could not be loaded. Saved history is retained; Resume retries only that conversation."
+                    "Original session could not be loaded. Saved history is retained; Try Again retries only that conversation."
                 } else {
-                    "The original session is retained. Resume retries only that conversation."
+                    "The original session is retained. Try Again retries only that conversation."
                 }
             )));
         }

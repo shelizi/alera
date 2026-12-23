@@ -132,6 +132,9 @@ pub(super) struct NativeManagementPanel {
     markdown_highlighting: bool,
     markdown_pending: bool,
     focus_new_draft: Option<String>,
+    /// The selected chat whose Agent should get ready before a message is sent.
+    warm_start_due: Option<String>,
+    warm_started: Option<String>,
     local: HashMap<String, LocalSession>,
     title: Entity<QuickOpenInput>,
     search: Entity<QuickOpenInput>,
@@ -202,7 +205,7 @@ fn phase_label(phase: &str) -> &str {
         "running" => "Working",
         "cancelling" => "Cancelling",
         "stopping" => "Stopping",
-        "stopped" => "Stopped",
+        "stopped" => "Idle",
         "failed" => "Failed",
         _ => "Loading",
     }
@@ -287,6 +290,7 @@ impl NativeManagementPanel {
                     .update(cx, |panel, cx| {
                         panel.refresh_attention(cx);
                         panel.refresh(cx);
+                        panel.refresh_bot_presence(cx);
                     })
                     .is_err()
                 {
@@ -326,6 +330,8 @@ impl NativeManagementPanel {
             markdown_highlighting: false,
             markdown_pending: false,
             focus_new_draft: None,
+            warm_start_due: None,
+            warm_started: None,
             local: HashMap::new(),
             title,
             search,
@@ -454,7 +460,17 @@ impl NativeManagementPanel {
         draft.update(cx, |input, cx| {
             input.set_placeholder(management_tr(self.locale, "Ask Management Agent..."), cx)
         });
-        cx.observe(&draft, |_, _, cx| cx.notify()).detach();
+        let writing = id.to_owned();
+        cx.observe(&draft, move |panel, draft, cx| {
+            if panel.selected.as_ref() == Some(&writing)
+                && panel.warm_started.as_ref() != Some(&writing)
+                && !draft.read(cx).query().is_empty()
+            {
+                panel.warm_start_due = Some(writing.clone());
+            }
+            cx.notify()
+        })
+        .detach();
         let history_list = gpui::ListState::new(0, gpui::ListAlignment::Bottom, px(96.));
         history_list.set_follow_mode(gpui::FollowMode::Tail);
         self.local.insert(
@@ -498,6 +514,8 @@ impl NativeManagementPanel {
                 self.ensure_local(id, cx);
             }
             self.selected = id;
+            self.warm_start_due = None;
+            self.warm_started = None;
             self.epoch = self.epoch.wrapping_add(1);
             self.fresh = false;
             self.set_view(Value::Null);
@@ -823,6 +841,7 @@ impl NativeManagementPanel {
                         }
                         if !poll.history_failed {
                             panel.maybe_send_pending(cx);
+                            panel.maybe_warm_start(cx);
                         }
                     }
                     Err(_) => {
@@ -1215,9 +1234,36 @@ impl NativeManagementPanel {
             && local.draft.read(cx).query().len() <= 65536
             && (phase == "ready"
                 || (phase == "starting" && self.scope().is_some())
-                || (matches!(phase, "stopped" | "failed")
-                    && self.view["recoveryRequired"] != true
-                    && (record["launchAttempted"] != true || self.view["canResume"] == true)))
+                || self.can_start())
+    }
+    /// The Host closes idle Agents on its own; the original conversation can
+    /// continue unless its adapter is unable to load it.
+    fn can_start(&self) -> bool {
+        let record = &self.view["record"];
+        self.fresh
+            && !self.busy
+            && record["archived"] != true
+            && matches!(self.view["live"]["phase"].as_str(), Some("stopped" | "failed"))
+            && self.view["recoveryRequired"] != true
+            && (record["launchAttempted"] != true || self.view["canResume"] == true)
+    }
+    fn maybe_warm_start(&mut self, cx: &mut Context<Self>) {
+        if self.warm_start_due.is_none() || self.pending_send.is_some() || !self.fresh || self.busy
+        {
+            return;
+        }
+        let due = self.warm_start_due.take();
+        // A failed start is only repeated when the user asks for it.
+        if due != self.selected || self.view["live"]["phase"] != "stopped" || !self.can_start() {
+            return;
+        }
+        self.warm_started = due.clone();
+        self.request(
+            "startSession",
+            json!({"managementSessionId":due}),
+            |_, _, _| {},
+            cx,
+        );
     }
     fn submit_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_submit(cx) {
@@ -1959,9 +2005,9 @@ impl Workbench {
             });
             // Management polling often repaints its own dock. Propagate only
             // real changes to the compact shared Bot index.
-            let mut sidebar = panel.read(cx).projects_bots_snapshot();
+            let mut sidebar = panel.read(cx).projects_bots_snapshot(cx);
             cx.observe(&panel, move |_, panel, cx| {
-                let next = panel.read(cx).projects_bots_snapshot();
+                let next = panel.read(cx).projects_bots_snapshot(cx);
                 if next != sidebar {
                     sidebar = next;
                     cx.notify();
