@@ -39,6 +39,13 @@ impl GraphCommitView for GraphCommit {
     fn parents(&self) -> &[String] { &self.parents }
 }
 
+/// Reserved palette IDs of the checked-out branch and its upstream. All other
+/// lanes rotate through the remaining colors.
+pub const CURRENT_LANE_COLOR: u32 = u32::MAX;
+pub const UPSTREAM_LANE_COLOR: u32 = u32::MAX - 1;
+/// Branch tips, by commit ID, whose line keeps a reserved color.
+pub type LaneTints = HashMap<String, u32>;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GraphEdgeKind {
     Through,
@@ -158,17 +165,18 @@ pub(crate) fn layout_git_graph_for_render(commits: &[GraphCommit]) -> Result<Git
 
 #[cfg(test)]
 pub(crate) fn layout_git_graph_for_render_cancellable(commits: &[GraphCommit], cancelled: impl Fn() -> bool) -> Result<GitGraphLayout, GraphLayoutError> {
-    layout_git_graph_for_render_incremental(commits, None, cancelled).map(|(graph, _)| graph)
+    layout_git_graph_for_render_incremental(commits, &LaneTints::new(), None, cancelled).map(|(graph, _)| graph)
 }
 
 /// Caller verifies the exact OID and parent sequence of the reused prefix.
 /// Returns only newly computed rows and a checkpoint for the complete page.
 pub(crate) fn layout_git_graph_for_render_incremental(
     commits: &[impl GraphCommitView],
+    tints: &LaneTints,
     previous: Option<&GraphLayoutContinuation>,
     cancelled: impl Fn() -> bool,
 ) -> Result<(GitGraphLayout, GraphLayoutContinuation), GraphLayoutError> {
-    layout_git_graph_with_resume(commits, false, MAX_GRAPH_LAYOUT_CELLS, previous, cancelled)
+    layout_git_graph_with_resume(commits, false, MAX_GRAPH_LAYOUT_CELLS, tints, previous, cancelled)
 }
 
 /// Borrow exact commit IDs, reuse the row-local index and two live-lane
@@ -180,13 +188,14 @@ fn layout_git_graph_with_budget(commits: &[GraphCommit], text: bool, budget: usi
 }
 
 fn layout_git_graph_with_budget_cancellable(commits: &[GraphCommit], text: bool, budget: usize, cancelled: impl Fn() -> bool) -> Result<GitGraphLayout, GraphLayoutError> {
-    layout_git_graph_with_resume(commits, text, budget, None, cancelled).map(|(graph, _)| graph)
+    layout_git_graph_with_resume(commits, text, budget, &LaneTints::new(), None, cancelled).map(|(graph, _)| graph)
 }
 
 fn layout_git_graph_with_resume(
     commits: &[impl GraphCommitView],
     text: bool,
     budget: usize,
+    tints: &LaneTints,
     previous: Option<&GraphLayoutContinuation>,
     cancelled: impl Fn() -> bool,
 ) -> Result<(GitGraphLayout, GraphLayoutContinuation), GraphLayoutError> {
@@ -248,11 +257,12 @@ fn layout_git_graph_with_resume(
             if live.len() >= MAX_GRAPH_LANES {
                 return Err(GraphLayoutError::TooManyLanes);
             }
-            live.push((oid, next_color));
-            next_color += 1;
+            let color = tints.get(oid).copied().unwrap_or_else(|| { next_color += 1; next_color - 1 });
+            live.push((oid, color));
             (live.len() - 1, false)
         };
-        let node_color = live[node_lane].1;
+        // A branch tip on another line starts its own color from here down.
+        let node_color = tints.get(oid).copied().unwrap_or(live[node_lane].1);
 
         // Already pending parents keep their original position and color.
         // Insert only missing parents, in Git's exact parent order, in the
@@ -265,6 +275,8 @@ fn layout_git_graph_with_resume(
                 }
                 let color = if parent_index == 0 {
                     node_color
+                } else if let Some(color) = tints.get(parent.as_str()) {
+                    *color
                 } else {
                     let color = next_color;
                     next_color += 1;
@@ -289,7 +301,7 @@ fn layout_git_graph_with_resume(
         };
         max_lanes = max_lanes.max(live.len()).max(after);
 
-        let (edges, after_colors) = if parent_ids.len() == 1 && inserted.len() == 1 {
+        let (edges, after_colors) = if parent_ids.len() == 1 && inserted.len() == 1 && inserted[0].1 == live[node_lane].1 {
             // The only parent replaces the node in the same slot and inherits
             // its color. Every other pending lane is unchanged. Reuse exact
             // geometry and update just this entry rather than rebuilding all
@@ -425,6 +437,19 @@ fn render_connectors(edges: &[GraphEdge], max_lanes: usize) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_branch_tip_colors_its_line_from_there_down() {
+        let commit = |oid: &str, parents: &[&str]| GraphCommit { oid: oid.into(), parents: parents.iter().map(|id| (*id).into()).collect() };
+        let commits = [commit("d", &["c", "side"]), commit("c", &["b"]), commit("side", &["b"]), commit("b", &["a"]), commit("a", &[])];
+        let tints = LaneTints::from([("d".into(), CURRENT_LANE_COLOR), ("c".into(), UPSTREAM_LANE_COLOR)]);
+        let (graph, _) = layout_git_graph_for_render_incremental(&commits, &tints, None, || false).unwrap();
+        assert_eq!(graph.rows[0].node_color, CURRENT_LANE_COLOR);
+        assert_eq!(*graph.rows[1].lane_colors_before, [CURRENT_LANE_COLOR, 0]);
+        assert_eq!(graph.rows[1].node_color, UPSTREAM_LANE_COLOR);
+        assert_eq!(*graph.rows[1].lane_colors_after, [UPSTREAM_LANE_COLOR, 0]);
+        assert_eq!(graph.rows[4].node_color, UPSTREAM_LANE_COLOR);
+    }
+
     fn c(oid: &str, parents: &[&str]) -> GraphCommit {
         GraphCommit {
             oid: oid.to_owned(),
@@ -435,18 +460,18 @@ mod tests {
     #[test]
     fn resumed_layout_retains_budget_and_prior_order_validation() {
         let commits = [c("a", &["b"]), c("b", &["c"]), c("c", &[])];
-        let (_, checkpoint) = layout_git_graph_with_resume(&commits[..1], false, 5, None, || false).unwrap();
+        let (_, checkpoint) = layout_git_graph_with_resume(&commits[..1], false, 5, &LaneTints::new(), None, || false).unwrap();
         assert!(matches!(
-            layout_git_graph_with_resume(&commits, false, 5, Some(&checkpoint), || false),
+            layout_git_graph_with_resume(&commits, false, 5, &LaneTints::new(), Some(&checkpoint), || false),
             Err(GraphLayoutError::TooComplex)
         ));
         assert!(matches!(
-            layout_git_graph_for_render_incremental(&commits, Some(&checkpoint), || true),
+            layout_git_graph_for_render_incremental(&commits, &LaneTints::new(), Some(&checkpoint), || true),
             Err(GraphLayoutError::Cancelled)
         ));
         let wrong = [c("a", &["b"]), c("b", &["a"])];
         assert!(matches!(
-            layout_git_graph_for_render_incremental(&wrong, Some(&checkpoint), || false),
+            layout_git_graph_for_render_incremental(&wrong, &LaneTints::new(), Some(&checkpoint), || false),
             Err(GraphLayoutError::WrongCommitOrder)
         ));
     }
@@ -665,10 +690,10 @@ mod tests {
         assert_eq!(commits.len(), 32642);
         let started = std::time::Instant::now();
         let (prefix, checkpoint) = layout_git_graph_for_render_incremental(
-            &commits[..8192], None, || false,
+            &commits[..8192], &LaneTints::new(), None, || false,
         ).unwrap();
         let (suffix, finished) = layout_git_graph_for_render_incremental(
-            &commits, Some(&checkpoint), || false,
+            &commits, &LaneTints::new(), Some(&checkpoint), || false,
         ).unwrap();
         assert_eq!(prefix.rows.len() + suffix.rows.len(), commits.len());
         assert_eq!(suffix.max_lanes, 128);

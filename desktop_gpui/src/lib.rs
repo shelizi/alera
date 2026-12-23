@@ -54,6 +54,7 @@ pub mod git_graph_search;
 pub mod git_history;
 pub mod git_ignore;
 pub mod git_inspect;
+pub mod git_line_stats;
 pub mod git_merge_resolution;
 pub mod git_original_tabs;
 pub mod git_sidebar_layout;

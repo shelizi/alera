@@ -2,7 +2,7 @@
 //! Build topology once per history snapshot, then draw only visible rows.
 //! Searching retains full-history lane positions to avoid fabricated edges.
 
-use crate::git_graph_layout::{layout_git_graph_for_render_incremental, GraphCommitView, GraphLaneRow, GraphLayoutContinuation, GraphLayoutError};
+use crate::git_graph_layout::{layout_git_graph_for_render_incremental, GraphCommitView, GraphLaneRow, GraphLayoutContinuation, GraphLayoutError, LaneTints, CURRENT_LANE_COLOR, UPSTREAM_LANE_COLOR};
 use crate::git_graph_search::{GitGraphSearch,NormalizedCommitSearch};
 use crate::git_history::{
     GitCommitRow, GitHistorySnapshot, GitMergedBranchVisibility, GitGraphBoundary, MAX_HISTORY_PAGE,
@@ -216,6 +216,7 @@ pub struct PreparedGitGraph {
     pub topology_error: Option<String>,
     normalized_search:Vec<Option<Arc<NormalizedCommitSearch>>>,
     continuation: Option<GraphLayoutContinuation>,
+    tints: LaneTints,
 }
 
 /// One page's filter state, shared by both viewports. Equivalent parsed
@@ -335,6 +336,16 @@ pub fn loaded_git_graph_text<'a>(
     Some(text)
 }
 
+/// Classic paints the checked-out branch green and its upstream blue.
+fn lane_tints(history: &GitHistorySnapshot) -> LaneTints {
+    let mut tints = LaneTints::new();
+    if let Some(tracking) = &history.tracking { tints.insert(tracking.upstream_oid.clone(), UPSTREAM_LANE_COLOR); }
+    if let Some(head) = history.branches.iter().find(|branch| branch.current && !branch.remote) {
+        tints.insert(head.oid.clone(), CURRENT_LANE_COLOR);
+    }
+    tints
+}
+
 impl PreparedGitGraph {
     pub fn new(
         history: &GitHistorySnapshot,
@@ -370,8 +381,10 @@ impl PreparedGitGraph {
         if cancelled() { return None; }
         let commits = history.display_commits(visibility);
         if cancelled() { return None; }
+        let tints = lane_tints(history);
         let mut reuse = previous.filter(|graph| {
             !sparse_search
+                && graph.tints == tints
                 && graph.continuation.is_some()
                 && graph.rows.len() < commits.len()
                 && graph.rows.iter().zip(&commits).all(|(old, new)| {
@@ -383,7 +396,7 @@ impl PreparedGitGraph {
             None
         } else {
             Some(layout_git_graph_for_render_incremental(
-                &commits, reuse.and_then(|graph| graph.continuation.as_ref()), &cancelled,
+                &commits, &tints, reuse.and_then(|graph| graph.continuation.as_ref()), &cancelled,
             ))
         };
         if matches!(layout,Some(Err(GraphLayoutError::Cancelled))) || cancelled() { return None; }
@@ -460,6 +473,7 @@ impl PreparedGitGraph {
             topology_error,
             normalized_search,
             continuation,
+            tints,
         })
     }
 
@@ -1026,13 +1040,12 @@ mod tests {
 
     #[test]
     fn sidebar_uses_shared_virtual_projection_for_all_loaded_commits() {
-        let rows=include_str!("native_git_graph_rows_ui.rs");
+        let sidebar=include_str!("native_git_graph_sidebar_ui.rs");
         let main=include_str!("main.rs");
         let center=include_str!("native_git_graph_center_ui.rs");
-        assert!(rows.contains("git-sidebar-graph-virtual-commits"));
-        assert!(rows.contains("projection.viewport(range)"));
-        assert!(rows.contains("render_sidebar_git_commit(index,row"));
-        assert!(main.contains("render_sidebar_git_history("));
+        assert!(sidebar.contains("v_virtual_list("));
+        assert!(center.contains("projection.viewport(range)"));
+        assert!(include_str!("native_git_history_sidebar.rs").contains("render_sidebar_git_history("));
         assert!(!main.contains("git_commit_rows.into_iter()"));
         assert!(!main.contains("Sidebar preview: first 512 commits"));
         assert!(center.contains("prepared_git_graph_for_filter"));

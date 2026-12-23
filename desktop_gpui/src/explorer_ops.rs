@@ -1,15 +1,27 @@
 //! Explicit, guarded filesystem mutations for the experimental GPUI Explorer.
 //! The caller must provide an action and confirmation; merely browsing or
 //! indexing must never reach this module. No symlinks or Git metadata writes.
-use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io::{self, ErrorKind, Read};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const MAX_NAME_BYTES: usize = 255;
+/// Upper bound for one Explorer gesture; the OS clipboard has the same bound.
+pub const MAX_BATCH_ITEMS: usize = 1_000;
+// Copies run off the UI thread, so these only stop a runaway operation. Tests
+// use small values because NTFS reserves the whole length of a test file.
+#[cfg(not(test))]
+const MAX_RECURSIVE_ENTRIES: usize = 200_000;
+#[cfg(not(test))]
+const MAX_COPY_BYTES: u64 = 64 * 1024 * 1024 * 1024;
+#[cfg(not(test))]
+const MAX_SINGLE_FILE_BYTES: u64 = 32 * 1024 * 1024 * 1024;
+#[cfg(test)]
 const MAX_RECURSIVE_ENTRIES: usize = 4_096;
+#[cfg(test)]
 const MAX_COPY_BYTES: u64 = 64 * 1024 * 1024;
+#[cfg(test)]
 const MAX_SINGLE_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
@@ -189,6 +201,32 @@ impl ExplorerFiles {
         }
     }
 
+    /// `name`, or Classic's "name copy", "name copy 2" when that is taken.
+    fn free_destination(&self, parent: &Path, name: &str, is_file: bool) -> io::Result<PathBuf> {
+        match self.destination(parent, name) {
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                self.copy_destination(parent, name, is_file)
+            }
+            other => other,
+        }
+    }
+
+    fn copy_destination(&self, parent: &Path, name: &str, is_file: bool) -> io::Result<PathBuf> {
+        // A directory's dots are part of its name, not an extension.
+        let (stem, extension) = match name.rfind('.') {
+            Some(dot) if is_file && dot > 0 => name.split_at(dot),
+            _ => (name, ""),
+        };
+        for index in 1..=9_999 {
+            let suffix = if index == 1 { " copy".to_owned() } else { format!(" copy {index}") };
+            match self.destination(parent, &format!("{stem}{suffix}{extension}")) {
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+                other => return other,
+            }
+        }
+        Err(io::Error::new(ErrorKind::AlreadyExists, "No available copy name"))
+    }
+
     pub fn create_file(&self, folder: &Path, name: &str) -> io::Result<PathBuf> {
         let path = self.destination(folder, name)?;
         OpenOptions::new()
@@ -207,7 +245,12 @@ impl ExplorerFiles {
     pub fn rename(&self, original: &Path, new_name: &str) -> io::Result<PathBuf> {
         let source = self.existing(original)?;
         let parent = source.parent().ok_or_else(|| forbidden("Missing parent"))?;
-        let dest = self.destination(parent, new_name)?;
+        check_name(new_name)?;
+        let candidate = parent.join(new_name);
+        // Changing only the letter case names the same entry on Windows/macOS.
+        let same_entry = candidate != source
+            && dunce::canonicalize(&candidate).is_ok_and(|existing| existing == source);
+        let dest = if same_entry { candidate } else { self.destination(parent, new_name)? };
         fs::rename(&source, &dest)?;
         Ok(dest)
     }
@@ -222,7 +265,10 @@ impl ExplorerFiles {
             .file_name()
             .and_then(|name| name.to_str())
             .ok_or_else(|| invalid("Invalid source filename"))?;
-        let dest = self.destination(&folder, name)?;
+        if source.parent() == Some(folder.as_path()) {
+            return Ok(source);
+        }
+        let dest = self.free_destination(&folder, name, source.is_file())?;
         fs::rename(&source, &dest)?;
         Ok(dest)
     }
@@ -240,7 +286,7 @@ impl ExplorerFiles {
             .file_name()
             .and_then(|name| name.to_str())
             .ok_or_else(|| invalid("Invalid source filename"))?;
-        let destination = self.destination(&folder, name)?;
+        let destination = self.free_destination(&folder, name, source.is_file())?;
         self.copy_to_exact(&source, &destination)?;
         Ok(destination)
     }
@@ -269,7 +315,7 @@ impl ExplorerFiles {
             .file_name()
             .and_then(|name| name.to_str())
             .ok_or_else(|| invalid("External file has no valid name"))?;
-        let destination = self.destination(&folder, name)?;
+        let destination = self.free_destination(&folder, name, file_type.is_file())?;
         let mut pending = vec![(source.clone(), destination.clone())];
         let mut entries_left = MAX_RECURSIVE_ENTRIES;
         let mut bytes_left = MAX_COPY_BYTES;
@@ -330,44 +376,13 @@ impl ExplorerFiles {
     pub fn duplicate(&self, original: &Path) -> io::Result<PathBuf> {
         let source = self.existing(original)?;
         let parent = source.parent().ok_or_else(|| forbidden("Missing parent"))?;
-        let is_file = source.is_file();
-        let stem = if is_file {
-            source.file_stem()
-        } else {
-            // A directory's dots are part of its name, not an extension.
-            source.file_name()
-        }
-        .and_then(|name| name.to_str())
-        .ok_or_else(|| invalid("Invalid filename stem"))?;
-        let extension = if is_file {
-            source.extension().and_then(|ext| ext.to_str())
-        } else {
-            None
-        };
-        for index in 1..=99 {
-            let suffix = if index == 1 {
-                " (copy)".to_owned()
-            } else {
-                format!(" (copy {index})")
-            };
-            let name = if let Some(extension) = extension {
-                format!("{stem}{suffix}.{extension}")
-            } else {
-                format!("{stem}{suffix}")
-            };
-            match self.destination(parent, &name) {
-                Ok(destination) => {
-                    self.copy_to_exact(&source, &destination)?;
-                    return Ok(destination);
-                }
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
-                Err(error) => return Err(error),
-            }
-        }
-        Err(io::Error::new(
-            ErrorKind::AlreadyExists,
-            "No available duplicate filename",
-        ))
+        let name = source
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| invalid("Invalid filename"))?;
+        let destination = self.copy_destination(parent, name, source.is_file())?;
+        self.copy_to_exact(&source, &destination)?;
+        Ok(destination)
     }
 
     fn copy_to_exact(&self, source: &Path, destination: &Path) -> io::Result<()> {
@@ -392,7 +407,7 @@ impl ExplorerFiles {
                 } else if kind.is_file() {
                     let size = fs::metadata(&from)?.len();
                     if size > MAX_SINGLE_FILE_BYTES || size > remaining_bytes {
-                        return Err(forbidden("Copy exceeds 32 MiB per file or 64 MiB total"));
+                        return Err(forbidden("Copy exceeds the size limit"));
                     }
                     let reader = fs::File::open(&from)?;
                     let mut writer = OpenOptions::new().write(true).create_new(true).open(&to)?;
@@ -423,45 +438,20 @@ impl ExplorerFiles {
         result
     }
 
-    /// Permanent deletion. The caller must obtain distinct, visible user
-    /// confirmation first. By default only files and empty folders are allowed.
-    /// For explicit recursive deletion, perform a bounded, symlink-free audit.
-    pub fn delete(&self, original: &Path, recursive: bool) -> io::Result<()> {
-        let path = if recursive {
-            self.preflight_recursive_delete(original)?
-        } else {
-            self.existing(original)?
-        };
-        let file_type = fs::symlink_metadata(&path)?.file_type();
-        if file_type.is_file() {
-            fs::remove_file(path)
-        } else if file_type.is_dir() {
-            if recursive {
-                fs::remove_dir_all(path)
-            } else {
-                fs::remove_dir(path)
-            }
-        } else {
-            Err(invalid("Unsupported filesystem entry"))
-        }
-    }
-
-    /// Inspect the whole target tree before any destructive batch mutation.
-    fn preflight_recursive_delete(&self, original: &Path) -> io::Result<PathBuf> {
+    /// The trash moves one entry as a whole and never follows what is inside,
+    /// so only the entry itself has to be an ordinary workspace item.
+    fn trash_target(&self, original: &Path) -> io::Result<PathBuf> {
         let path = self.existing(original)?;
         let file_type = fs::symlink_metadata(&path)?.file_type();
-        if file_type.is_dir() {
-            let mut remaining = MAX_RECURSIVE_ENTRIES;
-            self.audit_tree(&path, &mut remaining)?;
-        } else if !file_type.is_file() {
-            return Err(forbidden("Unsupported filesystem entry in delete batch"));
+        if !file_type.is_dir() && !file_type.is_file() {
+            return Err(forbidden("Unsupported filesystem entry"));
         }
         Ok(path)
     }
 
-    /// Bounded, iterative audit run before recursive deletion. Every entry is
+    /// Bounded, iterative audit run before a folder is copied, moved or exported. Every entry is
     /// revalidated through `existing`, so symlinks, junctions, path escapes,
-    /// and protected `.git`/`.worktrees` components refuse the whole delete.
+    /// and protected `.git`/`.worktrees` components refuse the whole operation.
     /// An explicit stack keeps arbitrarily deep trees from overflowing the
     /// call stack; `remaining` still caps the total entry count.
     fn audit_tree(&self, folder: &Path, remaining: &mut usize) -> io::Result<()> {
@@ -470,7 +460,7 @@ impl ExplorerFiles {
             for child in fs::read_dir(&dir)? {
                 let child = child?;
                 if *remaining == 0 {
-                    return Err(forbidden("Folder is too large for safe recursive deletion"));
+                    return Err(forbidden("Folder has too many entries"));
                 }
                 *remaining -= 1;
                 let path = self.existing(&child.path())?;
@@ -548,12 +538,6 @@ fn check_name(name: &str) -> io::Result<()> {
 fn invalid(message: &str) -> io::Error {
     io::Error::new(ErrorKind::InvalidInput, message)
 }
-/// True when an Explorer rename/move/cut would invalidate a live Editor's
-/// source path. Directory moves also affect every open descendant.
-pub fn affects_open_editor_path(source: &Path, open_files: &[PathBuf]) -> bool {
-    open_files.iter().any(|open| open.starts_with(source))
-}
-
 /// Local Explorer clipboard; never trusts OS clipboard text as a path to
 /// overwrite and never moves a file across different Git worktrees.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -631,6 +615,7 @@ impl ExplorerClipboard {
 pub struct ExplorerClipboardBatch {
     workspace_root: PathBuf,
     entries: Vec<ExplorerClipboard>,
+    moved: Vec<(PathBuf, PathBuf)>,
 }
 
 impl ExplorerClipboardBatch {
@@ -639,8 +624,8 @@ impl ExplorerClipboardBatch {
         paths: &[PathBuf],
         mode: ExplorerClipboardMode,
     ) -> io::Result<Self> {
-        if paths.is_empty() || paths.len() > 24 {
-            return Err(invalid("Select between 1 and 24 Explorer items"));
+        if paths.is_empty() || paths.len() > MAX_BATCH_ITEMS {
+            return Err(invalid("Select between 1 and 1,000 Explorer items"));
         }
         let mut canonical = paths
             .iter()
@@ -663,7 +648,14 @@ impl ExplorerClipboardBatch {
         Ok(Self {
             workspace_root: files.root().to_path_buf(),
             entries,
+            moved: Vec::new(),
         })
+    }
+
+    /// Every item the last paste really moved, as (old, new), including the
+    /// ones finished before an error, so open tabs can follow their files.
+    pub fn take_moved(&mut self) -> Vec<(PathBuf, PathBuf)> {
+        std::mem::take(&mut self.moved)
     }
 
     pub fn len(&self) -> usize {
@@ -685,28 +677,6 @@ impl ExplorerClipboardBatch {
         self.entries.is_empty()
     }
 
-    /// Copy never changes the source file, even if an unrelated Editor is
-    /// dirty. Cut must not move a file (or a folder containing a file) still
-    /// held by a live Native Editor buffer. Check this at the filesystem
-    /// boundary as well as in the UI; failure preserves the clipboard.
-    pub fn paste_into_with_open_files(
-        &mut self,
-        files: &ExplorerFiles,
-        destination_folder: &Path,
-        open_files: &[PathBuf],
-    ) -> io::Result<Vec<PathBuf>> {
-        if self.entries.iter().any(|entry| {
-            entry.mode() == ExplorerClipboardMode::Cut
-                && affects_open_editor_path(entry.source(), open_files)
-        }) {
-            return Err(io::Error::new(
-                ErrorKind::WouldBlock,
-                "Close Editor tabs for files in the Cut selection before pasting",
-            ));
-        }
-        self.paste_into(files, destination_folder)
-    }
-
     pub fn paste_into(
         &mut self,
         files: &ExplorerFiles,
@@ -716,9 +686,7 @@ impl ExplorerClipboardBatch {
             return Err(forbidden("Cannot paste a batch across workspaces"));
         }
         let destination_folder = files.folder(destination_folder)?;
-        let mut destinations = HashSet::new();
-        // Do not begin mutating until all predictable errors are rejected,
-        // including conflicting basenames from two source directories.
+        // Do not begin mutating until all predictable errors are rejected.
         for clipboard in &self.entries {
             let source = files.existing(clipboard.source())?;
             if source.is_dir() {
@@ -730,20 +698,18 @@ impl ExplorerClipboardBatch {
             if destination_folder == source || destination_folder.starts_with(&source) {
                 return Err(forbidden("Cannot paste a folder into itself"));
             }
-            let name = source
-                .file_name()
-                .and_then(|name| name.to_str())
-                .ok_or_else(|| invalid("Source has no valid name"))?;
-            let target = files.destination(&destination_folder, name)?;
-            if !destinations.insert(target) {
-                return Err(invalid("Selected files have the same destination filename"));
-            }
         }
         let mut completed = Vec::new();
         let total = self.entries.len();
         for index in 0..total {
+            let source = self.entries[index].source().to_path_buf();
             match self.entries[index].paste_into(files, &destination_folder) {
-                Ok(path) => completed.push(path),
+                Ok(path) => {
+                    if self.entries[index].consumed() && path != source {
+                        self.moved.push((source, path.clone()));
+                    }
+                    completed.push(path);
+                }
                 Err(error) => {
                     self.entries.retain(|clip| !clip.consumed());
                     return Err(io::Error::new(
@@ -762,9 +728,7 @@ impl ExplorerClipboardBatch {
     }
 }
 
-/// An armed, bounded delete from the Explorer's current visual selection.
-/// Requires an independent confirmation in the UI before execute() is called.
-/// Permanent deletion is explicitly named; it is NOT the OS recycle bin.
+/// The items a Delete dialog shows and, once confirmed, moves to the OS trash.
 #[derive(Debug, Clone)]
 pub struct ExplorerDeleteBatch {
     workspace_root: PathBuf,
@@ -774,12 +738,12 @@ pub struct ExplorerDeleteBatch {
 
 impl ExplorerDeleteBatch {
     pub fn capture(files: &ExplorerFiles, paths: &[PathBuf], generation: u64) -> io::Result<Self> {
-        if paths.is_empty() || paths.len() > 24 {
-            return Err(invalid("Choose between 1 and 24 Explorer items to delete"));
+        if paths.is_empty() || paths.len() > MAX_BATCH_ITEMS {
+            return Err(invalid("Select between 1 and 1,000 Explorer items"));
         }
         let mut canonical = paths
             .iter()
-            .map(|path| files.existing(path))
+            .map(|path| files.trash_target(path))
             .collect::<io::Result<Vec<_>>>()?;
         canonical.sort();
         canonical.dedup();
@@ -792,11 +756,6 @@ impl ExplorerDeleteBatch {
             })
             .cloned()
             .collect();
-        // Do not remove even the first target if a later target is a Git
-        // control folder, symlink, large recursive tree, or unsafe path.
-        for path in &targets {
-            files.preflight_recursive_delete(path)?;
-        }
         Ok(Self {
             workspace_root: files.root().to_path_buf(),
             generation,
@@ -812,51 +771,29 @@ impl ExplorerDeleteBatch {
         &self.targets
     }
 
-    pub fn affects_open_files(&self, open_files: &[PathBuf]) -> bool {
-        self.targets
-            .iter()
-            .any(|target| open_files.iter().any(|open| open.starts_with(target)))
-    }
-
-    /// The user must confirm exactly the same live selection and workspace.
-    pub fn matches_selection(
+    /// Nothing is ever deleted permanently: when the trash refuses an item the
+    /// batch stops there and that item stays where it was.
+    pub fn move_to_trash(
         &self,
-        files: &ExplorerFiles,
-        current_selection: &[PathBuf],
-        generation: u64,
-    ) -> bool {
-        if files.root() != self.workspace_root || generation != self.generation {
-            return false;
+        current_generation: u64,
+        trash: impl Fn(&Path) -> Result<(), String>,
+    ) -> io::Result<usize> {
+        if self.generation != current_generation {
+            return Err(forbidden("The workspace changed; nothing was deleted"));
         }
-        Self::capture(files, current_selection, generation)
-            .is_ok_and(|updated| updated.targets == self.targets)
-    }
-
-    pub fn execute(&self, files: &ExplorerFiles, current_generation: u64) -> io::Result<usize> {
-        if files.root() != self.workspace_root || self.generation != current_generation {
-            return Err(forbidden(
-                "Delete confirmation belongs to a previous workspace",
-            ));
-        }
-        // Re-audit every target before the first file is deleted. Another
-        // process can change the contents after arming the confirmation.
+        let files = ExplorerFiles::new(&self.workspace_root)?;
         for path in &self.targets {
-            files.preflight_recursive_delete(path)?;
+            files.trash_target(path)?;
         }
-        let mut removed = 0;
-        for path in &self.targets {
-            if let Err(error) = files.delete(path, true) {
-                return Err(io::Error::new(
-                    error.kind(),
-                    format!(
-                        "Delete stopped after {removed} of {} item(s): {error}",
-                        self.targets.len()
-                    ),
-                ));
-            }
-            removed += 1;
+        for (removed, path) in self.targets.iter().enumerate() {
+            trash(path).map_err(|error| {
+                io::Error::other(format!(
+                    "{removed} of {} item(s) moved to the trash: {error}",
+                    self.targets.len()
+                ))
+            })?;
         }
-        Ok(removed)
+        Ok(self.targets.len())
     }
 }
 
@@ -932,58 +869,42 @@ mod tests {
     }
 
     #[test]
-    fn batch_delete_requires_exact_reconfirmed_selection_and_workspace() {
+    fn delete_moves_only_top_level_items_of_the_same_workspace_to_the_trash() {
         let temp = tempfile::tempdir().unwrap();
+        let bin = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(temp.path()).unwrap();
         let files = ExplorerFiles::new(&root).unwrap();
         let parent = files.create_folder(&root, "parent").unwrap();
         let child = files.create_file(&parent, "child.txt").unwrap();
+        fs::create_dir(parent.join(".git")).unwrap();
         let other = files.create_file(&root, "other.txt").unwrap();
         let selection = vec![child.clone(), other.clone(), parent.clone()];
         let batch = ExplorerDeleteBatch::capture(&files, &selection, 17).unwrap();
         assert_eq!(batch.len(), 2, "the parent must subsume its child");
-        assert!(batch.matches_selection(&files, &selection, 17));
-        assert!(!batch.matches_selection(&files, &[child.clone()], 17));
-        assert!(!batch.matches_selection(&files, &selection, 18));
-        assert!(batch.affects_open_files(&[child.clone()]));
-        assert!(!batch.affects_open_files(&[root.join("unrelated.txt")]));
-        assert!(batch.execute(&files, 18).is_err());
+        let trash = |path: &Path| {
+            fs::rename(path, bin.path().join(path.file_name().unwrap())).map_err(|e| e.to_string())
+        };
+        assert!(batch.move_to_trash(18, trash).is_err());
         assert!(child.exists() && other.exists());
-        assert_eq!(batch.execute(&files, 17).unwrap(), 2);
+        assert_eq!(batch.move_to_trash(17, trash).unwrap(), 2);
         assert!(!parent.exists() && !other.exists());
+        assert!(bin.path().join("parent/child.txt").exists());
     }
 
     #[test]
-    fn batch_delete_preflight_refuses_protected_child_before_any_deletion() {
+    fn delete_stops_and_keeps_the_item_when_the_trash_refuses() {
         let temp = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(temp.path()).unwrap();
         let files = ExplorerFiles::new(&root).unwrap();
-        let normal = files.create_file(&root, "normal.txt").unwrap();
-        let forbidden_parent = files.create_folder(&root, "protected").unwrap();
-        fs::create_dir(forbidden_parent.join(".git")).unwrap();
-        assert!(
-            ExplorerDeleteBatch::capture(&files, &[normal.clone(), forbidden_parent], 1).is_err()
-        );
-        assert!(normal.exists(), "preflight must never partially delete");
-    }
-
-    #[test]
-    fn batch_delete_revalidates_disk_changes_after_arming() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = dunce::canonicalize(temp.path()).unwrap();
-        let files = ExplorerFiles::new(&root).unwrap();
-        let first = files.create_file(&root, "a.txt").unwrap();
-        let second = files.create_folder(&root, "b").unwrap();
-        let batch =
-            ExplorerDeleteBatch::capture(&files, &[first.clone(), second.clone()], 3).unwrap();
-        fs::create_dir(second.join(".git")).unwrap();
-        assert!(batch.execute(&files, 3).is_err());
-        assert!(
-            first.exists(),
-            "a second target changed before confirmation"
-        );
-        assert!(second.exists());
-        assert!(ExplorerDeleteBatch::capture(&files, &[], 3).is_err());
+        let file = files.create_file(&root, "keep.txt").unwrap();
+        let batch = ExplorerDeleteBatch::capture(&files, &[file.clone()], 1).unwrap();
+        assert!(batch.move_to_trash(1, |_| Err("no trash here".into())).is_err());
+        assert!(file.exists(), "there is no permanent fallback");
+        fs::create_dir(root.join(".git")).unwrap();
+        for refused in [root.clone(), root.join(".git"), root.join("missing")] {
+            assert!(ExplorerDeleteBatch::capture(&files, &[refused], 1).is_err());
+        }
+        assert!(ExplorerDeleteBatch::capture(&files, &[], 1).is_err());
     }
 
     #[test]
@@ -1013,29 +934,43 @@ mod tests {
     }
 
     #[test]
-    fn batch_clipboard_preflights_collision_and_preserves_sources() {
+    fn colliding_names_get_a_copy_suffix_and_report_every_move() {
         let temp = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(temp.path()).unwrap();
-        let a = root.join("a");
-        let b = root.join("b");
-        let target = root.join("target");
+        let (a, b, target) = (root.join("a"), root.join("b"), root.join("target"));
         for folder in [&a, &b, &target] {
             fs::create_dir(folder).unwrap();
         }
         fs::write(a.join("same.txt"), "A").unwrap();
         fs::write(b.join("same.txt"), "B").unwrap();
         let files = ExplorerFiles::new(&root).unwrap();
-        let mut batch = ExplorerClipboardBatch::capture(
-            &files,
-            &[a.join("same.txt"), b.join("same.txt")],
-            ExplorerClipboardMode::Cut,
-        )
-        .unwrap();
-        assert!(batch.paste_into(&files, &target).is_err());
-        assert!(!target.join("same.txt").exists());
-        assert!(a.join("same.txt").exists());
-        assert!(b.join("same.txt").exists());
-        assert_eq!(batch.len(), 2);
+        let sources = [a.join("same.txt"), b.join("same.txt")];
+        let mut batch =
+            ExplorerClipboardBatch::capture(&files, &sources, ExplorerClipboardMode::Cut).unwrap();
+        batch.paste_into(&files, &target).unwrap();
+        assert_eq!(fs::read_to_string(target.join("same.txt")).unwrap(), "A");
+        assert_eq!(fs::read_to_string(target.join("same copy.txt")).unwrap(), "B");
+        assert_eq!(
+            batch.take_moved(),
+            vec![
+                (a.join("same.txt"), target.join("same.txt")),
+                (b.join("same.txt"), target.join("same copy.txt")),
+            ]
+        );
+        // Moving an item into the folder it is already in changes nothing.
+        let here = target.join("same.txt");
+        let mut stay =
+            ExplorerClipboardBatch::capture(&files, &[here.clone()], ExplorerClipboardMode::Cut)
+                .unwrap();
+        assert_eq!(stay.paste_into(&files, &target).unwrap(), vec![here.clone()]);
+        assert!(here.exists() && stay.take_moved().is_empty());
+        // Copy and Paste in place duplicates it.
+        let mut copy =
+            ExplorerClipboardBatch::capture(&files, &[here], ExplorerClipboardMode::Copy).unwrap();
+        assert_eq!(
+            copy.paste_into(&files, &target).unwrap(),
+            vec![target.join("same copy 2.txt")]
+        );
     }
 
     #[test]
@@ -1088,8 +1023,9 @@ mod tests {
         fs::write(&source, "external payload").unwrap();
         let imported = files.import_external(&source, &root).unwrap();
         assert_eq!(fs::read_to_string(&imported).unwrap(), "external payload");
-        assert!(
-            files.import_external(&source, &root).is_err(),
+        assert_eq!(
+            files.import_external(&source, &root).unwrap(),
+            root.join("outside copy.txt"),
             "no overwrite"
         );
         let tree = external.path().join("folder");
@@ -1135,86 +1071,14 @@ mod tests {
             ExplorerClipboard::capture(&files, &source, ExplorerClipboardMode::Copy).unwrap();
         assert_eq!(copy.paste_into(&files, &two).unwrap(), two.join("item.txt"));
         assert_eq!(fs::read_to_string(&source).unwrap(), "original");
-        assert!(
-            copy.paste_into(&files, &two).is_err(),
-            "must never overwrite target"
-        );
+        fs::write(two.join("item.txt"), "existing").unwrap();
+        assert_eq!(copy.paste_into(&files, &two).unwrap(), two.join("item copy.txt"));
+        assert_eq!(fs::read_to_string(two.join("item.txt")).unwrap(), "existing");
         let mut cut =
             ExplorerClipboard::capture(&files, &source, ExplorerClipboardMode::Cut).unwrap();
-        assert!(
-            cut.paste_into(&files, &two).is_err(),
-            "collision must preserve source"
-        );
-        assert_eq!(fs::read_to_string(&source).unwrap(), "original");
-        fs::remove_file(two.join("item.txt")).unwrap();
-        assert_eq!(cut.paste_into(&files, &two).unwrap(), two.join("item.txt"));
+        assert_eq!(cut.paste_into(&files, &two).unwrap(), two.join("item copy 2.txt"));
         assert!(!source.exists());
         assert!(cut.consumed());
-    }
-
-    #[test]
-    fn e03_explorer_copy_can_paste_with_dirty_editor_while_cut_protects_open_tabs() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = dunce::canonicalize(temp.path()).unwrap();
-        let files = ExplorerFiles::new(&root).unwrap();
-        let source = files.create_folder(&root, "source").unwrap();
-        let dest = files.create_folder(&root, "dest").unwrap();
-        let nested = files.create_folder(&source, "nested").unwrap();
-        let file = files.create_file(&nested, "note.txt").unwrap();
-        let unrelated = files.create_file(&root, "dirty-editor.txt").unwrap();
-        fs::write(&file, "saved on disk").unwrap();
-        fs::write(&unrelated, "original disk").unwrap();
-
-        assert!(!affects_open_editor_path(&file, &[unrelated.clone()]));
-        assert!(affects_open_editor_path(&file, &[file.clone()]));
-        assert!(affects_open_editor_path(&source, &[file.clone()]));
-
-        // A dirty Editor elsewhere must not forbid copying a disk file.
-        let mut copy =
-            ExplorerClipboardBatch::capture(&files, &[file.clone()], ExplorerClipboardMode::Copy)
-                .unwrap();
-        let pasted = copy
-            .paste_into_with_open_files(&files, &dest, &[unrelated.clone(), file.clone()])
-            .unwrap();
-        assert_eq!(pasted, vec![dest.join("note.txt")]);
-        assert_eq!(fs::read_to_string(&pasted[0]).unwrap(), "saved on disk");
-        assert!(file.exists(), "Copy never moves or deletes the source");
-
-        let mut cut =
-            ExplorerClipboardBatch::capture(&files, &[file.clone()], ExplorerClipboardMode::Cut)
-                .unwrap();
-        let blocked = cut.paste_into_with_open_files(&files, &dest, &[file.clone()]);
-        assert_eq!(blocked.unwrap_err().kind(), ErrorKind::WouldBlock);
-        assert!(!cut.consumed());
-        assert!(file.exists());
-
-        // Closing the source Editor permits a Cut even with an unrelated
-        // dirty document open. No global "all editors clean" gate.
-        let empty_folder = files.create_folder(&root, "empty-target").unwrap();
-        let moved = cut
-            .paste_into_with_open_files(&files, &empty_folder, &[unrelated.clone()])
-            .unwrap();
-        assert_eq!(moved, vec![empty_folder.join("note.txt")]);
-        assert!(cut.consumed());
-        assert!(!file.exists());
-        assert_eq!(fs::read_to_string(&unrelated).unwrap(), "original disk");
-
-        let dir = files
-            .create_folder(&root, "folder-with-open-child")
-            .unwrap();
-        let child = files.create_file(&dir, "child.txt").unwrap();
-        let mut cut_folder =
-            ExplorerClipboardBatch::capture(&files, &[dir.clone()], ExplorerClipboardMode::Cut)
-                .unwrap();
-        assert_eq!(
-            cut_folder
-                .paste_into_with_open_files(&files, &dest, &[child.clone()])
-                .unwrap_err()
-                .kind(),
-            ErrorKind::WouldBlock,
-        );
-        assert!(dir.exists() && child.exists());
-        assert!(!cut_folder.consumed());
     }
 
     #[test]
@@ -1254,9 +1118,9 @@ mod tests {
         assert_eq!(fs::read_to_string(&renamed).unwrap(), "important");
         let moved = ops.move_into(&renamed, &dest).unwrap();
         assert_eq!(fs::read_to_string(&moved).unwrap(), "important");
-        ops.delete(&moved, false).unwrap();
-        ops.delete(&dest, false).unwrap();
-        assert!(!dest.exists());
+        let recased = ops.rename(&moved, "Renamed.txt").unwrap();
+        assert_eq!(recased.file_name().unwrap(), "Renamed.txt");
+        assert_eq!(fs::read_to_string(&recased).unwrap(), "important");
     }
 
     #[test]
@@ -1267,27 +1131,11 @@ mod tests {
         for name in [".git", ".worktrees", "..", "../outside", "x/y", "x\\y", ""] {
             assert!(ops.create_file(&root, name).is_err());
         }
-        assert!(ops.delete(&root, true).is_err());
         let file = ops.create_file(&root, "item").unwrap();
         assert!(ops.rename(&file, "item").is_err());
         let external = tempfile::tempdir().unwrap();
         assert!(ops.create_file(external.path(), "outside").is_err());
         assert!(ops.move_into(&file, external.path()).is_err());
-    }
-
-    #[test]
-    fn recursive_delete_requires_explicit_opt_in_and_refuses_protected_children() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = dunce::canonicalize(temp.path()).unwrap();
-        let ops = ExplorerFiles::new(&root).unwrap();
-        let folder = ops.create_folder(&root, "folder").unwrap();
-        ops.create_file(&folder, "child").unwrap();
-        assert!(ops.delete(&folder, false).is_err());
-        ops.delete(&folder, true).unwrap();
-        let keep = ops.create_folder(&root, "protected").unwrap();
-        fs::create_dir(keep.join(".git")).unwrap();
-        assert!(ops.delete(&keep, true).is_err());
-        assert!(keep.join(".git").exists());
     }
 
     #[test]
@@ -1348,7 +1196,7 @@ mod tests {
     }
 
     #[test]
-    fn recursive_delete_is_iterative_and_refuses_nested_protected_dirs() {
+    fn folder_audit_is_iterative_and_refuses_nested_protected_dirs() {
         let temp = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(temp.path()).unwrap();
         let ops = ExplorerFiles::new(&root).unwrap();
@@ -1360,19 +1208,18 @@ mod tests {
         }
         let leaf = ops.create_file(&dir, "leaf").unwrap();
         assert!(leaf.starts_with(&root));
-        ops.delete(&root.join("d"), true).unwrap();
-        assert!(!root.join("d").exists());
-        // A `.git` dir nested arbitrarily deep still blocks recursive delete.
+        ops.native_transfer_target(&root.join("d")).unwrap();
+        // A `.git` dir nested arbitrarily deep still blocks the transfer.
         let tree = ops.create_folder(&root, "tree").unwrap();
         let deep = tree.join("a").join("b").join("c");
         fs::create_dir_all(&deep).unwrap();
         fs::create_dir(deep.join(".git")).unwrap();
-        assert!(ops.delete(&tree, true).is_err());
+        assert!(ops.native_transfer_target(&tree).is_err());
         assert!(deep.join(".git").exists());
         // The same protection applies to `.worktrees`.
         fs::remove_dir_all(deep.join(".git")).unwrap();
         fs::create_dir(deep.join(".worktrees")).unwrap();
-        assert!(ops.delete(&tree, true).is_err());
+        assert!(ops.native_transfer_target(&tree).is_err());
         assert!(deep.join(".worktrees").exists());
     }
 
@@ -1396,9 +1243,9 @@ mod tests {
         // Paths through the link and destinations that are links are refused.
         assert!(ops.create_file(&inner, "escaped.txt").is_err());
         assert!(ops.move_into(&folder, &inner).is_err());
-        assert!(ops.delete(&inner, true).is_err());
-        // Recursive deletion audits every child, so the link blocks the tree.
-        assert!(ops.delete(&folder, true).is_err());
+        assert!(ops.trash_target(&inner).is_err());
+        // A transfer audits every child, so the link blocks the tree.
+        assert!(ops.native_transfer_target(&folder).is_err());
         assert!(fs::symlink_metadata(&inner).is_ok());
         assert!(folder.is_dir());
     }
@@ -1413,11 +1260,14 @@ mod tests {
         let target_dir = ops.create_folder(&root, "target").unwrap();
         let copied = ops.copy_into(&original, &target_dir).unwrap();
         assert_eq!(fs::read_to_string(&copied).unwrap(), "original");
-        assert!(ops.copy_into(&original, &target_dir).is_err());
+        assert_eq!(
+            ops.copy_into(&original, &target_dir).unwrap(),
+            target_dir.join("note copy.txt")
+        );
         let duplicated = ops.duplicate(&original).unwrap();
-        assert_eq!(duplicated.file_name().unwrap(), "note (copy).txt");
+        assert_eq!(duplicated.file_name().unwrap(), "note copy.txt");
         let second = ops.duplicate(&original).unwrap();
-        assert_eq!(second.file_name().unwrap(), "note (copy 2).txt");
+        assert_eq!(second.file_name().unwrap(), "note copy 2.txt");
         assert_eq!(fs::read_to_string(&original).unwrap(), "original");
         assert_eq!(fs::read_to_string(&second).unwrap(), "original");
     }
@@ -1431,8 +1281,8 @@ mod tests {
         fs::write(source.join("note.txt"), "original").unwrap();
         let first = ops.duplicate(&source).unwrap();
         let second = ops.duplicate(&source).unwrap();
-        assert_eq!(first.file_name().unwrap(), "project.v2 (copy)");
-        assert_eq!(second.file_name().unwrap(), "project.v2 (copy 2)");
+        assert_eq!(first.file_name().unwrap(), "project.v2 copy");
+        assert_eq!(second.file_name().unwrap(), "project.v2 copy 2");
         assert_eq!(
             fs::read_to_string(second.join("note.txt")).unwrap(),
             "original"

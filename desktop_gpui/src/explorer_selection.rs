@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-pub const MAX_SELECTED: usize = 128;
+pub const MAX_SELECTED: usize = 1_000;
 
 /// Keyboard navigation is scoped to the current visible Explorer rows.
 /// Moving the highlight never opens a file or performs a filesystem write.
@@ -272,7 +272,7 @@ mod tests {
     fn select_all_only_accepts_visible_workspace_rows_and_obeys_cap() {
         let root = PathBuf::from("C:/safe");
         let mut visible = vec![PathBuf::from("C:/other/secret")];
-        visible.extend((0..140).map(|i| root.join(format!("file-{i}"))));
+        visible.extend((0..MAX_SELECTED + 12).map(|i| root.join(format!("file-{i}"))));
         let mut selection = ExplorerMultiSelection::new(&root);
         assert_eq!(selection.select_visible_all(&visible), MAX_SELECTED);
         assert!(!selection.contains(&visible[0]));
@@ -325,10 +325,10 @@ mod tests {
     #[test]
     fn selection_cannot_exceed_limit() {
         let root = PathBuf::from("C:/safe");
-        let rows: Vec<_> = (0..200).map(|i| root.join(format!("{i:03}"))).collect();
+        let rows: Vec<_> = (0..MAX_SELECTED + 72).map(|i| root.join(format!("{i:05}"))).collect();
         let mut selection = ExplorerMultiSelection::new(&root);
         assert!(selection.click(&rows[0], &rows, false, false));
-        assert!(selection.click(&rows[199], &rows, false, true));
+        assert!(selection.click(rows.last().unwrap(), &rows, false, true));
         assert_eq!(selection.len(), MAX_SELECTED);
     }
 }

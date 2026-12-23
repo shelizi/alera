@@ -88,7 +88,6 @@ impl Workbench {
     }
 
     fn open_routed_git_stash_review(&mut self, route: StashReviewRoute, window: &mut Window, cx: &mut Context<Self>) {
-        self.git_sensitive_armed = None;
         let generation = self.workspace_generation;
         let root_label = route.label();
         let armed = Rc::new(Cell::new(true));

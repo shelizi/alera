@@ -29,9 +29,9 @@ impl ExplorerGitBadge {
 
     pub fn color(self) -> u32 {
         match self {
-            Self::Added | Self::Untracked => 0x77c79b,
-            Self::Modified | Self::Renamed => 0xe7b96a,
-            Self::Deleted | Self::Conflict => 0xe58d8d,
+            Self::Added | Self::Untracked => 0x22c55e,
+            Self::Modified | Self::Renamed => 0xf59e0b,
+            Self::Deleted | Self::Conflict => 0xf87171,
         }
     }
 

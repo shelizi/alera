@@ -142,7 +142,7 @@ pub fn reviewed_scoped_batch_paths(
     stage: bool,
 ) -> Result<Vec<PathBuf>, String> {
     if selected.is_empty() || selected.len() > MAX_CHANGES {
-        return Err("Select between 1 and 120 Git files".into());
+        return Err("Select at least one Git file".into());
     }
     let mut paths = std::collections::BTreeSet::new();
     for row in selected {

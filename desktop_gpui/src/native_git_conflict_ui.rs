@@ -12,7 +12,6 @@ use alera_gpui_desktop::git_actions::{ScopedConflictReview, ScopedConflictResolu
 enum ConflictSource {
     UnresolvedIndex,
     ScopedIndex,
-    PlannedMerge,
 }
 
 #[derive(Clone)]
@@ -538,51 +537,6 @@ impl Workbench {
         .detach();
     }
 
-    /// The pre-merge planner has already built an immutable in-memory index;
-    /// never read current HEAD/working files in place of that planned result.
-    pub(super) fn open_planned_git_conflict(&mut self, relative: String, cx: &mut Context<Self>) {
-        let file = self
-            .git_conflict_preview
-            .as_ref()
-            .and_then(|plan| plan.conflicts.iter().find(|file| file.path == relative))
-            .cloned();
-        let Some(file) = file else {
-            self.model
-                .set_status("Refresh merge conflict preview before comparing");
-            cx.notify();
-            return;
-        };
-        let path = PathBuf::from(&file.path);
-        self.open_center_conflict_common(path.clone(), ConflictSource::PlannedMerge, cx);
-        let result = GitConflictComparison::from_versions(
-            path,
-            file.ancestor_preview.as_deref(),
-            Some(&file.ours_preview),
-            Some(&file.theirs_preview),
-        )
-        .map(Arc::new);
-        if let Some(selection) = self.center_git_conflict.as_mut() {
-            selection.change_anchors = result
-                .as_ref()
-                .ok()
-                .map(|snapshot| conflict_change_anchors(snapshot))
-                .unwrap_or_default();
-            selection.display_rows = result
-                .as_ref()
-                .ok()
-                .map(|snapshot| {
-                    project_conflict_rows(
-                        snapshot,
-                        selection.collapse_unchanged,
-                        &selection.expanded_gap_starts,
-                    )
-                })
-                .unwrap_or_else(|| Arc::new(Vec::new()));
-            selection.result = Some(result);
-        }
-        cx.notify();
-    }
-
     fn open_center_conflict_common(
         &mut self,
         path: PathBuf,
@@ -996,9 +950,6 @@ impl Workbench {
                 }
                 ConflictSource::ScopedIndex => {
                     "Scoped Git index stages 1/2/3 · explicit reviewed resolution"
-                }
-                ConflictSource::PlannedMerge => {
-                    "Simulated merge index · read-only snapshot · no file or index changes"
                 }
             },
         );

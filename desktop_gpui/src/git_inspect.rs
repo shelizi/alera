@@ -11,7 +11,8 @@ pub use git_inspect_selection::{
     ScopedChangeSelection,
 };
 
-const MAX_CHANGES: usize = 120;
+/// Bounds one sidebar layout, not what a repository may contain.
+pub const MAX_CHANGES: usize = 2_000;
 const MAX_PATCH_BYTES: usize = 32 * 1024;
 const MAX_ALL_CHANGES_BYTES: usize = 24 * 1024;
 const MAX_ALL_CHANGES_FILES: usize = 48;

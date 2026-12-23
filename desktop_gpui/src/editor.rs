@@ -387,6 +387,12 @@ impl EditorDocument {
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
     }
+    /// The file itself was moved: keep the text, edits and undo, and save to
+    /// the new place. Refuses a destination that is not this workspace's file.
+    pub(crate) fn retarget(&mut self, moved_to: &Path) -> io::Result<()> {
+        self.path = Some(checked_file(&self.root, moved_to)?);
+        Ok(())
+    }
     /// Stable local recovery identity, retained after Save As for cleanup retries.
     pub fn scratch_id(&self) -> Option<&str> {
         self.scratch_id.as_deref()

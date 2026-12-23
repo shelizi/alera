@@ -169,7 +169,7 @@ impl Workbench {
                 }
             }
             BranchAction::Pull => self.run_git_action(
-                if selected { GitUiAction::PullFfOnly } else { GitUiAction::PullSelected(branch) }, cx,
+                if selected { GitUiAction::Pull } else { GitUiAction::PullSelected(branch) }, cx,
             ),
             BranchAction::Push => self.run_git_action(
                 if selected { GitUiAction::PushUpstream } else { GitUiAction::PushSelected(branch) }, cx,

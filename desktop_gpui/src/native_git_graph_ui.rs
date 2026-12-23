@@ -15,10 +15,8 @@ const RAIL_BLEED: f32 = 1.0;
 pub const REF_LOCAL_COLOR: u32 = 0x22C55E;
 pub const REF_REMOTE_COLOR: u32 = 0x60A5FA;
 pub const REF_TAG_COLOR: u32 = 0xF59E0B;
-const PALETTE: [u32; 8] = [
-    REF_LOCAL_COLOR,
-    REF_REMOTE_COLOR,
-    REF_TAG_COLOR,
+/// Lanes other than the current branch and its upstream rotate through these.
+const PALETTE: [u32; 5] = [
     0x82AAFF, // syntaxFunction (lane1)
     0xC792EA, // syntaxKeyword (lane2)
     0xFFCB6B, // syntaxLiteral (lane3)
@@ -27,7 +25,12 @@ const PALETTE: [u32; 8] = [
 ];
 
 fn lane_color(color_id: u32) -> u32 {
-    PALETTE[color_id as usize % PALETTE.len()]
+    use alera_gpui_desktop::git_graph_layout::{CURRENT_LANE_COLOR, UPSTREAM_LANE_COLOR};
+    match color_id {
+        CURRENT_LANE_COLOR => REF_LOCAL_COLOR,
+        UPSTREAM_LANE_COLOR => REF_REMOTE_COLOR,
+        id => PALETTE[id as usize % PALETTE.len()],
+    }
 }
 
 fn stroke(
@@ -519,11 +522,6 @@ pub fn graph_lane_with_density(
     graph_lane_impl(layout,max_lanes,is_merge,is_head,viewport,false)
 }
 
-/// Full-height rails in the fixed 44px sidebar rows.
-pub(super) fn graph_lane_stretched_compact(layout:Option<Arc<GraphLaneRow>>,lanes:usize,merge:bool,head:bool,pitch:f32)->impl IntoElement {
-    graph_lane_impl(layout,lanes,merge,head,GraphRailViewport::fit(lanes,pitch),true)
-}
-
 /// Insert a non-commit tracking decoration before a real commit without
 /// changing its topology. Only already pending parent lanes pass through.
 pub(super) fn graph_tracking_lane(anchor:Option<Arc<GraphLaneRow>>,viewport:GraphRailViewport,incoming:bool,height:f32)->impl IntoElement {
@@ -548,7 +546,7 @@ pub(super) fn graph_tracking_lane(anchor:Option<Arc<GraphLaneRow>>,viewport:Grap
         let scale = node_scale(pitch);
         let color = rgb(if incoming{REF_REMOTE_COLOR}else{REF_LOCAL_COLOR});
         circle(window,center,7.0*scale,color,None);
-        circle(window,center,4.0*scale,rgb(alera_gpui_desktop::visual_tokens::BG),None);
+        circle(window,center,4.0*scale,rgb(alera_gpui_desktop::visual_tokens::TOOLBAR),None);
         circle(window,center,5.0*scale,color,Some(rail_stroke_width(pitch)));
         });
     }).w(px(viewport.width)).h(px(height)).flex_shrink_0()
@@ -608,7 +606,7 @@ fn graph_lane_impl(
                 }
                 (row.node_lane, lane_color(row.node_color))
             } else {
-                (0, PALETTE[0])
+                (0, REF_LOCAL_COLOR)
             };
             if !viewport.contains_span(node_lane,node_lane){return;}
             let center = at(node_lane, y.middle);
@@ -616,7 +614,7 @@ fn graph_lane_impl(
             // HEAD marker. Scale all radii together in compressed lanes.
             let scale = node_scale(pitch);
             let node_color = rgb(node_color);
-            let cutout = rgb(alera_gpui_desktop::visual_tokens::BG);
+            let cutout = rgb(alera_gpui_desktop::visual_tokens::TOOLBAR);
             if is_head {
                 circle(window, center, 10.0 * scale, gpui::rgba(0xe0e0e029), None);
                 circle(window, center, 8.0 * scale, gpui::rgba(0xe0e0e0e6), Some(rail_stroke_width(pitch)));

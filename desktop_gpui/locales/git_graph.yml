@@ -1,0 +1,902 @@
+# Git Graph: the Commits panel, the commit graph tab and their menus.
+_version: 2
+"Refresh Commits":
+  en: "Refresh Commits"
+  zh-TW: "重新整理提交"
+  zh-CN: "刷新 Commits"
+  ja: "Commit を再読み込み"
+"No commits yet":
+  en: "No commits yet"
+  zh-TW: "尚無提交"
+  zh-CN: "尚无 Commit"
+  ja: "Commit はまだありません"
+"Commit Actions":
+  en: "Commit Actions"
+  zh-TW: "提交操作"
+  zh-CN: "Commit 操作"
+  ja: "Commit の操作"
+"No file changes":
+  en: "No file changes"
+  zh-TW: "沒有檔案變更"
+  zh-CN: "没有文件变更"
+  ja: "ファイルの変更はありません"
+"Loading files...":
+  en: "Loading files..."
+  zh-TW: "正在載入檔案…"
+  zh-CN: "正在加载文件…"
+  ja: "ファイルを読み込んでいます…"
+"Show All":
+  en: "Show All"
+  zh-TW: "全部顯示"
+  zh-CN: "全部显示"
+  ja: "すべて表示"
+"Copy Commit Hash":
+  en: "Copy Commit Hash"
+  zh-TW: "複製提交雜湊"
+  zh-CN: "复制 Commit Hash"
+  ja: "Commit ハッシュをコピー"
+"Copy Commit Subject":
+  en: "Copy Commit Subject"
+  zh-TW: "複製提交主旨"
+  zh-CN: "复制 Commit 标题"
+  ja: "Commit の件名をコピー"
+"Add Tag…":
+  en: "Add Tag…"
+  zh-TW: "新增標籤…"
+  zh-CN: "添加标签…"
+  ja: "タグを追加…"
+"Create Branch Here…":
+  en: "Create Branch Here…"
+  zh-TW: "在此建立分支…"
+  zh-CN: "在此创建分支…"
+  ja: "ここにブランチを作成…"
+"Create Worktree Here…":
+  en: "Create Worktree Here…"
+  zh-TW: "在此建立 Worktree…"
+  zh-CN: "在此创建 Worktree…"
+  ja: "ここに Worktree を作成…"
+"Checkout Commit":
+  en: "Checkout Commit"
+  zh-TW: "簽出此提交"
+  zh-CN: "Checkout 此 Commit"
+  ja: "この Commit を Checkout"
+"Cherry Pick":
+  en: "Cherry Pick"
+  zh-TW: "Cherry-pick"
+  zh-CN: "Cherry Pick"
+  ja: "Cherry Pick"
+"Revert Commit":
+  en: "Revert Commit"
+  zh-TW: "還原此提交"
+  zh-CN: "还原 Commit"
+  ja: "Commit を取り消す"
+"Drop Commit":
+  en: "Drop Commit"
+  zh-TW: "移除提交"
+  zh-CN: "移除 Commit"
+  ja: "Commit を削除"
+"Merge Into Current Branch":
+  en: "Merge Into Current Branch"
+  zh-TW: "合併到目前分支"
+  zh-CN: "合并到当前分支"
+  ja: "現在のブランチにマージ"
+"Rebase Current Branch Onto This Commit":
+  en: "Rebase Current Branch Onto This Commit"
+  zh-TW: "將目前分支 Rebase 到此提交"
+  zh-CN: "将当前分支 Rebase 到此 Commit"
+  ja: "現在のブランチをこの Commit に Rebase"
+"Reset Current Branch Here":
+  en: "Reset Current Branch Here"
+  zh-TW: "在此重設目前分支"
+  zh-CN: "将当前分支重置到此处"
+  ja: "現在のブランチをここにリセット"
+"Create Archive…":
+  en: "Create Archive…"
+  zh-TW: "建立封存檔…"
+  zh-CN: "创建归档档…"
+  ja: "アーカイブを作成…"
+"Tag":
+  en: "Tag"
+  zh-TW: "標籤"
+  zh-CN: "标签"
+  ja: "タグ"
+"Branch":
+  en: "Branch"
+  zh-TW: "分支"
+  zh-CN: "分支"
+  ja: "ブランチ"
+"Create Archive...":
+  en: "Create Archive..."
+  zh-TW: "建立封存檔..."
+  zh-CN: "创建归档档…"
+  ja: "アーカイブを作成…"
+"Push Tag":
+  en: "Push Tag"
+  zh-TW: "推送標籤"
+  zh-CN: "Push 标签"
+  ja: "タグを Push"
+"Delete Tag":
+  en: "Delete Tag"
+  zh-TW: "刪除標籤"
+  zh-CN: "删除标签"
+  ja: "タグを削除"
+"Open in New Worktree...":
+  en: "Open in New Worktree..."
+  zh-TW: "在新 Worktree 中開啟..."
+  zh-CN: "在新 Worktree 中打开…"
+  ja: "新しい Worktree で開く…"
+"Checkout Remote Branch":
+  en: "Checkout Remote Branch"
+  zh-TW: "簽出遠端分支"
+  zh-CN: "Checkout 远程分支"
+  ja: "リモートブランチを Checkout"
+"Delete Remote Branch":
+  en: "Delete Remote Branch"
+  zh-TW: "刪除遠端分支"
+  zh-CN: "删除远程分支"
+  ja: "リモートブランチを削除"
+"Pull into Current Branch":
+  en: "Pull into Current Branch"
+  zh-TW: "拉取到目前分支"
+  zh-CN: "Pull 到当前分支"
+  ja: "現在のブランチに Pull"
+"Delete Branch":
+  en: "Delete Branch"
+  zh-TW: "刪除分支"
+  zh-CN: "删除分支"
+  ja: "ブランチを削除"
+"Open in New Worktree":
+  en: "Open in New Worktree"
+  zh-TW: "在新 Worktree 中開啟"
+  zh-CN: "在新 Worktree 中打开"
+  ja: "新しい Worktree で開く"
+"Remove From Favorites":
+  en: "Remove From Favorites"
+  zh-TW: "從我的最愛移除"
+  zh-CN: "从收藏移除"
+  ja: "お気に入りから削除"
+"Add To Favorites":
+  en: "Add To Favorites"
+  zh-TW: "加入我的最愛"
+  zh-CN: "加入收藏"
+  ja: "お気に入りに追加"
+"Copy Tag Name":
+  en: "Copy Tag Name"
+  zh-TW: "複製標籤名稱"
+  zh-CN: "复制标签名称"
+  ja: "タグ名をコピー"
+"Tag Name":
+  en: "Tag Name"
+  zh-TW: "標籤名稱"
+  zh-CN: "标签名称"
+  ja: "タグ名"
+"Stash Changes":
+  en: "Stash Changes"
+  zh-TW: "Stash 變更"
+  zh-CN: "Stash 变更"
+  ja: "変更を Stash"
+"Discard All Changes":
+  en: "Discard All Changes"
+  zh-TW: "捨棄所有變更"
+  zh-CN: "丢弃所有变更"
+  ja: "すべての変更を破棄"
+"Commit Changes...":
+  en: "Commit Changes..."
+  zh-TW: "提交變更..."
+  zh-CN: "Commit 变更…"
+  ja: "変更を Commit…"
+"Drop Commit?":
+  en: "Drop Commit?"
+  zh-TW: "要移除此提交嗎？"
+  zh-CN: "要移除此 Commit 吗？"
+  ja: "この Commit を削除しますか？"
+"Drop":
+  en: "Drop"
+  zh-TW: "移除"
+  zh-CN: "移除"
+  ja: "削除"
+"Rebase Current Branch?":
+  en: "Rebase Current Branch?"
+  zh-TW: "要 Rebase 目前分支嗎？"
+  zh-CN: "要 Rebase 当前分支吗？"
+  ja: "現在のブランチを Rebase しますか？"
+"Rebase":
+  en: "Rebase"
+  zh-TW: "Rebase"
+  zh-CN: "Rebase"
+  ja: "Rebase"
+"Merge Commit?":
+  en: "Merge Commit?"
+  zh-TW: "要合併此提交嗎？"
+  zh-CN: "要合并此 Commit 吗？"
+  ja: "この Commit をマージしますか？"
+"Merge":
+  en: "Merge"
+  zh-TW: "合併"
+  zh-CN: "合并"
+  ja: "マージ"
+"Message (Optional)":
+  en: "Message (Optional)"
+  zh-TW: "訊息（選填）"
+  zh-CN: "消息（可选）"
+  ja: "メッセージ（任意）"
+"Create Branch Here":
+  en: "Create Branch Here"
+  zh-TW: "在此建立分支"
+  zh-CN: "在此创建分支"
+  ja: "ここにブランチを作成"
+"Create Branch":
+  en: "Create Branch"
+  zh-TW: "建立分支"
+  zh-CN: "创建分支"
+  ja: "ブランチを作成"
+"Add Tag":
+  en: "Add Tag"
+  zh-TW: "新增標籤"
+  zh-CN: "添加标签"
+  ja: "タグを追加"
+"Create Worktree":
+  en: "Create Worktree"
+  zh-TW: "建立 Worktree"
+  zh-CN: "创建 Worktree"
+  ja: "Worktree を作成"
+"Merged Into":
+  en: "Merged Into"
+  zh-TW: "合併判定基準"
+  zh-CN: "合并判定基准"
+  ja: "マージ判定先"
+"All Branches":
+  en: "All Branches"
+  zh-TW: "所有分支"
+  zh-CN: "所有分支"
+  ja: "すべてのブランチ"
+"Favorite Branches":
+  en: "Favorite Branches"
+  zh-TW: "我的最愛分支"
+  zh-CN: "收藏分支"
+  ja: "お気に入りブランチ"
+"Merged Branch Visibility":
+  en: "Merged Branch Visibility"
+  zh-TW: "已合併分支顯示"
+  zh-CN: "已合并分支显示"
+  ja: "マージ済みブランチの表示"
+"References":
+  en: "References"
+  zh-TW: "引用"
+  zh-CN: "引用"
+  ja: "参照"
+"Remote":
+  en: "Remote"
+  zh-TW: "遠端"
+  zh-CN: "远程"
+  ja: "リモート"
+"Local":
+  en: "Local"
+  zh-TW: "本機"
+  zh-CN: "本地"
+  ja: "ローカル"
+"Commit Graph":
+  en: "Commit Graph"
+  zh-TW: "提交圖"
+  zh-CN: "提交图"
+  ja: "コミットグラフ"
+"History: {file}":
+  en: "History: {file}"
+  zh-TW: "歷史：{file}"
+  zh-CN: "历史：{file}"
+  ja: "履歴: {file}"
+"Open Commit Graph":
+  en: "Open Commit Graph"
+  zh-TW: "開啟提交圖"
+  zh-CN: "打开提交图"
+  ja: "コミットグラフを開く"
+"Checkout Commit?":
+  en: "Checkout Commit?"
+  zh-TW: "要簽出此提交嗎？"
+  zh-CN: "要签出此提交吗？"
+  ja: "このコミットをチェックアウトしますか？"
+"Revert Commit?":
+  en: "Revert Commit?"
+  zh-TW: "要還原此提交嗎？"
+  zh-CN: "要还原此提交吗？"
+  ja: "このコミットを取り消しますか？"
+"Reset Current Branch?":
+  en: "Reset Current Branch?"
+  zh-TW: "要重設目前分支嗎？"
+  zh-CN: "要重置当前分支吗？"
+  ja: "現在のブランチをリセットしますか？"
+"Could not create the worktree":
+  en: "Could not create the worktree"
+  zh-TW: "無法建立 Worktree"
+  zh-CN: "无法创建工作树"
+  ja: "ワークツリーを作成できませんでした"
+"Hide Merged Names":
+  en: "Hide Merged Names"
+  zh-TW: "隱藏已合併的名稱"
+  zh-CN: "隐藏已合并的名称"
+  ja: "マージ済みの名前を非表示"
+"Hide Merged Graph":
+  en: "Hide Merged Graph"
+  zh-TW: "隱藏已合併的圖形"
+  zh-CN: "隐藏已合并的图形"
+  ja: "マージ済みのグラフを非表示"
+"Incoming Changes":
+  en: "Incoming Changes"
+  zh-TW: "傳入的變更"
+  zh-CN: "传入的更改"
+  ja: "受信する変更"
+"Outgoing Changes":
+  en: "Outgoing Changes"
+  zh-TW: "傳出的變更"
+  zh-CN: "传出的更改"
+  ja: "送信する変更"
+"Uncommitted Changes":
+  en: "Uncommitted Changes"
+  zh-TW: "未提交的變更"
+  zh-CN: "未提交的更改"
+  ja: "未コミットの変更"
+"Partial":
+  en: "Partial"
+  zh-TW: "部分"
+  zh-CN: "部分"
+  ja: "一部"
+"Soft":
+  en: "Soft"
+  zh-TW: "Soft（保留所有變更）"
+  zh-CN: "Soft（保留所有更改）"
+  ja: "Soft（すべての変更を保持）"
+"Mixed":
+  en: "Mixed"
+  zh-TW: "Mixed（取消暫存）"
+  zh-CN: "Mixed（取消暂存）"
+  ja: "Mixed（ステージ解除）"
+"Hard":
+  en: "Hard"
+  zh-TW: "Hard（捨棄變更）"
+  zh-CN: "Hard（放弃更改）"
+  ja: "Hard（変更を破棄）"
+"Could not load commits":
+  en: "Could not load commits"
+  zh-TW: "無法載入提交"
+  zh-CN: "无法加载提交"
+  ja: "コミットを読み込めませんでした"
+"Collapse a commit before expanding another":
+  en: "Collapse a commit before expanding another"
+  zh-TW: "請先收合一個提交，再展開其他提交"
+  zh-CN: "请先折叠一个提交，再展开其他提交"
+  ja: "別のコミットを展開する前に、いずれかを折りたたんでください"
+"Open All Changes":
+  en: "Open All Changes"
+  zh-TW: "開啟所有變更"
+  zh-CN: "打开所有更改"
+  ja: "すべての変更を開く"
+"This file is no longer in the workspace":
+  en: "This file is no longer in the workspace"
+  zh-TW: "此檔案已不在工作區中"
+  zh-CN: "此文件已不在工作区中"
+  ja: "このファイルはワークスペースにありません"
+"Commit Hash":
+  en: "Commit Hash"
+  zh-TW: "提交雜湊"
+  zh-CN: "提交哈希"
+  ja: "コミットハッシュ"
+"Commit Subject":
+  en: "Commit Subject"
+  zh-TW: "提交主旨"
+  zh-CN: "提交主题"
+  ja: "コミットの件名"
+"{label} copied":
+  en: "{label} copied"
+  zh-TW: "已複製{label}"
+  zh-CN: "已复制{label}"
+  ja: "{label}をコピーしました"
+"{label} is required":
+  en: "{label} is required"
+  zh-TW: "請輸入{label}"
+  zh-CN: "请输入{label}"
+  ja: "{label}を入力してください"
+"Rebase Current Branch onto {branch}":
+  en: "Rebase Current Branch onto {branch}"
+  zh-TW: "將目前分支 Rebase 到 {branch}"
+  zh-CN: "将当前分支变基到 {branch}"
+  ja: "現在のブランチを {branch} にリベース"
+"Compare with Branch...":
+  en: "Compare with Branch..."
+  zh-TW: "與分支比較..."
+  zh-CN: "与分支比较..."
+  ja: "ブランチと比較..."
+"The branch {branch} could not be created. Check the name and try again.":
+  en: "The branch {branch} could not be created. Check the name and try again."
+  zh-TW: "無法建立分支 {branch}。請檢查名稱後再試一次。"
+  zh-CN: "无法创建分支 {branch}。请检查名称后重试。"
+  ja: "ブランチ {branch} を作成できませんでした。名前を確認してもう一度お試しください。"
+"This name is not valid in Git.":
+  en: "This name is not valid in Git."
+  zh-TW: "Git 不接受這個名稱。"
+  zh-CN: "Git 不接受这个名称。"
+  ja: "この名前は Git では使えません。"
+"This message is not valid in Git.":
+  en: "This message is not valid in Git."
+  zh-TW: "Git 不接受這則訊息。"
+  zh-CN: "Git 不接受这条消息。"
+  ja: "このメッセージは Git では使えません。"
+"Detaches HEAD at {commit} \"{subject}\". Commits made in this state do not belong to a branch.":
+  en: "Detaches HEAD at {commit} \"{subject}\". Commits made in this state do not belong to a branch."
+  zh-TW: "會將 HEAD 分離到 {commit}「{subject}」。在此狀態下的提交不屬於任何分支。"
+  zh-CN: "会将 HEAD 分离到 {commit}“{subject}”。在此状态下的提交不属于任何分支。"
+  ja: "HEAD を {commit}「{subject}」に切り離します。この状態で作成したコミットはどのブランチにも属しません。"
+"Checkout":
+  en: "Checkout"
+  zh-TW: "簽出"
+  zh-CN: "签出"
+  ja: "チェックアウト"
+"Creates a new commit that reverts the changes in {commit} \"{subject}\".":
+  en: "Creates a new commit that reverts the changes in {commit} \"{subject}\"."
+  zh-TW: "會建立一個新提交，還原 {commit}「{subject}」的變更。"
+  zh-CN: "会创建一个新提交，还原 {commit}“{subject}”的更改。"
+  ja: "{commit}「{subject}」の変更を取り消す新しいコミットを作成します。"
+"Revert":
+  en: "Revert"
+  zh-TW: "還原"
+  zh-CN: "还原"
+  ja: "取り消す"
+"Removes {commit} \"{subject}\" from the current branch. This cannot be undone.":
+  en: "Removes {commit} \"{subject}\" from the current branch. This cannot be undone."
+  zh-TW: "會從目前分支移除 {commit}「{subject}」。此操作無法復原。"
+  zh-CN: "会从当前分支移除 {commit}“{subject}”。此操作无法撤销。"
+  ja: "{commit}「{subject}」を現在のブランチから削除します。この操作は元に戻せません。"
+"Moves the current branch to {commit} \"{subject}\". Staged and working tree changes are kept.":
+  en: "Moves the current branch to {commit} \"{subject}\". Staged and working tree changes are kept."
+  zh-TW: "會將目前分支移到 {commit}「{subject}」。保留已暫存與工作區的變更。"
+  zh-CN: "会将当前分支移到 {commit}“{subject}”。保留已暂存和工作区的更改。"
+  ja: "現在のブランチを {commit}「{subject}」に移動します。ステージ済みと作業ツリーの変更は保持されます。"
+"Moves the current branch to {commit} \"{subject}\". Working tree changes are kept but become unstaged.":
+  en: "Moves the current branch to {commit} \"{subject}\". Working tree changes are kept but become unstaged."
+  zh-TW: "會將目前分支移到 {commit}「{subject}」。工作區變更會保留，但會取消暫存。"
+  zh-CN: "会将当前分支移到 {commit}“{subject}”。工作区更改会保留，但会取消暂存。"
+  ja: "現在のブランチを {commit}「{subject}」に移動します。作業ツリーの変更は保持されますが、ステージは解除されます。"
+"Moves the current branch to {commit} \"{subject}\" and discards all working tree changes. This cannot be undone.":
+  en: "Moves the current branch to {commit} \"{subject}\" and discards all working tree changes. This cannot be undone."
+  zh-TW: "會將目前分支移到 {commit}「{subject}」，並捨棄工作區的所有變更。此操作無法復原。"
+  zh-CN: "会将当前分支移到 {commit}“{subject}”，并放弃工作区的所有更改。此操作无法撤销。"
+  ja: "現在のブランチを {commit}「{subject}」に移動し、作業ツリーの変更をすべて破棄します。この操作は元に戻せません。"
+"Rebase {branch} onto {commit} \"{subject}\". This rewrites the current branch history.":
+  en: "Rebase {branch} onto {commit} \"{subject}\". This rewrites the current branch history."
+  zh-TW: "會將 {branch} Rebase 到 {commit}「{subject}」。這會改寫目前分支的歷史。"
+  zh-CN: "会将 {branch} 变基到 {commit}“{subject}”。这会改写当前分支的历史。"
+  ja: "{branch} を {commit}「{subject}」にリベースします。現在のブランチの履歴が書き換えられます。"
+"Rebase Current Branch onto {branch}?":
+  en: "Rebase Current Branch onto {branch}?"
+  zh-TW: "要將目前分支 Rebase 到 {branch} 嗎？"
+  zh-CN: "要将当前分支变基到 {branch} 吗？"
+  ja: "現在のブランチを {branch} にリベースしますか？"
+"The current branch will be replayed onto \"{branch}\".":
+  en: "The current branch will be replayed onto \"{branch}\"."
+  zh-TW: "目前分支的提交會重新套用到「{branch}」之上。"
+  zh-CN: "当前分支的提交会重新应用到“{branch}”之上。"
+  ja: "現在のブランチのコミットを「{branch}」の上に適用し直します。"
+"Merge {commit} into {branch}?":
+  en: "Merge {commit} into {branch}?"
+  zh-TW: "要將 {commit} 合併到 {branch} 嗎？"
+  zh-CN: "要将 {commit} 合并到 {branch} 吗？"
+  ja: "{commit} を {branch} にマージしますか？"
+"Merge {branch} into {current}?":
+  en: "Merge {branch} into {current}?"
+  zh-TW: "要將 {branch} 合併到 {current} 嗎？"
+  zh-CN: "要将 {branch} 合并到 {current} 吗？"
+  ja: "{branch} を {current} にマージしますか？"
+"This creates a merge or fast-forward on the current branch.":
+  en: "This creates a merge or fast-forward on the current branch."
+  zh-TW: "會在目前分支上建立合併提交或快轉。"
+  zh-CN: "会在当前分支上创建合并提交或快进。"
+  ja: "現在のブランチにマージコミットを作成するか、早送りします。"
+"Delete Branch?":
+  en: "Delete Branch?"
+  zh-TW: "要刪除分支嗎？"
+  zh-CN: "要删除分支吗？"
+  ja: "ブランチを削除しますか？"
+"Delete the local branch \"{branch}\"?":
+  en: "Delete the local branch \"{branch}\"?"
+  zh-TW: "要刪除本機分支「{branch}」嗎？"
+  zh-CN: "要删除本地分支“{branch}”吗？"
+  ja: "ローカルブランチ「{branch}」を削除しますか？"
+"Force Delete Branch?":
+  en: "Force Delete Branch?"
+  zh-TW: "要強制刪除分支嗎？"
+  zh-CN: "要强制删除分支吗？"
+  ja: "ブランチを強制削除しますか？"
+"Branch \"{branch}\" was not fully merged. Force deletion removes the branch reference and cannot be undone.":
+  en: "Branch \"{branch}\" was not fully merged. Force deletion removes the branch reference and cannot be undone."
+  zh-TW: "分支「{branch}」尚未完全合併。強制刪除會移除此分支，且無法復原。"
+  zh-CN: "分支“{branch}”尚未完全合并。强制删除会移除此分支，且无法撤销。"
+  ja: "ブランチ「{branch}」は完全にはマージされていません。強制削除するとブランチの参照が削除され、元に戻せません。"
+"Delete Forcefully":
+  en: "Delete Forcefully"
+  zh-TW: "強制刪除"
+  zh-CN: "强制删除"
+  ja: "強制削除"
+"Delete {branch} on {remote}?":
+  en: "Delete {branch} on {remote}?"
+  zh-TW: "要刪除 {remote} 上的 {branch} 嗎？"
+  zh-CN: "要删除 {remote} 上的 {branch} 吗？"
+  ja: "{remote} の {branch} を削除しますか？"
+"This deletes the remote branch and cannot be undone.":
+  en: "This deletes the remote branch and cannot be undone."
+  zh-TW: "會刪除遠端分支，且無法復原。"
+  zh-CN: "会删除远程分支，且无法撤销。"
+  ja: "リモートブランチを削除します。この操作は元に戻せません。"
+"Delete Tag?":
+  en: "Delete Tag?"
+  zh-TW: "要刪除標籤嗎？"
+  zh-CN: "要删除标签吗？"
+  ja: "タグを削除しますか？"
+"Delete the local tag \"{tag}\"?":
+  en: "Delete the local tag \"{tag}\"?"
+  zh-TW: "要刪除本機標籤「{tag}」嗎？"
+  zh-CN: "要删除本地标签“{tag}”吗？"
+  ja: "ローカルタグ「{tag}」を削除しますか？"
+"This permanently discards all staged, unstaged and untracked changes in this workspace.":
+  en: "This permanently discards all staged, unstaged and untracked changes in this workspace."
+  zh-TW: "會永久捨棄此工作區中所有已暫存、未暫存與未追蹤的變更。"
+  zh-CN: "会永久放弃此工作区中所有已暂存、未暂存和未跟踪的更改。"
+  ja: "このワークスペースのステージ済み、未ステージ、未追跡の変更をすべて完全に破棄します。"
+"Detached HEAD":
+  en: "Detached HEAD"
+  zh-TW: "分離的 HEAD"
+  zh-CN: "分离的 HEAD"
+  ja: "切り離された HEAD"
+"The repository changed; refresh commits and try again":
+  en: "The repository changed; refresh commits and try again"
+  zh-TW: "儲存庫已變更，請重新整理提交後再試一次"
+  zh-CN: "仓库已更改，请刷新提交后重试"
+  ja: "リポジトリが変更されました。コミットを更新してもう一度お試しください"
+"Choose Commits to Show":
+  en: "Choose Commits to Show"
+  zh-TW: "選擇要顯示的提交"
+  zh-CN: "选择要显示的提交"
+  ja: "表示するコミットを選択"
+"Compare with Branch":
+  en: "Compare with Branch"
+  zh-TW: "與分支比較"
+  zh-CN: "与分支比较"
+  ja: "ブランチと比較"
+"Switch Branch":
+  en: "Switch Branch"
+  zh-TW: "切換分支"
+  zh-CN: "切换分支"
+  ja: "ブランチを切り替え"
+"Choose Branch":
+  en: "Choose Branch"
+  zh-TW: "選擇分支"
+  zh-CN: "选择分支"
+  ja: "ブランチを選択"
+"Branches":
+  en: "Branches"
+  zh-TW: "分支"
+  zh-CN: "分支"
+  ja: "ブランチ"
+"Loading branches...":
+  en: "Loading branches..."
+  zh-TW: "正在載入分支..."
+  zh-CN: "正在加载分支..."
+  ja: "ブランチを読み込み中..."
+"Syncing favorites...":
+  en: "Syncing favorites..."
+  zh-TW: "正在同步我的最愛..."
+  zh-CN: "正在同步收藏..."
+  ja: "お気に入りを同期中..."
+"Favorites are not synchronized":
+  en: "Favorites are not synchronized"
+  zh-TW: "我的最愛尚未同步"
+  zh-CN: "收藏尚未同步"
+  ja: "お気に入りは同期されていません"
+"Filtering loaded commits...":
+  en: "Filtering loaded commits..."
+  zh-TW: "正在篩選已載入的提交..."
+  zh-CN: "正在筛选已加载的提交..."
+  ja: "読み込み済みのコミットを絞り込み中..."
+"Older commits are not shown because the history is too long":
+  en: "Older commits are not shown because the history is too long"
+  zh-TW: "歷史過長，未顯示較舊的提交"
+  zh-CN: "历史过长，未显示较旧的提交"
+  ja: "履歴が長すぎるため、古いコミットは表示されません"
+"Load Older Commits":
+  en: "Load Older Commits"
+  zh-TW: "載入較舊的提交"
+  zh-CN: "加载较旧的提交"
+  ja: "古いコミットを読み込む"
+"Target Missing":
+  en: "Target Missing"
+  zh-TW: "找不到目標"
+  zh-CN: "找不到目标"
+  ja: "対象が見つかりません"
+"Target Not Loaded":
+  en: "Target Not Loaded"
+  zh-TW: "目標尚未載入"
+  zh-CN: "目标尚未加载"
+  ja: "対象は未読み込みです"
+"Search Commits":
+  en: "Search Commits"
+  zh-TW: "搜尋提交"
+  zh-CN: "搜索提交"
+  ja: "コミットを検索"
+"Search the Whole History":
+  en: "Search the Whole History"
+  zh-TW: "搜尋完整歷史"
+  zh-CN: "搜索完整历史"
+  ja: "履歴全体を検索"
+"Back to the Graph":
+  en: "Back to the Graph"
+  zh-TW: "返回圖形"
+  zh-CN: "返回图形"
+  ja: "グラフに戻る"
+"Search results are shown without graph lines":
+  en: "Search results are shown without graph lines"
+  zh-TW: "搜尋結果不顯示圖形線條"
+  zh-CN: "搜索结果不显示图形线条"
+  ja: "検索結果にはグラフの線を表示しません"
+"Graph lines are unavailable":
+  en: "Graph lines are unavailable"
+  zh-TW: "無法顯示圖形線條"
+  zh-CN: "无法显示图形线条"
+  ja: "グラフの線を表示できません"
+"No matching commits":
+  en: "No matching commits"
+  zh-TW: "沒有符合的提交"
+  zh-CN: "没有匹配的提交"
+  ja: "一致するコミットはありません"
+"just now":
+  en: "just now"
+  zh-TW: "剛剛"
+  zh-CN: "刚刚"
+  ja: "たった今"
+"{count}m ago":
+  en: "{count}m ago"
+  zh-TW: "{count} 分鐘前"
+  zh-CN: "{count} 分钟前"
+  ja: "{count} 分前"
+"{count}h ago":
+  en: "{count}h ago"
+  zh-TW: "{count} 小時前"
+  zh-CN: "{count} 小时前"
+  ja: "{count} 時間前"
+"{count}d ago":
+  en: "{count}d ago"
+  zh-TW: "{count} 天前"
+  zh-CN: "{count} 天前"
+  ja: "{count} 日前"
+"Fit":
+  en: "Fit"
+  zh-TW: "符合寬度"
+  zh-CN: "适合宽度"
+  ja: "幅に合わせる"
+"Fit all graph lanes":
+  en: "Fit all graph lanes"
+  zh-TW: "顯示所有線路"
+  zh-CN: "显示所有线路"
+  ja: "すべてのレーンを表示"
+"Reduce graph lane spacing":
+  en: "Reduce graph lane spacing"
+  zh-TW: "縮小線路間距"
+  zh-CN: "缩小线路间距"
+  ja: "レーンの間隔を狭める"
+"Increase graph lane spacing":
+  en: "Increase graph lane spacing"
+  zh-TW: "放大線路間距"
+  zh-CN: "放大线路间距"
+  ja: "レーンの間隔を広げる"
+"Browse graph lanes to the left":
+  en: "Browse graph lanes to the left"
+  zh-TW: "檢視左側線路"
+  zh-CN: "查看左侧线路"
+  ja: "左のレーンを表示"
+"Browse graph lanes to the right":
+  en: "Browse graph lanes to the right"
+  zh-TW: "檢視右側線路"
+  zh-CN: "查看右侧线路"
+  ja: "右のレーンを表示"
+"Lanes {range}":
+  en: "Lanes {range}"
+  zh-TW: "線路 {range}"
+  zh-CN: "线路 {range}"
+  ja: "レーン {range}"
+"Comparing from {commit}. {modifier}+click another commit.":
+  en: "Comparing from {commit}. {modifier}+click another commit."
+  zh-TW: "正在從 {commit} 開始比較。請以 {modifier}+點選另一個提交。"
+  zh-CN: "正在从 {commit} 开始比较。请按 {modifier}+单击另一个提交。"
+  ja: "{commit} から比較します。別のコミットを {modifier}+クリックしてください。"
+"Clear comparison base":
+  en: "Clear comparison base"
+  zh-TW: "清除比較起點"
+  zh-CN: "清除比较起点"
+  ja: "比較元をクリア"
+"Loading references…":
+  en: "Loading references…"
+  zh-TW: "正在載入參照…"
+  zh-CN: "正在加载引用…"
+  ja: "参照を読み込み中…"
+"References changed; reopen this menu":
+  en: "References changed; reopen this menu"
+  zh-TW: "參照已變更，請重新開啟此選單"
+  zh-CN: "引用已更改，请重新打开此菜单"
+  ja: "参照が変わりました。メニューを開き直してください"
+"Search Branches...":
+  en: "Search Branches..."
+  zh-TW: "搜尋分支..."
+  zh-CN: "搜索分支..."
+  ja: "ブランチを検索..."
+"This workspace is not a Git repository.":
+  en: "This workspace is not a Git repository."
+  zh-TW: "此工作區不是 Git 儲存庫。"
+  zh-CN: "此工作区不是 Git 仓库。"
+  ja: "このワークスペースは Git リポジトリではありません。"
+"Cannot run this action from detached HEAD.":
+  en: "Cannot run this action from detached HEAD."
+  zh-TW: "HEAD 分離時無法執行此操作。"
+  zh-CN: "HEAD 分离时无法执行此操作。"
+  ja: "HEAD が切り離された状態では実行できません。"
+"The remote was not found.":
+  en: "The remote was not found."
+  zh-TW: "找不到遠端。"
+  zh-CN: "找不到远程仓库。"
+  ja: "リモートが見つかりません。"
+"Resolve conflicts before continuing.":
+  en: "Resolve conflicts before continuing."
+  zh-TW: "請先解決衝突再繼續。"
+  zh-CN: "请先解决冲突再继续。"
+  ja: "続行する前に競合を解決してください。"
+"The branch no longer exists.":
+  en: "The branch no longer exists."
+  zh-TW: "此分支已不存在。"
+  zh-CN: "此分支已不存在。"
+  ja: "このブランチはもう存在しません。"
+"The commit no longer exists.":
+  en: "The commit no longer exists."
+  zh-TW: "此提交已不存在。"
+  zh-CN: "此提交已不存在。"
+  ja: "このコミットはもう存在しません。"
+"This name already exists.":
+  en: "This name already exists."
+  zh-TW: "此名稱已存在。"
+  zh-CN: "此名称已存在。"
+  ja: "この名前は既に存在します。"
+"Git operation failed.":
+  en: "Git operation failed."
+  zh-TW: "Git 操作失敗。"
+  zh-CN: "Git 操作失败。"
+  ja: "Git の操作に失敗しました。"
+"Git operation failed; check the network, remote access and Git credentials":
+  en: "Git operation failed; check the network, remote access and Git credentials"
+  zh-TW: "Git 操作失敗，請檢查網路、遠端存取權與 Git 憑證"
+  zh-CN: "Git 操作失败，请检查网络、远程访问权限和 Git 凭据"
+  ja: "Git の操作に失敗しました。ネットワーク、リモートへのアクセス、Git の認証情報を確認してください"
+"Push was rejected; pull the remote changes first":
+  en: "Push was rejected; pull the remote changes first"
+  zh-TW: "推送遭拒，請先拉取遠端變更"
+  zh-CN: "推送被拒绝，请先拉取远程更改"
+  ja: "プッシュが拒否されました。先にリモートの変更をプルしてください"
+"Cherry pick was aborted because of conflicts.":
+  en: "Cherry pick was aborted because of conflicts."
+  zh-TW: "因發生衝突，已中止 Cherry pick。"
+  zh-CN: "因发生冲突，已中止拣选。"
+  ja: "競合のため、チェリーピックを中止しました。"
+"Revert was aborted because of conflicts.":
+  en: "Revert was aborted because of conflicts."
+  zh-TW: "因發生衝突，已中止還原。"
+  zh-CN: "因发生冲突，已中止还原。"
+  ja: "競合のため、取り消しを中止しました。"
+"Drop was aborted because of conflicts.":
+  en: "Drop was aborted because of conflicts."
+  zh-TW: "因發生衝突，已中止移除提交。"
+  zh-CN: "因发生冲突，已中止移除提交。"
+  ja: "競合のため、コミットの削除を中止しました。"
+"Rebase was aborted because of conflicts.":
+  en: "Rebase was aborted because of conflicts."
+  zh-TW: "因發生衝突，已中止 Rebase。"
+  zh-CN: "因发生冲突，已中止变基。"
+  ja: "競合のため、リベースを中止しました。"
+"Merge was aborted because of conflicts.":
+  en: "Merge was aborted because of conflicts."
+  zh-TW: "因發生衝突，已中止合併。"
+  zh-CN: "因发生冲突，已中止合并。"
+  ja: "競合のため、マージを中止しました。"
+"Merge stopped with conflicts. Resolve them in this repository.":
+  en: "Merge stopped with conflicts. Resolve them in this repository."
+  zh-TW: "合併因衝突而停止，請在此儲存庫中解決衝突。"
+  zh-CN: "合并因冲突而停止，请在此仓库中解决冲突。"
+  ja: "競合によりマージが停止しました。このリポジトリで解決してください。"
+"Create the first commit before discarding all changes.":
+  en: "Create the first commit before discarding all changes."
+  zh-TW: "請先建立第一個提交，再捨棄所有變更。"
+  zh-CN: "请先创建第一个提交，再放弃所有更改。"
+  ja: "すべての変更を破棄する前に、最初のコミットを作成してください。"
+"Discard stopped; the remaining changes are unchanged":
+  en: "Discard stopped; the remaining changes are unchanged"
+  zh-TW: "捨棄已停止，其餘變更維持不變"
+  zh-CN: "放弃操作已停止，其余更改保持不变"
+  ja: "破棄を中止しました。残りの変更はそのままです"
+"Discarded all changes":
+  en: "Discarded all changes"
+  zh-TW: "已捨棄所有變更"
+  zh-CN: "已放弃所有更改"
+  ja: "すべての変更を破棄しました"
+"Added tag {0}":
+  en: "Added tag {0}"
+  zh-TW: "已新增標籤 {0}"
+  zh-CN: "已添加标签 {0}"
+  ja: "タグ {0} を追加しました"
+"Created branch {0} at {1}":
+  en: "Created branch {0} at {1}"
+  zh-TW: "已在 {1} 建立分支 {0}"
+  zh-CN: "已在 {1} 创建分支 {0}"
+  ja: "{1} にブランチ {0} を作成しました"
+"Checked out {0}":
+  en: "Checked out {0}"
+  zh-TW: "已簽出 {0}"
+  zh-CN: "已签出 {0}"
+  ja: "{0} をチェックアウトしました"
+"Cherry-picked {0}":
+  en: "Cherry-picked {0}"
+  zh-TW: "已 Cherry pick {0}"
+  zh-CN: "已拣选 {0}"
+  ja: "{0} をチェリーピックしました"
+"Reverted {0}":
+  en: "Reverted {0}"
+  zh-TW: "已還原 {0}"
+  zh-CN: "已还原 {0}"
+  ja: "{0} を取り消しました"
+"Dropped {0}":
+  en: "Dropped {0}"
+  zh-TW: "已移除提交 {0}"
+  zh-CN: "已移除提交 {0}"
+  ja: "コミット {0} を削除しました"
+"Reset to {0}":
+  en: "Reset to {0}"
+  zh-TW: "已重設到 {0}"
+  zh-CN: "已重置到 {0}"
+  ja: "{0} にリセットしました"
+"Rebased onto {0}":
+  en: "Rebased onto {0}"
+  zh-TW: "已 Rebase 到 {0}"
+  zh-CN: "已变基到 {0}"
+  ja: "{0} にリベースしました"
+"Merged {0}":
+  en: "Merged {0}"
+  zh-TW: "已合併 {0}"
+  zh-CN: "已合并 {0}"
+  ja: "{0} をマージしました"
+"Renamed {0} to {1}":
+  en: "Renamed {0} to {1}"
+  zh-TW: "已將 {0} 重新命名為 {1}"
+  zh-CN: "已将 {0} 重命名为 {1}"
+  ja: "{0} の名前を {1} に変更しました"
+"Deleted branch {0}":
+  en: "Deleted branch {0}"
+  zh-TW: "已刪除分支 {0}"
+  zh-CN: "已删除分支 {0}"
+  ja: "ブランチ {0} を削除しました"
+"Deleted tag {0}":
+  en: "Deleted tag {0}"
+  zh-TW: "已刪除標籤 {0}"
+  zh-CN: "已删除标签 {0}"
+  ja: "タグ {0} を削除しました"
+"Pulled {0}":
+  en: "Pulled {0}"
+  zh-TW: "已拉取 {0}"
+  zh-CN: "已拉取 {0}"
+  ja: "{0} をプルしました"
+"Pushed {0}":
+  en: "Pushed {0}"
+  zh-TW: "已推送 {0}"
+  zh-CN: "已推送 {0}"
+  ja: "{0} をプッシュしました"
+"Pushed tag {0}":
+  en: "Pushed tag {0}"
+  zh-TW: "已推送標籤 {0}"
+  zh-CN: "已推送标签 {0}"
+  ja: "タグ {0} をプッシュしました"
+"Search workspaces":
+  en: "Search workspaces"
+  zh-TW: "搜尋工作區"
+  zh-CN: "搜索工作区"
+  ja: "ワークスペースを検索"

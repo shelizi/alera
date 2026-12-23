@@ -11,8 +11,9 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-pub const MAX_TREE_ROWS: usize = 4_000;
-const MAX_TREE_DEPTH: usize = 24;
+/// Tests build trees around this limit, so theirs stays small.
+pub const MAX_TREE_ROWS: usize = if cfg!(test) { 4_000 } else { 50_000 };
+const MAX_TREE_DEPTH: usize = 128;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TreeRow {
@@ -293,6 +294,21 @@ impl WorkspaceTree {
         }
         self.refresh_and_save_expansion()?;
         Ok(self.rows.iter().any(|row| row.relative_path == relative))
+    }
+
+    /// Keep a renamed or moved folder open. The caller refreshes afterwards.
+    pub fn relocate_expansion(&mut self, old: &Path, new: &Path) {
+        let (Ok(old), Ok(new)) = (old.strip_prefix(&self.root), new.strip_prefix(&self.root)) else {
+            return;
+        };
+        self.expanded = std::mem::take(&mut self.expanded)
+            .into_iter()
+            .map(|path| match path.strip_prefix(old) {
+                Ok(inside) if inside.as_os_str().is_empty() => new.to_path_buf(),
+                Ok(inside) => new.join(inside),
+                Err(_) => path,
+            })
+            .collect();
     }
 
     /// Preserve the last complete viewport if an I/O error interrupts refresh.

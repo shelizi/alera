@@ -23,7 +23,7 @@ fn io_error(error: impl std::fmt::Display) -> io::Error {
 /// DROPFILES is 20 bytes: pFiles(4), POINT(8), fNC(4), fWide(4).
 /// Its filename array is a UTF-16 MULTI_SZ ending in two zero code units.
 fn drop_files_bytes(paths: &[PathBuf]) -> io::Result<Vec<u8>> {
-    if paths.is_empty() || paths.len() > 120 {
+    if paths.is_empty() || paths.len() > crate::explorer_ops::MAX_BATCH_ITEMS {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "Invalid file selection",

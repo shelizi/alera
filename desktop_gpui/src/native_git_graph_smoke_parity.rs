@@ -67,7 +67,7 @@ impl Scenario {
             26 => {
                 entity.update(cx,|view,cx|{
                     view.close_center_branch_compare(cx);
-                    let target=GraphCommitTarget::commit(view,fixture.target.clone(),"Fixture reviewed target".into());
+                    let target=GraphCommitTarget::commit(view,view.installed_graph_request(),fixture.target.clone(),"Fixture reviewed target".into());
                     view.open_graph_named_dialog(target,GitGraphNamedOperation::Branch,window,cx);
                 });
             }
@@ -90,7 +90,7 @@ impl Scenario {
                 fixture.verify_untouched()?;
                 println!("PASS real Workbench named Modal focus, disabled empty name and explicit create branch click");
                 let Some(row)=view.git_history.as_ref().and_then(|history|history.branches.iter().find(|row|row.name=="smokebranch"&&!row.remote)) else{return Ok(false);};
-                let target=native_git_ref_menu_ui::GraphRefTarget::branch(view,row);
+                let target=native_git_ref_menu_ui::GraphRefTarget::branch(view,view.installed_graph_request(),row);
                 require(!window.has_active_dialog(cx),"confirmed named dialog stayed open")?;
                 entity.update(cx,|view,cx|view.open_graph_ref_mutation_modal(target,alera_gpui_desktop::git_actions::GitGraphRefMutation::DeleteMergedBranch,window,cx));
             }
@@ -109,7 +109,7 @@ impl Scenario {
             34 => {
                 if view.git_history_loading{return Ok(false);}
                 let Some(row)=view.git_history.as_ref().and_then(|history|history.branches.iter().find(|row|row.name=="smokebranch"&&!row.remote)) else{return Ok(false);};
-                let target=native_git_ref_menu_ui::GraphRefTarget::branch(view,row);
+                let target=native_git_ref_menu_ui::GraphRefTarget::branch(view,view.installed_graph_request(),row);
                 require(!window.has_active_dialog(cx),"ref cancel did not close dialog")?;
                 entity.update(cx,|view,cx|view.open_graph_ref_mutation_modal(target,alera_gpui_desktop::git_actions::GitGraphRefMutation::DeleteMergedBranch,window,cx));
             }
@@ -137,7 +137,7 @@ impl Scenario {
                 println!("PASS real Workbench async working-tree Modal confirmed stale bytes; backend refused without changing either file");
                 if view.git_history_loading{return Ok(false);}
                 entity.update(cx,|view,cx|{
-                    let target=GraphCommitTarget::commit(view,fixture.base.clone(),"Fixture base".into());
+                    let target=GraphCommitTarget::commit(view,view.installed_graph_request(),fixture.base.clone(),"Fixture base".into());
                     view.open_graph_commit_review(target,GitGraphCommitOperation::Checkout,window,cx);
                 });
             }
@@ -155,7 +155,7 @@ impl Scenario {
                 require(!window.has_active_dialog(cx),"ESC did not cancel commit review")?;
                 clean_fixture_files(fixture)?;
                 entity.update(cx,|view,cx|{
-                    let target=GraphCommitTarget::commit(view,fixture.base.clone(),"Fixture base".into());
+                    let target=GraphCommitTarget::commit(view,view.installed_graph_request(),fixture.base.clone(),"Fixture base".into());
                     view.open_graph_commit_review(target,GitGraphCommitOperation::Checkout,window,cx);
                 });
             }
@@ -388,11 +388,11 @@ impl Scenario {
                 require(view.git_history_options.selected_ref.as_deref()==Some("refs/heads/fixture-base"),"sidebar badge did not open its exact Ref history action")?;
                 require(view.git_history.as_ref().is_some_and(|history|history.commits.len()==1 && history.commits[0].oid==fixture.base),"sidebar ref menu installed wrong history")?;
                 require(!view.git_graph_compare_center,"sidebar Ref menu triggered parent commit comparison")?;
-                let plain=GraphRefTarget::from_label(view,"fixture-base",&fixture.base).ok_or("plain branch label lookup failed")?;
-                let full=GraphRefTarget::from_label(view,"refs/heads/fixture-base",&fixture.base).ok_or("full branch label lookup failed")?;
+                let plain=GraphRefTarget::from_label(view,view.installed_graph_request(),"fixture-base",&fixture.base).ok_or("plain branch label lookup failed")?;
+                let full=GraphRefTarget::from_label(view,view.installed_graph_request(),"refs/heads/fixture-base",&fixture.base).ok_or("full branch label lookup failed")?;
                 require(plain.current_in(view) && full.current_in(view),"native exact ref lookup lost current snapshot identity")?;
-                require(GraphRefTarget::from_label(view,"refs/heads/fixture-base","incorrect-oid").is_none(),"ref lookup accepted wrong commit")?;
-                require(GraphRefTarget::from_label(view,"refs/remotes/fixture-base",&fixture.base).is_none(),"local ref resolved as remote")?;
+                require(GraphRefTarget::from_label(view,view.installed_graph_request(),"refs/heads/fixture-base","incorrect-oid").is_none(),"ref lookup accepted wrong commit")?;
+                require(GraphRefTarget::from_label(view,view.installed_graph_request(),"refs/remotes/fixture-base",&fixture.base).is_none(),"local ref resolved as remote")?;
                 fixture.verify_untouched()?;
                 println!("PASS native indexed Ref badge lookup resolves exact plain/full branch labels and rejects stale SHA or incorrect ref category");
                 println!("PASS real Workbench sidebar Ref badge right-click and keyboard action selected exact branch history, not commit menu");
@@ -965,10 +965,9 @@ impl Scenario {
                 require(self.sidebar_cached_comparison.as_ref().is_some_and(|previous|Arc::ptr_eq(previous,&snapshot.comparison)),"reopening re-discovered immutable commit instead of reusing snapshot")?;
                 require(snapshot.comparison.files[1].display_path().contains("b-small"),"sidebar second file mismatch")?;
                 println!("PASS native sidebar collapse/reopen reuses the exact committed inventory and line statistics");
-                let bounds=entry.scroll.0.borrow().base_handle.bounds();
-                let row_height=px(native_compared_file_ui::COMPARED_FILE_ROW_HEIGHT);
-                if bounds.size.height+px(1.)<row_height*2.{return Ok(false);}
-                click(gpui::point(bounds.left()+px(40.),bounds.top()+row_height*1.5),window,cx);
+                // The file rows now belong to the flat Commits list, so open the
+                // second file directly instead of aiming at its old position.
+                entity.update(cx,|view,cx|view.preview_git_graph_commit(fixture.target.clone(),cx));
             }
             120 => {
                 if !ready(view,1){return Ok(false);}
@@ -1088,7 +1087,7 @@ impl Scenario {
                 let snapshot=view.git_branch_comparison.as_ref().ok_or("nested reverse comparison missing")?;
                 require(view.git_branch_comparison_root.as_ref()==Some(&nested) && snapshot.source_oid==base && snapshot.target_oid==head,"reverse comparison changed repository or tips")?;
                 let Some(row)=view.git_history.as_ref().and_then(|history|history.branches.iter().find(|row|row.remote && row.name=="origin/fixture-base"))else{return Ok(false);};
-                let target=GraphRefTarget::branch(view,row);
+                let target=GraphRefTarget::branch(view,view.installed_graph_request(),row);
                 entity.update(cx,|view,cx|view.compare_graph_ref_with_current(&target,cx));
             }
             130 => {
@@ -1235,7 +1234,7 @@ impl Scenario {
                 println!("PASS actual nested lightweight Tag menu; both HEADs, indexes and dirty files unchanged");
                 let oid=head.id().to_string();
                 entity.update(cx,|view,cx|{
-                    let target=GraphCommitTarget::commit(view,oid,"Scoped stale review".into());
+                    let target=GraphCommitTarget::commit(view,view.installed_graph_request(),oid,"Scoped stale review".into());
                     view.open_graph_named_dialog(target,GitGraphNamedOperation::Branch,window,cx);
                 });
             }
@@ -1443,9 +1442,9 @@ impl Scenario {
                         && Arc::ptr_eq(&indices,&expected_indices),"refresh rebuilt or replaced previous projection")?;
                     require(view.graph_viewport_interaction(&graph,&projection)==Some(false),"retained graph still interactive")?;
                     let commit=cache.prepared.rows.first().ok_or("retained graph empty")?;
-                    let commit_target=native_git_commit_ops_ui::GraphCommitTarget::commit(view,commit.commit.oid.clone(),commit.commit.subject.clone());
+                    let commit_target=native_git_commit_ops_ui::GraphCommitTarget::commit(view,view.installed_graph_request(),commit.commit.oid.clone(),commit.commit.subject.clone());
                     let branch=view.git_history.as_ref().and_then(|history|history.branches.iter().find(|row|row.current)).ok_or("retained branch absent")?;
-                    let ref_target=native_git_ref_menu_ui::GraphRefTarget::branch(view,branch);
+                    let ref_target=native_git_ref_menu_ui::GraphRefTarget::branch(view,view.installed_graph_request(),branch);
                     require(!commit_target.current_in(view) && !ref_target.current_in(view),"retained menu target can act during refresh")?;
                     Ok::<_,String>((graph.clone(),projection.clone(),commit_target,ref_target))
                 })?;
@@ -1755,7 +1754,7 @@ impl Scenario {
                 let base=repo.refname_to_id("refs/heads/fixture-base").map_err(|e|e.to_string())?;
                 require(view.git_history.as_ref().is_some_and(|h|h.repository_relative_root==Some(Some("scoped-parity".into())) && h.commits.iter().any(|row|row.oid==base.to_string())),"scoped checkout history missing")?;
                 entity.update(cx,|view,cx|{
-                    let target=GraphCommitTarget::commit(view,base.to_string(),"Scoped base".into());
+                    let target=GraphCommitTarget::commit(view,view.installed_graph_request(),base.to_string(),"Scoped base".into());
                     view.open_graph_commit_review(target,GitGraphCommitOperation::Checkout,window,cx);
                 });
             }
@@ -1779,7 +1778,7 @@ impl Scenario {
                 let base=repo.refname_to_id("refs/heads/fixture-base").map_err(|e|e.to_string())?;
                 std::fs::write(nested.join("nested-only.txt"),b"new nested\n").map_err(|e|e.to_string())?;
                 entity.update(cx,|view,cx|{
-                    let target=GraphCommitTarget::commit(view,base.to_string(),"Scoped base".into());
+                    let target=GraphCommitTarget::commit(view,view.installed_graph_request(),base.to_string(),"Scoped base".into());
                     view.open_graph_commit_review(target,GitGraphCommitOperation::Checkout,window,cx);
                 });
             }
@@ -1813,7 +1812,7 @@ impl Scenario {
                 let repo=git2::Repository::open(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())?;
                 let base=repo.refname_to_id("refs/heads/fixture-base").map_err(|e|e.to_string())?;
                 entity.update(cx,|view,cx|{
-                    let target=GraphCommitTarget::commit(view,base.to_string(),"Scoped base".into());
+                    let target=GraphCommitTarget::commit(view,view.installed_graph_request(),base.to_string(),"Scoped base".into());
                     view.open_graph_commit_review(target,GitGraphCommitOperation::Checkout,window,cx);
                 });
             }

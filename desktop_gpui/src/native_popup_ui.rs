@@ -39,28 +39,6 @@ fn branded_agent_popup_item(agent_id: String, label: String) -> PopupMenuItem {
     PopupMenuItem::new(label).icon(IconName::Terminal)
 }
 
-/// Graph topology supports twelve lanes. Also handle unusually wide merge
-/// histories without creating an unbounded context menu.
-const MAX_GRAPH_APPLY_MENU_PARENTS: usize = 64;
-
-fn graph_commit_apply_choices(parents: usize) -> Vec<(String, alera_gpui_desktop::git_actions::GitCommitApplyKind, u32)> {
-    use alera_gpui_desktop::git_actions::GitCommitApplyKind;
-    if parents <= 1 {
-        return vec![
-            ("Cherry-pick commit (preview and confirm)…".into(), GitCommitApplyKind::CherryPick, 0),
-            ("Revert commit (preview and confirm)…".into(), GitCommitApplyKind::Revert, 0),
-        ];
-    }
-    let count = parents.min(MAX_GRAPH_APPLY_MENU_PARENTS) as u32;
-    let mut choices = Vec::with_capacity(count as usize * 2);
-    for (label, kind) in [("Cherry-pick", GitCommitApplyKind::CherryPick), ("Revert", GitCommitApplyKind::Revert)] {
-        for mainline in 1..=count {
-            choices.push((format!("{label} merge (mainline parent {mainline})…"), kind, mainline));
-        }
-    }
-    choices
-}
-
 impl Workbench {
     fn kit_menu_host_is_active(&self, target: &TerminalTabContextTarget) -> bool {
         self.terminals.context_target_is_live(target)
@@ -467,7 +445,7 @@ impl Workbench {
 
     /// Share explicit choices between Explorer and Source Control. Retain
     /// the exact target and settings snapshot until the user activates one.
-    fn append_selected_external_editor_items(
+    pub(super) fn append_selected_external_editor_items(
         menu: gpui_kit::component::menu::PopupMenu,
         owner: &gpui::WeakEntity<Self>,
         target: SelectedExternalEditorTarget,
@@ -618,113 +596,6 @@ impl Workbench {
                 .unwrap_or_else(|| UiLocale::from_preference("system"));
             Self::append_selected_external_editor_items(menu, &owner, target.clone(), generation, locale, window, cx)
         }
-    }
-
-    /// GPUI Kit positions, focuses, and dismisses this menu. The callback
-    /// revalidates the exact Explorer target at action time to avoid sending
-    /// a stale or off-workspace path into file-system operations.
-    pub(super) fn kit_explorer_context_menu(
-        owner: gpui::WeakEntity<Self>,
-        path: Option<PathBuf>,
-    ) -> impl Fn(
-        gpui_kit::component::menu::PopupMenu,
-        &mut Window,
-        &mut Context<gpui_kit::component::menu::PopupMenu>,
-    ) -> gpui_kit::component::menu::PopupMenu
-           + 'static {
-        move |mut menu, window, cx| {
-            let locale = owner
-                .upgrade()
-                .map(|entity| entity.read(cx).settings_menu_locale)
-                .unwrap_or_else(|| UiLocale::from_preference("system"));
-            if let Some(entity) = owner.upgrade() {
-                let view = entity.read(cx);
-                let generation = view.workspace_generation;
-                if let Some(folder) = path.as_ref().filter(|p| p.is_dir() && p.as_path() != view.model.root()) {
-                    let clear = view.scoped_git.scope.as_ref().is_some_and(|scope| scope.repository_root() == folder.as_path());
-                    let folder = folder.clone();
-                    let scope_owner = owner.clone();
-                    menu = menu.item(PopupMenuItem::new(tr(locale, if clear { "Clear Source Control Root" } else { "Use As Source Control Root" }))
-                        .on_click(move |_, _, cx| {
-                            let _ = scope_owner.update(cx, |view, cx| {
-                                if view.workspace_generation != generation { return; }
-                                if clear {
-                                    if view.scoped_git.scope.as_ref().is_some_and(|scope| scope.repository_root() == folder.as_path()) {
-                                        view.clear_scoped_git_root(cx);
-                                    }
-                                } else { view.choose_scoped_git_root(folder.clone(), generation, cx); }
-                            });
-                        })).separator();
-                }
-            }
-            let external_context = owner.upgrade().and_then(|entity| {
-                let view = entity.read(cx);
-                let path = path.as_ref()?;
-                let relative = path.strip_prefix(view.model.root()).ok()?.to_path_buf();
-                let target = if path.is_dir() {
-                    SelectedExternalEditorTarget::Directory(relative)
-                } else if path.is_file() {
-                    SelectedExternalEditorTarget::File(relative)
-                } else {
-                    return None;
-                };
-                Some((view.workspace_generation, target))
-            });
-            for action in Self::explorer_actions_for_path(path.as_deref()) {
-                let action_owner = owner.clone();
-                let action_path = path.clone();
-                menu = menu.item(PopupMenuItem::new(tr(locale, action.label())).on_click(
-                    move |_, window, cx| {
-                        let _ = action_owner.update(cx, |view, cx| {
-                            view.run_kit_explorer_menu_action(action_path.clone(), action, window, cx);
-                        });
-                    },
-                ));
-                if let Some((generation, target)) = &external_context {
-                    let anchor = if target.is_directory() {
-                        ExplorerMenuAction::RevealInFileManager
-                    } else {
-                        ExplorerMenuAction::OpenDefaultApplication
-                    };
-                    if action == anchor {
-                        menu = Self::append_selected_external_editor_items(
-                            menu, &owner, target.clone(), *generation, locale, window, cx,
-                        );
-                    }
-                }
-            }
-            menu
-        }
-    }
-
-    fn run_kit_explorer_menu_action(
-        &mut self,
-        path: Option<PathBuf>,
-        action: ExplorerMenuAction,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.settings_section.is_some() {
-            return;
-        }
-        if let Some(ref path) = path {
-            if !path.starts_with(self.model.root()) || !path.exists() {
-                self.model.set_info_status(tr(
-                    self.settings_menu_locale,
-                    "Explorer item changed; refresh the folder",
-                ));
-                cx.notify();
-                return;
-            }
-            self.explorer_multi_selection.context_target(path);
-        } else {
-            self.explorer_multi_selection.clear();
-        }
-        self.explorer_selection = path.clone();
-        self.explorer_delete_confirmed = false;
-        self.explorer_delete_pending = None;
-        self.explorer_context_menu = Some(ExplorerContextMenu { path });
-        self.run_explorer_menu_action(action, window, cx);
     }
 
     /// Legacy previews belong to the primary surface, even when another pane
@@ -998,27 +869,6 @@ impl Workbench {
         }
     }
 
-    /// Shared searchable Kit branch chooser. The footer switches branches;
-    /// Source Control fills its explicit comparison/action target only.
-    pub(super) fn render_kit_branch_dropdown(
-        &self,
-        id: &'static str,
-        label: String,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
-        let mode = GitGraphBranchPickerMode::SourceControl;
-        let generation = self.workspace_generation;
-        let short = if label.chars().count() > 36 {
-            format!("{}…", label.chars().take(35).collect::<String>())
-        } else { label.clone() };
-        native_components::select_trigger(id, short, false)
-            .compact().tooltip(label)
-            .on_click(cx.listener(move |view, _, window, cx| {
-                view.open_git_center_branch_picker(mode, generation, window, cx);
-            }))
-            .into_any_element()
-    }
-
     pub(super) fn select_kit_branch(&mut self, branch: String, cx: &mut Context<Self>) {
         if !self
             .native_branch_choices()
@@ -1039,53 +889,9 @@ impl Workbench {
         cx.notify();
     }
 
-    fn explorer_actions_for_path(path: Option<&Path>) -> Vec<ExplorerMenuAction> {
-        if let Some(path) = path {
-            let mut actions = vec![
-                ExplorerMenuAction::File(ExplorerAction::NewFile),
-                ExplorerMenuAction::File(ExplorerAction::NewFolder),
-                ExplorerMenuAction::Clipboard(ExplorerClipboardMode::Copy),
-                ExplorerMenuAction::Clipboard(ExplorerClipboardMode::Cut),
-                ExplorerMenuAction::Paste,
-                ExplorerMenuAction::CopyAbsolutePath,
-                ExplorerMenuAction::CopyRelativePath,
-                ExplorerMenuAction::RevealInFileManager,
-                ExplorerMenuAction::File(ExplorerAction::Duplicate),
-                ExplorerMenuAction::File(ExplorerAction::Move),
-                ExplorerMenuAction::File(ExplorerAction::Copy),
-            ];
-            if path.is_file() {
-                actions.extend([
-                    ExplorerMenuAction::OpenInAlera,
-                    ExplorerMenuAction::OpenInOtherPane,
-                    ExplorerMenuAction::OpenDefaultApplication,
-                    ExplorerMenuAction::ViewCurrentGitDiff,
-                    ExplorerMenuAction::GitHistory,
-                    ExplorerMenuAction::CompareLatestRevision,
-                    ExplorerMenuAction::CompareWithBranch,
-                ]);
-            }
-            actions.push(ExplorerMenuAction::File(ExplorerAction::Rename));
-            if path.is_dir() {
-                actions.push(ExplorerMenuAction::CollapseFolder);
-            }
-            actions.extend([
-                ExplorerMenuAction::Refresh,
-                ExplorerMenuAction::File(ExplorerAction::Delete),
-            ]);
-            actions
-        } else {
-            vec![
-                ExplorerMenuAction::File(ExplorerAction::NewFile),
-                ExplorerMenuAction::File(ExplorerAction::NewFolder),
-                ExplorerMenuAction::Paste,
-            ]
-        }
-    }
-
     /// File-system operations on Git tree folders use the same guarded
     /// clipboard as regular Git files. Expand/collapse is a separate action.
-    fn reveal_git_item_in_explorer(
+    pub(super) fn reveal_git_item_in_explorer(
         &mut self,
         relative: PathBuf,
         is_directory: bool,
@@ -1128,9 +934,9 @@ impl Workbench {
                     if view.explorer_multi_selection.click(&path, &visible, false, false) {
                         view.prepare_explorer_file_open(&path);
                         if let Some(index) = view.explorer_multi_selection.visible_row_index(&path, &visible) {
-                            view.explorer_scroll.scroll_to_item(index, gpui::ScrollStrategy::Nearest);
+                            view.active_explorer_scroll(cx).scroll_to_item(index, gpui::ScrollStrategy::Nearest);
                         }
-                        view.model.set_status("Revealed item in Explorer");
+                        view.model.set_quiet_status("Revealed item in Explorer");
                     } else {
                         view.model.set_status("Item is no longer visible in Explorer");
                     }
@@ -1144,304 +950,12 @@ impl Workbench {
         cx.notify();
     }
 
-    pub(super) fn kit_git_folder_menu(
-        owner: gpui::WeakEntity<Self>,
-        folder: FolderKey,
-        generation: u64,
-    ) -> impl Fn(
-        gpui_kit::component::menu::PopupMenu,
-        &mut Window,
-        &mut Context<gpui_kit::component::menu::PopupMenu>,
-    ) -> gpui_kit::component::menu::PopupMenu + 'static {
-        move |mut menu, _, cx| {
-            let locale = owner
-                .upgrade()
-                .map(|entity| entity.read(cx).settings_menu_locale)
-                .unwrap_or_else(|| UiLocale::from_preference("system"));
-            for (label, action) in [
-                ("Copy", GitFolderMenuAction::Copy),
-                ("Cut", GitFolderMenuAction::Cut),
-                ("Paste into this folder", GitFolderMenuAction::Paste),
-                ("Reveal folder in file manager", GitFolderMenuAction::Reveal),
-                ("Copy relative folder path", GitFolderMenuAction::CopyPath),
-            ] {
-                if action == GitFolderMenuAction::Reveal {
-                    let reveal_owner = owner.clone();
-                    let reveal_folder = folder.clone();
-                    menu = menu.item(PopupMenuItem::new(tr(locale, "Reveal in Explorer"))
-                        .on_click(move |_, window, cx| {
-                            let _ = reveal_owner.update(cx, |view, cx| {
-                                if view.workspace_generation != generation { return; }
-                                let mut options = view.git_sidebar_options.clone();
-                                options.filter = view.git_filter_input.read(cx).query().to_owned();
-                                let item = GitSidebarSelectionItem::Folder(reveal_folder.clone());
-                                let visible = view.git_snapshot.as_ref().is_some_and(|snapshot| {
-                                    layout_git_sidebar(&snapshot.visible_rows(""), &options)
-                                        .visible_items().contains(&item)
-                                });
-                                if !visible {
-                                    view.model.set_status("Git folder changed; refresh before continuing");
-                                    cx.notify();
-                                    return;
-                                }
-                                view.reveal_git_item_in_explorer(reveal_folder.1.clone(), true, generation, window, cx);
-                            });
-                        }));
-                }
-                let owner = owner.clone();
-                let folder = folder.clone();
-                menu = menu.item(PopupMenuItem::new(tr(locale, label)).on_click(move |_, _, cx| {
-                    let _ = owner.update(cx, |view, cx| {
-                        if view.workspace_generation == generation {
-                            view.run_git_folder_menu_action(folder.clone(), action, cx);
-                        }
-                    });
-                }));
-            }
-            menu
-        }
-    }
-
-    /// Classic-style Git Graph branch context menu. Keep presentation in
-    /// GPUI Kit and route every action through Workbench's existing handlers.
-    /// Git file actions live in GPUI Kit's contextual menu rather than a
-    /// permanent row of icons. Stage/Unstage work on selected files in the
-    /// target area; destructive discard always requires a second click.
-    pub(super) fn kit_git_change_menu(
-        owner: gpui::WeakEntity<Self>,
-        row: alera_gpui_desktop::git_inspect::GitChangeRow,
-        discard_armed: bool,
-        generation: u64,
-    ) -> impl Fn(
-        gpui_kit::component::menu::PopupMenu,
-        &mut Window,
-        &mut Context<gpui_kit::component::menu::PopupMenu>,
-    ) -> gpui_kit::component::menu::PopupMenu
-           + 'static {
-        move |mut menu, window, cx| {
-            let locale = owner
-                .upgrade()
-                .map(|entity| entity.read(cx).settings_menu_locale)
-                .unwrap_or_else(|| UiLocale::from_preference("system"));
-            let mut actions = vec![
-                ("Preview changes", GitChangeMenuAction::Preview),
-                (
-                    "Open worktree file in Alera",
-                    GitChangeMenuAction::OpenWorkingFile,
-                ),
-                (
-                    "Open in Other Pane",
-                    GitChangeMenuAction::OpenWorkingFileBeside,
-                ),
-                (
-                    "Open worktree file externally",
-                    GitChangeMenuAction::OpenExternal,
-                ),
-                ("Copy", GitChangeMenuAction::CopyFiles),
-                ("Cut", GitChangeMenuAction::CutFiles),
-                ("Paste into containing folder", GitChangeMenuAction::PasteFiles),
-                ("Reveal worktree file in file manager", GitChangeMenuAction::RevealFile),
-                ("Copy relative path", GitChangeMenuAction::CopyPath),
-            ];
-            if matches!(
-                row.area,
-                alera_gpui_desktop::git_inspect::GitChangeArea::Staged
-                    | alera_gpui_desktop::git_inspect::GitChangeArea::Changes
-            ) {
-                actions.push((
-                    "Open Git original in read-only tab (HEAD / Index)",
-                    GitChangeMenuAction::Original,
-                ));
-            }
-            // Git paths can be tracked even after deletion; unlike Explorer,
-            // the History action must not require an existing worktree file.
-            if row.area != alera_gpui_desktop::git_inspect::GitChangeArea::Untracked {
-                actions.push(("View File History", GitChangeMenuAction::History));
-                actions.push(("Compare With Latest Git Revision", GitChangeMenuAction::CompareLatestRevision));
-                actions.push(("Compare With Branch...", GitChangeMenuAction::CompareWithBranch));
-            } else {
-                actions.push(("Add to .gitignore", GitChangeMenuAction::AddToGitIgnore));
-            }
-            if row.area.can_stage() {
-                actions.push(("Stage selected", GitChangeMenuAction::Stage));
-            }
-            if row.area.can_unstage() {
-                actions.push(("Unstage selected", GitChangeMenuAction::Unstage));
-            }
-            if row.area == alera_gpui_desktop::git_inspect::GitChangeArea::Untracked {
-                actions.push((
-                    "Move untracked file(s) to Recycle Bin (confirm)",
-                    GitChangeMenuAction::TrashUntracked,
-                ));
-            }
-            if row.area == alera_gpui_desktop::git_inspect::GitChangeArea::Changes {
-                actions.push((
-                    if discard_armed {
-                        "Confirm Discard unstaged changes"
-                    } else {
-                        "Discard unstaged changes (confirm)"
-                    },
-                    GitChangeMenuAction::Discard,
-                ));
-            }
-            for (label, action) in actions {
-                if matches!(action, GitChangeMenuAction::OpenExternal | GitChangeMenuAction::RevealFile) {
-                    // Classic distinguishes the system file association from
-                    // the configured editor, and its internal Explorer from
-                    // the system file manager. Keep both independent actions.
-                    let default_owner = owner.clone();
-                    let default_row = row.clone();
-                    let reveal = action == GitChangeMenuAction::RevealFile;
-                    let title = if reveal { "Reveal in Explorer" } else { "Open with Default Application" };
-                    menu = menu.item(
-                        PopupMenuItem::new(tr(locale, title))
-                            .on_click(move |_, window, cx| {
-                                let _ = default_owner.update(cx, |view, cx| {
-                                    if view.workspace_generation != generation {
-                                        return;
-                                    }
-                                    let mut options = view.git_sidebar_options.clone();
-                                    options.filter = view.git_filter_input.read(cx).query().to_owned();
-                                    let visible = view.git_snapshot.as_ref().is_some_and(|snapshot| {
-                                        layout_git_sidebar(&snapshot.visible_rows(""), &options)
-                                            .visible_files()
-                                            .contains(&default_row)
-                                    });
-                                    if !visible {
-                                        view.git_action_status = "Git change list changed; refresh before continuing".into();
-                                        cx.notify();
-                                        return;
-                                    }
-                                    let path = view.model.root().join(&default_row.relative);
-                                    if reveal {
-                                        view.reveal_git_item_in_explorer(default_row.relative.clone(), false, generation, window, cx);
-                                    } else {
-                                        view.open_default_workspace_file(&path, cx);
-                                    }
-                                });
-                            }),
-                    );
-                }
-                if action == GitChangeMenuAction::OpenExternal {
-                    menu = Self::append_selected_external_editor_items(
-                        menu, &owner, SelectedExternalEditorTarget::GitChange(row.clone()),
-                        generation, locale, window, cx,
-                    );
-                    // Supported Hosts use the installed-only named action.
-                    // Keep the generic compatibility entry for older Hosts.
-                    if owner.upgrade().is_some_and(|entity| {
-                        entity.read(cx).settings_extra_values.contains_key("editor.externalEditor")
-                    }) {
-                        continue;
-                    }
-                }
-                let owner = owner.clone();
-                let row = row.clone();
-                menu = menu.item(PopupMenuItem::new(tr(locale, label)).on_click(move |_, window, cx| {
-                    let _ = owner.update(cx, |view, cx| {
-                        if view.workspace_generation == generation {
-                            view.run_git_change_menu_action(row.clone(), action, window, cx);
-                        }
-                    });
-                }));
-            }
-            menu
-        }
-    }
-
-    /// A true History Tab perspective popup: presets and exact snapshot refs,
-    /// with no mutable Git actions and no ad-hoc text revspec execution.
-    pub(super) fn kit_git_center_perspective_menu(
-        owner: gpui::WeakEntity<Self>,
-        branches: Vec<GitBranchRow>,
-        active: GitGraphCenterPerspective,
-        generation: u64,
-    ) -> impl Fn(
-        gpui_kit::component::menu::PopupMenu,
-        &mut Window,
-        &mut Context<gpui_kit::component::menu::PopupMenu>,
-    ) -> gpui_kit::component::menu::PopupMenu
-           + 'static {
-        move |mut menu, window, _| {
-            menu = menu.label("Git History perspective");
-            for (label, choice) in [
-                ("Current branch", GitGraphCenterPerspective::Current),
-                ("All branches", GitGraphCenterPerspective::AllBranches),
-                ("Favorite branches", GitGraphCenterPerspective::Favorites),
-            ] {
-                let owner = owner.clone();
-                let selected = choice == active;
-                menu = menu.item(
-                    PopupMenuItem::new(format!("{}{}", if selected { "✓ " } else { "" }, label))
-                        .on_click(move |_, _, cx| {
-                            let _ = owner.update(cx, |view, cx| {
-                                view.select_git_graph_center_perspective(
-                                    choice.clone(),
-                                    generation,
-                                    cx,
-                                );
-                            });
-                        }),
-                );
-            }
-            menu = menu.separator();
-            menu = menu.label("Choose a branch (read-only)");
-            let owner_search = owner.clone();
-            menu = menu.item(PopupMenuItem::new("Search all loaded branches…").on_click(
-                move |_, window, cx| {
-                    let owner = owner_search.clone();
-                        window.defer(cx, move |window, cx| {
-                            let _ = owner.update(cx, |view, cx| {
-                                view.open_git_center_branch_picker(
-                                    GitGraphBranchPickerMode::Perspective, generation, window, cx,
-                                );
-                            });
-                        });
-                },
-            ));
-            menu = menu.label(format!(
-                "{} refs available · first 24 shown",
-                branches.len()
-            ));
-            for branch in branches.iter().take(24) {
-                let choice = GitGraphCenterPerspective::Branch {
-                    name: branch.name.clone(),
-                    remote: branch.remote,
-                };
-                let selected = choice == active;
-                let title = format!(
-                    "{}{}{}",
-                    if selected {
-                        "✓ "
-                    } else if branch.favorite {
-                        "★ "
-                    } else {
-                        ""
-                    },
-                    if branch.remote { "Remote: " } else { "Local: " },
-                    branch.name
-                );
-                let owner = owner.clone();
-                menu = menu.item(PopupMenuItem::new(title).on_click(move |_, _, cx| {
-                    let _ = owner.update(cx, |view, cx| {
-                        view.select_git_graph_center_perspective(choice.clone(), generation, cx);
-                    });
-                }));
-            }
-            // Keep all bounded refs accessible without extending beyond the
-            // window height, even for repositories with 80 branches.
-            let height = (f32::from(window.viewport_size().height) - 120.0)
-                .max(160.0)
-                .min(480.0);
-            menu.scrollable(true).max_h(px(height))
-        }
-    }
-
     /// Three mutually exclusive Classic-compatible display-only projections.
     pub(super) fn kit_git_center_merged_visibility_menu(
         owner: gpui::WeakEntity<Self>,
         active: GitMergedBranchVisibility,
         generation: u64,
+        locale: alera_gpui_desktop::native_i18n::UiLocale,
     ) -> impl Fn(
         gpui_kit::component::menu::PopupMenu,
         &mut Window,
@@ -1449,19 +963,13 @@ impl Workbench {
     ) -> gpui_kit::component::menu::PopupMenu
            + 'static {
         move |mut menu, _, _| {
-            menu = menu.label("Merged Branch Visibility");
             for choice in [
                 GitMergedBranchVisibility::ShowAll,
                 GitMergedBranchVisibility::HideMergedNames,
                 GitMergedBranchVisibility::HideMergedGraph,
             ] {
                 let owner = owner.clone();
-                let label = format!(
-                    "{}{}",
-                    if choice == active { "✓ " } else { "" },
-                    choice.label()
-                );
-                menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                menu = menu.item(PopupMenuItem::new(tr(locale, choice.label())).checked(choice == active).on_click(move |_, _, cx| {
                     let _ = owner.update(cx, |view, cx| {
                         view.set_git_graph_merged_visibility(choice, generation, cx);
                     });
@@ -1479,6 +987,7 @@ impl Workbench {
         current: String,
         active: Option<String>,
         generation: u64,
+        locale: alera_gpui_desktop::native_i18n::UiLocale,
     ) -> impl Fn(
         gpui_kit::component::menu::PopupMenu,
         &mut Window,
@@ -1493,16 +1002,11 @@ impl Workbench {
                         .is_some_and(|current| Arc::ptr_eq(current, history))
                 })
             });
-            if source.is_some() && history.is_none() { return menu.label("References changed; reopen menu"); }
+            if source.is_some() && history.is_none() { return menu.label(tr(locale, "References changed; reopen this menu")); }
             let branches = history.as_ref().map_or(&[][..], |h| h.branches.as_slice());
-            menu = menu.label("Merged Into (read-only)");
             let owner_current = owner.clone();
             menu = menu.item(
-                PopupMenuItem::new(format!(
-                    "{}Current: {}",
-                    if active.is_none() { "✓ " } else { "" },
-                    current
-                ))
+                PopupMenuItem::new(format!("{} · {current}", tr(locale, "Current Branch"))).checked(active.is_none())
                 .on_click(move |_, _, cx| {
                     let _ = owner_current.update(cx, |view, cx| {
                         view.set_git_graph_merged_target(None, generation, cx);
@@ -1512,7 +1016,7 @@ impl Workbench {
             menu = menu.separator();
             let owner_search = owner.clone();
             menu = menu.item(
-                PopupMenuItem::new("Search all merged-into targets…").on_click(
+                PopupMenuItem::new(tr(locale, "Search Branches...")).on_click(
                     move |_, window, cx| {
                         let owner = owner_search.clone();
                         window.defer(cx, move |window, cx| {
@@ -1525,28 +1029,15 @@ impl Workbench {
                     },
                 ),
             );
-            menu = menu.label(format!(
-                "{} refs available · first 24 shown",
-                branches.len()
-            ));
             for branch in branches.iter().filter(|branch| !branch.current).take(24) {
                 let reference = if branch.remote {
                     format!("refs/remotes/{}", branch.name)
                 } else {
                     branch.name.clone()
                 };
-                let title = format!(
-                    "{}{}{}",
-                    if active.as_deref() == Some(reference.as_str()) {
-                        "✓ "
-                    } else {
-                        ""
-                    },
-                    if branch.remote { "Remote: " } else { "Local: " },
-                    branch.name
-                );
+                let chosen = active.as_deref() == Some(reference.as_str());
                 let owner = owner.clone();
-                menu = menu.item(PopupMenuItem::new(title).on_click(move |_, _, cx| {
+                menu = menu.item(PopupMenuItem::new(branch.name.clone()).checked(chosen).on_click(move |_, _, cx| {
                     let _ = owner.update(cx, |view, cx| {
                         view.set_git_graph_merged_target(Some(reference.clone()), generation, cx);
                     });
@@ -1555,233 +1046,6 @@ impl Workbench {
             let height = (f32::from(window.viewport_size().height) - 120.0)
                 .max(160.0)
                 .min(480.0);
-            menu.scrollable(true).max_h(px(height))
-        }
-    }
-
-    /// Compare both complete committed tips without checking out any branch.
-    /// The center Graph supports both local and remote refs, in either direction.
-    pub(super) fn kit_git_center_compare_menu(
-        owner: gpui::WeakEntity<Self>,
-        source: Option<std::sync::Weak<GitHistorySnapshot>>,
-        selected_ref: Option<String>,
-        generation: u64,
-    ) -> impl Fn(
-        gpui_kit::component::menu::PopupMenu,
-        &mut Window,
-        &mut Context<gpui_kit::component::menu::PopupMenu>,
-    ) -> gpui_kit::component::menu::PopupMenu
-           + 'static {
-        move |mut menu, window, cx| {
-            let history = source.as_ref().and_then(std::sync::Weak::upgrade).filter(|history| {
-                owner.upgrade().is_some_and(|entity| {
-                    let view = entity.read(cx);
-                    view.workspace_generation == generation && view.git_history.as_ref()
-                        .is_some_and(|current| Arc::ptr_eq(current, history))
-                })
-            });
-            if source.is_some() && history.is_none() { return menu.label("References changed; reopen menu"); }
-            let branches = history.as_ref().map_or(&[][..], |h| h.branches.as_slice());
-            let selected_branch = selected_ref.as_deref().and_then(|reference| {
-                branches.iter()
-                    .find(|branch| {
-                        if branch.current { return false; }
-                        let key = if branch.remote {
-                            format!("refs/remotes/{}", branch.name)
-                        } else {
-                            branch.name.clone()
-                        };
-                        key == reference || (!branch.remote && format!("refs/heads/{}", key) == reference)
-                    })
-                    .map(|branch| if branch.remote {
-                        format!("refs/remotes/{}", branch.name)
-                    } else {
-                        branch.name.clone()
-                    })
-            });
-            menu = menu.label("Compare branches (read-only)");
-            if let Some(selected) = selected_branch {
-                for (label, direction) in [
-                    (
-                        "HEAD -> selected (committed tips)",
-                        CompareDirection::CurrentToSelected,
-                    ),
-                    (
-                        "Selected -> HEAD (committed tips)",
-                        CompareDirection::SelectedToCurrent,
-                    ),
-                ] {
-                    let owner = owner.clone();
-                    let branch = selected.clone();
-                    menu = menu.item(PopupMenuItem::new(format!("{label} · {branch}")).on_click(
-                        move |_, _, cx| {
-                            let _ = owner.update(cx, |view, cx| {
-                                view.compare_git_graph_center_branch(
-                                    branch.clone(),
-                                    direction,
-                                    generation,
-                                    cx,
-                                );
-                            });
-                        },
-                    ));
-                }
-                menu = menu.separator();
-            }
-            menu = menu.label("Compare with HEAD");
-            let owner_search = owner.clone();
-            menu = menu.item(
-                PopupMenuItem::new("Search local or remote branches to compare...").on_click(
-                    move |_, window, cx| {
-                        let owner = owner_search.clone();
-                        window.defer(cx, move |window, cx| {
-                            let _ = owner.update(cx, |view, cx| {
-                                view.open_git_center_branch_picker(
-                                    GitGraphBranchPickerMode::Compare, generation, window, cx,
-                                );
-                            });
-                        });
-                    },
-                ),
-            );
-            let mut added = 0usize;
-            for branch in branches
-                .iter()
-                .filter(|branch| !branch.current)
-                .take(24)
-            {
-                added += 1;
-                let owner = owner.clone();
-                let branch_name = if branch.remote {
-                    format!("refs/remotes/{}", branch.name)
-                } else {
-                    branch.name.clone()
-                };
-                let display_name = format!(
-                    "{}{}{}",
-                    if branch.favorite { "★ " } else { "" },
-                    if branch.remote { "Remote: " } else { "Local: " },
-                    branch.name
-                );
-                menu = menu.item(
-                    PopupMenuItem::new(display_name)
-                    .on_click(move |_, _, cx| {
-                        let _ = owner.update(cx, |view, cx| {
-                            view.compare_git_graph_center_branch(
-                                branch_name.clone(),
-                                CompareDirection::CurrentToSelected,
-                                generation,
-                                cx,
-                            );
-                        });
-                    }),
-                );
-            }
-            if added == 0 {
-                menu = menu.label("No other branches in this perspective");
-            }
-            let height = (f32::from(window.viewport_size().height) - 120.0)
-                .max(160.0)
-                .min(480.0);
-            menu.scrollable(true).max_h(px(height))
-        }
-    }
-
-    /// Commit context actions all use exact, explicitly reviewed targets.
-    /// The menu is scrollable so all actions remain accessible in small windows.
-    pub(super) fn kit_git_graph_commit_menu(
-        owner: gpui::WeakEntity<Self>,
-        target: GraphCommitTarget,
-        parents: usize,
-    ) -> impl Fn(
-        gpui_kit::component::menu::PopupMenu,
-        &mut Window,
-        &mut Context<gpui_kit::component::menu::PopupMenu>,
-    ) -> gpui_kit::component::menu::PopupMenu
-           + 'static {
-        move |mut menu, window, _| {
-            let oid = target.source.commit_oid.clone();
-            let subject = target.subject.clone();
-            let preview = owner.clone();
-            let preview_target = target.clone();
-            menu = menu.item(PopupMenuItem::new("Preview commit changes").on_click(
-                move |_, _, cx| {
-                    let _ = preview.update(cx, |view, cx| {
-                        if preview_target.current_in(view) {
-                            view.preview_git_graph_commit(preview_target.source.commit_oid.clone(), cx);
-                        } else {
-                            view.model
-                                .set_status("Commit list changed; refresh Git Graph");
-                            cx.notify();
-                        }
-                    });
-                },
-            ));
-            {
-                for operation in [GitGraphNamedOperation::Branch,GitGraphNamedOperation::LightweightTag,GitGraphNamedOperation::AnnotatedTag {message:String::new()},GitGraphNamedOperation::Worktree] {
-                    if target.scope.is_some() && !operation.allows_scoped_creation() { continue; }
-                    let owner = owner.clone();
-                    let target = target.clone();
-                    menu = menu.item(PopupMenuItem::new(format!("{}…",operation.label())).on_click(move |_,window,cx|{
-                        let owner = owner.clone();
-                        let target = target.clone();
-                        let operation = operation.clone();
-                        window.defer(cx,move |window,cx|{ let _ = owner.update(cx,|view,cx|view.open_graph_named_dialog(target,operation,window,cx)); });
-                    }));
-                }
-            }
-            menu = menu.separator();
-            if target.has_reviewed_repository() {
-                if parents > MAX_GRAPH_APPLY_MENU_PARENTS {
-                    menu = menu.item(PopupMenuItem::new(format!(
-                        "Showing first {MAX_GRAPH_APPLY_MENU_PARENTS} of {parents} merge parents"
-                    )).disabled(true));
-                }
-                for (title,kind,mainline) in graph_commit_apply_choices(parents) {
-                    let owner = owner.clone();
-                    let target = target.clone();
-                    menu = menu.item(PopupMenuItem::new(title).on_click(move |_,window,cx|{
-                        let owner=owner.clone();
-                        let target=target.clone();
-                        window.defer(cx,move |window,cx|{let _=owner.update(cx,|view,cx|view.open_graph_commit_review(target,GitGraphCommitOperation::Apply {kind,mainline},window,cx));});
-                    }));
-                }
-            }
-            if target.has_reviewed_repository() {
-                for operation in [GitGraphCommitOperation::Checkout, GitGraphCommitOperation::Merge, GitGraphCommitOperation::Rebase, GitGraphCommitOperation::SoftReset, GitGraphCommitOperation::MixedReset, GitGraphCommitOperation::HardReset, GitGraphCommitOperation::Drop] {
-                    if operation == GitGraphCommitOperation::Drop && parents != 1 { continue; }
-                    let owner = owner.clone();
-                    let target = target.clone();
-                    menu = menu.item(PopupMenuItem::new(format!("{}…",operation.label())).on_click(move |_,window,cx|{
-                        let owner = owner.clone();
-                        let target = target.clone();
-                        window.defer(cx,move |window,cx|{
-                            let _ = owner.update(cx,|view,cx| view.open_graph_commit_review(target,operation,window,cx));
-                        });
-                    }));
-                }
-            }
-            menu = menu.separator();
-            let archive_owner = owner.clone();
-            let archive_target = target.clone();
-            menu = menu.item(PopupMenuItem::new("Create Archive (ZIP / TAR)…").on_click(move |_,window,cx|{
-                let owner = archive_owner.clone();
-                let target = archive_target.clone();
-                window.defer(cx,move |_,cx|{ let _ = owner.update(cx,|view,cx|view.begin_graph_archive(target,cx)); });
-            }));
-            let hash = oid.clone();
-            menu = menu.item(
-                PopupMenuItem::new("Copy commit hash").on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(hash.clone()));
-                }),
-            );
-            let copy_subject = subject.clone();
-            menu = menu.item(PopupMenuItem::new("Copy commit subject").on_click(
-                move |_, _, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy_subject.clone()));
-                },
-            ));
-            let height = (f32::from(window.viewport_size().height)-120.).clamp(160.,480.);
             menu.scrollable(true).max_h(px(height))
         }
     }
@@ -1797,37 +1061,5 @@ impl Workbench {
                 .then_with(|| left.cmp(right))
         });
         branches
-    }
-}
-
-#[cfg(test)]
-mod graph_commit_apply_menu_tests {
-    use super::*;
-    use alera_gpui_desktop::git_actions::GitCommitApplyKind;
-
-    #[test]
-    fn root_and_single_parent_have_ordinary_reviewed_actions() {
-        for parents in [0, 1] {
-            let choices = graph_commit_apply_choices(parents);
-            assert_eq!(choices.len(), 2);
-            assert_eq!((choices[0].1, choices[0].2), (GitCommitApplyKind::CherryPick, 0));
-            assert_eq!((choices[1].1, choices[1].2), (GitCommitApplyKind::Revert, 0));
-        }
-    }
-
-    #[test]
-    fn every_supported_merge_parent_is_selectable_and_menu_is_bounded() {
-        for parents in [2, 3, 12, 64] {
-            let choices = graph_commit_apply_choices(parents);
-            assert_eq!(choices.len(), parents * 2);
-            for index in 0..parents {
-                let mainline = (index + 1) as u32;
-                assert_eq!((choices[index].1, choices[index].2), (GitCommitApplyKind::CherryPick, mainline));
-                assert_eq!((choices[parents + index].1, choices[parents + index].2), (GitCommitApplyKind::Revert, mainline));
-                assert!(choices[index].0.contains(&format!("parent {mainline}")));
-                assert!(choices[parents + index].0.contains(&format!("parent {mainline}")));
-            }
-        }
-        assert_eq!(graph_commit_apply_choices(usize::MAX).len(), MAX_GRAPH_APPLY_MENU_PARENTS * 2);
     }
 }

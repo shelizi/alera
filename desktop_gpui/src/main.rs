@@ -7,7 +7,12 @@ mod native_resource_ui;
 mod native_center_git_diff_ui;
 mod native_components;
 mod native_file_icons;
+mod native_explorer_files_ui;
+mod native_explorer_list_ui;
+mod native_explorer_menu_ui;
 mod native_explorer_tooltip;
+mod native_git_changes_ui;
+mod native_git_commit_form_ui;
 mod native_git_conflict_ui;
 mod native_merge_resolution_ui;
 mod native_git_favorites_ui;
@@ -23,12 +28,16 @@ mod native_branch_range_ui;
 mod native_compared_file_ui;
 mod native_git_graph_rows_ui;
 mod native_git_graph_sidebar_ui;
+mod native_git_history_sidebar;
+mod native_git_graph_menu_ui;
+mod native_git_graph_operations_ui;
 mod native_git_ref_menu_ui;
 mod native_git_commit_ops_ui;
 mod native_git_stash_ui;
 mod native_git_scoped_ui;
 mod native_git_working_boundary_ui;
 use native_git_commit_ops_ui::GraphCommitTarget;
+use native_git_graph_operations_ui::WorkspaceBranch;
 use native_git_ref_menu_ui::GraphRefTarget;
 mod native_git_graph_ui;
 mod native_global_agents_ui;
@@ -103,6 +112,7 @@ mod quick_open_ui;
 mod win_ime;
 use alera_gpui_desktop::sidebar_manual_order::SidebarReorderHoldGate;
 use native_history_sync_ui::AgyAccountEdit;
+use native_explorer_list_ui::{ExplorerListContext, ExplorerListRows};
 use native_project_sidebar_ui::{SidebarOrderDrag, SidebarOrderKind, SidebarPathDrag};
 
 // GPUI Kit re-exports its pinned GPUI runtime. Use a single version of all
@@ -132,9 +142,9 @@ use alera_gpui_desktop::ai_commit_bridge::{is_commit_suggestion_target_current, 
 use alera_gpui_desktop::editor::EditorDraftStore;
 use alera_gpui_desktop::editor_tabs::{EditorTabs, SaveAllReport, MAX_EDITOR_TABS};
 use alera_gpui_desktop::explorer_drag::ExplorerDragBatch;
-use alera_gpui_desktop::explorer_git_badges::{ExplorerGitBadge, ExplorerGitBadges};
+use alera_gpui_desktop::explorer_git_badges::ExplorerGitBadges;
 use alera_gpui_desktop::explorer_ops::{
-    affects_open_editor_path, ExplorerClipboardBatch, ExplorerClipboardMode, ExplorerDeleteBatch,
+    ExplorerClipboardBatch, ExplorerClipboardMode, ExplorerDeleteBatch,
     ExplorerFiles,
 };
 use alera_gpui_desktop::explorer_selection::{ExplorerMultiSelection, ExplorerNavigation};
@@ -142,8 +152,7 @@ use alera_gpui_desktop::explorer_visibility::ExplorerVisibilityOptions;
 use alera_gpui_desktop::file_search::WorkspaceFileIndex;
 use alera_gpui_desktop::git_actions::{
     GitActions, GitAmendPreview, GitCommitApplyKind,
-    GitConflictChoice, GitConflictPlan,
-    GitUntrackedTrashCandidate, GitGraphRefMutation, GitGraphCommitPlan, GitGraphCommitOperation, GitGraphArchiveSource, GitGraphNamedOperation, GitGraphWorkingOperation, GitGraphWorkingPlan,
+    GitGraphRefMutation, GitGraphCommitPlan, GitGraphCommitOperation, GitGraphArchiveSource, GitGraphNamedOperation, GitGraphWorkingOperation, GitGraphWorkingPlan,
 };
 use alera_gpui_desktop::git_branch_compare::{
     open_compared_original_snapshot, BranchFileComparison,
@@ -153,21 +162,23 @@ use alera_gpui_desktop::git_compare_tabs::GitFileCompareTabs;
 use alera_gpui_desktop::git_comparison_discovery::{ComparisonIntent, DiscoveryQueue, DiscoveryRequest};
 use alera_gpui_desktop::git_file_interop::{preferred_visible_selection, selected_worktree_paths};
 use alera_gpui_desktop::git_graph_render::{GraphViewportProjection, GraphViewportEntry, PreparedGitGraph, PreparedGitGraphRow};
-use alera_gpui_desktop::git_graph_search::{GitGraphRefTab, GitGraphSearch, GitRefLookup, GitRefProjection};
+use alera_gpui_desktop::git_graph_search::{GitGraphRefTab, GitGraphSearch, GitRefLookup};
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+use alera_gpui_desktop::git_graph_search::GitRefProjection;
 use alera_gpui_desktop::git_history::{
-    GitBranchRow, GitTagRow, GitHistoryOptions, GitGraphBoundary, GitGraphBoundaryKind,
+    GitBranchRow, GitHistoryOptions, GitGraphBoundary, GitGraphBoundaryKind,
     GitHistorySnapshot, GitMergedBranchVisibility, HISTORY_PAGE_STEP,
     MAX_HISTORY_PAGE,
 };
 use alera_gpui_desktop::git_inspect::{
     status_first_primary_action, git_history_file_filter, read_all_changes_diff, read_file_diff,
     read_file_diff_for_area, read_git_original_for_area, GitChangeArea, GitPrimaryAction,
-    GitRefreshGate, GitSnapshot, GitMetadataQueue, GitMetadataRead, ALL_CHANGES_PREVIEW_PATH,
+    GitRefreshGate, GitSnapshot, GitMetadataQueue, GitMetadataRead, MAX_CHANGES, ALL_CHANGES_PREVIEW_PATH,
 };
 use alera_gpui_desktop::git_inspect::{read_file_diff_page, read_file_diff_page_for_area};
 use alera_gpui_desktop::git_original_tabs::GitOriginalTabs;
 use alera_gpui_desktop::git_sidebar_layout::{
-    layout_git_sidebar, section_actions, section_keys, FolderKey, GitSidebarEntry,
+    layout_git_sidebar, section_actions, section_keys, FolderKey, GitDiscardSelection, GitSidebarEntry,
     GitSidebarGroupMode, GitSidebarOptions, GitSidebarSelectionItem, GitSidebarViewMode,
     SectionKey,
 };
@@ -398,47 +409,34 @@ impl gpui::Render for TerminalTabDragPreview {
     }
 }
 
-/// Compact Classic-style Git state indicator; rendering performs no Git I/O.
-fn explorer_status_badge(badge: Option<ExplorerGitBadge>) -> gpui::Div {
-    if let Some(badge) = badge {
-        div()
-            .ml_1()
-            .text_xs()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-            .text_color(rgb(badge.color()))
-            .child(badge.label())
-    } else {
-        div().h(px(0.0))
-    }
-}
-
 #[derive(Clone, Debug)]
 enum GitUiAction {
-    Stage(PathBuf),
-    Unstage(PathBuf),
     StageMany(Vec<PathBuf>),
     UnstageMany(Vec<PathBuf>),
-    DiscardTracked(Vec<PathBuf>),
-    TrashUntracked(Vec<GitUntrackedTrashCandidate>),
+    Discard(GitDiscardSelection),
     Commit(String),
     CommitPush(String),
     CommitSync(String),
     Amend(GitAmendPreview),
     SwitchBranch(String),
     Fetch,
+    #[cfg_attr(not(all(feature = "workbench-graph-smoke", debug_assertions)), allow(dead_code))]
     GraphRefMutation { scope: Option<String>, reference: String, expected: String, mutation: GitGraphRefMutation },
     ApplyGraphCommit { repository: Option<String>, plan: GitGraphCommitPlan, source: GitGraphArchiveSource },
+    /// `repository` is a nested root below the workspace; `guard` the exact
+    /// ref the menu showed.
+    Graph { repository: Option<String>, guard: Option<(String, String)>, operation: alera_gpui_desktop::git_actions::GraphOperation },
+    #[cfg_attr(not(all(feature = "workbench-graph-smoke", debug_assertions)), allow(dead_code))]
     GraphWorking(GitGraphWorkingPlan,String),
     GraphNamed { repository: Option<String>, source: GitGraphArchiveSource, operation: GitGraphNamedOperation, name: String },
     PullSelected(String),
     PushSelected(String),
     StashSave,
     StashReviewed(alera_gpui_desktop::git_stash_review::StashTarget, alera_gpui_desktop::git_stash_review::StashRestoreMode),
-    PullFfOnly,
+    Pull,
     PushUpstream,
     Sync,
     PublishBranch,
-    MergeWithChoices(GitConflictPlan, Vec<(String, GitConflictChoice)>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -474,7 +472,6 @@ fn git_bulk_menu_paths(
         action,
         GitSourceControlMenuAction::StageAll
             | GitSourceControlMenuAction::UnstageAll
-            | GitSourceControlMenuAction::DiscardAll
     ) {
         return Err("Not a bulk source control action".into());
     }
@@ -484,7 +481,6 @@ fn git_bulk_menu_paths(
         .filter(|row| match action {
             GitSourceControlMenuAction::StageAll => row.area.can_stage(),
             GitSourceControlMenuAction::UnstageAll => row.area.can_unstage(),
-            GitSourceControlMenuAction::DiscardAll => row.area == GitChangeArea::Changes,
             _ => false,
         })
         .map(|row| row.relative)
@@ -533,7 +529,7 @@ mod gpui_git_toolbar_menu_tests {
     }
 
     #[test]
-    fn bulk_menu_uses_all_areas_without_touching_conflicts_or_untracked_on_discard() {
+    fn bulk_menu_uses_all_areas_without_touching_conflicts() {
         let snapshot = changes(false);
         assert_eq!(
             git_bulk_menu_paths(&snapshot, GitSourceControlMenuAction::StageAll).unwrap(),
@@ -541,10 +537,6 @@ mod gpui_git_toolbar_menu_tests {
         );
         assert_eq!(
             git_bulk_menu_paths(&snapshot, GitSourceControlMenuAction::UnstageAll).unwrap(),
-            vec![PathBuf::from("staged-and-edited.rs")]
-        );
-        assert_eq!(
-            git_bulk_menu_paths(&snapshot, GitSourceControlMenuAction::DiscardAll).unwrap(),
             vec![PathBuf::from("staged-and-edited.rs")]
         );
     }
@@ -555,56 +547,22 @@ mod gpui_git_toolbar_menu_tests {
         for action in [
             GitSourceControlMenuAction::StageAll,
             GitSourceControlMenuAction::UnstageAll,
-            GitSourceControlMenuAction::DiscardAll,
         ] {
             assert!(git_bulk_menu_paths(&snapshot, action).is_err());
         }
     }
-    #[test]
-    fn native_source_control_menu_follows_classic_action_order() {
-        let classic = include_str!("../../lib/src/features/workbench/presentation/workspace_git_diff_panel_toolbar.dart");
-        let native = include_str!("main.rs");
-        let (_, mut classic_actions) = classic
-            .split_once("List<PopupMenuEntry<_SourceControlMenuAction>> _menuEntries(")
-            .expect("Classic Git menu must remain available");
-        let (_, mut native_actions) = native
-            .split_once("let groups: &[&[(&str, GitSourceControlMenuAction, bool)]]")
-            .expect("Native Git menu must remain available");
-        for label in [
-            "Commit", "Commit & Push", "Commit & Sync", "Commit Amend",
-            "Stage All", "Unstage All", "Discard All",
-            "Fetch", "Pull", "Push", "Sync", "Publish Branch",
-            "Stash", "Stash Pop",
-        ] {
-            let classic_label = format!("label: '{label}'");
-            let native_label = format!("(\"{label}\", GitSourceControlMenuAction::");
-            let classic_offset = classic_actions.find(&classic_label)
-                .unwrap_or_else(|| panic!("Classic Git menu lacks '{label}'"));
-            let native_offset = native_actions.find(&native_label)
-                .unwrap_or_else(|| panic!("Native Git menu is out of order at '{label}'"));
-            classic_actions = &classic_actions[classic_offset + classic_label.len()..];
-            native_actions = &native_actions[native_offset + native_label.len()..];
-        }
-        assert!(native.contains(".disabled(!available)"),
-            "Native must show unavailable Classic actions as disabled");
-        assert!(!native_actions.contains("DraftCommitMessage"),
-            "Native-only actions must not appear in the Classic menu");
-    }
-
 }
 
 #[cfg(test)]
 mod g01_source_control_action_tests {
-    use super::GitUiAction;
+    use super::{GitDiscardSelection, GitUiAction};
     use std::path::PathBuf;
 
     #[test]
     fn stage_and_unstage_are_index_only_but_discard_checkout_and_merge_are_not() {
-        assert!(GitUiAction::Stage(PathBuf::from("a.txt")).is_index_only());
-        assert!(GitUiAction::Unstage(PathBuf::from("a.txt")).is_index_only());
         assert!(GitUiAction::StageMany(vec![PathBuf::from("a.txt")]).is_index_only());
         assert!(GitUiAction::UnstageMany(vec![PathBuf::from("a.txt")]).is_index_only());
-        assert!(!GitUiAction::DiscardTracked(vec![PathBuf::from("a.txt")]).is_index_only());
+        assert!(!GitUiAction::Discard(GitDiscardSelection { tracked: vec!["a.txt".into()], ..Default::default() }).is_index_only());
         assert!(!GitUiAction::SwitchBranch("feature".into()).is_index_only());
         assert!(!super::reviewed_merge_action_for_test().is_index_only());
         assert!(!GitUiAction::Commit("message".into()).is_index_only());
@@ -620,11 +578,9 @@ mod g05_branch_remote_ui_tests {
         assert!(GitUiAction::PullSelected("topic".into()).is_worktree_independent());
         assert!(GitUiAction::PushSelected("topic".into()).is_worktree_independent());
         assert!(GitUiAction::PushUpstream.is_worktree_independent());
-        assert!(GitUiAction::Stage("a.txt".into()).is_worktree_independent());
-        assert!(GitUiAction::Unstage("a.txt".into()).is_worktree_independent());
         assert!(!super::reviewed_merge_action_for_test().is_worktree_independent());
         assert!(!GitUiAction::SwitchBranch("topic".into()).is_worktree_independent());
-        assert!(!GitUiAction::PullFfOnly.is_worktree_independent());
+        assert!(!GitUiAction::Pull.is_worktree_independent());
         assert!(!GitUiAction::StashSave.is_worktree_independent());
     }
 }
@@ -647,9 +603,10 @@ fn g06_create_commit_worktree_may_proceed_with_unsaved_editor_but_merge_cannot()
     );
 }
 impl GitUiAction {
-    fn deleted_graph_ref(&self) -> Option<&str> {
+    fn deleted_graph_ref(&self) -> Option<String> {
         match self {
-            Self::GraphRefMutation { reference, mutation: GitGraphRefMutation::DeleteTag | GitGraphRefMutation::DeleteMergedBranch | GitGraphRefMutation::DeleteRemoteBranch { .. }, .. } => Some(reference),
+            Self::Graph { repository: None, operation, .. } => operation.removed_reference(),
+            Self::GraphRefMutation { reference, mutation: GitGraphRefMutation::DeleteTag | GitGraphRefMutation::DeleteMergedBranch | GitGraphRefMutation::DeleteRemoteBranch { .. }, .. } => Some(reference.clone()),
             _ => None,
         }
     }
@@ -659,7 +616,7 @@ impl GitUiAction {
     fn is_index_only(&self) -> bool {
         matches!(
             self,
-            Self::Stage(_) | Self::Unstage(_) | Self::StageMany(_) | Self::UnstageMany(_)
+            Self::StageMany(_) | Self::UnstageMany(_)
         )
     }
 
@@ -668,6 +625,7 @@ impl GitUiAction {
     /// Push transfers committed objects, and commit-based Worktree creation
     /// checks out into an entirely separate managed directory.
     fn is_worktree_independent(&self) -> bool {
+        if let Self::Graph { operation, .. } = self { return !operation.changes_working_tree(); }
         if let Self::GraphRefMutation { mutation, .. } = self { return mutation.is_worktree_independent(); }
         self.is_index_only()
             || matches!(
@@ -678,6 +636,10 @@ impl GitUiAction {
                     | Self::PushUpstream
                     | Self::PublishBranch
                     | Self::GraphNamed { .. }
+                    // These write only what is staged.
+                    | Self::Commit(_)
+                    | Self::CommitPush(_)
+                    | Self::Amend(_)
             )
     }
 }
@@ -736,43 +698,6 @@ mod g03_commit_input_tests {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ConfirmGitAction {
-    StashSave,
-    PullFfOnly,
-    PushUpstream,
-    Sync,
-    PublishBranch,
-}
-
-impl ConfirmGitAction {
-    fn action(self) -> GitUiAction {
-        match self {
-            Self::StashSave => GitUiAction::StashSave,
-            Self::PullFfOnly => GitUiAction::PullFfOnly,
-            Self::PushUpstream => GitUiAction::PushUpstream,
-            Self::Sync => GitUiAction::Sync,
-            Self::PublishBranch => GitUiAction::PublishBranch,
-        }
-    }
-
-    fn warning(self) -> &'static str {
-        match self {
-            Self::StashSave =>
-                "Confirm Stash: move tracked index/worktree changes into a new stash; untracked files stay",
-            Self::PullFfOnly =>
-                "Confirm Pull: fetch configured upstream and fast-forward only; never rebase or create a merge commit",
-            Self::PushUpstream =>
-                "Confirm Push: push current branch only to its configured upstream; never force-push",
-            Self::Sync =>
-                "Confirm Sync: fast-forward Pull, then push to configured upstream; never force-push",
-            Self::PublishBranch =>
-                "Confirm Publish Branch: create current branch on origin (or the only remote), set upstream, never force-update an existing remote branch",
-        }
-    }
-}
-
-
 /// Explicit, inert selectors for Classic's History Tab branch perspective.
 /// A ref is accepted only when it still exists in the current Git snapshot.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -804,27 +729,17 @@ impl GitGraphBranchPickerMode {
     }
 }
 
-/// Shared actions for branch context menus in the Native Git Graph.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum GitGraphBranchMenuAction {
-    OpenWorktree,
-    Switch,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ExplorerAction {
     NewFile,
     NewFolder,
     Rename,
-    Move,
-    Copy,
     Duplicate,
     Delete,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum GitChangeMenuAction {
-    Preview,
     History,
     CompareLatestRevision,
     CompareWithBranch,
@@ -836,20 +751,11 @@ enum GitChangeMenuAction {
     CopyFiles,
     CutFiles,
     PasteFiles,
+    OpenDefault,
     RevealFile,
     Stage,
     Unstage,
     Discard,
-    TrashUntracked,
-    CopyPath,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum GitFolderMenuAction {
-    Copy,
-    Cut,
-    Paste,
-    Reveal,
     CopyPath,
 }
 
@@ -886,10 +792,8 @@ impl ExplorerAction {
             Self::NewFile => "New file",
             Self::NewFolder => "New folder",
             Self::Rename => "Rename",
-            Self::Move => "Move into folder",
-            Self::Copy => "Copy into folder",
             Self::Duplicate => "Duplicate",
-            Self::Delete => "Delete permanently",
+            Self::Delete => "Delete",
         }
     }
 }
@@ -918,13 +822,11 @@ enum ExplorerMenuAction {
 impl ExplorerMenuAction {
     fn label(self) -> &'static str {
         match self {
-            Self::File(ExplorerAction::Rename) => "Rename…",
-            Self::File(ExplorerAction::Move) => "Move to folder…",
-            Self::File(ExplorerAction::Copy) => "Copy into folder…",
+            Self::File(ExplorerAction::Rename) => "Rename",
             Self::File(ExplorerAction::Duplicate) => "Duplicate",
-            Self::File(ExplorerAction::Delete) => "Delete permanently…",
-            Self::File(ExplorerAction::NewFile) => "New file…",
-            Self::File(ExplorerAction::NewFolder) => "New folder…",
+            Self::File(ExplorerAction::Delete) => "Delete",
+            Self::File(ExplorerAction::NewFile) => "New file",
+            Self::File(ExplorerAction::NewFolder) => "New folder",
             Self::Clipboard(ExplorerClipboardMode::Copy) => "Copy",
             Self::Clipboard(ExplorerClipboardMode::Cut) => "Cut",
             Self::Paste => "Paste",
@@ -937,7 +839,7 @@ impl ExplorerMenuAction {
             Self::CopyRelativePath => "Copy relative path",
             Self::CollapseFolder => "Collapse folder",
             Self::Refresh => "Refresh",
-            Self::GitHistory => "File / folder Git history",
+            Self::GitHistory => "View File History",
             Self::CompareLatestRevision => "Compare With Latest Git Revision",
             Self::CompareWithBranch => "Compare With Branch...",
         }
@@ -1045,14 +947,13 @@ struct Workbench {
     /// Persistent GPUI virtual viewport shared by the filtered/tree/flat
     /// presentations; keyboard movement can reveal an unpainted logical row.
     explorer_scroll: UniformListScrollHandle,
+    explorer_filter_scroll: UniformListScrollHandle,
     explorer_clipboard: Option<ExplorerClipboardBatch>,
     explorer_drop_busy: bool,
     explorer_drop_request: u64,
     explorer_action: Option<ExplorerAction>,
     explorer_action_input: Option<Entity<QuickOpenInput>>,
     explorer_action_modal_focus: gpui::FocusHandle,
-    explorer_delete_confirmed: bool,
-    explorer_delete_pending: Option<ExplorerDeleteBatch>,
     editor: Option<Entity<NativeEditor>>,
     secondary_editor: Option<Entity<NativeEditor>>,
     detached_editor_window: Option<native_detached_editor_ui::DetachedEditorWindow>,
@@ -1183,28 +1084,26 @@ struct Workbench {
     git_selected_folders: HashSet<FolderKey>,
     git_keyboard_focus: gpui::FocusHandle,
     git_selection_anchor: Option<GitSidebarSelectionItem>,
-    git_discard_armed: Option<Vec<PathBuf>>,
-    git_trash_preview: Option<Vec<GitUntrackedTrashCandidate>>,
-    git_trash_loading: bool,
-    git_trash_request: u64,
     git_sidebar_options: GitSidebarOptions,
     git_sidebar_scroll: UniformListScrollHandle,
     git_sidebar_scroll_filter: String,
     /// Source Control keeps changed files here; clicking them opens a center diff.
 
     /// Keep infrequent Git/remote operations out of the primary Source Control workflow.
-    git_advanced_actions_open: bool,
     git_history: Option<Arc<GitHistorySnapshot>>,
     /// Cached bounded topology and refs for the central Graph viewport.
     git_graph_render_cache: Option<native_git_graph_rows_ui::GitGraphViewCache>,
     git_center_graph_scroll: UniformListScrollHandle,
     git_graph_rail_navigation: native_git_graph_ui::DenseRailNavigation,
-    git_sidebar_graph_scroll: gpui::ScrollHandle,
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
     git_sidebar_commit_scroll: UniformListScrollHandle,
+    git_sidebar_history: native_git_history_sidebar::SidebarGitHistory,
     git_sidebar_commit_inspector: native_git_graph_sidebar_ui::SidebarCommitInspector,
-    git_sidebar_commit_filter: Option<(u64,u64,GitMergedBranchVisibility,bool,String)>,
     git_center_graph_filter: String,
     git_history_open: bool,
+    /// Center the checked-out commit once its row is loaded.
+    git_graph_focus_pending: bool,
+    git_graph_search_open: bool,
     /// Sidebar Graph visibility is independent of the mixed Git History tab.
     git_history_sidebar_open: bool,
     /// Temporary full-height Graph projection; mixed Terminal/Editor tabs stay untouched.
@@ -1226,16 +1125,14 @@ struct Workbench {
     git_history_request: u64,
     /// Cancels the previous background Graph scan when a newer view wins.
     git_history_cancel: Arc<AtomicBool>,
-    git_graph_remote_armed: Option<(String, bool)>, // true = Pull, false = Push
-    git_sensitive_armed: Option<ConfirmGitAction>,
-    git_conflict_preview: Option<GitConflictPlan>,
-    git_conflict_choices: HashMap<String, GitConflictChoice>,
-    git_conflict_selected: Option<String>,
-    git_conflict_loading: bool,
-    git_conflict_request: u64,
-    git_conflict_confirm_armed: bool,
     git_merge_message_prefilled: bool,
-    git_merge_abort_armed: bool,
+    git_line_stats: alera_gpui_desktop::git_line_stats::GitLineStatsMap,
+    git_line_stats_request: u64,
+    git_action_progress: Option<&'static str>,
+    git_open_resolver_pending: bool,
+    /// Branch deletion that ran without force, and whether Git refused it.
+    git_force_delete_pending: Option<(GraphCommitTarget, String, bool)>,
+    git_context_item: Option<GitSidebarSelectionItem>,
     git_filter_input: Entity<QuickOpenInput>,
     git_graph_search_input: Entity<QuickOpenInput>,
     git_branch_picker_input: Entity<QuickOpenInput>,
@@ -1252,9 +1149,6 @@ struct Workbench {
     git_ai_generate_loading: bool,
     git_ai_generate_request: u64,
     git_ai_generate_cancel: Arc<AtomicBool>,
-    git_amend_preview: Option<GitAmendPreview>,
-    git_amend_loading: bool,
-    git_amend_request: u64,
     git_branch_input: Entity<QuickOpenInput>,
     git_action_busy: bool,
     git_action_request: u64,
@@ -1292,9 +1186,7 @@ struct Workbench {
     git_graph_compare_scroll: UniformListScrollHandle,
     git_graph_compare_files_scroll: UniformListScrollHandle,
     git_sidebar_compare_files_scroll: UniformListScrollHandle,
-    git_sidebar_branch_scroll: UniformListScrollHandle,
-    git_sidebar_tag_scroll: UniformListScrollHandle,
-    git_sidebar_ref_filter: Option<(GitGraphRefTab, String)>,
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
     git_sidebar_ref_projection: Option<Arc<GitRefProjection>>,
     git_ref_lookup: std::cell::RefCell<Option<GitRefLookup>>,
     git_diff_loading: bool,
@@ -1716,8 +1608,6 @@ impl Workbench {
             return false;
         }
         self.explorer_selection = Some(path.to_path_buf());
-        self.explorer_delete_confirmed = false;
-        self.explorer_delete_pending = None;
         window.focus(&self.explorer_keyboard_focus, cx);
         if ctrl || shift {
             self.explorer_context_menu = None;
@@ -1750,8 +1640,6 @@ impl Workbench {
     fn prepare_explorer_file_open(&mut self, path: &Path) {
         self.explorer_context_menu = None;
         self.explorer_selection = Some(path.to_path_buf());
-        self.explorer_delete_confirmed = false;
-        self.explorer_delete_pending = None;
     }
 
     fn click_explorer_file(
@@ -1993,301 +1881,6 @@ impl Workbench {
         self.change_shared_desktop_setting(path, serde_json::json!(value), cx);
     }
 
-    fn set_explorer_clipboard(&mut self, mode: ExplorerClipboardMode, cx: &mut Context<Self>) {
-        let Some(selected) = self.explorer_selection.clone() else {
-            self.model.set_info_status(tr(
-                self.settings_menu_locale,
-                "Select a file or folder to Copy or Cut",
-            ));
-            cx.notify();
-            return;
-        };
-        let paths = match self.explorer_multi_selection.top_level_paths() {
-            selected_paths if !selected_paths.is_empty() => selected_paths,
-            _ => vec![selected],
-        };
-        let result = ExplorerFiles::new(self.model.root())
-            .and_then(|files| ExplorerClipboardBatch::capture(&files, &paths, mode));
-        match result {
-            Ok(clipboard) => {
-                let count = clipboard.len();
-                self.explorer_clipboard = Some(clipboard);
-                let source = if mode == ExplorerClipboardMode::Copy {
-                    "Copied {count} Explorer item(s); choose destination and Paste"
-                } else {
-                    "Cut {count} Explorer item(s); choose destination and Paste"
-                };
-                self.model.set_success_status(
-                    tr(self.settings_menu_locale, source).replace("{count}", &count.to_string()),
-                );
-            }
-            Err(error) => self.model.set_error_status(
-                tr(
-                    self.settings_menu_locale,
-                    "Explorer Copy/Cut refused: {error}",
-                )
-                .replace("{error}", &error.to_string()),
-            ),
-        }
-        cx.notify();
-    }
-
-    fn paste_explorer_clipboard(&mut self, cx: &mut Context<Self>) {
-        let root = self.model.root().to_path_buf();
-        let folder = self
-            .explorer_selection
-            .as_ref()
-            .map(|path| {
-                if path.is_dir() {
-                    path.clone()
-                } else {
-                    path.parent().unwrap_or(&root).to_path_buf()
-                }
-            })
-            .unwrap_or(root);
-        self.paste_shared_file_clipboard(folder, cx);
-    }
-
-    fn paste_git_file_clipboard(&mut self, hovered: Option<PathBuf>, cx: &mut Context<Self>) {
-        // The workspace root is a valid destination, but not a selectable
-        // Explorer row; native and in-app paste both represent it as None.
-        let hovered = hovered.filter(|path| path != self.model.root());
-        // Windows Explorer exposes a CF_HDROP file list. Distinguish a newly
-        // copied external selection from Alera's own guarded clipboard and
-        // import it as COPY. OS Cut markers are not trusted to delete outside
-        // files on an inbound paste.
-        let mut outside_paths = cx
-            .read_from_clipboard()
-            .into_iter()
-            .flat_map(|item| item.into_entries())
-            .filter_map(|entry| match entry {
-                gpui::ClipboardEntry::ExternalPaths(paths) => Some(paths.paths().to_vec()),
-                _ => None,
-            })
-            .flatten()
-            .collect::<Vec<_>>();
-        if !outside_paths.is_empty() {
-            outside_paths.sort();
-            outside_paths.dedup();
-            let is_ours = self
-                .explorer_clipboard
-                .as_ref()
-                .is_some_and(|clip| clip.source_paths() == outside_paths);
-            if !is_ours {
-                self.import_explorer_drop(outside_paths, hovered, cx);
-                return;
-            }
-        }
-        let result = ExplorerFiles::new(self.model.root()).and_then(|files| {
-            let row = hovered.as_deref().filter(|row| *row != files.root());
-            files.external_drop_folder(row)
-        });
-        match result {
-            Ok(folder) => self.paste_shared_file_clipboard(folder, cx),
-            Err(error) => {
-                self.model.set_status(format!("Git Paste refused: {error}"));
-                cx.notify();
-            }
-        }
-    }
-
-    fn paste_shared_file_clipboard(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
-        // Do not block ordinary Copy because an unrelated Editor is dirty.
-        // Cut is checked against the exact open files at paste time, so an
-        // existing Editor tab cannot silently keep a stale moved path.
-        let open_paths: Vec<PathBuf> = self
-            .all_editor_files_and_active(cx)
-            .0
-            .into_iter()
-            .map(|(_, path)| path)
-            .collect();
-        let Some(clipboard) = self.explorer_clipboard.as_mut() else {
-            self.model.set_info_status(tr(
-                self.settings_menu_locale,
-                "Explorer clipboard is empty; Copy or Cut a file first",
-            ));
-            cx.notify();
-            return;
-        };
-        let root = self.model.root().to_path_buf();
-        let result = ExplorerFiles::new(&root)
-            .and_then(|files| clipboard.paste_into_with_open_files(&files, &folder, &open_paths));
-        let consumed = clipboard.consumed();
-        if consumed {
-            self.explorer_clipboard = None;
-        }
-        match result {
-            Ok(paths) => {
-                self.explorer_selection = paths.last().cloned();
-                self.explorer_multi_selection.clear();
-                self.model.refresh_directory();
-                if let Some(tree) = &mut self.tree {
-                    let _ = tree.refresh();
-                }
-                self.file_index = None;
-                self.clear_content_search_matches();
-                self.persist_session();
-                self.model.set_success_status(
-                    tr(
-                        self.settings_menu_locale,
-                        "Explorer Paste succeeded: {count} item(s)",
-                    )
-                    .replace("{count}", &paths.len().to_string()),
-                );
-                self.refresh_git(cx);
-            }
-            Err(error) => {
-                // Batch preflight prevents predictable collisions, but an
-                // unexpected I/O failure can still occur after one item was
-                // written. Refresh the view without discarding the remaining
-                // clipboard entries or claiming atomic filesystem rollback.
-                self.model.refresh_directory();
-                if let Some(tree) = &mut self.tree {
-                    let _ = tree.refresh();
-                }
-                self.file_index = None;
-                self.clear_content_search_matches();
-                self.model.set_error_status(
-                    tr(
-                        self.settings_menu_locale,
-                        "Explorer Paste refused or stopped: {error}",
-                    )
-                    .replace("{error}", &error.to_string()),
-                );
-                self.refresh_git(cx);
-            }
-        }
-        cx.notify();
-    }
-
-    fn drop_explorer_batch(
-        &mut self,
-        drag: &ExplorerDragBatch,
-        folder: &Path,
-        cx: &mut Context<Self>,
-    ) {
-        if self.explorer_drop_busy || self.editor_dirty(cx) {
-            self.model
-                .set_status("Save dirty editor files and finish imports before dragging items");
-            cx.notify();
-            return;
-        }
-        let open_paths: Vec<PathBuf> = self
-            .all_editor_files_and_active(cx)
-            .0
-            .into_iter()
-            .map(|(_, path)| path)
-            .collect();
-        if drag.affects_open_files(&open_paths) {
-            self.model
-                .set_status("Close open Editor files before moving their paths with Explorer drag");
-            cx.notify();
-            return;
-        }
-        let result = ExplorerFiles::new(self.model.root())
-            .and_then(|files| drag.move_into(&files, folder, self.workspace_generation));
-        // A batch is preflighted against predictable conflicts before the
-        // first mutation; unexpected disk errors may leave a partial move.
-        self.model.refresh_directory();
-        if let Some(tree) = &mut self.tree {
-            let _ = tree.refresh();
-        }
-        self.file_index = None;
-        self.file_index_loading = false;
-        self.file_index_request = self.file_index_request.wrapping_add(1);
-        self.clear_content_search_matches();
-        match result {
-            Ok(paths) => {
-                self.explorer_multi_selection.clear();
-                self.explorer_selection = paths.last().cloned();
-                self.explorer_context_menu = None;
-                self.persist_session();
-                self.model
-                    .set_status(format!("Moved {} Explorer item(s) to folder", paths.len()));
-            }
-            Err(error) => self.model.set_status(format!(
-                "Explorer drop refused/stopped: {error}; refresh checked for partial disk changes"
-            )),
-        }
-        self.refresh_git(cx);
-        cx.notify();
-    }
-
-    fn import_explorer_drop(
-        &mut self,
-        sources: Vec<PathBuf>,
-        hovered_row: Option<PathBuf>,
-        cx: &mut Context<Self>,
-    ) {
-        if self.explorer_drop_busy {
-            self.model
-                .set_status("Finish the previous external file import first");
-            cx.notify();
-            return;
-        }
-        if self.editor_dirty(cx) {
-            self.model
-                .set_status("Save unsaved editor changes before importing files");
-            cx.notify();
-            return;
-        }
-        if sources.is_empty() || sources.len() > 8 {
-            self.model
-                .set_status("Drop between one and eight files/folders at a time");
-            cx.notify();
-            return;
-        }
-        let root = self.model.root().to_path_buf();
-        let generation = self.workspace_generation;
-        self.explorer_drop_request = self.explorer_drop_request.wrapping_add(1);
-        let request = self.explorer_drop_request;
-        self.explorer_drop_busy = true;
-        self.model
-            .set_status(format!("Importing {} dropped item(s)…", sources.len()));
-        cx.notify();
-        cx.spawn(async move |view, cx| {
-            let result = cx.background_spawn(async move {
-                let files = ExplorerFiles::new(&root)?;
-                // The target comes from the actual hovered row. Selection
-                // belongs to keyboard operations and is unrelated to OS drop.
-                let destination = files.external_drop_folder(hovered_row.as_deref())?;
-                let mut imported = Vec::new();
-                for path in sources {
-                    imported.push(files.import_external(&path, &destination)?);
-                }
-                Ok::<_, std::io::Error>(imported)
-            }).await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation || view.explorer_drop_request != request {
-                    return;
-                }
-                view.explorer_drop_busy = false;
-                match result {
-                    Ok(imported) => {
-                        view.model.refresh_directory();
-                        if let Some(tree) = &mut view.tree { let _ = tree.refresh(); }
-                        view.explorer_multi_selection.clear();
-                        view.explorer_selection = imported.last().cloned();
-                        view.model.set_status(format!("Imported {} external file/folder item(s)", imported.len()));
-                        view.persist_session();
-                    }
-                    Err(error) => {
-                        view.model.set_status(format!(
-                            "External import stopped: {error}. Earlier completed items remain; original files were not moved"
-                        ));
-                        view.model.refresh_directory();
-                        if let Some(tree) = &mut view.tree { let _ = tree.refresh(); }
-                    }
-                }
-                view.file_index = None;
-                view.file_index_loading = false;
-                view.file_index_request = view.file_index_request.wrapping_add(1);
-                view.refresh_git(cx);
-                cx.notify();
-            }).ok();
-        }).detach();
-    }
-
     fn run_explorer_menu_action(
         &mut self,
         action: ExplorerMenuAction,
@@ -2376,7 +1969,7 @@ impl Workbench {
                     path.to_string_lossy().into_owned()
                 };
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
-                self.model.set_success_status(tr(
+                self.model.set_quiet_status(tr(
                     self.settings_menu_locale,
                     if action == ExplorerMenuAction::CopyRelativePath {
                         "Copied path relative to the project root"
@@ -2451,309 +2044,6 @@ impl Workbench {
                 }
             }
         }
-    }
-
-    fn begin_explorer_action(
-        &mut self,
-        action: ExplorerAction,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if matches!(
-            action,
-            ExplorerAction::Rename
-                | ExplorerAction::Move
-                | ExplorerAction::Copy
-                | ExplorerAction::Duplicate
-                | ExplorerAction::Delete
-        ) && self.explorer_selection.is_none()
-        {
-            self.model.set_info_status(tr(
-                self.settings_menu_locale,
-                "Select a file or folder in Explorer first",
-            ));
-            cx.notify();
-            return;
-        }
-        self.explorer_action = Some(action);
-        self.quick_open = None;
-        // If another Kit dialog was opened by a shortcut/MCP before this
-        // action, it must not remain as an empty layer beneath the new one.
-        if window.has_active_dialog(cx) {
-            window.close_all_dialogs(cx);
-        }
-        self.explorer_delete_confirmed = false;
-        self.explorer_delete_pending = None;
-        self.explorer_action_input =
-            if matches!(action, ExplorerAction::Delete | ExplorerAction::Duplicate) {
-                None
-            } else {
-                let placeholder = match action {
-                    ExplorerAction::NewFile => "New file name",
-                    ExplorerAction::NewFolder => "New folder name",
-                    ExplorerAction::Rename => "New name",
-                    ExplorerAction::Move => "Destination folder inside workspace",
-                    ExplorerAction::Copy => "Copy into destination folder inside workspace",
-                    ExplorerAction::Duplicate | ExplorerAction::Delete => unreachable!(),
-                };
-                let placeholder = tr(self.settings_menu_locale, placeholder);
-                let input = cx.new(|cx| QuickOpenInput::with_placeholder(placeholder, cx));
-                window.focus(&input.read(cx).focus_handle(cx), cx);
-                Some(input)
-            };
-        if self.explorer_action_input.is_none() {
-            window.focus(&self.explorer_action_modal_focus, cx);
-        }
-        self.open_kit_explorer_action_dialog(window, cx);
-        cx.notify();
-    }
-
-    fn cancel_explorer_action(&mut self, cx: &mut Context<Self>) {
-        self.explorer_action = None;
-        self.explorer_action_input = None;
-        self.explorer_delete_confirmed = false;
-        self.explorer_delete_pending = None;
-        cx.notify();
-    }
-
-    fn apply_explorer_batch_delete(&mut self, cx: &mut Context<Self>) {
-        if self.explorer_drop_busy || self.editor_dirty(cx) {
-            self.model.set_info_status(tr(
-                self.settings_menu_locale,
-                "Save editor changes and finish imports before deleting files",
-            ));
-            cx.notify();
-            return;
-        }
-        let selection = self.explorer_multi_selection.top_level_paths();
-        let selection = if selection.is_empty() {
-            self.explorer_selection.iter().cloned().collect()
-        } else {
-            selection
-        };
-        let files = match ExplorerFiles::new(self.model.root()) {
-            Ok(files) => files,
-            Err(error) => {
-                self.model.set_error_status(
-                    tr(
-                        self.settings_menu_locale,
-                        "Explorer delete refused: {error}",
-                    )
-                    .replace("{error}", &error.to_string()),
-                );
-                cx.notify();
-                return;
-            }
-        };
-        let open_files: Vec<PathBuf> = self
-            .all_editor_files_and_active(cx)
-            .0
-            .into_iter()
-            .map(|(_, path)| path)
-            .collect();
-        if !self.explorer_delete_confirmed {
-            match ExplorerDeleteBatch::capture(&files, &selection, self.workspace_generation) {
-                Ok(batch) if !batch.affects_open_files(&open_files) => {
-                    self.model.set_info_status(
-                        tr(self.settings_menu_locale, "Permanently delete {count} selected item(s), including folder contents? This cannot be undone. Press CONFIRM PERMANENT DELETE to proceed.")
-                            .replace("{count}", &batch.len().to_string()),
-                    );
-                    self.explorer_delete_confirmed = true;
-                    self.explorer_delete_pending = Some(batch);
-                }
-                Ok(_) => self.model.set_info_status(tr(
-                    self.settings_menu_locale,
-                    "Close any Native Editor files inside the selection before permanent deletion",
-                )),
-                Err(error) => self.model.set_error_status(
-                    tr(
-                        self.settings_menu_locale,
-                        "Explorer delete preflight refused: {error}",
-                    )
-                    .replace("{error}", &error.to_string()),
-                ),
-            }
-            cx.notify();
-            return;
-        }
-
-        // The second click is a separate user gesture. Re-audit the exact
-        // originally armed selection, Editor paths and workspace generation.
-        self.explorer_delete_confirmed = false;
-        let Some(batch) = self.explorer_delete_pending.take() else {
-            self.model.set_info_status(tr(
-                self.settings_menu_locale,
-                "Delete confirmation expired; choose the items again",
-            ));
-            cx.notify();
-            return;
-        };
-        if !batch.matches_selection(&files, &selection, self.workspace_generation)
-            || batch.affects_open_files(&open_files)
-        {
-            self.model.set_info_status(tr(
-                self.settings_menu_locale,
-                "Delete selection or workspace changed; no files were deleted",
-            ));
-            cx.notify();
-            return;
-        }
-        let result = batch.execute(&files, self.workspace_generation);
-        // An unexpected I/O error can occur after a successful earlier
-        // removal. Never claim rollback; reconcile actual disk state.
-        for target in batch.paths() {
-            if !target.exists() {
-                self.model.forget_path_and_children(target);
-            }
-        }
-        self.model.refresh_directory();
-        if let Some(tree) = &mut self.tree {
-            let _ = tree.refresh();
-        }
-        self.file_index = None;
-        self.file_index_loading = false;
-        self.file_index_request = self.file_index_request.wrapping_add(1);
-        self.clear_content_search_matches();
-        self.content_searched_query.clear();
-        self.explorer_multi_selection.clear();
-        self.explorer_selection = None;
-        match result {
-            Ok(count) => {
-                self.cancel_explorer_action(cx);
-                self.persist_session();
-                self.model
-                    .set_success_status(tr(self.settings_menu_locale, "Permanently deleted {count} Explorer item(s)").replace("{count}", &count.to_string()));
-            }
-            Err(error) => self.model.set_error_status(tr(self.settings_menu_locale,
-                "Explorer delete refused or partially completed: {error}. Check refreshed files.")
-                .replace("{error}", &error.to_string())),
-        }
-        self.refresh_git(cx);
-        cx.notify();
-    }
-
-    fn apply_explorer_action(&mut self, cx: &mut Context<Self>) {
-        let Some(action) = self.explorer_action else {
-            return;
-        };
-        if action == ExplorerAction::Delete {
-            self.apply_explorer_batch_delete(cx);
-            return;
-        }
-        let selected = self.explorer_selection.clone();
-        let root = self.model.root().to_path_buf();
-        let input = self
-            .explorer_action_input
-            .as_ref()
-            .map(|input| input.read(cx).query().trim().to_owned())
-            .unwrap_or_default();
-
-        let source = selected.unwrap_or_else(|| self.model.directory().to_path_buf());
-        // Copy/Duplicate only read saved disk bytes, so an unrelated dirty
-        // Editor must not block them. Rename/Move instead refuse *only* when
-        // the selected source (including a directory ancestor) is still held
-        // by a live primary or secondary Editor tab.
-        if matches!(action, ExplorerAction::Rename | ExplorerAction::Move) {
-            let open_paths: Vec<PathBuf> = self
-                .all_editor_files_and_active(cx)
-                .0
-                .into_iter()
-                .map(|(_, path)| path)
-                .collect();
-            if affects_open_editor_path(&source, &open_paths) {
-                self.model.set_info_status(tr(
-                    self.settings_menu_locale,
-                    "Close Editor tabs for the selected file or folder before Rename/Move",
-                ));
-                cx.notify();
-                return;
-            }
-        }
-        let parent = if source.is_dir() {
-            source.clone()
-        } else {
-            source
-                .parent()
-                .map(PathBuf::from)
-                .unwrap_or_else(|| root.clone())
-        };
-        let result = ExplorerFiles::new(&root).and_then(|files| match action {
-            ExplorerAction::NewFile => files.create_file(&parent, &input).map(Some),
-            ExplorerAction::NewFolder => files.create_folder(&parent, &input).map(Some),
-            ExplorerAction::Rename => files.rename(&source, &input).map(Some),
-            ExplorerAction::Move => {
-                let destination = root.join(&input);
-                files.move_into(&source, &destination).map(Some)
-            }
-            ExplorerAction::Copy => {
-                let destination = root.join(&input);
-                files.copy_into(&source, &destination).map(Some)
-            }
-            ExplorerAction::Duplicate => files.duplicate(&source).map(Some),
-            ExplorerAction::Delete => unreachable!("delete batch is handled above"),
-        });
-        match result {
-            Ok(target) => {
-                if matches!(
-                    action,
-                    ExplorerAction::Rename | ExplorerAction::Move | ExplorerAction::Delete
-                ) {
-                    // Preserve all unrelated editor tabs. Any document whose
-                    // original file moved was clean above; its disk-identity
-                    // guard will refuse a stale-path save until reopened.
-                    self.model.forget_path_and_children(&source);
-                }
-                self.model.refresh_directory();
-                if let Some(tree) = &mut self.tree {
-                    if let Err(error) = tree.refresh() {
-                        self.model
-                            .set_status(format!("Tree refresh failed: {error}"));
-                    }
-                }
-                self.file_index = None;
-                self.clear_content_search_matches();
-                self.content_searched_query.clear();
-                self.explorer_multi_selection.clear();
-                self.explorer_selection = target.clone();
-                self.cancel_explorer_action(cx);
-                self.persist_session();
-                self.model.set_success_status(
-                    tr(
-                        self.settings_menu_locale,
-                        "Explorer operation succeeded: {action}{target}",
-                    )
-                    .replace("{action}", &tr(self.settings_menu_locale, action.label()))
-                    .replace(
-                        "{target}",
-                        &target
-                            .as_ref()
-                            .map(|target| format!(": {}", target.display()))
-                            .unwrap_or_default(),
-                    ),
-                );
-                if action == ExplorerAction::NewFile {
-                    if let Some(path) = target {
-                        if self.model.open_path(&path) {
-                            self.open_editor(cx);
-                        }
-                    }
-                }
-                self.refresh_git(cx);
-            }
-            Err(error) => {
-                self.model.set_error_status(
-                    tr(
-                        self.settings_menu_locale,
-                        "Explorer operation refused: {action}: {error}",
-                    )
-                    .replace("{action}", &tr(self.settings_menu_locale, action.label()))
-                    .replace("{error}", &error.to_string()),
-                );
-                // A failed attempt must never retain an armed delete.
-                self.explorer_delete_confirmed = false;
-            }
-        }
-        cx.notify();
     }
 
     /// Each pane owns a separate native viewport and its own EditorTabs.
@@ -3254,7 +2544,6 @@ impl Workbench {
         self.git_selected_changes.clear();
         self.git_selected_folders.clear();
         self.git_selection_anchor = None;
-        self.git_discard_armed = None;
     }
 
     fn toggle_git_sidebar_section(&mut self, section: SectionKey, cx: &mut Context<Self>) {
@@ -3278,35 +2567,23 @@ impl Workbench {
     }
 
     fn git_sidebar_all_groups_collapsed(&self) -> bool {
-        let all = self
-            .git_snapshot
-            .as_ref()
-            .map(|snapshot| snapshot.visible_rows(""))
-            .unwrap_or_default();
-        let sections = section_keys(self.git_sidebar_options.grouping, &all);
+        let (sections, folders) = self.git_collapsible_groups();
+        let options = &self.git_sidebar_options;
         !sections.is_empty()
-            && sections
-                .iter()
-                .all(|key| self.git_sidebar_options.collapsed_sections.contains(key))
+            && sections.iter().all(|key| options.collapsed_sections.contains(key))
+            && (options.view == GitSidebarViewMode::Flat
+                || folders.iter().all(|key| options.collapsed_folders.contains(key)))
     }
 
     fn toggle_git_sidebar_collapse_all(&mut self, cx: &mut Context<Self>) {
-        let all = self
-            .git_snapshot
-            .as_ref()
-            .map(|snapshot| snapshot.visible_rows(""))
-            .unwrap_or_default();
-        let sections = section_keys(self.git_sidebar_options.grouping, &all);
-        if sections
-            .iter()
-            .all(|key| self.git_sidebar_options.collapsed_sections.contains(key))
-        {
+        if self.git_sidebar_all_groups_collapsed() {
             self.git_sidebar_options.collapsed_sections.clear();
             self.git_sidebar_options.collapsed_folders.clear();
         } else {
+            let (sections, folders) = self.git_collapsible_groups();
             self.git_sidebar_options.collapsed_sections.extend(sections);
+            self.git_sidebar_options.collapsed_folders.extend(folders);
         }
-        self.clear_git_change_selection();
         cx.notify();
     }
 
@@ -3317,6 +2594,7 @@ impl Workbench {
         };
         self.clear_git_change_selection();
         self.git_sidebar_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        self.save_sidebar_layout(cx);
         cx.notify();
     }
 
@@ -3327,6 +2605,7 @@ impl Workbench {
         };
         self.clear_git_change_selection();
         self.git_sidebar_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        self.save_sidebar_layout(cx);
         cx.notify();
     }
 
@@ -3347,28 +2626,8 @@ impl Workbench {
         if !visible.contains(&row) {
             return;
         }
-        self.git_discard_armed = None;
         if shift {
-            if let Some(anchor) = self.git_selection_anchor.as_ref().filter(|anchor| {
-                self.git_sidebar_options.grouping == GitSidebarGroupMode::Unified
-                    || match (*anchor, &row) {
-                        (GitSidebarSelectionItem::File(a), GitSidebarSelectionItem::File(b)) => {
-                            a.area == b.area
-                        }
-                        (
-                            GitSidebarSelectionItem::Folder((a, _)),
-                            GitSidebarSelectionItem::Folder((b, _)),
-                        ) => a == b,
-                        (
-                            GitSidebarSelectionItem::File(a),
-                            GitSidebarSelectionItem::Folder((b, _)),
-                        )
-                        | (
-                            GitSidebarSelectionItem::Folder((b, _)),
-                            GitSidebarSelectionItem::File(a),
-                        ) => *b == Some(a.area),
-                    }
-            }) {
+            if let Some(anchor) = self.git_selection_anchor.as_ref() {
                 if let (Some(from), Some(to)) = (
                     visible.iter().position(|entry| entry == anchor),
                     visible.iter().position(|entry| entry == &row),
@@ -3378,7 +2637,7 @@ impl Workbench {
                         self.git_selected_folders.clear();
                     }
                     for entry in &visible[from.min(to)..=from.max(to)] {
-                        if self.git_selected_changes.len() + self.git_selected_folders.len() >= 120
+                        if self.git_selected_changes.len() + self.git_selected_folders.len() >= MAX_CHANGES
                         {
                             break;
                         }
@@ -3409,7 +2668,7 @@ impl Workbench {
                     self.git_selected_folders.remove(folder);
                 }
             }
-        } else if self.git_selected_changes.len() + self.git_selected_folders.len() < 120 {
+        } else if self.git_selected_changes.len() + self.git_selected_folders.len() < MAX_CHANGES {
             match &row {
                 GitSidebarSelectionItem::File(file) => {
                     self.git_selected_changes.insert(file.clone());
@@ -3485,71 +2744,7 @@ impl Workbench {
             &self.git_selected_folders,
             &visible,
         );
-        // An OS file-manager Cut can move the file without involving Alera.
-        // Therefore refuse to expose a live Editor tab to native Cut at all.
-        if mode == ExplorerClipboardMode::Cut {
-            let open_paths = self
-                .all_editor_files_and_active(cx)
-                .0
-                .into_iter()
-                .map(|(_, path)| path)
-                .collect::<Vec<_>>();
-            if paths
-                .iter()
-                .any(|source| open_paths.iter().any(|open| open.starts_with(source)))
-            {
-                self.model.set_status(
-                    "Close Editor tabs for these files before cutting them outside Alera",
-                );
-                cx.notify();
-                return;
-            }
-        }
-        let result = ExplorerFiles::new(self.model.root()).and_then(|files| {
-            let clipboard = ExplorerClipboardBatch::capture(&files, &paths, mode)?;
-            for source in clipboard.source_paths() {
-                files.native_transfer_target(&source)?;
-            }
-            Ok(clipboard)
-        });
-        match result {
-            Ok(clipboard) => {
-                let count = clipboard.len();
-                // The batch removes children already covered by a selected
-                // directory. The OS clipboard must receive the same paths.
-                let native_paths = clipboard.source_paths();
-                self.explorer_clipboard = Some(clipboard);
-                #[cfg(windows)]
-                let native_message =
-                    match alera_gpui_desktop::native_file_clipboard::write_native_files(
-                        &native_paths,
-                        mode,
-                    ) {
-                        Ok(()) => "; Windows Explorer clipboard ready",
-                        Err(error) => {
-                            self.model.set_status(format!("{count} Git item(s) in Alera clipboard, but Windows clipboard failed: {error}"));
-                            cx.notify();
-                            return;
-                        }
-                    };
-                #[cfg(not(windows))]
-                let _ = native_paths;
-                #[cfg(not(windows))]
-                let native_message = "; internal Alera clipboard ready";
-                self.model.set_status(format!(
-                    "{} {count} worktree item(s){native_message}",
-                    if mode == ExplorerClipboardMode::Copy {
-                        "Copied"
-                    } else {
-                        "Cut"
-                    }
-                ));
-            }
-            Err(error) => self.model.set_status(format!(
-                "Git file/folder Copy/Cut refused: {error} (missing items cannot be exported)"
-            )),
-        }
-        cx.notify();
+        self.put_files_on_clipboard(&paths, mode, cx);
     }
 
     fn paste_git_at_selection(&mut self, cx: &mut Context<Self>) {
@@ -3578,138 +2773,7 @@ impl Workbench {
                     .unwrap_or(self.model.root())
                     .to_path_buf(),
             });
-        self.paste_git_file_clipboard(hovered, cx);
-    }
-
-    /// The selected exact paths must be confirmed a second time. A change
-    /// in selection disarms the previous confirmation, and the writer still
-    /// validates status, paths and index before touching the working tree.
-    fn confirm_discard_git_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
-        let mut paths = paths;
-        paths.sort();
-        paths.dedup();
-        if self.git_action_busy || paths.is_empty() || paths.len() > 120 {
-            self.git_action_status =
-                "Select one or more tracked unstaged changes to discard".into();
-            cx.notify();
-            return;
-        }
-        if self.git_discard_armed.as_ref() == Some(&paths) {
-            self.git_discard_armed = None;
-            self.run_git_action(GitUiAction::DiscardTracked(paths), cx);
-        } else {
-            self.git_sensitive_armed = None;
-            self.git_graph_remote_armed = None;
-            self.git_discard_armed = Some(paths.clone());
-            self.git_action_status = format!(
-                "Discard {} tracked unstaged file(s)? Click Confirm Discard again. Staged changes and untracked files remain. This cannot be undone.",
-                paths.len()
-            );
-            cx.notify();
-        }
-    }
-
-    fn confirm_trash_git_untracked(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
-        let mut paths = paths;
-        paths.sort();
-        paths.dedup();
-        if self.git_action_busy || self.git_trash_loading || paths.is_empty() || paths.len() > 80 {
-            self.git_action_status = "Select 1–80 untracked regular files for Recycle Bin".into();
-            cx.notify();
-            return;
-        }
-        if let Some(plan) = self.git_trash_preview.take() {
-            let planned = plan
-                .iter()
-                .map(|candidate| candidate.relative.clone())
-                .collect::<Vec<_>>();
-            if paths == planned {
-                self.run_git_action(GitUiAction::TrashUntracked(plan), cx);
-                return;
-            }
-        }
-        self.git_trash_request = self.git_trash_request.wrapping_add(1);
-        let request = self.git_trash_request;
-        let generation = self.workspace_generation;
-        let root = self.model.root().to_path_buf();
-        self.git_trash_loading = true;
-        cx.spawn(async move |view, cx| {
-            let result = cx.background_spawn(async move {
-                GitActions::open(&root)?.preview_untracked_trash(&paths)
-            }).await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation || view.git_trash_request != request {
-                    return;
-                }
-                view.git_trash_loading = false;
-                match result {
-                    Ok(plan) => {
-                        let total = plan.iter().map(|item| item.size).sum::<u64>();
-                        view.git_action_status = format!(
-                            "Move {} untracked file(s), {} bytes, to the OS Recycle Bin? Confirm Trash again. Original content fingerprints will be verified again.",
-                            plan.len(), total);
-                        view.git_trash_preview = Some(plan);
-                    }
-                    Err(error) => {
-                        view.git_trash_preview = None;
-                        view.git_action_status = format!("Trash preview refused: {error}");
-                    }
-                }
-                cx.notify();
-            }).ok();
-        }).detach();
-        cx.notify();
-    }
-
-    fn run_git_folder_menu_action(
-        &mut self,
-        key: FolderKey,
-        action: GitFolderMenuAction,
-        cx: &mut Context<Self>,
-    ) {
-        if self.scoped_git.active() { return; }
-        // The menu can outlive a filter/section transition; never operate
-        // on an invisible Git folder or infer a different target.
-        let mut options = self.git_sidebar_options.clone();
-        options.filter = self.git_filter_input.read(cx).query().to_owned();
-        let visible = self
-            .git_snapshot
-            .as_ref()
-            .map(|snapshot| {
-                layout_git_sidebar(&snapshot.visible_rows(""), &options).visible_items()
-            })
-            .unwrap_or_default();
-        let item = GitSidebarSelectionItem::Folder(key.clone());
-        if !visible.contains(&item) {
-            self.model
-                .set_status("Git folder changed; refresh before continuing");
-            cx.notify();
-            return;
-        }
-        let folder = self.model.root().join(&key.1);
-        match action {
-            GitFolderMenuAction::Copy => {
-                self.set_git_file_clipboard(Some(item), ExplorerClipboardMode::Copy, cx)
-            }
-            GitFolderMenuAction::Cut => {
-                self.set_git_file_clipboard(Some(item), ExplorerClipboardMode::Cut, cx)
-            }
-            GitFolderMenuAction::Paste => self.paste_git_file_clipboard(Some(folder), cx),
-            GitFolderMenuAction::Reveal => {
-                let result = ExplorerFiles::new(self.model.root())
-                    .and_then(|files| files.reveal_in_file_manager(&folder));
-                self.model.set_status(match result {
-                    Ok(()) => "Revealed Git worktree folder in system file manager".into(),
-                    Err(error) => format!("Cannot reveal worktree folder: {error}"),
-                });
-                cx.notify();
-            }
-            GitFolderMenuAction::CopyPath => {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                    key.1.to_string_lossy().into_owned(),
-                ));
-            }
-        }
+        self.paste_files_at(hovered, cx);
     }
 
     fn run_git_change_menu_action(
@@ -3734,29 +2798,11 @@ impl Workbench {
             .unwrap_or_default();
         let valid = visible.contains(&row);
         if !valid {
-            self.git_discard_armed = None;
             self.git_action_status = "Git change list changed; refresh before continuing".into();
             cx.notify();
             return;
         }
-        let multi = self.git_selected_changes.contains(&row);
-        let selected = if multi {
-            let mut rows = self
-                .git_selected_changes
-                .iter()
-                .filter(|entry| entry.area == row.area && visible.contains(entry))
-                .map(|entry| entry.relative.clone())
-                .collect::<Vec<_>>();
-            rows.sort();
-            rows.dedup();
-            rows
-        } else {
-            vec![row.relative.clone()]
-        };
         match action {
-            GitChangeMenuAction::Preview => {
-                self.preview_git_change(row.relative, Some(row.area), false, cx)
-            }
             GitChangeMenuAction::History => {
                 self.open_git_change_file_history(&row.relative, cx);
             }
@@ -3766,38 +2812,10 @@ impl Workbench {
             GitChangeMenuAction::CompareWithBranch => {
                 self.open_git_file_branch_picker(row.relative, window, cx);
             }
-            GitChangeMenuAction::AddToGitIgnore if row.area == GitChangeArea::Untracked => {
-                if self.git_action_busy {
-                    self.git_action_status = "Finish the current Git operation first".into();
-                    cx.notify();
-                    return;
-                }
-                let root = self.model.root().to_path_buf();
-                let relative = row.relative.clone();
-                let generation = self.workspace_generation;
-                cx.spawn(async move |view, cx| {
-                    let result = cx
-                        .background_spawn(async move {
-                            alera_gpui_desktop::git_ignore::add_untracked_file_to_gitignore(
-                                &root, &relative,
-                            )
-                        })
-                        .await;
-                    view.update(cx, |view, cx| {
-                        if view.workspace_generation != generation {
-                            return;
-                        }
-                        view.git_action_status = match result {
-                            Ok(true) => "Added file to .gitignore".into(),
-                            Ok(false) => "Already in .gitignore".into(),
-                            Err(error) => format!("Add to .gitignore refused: {error}"),
-                        };
-                        view.refresh_git(cx);
-                        cx.notify();
-                    })
-                    .ok();
-                })
-                .detach();
+            GitChangeMenuAction::AddToGitIgnore => self.add_git_path_to_gitignore(row.relative, false, cx),
+            GitChangeMenuAction::OpenDefault => {
+                let path = self.model.root().join(&row.relative);
+                self.open_default_workspace_file(&path, cx);
             }
             GitChangeMenuAction::Original
                 if matches!(row.area, GitChangeArea::Staged | GitChangeArea::Changes) =>
@@ -3896,31 +2914,14 @@ impl Workbench {
                 // Deleted Git entries have no working file; their parent may
                 // still be a valid destination for a paste.
                 let folder = path.parent().unwrap_or(self.model.root()).to_path_buf();
-                self.paste_git_file_clipboard(Some(folder), cx);
+                self.paste_files_at(Some(folder), cx);
             }
             GitChangeMenuAction::RevealFile => {
-                let path = self.model.root().join(&row.relative);
-                let result = ExplorerFiles::new(self.model.root())
-                    .and_then(|files| files.reveal_in_file_manager(&path));
-                self.model.set_status(match result {
-                    Ok(()) => "Revealed worktree file in system file manager".into(),
-                    Err(error) => format!("Cannot reveal worktree file: {error}"),
-                });
-                cx.notify();
+                let generation = self.workspace_generation;
+                self.reveal_git_item_in_explorer(row.relative, false, generation, window, cx);
             }
-            GitChangeMenuAction::Stage if row.area.can_stage() => {
-                self.run_git_action(GitUiAction::StageMany(selected), cx);
-            }
-            GitChangeMenuAction::Unstage if row.area.can_unstage() => {
-                self.run_git_action(GitUiAction::UnstageMany(selected), cx);
-            }
-            GitChangeMenuAction::TrashUntracked if row.area == GitChangeArea::Untracked => {
-                self.confirm_trash_git_untracked(selected, cx);
-            }
-            GitChangeMenuAction::Discard
-                if row.area == alera_gpui_desktop::git_inspect::GitChangeArea::Changes =>
-            {
-                self.confirm_discard_git_paths(selected, cx);
+            GitChangeMenuAction::Stage | GitChangeMenuAction::Unstage | GitChangeMenuAction::Discard => {
+                self.run_git_row_action(&row, action, window, cx);
             }
             _ => {
                 self.git_action_status = "Action is not supported for this Git status".into();
@@ -3975,15 +2976,7 @@ impl Workbench {
         if changes.status {
             self.refresh_git(cx);
         }
-        if changes.graph && self.git_history_open {
-            if self.git_history_loading {
-                // A ref changed during an existing Graph read. The callback
-                // runs one final read so an older snapshot cannot win.
-                self.git_history_watch_pending = true;
-            } else {
-                self.refresh_git_history(cx);
-            }
-        }
+        if changes.graph { self.git_refs_changed(cx); }
     }
 
     /// Reconcile visible rows and the flat listing off the UI thread.
@@ -4024,7 +3017,6 @@ impl Workbench {
         if self.git_action_busy { return; }
         self.git_metadata_queue.invalidate();
         self.git_metadata_error = None;
-        self.git_sensitive_armed = None;
         if !self.git_refresh_gate.request() {
             return;
         }
@@ -4051,7 +3043,7 @@ impl Workbench {
                         Ok(read) => {
                             let merge_in_progress = read.snapshot.merge_in_progress;
                             let merge_message = read.snapshot.merge_message.clone();
-                            view.git_snapshot = Some(read.snapshot);
+                            view.accept_git_snapshot(read.snapshot);
                             view.git_error = None;
                             if merge_in_progress {
                                 if !view.git_merge_message_prefilled {
@@ -4066,7 +3058,6 @@ impl Workbench {
                                 }
                             } else {
                                 view.git_merge_message_prefilled = false;
-                                view.git_merge_abort_armed = false;
                             }
                             if !trailing {
                                 view.git_metadata_queue.enqueue(read.identity);
@@ -4086,11 +3077,43 @@ impl Workbench {
                     if trailing { view.git_refresh_gate.reset(); }
                     view.git_loading = false;
                     view.spawn_git_metadata(cx);
+                    view.spawn_git_line_stats(cx);
                 }
                 cx.notify();
             }).ok();
         }).detach();
         cx.notify();
+    }
+
+    /// Keep what the status read does not know until the metadata read answers,
+    /// and drop selected rows that are gone.
+    fn accept_git_snapshot(&mut self, mut snapshot: GitSnapshot) {
+        if let Some(previous) = self.git_snapshot.as_ref().filter(|previous| previous.branch == snapshot.branch) {
+            snapshot.upstream = previous.upstream.clone();
+            snapshot.upstream_configured = previous.upstream_configured;
+            snapshot.has_stashes = previous.has_stashes;
+        }
+        let rows = snapshot.visible_rows("").into_iter().collect::<HashSet<_>>();
+        self.git_selected_changes.retain(|row| rows.contains(row));
+        self.git_snapshot = Some(snapshot);
+    }
+
+    fn spawn_git_line_stats(&mut self, cx: &mut Context<Self>) {
+        if self.git_snapshot.is_none() || self.git_action_busy { return; }
+        self.git_line_stats_request = self.git_line_stats_request.wrapping_add(1);
+        let request = self.git_line_stats_request;
+        let generation = self.workspace_generation;
+        let root = self.model.root().to_path_buf();
+        cx.spawn(async move |view, cx| {
+            let result = cx.background_spawn(async move {
+                alera_gpui_desktop::git_line_stats::load_line_stats(&root)
+            }).await;
+            view.update(cx, |view, cx| {
+                if view.workspace_generation != generation || view.git_line_stats_request != request { return; }
+                view.git_line_stats = result.unwrap_or_default();
+                cx.notify();
+            }).ok();
+        }).detach();
     }
 
     fn spawn_git_metadata(&mut self, cx: &mut Context<Self>) {
@@ -4158,7 +3181,6 @@ impl Workbench {
             self.git_history_options.scoped_favorites=None;
         }
         if !self.git_history_options.supports_shared_favorites(){self.git_history_options.favorites_only=false;}
-        self.git_sidebar_commit_inspector.prepare_refresh(generation,self.git_history_options.git_diff_root.as_deref());
         // Immutable patches may remain across a refresh of the same repository,
         // but a scope change must retire the previous graph and pending workers.
         if self.git_graph_compare_center && self.git_graph_compare_scope != self.git_history_options.git_diff_root {
@@ -4169,7 +3191,6 @@ impl Workbench {
         if self.git_graph_render_cache.as_ref().is_some_and(|cache|!cache.retains_perspective(generation,&options)){
             self.git_graph_render_cache=None;
             self.git_graph_rail_navigation=Default::default();
-            self.git_sidebar_commit_filter=None;
             self.git_center_graph_scroll.scroll_to_item_strict(0,gpui::ScrollStrategy::Top);
         }
         let filter = self.git_graph_search_input.read(cx).query().to_owned();
@@ -4230,7 +3251,6 @@ impl Workbench {
                         }
                         let same_repository=history.repository_relative_root.is_some() && view.git_history.as_ref()
                             .is_some_and(|previous|previous.repository_relative_root==history.repository_relative_root);
-                        view.git_sidebar_commit_inspector.reconcile_history(generation,request,view.git_history_options.git_diff_root.as_deref(),history.commits.iter().map(|row|row.oid.as_str()),same_repository);
                         if same_repository {
                             let filter=view.git_graph_search_input.read(cx).query().to_owned();
                             view.restore_git_graph_reading_position(&mut cache,&history,&filter);
@@ -4238,16 +3258,13 @@ impl Workbench {
                         view.git_history = Some(Arc::new(history));
                         view.git_graph_render_cache = Some(cache);
                         view.git_history_error = None;
-                        view.start_next_sidebar_commit_files(cx);
                         applied = view.git_history_open && (mcp_command.is_none()
                             || (view.git_history_tab_open && view.mcp_git_history_instance.current().is_some()
                                 && view.mixed_panes.active_in(view.mixed_panes.focused_pane()) == Some(&WorkbenchTabIdentity::GitHistory)));
                     }
                     Err(error) => {
                         view.git_graph_range_anchor=None;
-                        view.git_sidebar_commit_inspector.close();
                         view.git_history = None;
-                        view.git_sidebar_ref_projection = None;
                         view.git_ref_lookup.get_mut().take();
                         view.git_graph_render_cache = None;
                         view.git_history_error = Some(error);
@@ -4330,39 +3347,6 @@ impl Workbench {
         }
     }
 
-    fn select_git_graph_ref_tab(&mut self, tab: GitGraphRefTab, cx: &mut Context<Self>) {
-        if self.git_graph_ref_tab == tab {
-            return;
-        }
-        self.git_graph_ref_tab = tab;
-        if tab.needs_remote_history() && !self.git_history_options.all_branches {
-            self.git_history_options.all_branches = true;
-            if self.git_history_tab_open {
-                self.save_mixed_pane_layout(cx);
-            }
-            self.refresh_git_history(cx);
-        }
-        cx.notify();
-    }
-
-    fn toggle_git_history(&mut self, cx: &mut Context<Self>) {
-        self.git_history_sidebar_open = !self.git_history_sidebar_open;
-        if !self.git_history_sidebar_open { self.git_sidebar_commit_inspector.close(); }
-        let was_open = self.git_history_open;
-        self.git_history_open = self.git_history_sidebar_open || self.git_history_tab_open;
-        if self.git_history_open {
-            if !was_open || self.git_history.is_none() {
-                self.refresh_git_history(cx);
-            }
-        } else {
-            self.git_history_cancel.store(true, Ordering::Release);
-            self.git_history_request = self.git_history_request.wrapping_add(1);
-            self.git_history_loading = false;
-            self.git_history_watch_pending = false;
-        }
-        cx.notify();
-    }
-
     /// Human-facing counterpart to MCP open_git_graph.filePath/gitDiffRoot:
     /// view the selected Explorer file or folder history in the same bounded
     /// read-only Native Git Graph, without modifying the Git repository.
@@ -4404,16 +3388,7 @@ impl Workbench {
                 return;
             }
         };
-        self.git_history_options.file_path = file_path;
-        self.git_history_options.git_diff_root = git_diff_root;
-        self.git_history_options.selected_ref = None;
-        self.git_history_options.favorites_only = false;
-        self.git_history_open = true;
-        self.git_history_sidebar_open = true;
-        self.refresh_git_history(cx);
-        self.model
-            .set_status("Loading selected Explorer item Git history…");
-        cx.notify();
+        self.open_scoped_git_history(file_path, git_diff_root, cx);
     }
 
     /// A right-side Git row is still a valid History target when its worktree
@@ -4427,15 +3402,23 @@ impl Workbench {
                 return;
             }
         };
-        self.git_history_options.file_path = Some(path);
-        self.git_history_options.git_diff_root = None;
-        self.git_history_options.selected_ref = None;
-        self.git_history_options.favorites_only = false;
-        self.git_history_open = true;
-        self.git_history_sidebar_open = true;
+        self.open_scoped_git_history(Some(path), None, cx);
+    }
+
+    /// Show one file or folder in the Git Graph tab. Opening the graph
+    /// normally removes the filter again.
+    fn open_scoped_git_history(&mut self, file_path: Option<String>, git_diff_root: Option<String>, cx: &mut Context<Self>) {
+        let options = &mut self.git_history_options;
+        options.file_path = file_path;
+        options.git_diff_root = git_diff_root;
+        options.selected_ref = None;
+        options.favorites_only = false;
+        options.all_branches = false;
+        options.search_query = None;
+        options.max_commits = 0;
+        self.git_graph_focus_pending = false;
+        self.activate_center_git_graph_tab(cx);
         self.refresh_git_history(cx);
-        self.model.set_status("Loading selected Git file history…");
-        cx.notify();
     }
 
     /// A branch checked out in another linked worktree must be opened there
@@ -4478,105 +3461,6 @@ impl Workbench {
         }
         self.switch_workspace(target, cx);
         true
-    }
-
-    fn run_git_graph_branch_menu(
-        &mut self,
-        branch: String,
-        remote: bool,
-        action: GitGraphBranchMenuAction,
-        cx: &mut Context<Self>,
-    ) {
-        // The action belongs to the graph snapshot that rendered its menu.
-        let exists = self.git_history.as_ref().is_some_and(|graph| {
-            graph
-                .branches
-                .iter()
-                .any(|row| row.name == branch && row.remote == remote)
-        });
-        if !exists {
-            self.model
-                .set_status("Git Graph branch selection is stale; refresh Graph");
-            cx.notify();
-            return;
-        }
-        self.git_graph_remote_armed = None;
-        match action {
-            GitGraphBranchMenuAction::OpenWorktree => {
-                if remote || !self.open_graph_branch_worktree(&branch, cx) {
-                    self.model.set_status(
-                        "No existing local worktree for this branch; refresh worktrees",
-                    );
-                    cx.notify();
-                }
-            }
-            GitGraphBranchMenuAction::Switch => {
-                if remote {
-                    return;
-                }
-                if !self.open_graph_branch_worktree(&branch, cx) {
-                    self.run_git_action(GitUiAction::SwitchBranch(branch), cx);
-                }
-            }
-        }
-    }
-
-    fn set_git_history_ref(&mut self, selected: Option<String>, cx: &mut Context<Self>) {
-        if selected.is_some() {
-            // A branch ref selected from Source Control must switch the
-            // History Tab to that branch, not leave All branches active.
-            self.git_history_options.all_branches = false;
-            self.git_history_options.favorites_only = false;
-        }
-        self.git_history_options.selected_ref = selected;
-        if self.git_history_tab_open {
-            self.save_mixed_pane_layout(cx);
-        }
-        self.refresh_git_history(cx);
-    }
-
-    fn confirm_selected_branch_remote(&mut self, pull: bool, cx: &mut Context<Self>) {
-        if self.git_action_busy {
-            self.git_action_status = "Finish the current Git operation first".into();
-            cx.notify();
-            return;
-        }
-        let branch = self.git_branch_input.read(cx).query().trim().to_owned();
-        if !self
-            .native_branch_choices()
-            .iter()
-            .any(|name| name == &branch)
-        {
-            self.git_graph_remote_armed = None;
-            self.git_action_status = "Select an existing local branch to Pull or Push".into();
-            cx.notify();
-            return;
-        }
-        let pending = (branch.clone(), pull);
-        if self.git_graph_remote_armed.as_ref() == Some(&pending) {
-            self.git_graph_remote_armed = None;
-            self.run_git_action(
-                if pull {
-                    GitUiAction::PullSelected(branch)
-                } else {
-                    GitUiAction::PushSelected(branch)
-                },
-                cx,
-            );
-        } else {
-            self.git_graph_remote_armed = Some(pending);
-            self.git_sensitive_armed = None;
-            self.git_action_status = format!(
-                "Confirm {} of {branch} (no checkout or force). Click the selected-branch {} button again.",
-                if pull { "Pull" } else { "Push" },
-                if pull { "Pull" } else { "Push" }
-            );
-            cx.notify();
-        }
-    }
-
-    fn toggle_git_history_favorite(&mut self, branch: String, cx: &mut Context<Self>) {
-        self.persist_shared_git_favorite(branch, cx);
     }
 
     fn compare_git_branch_files(
@@ -4631,10 +3515,7 @@ impl Workbench {
         self.git_sidebar_compare_files_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
         self.git_diff = None;
         self.git_diff_loading = true;
-        self.git_history_open = true;
-        if !center {
-            self.git_history_sidebar_open = true;
-        }
+        if center { self.git_history_open = true; }
         self.model.set_status(format!(
             "Comparing HEAD and {selected} (read-only); see {}",
             if center {
@@ -5054,6 +3935,7 @@ impl Workbench {
 
     /// Explicit commit preview uses the same scoped immutable file navigator
     /// from both central history and the sidebar context menu.
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
     fn preview_git_graph_commit(&mut self, oid: String, cx: &mut Context<Self>) {
         self.git_graph_range_anchor = None;
         if !self.git_history_tab_open || !self.git_graph_center_open {
@@ -5167,7 +4049,7 @@ impl Workbench {
                 }
             }
             GitSourceControlMenuAction::Amend => {
-                self.prepare_or_confirm_git_amend(cx);
+                self.open_git_amend_dialog(window, cx);
             }
             GitSourceControlMenuAction::AiCommitMessage => {
                 if self.git_ai_prompt_loading {
@@ -5182,8 +4064,7 @@ impl Workbench {
                 }
             }
             GitSourceControlMenuAction::StageAll
-            | GitSourceControlMenuAction::UnstageAll
-            | GitSourceControlMenuAction::DiscardAll => {
+            | GitSourceControlMenuAction::UnstageAll => {
                 let paths = self
                     .git_snapshot
                     .as_ref()
@@ -5197,9 +4078,6 @@ impl Workbench {
                         GitSourceControlMenuAction::UnstageAll => {
                             self.run_git_action(GitUiAction::UnstageMany(paths), cx);
                         }
-                        GitSourceControlMenuAction::DiscardAll => {
-                            self.confirm_discard_git_paths(paths, cx);
-                        }
                         _ => unreachable!(),
                     },
                     Ok(_) => {
@@ -5212,20 +4090,30 @@ impl Workbench {
                     }
                 }
             }
+            GitSourceControlMenuAction::DiscardAll => {
+                let Some(snapshot) = &self.git_snapshot else { return; };
+                if snapshot.truncated {
+                    self.git_action_status = "Git status is limited; act on individual files instead".into();
+                    cx.notify();
+                    return;
+                }
+                let selection = section_actions(&snapshot.visible_rows(""), None).discard;
+                self.confirm_git_discard(selection, String::new(), window, cx);
+            }
             GitSourceControlMenuAction::Fetch => {
                 self.run_git_action(GitUiAction::Fetch, cx);
             }
             GitSourceControlMenuAction::Pull => {
-                self.confirm_sensitive_git_action(ConfirmGitAction::PullFfOnly, cx);
+                self.run_git_action(GitUiAction::Pull, cx);
             }
             GitSourceControlMenuAction::Push => {
-                self.confirm_sensitive_git_action(ConfirmGitAction::PushUpstream, cx);
+                self.run_git_action(GitUiAction::PushUpstream, cx);
             }
             GitSourceControlMenuAction::Sync => {
-                self.confirm_sensitive_git_action(ConfirmGitAction::Sync, cx);
+                self.run_git_action(GitUiAction::Sync, cx);
             }
             GitSourceControlMenuAction::PublishBranch => {
-                self.confirm_sensitive_git_action(ConfirmGitAction::PublishBranch, cx);
+                self.run_git_action(GitUiAction::PublishBranch, cx);
             }
             GitSourceControlMenuAction::OpenChangesExternally => {
                 let Some(editor) = self
@@ -5266,7 +4154,7 @@ impl Workbench {
                 self.open_local_external_files(paths, editor, true, cx);
             }
             GitSourceControlMenuAction::StashSave => {
-                self.confirm_sensitive_git_action(ConfirmGitAction::StashSave, cx);
+                self.run_git_action(GitUiAction::StashSave, cx);
             }
             GitSourceControlMenuAction::StashApply => {
                 self.open_git_stash_review(window, cx);
@@ -5319,16 +4207,16 @@ impl Workbench {
             }
             Some(GitPrimaryAction::Fetch) => self.run_git_action(GitUiAction::Fetch, cx),
             Some(GitPrimaryAction::PublishBranch) => {
-                self.confirm_sensitive_git_action(ConfirmGitAction::PublishBranch, cx);
+                self.run_git_action(GitUiAction::PublishBranch, cx);
             }
             Some(GitPrimaryAction::Pull) => {
-                self.confirm_sensitive_git_action(ConfirmGitAction::PullFfOnly, cx);
+                self.run_git_action(GitUiAction::Pull, cx);
             }
             Some(GitPrimaryAction::Push) => {
-                self.confirm_sensitive_git_action(ConfirmGitAction::PushUpstream, cx);
+                self.run_git_action(GitUiAction::PushUpstream, cx);
             }
             Some(GitPrimaryAction::Sync) => {
-                self.confirm_sensitive_git_action(ConfirmGitAction::Sync, cx);
+                self.run_git_action(GitUiAction::Sync, cx);
             }
             None if self.git_snapshot.is_some() && !self.git_metadata_queue.ready() && !self.git_loading && !self.git_action_busy => self.refresh_git(cx),
             None => {}
@@ -5441,7 +4329,7 @@ impl Workbench {
         // writer still revalidates every mutation against the live repository.
         if !self.git_metadata_queue.ready() && matches!(&action,
             GitUiAction::CommitPush(_) | GitUiAction::CommitSync(_) |
-            GitUiAction::PullFfOnly | GitUiAction::PushUpstream |
+            GitUiAction::Pull | GitUiAction::PushUpstream |
             GitUiAction::Sync | GitUiAction::PublishBranch)
         {
             self.git_action_status = "Refresh Git metadata before this action".into();
@@ -5463,8 +4351,8 @@ impl Workbench {
         let unsaved_editors = self.editor_dirty(cx);
         let index_only = action.is_index_only();
         let worktree_independent = action.is_worktree_independent();
-        let deleted_graph_ref = action.deleted_graph_ref().map(str::to_owned);
-        let renamed_graph_ref = match &action { GitUiAction::GraphNamed { repository: None, source, operation: GitGraphNamedOperation::Rename { .. }, name } => source.reference.as_ref().map(|(reference,_)|(reference.clone(),name.clone())), _ => None };
+        let deleted_graph_ref = action.deleted_graph_ref();
+        let renamed_graph_ref = match &action { GitUiAction::Graph { repository: None, operation: alera_gpui_desktop::git_actions::GraphOperation::RenameBranch { from, to }, .. } => Some((format!("refs/heads/{from}"), to.clone())), GitUiAction::GraphNamed { repository: None, source, operation: GitGraphNamedOperation::Rename { .. }, name } => source.reference.as_ref().map(|(reference,_)|(reference.clone(),name.clone())), _ => None };
         if renamed_graph_ref.is_some() && self.git_favorites_busy {
             self.git_action_status = "Wait for the current favorites synchronization before renaming".into();
             cx.notify();return;
@@ -5482,11 +4370,8 @@ impl Workbench {
             cx.notify();
             return;
         }
-        self.git_sensitive_armed = None;
-        self.git_discard_armed = None;
-        self.git_conflict_confirm_armed = false;
-        self.git_conflict_loading = false;
-        self.git_conflict_request = self.git_conflict_request.wrapping_add(1);
+        let graph_action = matches!(action, GitUiAction::Graph { .. });
+        let nested_action = matches!(action, GitUiAction::Graph { repository: Some(_), .. });
         let root = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
         self.git_action_request = self.git_action_request.wrapping_add(1);
@@ -5509,12 +4394,12 @@ impl Workbench {
                 self.runtime_bridge.clone(),self.session_store.clone(),self.git_favorites_request)
         });
         let favorite_ticket=favorite_migration.as_ref().map(|(_,_,_,_,ticket)|*ticket);
-        self.git_graph_remote_armed = None;
         self.git_branch_comparison = None;
         self.git_graph_compare_all = false;
         self.git_graph_compare_selected = None;
         self.reset_center_branch_patch();
         self.git_branch_compare_loading = false;
+        self.git_action_progress = action.progress_label();
         self.git_action_status = "Running explicit Git operation…".into();
         cx.notify();
         cx.spawn(async move |view, cx| {
@@ -5526,7 +4411,7 @@ impl Workbench {
                         _ => root.clone(),
                     };
                     let mut git = match &action {
-                        GitUiAction::ApplyGraphCommit {repository,..} =>
+                        GitUiAction::ApplyGraphCommit {repository,..} | GitUiAction::Graph {repository,..} =>
                             GitActions::open_reviewed_graph_repository(&root,repository.as_deref())?,
                         GitUiAction::GraphNamed { repository, operation, .. } => {
                             if repository.is_some() && !operation.allows_scoped_creation() {
@@ -5537,38 +4422,28 @@ impl Workbench {
                         _ => GitActions::open(&action_root)?,
                     };
                     match action {
-                        GitUiAction::Stage(path) => {
-                            git.stage_file(&path)?;
-                            Ok("Staged selected file".to_string())
-                        }
-                        GitUiAction::Unstage(path) => {
-                            git.unstage_file(&path)?;
-                            Ok("Unstaged selected file".to_string())
-                        }
                         GitUiAction::StageMany(paths) => git
                             .stage_files(&paths)
                             .map(|count| format!("Staged {count} selected files")),
                         GitUiAction::UnstageMany(paths) => git
                             .unstage_files(&paths)
                             .map(|count| format!("Unstaged {count} selected files")),
-                        GitUiAction::DiscardTracked(paths) => git
-                            .discard_unstaged_tracked(&paths)
-                            .map(|count| format!("Restored {count} tracked file(s) from index; staged changes preserved")),
-                        GitUiAction::TrashUntracked(plan) => git.apply_untracked_trash(&plan)
-                            .map(|count| format!("Moved {count} untracked file(s) to OS Trash / Recycle Bin")),
+                        GitUiAction::Discard(selection) => git
+                            .discard_changes(&selection.tracked, &selection.untracked)
+                            .map(|count| format!("Discarded {count} file(s)")),
                         GitUiAction::Commit(message) => {
                             git.commit(&message).map(|id| format!("Committed {id}"))
                         }
                         GitUiAction::CommitPush(message) => {
                             let id = git.commit(&message)?;
-                            git.push_current_upstream().map_err(|error| format!(
+                            git.push_or_publish_current().map_err(|error| format!(
                                 "Commit {id} succeeded, but Push failed: {error}"
                             ))?;
                             Ok(format!("Committed {id} and pushed"))
                         }
                         GitUiAction::CommitSync(message) => {
                             let id = git.commit(&message)?;
-                            git.pull_ff_only().map_err(|error| format!(
+                            git.pull_current_upstream().map_err(|error| format!(
                                 "Commit {id} succeeded, but Sync Pull failed: {error}"
                             ))?;
                             git.push_current_upstream().map_err(|error| format!(
@@ -5587,6 +4462,7 @@ impl Workbench {
                         }
                         GitUiAction::GraphRefMutation { reference, expected, mutation, .. } => git.apply_graph_ref_mutation(&reference, &expected, &mutation),
                         GitUiAction::ApplyGraphCommit{plan,source,..} => git.apply_graph_commit_review(&plan,&source),
+                        GitUiAction::Graph{operation,guard,..} => git.apply_graph_operation(&operation,guard.as_ref()),
                         GitUiAction::GraphWorking(plan,message) => git.apply_graph_working(&plan,&message),
                         GitUiAction::GraphNamed { source, operation, name, .. } => git.apply_graph_named_operation(&source,&operation,&name),
                         GitUiAction::PullSelected(branch) => {
@@ -5597,17 +4473,14 @@ impl Workbench {
                         }
                         GitUiAction::StashSave => git.stash_tracked_changes(),
                         GitUiAction::StashReviewed(target, mode) => alera_gpui_desktop::git_stash_review::restore_reviewed_stash(&root, &target, mode),
-                        GitUiAction::PullFfOnly => git.pull_ff_only(),
-                        GitUiAction::PushUpstream => git.push_current_upstream(),
+                        GitUiAction::Pull => git.pull_current_upstream(),
+                        GitUiAction::PushUpstream => git.push_or_publish_current(),
                         GitUiAction::Sync => {
-                            git.pull_ff_only()?;
+                            git.pull_current_upstream()?;
                             git.push_current_upstream()?;
-                            Ok("Synced upstream using fast-forward Pull and non-force Push".into())
+                            Ok("Synced with upstream".into())
                         }
                         GitUiAction::PublishBranch => git.publish_current_branch(),
-                        GitUiAction::MergeWithChoices(plan, selections) => {
-                            git.merge_with_conflict_choices(&plan, &selections)
-                        }
                     }
                     })();
                     // Finish the Host-side migration even if the user has
@@ -5624,7 +4497,6 @@ impl Workbench {
                     return;
                 }
                 view.git_action_busy = false;
-                view.git_sensitive_armed = None;
                 if favorite_ticket==Some(view.git_favorites_request) {view.git_favorites_busy=false;}
                 match result {
                     Ok(mut message) => {
@@ -5660,46 +4532,44 @@ impl Workbench {
                             }
                             if view.git_history_tab_open { view.save_mixed_pane_layout(cx); }
                         }
-                        view.git_action_status = if index_only && unsaved_editors {
-                            format!(
-                                "{message}. Only saved disk bytes changed in Git; unsaved Editor text was not staged."
-                            )
-                        } else if worktree_independent && unsaved_editors {
-                            format!(
-                                "{message}. Unsaved Editor text and working files remain untouched."
-                            )
-                        } else {
-                            message
-                        };
+                        view.git_action_status = message;
+                        if unsaved_editors && (index_only || submitted_commit_message.is_some()) {
+                            view.model.set_status("Unsaved editor text was not staged");
+                        }
                         if should_clear_git_commit_input(
                             submitted_commit_message.as_deref(),
                             view.git_commit_input.read(cx).query(),
                         ) {
                             view.git_commit_input.update(cx, |input, cx| input.clear(cx));
                         }
-                        view.git_amend_preview = None;
-                        view.git_conflict_preview = None;
-                        view.git_conflict_choices.clear();
-                        view.git_conflict_selected = None;
-                        view.git_conflict_confirm_armed = false;
-                        view.git_snapshot = None;
                         view.git_selected_changes.clear();
                         view.git_selected_folders.clear();
                         view.git_selection_anchor = None;
                         view.refresh_git(cx);
-                        if view.git_history_open {
-                            view.git_history_loading = false;
-                            view.git_history_request = view.git_history_request.wrapping_add(1);
-                            view.refresh_git_history(cx);
-                        }
+                        view.refresh_git_histories(cx);
                         view.refresh_worktrees(cx);
                     }
                     Err(error) => {
                         // Multi-step actions can commit before a remote step
                         // refuses. Always refresh instead of displaying stale
                         // staged files or inviting a duplicate Commit.
-                        view.git_action_status = format!("Git operation refused: {error}");
-                        view.git_snapshot = None;
+                        let conflicts = error == alera_gpui_desktop::git_actions::PULL_CONFLICTS;
+                        view.git_open_resolver_pending = conflicts && !nested_action;
+                        if graph_action {
+                            view.refresh_git_histories(cx);
+                            match view.git_force_delete_pending.as_mut().filter(|_| error == alera_gpui_desktop::git_actions::BRANCH_NOT_MERGED) {
+                                Some((_, _, refused)) => {
+                                    *refused = true;
+                                    view.git_action_status.clear();
+                                }
+                                None => {
+                                    view.model.set_error_status(error.clone());
+                                    view.git_action_status = error;
+                                }
+                            }
+                        } else {
+                            view.git_action_status = if conflicts { error } else { format!("Git operation refused: {error}") };
+                        }
                         view.refresh_git(cx);
                         view.refresh_worktrees(cx);
                     }
@@ -5843,212 +4713,6 @@ impl Workbench {
             }).ok();
         }).detach();
         cx.notify();
-    }
-
-    fn prepare_or_confirm_git_amend(&mut self, cx: &mut Context<Self>) {
-        let message = self.git_commit_input.read(cx).query().trim().to_owned();
-        if self.git_action_busy || self.git_amend_loading {
-            self.git_action_status = "Wait for the active Git operation or amend preview".into();
-            cx.notify();
-            return;
-        }
-        if let Some(plan) = self.git_amend_preview.clone() {
-            if plan.replacement_message == message {
-                if self.editor_dirty(cx) {
-                    self.git_action_status =
-                        "Save unsaved editor buffers before amending HEAD".into();
-                    cx.notify();
-                    return;
-                }
-                self.git_amend_preview = None;
-                self.run_git_action(GitUiAction::Amend(plan), cx);
-                return;
-            }
-            self.git_amend_preview = None;
-        }
-        if message.is_empty() {
-            self.git_action_status = "Enter a commit message before preparing Amend".into();
-            cx.notify();
-            return;
-        }
-        if self.editor_dirty(cx) {
-            self.git_action_status = "Save unsaved editor buffers before preparing Amend".into();
-            cx.notify();
-            return;
-        }
-        self.git_amend_request = self.git_amend_request.wrapping_add(1);
-        let request = self.git_amend_request;
-        let generation = self.workspace_generation;
-        let root = self.model.root().to_path_buf();
-        self.git_amend_loading = true;
-        cx.spawn(async move |view, cx| {
-            let result = cx.background_spawn(async move {
-                GitActions::open(&root)?.preview_amend_commit(&message)
-            }).await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation || view.git_amend_request != request {
-                    return;
-                }
-                view.git_amend_loading = false;
-                match result {
-                    Ok(plan) => {
-                        let impact = if plan.staged_changes {
-                            "including the current staged file contents"
-                        } else {
-                            "message only (staged tree unchanged)"
-                        };
-                        view.git_action_status = format!(
-                            "Amend warning: replace local HEAD {} ({impact}) with message '{}'. Click Amend again to confirm. Never force-push automatically.",
-                            &plan.head_oid[..8], plan.replacement_message);
-                        view.git_amend_preview = Some(plan);
-                    }
-                    Err(error) => {
-                        view.git_amend_preview = None;
-                        view.git_action_status = format!("Amend preview refused: {error}");
-                    }
-                }
-                cx.notify();
-            }).ok();
-        }).detach();
-        cx.notify();
-    }
-
-    /// Explicit two-click opt-in for operations that mutate local changes
-    /// (stash/pull) or contact remote endpoints (pull/push). Switching action
-    /// disarms the previous one; no remote operation is automatically retried.
-    fn confirm_sensitive_git_action(&mut self, action: ConfirmGitAction, cx: &mut Context<Self>) {
-        if self.git_action_busy {
-            self.git_action_status = "Finish the current Git operation first".into();
-        } else if self.git_sensitive_armed == Some(action) {
-            self.git_sensitive_armed = None;
-            self.run_git_action(action.action(), cx);
-        } else {
-            self.git_conflict_confirm_armed = false;
-            self.git_sensitive_armed = Some(action);
-            self.git_action_status = tr(self.settings_menu_locale, action.warning()).to_owned();
-        }
-        cx.notify();
-    }
-
-    fn preview_git_merge_conflicts(&mut self, cx: &mut Context<Self>) {
-        if self.git_action_busy || self.git_conflict_loading {
-            self.git_action_status = "Finish the current Git operation first".into();
-            cx.notify();
-            return;
-        }
-        if self.editor_dirty(cx) {
-            self.git_action_status =
-                "Save unsaved editor buffers before previewing merge conflicts".into();
-            cx.notify();
-            return;
-        }
-        let branch = self.git_branch_input.read(cx).query().trim().to_owned();
-        if branch.is_empty() {
-            self.git_action_status =
-                "Select a local source branch to inspect merge conflicts".into();
-            cx.notify();
-            return;
-        }
-        self.git_sensitive_armed = None;
-        self.git_conflict_preview = None;
-        self.git_conflict_choices.clear();
-        self.git_conflict_selected = None;
-        self.git_conflict_confirm_armed = false;
-        self.git_conflict_request = self.git_conflict_request.wrapping_add(1);
-        let ticket = self.git_conflict_request;
-        let generation = self.workspace_generation;
-        let root = self.model.root().to_path_buf();
-        self.git_conflict_loading = true;
-        self.git_action_status = format!("Inspecting merge conflicts with {branch} (read-only)…");
-        cx.notify();
-        cx.spawn(async move |view, cx| {
-            let result = cx.background_spawn(async move {
-                GitActions::open(&root)?.preview_merge_conflicts(&branch)
-            }).await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation
-                    || view.git_conflict_request != ticket
-                {
-                    return;
-                }
-                view.git_conflict_loading = false;
-                match result {
-                    Ok(plan) => {
-                        view.git_action_status = format!(
-                            "{} conflict(s) found with {}. Select Ours or Theirs for every file; choices replace the whole conflicted file.",
-                            plan.conflicts.len(),
-                            plan.source_branch,
-                        );
-                        view.git_conflict_selected = plan.conflicts.first().map(|file| file.path.clone());
-                        view.git_conflict_preview = Some(plan);
-                    }
-                    Err(error) => view.git_action_status = format!("Cannot preview merge conflicts: {error}"),
-                }
-                cx.notify();
-            }).ok();
-        }).detach();
-    }
-
-    fn choose_git_conflict_side(
-        &mut self,
-        path: String,
-        choice: GitConflictChoice,
-        cx: &mut Context<Self>,
-    ) {
-        if self.git_action_busy || self.git_conflict_loading {
-            return;
-        }
-        if self
-            .git_conflict_preview
-            .as_ref()
-            .is_some_and(|preview| preview.conflicts.iter().any(|file| file.path == path))
-        {
-            self.git_conflict_selected = Some(path.clone());
-            self.git_conflict_choices.insert(path, choice);
-            self.git_conflict_confirm_armed = false;
-            self.git_action_status =
-                "Choice updated; selecting a side replaces that whole conflicted file, not just one hunk".into();
-            cx.notify();
-        }
-    }
-
-    fn confirm_git_conflict_merge(&mut self, cx: &mut Context<Self>) {
-        if self.git_action_busy || self.git_conflict_loading {
-            return;
-        }
-        let Some(preview) = self.git_conflict_preview.as_ref() else {
-            self.git_action_status = "Preview conflicts before applying any merge choice".into();
-            cx.notify();
-            return;
-        };
-        let selections = preview
-            .conflicts
-            .iter()
-            .map(|file| {
-                self.git_conflict_choices
-                    .get(&file.path)
-                    .map(|choice| (file.path.clone(), *choice))
-            })
-            .collect::<Option<Vec<_>>>();
-        let Some(selections) = selections else {
-            self.git_action_status =
-                "Choose Ours or Theirs for every conflicting file first".into();
-            cx.notify();
-            return;
-        };
-        if self.git_conflict_confirm_armed {
-            self.git_conflict_confirm_armed = false;
-            let preview = preview.clone();
-            self.run_git_action(GitUiAction::MergeWithChoices(preview, selections), cx);
-        } else {
-            self.git_conflict_confirm_armed = true;
-            self.git_sensitive_armed = None;
-            self.git_action_status = format!(
-                "Click Confirm Resolved Merge to create a two-parent merge commit from {} into {}. Each Ours/Theirs selection replaces the WHOLE file.",
-                preview.source_branch, preview.current_branch,
-            );
-            cx.notify();
-        }
     }
 
     fn open_git_original_tab(
@@ -6616,12 +5280,10 @@ impl Workbench {
             {
                 // Resolve against the complete virtual list, including rows
                 // that have not been painted. Keep already visible rows still.
-                self.explorer_scroll
+                self.active_explorer_scroll(cx)
                     .scroll_to_item(index, gpui::ScrollStrategy::Nearest);
             }
             self.explorer_selection = Some(path);
-            self.explorer_delete_confirmed = false;
-            self.explorer_delete_pending = None;
             self.explorer_context_menu = None;
             cx.notify();
         }
@@ -6681,42 +5343,7 @@ impl Workbench {
         match target {
             Ok(path) if path.is_file() => self.click_explorer_file(&path, true, window, cx),
             Ok(path) if path.is_dir() => {
-                let filtered = !self
-                    .explorer_filter_input
-                    .read(cx)
-                    .query()
-                    .trim()
-                    .is_empty();
-                if filtered {
-                    self.tree_mode = true;
-                    if let Some(tree) = &mut self.tree {
-                        if let Ok(relative) = path.strip_prefix(self.model.root()) {
-                            if let Err(error) = tree.reveal_directory(relative) {
-                                self.model
-                                    .set_status(format!("Cannot reveal folder: {error}"));
-                            }
-                        }
-                    }
-                    self.explorer_filter_input
-                        .update(cx, |input, cx| input.clear(cx));
-                } else if self.tree_mode {
-                    if let Some(tree) = &mut self.tree {
-                        if let Ok(relative) = path.strip_prefix(self.model.root()) {
-                            if let Err(error) = tree.toggle(relative) {
-                                self.model
-                                    .set_status(format!("Cannot open folder: {error}"));
-                            }
-                        }
-                    }
-                } else if let Some(index) = self
-                    .model
-                    .entries()
-                    .iter()
-                    .position(|entry| entry.path == path)
-                {
-                    self.model.open_entry(index);
-                    self.persist_session();
-                }
+                self.open_explorer_folder(&path, cx);
                 cx.notify();
             }
             Ok(_) => {
@@ -8105,74 +6732,8 @@ impl Workbench {
             .clone()
             .unwrap_or_else(|| self.model.root().to_path_buf());
         let use_existing = self.worktree_create_from_existing;
-        let registered = self
-            .runtime_catalog
-            .as_ref()
-            .and_then(|catalog| catalog.projects.iter().find(|project| project.root == root))
-            .map(|project| project.id.clone());
-        if self.runtime_bridge.is_some() && self.runtime_catalog.is_none() {
-            self.model.set_status(
-                "Cannot verify Classic registry; refresh projects before creating a Worktree",
-            );
-            cx.notify();
-            return;
-        }
-        let bridge = self.runtime_bridge.clone();
-        let generation = self.workspace_generation;
-        self.worktree_busy = true;
-        cx.spawn(async move |view, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    if let Some(project_id) = registered {
-                        let bridge = bridge.ok_or_else(|| {
-                            std::io::Error::new(
-                                std::io::ErrorKind::NotConnected,
-                                "Classic Host required for managed worktree",
-                            )
-                        })?;
-                        bridge.create_managed_workspace(&project_id, &root, &branch, use_existing)
-                    } else {
-                        WorktreeManager::discover(&root).and_then(|manager| {
-                            if use_existing {
-                                manager.create_existing(&branch)
-                            } else {
-                                manager.create(&branch)
-                            }
-                        })
-                    }
-                })
-                .await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation {
-                    return;
-                }
-                view.worktree_busy = false;
-                match result {
-                    Ok(path) => {
-                        if let Some(dialog) = dialog.filter(|_| {
-                            view.sidebar_options_modal_open && view.worktree_create_root.is_some()
-                        }) {
-                            view.sidebar_options_modal_open = false;
-                            let _ = dialog.update(cx, |_, window, cx| window.close_dialog(cx));
-                        }
-                        view.worktree_create_input = None;
-                        view.worktree_create_root = None;
-                        view.worktree_create_from_existing = false;
-                        view.switch_workspace(path.clone(), cx);
-                        view.refresh_worktrees(cx);
-                        view.auto_open_created_workspace(&path, cx);
-                    }
-                    Err(error) => {
-                        view.worktree_error = Some(error.to_string());
-                        view.model
-                            .set_status(format!("Cannot create Worktree: {error}"));
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+        let source = if use_existing { WorkspaceBranch::Existing } else { WorkspaceBranch::New };
+        self.create_workspace_for_branch(root, branch, source, dialog, cx);
     }
 
     fn remove_worktree(&mut self, target: PathBuf, cx: &mut Context<Self>) {
@@ -8503,8 +7064,6 @@ impl Workbench {
         self.explorer_filter_input
             .update(cx, |input, cx| input.clear(cx));
         self.explorer_selection = None;
-        self.explorer_delete_confirmed = false;
-        self.explorer_delete_pending = None;
         self.explorer_context_menu = None;
         self.explorer_clipboard = None;
         self.explorer_drop_request = self.explorer_drop_request.wrapping_add(1);
@@ -8553,6 +7112,10 @@ impl Workbench {
         self.references_error = None;
         self.references_truncated = false;
         self.git_snapshot = None;
+        self.git_line_stats.clear();
+        self.git_line_stats_request = self.git_line_stats_request.wrapping_add(1);
+        self.git_open_resolver_pending = false;
+        self.git_force_delete_pending = None;
         self.scoped_git.reset();
         self.git_local_branches.clear();
         self.git_graph_selected_commit = None;
@@ -8563,10 +7126,6 @@ impl Workbench {
         self.git_selected_changes.clear();
         self.git_selected_folders.clear();
         self.git_selection_anchor = None;
-        self.git_discard_armed = None;
-        self.git_trash_preview = None;
-        self.git_trash_loading = false;
-        self.git_trash_request = self.git_trash_request.wrapping_add(1);
         self.git_sidebar_options.collapsed_sections.clear();
         self.git_sidebar_options.collapsed_folders.clear();
         self.git_sidebar_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
@@ -8575,14 +7134,11 @@ impl Workbench {
         self.git_metadata_queue.reset();
         self.git_metadata_error = None;
         self.git_history = None;
-        self.git_sidebar_ref_projection = None;
+        self.git_sidebar_history.clear();
         self.git_ref_lookup.get_mut().take();
         self.git_graph_render_cache = None;
         self.git_graph_rail_navigation=Default::default();
-        self.git_sidebar_graph_scroll=gpui::ScrollHandle::new();
-        self.git_sidebar_commit_scroll=UniformListScrollHandle::new();
         self.git_sidebar_commit_inspector.close();
-        self.git_sidebar_commit_filter=None;
         self.git_history_loading = false;
         self.git_history_watch_pending = false;
         self.git_history_error = None;
@@ -8606,17 +7162,6 @@ impl Workbench {
             .unwrap_or_else(Instant::now);
         self.git_history_request = self.git_history_request.wrapping_add(1);
         self.git_history_cancel.store(true, Ordering::Release);
-        self.git_amend_preview = None;
-        self.git_amend_loading = false;
-        self.git_amend_request = self.git_amend_request.wrapping_add(1);
-        self.git_graph_remote_armed = None;
-        self.git_sensitive_armed = None;
-        self.git_conflict_preview = None;
-        self.git_conflict_choices.clear();
-        self.git_conflict_selected = None;
-        self.git_conflict_loading = false;
-        self.git_conflict_confirm_armed = false;
-        self.git_conflict_request = self.git_conflict_request.wrapping_add(1);
         self.git_action_request = self.git_action_request.wrapping_add(1);
         self.git_action_status.clear();
         self.git_filter_input
@@ -8893,6 +7438,8 @@ impl Workbench {
             context_is_pull_requests: self.right_sidebar_view == RightSidebarView::PullRequests,
             context_is_agent_context: self.right_sidebar_view == RightSidebarView::AgentContext,
             agents_as_list: self.sidebar_view_options.agents_as_list,
+            git_changes_flat: self.git_sidebar_options.view == GitSidebarViewMode::Flat,
+            git_changes_unified: self.git_sidebar_options.grouping == GitSidebarGroupMode::Unified,
         }
     }
 
@@ -8942,6 +7489,16 @@ impl Workbench {
             self.projects_sidebar_collapsed = settings.sidebar_layout.projects_collapsed;
             self.projects_sidebar_width = settings.sidebar_layout.projects_width;
             self.sidebar_view_options.agents_as_list = settings.sidebar_layout.agents_as_list;
+            self.git_sidebar_options.view = if settings.sidebar_layout.git_changes_flat {
+                GitSidebarViewMode::Flat
+            } else {
+                GitSidebarViewMode::Tree
+            };
+            self.git_sidebar_options.grouping = if settings.sidebar_layout.git_changes_unified {
+                GitSidebarGroupMode::Unified
+            } else {
+                GitSidebarGroupMode::ByArea
+            };
             self.right_sidebar_visible = settings.sidebar_layout.context_visible;
             self.right_sidebar_width = settings.sidebar_layout.context_width;
             self.right_sidebar_view = if settings.sidebar_layout.context_is_agent_context {
@@ -12833,7 +11390,9 @@ impl Workbench {
             observed.push(WorkbenchTab {
                 identity: WorkbenchTabIdentity::GitHistory,
                 kind: WorkbenchTabKind::GitHistory,
-                title: "Git Graph".into(),
+                title: self.git_history_options.file_path.as_deref().or(self.git_history_options.git_diff_root.as_deref())
+                    .map(|path| tr(self.settings_menu_locale, "History: {file}").replace("{file}", path.rsplit('/').next().unwrap_or(path)))
+                    .unwrap_or_else(|| tr(self.settings_menu_locale, "Commit Graph")),
                 dirty: false,
                 running: true,
                 agent_state: None,
@@ -13386,12 +11945,11 @@ impl Workbench {
                 }
                 self.set_mcp_git_history_tab_open(false);
                 self.git_graph_center_open = false;
-                self.git_history_open = self.git_history_sidebar_open;
-                if !self.git_history_open {
-                    self.git_history_cancel.store(true, Ordering::Release);
-                    self.git_history_request = self.git_history_request.wrapping_add(1);
-                    self.git_history_loading = false;
-                }
+                self.git_history_open = false;
+                self.git_history_cancel.store(true, Ordering::Release);
+                self.git_history_request = self.git_history_request.wrapping_add(1);
+                self.git_history_loading = false;
+                self.git_history_watch_pending = false;
             }
             WorkbenchTabIdentity::GitFileCompare(instance) => {
                 self.git_compare_tabs.close(*instance);
@@ -14779,6 +13337,16 @@ impl Render for Workbench {
         self.ensure_management_panel(cx);
         self.sync_mixed_tabs(cx);
         self.show_pending_toasts(cx);
+        self.ask_forced_branch_deletion(window, cx);
+        if std::mem::take(&mut self.git_open_resolver_pending) {
+            let owner = cx.entity().downgrade();
+            window.defer(cx, move |window, cx| {
+                let _ = owner.update(cx, |view, cx| {
+                    let target = view.git_snapshot.as_ref().map(|snapshot| snapshot.branch.clone());
+                    view.open_merge_conflict_resolution_dialog(None, target, window, cx);
+                });
+            });
+        }
         if let Some((epoch, notice)) = self.agent_navigation.take_deferred() {
             // Toast clicks and historical Host lookups share this queued
             // identity-only navigation. Resolve it on GPUI's actual Window
@@ -15000,7 +13568,6 @@ impl Render for Workbench {
             "Select a text file from Explorer on the right to preview or edit it.\n\nThis GPUI preview keeps project management on the left, Terminal in the center, and Explorer/Git on the right. Full terminal PTY ownership stays with Alera Runtime Host.".into()
         };
 
-        let explorer_filter_input = self.explorer_filter_input.clone();
         let explorer_filter_query = self
             .explorer_filter_input
             .read(cx)
@@ -15406,25 +13973,8 @@ impl Render for Workbench {
             .as_ref()
             .map(|snapshot| snapshot.visible_rows(""))
             .unwrap_or_default();
-        // Classic shows a separate conflict action above the commit form.
-        // This only opens a read-only three-way index preview, never resolves.
-        let git_current_index_conflict = git_all_changes
-            .iter()
-            .find(|row| row.area == alera_gpui_desktop::git_inspect::GitChangeArea::Conflicts)
-            .map(|row| {
-                (
-                    row.relative.clone(),
-                    git_all_changes
-                        .iter()
-                        .filter(|candidate| {
-                            candidate.area
-                                == alera_gpui_desktop::git_inspect::GitChangeArea::Conflicts
-                        })
-                        .count(),
-                )
-            });
         let mut git_sidebar_options = self.git_sidebar_options.clone();
-        git_sidebar_options.filter = git_filter;
+        git_sidebar_options.filter = git_filter.clone();
         let git_sidebar_layout = layout_git_sidebar(&git_all_changes, &git_sidebar_options);
         let git_sidebar_matches = git_sidebar_layout.matches;
         let git_sidebar_total = git_sidebar_layout.total;
@@ -15434,8 +13984,6 @@ impl Render for Workbench {
             .iter()
             .filter_map(|entry| entry.file().cloned())
             .collect::<Vec<_>>();
-        let git_tree_mode = self.git_sidebar_options.view == GitSidebarViewMode::Tree;
-        let git_group_by_area = self.git_sidebar_options.grouping == GitSidebarGroupMode::ByArea;
         let git_selected = self.git_selected_changes.clone();
         let git_selected_folders = self.git_selected_folders.clone();
         let git_drag_root = workspace_root.clone();
@@ -15460,189 +14008,26 @@ impl Render for Workbench {
                 })
                 .unwrap_or_default(),
         );
-        let mut git_stage_paths = Vec::new();
-        let mut git_unstage_paths = Vec::new();
-        let mut git_discard_paths = Vec::new();
-        for row in &git_changes {
-            if !git_selected.contains(row) {
-                continue;
-            }
-            if row.area.can_stage() {
-                git_stage_paths.push(row.relative.clone());
-            }
-            if row.area.can_unstage() {
-                git_unstage_paths.push(row.relative.clone());
-            }
-            if row.area == alera_gpui_desktop::git_inspect::GitChangeArea::Changes {
-                git_discard_paths.push(row.relative.clone());
-            }
-        }
-        git_stage_paths.sort();
-        git_stage_paths.dedup();
-        git_unstage_paths.sort();
-        git_unstage_paths.dedup();
-        git_discard_paths.sort();
-        git_discard_paths.dedup();
-        let git_discard_confirm = !git_discard_paths.is_empty()
-            && self.git_discard_armed.as_ref() == Some(&git_discard_paths);
-        let git_selected_count = git_visible_items
-            .iter()
-            .filter(|item| match item {
-                GitSidebarSelectionItem::File(file) => git_selected.contains(file),
-                GitSidebarSelectionItem::Folder(folder) => git_selected_folders.contains(folder),
-            })
-            .count();
-        let git_action_busy = self.git_action_busy;
-        let git_sensitive_armed = self.git_sensitive_armed;
-        let git_action_status = self.git_action_status.clone();
-        let git_commit_input = self.git_commit_input.clone();
-        let git_metadata_ready = self.git_metadata_queue.ready();
-        let git_primary_action = status_first_primary_action(
-            self.git_snapshot.as_ref(),
-            self.git_commit_input.read(cx).query(),
-            git_action_busy || self.git_loading,
-            git_metadata_ready,
-        );
-        let git_ai_prompt_loading = self.git_ai_prompt_loading;
-        let git_ai_generate_loading = self.git_ai_generate_loading;
-        let git_menu_has_snapshot = self.git_snapshot.is_some();
-        let git_menu_has_stashes = git_metadata_ready && self.git_snapshot.as_ref().is_some_and(|snapshot| snapshot.has_stashes);
-        let git_menu_has_head_commit = self.git_snapshot.as_ref().is_some_and(|snapshot| snapshot.has_head_commit);
-        let git_menu_external_editor = self.settings_extra_values
-            .get("editor.externalEditor")
-            .and_then(serde_json::Value::as_str)
-            .and_then(|editor| match editor {
-                "zed" => Some("Zed".to_owned()),
-                "vscode" => Some("Visual Studio Code".to_owned()),
-                _ => None,
-            });
-        let git_menu_can_open_external = git_menu_external_editor.is_some()
-            && git_all_changes.iter().any(|row| row.area != GitChangeArea::Conflicts);
-
-        let git_menu_has_staged = git_all_changes.iter().any(|row| row.area == GitChangeArea::Staged);
-        let git_menu_has_conflicts = git_all_changes.iter().any(|row| row.area == GitChangeArea::Conflicts);
-        let git_merge_in_progress = self
-            .git_snapshot
-            .as_ref()
-            .is_some_and(|snapshot| snapshot.merge_in_progress);
-        let git_merge_abort_armed = self.git_merge_abort_armed;
-        let git_ai_active = git_ai_generate_loading || git_ai_prompt_loading;
-        let git_ai_can_start = git_menu_has_snapshot && git_menu_has_staged
-            && !git_menu_has_conflicts && !self.git_loading && !git_action_busy;
-        let git_ai_tooltip = tr(self.settings_menu_locale, if git_ai_active {
-            "Stop generating commit message"
-        } else if self.git_loading || !git_menu_has_snapshot {
-            "Git status loading"
-        } else if git_action_busy {
-            "Finish the current Git operation first"
-        } else if git_menu_has_conflicts {
-            "Resolve merge conflicts before generating a commit message"
-        } else if !git_menu_has_staged {
-            "Stage changes before generating a commit message"
-        } else {
-            "Generate commit message with AI"
-        });
-        let git_menu_can_stage = git_all_changes.iter().any(|row| row.area.can_stage());
-        let git_menu_can_discard = git_all_changes.iter().any(|row| row.area == GitChangeArea::Changes);
-        let git_menu_can_stash = git_all_changes.iter().any(|row| {
-            matches!(row.area, GitChangeArea::Changes | GitChangeArea::Staged)
-        });
-        let git_menu_has_upstream = git_metadata_ready && self.git_snapshot.as_ref().is_some_and(|snapshot| snapshot.upstream_configured);
-        let git_menu_can_publish = git_metadata_ready && self.git_snapshot.as_ref().is_some_and(|snapshot| {
-            !snapshot.upstream_configured
-                && snapshot.has_head_commit
-                && !snapshot.branch.is_empty()
-                && snapshot.branch != "HEAD"
-                && !snapshot.branch.starts_with('(')
-        });
-
-        let git_branch_input = self.git_branch_input.clone();
-        let git_graph_open = self.git_history_sidebar_open;
-        let git_graph_current_query = self.git_graph_search_input.read(cx).query().trim().to_owned();
-        let git_graph_full_search_active = self.git_history_options.search_query.is_some();
+        let git_changes_list = native_git_changes_ui::GitChangesList {
+            entries: git_sidebar_entries,
+            visible: git_visible_items,
+            all: git_all_changes.clone(),
+            filter: git_filter,
+            drag_paths: git_drag_selection,
+        };
         // Branch comparison remains an explicit action, not part of the
         // Classic-style commit history footer.
         let git_branch_compare = self.git_branch_comparison.clone().filter(|_| !self.git_graph_compare_center);
         let git_branch_compare_loading = self.git_branch_compare_loading && !self.git_graph_compare_center;
-        let git_history_status = if self.git_history_loading {
-            "Loading commits…".to_owned()
-        } else {
-            self.git_history_error.clone().unwrap_or_else(|| "No commits yet".into())
-        };
-        let (sidebar_history_view, _) =
-            if self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Git && !self.scoped_git.active() && git_graph_open {
-                self.render_sidebar_git_history(&git_graph_current_query, git_graph_full_search_active, (context_width - 16.).max(0.), cx)
-            } else {
-                (None, None)
-            };
-        let git_conflict_armed = self.git_conflict_confirm_armed;
-        let git_conflict_count = self
-            .git_conflict_preview
-            .as_ref()
-            .map(|preview| preview.conflicts.len())
-            .unwrap_or(0);
-        let git_conflict_choices_count = self.git_conflict_choices.len();
-        let git_conflict_rows = self
-            .git_conflict_preview
-            .as_ref()
-            .map(|preview| {
-                preview
-                    .conflicts
-                    .iter()
-                    .map(|file| {
-                        (
-                            file.path.clone(),
-                            self.git_conflict_choices.get(&file.path).copied(),
-                            self.git_conflict_selected.as_deref() == Some(file.path.as_str()),
-                        )
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        let git_conflict_detail = self.git_conflict_preview
-            .as_ref()
-            .and_then(|preview| preview.conflicts.iter().find(|file| {
-                self.git_conflict_selected.as_deref() == Some(file.path.as_str())
-            }))
-            .map(|file| {
-                let excerpt = |full: &str| {
-                    let first = full.chars().take(1800).collect::<String>();
-                    if full.chars().count() > 1800 {
-                        format!("{first}\n[Preview limited to 1,800 characters. Inspect the full file before choosing.]")
-                    } else {
-                        first
-                    }
-                };
-                format!(
-                    "BASE:\n{}\n\nOURS (current branch):\n{}\n\nTHEIRS (source branch):\n{}",
-                    file.ancestor_preview.as_deref().map(excerpt).unwrap_or_else(|| "(new in both branches)".to_string()),
-                    excerpt(&file.ours_preview),
-                    excerpt(&file.theirs_preview),
-                )
-            });
-        let git_summary = if self.git_loading {
-            "Reading Git status…".to_string()
-        } else if let Some(snapshot) = &self.git_snapshot {
-            format!(
-                "{} · {} change(s){}{}",
-                snapshot.branch,
-                snapshot.changed_files.len(),
-                if snapshot.truncated { " (limited)" } else { "" },
-                if git_metadata_ready { String::new() }
-                else if let Some(error) = &self.git_metadata_error { format!(" · metadata unavailable: {error}") }
-                else { " · reading metadata…".into() }
-            )
-        } else {
-            self.git_error
-                .clone()
-                .unwrap_or_else(|| "Git status not loaded".into())
-        };
+        let sidebar_history = (self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Git && !self.scoped_git.active())
+            .then(|| self.render_sidebar_history_section((context_width - 16.).max(0.), window, cx));
 
         div()
             .size_full()
             .key_context("AleraGpuiWorkbench")
             .relative()
             .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, window, cx| {
+                if this.drag_sidebar_history(event, cx) { return; }
                 let Some(drag) = this.sidebar_resize_drag else { return; };
                 if event.pressed_button != Some(gpui::MouseButton::Left) {
                     this.sidebar_resize_drag = None;
@@ -15677,12 +14062,14 @@ impl Render for Workbench {
                 cx.notify();
             }))
             .on_mouse_up(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                if this.git_sidebar_history.drag.take().is_some() { cx.notify(); }
                 if this.sidebar_resize_drag.take().is_some() {
                     this.save_sidebar_layout(cx);
                     cx.notify();
                 }
             }))
             .on_mouse_up_out(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                if this.git_sidebar_history.drag.take().is_some() { cx.notify(); }
                 if this.sidebar_resize_drag.take().is_some() {
                     this.save_sidebar_layout(cx);
                     cx.notify();
@@ -15877,7 +14264,7 @@ impl Render for Workbench {
                                     .id("right-explorer-header")
                                     .h(px(SECTION_HEADER_HEIGHT))
                                     .flex_shrink_0()
-                                    .px_3()
+                                    .px_2()
                                     .flex()
                                     .justify_between()
                                     .items_center()
@@ -15885,8 +14272,8 @@ impl Render for Workbench {
                                         .flex_1()
                                         .min_w_0()
                                         .truncate()
-                                        .text_xs()
-                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_size(px(13.0))
+                                        .font_weight(gpui::FontWeight::MEDIUM)
                                         .child(workspace_root.file_name()
                                             .map(|name| name.to_string_lossy().to_string())
                                             .unwrap_or_else(|| "Explorer".to_string())))
@@ -15897,13 +14284,13 @@ impl Render for Workbench {
                                             .child(
                                                 sidebar_icon_button(("explorer-file-action", 0usize), UiIcon::NewFile, tr(self.settings_menu_locale, "New file"), false)
                                                     .on_click(cx.listener(|this, _, window, cx| {
-                                                        this.begin_explorer_action(ExplorerAction::NewFile, window, cx);
+                                                        this.begin_explorer_action_at_root(ExplorerAction::NewFile, window, cx);
                                                     })),
                                             )
                                             .child(
                                                 sidebar_icon_button(("explorer-file-action", 1usize), UiIcon::NewFolder, tr(self.settings_menu_locale, "New folder"), false)
                                                     .on_click(cx.listener(|this, _, window, cx| {
-                                                        this.begin_explorer_action(ExplorerAction::NewFolder, window, cx);
+                                                        this.begin_explorer_action_at_root(ExplorerAction::NewFolder, window, cx);
                                                     })),
                                             )
                                             // Default 315px width: expose Classic's seven icon
@@ -15911,7 +14298,7 @@ impl Render for Workbench {
                                             // Narrower panels retain all functions in More.
                                             .when(context_width >= 315.0, |toolbar| toolbar
                                                 .child(sidebar_icon_button("explorer-save-all", UiIcon::Save,
-                                                    tr(self.settings_menu_locale, "Save all editor files"), false)
+                                                    tr(self.settings_menu_locale, "Save all files"), false)
                                                     .on_click(cx.listener(|this, _, _, cx| this.save_all_editors(cx))))
                                                 .child(sidebar_icon_button("explorer-toggle-ignored",
                                                     if self.explorer_visibility.show_ignored { UiIcon::Visible } else { UiIcon::Hidden },
@@ -15934,7 +14321,7 @@ impl Render for Workbench {
                                                         }))
                                                 ))
                                                 .child(sidebar_icon_button("explorer-collapse-all", UiIcon::CollapseAll,
-                                                    tr(self.settings_menu_locale, "Collapse all folders"), false)
+                                                    tr(self.settings_menu_locale, "Collapse All"), false)
                                                     .on_click(cx.listener(|this, _, _, cx| {
                                                         if let Some(tree) = &mut this.tree {
                                                             if let Err(error) = tree.collapse_all() {
@@ -15991,12 +14378,12 @@ impl Render for Workbench {
                                                             );
                                                         }
                                                         let save_owner = owner.clone();
-                                                        menu = menu.item(PopupMenuItem::new(tr(locale, "Save all editor files"))
+                                                        menu = menu.item(PopupMenuItem::new(tr(locale, "Save all files"))
                                                             .on_click(move |_, _, cx| {
                                                                 let _ = save_owner.update(cx, |view, cx| view.save_all_editors(cx));
                                                             }));
                                                         let collapse_owner = owner.clone();
-                                                        menu.item(PopupMenuItem::new(tr(locale, "Collapse all folders"))
+                                                        menu.item(PopupMenuItem::new(tr(locale, "Collapse All"))
                                                             .on_click(move |_, _, cx| {
                                                                 let _ = collapse_owner.update(cx, |view, cx| {
                                                                     if let Some(tree) = &mut view.tree {
@@ -16013,7 +14400,7 @@ impl Render for Workbench {
                                                 div().h(px(0.0)).into_any_element()
                                             })
                                             .child(
-                                                sidebar_icon_button("explorer-refresh", UiIcon::Refresh, tr(self.settings_menu_locale, "Refresh Explorer"), false)
+                                                sidebar_icon_button("explorer-refresh", UiIcon::Refresh, tr(self.settings_menu_locale, "Refresh"), false)
                                                     .on_click(cx.listener(|this, _, _, cx| {
                                                         this.model.refresh_directory();
                                                         if let Some(tree) = &mut this.tree {
@@ -16028,14 +14415,7 @@ impl Render for Workbench {
                                     ),
                             )
                             .child(
-                                div()
-                                    .id("explorer-classic-filter")
-                                    .flex_shrink_0()
-                                    .px_2()
-                                    .py_2()
-                                    .border_b_1()
-                                    .border_color(rgb(BORDER))
-                                    .child(explorer_filter_input),
+                                self.render_explorer_filter(explorer_filter_active, cx),
                             )
                             .child(
                                 div()
@@ -16047,6 +14427,10 @@ impl Render for Workbench {
                                     .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
                                         this.import_explorer_drop(paths.paths().to_vec(), None, cx);
                                     }))
+                                    .on_drop(cx.listener(|this, drag: &ExplorerDragBatch, _, cx| {
+                                        let root = this.model.root().to_path_buf();
+                                        this.drop_explorer_batch(drag, &root, cx);
+                                    }))
                                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                                         if this.explorer_context_menu.take().is_some() { cx.notify(); }
                                     }))
@@ -16054,336 +14438,27 @@ impl Render for Workbench {
                                         |view| view.child(div().px_3().py_3().text_xs()
                                             .text_color(rgb(MUTED))
                                             .child(tr(self.settings_menu_locale, if index_loading { "Indexing workspace files…" } else { "No matching files or folders" }))))
-                                    .child({
-                                        // Snapshot the logical rows, but build Kit elements only
-                                        // for the range requested by GPUI's viewport.
-                                        let workspace_root = workspace_root.clone();
-                                        let explorer_locale = self.settings_menu_locale;
-                                        let list = if explorer_filter_active {
-                                            let count = explorer_filter_results.len();
-                                            gpui::uniform_list("explorer-filter-virtual", count,
-                                                cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
-                                                    range.filter_map(|i| explorer_filter_results.get(i).cloned().map(|hit| (i, hit))).map(|(i, hit)| {
-                                            let path = hit.path;
-                                            let clicked_path = path.clone();
-                                            let context_path = path.clone();
-                                            let visible_for_click = explorer_visible_paths.clone();
-                                            let relative = path.strip_prefix(&workspace_root)
-                                                .unwrap_or(&path).to_path_buf();
-                                            let label = path.file_name()
-                                                .map(|name| name.to_string_lossy().to_string())
-                                                .unwrap_or_default();
-                                            let drag_payload = ExplorerDragBatch::for_row(
-                                                &workspace_root,
-                                                explorer_drag_generation,
-                                                &path,
-                                                explorer_drag_selection.as_ref(),
-                                            );
-                                            let drag_caption = if drag_payload.len() > 1 {
-                                                tr(explorer_locale, "Move {count} Explorer items").replace("{count}", &drag_payload.len().to_string())
-                                            } else {
-                                                format!("Move {label}")
-                                            };
-                                            let drop_target = path.clone();
-                                            let external_drop_target = path.clone();
-                                            let selected = explorer_multi_selection.contains(&path);
-                                            let row_icon = explorer_file_icon_element(&label, hit.is_directory, false, 15.0, if selected { TEXT } else { MUTED });
-                                            let status_badge = explorer_git_badges.get(&path);
-                                            let full_relative = relative.display().to_string();
-                                            let tooltip_path = path.clone();
-                                            let parent_label = relative
-                                                .parent()
-                                                .filter(|p| !p.as_os_str().is_empty())
-                                                .map(|p| p.display().to_string())
-                                                .unwrap_or_default();
-                                            gpui_kit::component::list::ListItem::new(("explorer-filter-result", i))
-                                                .w_full().min_w_0().px_2().py_0().h(px(28.0)).selected(selected)
-                                                .accessibility_label(full_relative.clone())
-                                                .tooltip(move |window, cx| {
-                                                    let message = native_explorer_tooltip::file_tooltip(
-                                                        &full_relative, &tooltip_path, hit.is_directory,
-                                                        &tr(explorer_locale, "Last Modified"),
-                                                    );
-                                                    gpui_kit::component::tooltip::Tooltip::new(message)
-                                                        .build(window, cx)
-                                                })
-                                                .child(div().w_full().min_w_0().flex().items_center().gap_2().child(row_icon)
-                                                .child(div().min_w_0().flex_1().flex().items_center().gap_2()
-                                                    .child(div().min_w_0().flex_1().truncate().text_sm().child(label))
-                                                    .when(!parent_label.is_empty(), |row| {
-                                                        row.child(div().min_w_0().max_w(px(180.0)).truncate()
-                                                            .text_xs().text_color(rgb(MUTED)).child(parent_label))
-                                                    }))
-                                                .child(explorer_status_badge(status_badge)))
-                                                .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                                                    if this.workspace_generation != explorer_drag_generation { return; }
-                                                    this.explorer_context_menu = None;
-                                                    let modifiers = event.modifiers();
-                                                    if !hit.is_directory && Self::is_open_beside_modifier(&modifiers) {
-                                                        this.explorer_multi_selection.context_target(&clicked_path);
-                                                        this.explorer_selection = Some(clicked_path.clone());
-                                                        this.explorer_delete_confirmed = false;
-                                                        this.open_explorer_file_beside(&clicked_path, window, cx);
-                                                        return;
-                                                    }
-                                                    if this.select_explorer_row(
-                                                        &clicked_path,
-                                                        visible_for_click.as_ref(),
-                                                        modifiers.control || modifiers.platform,
-                                                        modifiers.shift,
-                                                        window,
-                                                        cx,
-                                                    ) {
-                                                        return;
-                                                    }
-                                                    if hit.is_directory {
-                                                        this.explorer_selection = Some(clicked_path.clone());
-                                                        this.explorer_delete_confirmed = false;
-                                                        this.tree_mode = true;
-                                                        if let Some(tree) = &mut this.tree {
-                                                            if let Err(error) = tree.reveal_directory(&relative) {
-                                                                this.model.set_status(format!("Cannot reveal folder: {error}"));
-                                                            }
-                                                        }
-                                                        this.explorer_filter_input.update(cx, |input, cx| input.clear(cx));
-                                                    } else {
-                                                        this.click_explorer_file(&clicked_path, event.click_count() >= 2, window, cx);
-                                                    }
-                                                    cx.notify();
-                                                }))
-                                                .on_drag(drag_payload, move |_, _, _, cx| {
-                                                    cx.new(|_| TerminalTabDragPreview { label: drag_caption.clone() })
-                                                })
-                                                .when(hit.is_directory, |row| {
-                                                    row.on_drop(cx.listener(move |this, drag: &ExplorerDragBatch, _, cx| {
-                                                        this.drop_explorer_batch(drag, &drop_target, cx);
-                                                    }))
-                                                })
-                                                .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.import_explorer_drop(paths.paths().to_vec(), Some(external_drop_target.clone()), cx);
-                                                }))
-                                                .context_menu(Self::kit_explorer_context_menu(
-                                                    cx.entity().downgrade(),
-                                                    Some(context_path),
-                                                ))
-                                                    }).collect::<Vec<_>>()
-                                                }),
-                                            )
+                                    .child(self.render_explorer_list(
+                                        if explorer_filter_active {
+                                            ExplorerListRows::Filter(explorer_filter_results)
                                         } else if tree_mode {
-                                            let count = tree_rows.len();
-                                            gpui::uniform_list("explorer-tree-virtual", count,
-                                                cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
-                                                    range.filter_map(|i| tree_rows.get(i).cloned().map(|item| (i, item))).map(|(i, item)| {
-                                            let relative = item.relative_path.clone();
-                                            let row_path = workspace_root.join(&relative);
-                                            let context_path = row_path.clone();
-                                            let drag_payload = ExplorerDragBatch::for_row(
-                                                &workspace_root,
-                                                explorer_drag_generation,
-                                                &row_path,
-                                                explorer_drag_selection.as_ref(),
-                                            );
-                                            let drag_caption = if drag_payload.len() > 1 {
-                                                tr(explorer_locale, "Move {count} Explorer items").replace("{count}", &drag_payload.len().to_string())
-                                            } else {
-                                                format!("Move {}", item.name)
-                                            };
-                                            let drop_target = row_path.clone();
-                                            let external_drop_target = row_path.clone();
-                                            let visible_for_click = explorer_visible_paths.clone();
-                                            let selected = explorer_multi_selection.contains(&row_path);
-                                            let is_directory = item.is_directory;
-                                            let status_badge = explorer_git_badges.get(&row_path);
-                                            let row_icon = explorer_file_icon_element(&item.name, is_directory, item.expanded, 15.0, if selected { TEXT } else { MUTED });
-                                            let row_label = item.name;
-                                            let tooltip_path = row_path.clone();
-                                            let tooltip_label = relative.display().to_string();
-                                            gpui_kit::component::list::ListItem::new(("explorer-tree-row", i))
-                                                .w_full().min_w_0()
-                                                .pl(px(8.0 + item.depth as f32 * 16.0)).pr_2().py_0().h(px(28.0))
-                                                .selected(selected)
-                                                .accessibility_label(relative.display().to_string())
-                                                .when(!is_directory, |row| row.tooltip(move |window, cx| {
-                                                    gpui_kit::component::tooltip::Tooltip::new(native_explorer_tooltip::file_tooltip(
-                                                        &tooltip_label, &tooltip_path, false, &tr(explorer_locale, "Last Modified"),
-                                                    )).build(window, cx)
-                                                }))
-                                                .child(div().w_full().min_w_0().flex().items_center().gap_1()
-                                                .child(if is_directory {
-                                                    let arrow_path = relative.clone();
-                                                    sidebar_icon_button(("explorer-folder-arrow", i),
-                                                        if item.expanded { UiIcon::ChevronDown } else { UiIcon::ChevronRight },
-                                                        if item.expanded { "Collapse folder" } else { "Expand folder" }, false)
-                                                        .w(px(20.0)).h(px(24.0))
-                                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                                            if this.workspace_generation != explorer_drag_generation { return; }
-                                                            if let Some(tree) = &mut this.tree {
-                                                                if let Err(error) = tree.toggle(&arrow_path) {
-                                                                    this.model.set_status(format!("Cannot expand folder: {error}"));
-                                                                }
-                                                            }
-                                                            cx.stop_propagation();
-                                                            cx.notify();
-                                                        }))
-                                                        .into_any_element()
-                                                } else {
-                                                    div().w(px(20.0)).into_any_element()
-                                                })
-                                                .child(row_icon)
-                                                .child(div().flex_1().min_w_0().truncate().text_sm().child(row_label))
-                                                .child(explorer_status_badge(status_badge)))
-                                                .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                                                    if this.workspace_generation != explorer_drag_generation { return; }
-                                                    this.explorer_context_menu = None;
-                                                    let clicked = this.model.root().join(&relative);
-                                                    let modifiers = event.modifiers();
-                                                    if !is_directory && Self::is_open_beside_modifier(&modifiers) {
-                                                        this.explorer_multi_selection.context_target(&clicked);
-                                                        this.explorer_selection = Some(clicked.clone());
-                                                        this.explorer_delete_confirmed = false;
-                                                        this.open_explorer_file_beside(&clicked, window, cx);
-                                                        return;
-                                                    }
-                                                    if this.select_explorer_row(
-                                                        &clicked,
-                                                        visible_for_click.as_ref(),
-                                                        modifiers.control || modifiers.platform,
-                                                        modifiers.shift,
-                                                        window,
-                                                        cx,
-                                                    ) {
-                                                        return;
-                                                    }
-                                                    if is_directory {
-                                                        this.explorer_selection = Some(clicked);
-                                                        this.explorer_delete_confirmed = false;
-                                                        if let Some(tree) = &mut this.tree {
-                                                            if let Err(error) = tree.toggle(&relative) {
-                                                                this.model.set_status(format!("Cannot expand folder: {error}"));
-                                                            }
-                                                        }
-                                                    } else {
-                                                        let path = this.model.root().join(&relative);
-                                                        this.click_explorer_file(&path, event.click_count() >= 2, window, cx);
-                                                    }
-                                                    cx.notify();
-                                                }))
-                                                .on_drag(drag_payload, move |_, _, _, cx| {
-                                                    cx.new(|_| TerminalTabDragPreview { label: drag_caption.clone() })
-                                                })
-                                                .when(is_directory, |row| {
-                                                    row.on_drop(cx.listener(move |this, drag: &ExplorerDragBatch, _, cx| {
-                                                        this.drop_explorer_batch(drag, &drop_target, cx);
-                                                    }))
-                                                })
-                                                .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.import_explorer_drop(paths.paths().to_vec(), Some(external_drop_target.clone()), cx);
-                                                }))
-                                                .context_menu(Self::kit_explorer_context_menu(
-                                                    cx.entity().downgrade(),
-                                                    Some(context_path),
-                                                ))
-                                                    }).collect::<Vec<_>>()
-                                                }),
-                                            )
+                                            ExplorerListRows::Tree(tree_rows)
                                         } else {
-                                            let count = entries.len();
-                                            gpui::uniform_list("explorer-flat-virtual", count,
-                                                cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
-                                                    range.filter_map(|i| entries.get(i).cloned().map(|item| (i, item))).map(|(i, item)| {
-                                            let is_directory = item.is_directory;
-                                            let file_path = item.path.clone();
-                                            let context_path = file_path.clone();
-                                            let drag_payload = ExplorerDragBatch::for_row(
-                                                &workspace_root,
-                                                explorer_drag_generation,
-                                                &file_path,
-                                                explorer_drag_selection.as_ref(),
-                                            );
-                                            let drag_caption = if drag_payload.len() > 1 {
-                                                tr(explorer_locale, "Move {count} Explorer items").replace("{count}", &drag_payload.len().to_string())
-                                            } else {
-                                                format!("Move {}", item.name)
-                                            };
-                                            let drop_target = file_path.clone();
-                                            let external_drop_target = file_path.clone();
-                                            let visible_for_click = explorer_visible_paths.clone();
-                                            let selected = explorer_multi_selection.contains(&file_path);
-                                            let status_badge = explorer_git_badges.get(&file_path);
-                                            let row_icon = explorer_file_icon_element(&item.name, is_directory, false, 15.0, if selected { TEXT } else { MUTED });
-                                            let tooltip_path = file_path.clone();
-                                            let tooltip_label = file_path.strip_prefix(&workspace_root).unwrap_or(&file_path).display().to_string();
-                                            gpui_kit::component::list::ListItem::new(("explorer-flat-row", i))
-                                                .w_full().min_w_0().px_2().py_0().h(px(28.0))
-                                                .selected(selected)
-                                                .accessibility_label(file_path.display().to_string())
-                                                .when(!is_directory, |row| row.tooltip(move |window, cx| {
-                                                    gpui_kit::component::tooltip::Tooltip::new(native_explorer_tooltip::file_tooltip(
-                                                        &tooltip_label, &tooltip_path, false, &tr(explorer_locale, "Last Modified"),
-                                                    )).build(window, cx)
-                                                }))
-                                                .child(div().w_full().min_w_0().flex().items_center().gap_2()
-                                                    .child(row_icon)
-                                                    .child(div().flex_1().min_w_0().truncate().text_sm().child(item.name))
-                                                    .child(explorer_status_badge(status_badge)))
-                                                .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                                                    if this.workspace_generation != explorer_drag_generation
-                                                        || !this.model.entries().get(i).is_some_and(|entry| entry.path == file_path) { return; }
-                                                    this.explorer_context_menu = None;
-                                                    let modifiers = event.modifiers();
-                                                    if !is_directory && Self::is_open_beside_modifier(&modifiers) {
-                                                        this.explorer_multi_selection.context_target(&file_path);
-                                                        this.explorer_selection = Some(file_path.clone());
-                                                        this.explorer_delete_confirmed = false;
-                                                        this.open_explorer_file_beside(&file_path, window, cx);
-                                                        return;
-                                                    }
-                                                    if this.select_explorer_row(
-                                                        &file_path,
-                                                        visible_for_click.as_ref(),
-                                                        modifiers.control || modifiers.platform,
-                                                        modifiers.shift,
-                                                        window,
-                                                        cx,
-                                                    ) {
-                                                        return;
-                                                    }
-                                                    if is_directory {
-                                                        this.explorer_selection = Some(file_path.clone());
-                                                        this.explorer_delete_confirmed = false;
-                                                        this.model.open_entry(i);
-                                                        this.persist_session();
-                                                    } else {
-                                                        this.click_explorer_file(&file_path, event.click_count() >= 2, window, cx);
-                                                    }
-                                                    cx.notify();
-                                                }))
-                                                .on_drag(drag_payload, move |_, _, _, cx| {
-                                                    cx.new(|_| TerminalTabDragPreview { label: drag_caption.clone() })
-                                                })
-                                                .when(is_directory, |row| {
-                                                    row.on_drop(cx.listener(move |this, drag: &ExplorerDragBatch, _, cx| {
-                                                        this.drop_explorer_batch(drag, &drop_target, cx);
-                                                    }))
-                                                })
-                                                .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.import_explorer_drop(paths.paths().to_vec(), Some(external_drop_target.clone()), cx);
-                                                }))
-                                                .context_menu(Self::kit_explorer_context_menu(
-                                                    cx.entity().downgrade(),
-                                                    Some(context_path),
-                                                ))
-                                                    }).collect::<Vec<_>>()
-                                                }),
-                                            )
-                                        };
-                                        list.track_scroll(&self.explorer_scroll).flex_1().min_h_0().w_full()
-                                    })
+                                            ExplorerListRows::Flat(entries)
+                                        },
+                                        ExplorerListContext {
+                                            root: workspace_root.clone(),
+                                            generation: explorer_drag_generation,
+                                            visible: explorer_visible_paths.clone(),
+                                            drag_paths: explorer_drag_selection.clone(),
+                                            selection: explorer_multi_selection.clone(),
+                                            badges: explorer_git_badges.clone(),
+                                            filter: explorer_filter_query.clone(),
+                                        },
+                                        cx,
+                                    ))
                                     .when(!explorer_filter_active && tree_mode && tree_truncated, |view| {
-                                        view.child(div().text_color(rgb(MUTED)).child(tr(self.settings_menu_locale, "Tree limited to 4,000 visible items")))
+                                        view.child(div().text_color(rgb(MUTED)).child(tr(self.settings_menu_locale, "Showing the first {count} items").replace("{count}", &alera_gpui_desktop::workspace_tree::MAX_TREE_ROWS.to_string())))
                                     })
                                     .context_menu(Self::kit_explorer_context_menu(
                                         cx.entity().downgrade(),
@@ -16567,619 +14642,11 @@ impl Render for Workbench {
                                             .flex()
                                             .flex_col()
                                             .overflow_y_scroll()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .px_2()
-                                    .h(px(SECTION_HEADER_HEIGHT))
-                                    .border_b_1()
-                                    .border_color(rgb(BORDER))
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .truncate()
-                                            .text_xs()
-                                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                                            .child(tr(self.settings_menu_locale, "Source Control")),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("git-source-control-actions-scroll")
-                                            .flex()
-                                            .min_w_0()
-                                            .items_center()
-                                            .gap_1()
-                                            .overflow_x_scroll()
-                                            // Keep Classic's frequently-used Source Control actions one click away.
-                                            .child(sidebar_icon_button("git-open-all-changes", UiIcon::GitCompare,
-                                                tr(self.settings_menu_locale, "All Changes"), false)
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.open_git_all_changes_diff(cx);
-                                                })))
-                                            .child(sidebar_icon_button("git-toggle-view",
-                                                if git_tree_mode { UiIcon::List } else { UiIcon::Graph },
-                                                tr(self.settings_menu_locale, if git_tree_mode { "Show Flat List" } else { "Show Tree" }),
-                                                false)
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    if !this.git_loading && !this.git_action_busy {
-                                                        this.toggle_git_sidebar_view(cx);
-                                                    }
-                                                })))
-                                            .child(sidebar_icon_button("git-toggle-group",
-                                                if git_group_by_area { UiIcon::GridView } else { UiIcon::Outline },
-                                                tr(self.settings_menu_locale, if git_group_by_area { "Show All Changes" } else { "Group By Staged State" }),
-                                                false)
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    if !this.git_loading && !this.git_action_busy {
-                                                        this.toggle_git_sidebar_group(cx);
-                                                    }
-                                                })))
-                                            .child(sidebar_icon_button("git-collapse-all",
-                                                if self.git_sidebar_all_groups_collapsed() { UiIcon::ExpandAll } else { UiIcon::CollapseAll },
-                                                tr(self.settings_menu_locale, if self.git_sidebar_all_groups_collapsed() { "Expand All" } else { "Collapse All" }),
-                                                false)
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    if !this.git_loading && !this.git_action_busy {
-                                                        this.toggle_git_sidebar_collapse_all(cx);
-                                                    }
-                                                })))
-                                            .child(sidebar_icon_button("git-refresh", UiIcon::GitRefresh,
-                                                tr(self.settings_menu_locale, "Refresh"), false)
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.refresh_git(cx);
-                                                    if this.git_history_open { this.refresh_git_history(cx); }
-                                                })))
-
-                                    ),
-                            )
-                            .when(git_current_index_conflict.is_some() || git_merge_in_progress, |panel| {
-                                let has_conflicts = git_current_index_conflict.is_some();
-                                let accent = if has_conflicts {
-                                    alera_gpui_desktop::visual_tokens::AGENT_WAITING
-                                } else {
-                                    alera_gpui_desktop::visual_tokens::AGENT_DONE
-                                };
-                                let title = match &git_current_index_conflict {
-                                    Some((_, count)) => format!(
-                                        "{} ({count})",
-                                        tr(self.settings_menu_locale, "Merge in Progress")
-                                    ),
-                                    None => tr(self.settings_menu_locale, "Merge in Progress"),
-                                };
-                                let description = tr(
-                                    self.settings_menu_locale,
-                                    if has_conflicts {
-                                        "Merge conflicts must be resolved before committing."
-                                    } else {
-                                        "All merge conflicts are resolved. Commit to complete the merge."
-                                    },
-                                );
-                                let abort_label = tr(
-                                    self.settings_menu_locale,
-                                    if git_merge_abort_armed {
-                                        "Confirm Abort Merge"
-                                    } else {
-                                        "Abort Merge"
-                                    },
-                                );
-                                panel.child(
-                                    div()
-                                        .id("git-current-merge-conflicts")
-                                        .mx_2()
-                                        .my_1()
-                                        .p_2()
-                                        .rounded_md()
-                                        .border_1()
-                                        .border_color(rgb(accent))
-                                        .bg(rgb(ELEVATED))
-                                        .flex()
-                                        .flex_col()
-                                        .gap_2()
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .items_center()
-                                                .gap_2()
-                                                .child(icon(UiIcon::GitMerge, 15.0, accent))
-                                                .child(
-                                                    div()
-                                                        .min_w_0()
-                                                        .flex_1()
-                                                        .text_sm()
-                                                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                                                        .child(title),
-                                                ),
-                                        )
-                                        .child(div().text_xs().text_color(rgb(MUTED)).child(description))
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .flex_wrap()
-                                                .items_center()
-                                                .gap_1()
-                                                .when_some(git_current_index_conflict.clone(), |row, (relative, _)| {
-                                                    row.child(
-                                                        native_components::action_button(
-                                                            "git-open-merge-resolver",
-                                                            tr(self.settings_menu_locale, "Resolve Merge Conflicts"),
-                                                            true,
-                                                            false,
-                                                        )
-                                                        .small()
-                                                        .on_click(cx.listener(|this, _, window, cx| {
-                                                            let target = this
-                                                                .git_snapshot
-                                                                .as_ref()
-                                                                .map(|snapshot| snapshot.branch.clone());
-                                                            this.open_merge_conflict_resolution_dialog(
-                                                                None, target, window, cx,
-                                                            );
-                                                        })),
-                                                    )
-                                                    .child(
-                                                        native_components::action_button(
-                                                            "git-compare-conflict-tab",
-                                                            tr(self.settings_menu_locale, "Compare in Tab"),
-                                                            false,
-                                                            false,
-                                                        )
-                                                        .small()
-                                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                                            this.open_index_git_conflict(relative.clone(), cx);
-                                                        })),
-                                                    )
-                                                })
-                                                .when(!has_conflicts && git_merge_in_progress, |row| {
-                                                    row.child(
-                                                        native_components::action_button(
-                                                            "git-complete-merge-banner",
-                                                            tr(self.settings_menu_locale, "Complete Merge"),
-                                                            true,
-                                                            false,
-                                                        )
-                                                        .small()
-                                                        .disabled(git_action_busy)
-                                                        .on_click(cx.listener(|this, _, _, cx| {
-                                                            this.complete_merge_from_source_control(cx);
-                                                        })),
-                                                    )
-                                                })
-                                                .child(
-                                                    native_components::action_button(
-                                                        "git-abort-merge-banner",
-                                                        abort_label,
-                                                        false,
-                                                        true,
-                                                    )
-                                                    .small()
-                                                    .disabled(git_action_busy)
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.abort_merge_from_source_control(cx);
-                                                    })),
-                                                ),
-                                        ),
-                                )
-                            })
-                            // Classic puts the commit form before history and file groups.
-                            // Keep the main action labelled, not an icon-only mystery button.
-                            .child(
-                                div()
-                                    .id("git-commit-controls")
-                                    .px_2()
-                                    .py_2()
-                                    .border_b_1()
-                                    .border_color(rgb(BORDER))
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .child(
-                                         div()
-                                             .id("git-commit-message-field")
-                                             .w_full()
-                                             .min_w_0()
-                                             .flex()
-                                             .flex_col()
-                                             .gap_1()
-                                             // Keep AI generation beside its editable destination, not inside
-                                             // the horizontally clipped Source Control action toolbar.
-                                             .child(div()
-                                                 .flex().items_center().gap_1().min_w_0()
-                                                 .child(div().flex_1().min_w_0().truncate()
-                                                     .text_xs().text_color(rgb(MUTED))
-                                                     .child(tr(self.settings_menu_locale, "Message")))
-                                                 .child(Button::new("git-ai-commit-shortcut")
-                                                     .ghost().compact().h(px(26.)).px_2().flex_shrink_0()
-                                                     .label(if git_ai_active { tr(self.settings_menu_locale, "Stop") } else { "AI".into() })
-                                                     .child(icon(
-                                                         if git_ai_active { UiIcon::Close } else { UiIcon::Sparkles },
-                                                         15., if git_ai_active || git_ai_can_start { TEXT } else { MUTED },
-                                                     ))
-                                                     .accessibility_label(git_ai_tooltip.clone())
-                                                     .tooltip(git_ai_tooltip.clone())
-                                                     .disabled(!git_ai_active && !git_ai_can_start)
-                                                     .on_click(cx.listener(|this, _, window, cx| {
-                                                         this.run_git_source_control_menu_action(
-                                                             GitSourceControlMenuAction::AiCommitMessage, window, cx,
-                                                         );
-                                                     }))))
-                                             .child(div()
-                                                 .id("git-commit-message-editor")
-                                                 .w_full()
-                                                 .min_w_0()
-                                                 .min_h(px(108.0))
-                                                 .rounded_md()
-                                                 .border_1()
-                                                 .border_color(rgb(BORDER))
-                                                 .bg(rgb(ACTIVE))
-                                                 .text_color(rgb(TEXT))
-                                                 .p_1()
-                                                 .child(git_commit_input))
-                                     )
-                                    .child(div().flex().items_center().gap_1()
-                                        .child(div().flex_1().min_w_0().child(Button::new("git-primary-action")
-                                            .label(tr(self.settings_menu_locale, match git_primary_action {
-                                                Some(GitPrimaryAction::Commit) if git_merge_in_progress && !git_menu_has_conflicts => "Complete Merge",
-                                                Some(GitPrimaryAction::Commit) => "Commit",
-                                                Some(GitPrimaryAction::StageAll) => "Stage All",
-                                                Some(GitPrimaryAction::Fetch) => "Fetch",
-                                                Some(GitPrimaryAction::PublishBranch) if git_sensitive_armed == Some(ConfirmGitAction::PublishBranch) => "Confirm Publish Branch",
-                                                Some(GitPrimaryAction::PublishBranch) => "Publish Branch",
-                                                Some(GitPrimaryAction::Pull) if git_sensitive_armed == Some(ConfirmGitAction::PullFfOnly) => "Confirm Pull",
-                                                Some(GitPrimaryAction::Pull) => "Pull (fast-forward)",
-                                                Some(GitPrimaryAction::Push) if git_sensitive_armed == Some(ConfirmGitAction::PushUpstream) => "Confirm Push",
-                                                Some(GitPrimaryAction::Push) => "Push",
-                                                Some(GitPrimaryAction::Sync) if git_sensitive_armed == Some(ConfirmGitAction::Sync) => "Confirm Sync",
-                                                Some(GitPrimaryAction::Sync) => "Sync",
-                                                None if git_menu_has_snapshot && !git_metadata_ready => "Refresh",
-                                                None => "Git status loading",
-                                            }))
-                                            .primary()
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.run_classic_primary_git_action(cx);
-                                            }))))
-                                        // Match Classic's primary action plus Source Control Actions split menu.
-                                        .child({
-                                            let owner = cx.entity().downgrade();
-                                            let locale = self.settings_menu_locale;
-                                            Button::new("git-commit-options")
-                                                .icon(IconName::ChevronDown)
-                                                .primary()
-                                                .tooltip(tr(locale, "Source Control Actions"))
-                                                .dropdown_menu(move |menu, _, _| {
-                                                    // Same groups, order and labels as Classic Source Control.
-                                                    // Disabled actions remain visible rather than disappearing.
-                                                    let external_label = format!(
-                                                        "Open Changes in {}",
-                                                        git_menu_external_editor.as_deref().unwrap_or("External Editor")
-                                                    );
-                                                    let groups: &[&[(&str, GitSourceControlMenuAction, bool)]] = &[
-                                                        &[
-                                                            (if git_merge_in_progress && !git_menu_has_conflicts { "Complete Merge" } else { "Commit" }, GitSourceControlMenuAction::Commit, (git_menu_has_staged || git_merge_in_progress) && !git_menu_has_conflicts),
-                                                            ("Commit & Push", GitSourceControlMenuAction::CommitPush, git_metadata_ready && git_menu_has_staged && !git_menu_has_conflicts),
-                                                            ("Commit & Sync", GitSourceControlMenuAction::CommitSync, git_menu_has_staged && !git_menu_has_conflicts && git_menu_has_upstream),
-                                                            ("Commit Amend", GitSourceControlMenuAction::Amend, git_menu_has_staged && !git_menu_has_conflicts && git_menu_has_head_commit),
-                                                        ],
-                                                        &[
-                                                            ("Stage All", GitSourceControlMenuAction::StageAll, git_menu_can_stage),
-                                                            ("Unstage All", GitSourceControlMenuAction::UnstageAll, git_menu_has_staged),
-                                                            ("Discard All", GitSourceControlMenuAction::DiscardAll, git_menu_can_discard),
-                                                        ],
-                                                        &[
-                                                            (external_label.as_str(), GitSourceControlMenuAction::OpenChangesExternally, git_menu_can_open_external),
-                                                        ],
-                                                        &[
-                                                            ("Fetch", GitSourceControlMenuAction::Fetch, git_menu_has_snapshot),
-                                                            ("Pull", GitSourceControlMenuAction::Pull, git_metadata_ready && git_menu_has_snapshot),
-                                                            ("Push", GitSourceControlMenuAction::Push, git_metadata_ready && git_menu_has_snapshot && !git_menu_has_conflicts),
-                                                            ("Sync", GitSourceControlMenuAction::Sync, git_menu_has_snapshot && !git_menu_has_conflicts && git_menu_has_upstream),
-                                                            ("Publish Branch", GitSourceControlMenuAction::PublishBranch, git_menu_can_publish),
-                                                        ],
-                                                        &[
-                                                            ("Stash", GitSourceControlMenuAction::StashSave, git_menu_can_stash),
-                                                            ("Stash Pop", GitSourceControlMenuAction::StashApply, git_menu_has_stashes),
-                                                        ],
-                                                    ];
-                                                    let mut menu = menu;
-                                                    let mut has_previous_group = false;
-                                                    for group in groups {
-                                                        let mut group_started = false;
-                                                        for &(label, action, available) in *group {
-                                                            if action == GitSourceControlMenuAction::OpenChangesExternally
-                                                                && git_menu_external_editor.is_none()
-                                                            {
-                                                                continue;
-                                                            }
-                                                            if !group_started && has_previous_group {
-                                                                menu = menu.separator();
-                                                            }
-                                                            group_started = true;
-                                                            let action_owner = owner.clone();
-                                                            menu = menu.item(PopupMenuItem::new(tr(locale, label))
-                                                                .disabled(!available)
-                                                                .on_click(move |_, window, cx| {
-                                                                    let _ = action_owner.update(cx, |view, cx| {
-                                                                        view.run_git_source_control_menu_action(action, window, cx);
-                                                                    });
-                                                                }));
-                                                        }
-                                                        has_previous_group |= group_started;
-                                                    }
-                                                    menu
-                                                })
-                                        }))
-                            )
-                            // One compact repository/operation status line, as in Classic.
-                            .child({
-                                let message = if git_ai_generate_loading {
-                                    "Generating commit message…".to_owned()
-                                } else if git_ai_prompt_loading {
-                                    "Preparing staged prompt…".to_owned()
-                                } else if git_action_busy {
-                                    "Git operation running…".to_owned()
-                                } else if !git_action_status.is_empty() {
-                                    git_action_status.clone()
-                                } else {
-                                    git_summary.clone()
-                                };
-                                let detail = format!("{git_summary}\n{message}");
-                                div().id("git-repository-status").flex_shrink_0().min_w_0().px_2().py_1()
-                                    .text_xs().text_color(rgb(MUTED)).truncate()
-                                    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window, cx))
-                                    .child(message.replace(['\r', '\n'], " "))
-                            })
-                            // Classic's Source Control has no separate Native advanced-actions expander.
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .child(self.render_kit_branch_dropdown(
-                                        "git-branch-dropdown",
-                                        "Choose local branch".into(),
-                                        cx,
-                                    ))
-                                    .when(!self.git_advanced_actions_open, |panel| panel.hidden())
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .child(div().flex_1().min_w_0().child(git_branch_input))
-                                    .child(icon_button("git-switch-branch", UiIcon::Branch, "Switch to the specified local branch", false)
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            let branch = this.git_branch_input.read(cx).query().trim().to_owned();
-                                            this.run_git_action(GitUiAction::SwitchBranch(branch), cx);
-                                        })))
-                                    .child(icon_button("git-fetch-remote", UiIcon::GitFetch, "Fetch upstream branches (no working tree change)", false)
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.run_git_action(GitUiAction::Fetch, cx);
-                                        })))
-                                    .when(!self.git_advanced_actions_open, |panel| panel.hidden()),
-                            )
-                            .child(div()
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .child(icon_button("git-compare-local", UiIcon::History, "Compare the selected branch with HEAD (read-only)", false)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let branch = this.git_branch_input.read(cx).query().trim().to_owned();
-                                        this.compare_git_branch_files(branch, CompareDirection::CurrentToSelected, cx);
-                                    })))
-                                .child(icon_button("git-merge-auto", UiIcon::GitMerge, "Review merge of selected local branch into HEAD", false)
-                                    .on_click(cx.listener(|this, _, window, cx| this.open_source_control_merge_review(window,cx))))
-                                .child(icon_button("git-pull-ff-only", if git_sensitive_armed == Some(ConfirmGitAction::PullFfOnly) { UiIcon::Check } else { UiIcon::GitPull }, "Pull current branch from upstream, fast-forward only (confirm twice)", git_sensitive_armed == Some(ConfirmGitAction::PullFfOnly))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.confirm_sensitive_git_action(ConfirmGitAction::PullFfOnly, cx);
-                                    })))
-                                .child(icon_button("git-push-upstream", if git_sensitive_armed == Some(ConfirmGitAction::PushUpstream) { UiIcon::Check } else { UiIcon::GitPush }, "Push current branch to upstream without force (confirm twice)", git_sensitive_armed == Some(ConfirmGitAction::PushUpstream))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.confirm_sensitive_git_action(ConfirmGitAction::PushUpstream, cx);
-                                    })))
-                                .child(icon_button("git-pull-selected-branch", UiIcon::GitPull,
-                                    "Pull selected branch without checkout (fast-forward only; confirm twice)", false)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.confirm_selected_branch_remote(true, cx);
-                                    })))
-                                .child(icon_button("git-push-selected-branch", UiIcon::GitPush,
-                                    "Push selected branch without checkout (no force; confirm twice)", false)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.confirm_selected_branch_remote(false, cx);
-                                    })))
-                                .child({
-                                    let owner = cx.entity().downgrade();
-                                    let armed = self.git_sensitive_armed;
-                                    let has_conflict_review = self.git_conflict_preview.is_some();
-                                    Button::new("git-more-actions")
-                                        .icon(IconName::Ellipsis)
-                                        .ghost()
-                                        .tooltip("More Git actions: stash and conflict review")
-                                        .dropdown_menu(move |menu, _, _| {
-                                            let save_owner = owner.clone();
-                                            let apply_owner = owner.clone();
-                                            let inspect_owner = owner.clone();
-                                            let ai_owner = owner.clone();
-                                            let mut menu = menu
-                                                .item(
-                                                    PopupMenuItem::new(
-                                                        if armed == Some(ConfirmGitAction::StashSave) {
-                                                            "Confirm stash tracked changes"
-                                                        } else {
-                                                            "Stash tracked changes"
-                                                        }
-                                                    )
-                                                    .on_click(move |_, _, cx| {
-                                                        let _ = save_owner.update(cx, |view, cx| {
-                                                            view.confirm_sensitive_git_action(ConfirmGitAction::StashSave, cx);
-                                                        });
-                                                    }),
-                                                )
-                                                .item(
-                                                    PopupMenuItem::new("Restore stash…")
-                                                    .on_click(move |_, window, cx| {
-                                                        let _ = apply_owner.update(cx, |view, cx| {
-                                                            view.open_git_stash_review(window, cx);
-                                                        });
-                                                    }),
-                                                )
-                                                .separator()
-                                                .item(
-                                                    PopupMenuItem::new("Inspect merge conflicts")
-                                                        .on_click(move |_, _, cx| {
-                                                            let _ = inspect_owner.update(cx, |view, cx| {
-                                                                view.preview_git_merge_conflicts(cx);
-                                                            });
-                                                        }),
-                                                )
-                                                .separator()
-                                                .item(
-                                                    PopupMenuItem::new("Preview staged AI Commit prompt (no AI run)")
-                                                        .on_click(move |_, _, cx| {
-                                                            let _ = ai_owner.update(cx, |view, cx| {
-                                                                view.prepare_staged_ai_prompt(cx);
-                                                            });
-                                                        }),
-                                                );
-                                            if has_conflict_review {
-                                                let cancel_owner = owner.clone();
-                                                menu = menu.item(
-                                                    PopupMenuItem::new("Cancel conflict review")
-                                                        .on_click(move |_, _, cx| {
-                                                            let _ = cancel_owner.update(cx, |view, cx| {
-                                                                view.git_conflict_preview = None;
-                                                                view.git_conflict_choices.clear();
-                                                                view.git_conflict_selected = None;
-                                                                view.git_conflict_confirm_armed = false;
-                                                                view.git_action_status = "Merge conflict review cancelled; no files changed".into();
-                                                                cx.notify();
-                                                            });
-                                                        }),
-                                                );
-                                            }
-                                            menu
-                                        })
-                                })
-                                .when(!self.git_advanced_actions_open, |panel| panel.hidden())
-                            )
-                            .child(if git_conflict_count > 0 {
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_2()
-                                    .child(div()
-                                        .text_xs()
-                                        .text_color(rgb(TEXT))
-                                        .child(format!(
-                                            "Conflict choices: {git_conflict_choices_count}/{git_conflict_count} · WHOLE FILE, not individual hunks",
-                                        )))
-                                    .child(div()
-                                        .id("git-conflict-files-scroll")
-                                        .max_h(px(155.0))
-                                        .overflow_y_scroll()
-                                        .children(git_conflict_rows.into_iter().enumerate().map(|(index, (path, choice, selected))| {
-                                            let path_for_select = path.clone();
-                                            let path_for_ours = path.clone();
-                                            let path_for_theirs = path.clone();
-                                            div()
-                                                .id(("git-conflict-row", index))
-                                                .flex()
-                                                .flex_col()
-                                                .gap_1()
-                                                .py_1()
-                                                .child(gpui_kit::component::list::ListItem::new(("git-conflict-preview-path", index))
-                                                    .selected(selected).text_xs().accessibility_label(path.clone())
-                                                    .child(path)
-                                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                                        this.git_conflict_selected = Some(path_for_select.clone());
-                                                        this.git_conflict_confirm_armed = false;
-                                                        this.open_planned_git_conflict(path_for_select.clone(), cx);
-                                                    })))
-                                                .child(div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap_3()
-                                                    .child(native_components::choice_button(
-                                                        ("git-conflict-pick-ours", index), "Ours",
-                                                        choice == Some(GitConflictChoice::Ours), !git_action_busy,
-                                                    )
-                                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                                            this.choose_git_conflict_side(path_for_ours.clone(), GitConflictChoice::Ours, cx);
-                                                        })))
-                                                    .child(native_components::choice_button(
-                                                        ("git-conflict-pick-theirs", index), "Theirs",
-                                                        choice == Some(GitConflictChoice::Theirs), !git_action_busy,
-                                                    )
-                                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                                            this.choose_git_conflict_side(path_for_theirs.clone(), GitConflictChoice::Theirs, cx);
-                                                        })))
-                                                )
-                                        })))
-                                    .child(div()
-                                        .text_xs()
-                                        .text_color(rgb(MUTED))
-                                        .child(tr(self.settings_menu_locale, "Click a conflict file to open full three-way Base / Ours / Theirs read-only preview.")))
-                                    .child(div()
-                                        .id("git-conflict-text-preview")
-                                        .max_h(px(132.0))
-                                        .overflow_y_scroll()
-                                        .text_xs()
-                                        .text_color(rgb(TEXT))
-                                        .child(git_conflict_detail.unwrap_or_else(|| "Select a conflicted file to review its base, ours and theirs".into())))
-                                    .child(native_components::action_button(
-                                        "git-conflict-resolved-merge",
-                                        if git_conflict_armed { "Confirm Resolved Merge" } else { "Merge selected sides" },
-                                        !git_conflict_armed, git_conflict_armed,
-                                    ).disabled(git_action_busy)
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.confirm_git_conflict_merge(cx);
-                                        })))
-                                    .into_any_element()
-                            } else {
-                                div().h(px(0.0)).into_any_element()
-                            })
-                            .child(git_filter_input)
-                            .when(git_sidebar_matches != git_sidebar_total, |panel| panel.child(
-                                div().px_2().text_xs().text_color(rgb(MUTED)).truncate()
-                                    .child(format!("{git_sidebar_matches} / {git_sidebar_total} changes"))
-                            ))
-                            .when(git_selected_count > 0, |panel| panel.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .text_xs()
-                                    .child(format!("{git_selected_count} selected"))
-                                    .when(!git_stage_paths.is_empty(), |bar| bar.child(
-                                        icon_button("git-stage-selected", UiIcon::GitStage, "Stage selected files", false)
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.run_git_action(GitUiAction::StageMany(git_stage_paths.clone()), cx);
-                                            }))
-                                    ))
-                                    .when(!git_unstage_paths.is_empty(), |bar| bar.child(
-                                        icon_button("git-unstage-selected", UiIcon::GitUnstage, "Unstage selected files", false)
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.run_git_action(GitUiAction::UnstageMany(git_unstage_paths.clone()), cx);
-                                            }))
-                                    ))
-                                    .when(!git_discard_paths.is_empty(), |bar| bar.child(
-                                        icon_button("git-discard-selected", if git_discard_confirm { UiIcon::Check } else { UiIcon::GitDiscard },
-                                            if git_discard_confirm { "Confirm Discard selected unstaged tracked files" } else { "Discard selected unstaged tracked changes (confirm)" },
-                                            git_discard_confirm)
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.confirm_discard_git_paths(git_discard_paths.clone(), cx);
-                                            }))
-                                    ))
-                                    .child(icon_button("git-clear-selected", UiIcon::Close, "Clear Git selection", false)
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.git_selected_changes.clear();
-                                            this.git_selected_folders.clear();
-                                            this.git_selection_anchor = None;
-                                            cx.notify();
-                                        })))
-                            ))
+                            .child(self.render_git_toolbar(&git_all_changes, cx))
+                            .children(self.render_git_merge_banner(&git_all_changes, cx))
+                            .child(self.render_git_commit_form(&git_all_changes, cx))
+                            .child(div().px_2().pb_1().flex_shrink_0().child(git_filter_input))
+                            .children(self.render_git_selection_bar(&git_changes, cx))
                             .child(
                                 div()
                                     .id("git-change-list")
@@ -17209,272 +14676,10 @@ impl Render for Workbench {
                                             .child(tr(self.settings_menu_locale, if git_sidebar_total == 0 {
                                                 "No changes"
                                             } else {
-                                                "No matching files"
+                                                "No files match the current filter"
                                             }))
                                     ))
-                                    .child({
-                                        // Keep logical selection and bulk operations independent
-                                        // of the viewport. Only construct the requested Kit rows.
-                                        let count = git_sidebar_entries.len();
-                                        gpui::uniform_list(
-                                            "git-changes-virtual",
-                                            count,
-                                            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                                                range.filter_map(|i| git_sidebar_entries.get(i).cloned().map(|entry| (i, entry)))
-                                                    .map(|(i, entry)| {
-                                        let (change, depth) = match entry {
-                                            GitSidebarEntry::Section { key, total, matching, expanded } => {
-                                                let label = if let Some(area) = key { area.title() } else { "ALL CHANGES" };
-                                                let caption = if matching == total {
-                                                    format!("{label} ({total})")
-                                                } else {
-                                                    format!("{label} ({matching}/{total})")
-                                                };
-                                                let actions = section_actions(&git_all_changes, key);
-                                                let stage_paths = actions.stage;
-                                                let unstage_paths = actions.unstage;
-                                                return gpui_kit::component::list::ListItem::new(("git-group-section", i))
-                                                    .w_full().min_w_0().h(px(28.0)).px_2().py_0().text_xs()
-                                                    .accessibility_label(caption.clone())
-                                                    .child(div().w_full().min_w_0().flex().items_center().gap_2()
-                                                    .child(icon(if expanded { UiIcon::ChevronDown } else { UiIcon::ChevronRight }, 14.0, MUTED))
-                                                    .child(div().flex_1().min_w_0().truncate().child(caption))
-                                                    .when(!stage_paths.is_empty(), |row| row.child(
-                                                        sidebar_icon_button(("git-section-stage-all", i), UiIcon::GitStage,
-                                                            format!("Stage all {label} changes"), false)
-                                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                                cx.stop_propagation();
-                                                                if this.workspace_generation != git_drag_generation { return; }
-                                                                this.run_git_action(GitUiAction::StageMany(stage_paths.clone()), cx);
-                                                            }))
-                                                    ))
-                                                    .when(!unstage_paths.is_empty(), |row| row.child(
-                                                        sidebar_icon_button(("git-section-unstage-all", i), UiIcon::GitUnstage,
-                                                            format!("Unstage all {label} changes"), false)
-                                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                                cx.stop_propagation();
-                                                                if this.workspace_generation != git_drag_generation { return; }
-                                                                this.run_git_action(GitUiAction::UnstageMany(unstage_paths.clone()), cx);
-                                                            }))
-                                                    )))
-                                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                                        if this.workspace_generation != git_drag_generation { return; }
-                                                        this.toggle_git_sidebar_section(key, cx);
-                                                    }))
-                                                    .into_any_element();
-                                            }
-                                            GitSidebarEntry::Folder { key, depth, total, matching, expanded } => {
-                                                let name = key.1.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                                                let folder_drop_target = git_drag_root.join(&key.1);
-                                                let external_folder_target = folder_drop_target.clone();
-                                                let folder_selected = git_selected_folders.contains(&key);
-                                                let folder_for_click = key.clone();
-                                                let folder_for_toggle = key.clone();
-                                                let folder_for_menu = key.clone();
-                                                let folder_for_context = key.clone();
-                                                let folder_context_visible = Arc::clone(&git_visible_items);
-                                                let folder_visible = Arc::clone(&git_visible_items);
-                                                let folder_drag = ExplorerDragBatch::for_row(
-                                                    &git_drag_root, git_drag_generation,
-                                                    &folder_drop_target, git_drag_selection.as_ref(),
-                                                );
-                                                let folder_drag_caption = if folder_drag.len() > 1 {
-                                                    format!("Copy {} worktree items", folder_drag.len())
-                                                } else {
-                                                    format!("Copy folder {name}")
-                                                };
-                                                let folder_native_root = git_drag_root.clone();
-                                                let folder_icon = explorer_file_icon_element(
-                                                    &name, true, expanded, 16.0, MUTED,
-                                                );
-                                                let caption = if total == matching {
-                                                    format!("{name} ({total})")
-                                                } else {
-                                                    format!("{name} ({matching}/{total})")
-                                                };
-                                                return gpui_kit::component::list::ListItem::new(("git-group-folder", i))
-                                                    .w_full().min_w_0().h(px(28.0)).py_0().pr_1().text_xs()
-                                                    .pl(px(8.0 + depth as f32 * 14.0))
-                                                    .selected(folder_selected)
-                                                    .accessibility_label(caption.clone())
-                                                    .child(div().w_full().min_w_0().flex().items_center().gap_2()
-                                                    .child(sidebar_icon_button(("git-folder-toggle", i),
-                                                        if expanded { UiIcon::ChevronDown } else { UiIcon::ChevronRight },
-                                                        if expanded { "Collapse folder" } else { "Expand folder" }, false)
-                                                        .w(px(18.0)).h(px(24.0))
-                                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                                            cx.stop_propagation();
-                                                            if this.workspace_generation != git_drag_generation { return; }
-                                                            this.toggle_git_sidebar_folder(folder_for_toggle.clone(), cx);
-                                                        })))
-                                                    .child(folder_icon)
-                                                    .child(div().flex_1().min_w_0().truncate().child(caption)))
-                                                    .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                                                        if this.workspace_generation != git_drag_generation { return; }
-                                                        let modifiers = event.modifiers();
-                                                        this.select_git_sidebar_item(
-                                                            GitSidebarSelectionItem::Folder(folder_for_click.clone()),
-                                                            folder_visible.as_ref(),
-                                                            modifiers.control || modifiers.platform, modifiers.shift,
-                                                        );
-                                                        window.focus(&this.git_keyboard_focus, cx);
-                                                        cx.notify();
-                                                    }))
-                                                    .on_drag(folder_drag, move |_, _, _, cx| {
-                                                        cx.new(|_| TerminalTabDragPreview { label: folder_drag_caption.clone() })
-                                                    })
-                                                    .external_drag_payload(move |drag: &ExplorerDragBatch, _, _| {
-                                                        let files = ExplorerFiles::new(&folder_native_root).ok()?;
-                                                        let entries = drag.external_entries(&files, git_drag_generation).ok()?;
-                                                        Some(gpui::ExternalDragPayload::Files(gpui::FileDragPaths::new(entries)))
-                                                    })
-                                                    .on_drop(cx.listener(move |this, drag: &ExplorerDragBatch, _, cx| {
-                                                        cx.stop_propagation();
-                                                        if this.workspace_generation != git_drag_generation { return; }
-                                                        this.drop_explorer_batch(drag, &folder_drop_target, cx);
-                                                    }))
-                                                    .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
-                                                        cx.stop_propagation();
-                                                        if this.workspace_generation != git_drag_generation { return; }
-                                                        this.import_explorer_drop(paths.paths().to_vec(), Some(external_folder_target.clone()), cx);
-                                                    }))
-                                                    .on_mouse_down(gpui::MouseButton::Right, cx.listener(move |this, _, window, cx| {
-                                                        if this.workspace_generation != git_drag_generation { return; }
-                                                        this.focus_git_context_row(GitSidebarSelectionItem::Folder(folder_for_context.clone()), folder_context_visible.as_ref(), window, cx);
-                                                    }))
-                                                    .context_menu(Self::kit_git_folder_menu(cx.entity().downgrade(), folder_for_menu, git_drag_generation))
-                                                    .into_any_element();
-                                            }
-                                            GitSidebarEntry::File { change, depth } => (change, depth),
-                                        };
-                                        let selected = git_selected.contains(&change);
-                                        let clicked_row = change.clone();
-                                        let preview_area = change.area;
-                                        let menu_row = change.clone();
-                                        let context_row = change.clone();
-                                        let visible_for_context = Arc::clone(&git_visible_items);
-                                        let discard_armed = change.area == alera_gpui_desktop::git_inspect::GitChangeArea::Changes &&
-                                            this.git_discard_armed.as_ref().is_some_and(|paths| paths.contains(&change.relative));
-                                        let visible_for_click = Arc::clone(&git_visible_items);
-                                        let display_name = if git_tree_mode {
-                                            change.relative.file_name().unwrap_or_default().to_string_lossy().into_owned()
-                                        } else {
-                                            change.relative.display().to_string()
-                                        };
-                                        let file_icon = explorer_file_icon_element(
-                                            &display_name, false, false, 16.0, MUTED,
-                                        );
-                                        let status_color = match change.label {
-                                            "A" | "?" | "U" => 0x77c79b,
-                                            "D" | "CONFLICT" => 0xe58d8d,
-                                            _ => 0xe7b96a,
-                                        };
-                                        let status_label = change.label;
-                                        let area_label = change.area.title();
-                                        let can_stage = change.area.can_stage();
-                                        let can_unstage = change.area.can_unstage();
-                                        let tooltip_path = change.relative.display().to_string();
-                                        let relative = change.relative;
-                                        let git_file_path = git_drag_root.join(&relative);
-                                        let git_drag_payload = ExplorerDragBatch::for_row(
-                                            &git_drag_root,
-                                            git_drag_generation,
-                                            &git_file_path,
-                                            git_drag_selection.as_ref(),
-                                        );
-                                        let git_drag_caption = if git_drag_payload.len() > 1 {
-                                            format!("Copy {} worktree items", git_drag_payload.len())
-                                        } else {
-                                            format!("Copy {}", display_name)
-                                        };
-                                        let native_drag_root = git_drag_root.clone();
-                                        let file_drop_parent = git_file_path.parent()
-                                            .unwrap_or(&git_drag_root).to_path_buf();
-                                        let external_file_drop_parent = file_drop_parent.clone();
-                                        let stage_path = relative.clone();
-                                        let unstage_path = relative.clone();
-                                        gpui_kit::component::list::ListItem::new(("git-change-file", i))
-                                            .w_full().min_w_0().h(px(28.0)).py_0()
-                                            .pl(px(8.0 + depth as f32 * 14.0)).pr_1().text_xs()
-                                            .selected(selected)
-                                            .accessibility_label(tooltip_path.clone())
-                                            .child(div().w_full().min_w_0().flex().items_center().gap_1()
-                                            .child(div()
-                                                .id(("git-change-preview", i))
-                                                .flex_1()
-                                                .min_w_0()
-                                                .cursor_pointer()
-                                                .tooltip(move |window, cx| {
-                                                    gpui_kit::component::tooltip::Tooltip::new(tooltip_path.clone())
-                                                        .build(window, cx)
-                                                })
-                                                .flex()
-                                                .items_center()
-                                                .gap_2()
-                                                .child(file_icon)
-                                                .child(div().flex_1().min_w_0().truncate().text_sm().child(display_name))
-                                                .when(!git_group_by_area, |row| row.child(
-                                                    div().text_xs().text_color(rgb(MUTED)).child(area_label)
-                                                ))
-                                                .child(div().min_w(px(14.0)).text_xs()
-                                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                                    .text_color(rgb(status_color)).child(status_label))
-                                                .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                                                    if this.workspace_generation != git_drag_generation { return; }
-                                                    let modifiers = event.modifiers();
-                                                    let open_beside = Self::is_open_beside_modifier(&modifiers);
-                                                    let multi = !open_beside && (modifiers.control || modifiers.platform);
-                                                    this.select_git_sidebar_item(GitSidebarSelectionItem::File(clicked_row.clone()), visible_for_click.as_ref(), multi, !open_beside && modifiers.shift);
-                                                    window.focus(&this.git_keyboard_focus, cx);
-                                                    if open_beside {
-                                                        if this.open_file_beside(&git_file_path, window, cx) {
-                                                            this.persist_session();
-                                                        }
-                                                    } else if !multi && !modifiers.shift {
-                                                        this.open_git_sidebar_file_diff(relative.clone(), preview_area, cx);
-                                                    }
-                                                    cx.notify();
-                                                }))
-                                                .on_drag(git_drag_payload, move |_, _, _, cx| {
-                                                    cx.new(|_| TerminalTabDragPreview { label: git_drag_caption.clone() })
-                                                })
-                                                .external_drag_payload(move |drag: &ExplorerDragBatch, _, _| {
-                                                    let files = ExplorerFiles::new(&native_drag_root).ok()?;
-                                                    let entries = drag.external_entries(&files, git_drag_generation).ok()?;
-                                                    Some(gpui::ExternalDragPayload::Files(gpui::FileDragPaths::new(entries)))
-                                                })
-                                                .on_drop(cx.listener(move |this, drag: &ExplorerDragBatch, _, cx| {
-                                                    cx.stop_propagation();
-                                                    if this.workspace_generation != git_drag_generation { return; }
-                                                    this.drop_explorer_batch(drag, &file_drop_parent, cx);
-                                                }))
-                                                .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
-                                                    cx.stop_propagation();
-                                                    if this.workspace_generation != git_drag_generation { return; }
-                                                    this.import_explorer_drop(paths.paths().to_vec(), Some(external_file_drop_parent.clone()), cx);
-                                                }))
-                                                .on_mouse_down(gpui::MouseButton::Right, cx.listener(move |this, _, window, cx| {
-                                                    if this.workspace_generation != git_drag_generation { return; }
-                                                    this.focus_git_context_row(GitSidebarSelectionItem::File(context_row.clone()), visible_for_context.as_ref(), window, cx);
-                                                }))
-                                                .context_menu(Self::kit_git_change_menu(cx.entity().downgrade(), menu_row, discard_armed, git_drag_generation)))
-                                            .when(can_stage, |row| row.child(sidebar_icon_button(("git-stage-file", i), UiIcon::GitStage, "Stage this file for commit", false)
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    if this.workspace_generation != git_drag_generation { return; }
-                                                    this.run_git_action(GitUiAction::Stage(stage_path.clone()), cx);
-                                                }))))
-                                            .when(can_unstage, |row| row.child(sidebar_icon_button(("git-unstage-file", i), UiIcon::GitUnstage, "Unstage this file (keep working edits)", false)
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    if this.workspace_generation != git_drag_generation { return; }
-                                                    this.run_git_action(GitUiAction::Unstage(unstage_path.clone()), cx);
-                                                })))))
-                                            .into_any_element()
-                                                    }).collect::<Vec<_>>()
-                                            }),
-                                        )
-                                        .track_scroll(&self.git_sidebar_scroll)
-                                        .flex_1().min_h_0().w_full()
-                                    }),
+                                    .child(self.render_git_changes_list(git_changes_list, cx)),
                             )
                                     )
                             // A requested comparison has its own section above history.
@@ -17514,55 +14719,7 @@ impl Render for Workbench {
                                 )
                             })
                             // Classic docks Git History after the changed-file list.
-                            .child(
-                                gpui_kit::component::list::ListItem::new("git-history-footer-toggle")
-                                    .w_full().min_w_0().h(px(SECTION_HEADER_HEIGHT))
-                                    .flex_shrink_0().px_2().py_0()
-                                    .accessibility_label(tr(self.settings_menu_locale, "Commits"))
-                                    .border_t_1().border_color(rgb(BORDER))
-                                    .child(div().w_full().min_w_0().flex().items_center().gap_2()
-                                    .child(icon(if git_graph_open { UiIcon::ChevronDown } else { UiIcon::ChevronRight }, 14.0, MUTED))
-                                    .child(div().min_w_0().flex_1().truncate().text_xs().font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .child(if let Some(history) = &self.git_history {
-                                            format!("{} · {}{}", tr(self.settings_menu_locale, "Commits"), history.commits.len(), if history.truncated { "+" } else { "" })
-                                        } else { tr(self.settings_menu_locale, "Commits") }))
-                                    .child(div().flex_1())
-                                    .child(icon_button("git-graph-expand-center", UiIcon::Maximize,
-                                        tr(self.settings_menu_locale, "Open Commit Graph"), self.git_graph_center_open)
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.open_center_git_graph(cx);
-                                        })))
-                                    .child(icon_button("git-history-refresh", UiIcon::Refresh,
-                                        tr(self.settings_menu_locale, "Refresh commits"), false)
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.refresh_git_history(cx);
-                                        }))))
-                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_git_history(cx))),
-                            )
-                            .child(if git_graph_open {
-                                div()
-                                    .id("git-graph-panel")
-                                    .flex()
-                                    .flex_col()
-                                    // The inspector must not extend beyond the old
-                                    // fixed 330px history footer. Keep the changed-file
-                                    // list flexible and make the enlarged footer
-                                    // independently scrollable in short windows.
-                                    .max_h(px(if self.git_sidebar_commit_inspector.has_open() {
-                                        (f32::from(window.viewport_size().height)*0.65).clamp(220.,510.)
-                                    } else {256.}))
-                                    .min_h_0().flex_shrink_0().w_full()
-                                    .when(self.git_sidebar_commit_inspector.has_open(), |panel| panel.overflow_y_scroll())
-                                    .when(self.git_history.is_none() || self.git_history.as_ref().is_some_and(|history| history.commits.is_empty()), |panel| {
-                                        panel.child(div().px_2().py_1().text_xs().text_color(rgb(MUTED)).child(git_history_status))
-                                    })
-                                    .when_some(sidebar_history_view,|panel,list|panel.child(list))
-                                    .into_any_element()
-                            } else {
-                                div().h(px(0.0)).into_any_element()
-                            })
+                            .children(sidebar_history)
                             ))
                     )
                     .child(
@@ -18298,6 +15455,9 @@ impl Render for Workbench {
                                             .on_drop(cx.listener(|this, drag: &SidebarPathDrag, window, cx| {
                                                 this.drop_sidebar_path(drag, PaneSlot::Primary, false, window, cx);
                                             }))
+                                            .on_drop(cx.listener(|this, drag: &ExplorerDragBatch, window, cx| {
+                                                this.drop_file_paths(drag, PaneSlot::Primary, false, window, cx);
+                                            }))
                                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
                                                 if !this.focus_mixed_terminal_pane(PaneSlot::Primary,cx){
                                                     window.prevent_default();cx.stop_propagation();return;
@@ -18438,6 +15598,9 @@ impl Render for Workbench {
                                             .on_drop(cx.listener(|this, drag: &SidebarPathDrag, window, cx| {
                                                 this.drop_sidebar_path(drag, PaneSlot::Primary, false, window, cx);
                                             }))
+                                            .on_drop(cx.listener(|this, drag: &ExplorerDragBatch, window, cx| {
+                                                this.drop_file_paths(drag, PaneSlot::Primary, false, window, cx);
+                                            }))
                                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
                                                 if !this.focus_mixed_terminal_pane(PaneSlot::Primary,cx){
                                                     window.prevent_default();cx.stop_propagation();return;
@@ -18500,8 +15663,9 @@ impl Render for Workbench {
                                 div()
                                     .flex_1()
                                     .min_h_0()
-                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || conflict_in_primary.is_some() || native_center_git_diff_ui::should_hide_underlying_terminal(center_is_editor, show_center_git_diff || show_center_git_conflict), |panel| panel.hidden())
                                     .flex()
+                                    // Last, because a later flex() would show the panel again.
+                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || conflict_in_primary.is_some() || native_center_git_diff_ui::should_hide_underlying_terminal(center_is_editor, show_center_git_diff || show_center_git_conflict), |panel| panel.hidden())
                                     .items_center()
                                     .justify_center()
                                     .bg(rgb(BG))
@@ -18710,6 +15874,9 @@ impl Render for Workbench {
                                                     .track_focus(&secondary_terminal_keyboard_focus)
                                                     .on_drop(cx.listener(|this, drag: &SidebarPathDrag, window, cx| {
                                                         this.drop_sidebar_path(drag, PaneSlot::Secondary, false, window, cx);
+                                                    }))
+                                                    .on_drop(cx.listener(|this, drag: &ExplorerDragBatch, window, cx| {
+                                                        this.drop_file_paths(drag, PaneSlot::Secondary, false, window, cx);
                                                     }))
                                                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, window, cx| {
                                                         if !mixed_secondary_host.as_ref().is_some_and(|t|this.mixed_panes.active_in(PaneSlot::Secondary)==Some(&WorkbenchTabIdentity::Host(t.clone()))&&this.terminals.index_for_context(t).is_some())
@@ -19304,14 +16471,13 @@ fn main() {
                             native_document_preview: Default::default(),
                             explorer_keyboard_focus: cx.focus_handle(),
                             explorer_scroll: UniformListScrollHandle::new(),
+                            explorer_filter_scroll: UniformListScrollHandle::new(),
                             explorer_clipboard: None,
                             explorer_drop_busy: false,
                             explorer_drop_request: 0,
                             explorer_action: None,
                             explorer_action_input: None,
                             explorer_action_modal_focus: cx.focus_handle(),
-                            explorer_delete_confirmed: false,
-                            explorer_delete_pending: None,
                             model,
                             agent_context_selection: None,
                             agent_context_expanded: HashSet::new(),
@@ -19471,25 +16637,22 @@ fn main() {
                             git_selected_folders: HashSet::new(),
                             git_keyboard_focus: cx.focus_handle(),
                             git_selection_anchor: None,
-                            git_discard_armed: None,
-                            git_trash_preview: None,
-                            git_trash_loading: false,
-                            git_trash_request: 0,
                             git_sidebar_options: GitSidebarOptions::default(),
                             git_sidebar_scroll: UniformListScrollHandle::new(),
                             git_sidebar_scroll_filter: String::new(),
 
-                            git_advanced_actions_open: false,
                             git_history: None,
                             git_graph_render_cache: None,
                             git_center_graph_scroll: UniformListScrollHandle::new(),
                             git_graph_rail_navigation: Default::default(),
-                            git_sidebar_graph_scroll: gpui::ScrollHandle::new(),
+                            git_sidebar_history: Default::default(),
+                            #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
                             git_sidebar_commit_scroll: UniformListScrollHandle::new(),
                             git_sidebar_commit_inspector: Default::default(),
-                            git_sidebar_commit_filter: None,
                             git_center_graph_filter: String::new(),
                             git_history_open: false,
+                            git_graph_focus_pending: false,
+                            git_graph_search_open: false,
                             git_history_sidebar_open: false,
                             git_history_tab_open: false,
                             mcp_git_history_instance: Default::default(),
@@ -19510,25 +16673,19 @@ fn main() {
                             git_history_error: None,
                             git_history_request: 0,
                             git_history_cancel: Arc::new(AtomicBool::new(false)),
-                            git_graph_remote_armed: None,
-                            git_sensitive_armed: None,
-                            git_conflict_preview: None,
-                            git_conflict_choices: HashMap::new(),
-                            git_conflict_selected: None,
-                            git_conflict_loading: false,
-                            git_conflict_request: 0,
-                            git_conflict_confirm_armed: false,
                             git_merge_message_prefilled: false,
-                            git_merge_abort_armed: false,
+                            git_line_stats: Default::default(),
+                            git_line_stats_request: 0,
+                            git_action_progress: None,
+                            git_open_resolver_pending: false,
+                            git_force_delete_pending: None,
+                            git_context_item: None,
                             git_filter_input,
                             git_graph_search_input,
                             git_branch_picker_input,
                             git_branch_picker_mode: None,
                             git_branch_picker_ticket: 0,
                             git_status_branch_picker_viewport: None,
-                            git_amend_preview: None,
-                            git_amend_loading: false,
-                            git_amend_request: 0,
                             git_commit_input,
                             git_commit_draft_loading: false,
                             git_commit_draft_request: 0,
@@ -19572,9 +16729,7 @@ fn main() {
                             git_graph_compare_scroll: UniformListScrollHandle::new(),
                             git_graph_compare_files_scroll: UniformListScrollHandle::new(),
                             git_sidebar_compare_files_scroll: UniformListScrollHandle::new(),
-                            git_sidebar_branch_scroll: UniformListScrollHandle::new(),
-                            git_sidebar_tag_scroll: UniformListScrollHandle::new(),
-                            git_sidebar_ref_filter: None,
+                            #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
                             git_sidebar_ref_projection: None,
                             git_ref_lookup: std::cell::RefCell::new(None),
                             git_diff_loading: false,
@@ -19968,6 +17123,7 @@ fn main() {
                         };
                         workbench.install_content_search_observers(cx);
                         if !graph_smoke {
+                            workbench.localize_input_placeholders(cx);
                             workbench.restore_scratch_tabs(cx);
                             workbench.load_terminal_layout();
                             workbench.load_mixed_pane_layout();

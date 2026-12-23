@@ -684,13 +684,7 @@ mod tests {
     fn explorer_context_actions_have_real_translations_in_all_locales() {
         // ExplorerMenuAction::label() is the source of context menu labels.
         let labels = [
-            "New file…",
-            "New folder…",
-            "Rename…",
-            "Move to folder…",
-            "Copy into folder…",
             "Duplicate",
-            "Delete permanently…",
             "Copy",
             "Cut",
             "Paste",
@@ -702,7 +696,6 @@ mod tests {
             "Copy relative path",
             "Collapse folder",
             "Refresh",
-            "File / folder Git history",
             "Explorer item changed; refresh the folder",
         ];
         for source in labels {
@@ -715,15 +708,6 @@ mod tests {
                 assert_ne!(tr(locale, source), source, "{source} / {}", locale.tag());
             }
         }
-        let popup = include_str!("native_popup_ui.rs");
-        let explorer_menu = popup
-            .split_once("pub(super) fn kit_explorer_context_menu(")
-            .unwrap()
-            .1
-            .split_once("fn run_kit_explorer_menu_action(")
-            .unwrap()
-            .0;
-        assert!(explorer_menu.contains("PopupMenuItem::new(tr(locale, action.label()))"));
     }
 
     #[test]
@@ -860,38 +844,14 @@ mod tests {
         // Context menu localization includes dialogs, destructive confirmation,
         // completion/errors and the Explorer overflow menu, not menu items alone.
         let labels = [
-            "Delete permanently",
             "New file",
             "New folder",
             "Rename",
-            "Move into folder",
-            "Copy into folder",
-            "New file name",
-            "New folder name",
-            "New name",
-            "Destination folder inside workspace",
-            "Copy into destination folder inside workspace",
-            "The selected files and folders (including contents) will be permanently removed, not moved to Recycle Bin. Review the selection before confirming.",
-            "Create a copy of the selected item in its current folder.",
-            "Enter the name or destination within the current workspace.",
-            "Confirm permanent deletion ({count})",
             "Cancel",
             "Select a file or folder in Explorer first",
-            "Close Editor tabs for the selected file or folder before Rename/Move",
-            "Explorer operation succeeded: {action}{target}",
-            "Explorer operation refused: {action}: {error}",
-            "Permanently delete {count} selected item(s), including folder contents? This cannot be undone. Press CONFIRM PERMANENT DELETE to proceed.",
-            "Close any Native Editor files inside the selection before permanent deletion",
-            "Delete confirmation expired; choose the items again",
-            "Delete selection or workspace changed; no files were deleted",
-            "Permanently deleted {count} Explorer item(s)",
-            "Explorer delete refused or partially completed: {error}. Check refreshed files.",
             "Select a file or folder to Copy or Cut",
-            "Copied {count} Explorer item(s); choose destination and Paste",
-            "Cut {count} Explorer item(s); choose destination and Paste",
             "Explorer Copy/Cut refused: {error}",
             "Explorer clipboard is empty; Copy or Cut a file first",
-            "Explorer Paste succeeded: {count} item(s)",
             "Explorer Paste refused or stopped: {error}",
             "Opened system file manager",
             "Cannot reveal selected item: {error}",
@@ -905,16 +865,10 @@ mod tests {
             "Hide ignored files",
             "Show hidden items",
             "Hide hidden items",
-            "Save all editor files",
-            "Collapse all folders",
             "Collapse All failed: {error}",
-            "Save editor changes and finish imports before deleting files",
-            "Explorer delete refused: {error}",
-            "Explorer delete preflight refused: {error}",
             "Change one Explorer visibility option at a time",
             "Show/hide Explorer items",
             "Select a file or folder first",
-            "Refresh Explorer",
         ];
         for source in labels {
             assert_eq!(tr(UiLocale::English, source), source);
@@ -931,33 +885,22 @@ mod tests {
                 );
             }
         }
-        for locale in UiLocale::ALL {
-            for source in [
-                "Confirm permanent deletion ({count})",
-                "Explorer Paste succeeded: {count} item(s)",
-                "Explorer operation succeeded: {action}{target}",
-                "Explorer operation refused: {action}: {error}",
-            ] {
-                for placeholder in ["{count}", "{action}", "{target}", "{error}"] {
-                    if source.contains(placeholder) {
-                        assert!(
-                            tr(locale, source).contains(placeholder),
-                            "{source}: missing {placeholder} in {}",
-                            locale.tag()
-                        );
-                    }
-                }
-            }
-        }
-        let dialog = include_str!("native_action_dialog_ui.rs");
-        assert!(dialog.contains(".title(tr(locale, if action == ExplorerAction::Delete"));
-        assert!(dialog.contains(".child(tr(locale, description))"));
-        assert!(dialog.contains("tr(locale, \"Confirm permanent deletion ({count})\")"));
-        assert!(dialog.contains("tr(locale, \"Cancel\")"));
         let workbench = include_str!("main.rs");
         assert!(workbench.contains("PopupMenuItem::new(tr(locale, if ignored"));
         assert!(workbench.contains("PopupMenuItem::new(tr(locale, if hidden"));
-        assert!(workbench.contains("Explorer operation succeeded: {action}{target}"));
+        // The file module localizes every error and dialog it shows.
+        let files = include_str!("native_explorer_files_ui.rs");
+        let shown = files.split('"').skip(1).step_by(2)
+            .filter(|text| text.contains("{error}") && text.len() > "{error}".len());
+        for source in shown.chain(["Delete {name}", "Delete {count} items", "Move this item to the trash?", "Create", "Delete"]) {
+            for locale in [UiLocale::TraditionalChinese, UiLocale::SimplifiedChinese, UiLocale::Japanese] {
+                let text = tr(locale, source);
+                assert_ne!(text, source, "Missing {source} / {}", locale.tag());
+                for placeholder in ["{count}", "{name}", "{error}"] {
+                    assert_eq!(text.contains(placeholder), source.contains(placeholder), "{source}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -1017,17 +960,6 @@ mod tests {
         assert!(main.contains(".child(tr(self.settings_menu_locale, \"No tab selected\"))"));
         assert!(!main.contains("No Host terminal selected."));
         assert!(!main.contains(".child(terminal_status)"));
-        // Virtual rows capture the Workbench locale before entering the lazy
-        // renderer. All three Explorer presentations must keep translating
-        // the drag label with that captured locale, including the item count.
-        assert!(main.contains("let explorer_locale = self.settings_menu_locale;"));
-        assert_eq!(
-            main.matches(
-                "tr(explorer_locale, \"Move {count} Explorer items\").replace(\"{count}\""
-            )
-            .count(),
-            3,
-        );
     }
 
     #[test]

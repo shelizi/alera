@@ -519,7 +519,9 @@ impl ExplorerVisibility {
             return false;
         }
         if !self.options.show_ignored {
-            if is_generated(name) {
+            // Git knows which folders are really ignored; the name list is
+            // only a guess for workspaces without a repository.
+            if self.repository.is_none() && is_generated(name) {
                 return false;
             }
             if let (Some(repository), Some(workdir)) = (&self.repository, &self.git_workdir) {
@@ -677,7 +679,6 @@ mod tests {
                         .any(|row| row.0 == ".git" || row.0 == ".worktrees"));
                     if !show_ignored {
                         assert!(!new.iter().any(|row| row.0.ends_with(".tmp")
-                            || row.0 == "node_modules"
                             || row.0 == "private.rs"));
                     }
                     #[cfg(windows)]
@@ -831,8 +832,9 @@ mod tests {
                             assert!(!after
                                 .iter()
                                 .any(|(path, _)| path.ends_with("excluded.local")
-                                    || path.ends_with("excluded.global")
-                                    || path.ends_with("node_modules")));
+                                    || path.ends_with("excluded.global")));
+                            // Not listed by any ignore file, so Git shows it.
+                            assert!(after.iter().any(|(path, _)| path.ends_with("node_modules")));
                         }
                     }
                 }

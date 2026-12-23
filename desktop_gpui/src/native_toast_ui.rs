@@ -130,6 +130,28 @@ const RESULT_TEMPLATES: &[&str] = &[
     "Pushed {0} to {1} without force",
     "Published {0} to {1} without force; upstream configured",
     "Switched to branch {0}",
+    "Pulled {0} into {1}",
+    "Staged {0} selected files",
+    "Unstaged {0} selected files",
+    "Discarded {0} file(s)",
+    "Committed {0}",
+    "Committed {0} and pushed",
+    "Committed {0} and synced",
+    "Added tag {0}",
+    "Created branch {0} at {1}",
+    "Checked out {0}",
+    "Cherry-picked {0}",
+    "Reverted {0}",
+    "Dropped {0}",
+    "Reset to {0}",
+    "Rebased onto {0}",
+    "Merged {0}",
+    "Renamed {0} to {1}",
+    "Deleted branch {0}",
+    "Deleted tag {0}",
+    "Pulled {0}",
+    "Pushed {0}",
+    "Pushed tag {0}",
 ];
 
 fn template_values<'a>(template: &str, message: &'a str) -> Option<Vec<&'a str>> {
@@ -158,11 +180,7 @@ impl Workbench {
         let mut notices = self.model.take_notices();
         if self.toasted_git_status != self.git_action_status {
             self.toasted_git_status = self.git_action_status.clone();
-            // Armed confirmations are answered next to the button that asked.
-            let armed = self.git_sensitive_armed.is_some() || self.git_merge_abort_armed
-                || self.git_discard_armed.is_some() || self.git_graph_remote_armed.is_some()
-                || self.git_conflict_confirm_armed || is_inline_confirmation(&self.git_action_status);
-            if let Some(tone) = status_tone(&self.git_action_status).filter(|_| !armed) {
+            if let Some(tone) = status_tone(&self.git_action_status).filter(|_| !is_inline_confirmation(&self.git_action_status)) {
                 let merged = self.git_action_status.starts_with(&tr(locale, "Merge completed"));
                 notices.push((if merged { ToastTone::Success } else { tone }, self.git_action_status.clone()));
             }

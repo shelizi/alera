@@ -1,11 +1,15 @@
 //! Explicit, worktree-scoped Git writers. The GPUI render path never calls
 //! this module; a native click starts a bounded background operation.
-//! No command invokes reset --hard or a shell. Guarded history
-//! operations preserve a preflighted backup and refuse published rewrites.
-//! A soft reset uses atomic compare-and-swap to preserve the index/worktree.
-//! Merges use explicit local git2 operations and refuse unresolved conflicts.
+//! No command invokes a shell. Only a confirmed Graph reset, or Discard All,
+//! resets the working tree. Commands that rewrite history keep the old tip
+//! under `refs/alera/`. Merges refuse unresolved conflicts.
 use alera_core::git_cli::git_in_dir;
 
+mod changes_discard;
+mod graph_operations;
+pub use graph_operations::{GraphOperation, GraphResetMode, BRANCH_NOT_MERGED};
+mod upstream_pull;
+pub use upstream_pull::PULL_CONFLICTS;
 mod tracked_discard;
 pub use tracked_discard::{GitTrackedDiscardFile, GitTrackedDiscardPlan};
 mod scoped_trash;
@@ -19,6 +23,7 @@ mod git_actions_commit_draft;
 #[path = "git_actions_reviewed_rewrites.rs"]
 mod git_actions_reviewed_rewrites;
 use git2::{build::CheckoutBuilder, BranchType, Delta, Index, Oid, Repository, StatusOptions};
+use crate::git_inspect::MAX_CHANGES;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -307,7 +312,15 @@ const MAX_TRASH_BYTES: u64 = 32 * 1024 * 1024;
 /// deletion if the trash provider is missing or refuses the operation.
 fn send_file_to_os_trash(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "windows")]
-    { windows_recycle::recycle(path) }
+    { windows_recycle::recycle(path, false) }
+    #[cfg(not(target_os = "windows"))]
+    { move_to_os_trash(path) }
+}
+
+/// The same trash for an Explorer item, which may also be a folder.
+pub fn move_to_os_trash(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    { windows_recycle::recycle(path, true) }
     #[cfg(target_os = "macos")]
     {
         let output = std::process::Command::new("osascript")
@@ -1941,8 +1954,8 @@ impl GitActions {
     /// invalid/renamed/unsafe target cannot cause a partial batch restore.
     pub fn discard_unstaged_tracked(&self, paths: &[PathBuf]) -> Result<usize, String> {
         use git2::Status;
-        if paths.is_empty() || paths.len() > 120 {
-            return Err("Select between 1 and 120 tracked changed files to restore".into());
+        if paths.is_empty() || paths.len() > MAX_CHANGES {
+            return Err("Select at least one tracked changed file to restore".into());
         }
         let mut selected = std::collections::BTreeSet::new();
         for path in paths {
@@ -1952,12 +1965,7 @@ impl GitActions {
         if index.has_conflicts() {
             return Err("Resolve merge conflicts before discarding tracked edits".into());
         }
-        let mut arguments = vec![
-            "--literal-pathspecs".to_owned(),
-            "restore".to_owned(),
-            "--worktree".to_owned(),
-            "--".to_owned(),
-        ];
+        let mut names = Vec::new();
         for path in &selected {
             let entry = index.get_path(path, 0).ok_or_else(|| {
                 format!(
@@ -1991,9 +1999,9 @@ impl GitActions {
             if name.len() > 1024 {
                 return Err("Git discard file path exceeds safety limit".into());
             }
-            arguments.push(name.to_owned());
+            names.push(name.to_owned());
         }
-        // One explicit command, exact relative paths after '--', no shell,
+        // Explicit commands only, exact relative paths after '--', no shell,
         // no --hard, no index/ref modifications.
         // Pin the repository and worktree explicitly; never fall back to a
         // parent repository if nested metadata disappears before Git starts.
@@ -2002,20 +2010,23 @@ impl GitActions {
         if dunce::canonicalize(current.repo.path()).ok().as_ref() != Some(&metadata) {
             return Err("Git repository metadata changed".into());
         }
-        let mut argv = vec!["--git-dir", metadata.to_str().ok_or("Non-Unicode Git metadata path")?,
-            "--work-tree", self.root.to_str().ok_or("Non-Unicode Git worktree path")?];
-        argv.extend(arguments.iter().map(String::as_str));
-        git_in_dir(&self.root, &argv).map_err(|error| {
-            format!("Git worktree restore failed; inspect Git status before retrying: {error}")
-        })?;
+        for batch in changes_discard::restore_batches(&names) {
+            let mut argv = vec!["--git-dir", metadata.to_str().ok_or("Non-Unicode Git metadata path")?,
+                "--work-tree", self.root.to_str().ok_or("Non-Unicode Git worktree path")?,
+                "--literal-pathspecs", "restore", "--worktree", "--"];
+            argv.extend(batch.iter().map(String::as_str));
+            git_in_dir(&self.root, &argv).map_err(|error| {
+                format!("Git worktree restore failed; inspect Git status before retrying: {error}")
+            })?;
+        }
         Ok(selected.len())
     }
 
     /// Validate the entire selection before modifying the index. A failure
     /// must not leave a partially staged batch.
     pub fn stage_files(&self, paths: &[PathBuf]) -> Result<usize, String> {
-        if paths.is_empty() || paths.len() > 120 {
-            return Err("Select between 1 and 120 files to stage".into());
+        if paths.is_empty() || paths.len() > MAX_CHANGES {
+            return Err("Select at least one file to stage".into());
         }
         let mut selected = std::collections::BTreeSet::new();
         for path in paths {
@@ -2038,8 +2049,8 @@ impl GitActions {
 
     /// Git resets selected index paths only; working files are preserved.
     pub fn unstage_files(&self, paths: &[PathBuf]) -> Result<usize, String> {
-        if paths.is_empty() || paths.len() > 120 {
-            return Err("Select between 1 and 120 files to unstage".into());
+        if paths.is_empty() || paths.len() > MAX_CHANGES {
+            return Err("Select at least one file to unstage".into());
         }
         let mut selected = std::collections::BTreeSet::new();
         for path in paths {
@@ -2187,6 +2198,11 @@ impl GitActions {
             .commit(Some("HEAD"), &author, &author, message, &tree, &parents)
             .map_err(|error| error.to_string())?;
         Ok(oid.to_string())
+    }
+
+    pub fn head_message(&self) -> Result<String, String> {
+        let commit = self.repo.head().and_then(|head| head.peel_to_commit()).map_err(|error| error.to_string())?;
+        Ok(commit.message().unwrap_or_default().to_owned())
     }
 
     pub fn preview_amend_commit(&self, replacement: &str) -> Result<GitAmendPreview, String> {

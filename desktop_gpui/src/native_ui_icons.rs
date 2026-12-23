@@ -85,6 +85,20 @@ pub enum UiIcon {
     Save,
     SaveAs,
     Check,
+    Copy,
+    Cut,
+    Paste,
+    Link,
+    External,
+    Publish,
+    Stash,
+    StashPop,
+    Tag,
+    Archive,
+    Stop,
+    Reset,
+    Worktree,
+    Star,
 }
 
 impl UiIcon {
@@ -148,6 +162,10 @@ impl UiIcon {
             Self::History => '\u{ea82}',
             Self::Save => '\u{eb4b}',
             Self::SaveAs => '\u{eb4a}',
+            // Drawn from the bundled Lucide files below.
+            Self::Copy | Self::Cut | Self::Paste | Self::Link | Self::External | Self::Publish
+            | Self::Stash | Self::StashPop | Self::Tag | Self::Archive | Self::Stop | Self::Reset
+            | Self::Worktree | Self::Star => '\u{eab2}',
         }
     }
 }
@@ -252,7 +270,21 @@ fn lucide_name(kind: UiIcon) -> Option<LucideIcon> {
         | UiIcon::GitFetch
         | UiIcon::GitPull
         | UiIcon::GitPush
-        | UiIcon::SaveAs => return None,
+        | UiIcon::SaveAs
+        | UiIcon::Copy
+        | UiIcon::Cut
+        | UiIcon::Paste
+        | UiIcon::Link
+        | UiIcon::External
+        | UiIcon::Publish
+        | UiIcon::Stash
+        | UiIcon::StashPop
+        | UiIcon::Tag
+        | UiIcon::Archive
+        | UiIcon::Stop
+        | UiIcon::Reset
+        | UiIcon::Worktree
+        | UiIcon::Star => return None,
     })
 }
 
@@ -314,7 +346,7 @@ pub fn icon(icon: UiIcon, size_px: f32, color: u32) -> Div {
         UiIcon::Coffee => Some(CLASSIC_COFFEE_SVG),
         UiIcon::History => Some(CLASSIC_HISTORY_SVG),
         UiIcon::PinOff => Some(CLASSIC_PIN_OFF_SVG),
-        _ => None,
+        _ => lucide_file(icon),
     } {
         return frame.child(
             Icon::default()
@@ -335,6 +367,57 @@ pub fn icon(icon: UiIcon, size_px: f32, color: u32) -> Div {
             .text_size(px(size_px))
             .text_color(rgb(color))
             .child(icon.glyph().to_string())
+    }
+}
+
+/// Lucide (ISC) artwork that GPUI Kit does not expose by name.
+fn lucide_file(kind: UiIcon) -> Option<&'static [u8]> {
+    macro_rules! lucide {
+        ($name:literal) => {
+            include_bytes!(concat!("../assets/lucide/", $name, ".svg")).as_slice()
+        };
+    }
+    Some(match kind {
+        UiIcon::Copy => lucide!("copy"),
+        UiIcon::Cut => lucide!("scissors"),
+        UiIcon::Paste => lucide!("clipboard-paste"),
+        UiIcon::Link => lucide!("link"),
+        UiIcon::External => lucide!("external-link"),
+        UiIcon::Publish => lucide!("cloud-upload"),
+        UiIcon::Stash | UiIcon::Archive => lucide!("archive"),
+        UiIcon::StashPop => lucide!("archive-restore"),
+        UiIcon::Tag => lucide!("tag"),
+        UiIcon::Stop => lucide!("circle-stop"),
+        UiIcon::Reset => lucide!("rotate-ccw"),
+        UiIcon::Worktree => lucide!("folder-git-2"),
+        UiIcon::Star => lucide!("star"),
+        _ => return None,
+    })
+}
+
+/// A popup menu draws its own leading icon and accepts only SVG artwork, so
+/// the Codicon Git actions use their nearest Lucide shape there.
+pub fn menu_icon(kind: UiIcon) -> Icon {
+    macro_rules! lucide {
+        ($name:literal) => {
+            Icon::default().data(include_bytes!(concat!("../assets/lucide/", $name, ".svg")).as_slice())
+        };
+    }
+    match kind {
+        UiIcon::GitStage => lucide!("plus"),
+        UiIcon::GitUnstage => lucide!("minus"),
+        UiIcon::GitDiscard => lucide!("undo-2"),
+        UiIcon::GitCommit => lucide!("check"),
+        UiIcon::GitFetch => lucide!("cloud-download"),
+        UiIcon::GitPull => lucide!("arrow-down-to-line"),
+        UiIcon::GitPush => lucide!("arrow-up-from-line"),
+        UiIcon::GitRefresh => lucide!("refresh-cw"),
+        UiIcon::History => Icon::default().data(CLASSIC_HISTORY_SVG),
+        _ => match (lucide_file(kind), lucide_name(kind)) {
+            (Some(svg), _) => Icon::default().data(svg),
+            (None, Some(name)) => Icon::new(name),
+            (None, None) => lucide!("file"),
+        },
     }
 }
 

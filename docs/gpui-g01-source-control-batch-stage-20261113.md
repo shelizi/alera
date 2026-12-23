@@ -39,3 +39,7 @@
 - 所有新增寫入測試皆使用 `tempfile` Repository；沒有操作正式專案的 Git Index 或 Worktree 文件。
 - 保留原 `main`、User WIP、`.gpui-center-diff-smoke/` 和 `desktop_gpui/target/`，不自動清理；未 Push、部署或 Release。
 - `supported=false` 不變。G01 狀態為 **INTEGRATED／待 GUI 驗收**；下一個 NOW 為 **G02**。
+
+## 2026-12-24 更新
+
+變更清單已改為對齊經典版的版面、選單與確認方式。Stage／Unstage 仍只修改 Index，不要求先儲存 Editor。未追蹤檔案的捨棄改為一次確認後移到資源回收筒。現行行為與已放寬的安全限制，請見 `gpui-source-control-git-graph-parity-20261109.md` 的 2026-12-24 段落。

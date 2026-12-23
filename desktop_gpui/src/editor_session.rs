@@ -165,6 +165,18 @@ impl EditorSession {
         self.document.as_ref().and_then(EditorDocument::path)
     }
 
+    /// Follow a moved file, taking its recovery draft along.
+    pub fn retarget(&mut self, moved_to: &Path) -> io::Result<()> {
+        let Some(document) = self.document.as_mut() else { return Ok(()) };
+        let previous = document.path().map(Path::to_path_buf);
+        document.retarget(moved_to)?;
+        if let (Some(store), Some(previous)) = (&self.drafts, previous) {
+            store.persist(document)?;
+            store.remove_identity(document.root(), &previous)?;
+        }
+        Ok(())
+    }
+
     pub fn workspace_root(&self) -> Option<&Path> {
         self.document.as_ref().map(EditorDocument::root)
     }

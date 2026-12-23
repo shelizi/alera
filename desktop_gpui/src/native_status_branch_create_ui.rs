@@ -302,7 +302,6 @@ impl Workbench {
         let ticket = self.git_action_request;
         let generation = self.workspace_generation;
         self.git_action_busy = true;
-        self.git_sensitive_armed = None;
         self.git_metadata_queue.invalidate();
         self.git_metadata_error = None;
         self.git_action_status = "Creating local branch…".into();
@@ -326,11 +325,7 @@ impl Workbench {
                 view.model.set_status(view.git_action_status.clone());
                 view.git_snapshot = None;
                 view.refresh_git(cx);
-                if view.git_history_open {
-                    view.git_history_loading = false;
-                    view.git_history_request = view.git_history_request.wrapping_add(1);
-                    view.refresh_git_history(cx);
-                }
+                view.refresh_git_histories(cx);
                 view.refresh_worktrees(cx);
                 cx.notify();
             });

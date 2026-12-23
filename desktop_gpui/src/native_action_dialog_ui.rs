@@ -554,12 +554,8 @@ impl Workbench {
             let for_cancel = owner.clone();
             let for_submit = owner.clone();
             dialog
-                .title(tr(locale, if action == ExplorerAction::Delete {
-                    "Delete permanently"
-                } else {
-                    action.label()
-                }))
-                .w(px(520.))
+                .title(tr(locale, action.label()))
+                .w(px(420.))
                 .centered()
                 .close_button(false)
                 .on_cancel(move |_, _, cx| {
@@ -909,45 +905,15 @@ impl Workbench {
         if self.settings_section.is_some() {
             return None;
         }
-        let destructive = action == ExplorerAction::Delete;
         let locale = self.settings_menu_locale;
-        let description = if destructive {
-            "The selected files and folders (including contents) will be permanently removed, not moved to Recycle Bin. Review the selection before confirming."
-        } else if action == ExplorerAction::Duplicate {
-            "Create a copy of the selected item in its current folder."
-        } else {
-            "Enter the name or destination within the current workspace."
-        };
-        let delete_count = self
-            .explorer_delete_pending
-            .as_ref()
-            .map(ExplorerDeleteBatch::len)
-            .unwrap_or(0);
-        let button_text = if self.explorer_delete_confirmed {
-            tr(locale, "Confirm permanent deletion ({count})")
-                .replace("{count}", &delete_count.to_string())
-        } else if destructive {
-            tr(locale, "Delete permanently…")
-        } else {
-            tr(locale, action.label())
-        };
         let input = self.explorer_action_input.clone();
         let body = div()
             .id("explorer-action-modal-body")
             .p_4()
-            .flex_1()
-            .min_h_0()
             .flex()
             .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(if destructive { 0xf4b0b0 } else { MUTED }))
-                    .child(tr(locale, description)),
-            )
+            .gap_4()
             .children(input.map(|input| div().child(input)))
-            .child(div().flex_1())
             .child(
                 div()
                     .flex()
@@ -963,13 +929,18 @@ impl Workbench {
                         ),
                     )
                     .child(
-                        action_button("explorer-action-apply", button_text, true, destructive)
-                            .on_click(cx.listener(|view, _, window, cx| {
-                                view.apply_explorer_action(cx);
-                                if view.explorer_action.is_none() {
-                                    window.close_dialog(cx);
-                                }
-                            })),
+                        action_button(
+                            "explorer-action-apply",
+                            tr(locale, if action == ExplorerAction::Rename { "Rename" } else { "Create" }),
+                            true,
+                            false,
+                        )
+                        .on_click(cx.listener(|view, _, window, cx| {
+                            view.apply_explorer_action(cx);
+                            if view.explorer_action.is_none() {
+                                window.close_dialog(cx);
+                            }
+                        })),
                     ),
             );
         // GPUI Kit Dialog owns the backdrop, key focus, Escape and viewport

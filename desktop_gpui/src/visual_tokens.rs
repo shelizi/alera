@@ -647,20 +647,14 @@ mod tests {
         }
         // Keep the intended full-height Graph action in the Commits section,
         // and retain the central diff that opens from a changed-file click.
-        assert!(source.contains("git-graph-expand-center"));
-        assert!(source.contains("this.open_git_sidebar_file_diff("));
-        assert!(source.contains("git-commit-message-field"));
-        assert!(source.contains("git-commit-message-editor"));
+        assert!(include_str!("native_git_history_sidebar.rs").contains("git-graph-expand-center"));
+        assert!(include_str!("native_git_changes_ui.rs").contains("this.open_git_sidebar_file_diff("));
         assert!(source.contains("QuickOpenInput::git_commit_message(cx)"));
-        assert!(source.contains(".child(git_commit_input)"));
-        let message_field = source.split_once("\"git-commit-message-field\"")
-            .expect("commit message field").1
-            .split_once("\"git-commit-message-editor\"")
-            .expect("commit editor").0;
-        assert!(message_field.contains("\"git-ai-commit-shortcut\""));
-        assert!(message_field.contains(".disabled(!git_ai_active && !git_ai_can_start)"));
-        assert!(message_field.contains("GitSourceControlMenuAction::AiCommitMessage"));
-        assert_eq!(source.matches("\"git-ai-commit-shortcut\"").count(), 1);
+        let form = include_str!("native_git_commit_form_ui.rs");
+        assert!(form.contains("git-commit-message-field"));
+        assert!(form.contains(".child(self.git_commit_input.clone())"));
+        assert_eq!(form.matches("\"git-ai-commit-shortcut\"").count(), 1);
+        assert!(form.contains("GitSourceControlMenuAction::AiCommitMessage"));
 
         let inputs = include_str!("quick_open_ui.rs");
         let commit_input = inputs
@@ -832,11 +826,9 @@ mod tests {
         let search = source.split_once(".when(self.right_sidebar_view == RightSidebarView::Search, |sidebar| sidebar.child(").unwrap().1;
         assert!(search.trim_start().starts_with("self.render_content_search_panel(search_generation, cx)"));
         assert!(include_str!("native_workbench_search_render.rs").contains(".id(\"right-search-panel\")"));
-        assert!(source.contains("self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Git && !self.scoped_git.active() && git_graph_open"));
-        let graph = source.split_once(".id(\"git-graph-panel\")").expect("Git history footer").1
-            .split_once(".id(\"right-sidebar-rail\")").expect("sidebar boundary").0;
-        assert!(graph.contains(".child(git_history_status)"));
-        assert!(graph.contains(".when_some(sidebar_history_view"));
+        assert!(source.contains("self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Git && !self.scoped_git.active())"));
+        assert!(source.contains(".children(sidebar_history)"));
+        assert!(include_str!("native_git_history_sidebar.rs").contains(".id(\"git-graph-panel\")"));
         assert!(!source.contains(".id(\"git-graph-controls\")"));
     }
 

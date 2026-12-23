@@ -1,9 +1,11 @@
-//! Bounded, independent sidebar history inspections of immutable commits.
+//! Rows of the Commits panel and the bounded file lists of its expanded commits.
 use super::*;
 use alera_gpui_desktop::git_branch_compare::{
     compare_commit_files_with_stats, range_comparison_root, CommitFileLineStats,
 };
-use crate::native_compared_file_ui::{compared_file_row_with_stats, ComparedFileAction, COMPARED_FILE_ROW_HEIGHT};
+use alera_gpui_desktop::visual_tokens::{ACCENT, FAINT};
+use gpui_kit::component::{spinner::Spinner, Sizable as _};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool as CancelFlag, Ordering as CancelOrdering};
 
 const MAX_EXPANDED_COMMITS: usize = 12;
@@ -20,16 +22,12 @@ pub(super) struct SidebarCommitKey {
 
 impl SidebarCommitKey {
     fn matches_context(&self, view: &Workbench) -> bool {
-        view.git_history_sidebar_open
-            && !view.git_history_loading
-            && view.workspace_generation == self.generation
-            && view.git_history_request == self.history_request
-            && view.git_history_options.git_diff_root == self.scope
+        view.workspace_generation == self.generation && view.graph_request_live(self.history_request)
     }
 
     fn current_in(&self, view: &Workbench) -> bool {
         self.matches_context(view)
-            && view.git_history.as_ref().is_some_and(|history| history.commits.iter().any(|commit| commit.oid == self.oid))
+            && view.graph_history(self.history_request).is_some_and(|history| history.commits.iter().any(|commit| commit.oid == self.oid))
     }
 
     fn matches_scope(&self, generation: u64, scope: Option<&str>) -> bool {
@@ -71,9 +69,7 @@ struct CachedSidebarCommit {
 pub(super) struct SidebarCommitEntry {
     pub(super) key: SidebarCommitKey,
     pub(super) ticket: u64,
-    subject: String,
     pub(super) result: Option<Result<SidebarCommitSnapshot, String>>,
-    pub(super) scroll: UniformListScrollHandle,
 }
 
 #[derive(Clone)]
@@ -152,25 +148,22 @@ impl SidebarCommitInspector {
         }
     }
 
-    pub(super) fn has_open(&self) -> bool { !self.entries.is_empty() }
-
     pub(super) fn expanded(&self, oid: &str) -> bool {
         self.entries.iter().any(|entry| entry.key.oid == oid)
     }
 
-    #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
     pub(super) fn entry(&self, oid: &str) -> Option<&SidebarCommitEntry> {
         self.entries.iter().find(|entry| entry.key.oid == oid)
     }
 
-    fn insert(&mut self, key: SidebarCommitKey, subject: String) -> bool {
+    fn insert(&mut self, key: SidebarCommitKey) -> bool {
         if self.entries.len() >= MAX_EXPANDED_COMMITS || self.entries.iter().any(|entry| entry.key == key) {
             return false;
         }
         self.ticket = self.ticket.wrapping_add(1);
         let result=self.take_cached(&key).map(Ok);
         self.entries.insert(0, SidebarCommitEntry {
-            key, ticket: self.ticket, subject, result, scroll: UniformListScrollHandle::new(),
+            key, ticket: self.ticket, result,
         });
         true
     }
@@ -215,9 +208,6 @@ impl SidebarCommitInspector {
         true
     }
 
-    fn snapshot(&self, key: &SidebarCommitKey, ticket: u64) -> Option<SidebarCommitSnapshot> {
-        self.entries.iter().find(|entry| &entry.key == key && entry.ticket == ticket)?.result.as_ref()?.as_ref().ok().cloned()
-    }
 }
 
 impl Drop for SidebarCommitInspector {
@@ -225,23 +215,22 @@ impl Drop for SidebarCommitInspector {
 }
 
 impl Workbench {
-    pub(super) fn toggle_sidebar_commit_files(&mut self, oid: String, subject: String, generation: u64, history_request: u64, cx: &mut Context<Self>) {
-        let key = SidebarCommitKey {
-            generation, history_request, scope: self.git_history_options.git_diff_root.clone(), oid,
-        };
+    fn toggle_sidebar_commit_files(&mut self, oid: String, request: u64, cx: &mut Context<Self>) {
+        let key = SidebarCommitKey { generation: self.workspace_generation, history_request: request, scope: None, oid };
         if !key.current_in(self) { return; }
+        let locale = self.settings_menu_locale;
         let inspector = &mut self.git_sidebar_commit_inspector;
         if let Some(ticket) = inspector.entries.iter().find(|entry| entry.key == key).map(|entry| entry.ticket) {
             inspector.remove(&key, ticket);
-        } else if !inspector.insert(key, subject) {
-            self.model.set_status(format!("Up to {MAX_EXPANDED_COMMITS} expanded commits; collapse one to open another"));
+        } else if !inspector.insert(key) {
+            self.model.set_info_status(tr(locale, "Collapse a commit before expanding another"));
         }
         self.start_next_sidebar_commit_files(cx);
         cx.notify();
     }
 
     pub(super) fn start_next_sidebar_commit_files(&mut self, cx: &mut Context<Self>) {
-        if self.git_history_loading || !self.git_history_sidebar_open { return; }
+        if !self.git_history_sidebar_open { return; }
         let Some(job) = self.git_sidebar_commit_inspector.start_next(self.model.root().to_path_buf()) else { return; };
         let worker = job.clone();
         cx.spawn(async move |owner, cx| {
@@ -255,289 +244,279 @@ impl Workbench {
         }).detach();
     }
 
-    /// Reuse the already-discovered exact commit/parent tree inventory.
-    /// Only an explicit file/open-all action opens the center graph.
-    pub(super) fn open_sidebar_commit_file(&mut self, key: &SidebarCommitKey, ticket: u64, snapshot: &Arc<BranchFileComparison>, index: usize, original: bool, cx: &mut Context<Self>) {
-        if !key.current_in(self) || index >= snapshot.files.len() { return; }
-        let Some(current) = self.git_sidebar_commit_inspector.snapshot(key, ticket) else { return; };
-        if !Arc::ptr_eq(&current.comparison, snapshot) || current.comparison.target_oid != key.oid { return; }
-        self.open_center_git_graph(cx);
-        self.advance_git_diff_request();
-        self.git_graph_range_anchor = None;
-        self.git_graph_selected_commit = Some(key.oid.clone());
-        self.git_branch_compare_loading = false;
-        self.git_graph_compare_center = true;
-        self.git_graph_compare_all = false;
-        self.git_graph_compare_selected = None;
-        self.reset_center_branch_patch();
-        self.git_graph_compare_scope = key.scope.clone();
-        self.git_graph_compare_files_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
-        self.git_file_diff_paging = None;
-        self.center_git_diff_source = None;
-        self.center_git_diff_hunk = None;
-        self.center_git_diff_rows = Arc::new(Vec::new());
-        self.git_branch_comparison_root = Some(current.root);
-        self.git_diff = Some(current.comparison.summary());
-        self.git_branch_comparison = Some(current.comparison);
-        self.git_diff_loading = false;
-        self.preview_git_compared_file(index, false, cx);
-        if original { self.open_git_compared_original_tab(index, cx); }
-        cx.notify();
-    }
-
-    pub(super) fn render_sidebar_commit_inspector(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let inspector = &self.git_sidebar_commit_inspector;
-        if !inspector.has_open() { return None; }
-        let mut group = div().id("git-sidebar-commit-inspectors").flex().flex_col().w_full().min_w_0().flex_shrink_0();
-        for entry in &inspector.entries {
-            if entry.key.matches_context(self) {
-                group = group.child(self.render_sidebar_commit_entry(entry, cx));
+    /// Commits panel body: one 28px row per commit, with the files of every
+    /// expanded commit directly below it.
+    pub(super) fn render_sidebar_git_history(&mut self, width: f32, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        let message = |text: String| div().size_full().flex().items_center().justify_center().px_2()
+            .text_size(px(12.)).text_color(rgb(MUTED)).child(text).into_any_element();
+        let Some((graph, projection)) = self.git_sidebar_history.graph.clone() else {
+            return if self.git_sidebar_history.error.is_some() && !self.git_sidebar_history.loading {
+                message(tr(locale, "Could not load commits"))
+            } else {
+                div().size_full().flex().items_center().justify_center()
+                    .child(Spinner::new().with_size(px(16.)).color(rgb(ACCENT).into())).into_any_element()
+            };
+        };
+        if projection.len() == 0 { return message(tr(locale, "No commits yet")); }
+        let request = self.git_sidebar_history.installed_request();
+        let mut rows = Vec::with_capacity(projection.len());
+        for position in 0..projection.len() {
+            rows.push(SidebarRow::Entry(position));
+            let Some(GraphViewportEntry::Commit(index)) = projection.entry(position) else { continue; };
+            let Some(entry) = graph.rows.get(index).and_then(|row| self.git_sidebar_commit_inspector.entry(&row.commit.oid)) else { continue; };
+            rows.push(SidebarRow::Meta(index));
+            match &entry.result {
+                Some(Ok(snapshot)) if !snapshot.comparison.files.is_empty() => {
+                    rows.extend((0..snapshot.comparison.files.len()).map(|file| SidebarRow::File { commit: index, file }));
+                    rows.push(SidebarRow::OpenAll(index));
+                }
+                _ => rows.push(SidebarRow::Note(index)),
             }
         }
-        Some(group.into_any_element())
+        let sizes = Rc::new(rows.iter().map(|row| gpui::size(px(0.), px(row.height()))).collect::<Vec<_>>());
+        let lanes = graph.lane_count.max(1);
+        // Wide merges keep room for the subject; ordinary graphs use Classic's 16px lanes.
+        let pitch = (width * 0.45 / (lanes as f32 + 1.)).clamp(2., 16.);
+        let list = gpui_kit::base::v_virtual_list(cx.entity(), "git-sidebar-commits", sizes, move |view, range, _, cx| {
+            range.filter_map(|index| rows.get(index).copied()).map(|row| {
+                // A refresh may replace the history between layout and paint.
+                if view.git_sidebar_history.installed_request() != request { return div().into_any_element(); }
+                view.render_sidebar_row(row, &graph, &projection, width, pitch, request, cx)
+            }).collect::<Vec<_>>()
+        }).track_scroll(&self.git_sidebar_history.scroll).size_full().pb(px(8.));
+        let loading = self.git_sidebar_history.loading;
+        div().size_full().relative().child(list)
+            .when(loading, |body| body.child(div().absolute().top(px(8.)).right(px(8.))
+                .child(Spinner::new().with_size(px(12.)).color(rgb(ACCENT).into()))))
+            .into_any_element()
     }
 
-    fn render_sidebar_commit_entry(&self, entry: &SidebarCommitEntry, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let key = entry.key.clone();
-        let ticket = entry.ticket;
-        let close_key = key.clone();
-        let title = format!("{} · {}", key.oid.chars().take(8).collect::<String>(), entry.subject);
-        let mut panel = div().id(("git-sidebar-commit-inspector",ticket as usize)).w_full().min_w_0().flex_shrink_0()
-            .flex().flex_col().gap_1().p_1().bg(rgb(PANEL)).border_t_1().border_color(rgb(BORDER))
-            .child(div().flex().items_center().gap_1().min_w_0()
-                .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(TEXT)).child(title))
-                .child(icon_button(("git-sidebar-commit-inspector-close",ticket as usize), UiIcon::Close, "Collapse commit files", false)
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.git_sidebar_commit_inspector.remove(&close_key,ticket);
-                        view.start_next_sidebar_commit_files(cx);
+    #[allow(clippy::too_many_arguments)]
+    fn render_sidebar_row(
+        &mut self, row: SidebarRow, graph: &Arc<PreparedGitGraph>, projection: &Arc<GraphViewportProjection>,
+        width: f32, pitch: f32, request: u64, cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let commit = |index: usize| graph.rows.get(index);
+        match row {
+            SidebarRow::Entry(position) => match projection.entry(position) {
+                Some(GraphViewportEntry::Commit(index)) => commit(index)
+                    .map(|row| self.render_sidebar_commit(index, row, width, pitch, request, cx)),
+                Some(GraphViewportEntry::Boundary { anchor, boundary }) => commit(anchor).map(|row| {
+                    let lanes = row.topology.as_ref().map_or(1, |row| row.lane_colors_before.len());
+                    self.render_graph_tracking_boundary(
+                        boundary, row.topology.clone(), native_git_graph_ui::GraphRailViewport::fit(lanes, pitch), request, true, cx,
+                    )
+                }),
+                None => None,
+            },
+            SidebarRow::Meta(index) => commit(index).map(|row| self.render_sidebar_commit_meta(&row.commit).into_any_element()),
+            SidebarRow::Note(index) => commit(index).map(|row| self.render_sidebar_commit_note(&row.commit.oid).into_any_element()),
+            SidebarRow::File { commit: index, file } => commit(index)
+                .and_then(|row| self.render_sidebar_commit_file(index, &row.commit.oid, &row.commit.subject, file, cx)),
+            SidebarRow::OpenAll(index) => commit(index).map(|row| {
+                let oid = row.commit.oid.clone();
+                let subject = row.commit.subject.clone();
+                details_row(("git-sidebar-open-all", index)).h(px(OPEN_ALL_HEIGHT)).cursor_pointer()
+                    .hover(|style| style.bg(rgb(PANEL)))
+                    .child(icon(UiIcon::External, 13., MUTED))
+                    .child(label_small(MUTED).child(tr(self.settings_menu_locale, "Open All Changes")))
+                    .on_click(cx.listener(move |view, event: &gpui::ClickEvent, _, cx| {
+                        view.open_commit_tab(oid.clone(), subject.clone(), None, None, Self::is_open_beside_modifier(&event.modifiers()), cx);
+                    }))
+                    .into_any_element()
+            }),
+        }.unwrap_or_else(|| div().into_any_element())
+    }
+
+    fn render_sidebar_commit(
+        &mut self, index: usize, row: &PreparedGitGraphRow, width: f32, pitch: f32, request: u64, cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        let oid = row.commit.oid.clone();
+        let expanded = self.git_sidebar_commit_inspector.expanded(&oid);
+        let lanes = row.topology.as_ref().map_or(1, |lanes| lanes.lane_colors_before.len().max(lanes.lane_colors_after.len()).max(1));
+        let rail = native_git_graph_ui::GraphRailViewport::fit(lanes, pitch);
+        let (visible, badge_width) = badge_budget(width - 14., rail.width, row.labels.len());
+        let hidden = row.labels.len() - visible;
+        let badges = self.render_graph_ref_badges(&oid, &row.labels, visible, badge_width, request, true, cx);
+        let overflow = (hidden > 0).then(|| Self::kit_git_graph_ref_overflow_menu(
+            cx.entity().downgrade(), oid.clone(), Arc::clone(&row.labels), visible, self.workspace_generation, request,
+        ));
+        let target = GraphCommitTarget::commit(self, request, oid.clone(), row.commit.subject.clone());
+        let parents = row.commit.parents;
+        let menu = || Self::kit_git_graph_commit_menu(cx.entity().downgrade(), target.clone(), parents, locale);
+        let (menu, button_menu) = (menu(), menu());
+        div().id(("git-sidebar-commit", index)).h(px(COMMIT_HEIGHT)).w_full().min_w_0().relative()
+            .pl(px(8.)).pr(px(6.)).flex().items_center().gap(px(4.)).cursor_pointer()
+            .when(row.is_head, |item| item.bg(rgb(native_git_graph_rows_ui::HEAD_ROW_BACKGROUND))
+                .child(native_git_graph_rows_ui::head_row_accent(true, oid.clone())))
+            .hover(|style| style.bg(rgb(ELEVATED)))
+            .child(native_git_graph_ui::graph_lane_with_density(row.topology.clone(), lanes, parents > 1, row.is_head, rail))
+            .child(icon(if expanded { UiIcon::ChevronDown } else { UiIcon::ChevronRight }, 14., FAINT).flex_shrink_0())
+            .child(div().flex_1().min_w_0().flex().items_center().gap(px(4.))
+                .children(badges)
+                .when_some(overflow, |line, menu| line.child(
+                    Button::new(("git-sidebar-ref-overflow", index)).ghost().compact().w(px(24.)).h(px(20.)).p_0().flex_shrink_0()
+                        .child(label_small(FAINT).child(format!("+{hidden}"))).dropdown_menu(menu)))
+                .child(div().id(("git-sidebar-commit-subject", index)).flex_1().min_w_0().truncate()
+                    .text_size(px(12.)).line_height(px(16.)).text_color(rgb(TEXT))
+                    .tooltip({
+                        let detail = native_git_graph_rows_ui::commit_metadata_tooltip(&row.commit);
+                        move |window, cx| gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window, cx)
+                    })
+                    .child(row.commit.subject.clone())))
+            .child(div().flex_shrink_0().on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(Button::new(("git-sidebar-commit-actions", index)).ghost().compact().w(px(30.)).h(px(26.)).p_0()
+                    .tooltip(tr(locale, "Commit Actions")).child(icon(UiIcon::More, 16., MUTED)).dropdown_menu(button_menu)))
+            .on_click(cx.listener(move |view, _, _, cx| view.toggle_sidebar_commit_files(oid.clone(), request, cx)))
+            .context_menu(menu)
+            .into_any_element()
+    }
+
+    fn render_sidebar_commit_meta(&self, commit: &alera_gpui_desktop::git_history::GitCommitRow) -> impl IntoElement {
+        let date = chrono::DateTime::<chrono::Utc>::from_timestamp(commit.timestamp, 0)
+            .map(|date| date.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string());
+        let meta = [Some(commit.author.trim().to_owned()).filter(|name| !name.is_empty()), date]
+            .into_iter().flatten().collect::<Vec<_>>().join(" · ");
+        details_row("git-sidebar-commit-meta").h(px(META_HEIGHT)).child(label_small(FAINT).truncate().child(meta))
+    }
+
+    fn render_sidebar_commit_note(&self, oid: &str) -> impl IntoElement {
+        let locale = self.settings_menu_locale;
+        let (color, text) = match self.git_sidebar_commit_inspector.entry(oid).and_then(|entry| entry.result.as_ref()) {
+            Some(Err(error)) => (AGENT_BLOCKED, tr(locale, error)),
+            Some(Ok(_)) => (TEXT, tr(locale, "No file changes")),
+            None => (TEXT, tr(locale, "Loading files...")),
+        };
+        details_row("git-sidebar-commit-note").h(px(NOTE_HEIGHT))
+            .child(div().min_w_0().truncate().text_size(px(12.)).text_color(rgb(color)).child(text))
+    }
+
+    fn render_sidebar_commit_file(
+        &self, commit: usize, oid: &str, subject: &str, index: usize, cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let entry = self.git_sidebar_commit_inspector.entry(oid)?;
+        let snapshot = entry.result.as_ref()?.as_ref().ok()?;
+        let file = snapshot.comparison.files.get(index)?;
+        let stats = snapshot.stats.get(index).copied().flatten();
+        let path = file.new_path.as_ref().or(file.old_path.as_ref())?.clone();
+        let label = match (&file.old_path, &file.new_path) {
+            (Some(old), Some(new)) if old != new => format!("{} -> {}", slash_path(old), slash_path(new)),
+            _ => slash_path(&path),
+        };
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let (letter, color) = native_git_changes_ui::status_letter(file.status);
+        let count = |value: usize, sign: char, color: u32| (value > 0).then(|| label_small(color).flex_shrink_0().child(format!("{sign}{value}")));
+        let menu = self.sidebar_commit_file_menu(snapshot.root.clone(), file.working_relative_path().map(Path::to_path_buf), cx);
+        let oid = oid.to_owned();
+        let subject = subject.to_owned();
+        Some(details_row((gpui::ElementId::from(("git-sidebar-commit-file", commit)), index.to_string())).h(px(FILE_HEIGHT)).cursor_pointer()
+            .hover(|style| style.bg(rgb(PANEL)))
+            .child(explorer_file_icon_element(&name, false, false, 14., MUTED).flex_shrink_0())
+            .child(div().flex_1().min_w_0().truncate().font_family("JetBrains Mono").text_size(px(11.)).text_color(rgb(MUTED)).child(label))
+            .children(stats.and_then(|stats| count(stats.additions, '+', AGENT_DONE)))
+            .children(stats.and_then(|stats| count(stats.deletions, '-', AGENT_BLOCKED)))
+            .child(label_small(color).w(px(12.)).flex_shrink_0().text_center().child(letter))
+            .on_click(cx.listener(move |view, event: &gpui::ClickEvent, _, cx| {
+                let beside = Self::is_open_beside_modifier(&event.modifiers());
+                view.open_commit_tab(oid.clone(), subject.clone(), None, Some(path.clone()), beside, cx);
+            }))
+            .context_menu(menu)
+            .into_any_element())
+    }
+
+    /// Actions on the file as it exists now. The menu is empty for a file
+    /// that is gone from the workspace, so nothing opens in that case.
+    fn sidebar_commit_file_menu(
+        &self, repository: PathBuf, relative: Option<PathBuf>, cx: &mut Context<Self>,
+    ) -> impl Fn(gpui_kit::component::menu::PopupMenu, &mut Window, &mut Context<gpui_kit::component::menu::PopupMenu>) -> gpui_kit::component::menu::PopupMenu + 'static {
+        let owner = cx.entity().downgrade();
+        let locale = self.settings_menu_locale;
+        let generation = self.workspace_generation;
+        move |mut menu, _, cx| {
+            let resolve = |view: &Workbench| -> Option<(PathBuf, PathBuf)> {
+                if view.workspace_generation != generation { return None; }
+                let path = alera_gpui_desktop::git_branch_compare::resolve_compared_worktree_file(view.model.root(), &repository, relative.as_deref()?)?;
+                let root = dunce::canonicalize(view.model.root()).ok()?;
+                let inside = path.strip_prefix(&root).ok()?.to_path_buf();
+                Some((path, inside))
+            };
+            let Some((path, inside)) = owner.upgrade().and_then(|view| resolve(view.read(cx))) else {
+                return menu.item(PopupMenuItem::new(tr(locale, "This file is no longer in the workspace")).disabled(true));
+            };
+            for (label, beside) in [("Open File", false), ("Open in Other Pane", true)] {
+                let owner = owner.clone();
+                let path = path.clone();
+                menu = menu.item(PopupMenuItem::new(tr(locale, label)).on_click(move |_, window, cx| {
+                    let _ = owner.update(cx, |view, cx| {
+                        if view.workspace_generation != generation { return; }
+                        let opened = if beside { view.open_file_beside(&path, window, cx) } else { view.open_main_working_editor_path(&path, cx).is_ok() };
+                        if opened { view.persist_session(); }
                         cx.notify();
-                    }))));
-        match entry.result.as_ref() {
-            None => panel = panel.child(div().text_xs().text_color(rgb(MUTED)).child("Loading commit files…")),
-            Some(Err(error)) => panel = panel.child(div().text_xs().text_color(rgb(MUTED)).child(format!("Cannot load commit files: {error}"))),
-            Some(Ok(snapshot)) if snapshot.comparison.files.is_empty() => panel = panel.child(div().text_xs().text_color(rgb(MUTED)).child("No file changes")),
-            Some(Ok(snapshot)) => {
-                let snapshot = snapshot.clone();
-                let count = snapshot.comparison.files.len();
-                let all = snapshot.comparison.clone();
-                let all_key = key.clone();
-                let button = Button::new(("git-sidebar-commit-open-all",ticket as usize)).compact().outline()
-                    .label(format!("Open All Changes · {count}"))
-                    .on_click(cx.listener(move |view, _, _, cx| view.open_sidebar_commit_file(&all_key, ticket, &all, 0, false, cx)));
-                #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
-                let button = if std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref()==Ok("1") {
-                    let probe_key = format!("sidebar-open-all:{}", key.oid);
-                    div().relative().child(button).child(gpui::canvas(|bounds,_,_|bounds,move |bounds,_,_,_|{
-                        crate::native_git_graph_workbench_smoke::record_graph_subject(probe_key.clone(),bounds);
-                    }).absolute().inset_0()).into_any_element()
-                } else { button.into_any_element() };
-                #[cfg(not(all(feature="workbench-graph-smoke",debug_assertions)))]
-                let button = button.into_any_element();
-                panel = panel.child(button).child(
-                    gpui::uniform_list(("git-sidebar-commit-virtual-files",ticket as usize), count,
-                        cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
-                            if !key.matches_context(view) || !view.git_sidebar_commit_inspector.snapshot(&key,ticket).is_some_and(|current| Arc::ptr_eq(&current.comparison, &snapshot.comparison)) {
-                                return Vec::new();
-                            }
-                            range.filter_map(|index| snapshot.comparison.files.get(index).map(|file| (index, file)))
-                                .map(|(index, file)| {
-                                    let owner = cx.entity().downgrade();
-                                    let menu_owner = owner.clone();
-                                    let comparison = snapshot.comparison.clone();
-                                    let menu_comparison = comparison.clone();
-                                    let menu_root = snapshot.root.clone();
-                                    let key = key.clone();
-                                    let menu_key = key.clone();
-                                    let stats = snapshot.stats.get(index).copied().flatten();
-                                    let status = file.status;
-                                    let working_relative = file.working_relative_path().map(Path::to_path_buf);
-                                    let row = compared_file_row_with_stats(index, file, stats, move |action, _, cx| {
-                                        let _ = owner.update(cx, |view, cx| view.open_sidebar_commit_file(
-                                            &key, ticket, &comparison, index, matches!(action, ComparedFileAction::Original), cx
-                                        ));
-                                    });
-                                    div()
-                                        .id(("git-sidebar-commit-file-menu", index))
-                                        .w_full()
-                                        .child(row)
-                                        .context_menu(move |mut menu, _, cx| {
-                                            let locale = menu_owner
-                                                .upgrade()
-                                                .map(|entity| entity.read(cx).settings_menu_locale)
-                                                .unwrap_or_else(|| UiLocale::from_preference("system"));
-                                            let preview_owner = menu_owner.clone();
-                                            let preview_key = menu_key.clone();
-                                            let preview_comparison = menu_comparison.clone();
-                                            menu = menu.item(
-                                                gpui_kit::component::menu::PopupMenuItem::new(tr(
-                                                    locale,
-                                                    "Preview changes",
-                                                ))
-                                                .on_click(move |_, _, cx| {
-                                                    let _ = preview_owner.update(cx, |view, cx| {
-                                                        view.open_sidebar_commit_file(
-                                                            &preview_key,
-                                                            ticket,
-                                                            &preview_comparison,
-                                                            index,
-                                                            false,
-                                                            cx,
-                                                        );
-                                                    });
-                                                }),
-                                            );
-                                            if status != "A" {
-                                                let original_owner = menu_owner.clone();
-                                                let original_key = menu_key.clone();
-                                                let original_comparison = menu_comparison.clone();
-                                                menu = menu.item(
-                                                    gpui_kit::component::menu::PopupMenuItem::new(tr(
-                                                        locale,
-                                                        "Open committed source-side original as a read-only tab",
-                                                    ))
-                                                    .on_click(move |_, _, cx| {
-                                                        let _ = original_owner.update(cx, |view, cx| {
-                                                            view.open_sidebar_commit_file(
-                                                                &original_key,
-                                                                ticket,
-                                                                &original_comparison,
-                                                                index,
-                                                                true,
-                                                                cx,
-                                                            );
-                                                        });
-                                                    }),
-                                                );
-                                            }
-                                            let resolved = working_relative.as_ref().and_then(|rel| {
-                                                let entity = menu_owner.upgrade()?;
-                                                let view = entity.read(cx);
-                                                let path = alera_gpui_desktop::git_branch_compare::resolve_compared_worktree_file(
-                                                    view.model.root(),
-                                                    &menu_root,
-                                                    rel,
-                                                )?;
-                                                let workspace_root = dunce::canonicalize(view.model.root()).ok()?;
-                                                let workspace_rel = path.strip_prefix(&workspace_root).ok()?.to_path_buf();
-                                                Some((path, workspace_rel))
-                                            });
-                                            if let Some((_, workspace_rel)) = resolved {
-                                                let open_owner = menu_owner.clone();
-                                                let open_key = menu_key.clone();
-                                                let open_comparison = menu_comparison.clone();
-                                                let open_root = menu_root.clone();
-                                                let open_rel = working_relative.clone();
-                                                menu = menu.separator().item(
-                                                    gpui_kit::component::menu::PopupMenuItem::new(tr(
-                                                        locale,
-                                                        "Open File",
-                                                    ))
-                                                    .on_click(move |_, _, cx| {
-                                                        let _ = open_owner.update(cx, |view, cx| {
-                                                            if !open_key.matches_context(view)
-                                                                || !view
-                                                                    .git_sidebar_commit_inspector
-                                                                    .snapshot(&open_key, ticket)
-                                                                    .is_some_and(|current| {
-                                                                        Arc::ptr_eq(&current.comparison, &open_comparison)
-                                                                    })
-                                                            {
-                                                                return;
-                                                            }
-                                                            let Some(rel) = open_rel.as_deref() else { return; };
-                                                            let Some(path) = alera_gpui_desktop::git_branch_compare::resolve_compared_worktree_file(
-                                                                view.model.root(),
-                                                                &open_root,
-                                                                rel,
-                                                            ) else {
-                                                                view.model.set_status("Worktree file is missing or cannot be opened; no Git original was modified");
-                                                                cx.notify();
-                                                                return;
-                                                            };
-                                                            if view.open_main_working_editor_path(&path, cx).is_ok() {
-                                                                view.persist_session();
-                                                            }
-                                                            cx.notify();
-                                                        });
-                                                    }),
-                                                );
-                                                let beside_owner = menu_owner.clone();
-                                                let beside_key = menu_key.clone();
-                                                let beside_comparison = menu_comparison.clone();
-                                                let beside_root = menu_root.clone();
-                                                let beside_rel = working_relative.clone();
-                                                menu = menu.item(
-                                                    gpui_kit::component::menu::PopupMenuItem::new(tr(
-                                                        locale,
-                                                        "Open in Other Pane",
-                                                    ))
-                                                    .on_click(move |_, window, cx| {
-                                                        let _ = beside_owner.update(cx, |view, cx| {
-                                                            if !beside_key.matches_context(view)
-                                                                || !view
-                                                                    .git_sidebar_commit_inspector
-                                                                    .snapshot(&beside_key, ticket)
-                                                                    .is_some_and(|current| {
-                                                                        Arc::ptr_eq(&current.comparison, &beside_comparison)
-                                                                    })
-                                                            {
-                                                                return;
-                                                            }
-                                                            let Some(rel) = beside_rel.as_deref() else { return; };
-                                                            let Some(path) = alera_gpui_desktop::git_branch_compare::resolve_compared_worktree_file(
-                                                                view.model.root(),
-                                                                &beside_root,
-                                                                rel,
-                                                            ) else {
-                                                                view.model.set_status("Worktree file is missing or cannot be opened; no Git original was modified");
-                                                                cx.notify();
-                                                                return;
-                                                            };
-                                                            if view.open_file_beside(&path, window, cx) {
-                                                                view.persist_session();
-                                                            }
-                                                            cx.notify();
-                                                        });
-                                                    }),
-                                                );
-                                                let history_owner = menu_owner.clone();
-                                                let history_key = menu_key.clone();
-                                                let history_comparison = menu_comparison.clone();
-                                                menu = menu.item(
-                                                    gpui_kit::component::menu::PopupMenuItem::new(tr(
-                                                        locale,
-                                                        "View File History",
-                                                    ))
-                                                    .on_click(move |_, _, cx| {
-                                                        let _ = history_owner.update(cx, |view, cx| {
-                                                            if !history_key.matches_context(view)
-                                                                || !view
-                                                                    .git_sidebar_commit_inspector
-                                                                    .snapshot(&history_key, ticket)
-                                                                    .is_some_and(|current| {
-                                                                        Arc::ptr_eq(&current.comparison, &history_comparison)
-                                                                    })
-                                                            {
-                                                                return;
-                                                            }
-                                                            view.right_sidebar_view = RightSidebarView::Git;
-                                                            view.right_sidebar_visible = true;
-                                                            view.save_sidebar_layout(cx);
-                                                            view.open_git_change_file_history(&workspace_rel, cx);
-                                                        });
-                                                    }),
-                                                );
-                                            }
-                                            menu
-                                        })
-                                }).collect::<Vec<_>>()
-                        })
-                    ).track_scroll(&entry.scroll).h(px(COMPARED_FILE_ROW_HEIGHT * count.min(5) as f32)).w_full().flex_shrink_0()
-                );
+                    });
+                }));
             }
+            let owner = owner.clone();
+            menu.item(PopupMenuItem::new(tr(locale, "View File History")).on_click(move |_, _, cx| {
+                let _ = owner.update(cx, |view, cx| {
+                    if view.workspace_generation == generation { view.open_git_change_file_history(&inside, cx); }
+                });
+            }))
         }
-        panel.into_any_element()
     }
+}
+
+const COMMIT_HEIGHT: f32 = 28.;
+const META_HEIGHT: f32 = 20.;
+const NOTE_HEIGHT: f32 = 26.;
+const FILE_HEIGHT: f32 = 24.;
+const OPEN_ALL_HEIGHT: f32 = 26.;
+
+#[derive(Clone, Copy)]
+enum SidebarRow {
+    /// Position in the graph projection: a commit or a tracking boundary.
+    Entry(usize),
+    Meta(usize),
+    Note(usize),
+    File { commit: usize, file: usize },
+    OpenAll(usize),
+}
+
+impl SidebarRow {
+    fn height(self) -> f32 {
+        match self {
+            Self::Entry(_) => COMMIT_HEIGHT,
+            Self::Meta(_) => META_HEIGHT,
+            Self::Note(_) => NOTE_HEIGHT,
+            Self::File { .. } => FILE_HEIGHT,
+            Self::OpenAll(_) => OPEN_ALL_HEIGHT,
+        }
+    }
+}
+
+/// Rows below an expanded commit share Classic's indent and darker surface.
+fn details_row(id: impl Into<gpui::ElementId>) -> gpui::Stateful<gpui::Div> {
+    div().id(id).w_full().min_w_0().pl(px(40.)).pr(px(8.)).flex().items_center().gap(px(6.)).bg(rgb(TOOLBAR))
+}
+
+fn label_small(color: u32) -> gpui::Div {
+    div().text_size(px(10.)).line_height(px(14.)).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(color))
+}
+
+fn slash_path(path: &Path) -> String { path.to_string_lossy().replace('\\', "/") }
+
+/// Classic's single-line budget: badges may shrink to 40px and are dropped one
+/// at a time before the subject falls below 48px.
+fn badge_budget(row_width: f32, lanes_width: f32, count: usize) -> (usize, f32) {
+    let fixed = lanes_width + 4. + 14. + 4. + 48. + 30.;
+    for visible in (1..=count.min(2)).rev() {
+        let mut reserved = fixed + visible as f32 * 4.;
+        if count > visible { reserved += 4. + 24.; }
+        let width = (row_width - reserved) / visible as f32;
+        if width >= 40. { return (visible, width.min(160.)); }
+    }
+    (0, 0.)
 }
 
 #[cfg(test)]
@@ -553,17 +532,17 @@ mod tests {
         let mut inspector = SidebarCommitInspector::default();
         let a = key("a");
         let b = key("b");
-        assert!(inspector.insert(a.clone(), "a".into()));
+        assert!(inspector.insert(a.clone()));
         let first = inspector.start_next("fixture".into()).unwrap();
-        assert!(inspector.insert(b.clone(), "b".into()));
+        assert!(inspector.insert(b.clone()));
         assert!(inspector.expanded("a") && inspector.expanded("b"));
         assert!(inspector.start_next("fixture".into()).is_none());
         assert!(inspector.remove(&a, first.ticket));
         assert!(first.cancelled.load(CancelOrdering::Acquire));
-        assert!(inspector.insert(a.clone(), "reopened".into()));
+        assert!(inspector.insert(a.clone()));
         assert!(inspector.start_next("fixture".into()).is_none());
         assert!(inspector.finish(&first, Err("old result".into()), true));
-        assert!(inspector.snapshot(&a, first.ticket).is_none());
+        assert!(loaded(&inspector,&a,first.ticket).is_none());
         let second = inspector.start_next("fixture".into()).unwrap();
         assert_eq!(second.key, b);
         assert!(!inspector.finish(&first, Err("duplicate".into()), true));
@@ -574,8 +553,12 @@ mod tests {
         assert!(inspector.expanded("b"));
         inspector.close();
         assert!(third.cancelled.load(CancelOrdering::Acquire));
-        assert!(!inspector.has_open());
+        assert!(inspector.entries.is_empty());
         assert!(inspector.finish(&third, Err("stale".into()), false));
+    }
+
+    fn loaded<'a>(inspector: &'a SidebarCommitInspector, key: &SidebarCommitKey, ticket: u64) -> Option<&'a SidebarCommitSnapshot> {
+        inspector.entries.iter().find(|entry| &entry.key == key && entry.ticket == ticket)?.result.as_ref()?.as_ref().ok()
     }
 
     fn fixture_snapshot(oid: &str) -> SidebarCommitSnapshot {
@@ -597,16 +580,16 @@ mod tests {
         let mut inspector=SidebarCommitInspector::default();
         let key=key("a");
         let snapshot=fixture_snapshot("a");
-        assert!(inspector.insert(key.clone(),"a".into()));
+        assert!(inspector.insert(key.clone()));
         let job=inspector.start_next("fixture".into()).unwrap();
         assert!(inspector.finish(&job,Ok(snapshot.clone()),true));
         assert!(inspector.remove(&key,job.ticket));
         assert_eq!(inspector.cached.len(),1);
-        assert!(inspector.insert(key.clone(),"a".into()));
+        assert!(inspector.insert(key.clone()));
         let entry=inspector.entries.first().unwrap();
         assert_ne!(entry.ticket,job.ticket);
         assert!(Arc::ptr_eq(&entry.result.as_ref().unwrap().as_ref().unwrap().comparison,&snapshot.comparison));
-        assert!(inspector.snapshot(&key,job.ticket).is_none());
+        assert!(loaded(&inspector,&key,job.ticket).is_none());
         assert!(inspector.start_next("fixture".into()).is_none());
         inspector.close();
         assert!(inspector.cached.is_empty());
@@ -617,11 +600,11 @@ mod tests {
         let mut inspector=SidebarCommitInspector::default();
         let a=key("a"); let b=key("b"); let c=key("c");
         let snapshot=fixture_snapshot("a");
-        inspector.insert(a.clone(),"a".into());
+        inspector.insert(a.clone());
         let first=inspector.start_next("fixture".into()).unwrap();
         assert!(inspector.finish(&first,Ok(snapshot.clone()),true));
-        inspector.insert(b.clone(),"b".into());
-        inspector.insert(c.clone(),"c".into());
+        inspector.insert(b.clone());
+        inspector.insert(c.clone());
         let pending=inspector.start_next("fixture".into()).unwrap();
         assert_eq!(pending.key,b);
         inspector.prepare_refresh(1,Some("nested"));
@@ -632,8 +615,8 @@ mod tests {
         assert!(!inspector.expanded("c"));
         let a_new=SidebarCommitKey{history_request:3,..a.clone()};
         let a_entry=inspector.entries.iter().find(|entry|entry.key==a_new).unwrap();
-        assert!(Arc::ptr_eq(&inspector.snapshot(&a_new,a_entry.ticket).unwrap().comparison,&snapshot.comparison));
-        assert!(inspector.snapshot(&a,first.ticket).is_none());
+        assert!(Arc::ptr_eq(&loaded(&inspector,&a_new,a_entry.ticket).unwrap().comparison,&snapshot.comparison));
+        assert!(loaded(&inspector,&a,first.ticket).is_none());
         let next=inspector.start_next("fixture".into()).unwrap();
         assert_eq!(next.key.oid,"b");
         assert_eq!(next.key.history_request,3);
@@ -643,7 +626,7 @@ mod tests {
         inspector.reconcile_history(1,4,Some("nested"),["b"].into_iter(),true);
         assert!(inspector.cached.is_empty());
         inspector.prepare_refresh(1,None);
-        assert!(!inspector.has_open());
+        assert!(inspector.entries.is_empty());
         assert!(next.cancelled.load(CancelOrdering::Acquire));
     }
 
@@ -673,12 +656,12 @@ mod tests {
     fn expansion_budget_is_explicit_and_does_not_evict_open_commits() {
         let mut inspector = SidebarCommitInspector::default();
         for index in 0..MAX_EXPANDED_COMMITS {
-            assert!(inspector.insert(key(&index.to_string()), String::new()));
+            assert!(inspector.insert(key(&index.to_string())));
         }
-        assert!(!inspector.insert(key("overflow"), String::new()));
+        assert!(!inspector.insert(key("overflow")));
         assert!(inspector.expanded("0"));
         let oldest = inspector.entries.last().unwrap().ticket;
         assert!(inspector.remove(&key("0"), oldest));
-        assert!(inspector.insert(key("overflow"), String::new()));
+        assert!(inspector.insert(key("overflow")));
     }
 }

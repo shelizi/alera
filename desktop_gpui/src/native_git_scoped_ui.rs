@@ -1008,7 +1008,7 @@ impl Workbench {
                         .on_click(cx.listener(move |view,_,_,cx| view.open_scoped_git_original(original.clone(),ticket,filter_revision,cx))));
                 }
                 if area.can_stage() || area.can_unstage() {
-                    item = item.child(native_components::compact_action(format!("{id}-action"),tr(locale,if area.can_stage(){"Stage"}else{"Unstage"}),enabled)
+                    item = item.child(native_components::compact_action(format!("{id}-action"),tr(locale,if area.can_stage(){"Stage (Git)"}else{"Unstage"}),enabled)
                         .on_click(cx.listener(move |view,_,_,cx| {
                             if !view.scoped_git.visible_row_is_current(&row,ticket,filter_revision) { return; }
                             let action = if area.can_stage() { ScopedAction::Stage(vec![row.clone()]) } else { ScopedAction::Unstage(vec![row.clone()]) };

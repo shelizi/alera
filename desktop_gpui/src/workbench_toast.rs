@@ -94,7 +94,7 @@ const FAILURES: &[&str] = &[
     "not synchronized", "not confirmed", "not applied", "not closed", " blocked", "Blocked ",
     "no longer", "unsupported", "interrupted", "unverified", "outcome unknown", "missing",
     "stopped:", "Host offline", "not found", "saved state retained",
-    "rejected", "partially updated", "but not selected", "could not", "workspace list:",
+    "rejected", "aborted", "partially updated", "but not selected", "could not", "workspace list:",
 ];
 const GUIDANCE: &[&str] = &[
     "Save ", "Finish ", "Select ", "Close ", "Wait ", "Choose ", "Enter ", "Click ", "Return ",
@@ -103,8 +103,8 @@ const GUIDANCE: &[&str] = &[
 ];
 const SUCCESS_STARTS: &[&str] = &[
     "Added ", "Applied ", "Committed ", "Copied", "Created ", "Cut ", "Deleted ",
-    "Checked out ", "Discarded ", "Fast-forwarded ", "Fetched ", "Imported ", "Merged ", "Moved ", "Permanently deleted ", "Pinned ",
-    "Published ", "Pulled ", "Pushed ", "Renamed ", "Restored ", "Staged ", "Stashed ",
+    "Checked out ", "Cherry-picked ", "Discarded ", "Dropped ", "Fast-forwarded ", "Fetched ", "Imported ", "Merged ", "Moved ", "Permanently deleted ", "Pinned ",
+    "Published ", "Pulled ", "Pushed ", "Rebased ", "Renamed ", "Reset to ", "Reverted ", "Restored ", "Staged ", "Stashed ",
     "Switched to ", "Synced ", "Unstaged ",
 ];
 const SUCCESS_PARTS: &[&str] = &[

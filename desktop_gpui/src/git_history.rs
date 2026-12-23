@@ -936,7 +936,7 @@ impl GitHistorySnapshot {
         let requested = if options.max_commits == 0 {
             MAX_HISTORY
         } else {
-            options.max_commits.clamp(MAX_HISTORY, MAX_HISTORY_PAGE)
+            options.max_commits.min(MAX_HISTORY_PAGE)
         };
         let unfiltered = filter.is_none() && search.is_none();
         // File renames and full-message searches need the original objects.

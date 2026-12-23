@@ -53,7 +53,7 @@ impl Default for GitSidebarOptions {
         Self {
             filter: String::new(),
             grouping: GitSidebarGroupMode::ByArea,
-            view: GitSidebarViewMode::Flat,
+            view: GitSidebarViewMode::Tree,
             collapsed_sections: BTreeSet::new(),
             collapsed_folders: BTreeSet::new(),
         }
@@ -99,29 +99,104 @@ pub struct GitSidebarLayout {
     pub total: usize,
 }
 
-/// Section bulk actions are based on the unfiltered Git snapshot, matching
-/// Classic's section counts even when a search hides some file rows.
+/// What Stage, Unstage and Discard cover for one row, folder or section.
+/// Folders and sections use the unfiltered Git snapshot, matching Classic's
+/// counts even when a search hides some file rows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct GitSidebarSectionActions {
+pub struct GitChangeActions {
     pub stage: Vec<PathBuf>,
     pub unstage: Vec<PathBuf>,
+    pub discard: GitDiscardSelection,
 }
 
-pub fn section_actions(all: &[GitChangeRow], section: SectionKey) -> GitSidebarSectionActions {
-    let mut actions = GitSidebarSectionActions::default();
-    for row in all.iter().filter(|row| belongs(row, section)) {
+/// Tracked files return to the index; untracked files leave the working tree.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GitDiscardSelection {
+    pub tracked: Vec<PathBuf>,
+    pub untracked: Vec<PathBuf>,
+}
+
+impl GitDiscardSelection {
+    pub fn len(&self) -> usize {
+        self.tracked.len() + self.untracked.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+pub fn change_actions<'a>(rows: impl IntoIterator<Item = &'a GitChangeRow>) -> GitChangeActions {
+    let mut actions = GitChangeActions::default();
+    for row in rows {
         if row.area.can_stage() {
             actions.stage.push(row.relative.clone());
         }
         if row.area.can_unstage() {
             actions.unstage.push(row.relative.clone());
         }
+        match row.area {
+            GitChangeArea::Changes => actions.discard.tracked.push(row.relative.clone()),
+            GitChangeArea::Untracked => actions.discard.untracked.push(row.relative.clone()),
+            GitChangeArea::Conflicts | GitChangeArea::Staged => {}
+        }
     }
-    actions.stage.sort();
-    actions.stage.dedup();
-    actions.unstage.sort();
-    actions.unstage.dedup();
+    for paths in [&mut actions.stage, &mut actions.unstage, &mut actions.discard.tracked, &mut actions.discard.untracked] {
+        paths.sort();
+        paths.dedup();
+    }
     actions
+}
+
+pub fn section_actions(all: &[GitChangeRow], section: SectionKey) -> GitChangeActions {
+    change_actions(all.iter().filter(|row| belongs(row, section)))
+}
+
+pub fn folder_actions(all: &[GitChangeRow], (section, folder): &FolderKey) -> GitChangeActions {
+    change_actions(all.iter().filter(|row| belongs(row, *section) && row.relative.starts_with(folder)))
+}
+
+/// Every folder that Collapse All closes, in every section.
+pub fn folder_keys(mode: GitSidebarGroupMode, all: &[GitChangeRow]) -> BTreeSet<FolderKey> {
+    all.iter()
+        .flat_map(|row| {
+            let section = (mode == GitSidebarGroupMode::ByArea).then_some(row.area);
+            ancestor_folders(&row.relative).into_iter().map(move |folder| (section, folder))
+        })
+        .collect()
+}
+
+/// Byte ranges of `text` that a filter matched: the whole text where it occurs,
+/// otherwise its characters in order. `None` means the filter does not match.
+pub fn filter_match_ranges(text: &str, query: &str) -> Option<Vec<std::ops::Range<usize>>> {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() {
+        return Some(Vec::new());
+    }
+    let same = |left: char, right: char| left == right || left.to_lowercase().eq(std::iter::once(right));
+    let chars = text.char_indices().collect::<Vec<_>>();
+    let wanted = needle.chars().collect::<Vec<_>>();
+    let end = |index: usize| chars.get(index).map_or(text.len(), |(offset, _)| *offset);
+    let direct = (0..chars.len())
+        .filter(|&start| start + wanted.len() <= chars.len())
+        .find(|&start| wanted.iter().zip(&chars[start..]).all(|(want, (_, ch))| same(*ch, *want)));
+    if let Some(start) = direct {
+        return Some(vec![chars[start].0..end(start + wanted.len())]);
+    }
+    let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut next = wanted.iter().peekable();
+    for (index, (offset, ch)) in chars.iter().enumerate() {
+        let Some(want) = next.peek() else { break };
+        if !same(*ch, **want) {
+            continue;
+        }
+        next.next();
+        match ranges.last_mut() {
+            Some(last) if last.end == *offset => last.end = end(index + 1),
+            _ => ranges.push(*offset..end(index + 1)),
+        }
+    }
+    next.peek().is_none().then_some(ranges)
 }
 
 impl GitSidebarLayout {
@@ -181,11 +256,7 @@ fn belongs(change: &GitChangeRow, section: SectionKey) -> bool {
 }
 
 fn matches_filter(change: &GitChangeRow, filter: &str) -> bool {
-    change
-        .relative
-        .to_string_lossy()
-        .to_lowercase()
-        .contains(filter)
+    filter.is_empty() || filter_match_ranges(&change.relative.to_string_lossy().replace('\\', "/"), filter).is_some()
 }
 
 fn ancestor_folders(path: &Path) -> Vec<PathBuf> {
@@ -500,5 +571,42 @@ mod tests {
         assert_eq!(unified.stage.len(), 3);
         assert_eq!(unified.unstage.len(), 1);
         assert!(!unified.stage.contains(&PathBuf::from("src/conflict.rs")));
+    }
+
+    #[test]
+    fn discard_covers_unstaged_and_untracked_but_never_staged_or_conflicted_files() {
+        let discard = section_actions(&sample(), None).discard;
+        assert_eq!(discard.tracked, [PathBuf::from("src/ui/main.rs"), PathBuf::from("src/utils/mod.rs")]);
+        assert_eq!(discard.untracked.len(), 1);
+        assert!(!discard.tracked.contains(&PathBuf::from("src/conflict.rs")));
+    }
+
+    #[test]
+    fn folder_actions_stay_in_their_section_and_below_the_folder() {
+        let all = sample();
+        let changes = folder_actions(&all, &(Some(GitChangeArea::Changes), "src/ui".into()));
+        assert_eq!(changes.stage, [PathBuf::from("src/ui/main.rs")]);
+        assert!(changes.unstage.is_empty());
+        let staged = folder_actions(&all, &(Some(GitChangeArea::Staged), "src/ui".into()));
+        assert_eq!(staged.unstage, [PathBuf::from("src/ui/main.rs")]);
+        assert!(staged.discard.is_empty());
+    }
+
+    #[test]
+    fn collapse_all_lists_every_ancestor_folder_per_section() {
+        let all = [file(GitChangeArea::Staged, "a/b/c.rs"), file(GitChangeArea::Changes, "a/d.rs")];
+        let grouped = folder_keys(GitSidebarGroupMode::ByArea, &all);
+        assert_eq!(grouped.len(), 3);
+        assert!(grouped.contains(&(Some(GitChangeArea::Staged), "a/b".into())));
+        assert_eq!(folder_keys(GitSidebarGroupMode::Unified, &all).len(), 2);
+    }
+
+    #[test]
+    fn a_filter_prefers_a_direct_match_and_falls_back_to_characters_in_order() {
+        assert_eq!(filter_match_ranges("src/Main.rs", "main"), Some(vec![4..8]));
+        assert_eq!(filter_match_ranges("src/main.rs", "smr"), Some(vec![0..1, 4..5, 9..10]));
+        assert_eq!(filter_match_ranges("文件/a.txt", "a.t"), Some(vec![7..10]));
+        assert_eq!(filter_match_ranges("main.rs", "xyz"), None);
+        assert_eq!(filter_match_ranges("main.rs", " "), Some(vec![]));
     }
 }

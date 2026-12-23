@@ -1,0 +1,422 @@
+# Source Control panel, its menus and its results.
+_version: 2
+"Discard":
+  en: "Discard"
+  zh-TW: "捨棄"
+  zh-CN: "丢弃"
+  ja: "破棄"
+"Unstage":
+  en: "Unstage"
+  zh-TW: "取消暫存"
+  zh-CN: "取消暂存"
+  ja: "ステージ解除"
+"Collapse":
+  en: "Collapse"
+  zh-TW: "收合"
+  zh-CN: "折叠"
+  ja: "折りたたむ"
+"Expand":
+  en: "Expand"
+  zh-TW: "展開"
+  zh-CN: "展开"
+  ja: "展開"
+"Stage Selected":
+  en: "Stage Selected"
+  zh-TW: "暫存所選項目"
+  zh-CN: "暂存所选项"
+  ja: "選択項目をステージ"
+"Unstage Selected":
+  en: "Unstage Selected"
+  zh-TW: "取消暫存所選項目"
+  zh-CN: "取消暂存所选项"
+  ja: "選択項目のステージを解除"
+"Discard Selected":
+  en: "Discard Selected"
+  zh-TW: "捨棄所選項目"
+  zh-CN: "丢弃所选项"
+  ja: "選択項目を破棄"
+"Copy Relative Path":
+  en: "Copy Relative Path"
+  zh-TW: "複製相對路徑"
+  zh-CN: "复制相对路径"
+  ja: "相対パスをコピー"
+"Discard All":
+  en: "Discard All"
+  zh-TW: "全部捨棄"
+  zh-CN: "全部丢弃"
+  ja: "すべて破棄"
+"Sync":
+  en: "Sync"
+  zh-TW: "同步"
+  zh-CN: "同步"
+  ja: "同期"
+"Stash":
+  en: "Stash"
+  zh-TW: "Stash"
+  zh-CN: "Stash"
+  ja: "Stash"
+"Stash Pop":
+  en: "Stash Pop"
+  zh-TW: "套用 Stash"
+  zh-CN: "应用 Stash"
+  ja: "Stash を適用"
+"Show Flat List":
+  en: "Show Flat List"
+  zh-TW: "顯示平面清單"
+  zh-CN: "显示平铺列表"
+  ja: "フラットリストを表示"
+"Show Tree":
+  en: "Show Tree"
+  zh-TW: "顯示樹狀檢視"
+  zh-CN: "显示树状视图"
+  ja: "ツリー表示"
+"Show All Changes":
+  en: "Show All Changes"
+  zh-TW: "顯示所有變更"
+  zh-CN: "显示所有变更"
+  ja: "すべての変更を表示"
+"Group By Staged State":
+  en: "Group By Staged State"
+  zh-TW: "依暫存狀態分組"
+  zh-CN: "按暂存状态分组"
+  ja: "ステージ状態でグループ化"
+"Expand All":
+  en: "Expand All"
+  zh-TW: "全部展開"
+  zh-CN: "全部展开"
+  ja: "すべて展開"
+"Collapse All":
+  en: "Collapse All"
+  zh-TW: "全部收合"
+  zh-CN: "全部折叠"
+  ja: "すべて折りたたむ"
+"Source Control Actions":
+  en: "Source Control Actions"
+  zh-TW: "原始碼控制操作"
+  zh-CN: "源代码控制操作"
+  ja: "ソース管理の操作"
+"Message":
+  en: "Message"
+  zh-TW: "訊息"
+  zh-CN: "消息"
+  ja: "メッセージ"
+"Filter files...":
+  en: "Filter files..."
+  zh-TW: "篩選檔案…"
+  zh-CN: "筛选文件…"
+  ja: "ファイルを絞り込み…"
+"Stage (Git)":
+  en: "Stage"
+  zh-TW: "暫存"
+  zh-CN: "暂存"
+  ja: "ステージ"
+"Commit & Push":
+  en: "Commit & Push"
+  zh-TW: "提交並推送"
+  zh-CN: "提交并推送"
+  ja: "コミットしてプッシュ"
+"Commit & Sync":
+  en: "Commit & Sync"
+  zh-TW: "提交並同步"
+  zh-CN: "提交并同步"
+  ja: "コミットして同期"
+"Commit Amend":
+  en: "Commit Amend"
+  zh-TW: "修改上次提交"
+  zh-CN: "修改上次提交"
+  ja: "直前のコミットを修正"
+"Pull":
+  en: "Pull"
+  zh-TW: "拉取"
+  zh-CN: "拉取"
+  ja: "プル"
+"Amend Commit":
+  en: "Amend Commit"
+  zh-TW: "修改上次提交"
+  zh-CN: "修改上次提交"
+  ja: "直前のコミットを修正"
+"Amend":
+  en: "Amend"
+  zh-TW: "修改"
+  zh-CN: "修改"
+  ja: "修正"
+"Changes":
+  en: "Changes"
+  zh-TW: "變更"
+  zh-CN: "更改"
+  ja: "変更"
+"Staged":
+  en: "Staged"
+  zh-TW: "已暫存"
+  zh-CN: "已暂存"
+  ja: "ステージ済み"
+"Unstaged":
+  en: "Unstaged"
+  zh-TW: "未暫存"
+  zh-CN: "未暂存"
+  ja: "未ステージ"
+"Untracked":
+  en: "Untracked"
+  zh-TW: "未追蹤"
+  zh-CN: "未跟踪"
+  ja: "未追跡"
+"Discard All Changes?":
+  en: "Discard All Changes?"
+  zh-TW: "捨棄所有變更？"
+  zh-CN: "丢弃所有更改？"
+  ja: "すべての変更を破棄しますか？"
+"Discard Changes?":
+  en: "Discard Changes?"
+  zh-TW: "捨棄變更？"
+  zh-CN: "丢弃更改？"
+  ja: "変更を破棄しますか？"
+"This discards {count} unstaged and untracked file(s) in this workspace.":
+  en: "This discards {count} unstaged and untracked file(s) in this workspace."
+  zh-TW: "這會捨棄此工作區中 {count} 個未暫存與未追蹤的檔案。"
+  zh-CN: "这会丢弃此工作区中 {count} 个未暂存和未跟踪的文件。"
+  ja: "このワークスペースの未ステージおよび未追跡のファイル {count} 件を破棄します。"
+"This discards the changes in \"{target}\".":
+  en: "This discards the changes in \"{target}\"."
+  zh-TW: "這會捨棄「{target}」的變更。"
+  zh-CN: "这会丢弃“{target}”的更改。"
+  ja: "「{target}」の変更を破棄します。"
+"This discards {count} unstaged and untracked file(s) in \"{target}\".":
+  en: "This discards {count} unstaged and untracked file(s) in \"{target}\"."
+  zh-TW: "這會捨棄「{target}」中 {count} 個未暫存與未追蹤的檔案。"
+  zh-CN: "这会丢弃“{target}”中 {count} 个未暂存和未跟踪的文件。"
+  ja: "「{target}」の未ステージおよび未追跡のファイル {count} 件を破棄します。"
+"Edits to tracked files cannot be recovered. Staged changes are kept.":
+  en: "Edits to tracked files cannot be recovered. Staged changes are kept."
+  zh-TW: "已追蹤檔案的修改無法復原。已暫存的變更會保留。"
+  zh-CN: "已跟踪文件的修改无法恢复。已暂存的更改会保留。"
+  ja: "追跡中のファイルの編集は元に戻せません。ステージ済みの変更は残ります。"
+"Untracked files move to the Recycle Bin.":
+  en: "Untracked files move to the Recycle Bin."
+  zh-TW: "未追蹤的檔案會移到資源回收筒。"
+  zh-CN: "未跟踪的文件会移到回收站。"
+  ja: "未追跡のファイルはごみ箱に移動します。"
+"{count} files":
+  en: "{count} files"
+  zh-TW: "{count} 個檔案"
+  zh-CN: "{count} 个文件"
+  ja: "{count} 個のファイル"
+"{count} selected files":
+  en: "{count} selected files"
+  zh-TW: "{count} 個選取的檔案"
+  zh-CN: "{count} 个选中的文件"
+  ja: "選択した {count} 個のファイル"
+"{count} Selected":
+  en: "{count} Selected"
+  zh-TW: "已選取 {count} 個"
+  zh-CN: "已选择 {count} 个"
+  ja: "{count} 個選択中"
+"Git change list changed; refresh before continuing":
+  en: "Git change list changed; refresh before continuing"
+  zh-TW: "Git 變更清單已更新，請重新整理後再繼續"
+  zh-CN: "Git 更改列表已更新，请刷新后再继续"
+  ja: "Git の変更リストが更新されました。更新してから続行してください"
+"Paste into Selected Folder":
+  en: "Paste into Selected Folder"
+  zh-TW: "貼到選取的資料夾"
+  zh-CN: "粘贴到所选文件夹"
+  ja: "選択したフォルダーに貼り付け"
+"Paste into Containing Folder":
+  en: "Paste into Containing Folder"
+  zh-TW: "貼到所在資料夾"
+  zh-CN: "粘贴到所在文件夹"
+  ja: "このファイルのフォルダーに貼り付け"
+"Open Git Original":
+  en: "Open Git Original"
+  zh-TW: "開啟 Git 原始版本"
+  zh-CN: "打开 Git 原始版本"
+  ja: "Git の元の内容を開く"
+"Open in External Editor":
+  en: "Open in External Editor"
+  zh-TW: "在外部編輯器中開啟"
+  zh-CN: "在外部编辑器中打开"
+  ja: "外部エディターで開く"
+"Open Changes in Zed":
+  en: "Open Changes in Zed"
+  zh-TW: "在 Zed 中開啟變更"
+  zh-CN: "在 Zed 中打开更改"
+  ja: "変更を Zed で開く"
+"Open Changes in VS Code":
+  en: "Open Changes in VS Code"
+  zh-TW: "在 VS Code 中開啟變更"
+  zh-CN: "在 VS Code 中打开更改"
+  ja: "変更を VS Code で開く"
+"Added to .gitignore":
+  en: "Added to .gitignore"
+  zh-TW: "已加入 .gitignore"
+  zh-CN: "已添加到 .gitignore"
+  ja: ".gitignore に追加しました"
+"No files match the current filter":
+  en: "No files match the current filter"
+  zh-TW: "沒有符合目前篩選條件的檔案"
+  zh-CN: "没有符合当前筛选条件的文件"
+  ja: "現在のフィルターに一致するファイルはありません"
+"Generating with AI":
+  en: "Generating with AI"
+  zh-TW: "正在使用 AI 產生"
+  zh-CN: "正在使用 AI 生成"
+  ja: "AI で生成中"
+"Abort Merge?":
+  en: "Abort Merge?"
+  zh-TW: "中止合併？"
+  zh-CN: "中止合并？"
+  ja: "マージを中止しますか？"
+"Aborting restores the repository to its pre-merge state.":
+  en: "Aborting restores the repository to its pre-merge state."
+  zh-TW: "中止後，儲存庫會回到合併前的狀態。"
+  zh-CN: "中止后，仓库会恢复到合并前的状态。"
+  ja: "中止すると、リポジトリはマージ前の状態に戻ります。"
+"ahead {count}":
+  en: "ahead {count}"
+  zh-TW: "領先 {count}"
+  zh-CN: "领先 {count}"
+  ja: "{count} 先行"
+"behind {count}":
+  en: "behind {count}"
+  zh-TW: "落後 {count}"
+  zh-CN: "落后 {count}"
+  ja: "{count} 遅れ"
+"first {count} files":
+  en: "first {count} files"
+  zh-TW: "僅顯示前 {count} 個檔案"
+  zh-CN: "仅显示前 {count} 个文件"
+  ja: "先頭 {count} 件のみ"
+"conflicts":
+  en: "conflicts"
+  zh-TW: "有衝突"
+  zh-CN: "有冲突"
+  ja: "競合あり"
+"merging":
+  en: "merging"
+  zh-TW: "合併中"
+  zh-CN: "合并中"
+  ja: "マージ中"
+"staging":
+  en: "staging"
+  zh-TW: "暫存中"
+  zh-CN: "暂存中"
+  ja: "ステージ中"
+"unstaging":
+  en: "unstaging"
+  zh-TW: "取消暫存中"
+  zh-CN: "取消暂存中"
+  ja: "ステージ解除中"
+"discarding":
+  en: "discarding"
+  zh-TW: "捨棄中"
+  zh-CN: "丢弃中"
+  ja: "破棄中"
+"committing":
+  en: "committing"
+  zh-TW: "提交中"
+  zh-CN: "提交中"
+  ja: "コミット中"
+"committing and pushing":
+  en: "committing and pushing"
+  zh-TW: "提交並推送中"
+  zh-CN: "提交并推送中"
+  ja: "コミットしてプッシュ中"
+"committing and syncing":
+  en: "committing and syncing"
+  zh-TW: "提交並同步中"
+  zh-CN: "提交并同步中"
+  ja: "コミットして同期中"
+"amending":
+  en: "amending"
+  zh-TW: "修改提交中"
+  zh-CN: "修改提交中"
+  ja: "コミットを修正中"
+"fetching":
+  en: "fetching"
+  zh-TW: "擷取中"
+  zh-CN: "获取中"
+  ja: "フェッチ中"
+"pulling":
+  en: "pulling"
+  zh-TW: "拉取中"
+  zh-CN: "拉取中"
+  ja: "プル中"
+"pushing":
+  en: "pushing"
+  zh-TW: "推送中"
+  zh-CN: "推送中"
+  ja: "プッシュ中"
+"syncing":
+  en: "syncing"
+  zh-TW: "同步中"
+  zh-CN: "同步中"
+  ja: "同期中"
+"stashing":
+  en: "stashing"
+  zh-TW: "儲藏中"
+  zh-CN: "储藏中"
+  ja: "スタッシュ中"
+"popping stash":
+  en: "popping stash"
+  zh-TW: "套用儲藏中"
+  zh-CN: "应用储藏中"
+  ja: "スタッシュを適用中"
+"checking out":
+  en: "checking out"
+  zh-TW: "切換分支中"
+  zh-CN: "切换分支中"
+  ja: "チェックアウト中"
+"Synced with upstream":
+  en: "Synced with upstream"
+  zh-TW: "已與上游同步"
+  zh-CN: "已与上游同步"
+  ja: "上流と同期しました"
+"Pull stopped with merge conflicts. Resolve them to finish the merge.":
+  en: "Pull stopped with merge conflicts. Resolve them to finish the merge."
+  zh-TW: "拉取時發生合併衝突。請解決衝突以完成合併。"
+  zh-CN: "拉取时发生合并冲突。请解决冲突以完成合并。"
+  ja: "プル中にマージの競合が発生しました。競合を解決してマージを完了してください。"
+"Pulled {0} into {1}":
+  en: "Pulled {0} into {1}"
+  zh-TW: "已將 {0} 拉取到 {1}"
+  zh-CN: "已将 {0} 拉取到 {1}"
+  ja: "{0} を {1} にプルしました"
+"Add to .gitignore refused":
+  en: "Add to .gitignore refused"
+  zh-TW: "無法加入 .gitignore"
+  zh-CN: "无法添加到 .gitignore"
+  ja: ".gitignore に追加できませんでした"
+"Unsaved editor text was not staged":
+  en: "Unsaved editor text was not staged"
+  zh-TW: "編輯器中尚未儲存的內容不會納入暫存"
+  zh-CN: "编辑器中尚未保存的内容不会纳入暂存"
+  ja: "エディターの未保存の内容はステージされていません"
+"Staged {0} selected files":
+  en: "Staged {0} selected files"
+  zh-TW: "已暫存 {0} 個檔案"
+  zh-CN: "已暂存 {0} 个文件"
+  ja: "{0} 個のファイルをステージしました"
+"Unstaged {0} selected files":
+  en: "Unstaged {0} selected files"
+  zh-TW: "已取消暫存 {0} 個檔案"
+  zh-CN: "已取消暂存 {0} 个文件"
+  ja: "{0} 個のファイルのステージを解除しました"
+"Discarded {0} file(s)":
+  en: "Discarded {0} file(s)"
+  zh-TW: "已捨棄 {0} 個檔案的變更"
+  zh-CN: "已丢弃 {0} 个文件的更改"
+  ja: "{0} 個のファイルの変更を破棄しました"
+"Committed {0}":
+  en: "Committed {0}"
+  zh-TW: "已提交 {0}"
+  zh-CN: "已提交 {0}"
+  ja: "{0} をコミットしました"
+"Committed {0} and pushed":
+  en: "Committed {0} and pushed"
+  zh-TW: "已提交 {0} 並推送"
+  zh-CN: "已提交 {0} 并推送"
+  ja: "{0} をコミットしてプッシュしました"
+"Committed {0} and synced":
+  en: "Committed {0} and synced"
+  zh-TW: "已提交 {0} 並同步"
+  zh-CN: "已提交 {0} 并同步"
+  ja: "{0} をコミットして同期しました"
