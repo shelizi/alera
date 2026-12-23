@@ -46,6 +46,15 @@ pub struct PullRequestCheck {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PullRequestChangedFile {
+    pub path: String,
+    pub additions: u64,
+    pub deletions: u64,
+    pub change_type: &'static str,
+    pub local_available: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PullRequestDetails {
     pub number: u64,
     pub repository: String,
@@ -62,15 +71,37 @@ pub struct PullRequestDetails {
     pub additions: u64,
     pub deletions: u64,
     pub changed_files: u64,
+    pub files: Vec<PullRequestChangedFile>,
     pub checks: Vec<PullRequestCheck>,
     pub compare_refs: Option<(String, String)>,
     pub compare_hint: Option<&'static str>,
 }
 
 const MAX_PR_BODY_CHARS: usize = 8000;
+const MAX_PR_FILES: usize = 50;
+const MAX_PR_FILE_PATH_CHARS: usize = 512;
 const MAX_PR_CHECKS: usize = 100;
 const MAX_CHECK_NAME_CHARS: usize = 160;
 const MAX_CHECK_URL_CHARS: usize = 1024;
+
+pub(super) fn sanitize_relative_repo_path(raw: &str) -> Option<String> {
+    let trimmed = sanitize_single_line(raw, MAX_PR_FILE_PATH_CHARS);
+    if trimmed.is_empty()
+        || trimmed.starts_with('/')
+        || trimmed.contains('\\')
+        || trimmed.contains(':')
+    {
+        return None;
+    }
+    let path = Path::new(&trimmed);
+    if !path
+        .components()
+        .all(|part| matches!(part, std::path::Component::Normal(_)))
+    {
+        return None;
+    }
+    Some(trimmed)
+}
 
 pub const FORK_COMPARE_HINT: &str = "Fork PRs cannot be compared with local branches yet.";
 pub const MISSING_REF_COMPARE_HINT: &str = "Fetch origin to compare these branches locally.";
@@ -161,7 +192,26 @@ fn parse_check_context(node: &Value) -> Option<PullRequestCheck> {
 }
 
 fn detail_query() -> &'static str {
-    "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number title state isDraft body reviewDecision additions deletions changedFiles headRefName baseRefName headRepository{nameWithOwner} author{login} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}}}}"
+    "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number title state isDraft body reviewDecision additions deletions changedFiles headRefName baseRefName headRepository{nameWithOwner} author{login} files(first:50){nodes{path additions deletions changeType}} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}}}}"
+}
+
+fn parse_changed_file(node: &Value) -> Option<PullRequestChangedFile> {
+    let path = sanitize_relative_repo_path(node["path"].as_str()?)?;
+    let change_type = match node["changeType"].as_str().unwrap_or("MODIFIED") {
+        "ADDED" => "A",
+        "DELETED" => "D",
+        "RENAMED" => "R",
+        "COPIED" => "C",
+        "CHANGED" => "T",
+        _ => "M",
+    };
+    Some(PullRequestChangedFile {
+        path,
+        additions: node["additions"].as_u64().unwrap_or(0),
+        deletions: node["deletions"].as_u64().unwrap_or(0),
+        change_type,
+        local_available: false,
+    })
 }
 
 fn parse_pull_request_details(data: &Value, repository: &str) -> Option<PullRequestDetails> {
@@ -198,6 +248,16 @@ fn parse_pull_request_details(data: &Value, repository: &str) -> Option<PullRequ
         Some("REVIEW_REQUIRED") => Some(ReviewDecision::ReviewRequired),
         _ => None,
     };
+    let files: Vec<PullRequestChangedFile> = node["files"]["nodes"]
+        .as_array()
+        .map(|nodes| {
+            nodes
+                .iter()
+                .take(MAX_PR_FILES)
+                .filter_map(parse_changed_file)
+                .collect()
+        })
+        .unwrap_or_default();
     let mut checks: Vec<PullRequestCheck> = commit
         .and_then(|item| item["statusCheckRollup"]["contexts"]["nodes"].as_array())
         .map(|nodes| {
@@ -230,6 +290,7 @@ fn parse_pull_request_details(data: &Value, repository: &str) -> Option<PullRequ
         additions: node["additions"].as_u64().unwrap_or(0),
         deletions: node["deletions"].as_u64().unwrap_or(0),
         changed_files: node["changedFiles"].as_u64().unwrap_or(0),
+        files,
         checks,
         compare_refs: None,
         compare_hint: None,
@@ -299,6 +360,14 @@ pub fn fetch_pull_request_details(root: &Path, number: u64) -> Result<PullReques
     })?;
     let mut details = parse_pull_request_details(&data, &repo)
         .ok_or_else(|| "Pull request details were incomplete or unavailable.".to_owned())?;
+    for file in &mut details.files {
+        file.local_available = crate::git_branch_compare::resolve_compared_worktree_file(
+            root,
+            root,
+            Path::new(&file.path),
+        )
+        .is_some();
+    }
     if !details.head_is_same_repo {
         details.compare_hint = Some(FORK_COMPARE_HINT);
     } else if let Some(refs) = resolve_pr_compare_refs(root, &details.base_ref, &details.head_ref) {
@@ -340,6 +409,13 @@ mod detail_tests {
                 "baseRefName": "main",
                 "headRepository": {"nameWithOwner": "Owner/Repo"},
                 "author": {"login": "bob"},
+                "files": {
+                    "nodes": [
+                        {"path": "src/main.rs", "additions": 10, "deletions": 2, "changeType": "MODIFIED"},
+                        {"path": "../escape.rs", "additions": 1, "deletions": 0, "changeType": "ADDED"},
+                        {"path": "docs/notes.md", "additions": 5, "deletions": 0, "changeType": "ADDED"}
+                    ]
+                },
                 "commits": {
                     "nodes": [{
                         "commit": {
@@ -390,6 +466,12 @@ mod detail_tests {
         assert_eq!(details.body, "Line 1\nLine 2\n\tIndented");
         assert_eq!(details.review_decision, Some(ReviewDecision::ChangesRequested));
         assert_eq!((details.additions, details.deletions, details.changed_files), (120, 14, 5));
+        assert_eq!(details.files.len(), 2);
+        assert_eq!(details.files[0].path, "src/main.rs");
+        assert_eq!(details.files[0].change_type, "M");
+        assert_eq!((details.files[0].additions, details.files[0].deletions), (10, 2));
+        assert_eq!(details.files[1].path, "docs/notes.md");
+        assert_eq!(details.files[1].change_type, "A");
         assert_eq!(details.checks.len(), 4);
         assert_eq!(details.checks[0].name, "alpha-legacy");
         assert_eq!(details.checks[0].group, CheckGroup::Failing);

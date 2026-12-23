@@ -51,7 +51,7 @@ impl Workbench {
         .detach();
     }
 
-    fn open_pull_request_comment_location(
+    pub(super) fn open_pull_request_comment_location(
         &mut self,
         relative_path: String,
         line: Option<u64>,

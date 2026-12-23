@@ -626,3 +626,28 @@ _version: 2
   zh-TW: "已留言"
   zh-CN: "已评论"
   ja: "コメント済み"
+"Filter pull requests...":
+  en: "Filter pull requests..."
+  zh-TW: "篩選 Pull Requests..."
+  zh-CN: "筛选 Pull Requests..."
+  ja: "Pull Requests を絞り込む..."
+"No matching pull requests.":
+  en: "No matching pull requests."
+  zh-TW: "找不到符合搜尋條件的 Pull Requests。"
+  zh-CN: "未找到符合搜索条件的 Pull Requests。"
+  ja: "検索条件に一致する Pull Requests が見つかりません。"
+"Current":
+  en: "Current"
+  zh-TW: "目前"
+  zh-CN: "当前"
+  ja: "現在"
+"Copy Link":
+  en: "Copy Link"
+  zh-TW: "複製連結"
+  zh-CN: "复制链接"
+  ja: "リンクをコピー"
+"Copied":
+  en: "Copied"
+  zh-TW: "已複製"
+  zh-CN: "已复制"
+  ja: "コピーしました"

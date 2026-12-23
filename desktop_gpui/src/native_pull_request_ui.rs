@@ -37,6 +37,7 @@ pub(super) struct PullRequestUi {
     list_items: Vec<PullRequestListItem>,
     list_error: Option<String>,
     list_loaded: bool,
+    list_query_input: Option<Entity<QuickOpenInput>>,
     selected_number: Option<u64>,
     detail_loading: bool,
     detail_request: u64,
@@ -201,6 +202,7 @@ impl Workbench {
             self.pull_request_ui.list_items.clear();
             self.pull_request_ui.list_error = None;
             self.pull_request_ui.list_loaded = false;
+            self.pull_request_ui.list_query_input = None;
             self.pull_request_ui.selected_number = None;
             self.pull_request_ui.detail_loading = false;
             self.pull_request_ui.detail_request =
@@ -268,18 +270,58 @@ impl Workbench {
         .detach();
     }
 
+    fn current_git_branch(&self) -> Option<&str> {
+        self.git_snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.branch.as_str())
+            .filter(|name| !name.is_empty() && *name != "HEAD")
+            .or_else(|| {
+                let branch = self.model.branch();
+                (!branch.is_empty() && branch != "HEAD" && branch != "No Git repository")
+                    .then_some(branch)
+            })
+    }
+
+    fn ensure_pull_request_query_input(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Entity<QuickOpenInput> {
+        if let Some(existing) = &self.pull_request_ui.list_query_input {
+            return existing.clone();
+        }
+        let placeholder = tr(self.settings_menu_locale, "Filter pull requests...");
+        let input = cx.new(|cx| QuickOpenInput::with_placeholder(placeholder, cx));
+        cx.observe(&input, |_: &mut Workbench, _, cx| cx.notify())
+            .detach();
+        self.pull_request_ui.list_query_input = Some(input.clone());
+        input
+    }
+
     pub(super) fn render_pull_request_panel(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
         self.reset_pull_request_list_for_workspace();
         if self.pull_request_ui.selected_number.is_some() {
             return self.render_pull_request_detail_panel(cx);
         }
         let locale = self.settings_menu_locale;
+        let query_input = self.ensure_pull_request_query_input(cx);
+        let query = query_input.read(cx).query().to_owned();
+        let current_branch = self.current_git_branch().map(str::to_owned);
         let filter = self.pull_request_ui.list_filter;
         let loading = self.pull_request_ui.list_loading;
         let loaded = self.pull_request_ui.list_loaded;
         let repo = self.pull_request_ui.list_repo.clone();
         let error = self.pull_request_ui.list_error.clone();
         let items = self.pull_request_ui.list_items.clone();
+        let filtered_items: Vec<(PullRequestListItem, bool)> =
+            monitor::filter_and_sort_pull_requests(&items, &query, current_branch.as_deref())
+                .into_iter()
+                .map(|(item, is_current)| (item.clone(), is_current))
+                .collect();
+        let has_query_empty = !loading
+            && loaded
+            && !items.is_empty()
+            && filtered_items.is_empty()
+            && error.is_none();
         let browser_url = self.review_browser_url.clone();
         let browser_error = self.review_browser_error.clone();
         div()
@@ -362,6 +404,16 @@ impl Workbench {
                         }))
                     })),
             )
+            .child(
+                div()
+                    .id("pr-list-search")
+                    .px_2()
+                    .py_1()
+                    .border_b_1()
+                    .border_color(rgb(BORDER))
+                    .flex_shrink_0()
+                    .child(query_input),
+            )
             .when_some(repo, |panel, repo| {
                 panel.child(
                     div()
@@ -427,7 +479,17 @@ impl Workbench {
                                 .child(tr(locale, "No pull requests found.")),
                         )
                     })
-                    .children(items.into_iter().enumerate().map(|(index, item)| {
+                    .when(has_query_empty, |body| {
+                        body.child(
+                            div()
+                                .px_3()
+                                .py_3()
+                                .text_xs()
+                                .text_color(rgb(MUTED))
+                                .child(tr(locale, "No matching pull requests.")),
+                        )
+                    })
+                    .children(filtered_items.into_iter().map(|(item, is_current)| {
                         let color = pr_state_color(item.state);
                         let number = item.number;
                         let state_label = tr(locale, item.state.label());
@@ -447,7 +509,7 @@ impl Workbench {
                             item.base_ref,
                             if item.head_is_same_repo { "" } else { " (fork)" }
                         );
-                        gpui_kit::component::list::ListItem::new(("pr-list-item", index))
+                        gpui_kit::component::list::ListItem::new(("pr-list-item", number as usize))
                             .w_full()
                             .min_w_0()
                             .px_3()
@@ -479,6 +541,16 @@ impl Workbench {
                                                     .text_color(rgb(MUTED))
                                                     .child(format!("#{}", item.number)),
                                             )
+                                            .when(is_current, |row| {
+                                                row.child(
+                                                    div()
+                                                        .flex_shrink_0()
+                                                        .text_xs()
+                                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                        .text_color(rgb(AGENT_DONE))
+                                                        .child(tr(locale, "Current")),
+                                                )
+                                            })
                                             .child(
                                                 div()
                                                     .flex_1()

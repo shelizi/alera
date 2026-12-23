@@ -6,8 +6,9 @@ use serde_json::Value;
 #[path = "pull_request_details.rs"]
 mod details;
 pub use details::{
-    fetch_pull_request_details, resolve_pr_compare_refs, CheckGroup, PullRequestCheck,
-    PullRequestDetails, ReviewDecision, FORK_COMPARE_HINT, MISSING_REF_COMPARE_HINT,
+    fetch_pull_request_details, resolve_pr_compare_refs, CheckGroup, PullRequestChangedFile,
+    PullRequestCheck, PullRequestDetails, ReviewDecision, FORK_COMPARE_HINT,
+    MISSING_REF_COMPARE_HINT,
 };
 #[path = "pull_request_comments.rs"]
 mod comments;
@@ -123,6 +124,39 @@ pub struct PullRequestListItem {
 pub struct PullRequestListResult {
     pub repository: String,
     pub items: Vec<PullRequestListItem>,
+}
+
+pub fn is_current_branch_pr(item: &PullRequestListItem, current_branch: Option<&str>) -> bool {
+    let Some(branch) = current_branch.filter(|name| !name.is_empty() && *name != "HEAD") else {
+        return false;
+    };
+    item.head_is_same_repo && item.head_ref == branch
+}
+
+pub fn filter_and_sort_pull_requests<'a>(
+    items: &'a [PullRequestListItem],
+    query: &str,
+    current_branch: Option<&str>,
+) -> Vec<(&'a PullRequestListItem, bool)> {
+    let needle = query.trim().to_ascii_lowercase();
+    let number_needle = needle.strip_prefix('#').unwrap_or(&needle);
+    let mut matched: Vec<(&PullRequestListItem, bool)> = items
+        .iter()
+        .filter(|item| {
+            if needle.is_empty() {
+                return true;
+            }
+            let number_text = item.number.to_string();
+            number_text.contains(number_needle)
+                || item.title.to_ascii_lowercase().contains(&needle)
+                || item.author.to_ascii_lowercase().contains(&needle)
+                || item.head_ref.to_ascii_lowercase().contains(&needle)
+                || item.base_ref.to_ascii_lowercase().contains(&needle)
+        })
+        .map(|item| (item, is_current_branch_pr(item, current_branch)))
+        .collect();
+    matched.sort_by_key(|(_, is_current)| std::cmp::Reverse(*is_current));
+    matched
 }
 
 const MAX_LIST_PULL_REQUESTS: usize = 30;
@@ -448,5 +482,40 @@ mod tests {
         assert_eq!(items[1].author, "ghost");
         assert!(!items[1].head_is_same_repo);
         assert_eq!(items[1].url, "https://github.com/owner/repo/pull/43");
+    }
+
+    #[test]
+    fn filter_and_sort_pull_requests_matches_fields_and_pins_current_branch() {
+        let make = |number, title: &str, author: &str, head: &str, base: &str, same_repo| {
+            PullRequestListItem {
+                number,
+                title: title.to_owned(),
+                state: State::Ready,
+                author: author.to_owned(),
+                head_ref: head.to_owned(),
+                base_ref: base.to_owned(),
+                is_draft: false,
+                url: format!("https://github.com/owner/repo/pull/{number}"),
+                head_is_same_repo: same_repo,
+            }
+        };
+        let items = vec![
+            make(10, "Fix sidebar", "alice", "feat/sidebar", "main", true),
+            make(11, "Fork polish", "bob", "feat/current", "main", false),
+            make(12, "Active work", "carol", "feat/current", "develop", true),
+        ];
+
+        let all = filter_and_sort_pull_requests(&items, "", Some("feat/current"));
+        assert_eq!(all.iter().map(|(item, _)| item.number).collect::<Vec<_>>(), vec![12, 10, 11]);
+        assert!(all[0].1);
+        assert!(!all[1].1);
+        assert!(!all[2].1);
+
+        let by_number = filter_and_sort_pull_requests(&items, "#10", Some("feat/current"));
+        assert_eq!(by_number.iter().map(|(item, _)| item.number).collect::<Vec<_>>(), vec![10]);
+
+        let by_branch = filter_and_sort_pull_requests(&items, "DEVELOP", None);
+        assert_eq!(by_branch.iter().map(|(item, _)| item.number).collect::<Vec<_>>(), vec![12]);
+        assert!(!by_branch[0].1);
     }
 }

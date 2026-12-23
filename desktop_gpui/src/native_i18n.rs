@@ -789,6 +789,11 @@ mod tests {
             "Open Comment",
             "Open Comment Location",
             "Commented",
+            "Filter pull requests...",
+            "No matching pull requests.",
+            "Current",
+            "Copy Link",
+            "Copied",
         ] {
             assert_eq!(tr(UiLocale::English, source), source);
             for locale in [

@@ -1,5 +1,5 @@
 //! Read-only GitHub Pull Request conversation, review summaries, and inline review threads.
-use super::details::{sanitize_multiline, validate_check_url};
+use super::details::{sanitize_multiline, sanitize_relative_repo_path, validate_check_url};
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,26 +28,6 @@ const MAX_REVIEWS: usize = 30;
 const MAX_REVIEW_THREADS: usize = 50;
 const MAX_THREAD_COMMENTS: usize = 10;
 const MAX_COMMENT_BODY_CHARS: usize = 4000;
-const MAX_COMMENT_PATH_CHARS: usize = 512;
-
-fn sanitize_comment_path(raw: &str) -> Option<String> {
-    let trimmed = sanitize_single_line(raw, MAX_COMMENT_PATH_CHARS);
-    if trimmed.is_empty()
-        || trimmed.starts_with('/')
-        || trimmed.contains('\\')
-        || trimmed.contains(':')
-    {
-        return None;
-    }
-    let path = Path::new(&trimmed);
-    if !path
-        .components()
-        .all(|part| matches!(part, std::path::Component::Normal(_)))
-    {
-        return None;
-    }
-    Some(trimmed)
-}
 
 pub fn format_comment_timestamp(iso: &str) -> String {
     let bytes = iso.as_bytes();
@@ -154,7 +134,7 @@ pub fn parse_pull_request_comments(data: &Value) -> Vec<PullRequestComment> {
                 .as_u64()
                 .or_else(|| thread["originalLine"].as_u64())
                 .filter(|n| *n > 0);
-            let thread_path = thread["path"].as_str().and_then(sanitize_comment_path);
+            let thread_path = thread["path"].as_str().and_then(sanitize_relative_repo_path);
             let Some(comments) = thread["comments"]["nodes"].as_array() else {
                 continue;
             };
@@ -172,7 +152,7 @@ pub fn parse_pull_request_comments(data: &Value) -> Vec<PullRequestComment> {
                     .unwrap_or_default();
                 let path = thread_path
                     .clone()
-                    .or_else(|| node["path"].as_str().and_then(sanitize_comment_path));
+                    .or_else(|| node["path"].as_str().and_then(sanitize_relative_repo_path));
                 items.push(PullRequestComment {
                     author: parse_author(node),
                     body,

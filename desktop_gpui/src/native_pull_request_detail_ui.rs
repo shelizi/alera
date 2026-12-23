@@ -1,7 +1,8 @@
 //! In-app read-only GitHub Pull Request details view with grouped checks and branch compare.
 use super::*;
 use alera_gpui_desktop::pull_request_monitor::{
-    self as monitor, CheckGroup, PullRequestCheck, PullRequestDetails, ReviewDecision,
+    self as monitor, CheckGroup, PullRequestChangedFile, PullRequestCheck, PullRequestDetails,
+    ReviewDecision,
 };
 
 fn check_group_color(group: CheckGroup) -> u32 {
@@ -254,6 +255,7 @@ impl Workbench {
             }
         );
         let open_url = details.url.clone();
+        let copy_url = details.url.clone();
         let stats_line = format!(
             "+{} -{} · {} {}",
             details.additions,
@@ -261,6 +263,11 @@ impl Workbench {
             details.changed_files,
             tr(locale, "Files changed")
         );
+        let files_heading = if details.files.is_empty() {
+            tr(locale, "Files changed").to_owned()
+        } else {
+            format!("{} ({})", tr(locale, "Files changed"), details.changed_files.max(details.files.len() as u64))
+        };
         let checks_heading = if details.checks.is_empty() {
             tr(locale, "Checks").to_owned()
         } else {
@@ -322,6 +329,19 @@ impl Workbench {
                         )
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.open_url(&open_url);
+                        })),
+                    )
+                    .child(
+                        native_components::action_button(
+                            "pr-detail-copy-link",
+                            tr(locale, "Copy Link"),
+                            false,
+                            false,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy_url.clone()));
+                            this.model.set_status(tr(this.settings_menu_locale, "Copied"));
+                            cx.notify();
                         })),
                     )
                     .when_some(details.compare_refs.clone(), |row, (base, head)| {
@@ -393,6 +413,22 @@ impl Workbench {
                         ),
                 )
             })
+            .when(!details.files.is_empty(), |col| {
+                col.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(rgb(MUTED))
+                                .child(files_heading),
+                        )
+                        .child(self.render_pr_changed_files(&details.files, cx)),
+                )
+            })
             .child(
                 div()
                     .flex()
@@ -409,6 +445,75 @@ impl Workbench {
             )
             .child(self.render_pr_comments_section(cx))
             .into_any_element()
+    }
+
+    fn render_pr_changed_files(
+        &self,
+        files: &[PullRequestChangedFile],
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let mut container = div().flex().flex_col().gap_1();
+        for (index, file) in files.iter().enumerate() {
+            let status_color = match file.change_type {
+                "A" => AGENT_DONE,
+                "D" => 0xe66b6b,
+                "R" | "C" => AGENT_WAITING,
+                _ => MUTED,
+            };
+            let path = file.path.clone();
+            let stats = format!("+{} -{}", file.additions, file.deletions);
+            let mut row = div()
+                .id(("pr-changed-file", index))
+                .px_2()
+                .py_1()
+                .border_1()
+                .border_color(rgb(BORDER))
+                .rounded_sm()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_xs()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(rgb(status_color))
+                        .child(file.change_type),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_xs()
+                        .text_color(rgb(TEXT))
+                        .child(path.clone()),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .child(stats),
+                );
+            if file.local_available {
+                let relative = path;
+                row = row.cursor_pointer().on_click(cx.listener(
+                    move |this, event: &gpui::ClickEvent, window, cx| {
+                        let beside = Self::is_open_beside_modifier(&event.modifiers());
+                        this.open_pull_request_comment_location(
+                            relative.clone(),
+                            None,
+                            beside,
+                            window,
+                            cx,
+                        );
+                    },
+                ));
+            }
+            container = container.child(row);
+        }
+        container.into_any_element()
     }
 
     fn render_pr_checks(
