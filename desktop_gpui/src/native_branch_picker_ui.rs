@@ -184,6 +184,9 @@ fn grouped_branch_tree(
     entries
 }
 
+/// Opens the right-click menu of a row at the pointer.
+pub(super) type BranchRowContextMenu = Rc<dyn Fn(&BranchPickerRow, gpui::Point<gpui::Pixels>, &mut Window, &mut App)>;
+
 /// The star is a sibling of the Kit ListItem, not a nested selection action:
 /// changing a favorite cannot select a branch or initiate checkout.
 pub(super) fn render_favorite_branch_picker_results(
@@ -195,6 +198,7 @@ pub(super) fn render_favorite_branch_picker_results(
     select: impl Fn(&BranchPickerRow, &mut Window, &mut App) + 'static,
     toggle: impl Fn(&FavoriteBranchRow, &mut Window, &mut App) + 'static,
     tree_changed: impl Fn(&mut App) + 'static,
+    context_menu: Option<BranchRowContextMenu>,
 ) -> gpui::AnyElement {
     let select = Rc::new(select);
     let toggle = Rc::new(toggle);
@@ -242,8 +246,16 @@ pub(super) fn render_favorite_branch_picker_results(
                     let label = branch.label.clone();
                     let display = if depth > 0 { branch.name.rsplit('/').next().unwrap_or(&branch.name).to_owned() } else { label.clone() };
                     let tooltip = if row.favorite { "Remove From Favorites" } else { "Add To Favorites" };
+                    let context = context_menu.clone().map(|open| (open, branch.clone()));
                     div().id(identity.clone()).w_full().min_w_0().h(px(30.))
                         .flex().items_center().gap_1()
+                        .when_some(context, |item, (open, branch)| item.on_mouse_down(
+                            gpui::MouseButton::Right,
+                            move |event, window, cx| {
+                                cx.stop_propagation();
+                                open(&branch, event.position, window, cx);
+                            },
+                        ))
                         .child(ListItem::new("select-branch").flex_1().min_w_0()
                             .h_full().px_2().pl(px(8. + depth.min(8) as f32 * 14.)).py_0().text_sm().selected(row.current)
                             .accessibility_label(label.clone())

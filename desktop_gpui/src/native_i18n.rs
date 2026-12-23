@@ -961,6 +961,21 @@ mod tests {
     }
 
     #[test]
+    fn status_bar_panels_are_translated() {
+        for source in [
+            "Host Version", "Bundled Version", "Host Build", "Bundled Build",
+            "Start", "Stopped", "Checking", "Update Runtime",
+            "Force Stop Runtime", "Force stop terminates them.",
+            "Pull Branch", "Push Branch", "Copy Branch Name",
+            "Keep this computer and display awake",
+            "Keeping this computer and display awake",
+        ] {
+            assert_eq!(tr(UiLocale::English, source), source);
+            assert_ne!(tr(UiLocale::TraditionalChinese, source), source, "{source}");
+        }
+    }
+
+    #[test]
     fn workbench_tooltips_and_explorer_empty_states_are_translated() {
         // Every visible Tab action and Explorer empty state must match the
         // saved language, not only right-click menu entries.
@@ -980,7 +995,7 @@ mod tests {
             "No matching files or folders",
             "Tree limited to 4,000 visible items",
             "Move {count} Explorer items",
-            "No Host terminal selected. Choose an existing session in Projects on the left.",
+            "No tab selected",
         ];
         for source in labels {
             assert_eq!(tr(UiLocale::English, source), source);
@@ -999,6 +1014,9 @@ mod tests {
         assert!(main.contains("tab_close_button((close_id, index), tr(locale, \"Close tab\"))"));
         assert!(main.contains(".child(tr(self.settings_menu_locale, if index_loading"));
         assert!(main.contains("\"No matching files or folders\""));
+        assert!(main.contains(".child(tr(self.settings_menu_locale, \"No tab selected\"))"));
+        assert!(!main.contains("No Host terminal selected."));
+        assert!(!main.contains(".child(terminal_status)"));
         // Virtual rows capture the Workbench locale before entering the lazy
         // renderer. All three Explorer presentations must keep translating
         // the drag label with that captured locale, including the item count.

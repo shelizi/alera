@@ -110,7 +110,7 @@ impl Workbench {
         };
         let ticket = entry.placement.ticket;
         let Some(child) = entry.child else {
-            self.model.set_status(tr(
+            self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Detached editor retained; return it to the main window",
             ));
@@ -129,7 +129,7 @@ impl Workbench {
             }
         }
         self.model.release_path(path);
-        self.model.set_status(tr(
+        self.model.set_quiet_status(tr(
             self.settings_menu_locale,
             "Focused existing detached editor",
         ));
@@ -198,7 +198,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if !self.can_detach_editor_tab(id, cx) {
-            self.model.set_status(tr(
+            self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Editor cannot move while composing or choosing a save path",
             ));
@@ -287,7 +287,7 @@ impl Workbench {
                 .update(cx, |view, cx| {
                     if view.detached_editor_window.is_some() || view.detached_host_window.is_some()
                     {
-                        view.model.set_status(tr(
+                        view.model.set_info_status(tr(
                             view.settings_menu_locale,
                             "Return the detached editor before closing the main window",
                         ));
@@ -342,7 +342,7 @@ impl Workbench {
                         {
                             entry.child = Some(child);
                             view.model
-                                .set_status(tr(locale, "Editor moved to a new window"));
+                                .set_info_status(tr(locale, "Editor moved to a new window"));
                         } else {
                             cx.defer(move |cx| {
                                 let _ = child.update(cx, |_, window, _| window.remove_window());
@@ -351,12 +351,12 @@ impl Workbench {
                     }
                     Err(_) => {
                         if view.restore_detached_editor(ticket, cx).is_some() {
-                            view.model.set_status(tr(
+                            view.model.set_error_status(tr(
                                 locale,
                                 "Could not open detached window; original tab kept",
                             ));
                         } else {
-                            view.model.set_status(tr(
+                            view.model.set_info_status(tr(
                                 locale,
                                 "Detached editor retained; return it to the main window",
                             ));
@@ -411,7 +411,7 @@ impl Workbench {
             placement.instance,
         ) || !editor.read(cx).can_transfer_tab(placement.instance, cx)
         {
-            self.model.set_status(tr(
+            self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Editor cannot move while composing or choosing a save path",
             ));
@@ -426,7 +426,7 @@ impl Workbench {
             return None;
         }
         let Some(destination) = self.detached_editor_return_destination(cx) else {
-            self.model.set_status(tr(
+            self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Close a main editor tab before returning this window",
             ));
@@ -457,7 +457,7 @@ impl Workbench {
                 });
                 self.reserve_main_editor_slot(true, cx);
                 self.editor_transfer_in_progress = false;
-                self.model.set_status(tr(
+                self.model.set_info_status(tr(
                     self.settings_menu_locale,
                     "Detached editor retained; return it to the main window",
                 ));
@@ -484,7 +484,7 @@ impl Workbench {
             &mut self.mixed_panes,
         );
         self.save_mixed_pane_layout(cx);
-        self.model.set_status(tr(
+        self.model.set_info_status(tr(
             self.settings_menu_locale,
             "Editor returned to main window",
         ));
@@ -598,7 +598,7 @@ impl DetachedEditorView {
                             .filter(|entry| entry.placement.ticket == ticket)
                         {
                             entry.child = None;
-                            view.model.set_status(tr(
+                            view.model.set_info_status(tr(
                                 view.settings_menu_locale,
                                 "Detached editor retained; return it to the main window",
                             ));

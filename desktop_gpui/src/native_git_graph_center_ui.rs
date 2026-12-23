@@ -4,10 +4,14 @@
 
 use super::*;
 use crate::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, FavoriteBranchRow, render_favorite_branch_picker_results};
+use gpui_kit::component::{spinner::Spinner, Sizable as _};
 use std::rc::Rc;
 
 #[path = "native_status_branch_create_ui.rs"]
 mod status_branch_create_ui;
+#[path = "native_status_branch_menu_ui.rs"]
+mod status_branch_menu_ui;
+pub(super) use status_branch_menu_ui::BranchRowMenu;
 
 /// Match Classic's logical-pane breakpoint, not the outer window or split state.
 fn compact_center_graph_controls(pane_width:f32)->bool{pane_width<700.}
@@ -248,13 +252,47 @@ impl Workbench {
         // Git snapshot so this footer reflects an in-place checkout.
         let label = self.git_snapshot.as_ref()
             .filter(|snapshot| snapshot.repository_root.as_path() == self.model.root())
-            .map(|snapshot| format!("{} · {}", snapshot.branch, NATIVE_APP_NAME))
+            .map(|snapshot| snapshot.branch.clone())
             .unwrap_or(label);
-        let width = (f32::from(window.viewport_size().width) - 24.).clamp(240., 420.);
-        let height = (f32::from(window.viewport_size().height) - 64.).clamp(120., 400.);
-        let trigger = native_components::select_trigger(
-            "status-branch-picker", compact_graph_label(&label, 36), open,
-        ).compact().tooltip(label);
+        // Classic's branch menu is 288 x 300.
+        let width = (f32::from(window.viewport_size().width) - 24.).clamp(1., 288.);
+        let height = (f32::from(window.viewport_size().height) - 64.).clamp(120., 300.);
+        let switching = self.git_action_busy || self.worktree_busy;
+        let tooltip = format!("{}: {label}", tr(self.settings_menu_locale, "Current Branch"));
+        let trigger = Button::new("status-branch-picker")
+            .ghost()
+            .compact()
+            .rounded(px(0.0))
+            .h(px(STATUS_BAR_HEIGHT))
+            .max_w(px(192.0))
+            .flex_shrink_0()
+            .px(px(6.0))
+            .py_0()
+            .border_l_1()
+            .border_color(rgb(BORDER))
+            .tooltip(tooltip)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .min_w_0()
+                    .gap(px(4.0))
+                    .child(icon(UiIcon::Branch, 13.0, MUTED))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_family("JetBrains Mono")
+                            .text_size(px(10.0))
+                            .text_color(rgb(MUTED))
+                            .child(label.clone()),
+                    )
+                    .child(if switching {
+                        Spinner::new().with_size(px(10.0)).color(rgb(MUTED).into()).into_any_element()
+                    } else {
+                        icon(UiIcon::ChevronDown, 12.0, MUTED).into_any_element()
+                    }),
+            );
         let mut popup = Popover::new("status-branch-anchored-popover")
             .anchor(gpui::Anchor::BottomRight)
             .offset(px(0.))
@@ -279,7 +317,9 @@ impl Workbench {
                             window.focus(&view.git_branch_picker_input.read(cx).focus_handle(cx), cx);
                         }
                     });
-                } else if view.git_branch_picker_mode == Some(mode) {
+                } else if view.git_branch_picker_mode == Some(mode) && view.status_branch_row_menu.is_none() {
+                    // A row's own menu paints outside this Popover, so using it
+                    // must not count as clicking away.
                     view.dismiss_git_center_branch_picker(ticket, cx);
                 }
                 cx.notify();
@@ -291,7 +331,12 @@ impl Workbench {
                 ));
             }
         }
-        popup.into_any_element()
+        div()
+            .id("status-branch-context")
+            .flex_shrink_0()
+            .child(popup)
+            .context_menu(Self::status_branch_menu(cx.entity().downgrade(), label, generation))
+            .into_any_element()
     }
 
     pub(super) fn open_git_center_branch_picker(
@@ -428,6 +473,7 @@ impl Workbench {
         let owner = cx.entity().downgrade();
         let favorite_owner = owner.clone();
         let tree_owner = owner.clone();
+        let menu_owner = owner.clone();
         let select_input = self.git_branch_picker_input.clone();
         let favorite_input = select_input.clone();
         let favorite_viewport = viewport.clone();
@@ -476,6 +522,7 @@ impl Workbench {
                     });
                 },
                 move |cx| { let _ = tree_owner.update(cx, |_, cx| cx.notify()); },
+                (mode == GitGraphBranchPickerMode::StatusSwitch).then(|| Self::branch_row_context_menu(menu_owner, generation, ticket)),
             )
         };
         let active_scope = if self.git_history_options.favorites_only { 2 }

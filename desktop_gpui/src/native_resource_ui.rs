@@ -4,11 +4,27 @@ use alera_gpui_desktop::resource_monitor::{
     memory, PersistedTerminalCheck, PersistedTerminalCounts, Snapshot, Usage,
 };
 use alera_gpui_desktop::resource_navigation::{ProjectDisclosure, ResourceTabFocus, ResourceWorkspaceTarget};
+use alera_gpui_desktop::visual_tokens::FAINT;
+use gpui::{canvas, point, PathBuilder, SharedString};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{hover_card::HoverCard, popover::Popover};
 use std::time::Instant;
+
+const RESOURCE_PANEL_WIDTH: f32 = 500.0;
+const RESOURCE_PANEL_MAX_HEIGHT: f32 = 480.0;
+const SPARKLINE_WIDTH: f32 = 48.0;
+const SPARKLINE_HEIGHT: f32 = 14.0;
+const CPU_COL_WIDTH: f32 = 56.0;
+const MEM_COL_WIDTH: f32 = 74.0;
+const ACTION_COL_WIDTH: f32 = 20.0;
+const ABSENT_READING: &str = "-";
+const MAX_SPARKLINE_SAMPLES: usize = 24;
 
 #[derive(Default)]
 pub(super) struct Monitor {
-    pub(super) open: bool,
+    /// The panel is on screen, either hovered or pinned by a click.
+    open: bool,
+    pinned: bool,
     busy: bool,
     by_cpu: bool,
     failed: bool,
@@ -40,7 +56,214 @@ fn cpu(usage: &Usage, s: &Snapshot) -> String {
     usage
         .cpu(s)
         .map(|x| format!("{x:.1}%"))
-        .unwrap_or_else(|| "—".into())
+        .unwrap_or_else(|| ABSENT_READING.into())
+}
+
+fn memory_share(bytes: u64, total_bytes: u64) -> String {
+    if total_bytes == 0 {
+        return ABSENT_READING.into();
+    }
+    format!("{:.0}%", bytes as f64 * 100.0 / total_bytes as f64)
+}
+
+fn sparkline(history: &[u64], color: u32) -> gpui::AnyElement {
+    let start = history.len().saturating_sub(MAX_SPARKLINE_SAMPLES);
+    let samples = history[start..].to_vec();
+    div()
+        .w(px(SPARKLINE_WIDTH))
+        .h(px(SPARKLINE_HEIGHT))
+        .flex_shrink_0()
+        .when(samples.len() >= 2, |slot| {
+            slot.child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| {
+                        let width = f32::from(bounds.size.width);
+                        let height = f32::from(bounds.size.height);
+                        if width <= 0.0 || height <= 0.0 || samples.len() < 2 {
+                            return;
+                        }
+                        let Some(&min) = samples.iter().min() else {
+                            return;
+                        };
+                        let Some(&max) = samples.iter().max() else {
+                            return;
+                        };
+                        let span = max.saturating_sub(min);
+                        let step_x = width / (samples.len() - 1) as f32;
+                        let origin_x = f32::from(bounds.origin.x);
+                        let origin_y = f32::from(bounds.origin.y);
+                        let inset_y = 1.0;
+                        let plot_h = (height - inset_y * 2.0).max(1.0);
+                        let mut builder = PathBuilder::stroke(px(1.0));
+                        for (index, &sample) in samples.iter().enumerate() {
+                            let normalized = if span == 0 {
+                                0.5
+                            } else {
+                                (sample.saturating_sub(min) as f64 / span as f64) as f32
+                            };
+                            let pt = point(
+                                px(origin_x + step_x * index as f32),
+                                px(origin_y + inset_y + (1.0 - normalized) * plot_h),
+                            );
+                            if index == 0 {
+                                builder.move_to(pt);
+                            } else {
+                                builder.line_to(pt);
+                            }
+                        }
+                        if let Ok(path) = builder.build() {
+                            window.paint_path(path, rgb(color));
+                        }
+                    },
+                )
+                .w_full()
+                .h_full(),
+            )
+        })
+        .into_any_element()
+}
+
+fn process_usage_sum(s: &Snapshot) -> Usage {
+    let mut total = Usage::default();
+    for process in [&s.processes.app, &s.processes.host].into_iter().flatten() {
+        total.cpu_percent += process.usage.cpu_percent;
+        total.memory_bytes = total.memory_bytes.saturating_add(process.usage.memory_bytes);
+        total.process_count = total.process_count.saturating_add(process.usage.process_count);
+    }
+    total
+}
+
+fn resource_tooltip(
+    text: String,
+) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
+    move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
+}
+
+fn metric_cell(width: f32, value: String, muted: bool) -> gpui::AnyElement {
+    div()
+        .w(px(width))
+        .flex_shrink_0()
+        .font_family("JetBrains Mono")
+        .text_size(px(10.5))
+        .text_color(rgb(if muted { FAINT } else { TEXT }))
+        .flex()
+        .justify_end()
+        .whitespace_nowrap()
+        .child(value)
+        .into_any_element()
+}
+
+struct ResourceRowOptions<'a> {
+    id: SharedString,
+    indent_px: f32,
+    label: String,
+    suffix: Option<String>,
+    subtitle: Option<String>,
+    leading: Option<gpui::AnyElement>,
+    bold: bool,
+    usage: &'a Usage,
+    measured: bool,
+    show_sparkline: bool,
+    trailing: Option<gpui::AnyElement>,
+    tooltip: Option<String>,
+    clickable: bool,
+}
+
+fn render_resource_row(
+    options: ResourceRowOptions<'_>,
+    snapshot: &Snapshot,
+) -> gpui::Stateful<gpui::Div> {
+    let cpu_text = if options.measured {
+        cpu(options.usage, snapshot)
+    } else {
+        ABSENT_READING.into()
+    };
+    let mem_text = if options.measured {
+        memory(options.usage.memory_bytes)
+    } else {
+        ABSENT_READING.into()
+    };
+    let cpu_muted = !options.measured || snapshot.warming || snapshot.host.cpu_core_count == 0;
+    let row = div()
+        .id(options.id)
+        .w_full()
+        .pl(px(12.0 + options.indent_px))
+        .pr(px(12.0))
+        .py(px(5.0))
+        .flex()
+        .items_center()
+        .gap_2()
+        .when(options.clickable, |el| {
+            el.cursor_pointer().hover(|style| style.bg(rgb(ACTIVE)))
+        })
+        .when_some(options.tooltip, |el, tip| el.tooltip(resource_tooltip(tip)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(1.0))
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .when_some(options.leading, |line, lead| line.child(lead))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_xs()
+                                .text_color(rgb(TEXT))
+                                .when(options.bold, |t| t.font_weight(gpui::FontWeight::SEMIBOLD))
+                                .child(options.label),
+                        )
+                        .when_some(options.suffix, |line, suffix| {
+                            line.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(10.5))
+                                    .text_color(rgb(FAINT))
+                                    .child(suffix),
+                            )
+                        }),
+                )
+                .when_some(options.subtitle, |col, subtitle| {
+                    col.child(
+                        div()
+                            .text_size(px(10.0))
+                            .text_color(rgb(FAINT))
+                            .truncate()
+                            .child(subtitle),
+                    )
+                }),
+        )
+        .child(if options.show_sparkline && options.measured {
+            sparkline(&options.usage.history, MUTED)
+        } else {
+            div()
+                .w(px(SPARKLINE_WIDTH))
+                .h(px(SPARKLINE_HEIGHT))
+                .flex_shrink_0()
+                .into_any_element()
+        })
+        .child(metric_cell(CPU_COL_WIDTH, cpu_text, cpu_muted))
+        .child(metric_cell(MEM_COL_WIDTH, mem_text, !options.measured))
+        .child(
+            div()
+                .w(px(ACTION_COL_WIDTH))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_end()
+                .children(options.trailing),
+        );
+    row
 }
 
 impl Workbench {
@@ -169,8 +392,18 @@ impl Workbench {
         .detach();
     }
 
-    fn toggle_resources(&mut self, cx: &mut Context<Self>) {
-        self.monitor.open = !self.monitor.open;
+    pub(super) fn close_resources(&mut self, cx: &mut Context<Self>) {
+        self.show_resources(false, false, cx);
+    }
+
+    fn show_resources(&mut self, open: bool, pinned: bool, cx: &mut Context<Self>) {
+        self.monitor.pinned = open && pinned;
+        if self.monitor.open == open {
+            // Pinning a hovered panel keeps its sample and link checks.
+            cx.notify();
+            return;
+        }
+        self.monitor.open = open;
         self.monitor.assessment_epoch = self.monitor.assessment_epoch.wrapping_add(1);
         self.monitor.assessment_scope = None;
         self.monitor.persisted.reset();
@@ -251,7 +484,7 @@ impl Workbench {
             return;
         }
         let Some(bridge) = self.runtime_bridge.clone() else {
-            self.model.set_status(tr(self.settings_menu_locale, "Saved terminal is no longer available"));
+            self.model.set_error_status(tr(self.settings_menu_locale, "Saved terminal is no longer available"));
             cx.notify();
             return;
         };
@@ -294,7 +527,7 @@ impl Workbench {
                     }
                     let Some(root) = root.filter(|r| r != view.model.root() && started.elapsed() < Duration::from_secs(8)) else {
                         view.monitor.navigation_busy = false;
-                        view.model.set_status(tr(view.settings_menu_locale, "Saved terminal is no longer available"));
+                        view.model.set_error_status(tr(view.settings_menu_locale, "Saved terminal is no longer available"));
                         cx.notify();
                         return None;
                     };
@@ -358,7 +591,7 @@ impl Workbench {
                         }
                         if !proof || attempt == 12 || verified_at.elapsed() >= Duration::from_secs(8) {
                             view.monitor.navigation_busy = false;
-                            view.model.set_status(tr(view.settings_menu_locale, "Workspace opened, but the saved terminal is unavailable"));
+                            view.model.set_error_status(tr(view.settings_menu_locale, "Workspace opened, but the saved terminal is unavailable"));
                             cx.notify();
                             return true;
                         }
@@ -370,33 +603,92 @@ impl Workbench {
         }).detach();
     }
 
-    pub(super) fn resource_chip(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let label = self
+    pub(super) fn resource_chip(&self, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        let sample = self
             .monitor
             .sample
             .as_ref()
-            .filter(|s| s.processes.app.is_some())
+            .filter(|s| s.processes.app.is_some());
+        let memory_text = sample
+            .map(|s| memory(s.totals.memory_bytes))
+            .unwrap_or_else(|| ABSENT_READING.into());
+        let session_text = sample
             .map(|s| {
-                format!(
-                    "CPU {} · {}",
-                    cpu(&s.totals, s),
-                    memory(s.totals.memory_bytes)
-                )
+                s.sessions
+                    .iter()
+                    .filter(|row| row.running)
+                    .count()
+                    .to_string()
             })
-            .unwrap_or_else(|| tr(self.settings_menu_locale, "Resource Manager"));
-        div()
-            .id("resource-chip")
-            .text_xs()
-            .px_1()
-            .cursor_pointer()
-            .whitespace_nowrap()
-            .when(self.monitor.open, |e| e.text_color(rgb(TEXT)))
-            .on_click(cx.listener(|view, _, _, cx| view.toggle_resources(cx)))
-            .child(label)
+            .unwrap_or_else(|| ABSENT_READING.into());
+        let tint = MUTED;
+        let title = tr(locale, "Resource Manager");
+        let trigger = Button::new("resource-chip")
+            .ghost()
+            .compact()
+            .rounded(px(0.0))
+            .h(px(STATUS_BAR_HEIGHT))
+            .flex_shrink_0()
+            .px(px(8.0))
+            .py_0()
+            .border_l_1()
+            .border_color(rgb(BORDER))
+            .accessibility_label(title)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .whitespace_nowrap()
+                    .child(icon(UiIcon::Activity, 13.0, tint))
+                    .child(div().w(px(6.0)))
+                    .child(
+                        div()
+                            .font_family("JetBrains Mono")
+                            .text_size(px(10.0))
+                            .text_color(rgb(tint))
+                            .child(memory_text),
+                    )
+                    .child(div().w(px(6.0)))
+                    .child(icon(UiIcon::Terminal, 11.0, tint))
+                    .child(div().w(px(4.0)))
+                    .child(
+                        div()
+                            .font_family("JetBrains Mono")
+                            .text_size(px(10.0))
+                            .text_color(rgb(tint))
+                            .child(session_text),
+                    ),
+            );
+        let pinned = self.monitor.open && self.monitor.pinned;
+        let hovered = self.monitor.open && !self.monitor.pinned;
+        let popup = Popover::new("resource-popover")
+            .anchor(gpui::Anchor::BottomRight)
+            .offset(px(0.0))
+            .open(pinned)
+            .trigger(trigger)
+            .p_0()
+            .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                view.show_resources(*open, true, cx);
+            }))
+            .when(pinned, |popup| popup.child(self.resource_panel(window, cx)));
+        HoverCard::new("resource-hover")
+            .anchor(gpui::Anchor::BottomRight)
+            .open_delay(Duration::from_millis(300))
+            .close_delay(Duration::from_millis(180))
+            .trigger(popup)
+            .appearance(hovered)
+            .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                // A pinned panel stays until the next click.
+                if !view.monitor.pinned {
+                    view.show_resources(*open, false, cx);
+                }
+            }))
+            .when(hovered, |card| card.p_0().child(self.resource_panel(window, cx)))
             .into_any_element()
     }
 
-    pub(super) fn resource_panel(
+    fn resource_panel(
         &self,
         window: &Window,
         cx: &mut Context<Self>,
@@ -407,17 +699,17 @@ impl Workbench {
         let m = &self.monitor;
         let mut panel = div()
             .id("resource-panel")
-            .absolute()
-            .right(px(8.))
-            .bottom(px(STATUS_BAR_HEIGHT + 8.))
-            .w(px((f32::from(viewport.width) - 16.).clamp(1., 680.)))
-            .max_h(px(
-                (f32::from(viewport.height) - STATUS_BAR_HEIGHT - 20.).clamp(1., 520.)
+            .w(px(
+                (f32::from(viewport.width) - 16.).clamp(1., RESOURCE_PANEL_WIDTH),
             ))
-            .bg(rgb(PANEL))
+            .max_h(px(
+                (f32::from(viewport.height) - STATUS_BAR_HEIGHT - 20.)
+                    .clamp(1., RESOURCE_PANEL_MAX_HEIGHT),
+            ))
+            .bg(rgb(ELEVATED))
             .border_1()
             .border_color(rgb(BORDER_ACTIVE))
-            .rounded_md()
+            .rounded(px(10.0))
             .overflow_hidden()
             .flex()
             .flex_col()
@@ -425,116 +717,202 @@ impl Workbench {
             .text_color(rgb(TEXT))
             .child(
                 div()
+                    .flex_shrink_0()
+                    .pl(px(12.0))
+                    .pr(px(8.0))
+                    .py(px(6.0))
+                    .border_b_1()
+                    .border_color(rgb(BORDER))
                     .flex()
                     .items_center()
-                    .gap_1()
-                    .p_2()
-                    .flex_shrink_0()
+                    .gap_2()
+                    .child(icon(UiIcon::Activity, 13.0, MUTED))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
+                            .text_size(px(13.0))
+                            .font_weight(gpui::FontWeight::MEDIUM)
                             .child(t("Resource Manager")),
                     )
                     .child(
-                        native_components::action_button("resource-cpu", "CPU", m.by_cpu, false)
-                            .on_click(cx.listener(|v, _, _, cx| {
-                                v.monitor.by_cpu = true;
-                                cx.notify()
-                            })),
-                    )
-                    .child(
-                        native_components::action_button("resource-ram", "RAM", !m.by_cpu, false)
-                            .on_click(cx.listener(|v, _, _, cx| {
-                                v.monitor.by_cpu = false;
-                                cx.notify()
-                            })),
-                    )
-                    .child(
                         icon_button("resource-close", UiIcon::Close, t("Close"), false)
-                            .on_click(cx.listener(|v, _, _, cx| v.toggle_resources(cx))),
+                            .w(px(24.0))
+                            .h(px(24.0))
+                            .on_click(cx.listener(|v, _, _, cx| v.close_resources(cx))),
                     ),
             );
         if m.navigation_busy {
-            panel = panel.child(div().px_2().pb_1().text_xs().child(t("Checking the saved terminal")));
+            panel = panel.child(
+                div()
+                    .flex_shrink_0()
+                    .px(px(12.0))
+                    .py(px(5.0))
+                    .bg(rgb(TOOLBAR))
+                    .border_b_1()
+                    .border_color(rgb(BORDER))
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child(t("Checking the saved terminal")),
+            );
         }
         let Some(s) = m.sample.as_ref().filter(|s| s.processes.app.is_some()) else {
             return panel
-                .child(div().p_3().child(t(if m.failed {
-                    "Resource monitor unavailable"
-                } else {
-                    "Measuring resources…"
-                })))
-                .into_any_element();
-        };
-        let sys = &s.host;
-        panel = panel.child(
-            div()
-                .px_2()
-                .py_1()
-                .text_xs()
-                .text_color(rgb(MUTED))
-                .child(format!(
-                    "{} · {} CPU · RAM {} / {}",
-                    t("System"),
-                    sys.cpu_core_count,
-                    memory(sys.used_memory_bytes),
-                    memory(sys.total_memory_bytes)
-                )),
-        );
-        let row = |name: String, pid: Option<u32>, u: &Usage, measured: bool| {
-            let value = if measured {
-                format!("{}   {}", cpu(u, s), memory(u.memory_bytes))
-            } else {
-                "—".into()
-            };
-            let detail = pid
-                .map(|p| format!("PID {p} · {} {}", u.process_count, t("processes")))
-                .unwrap_or_default();
-            div()
-                .px_2()
-                .py_1()
-                .border_t_1()
-                .border_color(rgb(BORDER))
-                .flex()
-                .items_center()
-                .gap_2()
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(div().truncate().child(name))
+                        .py(px(28.0))
+                        .px_4()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap_2()
+                        .child(icon(
+                            UiIcon::Activity,
+                            20.0,
+                            if m.failed { AGENT_WAITING } else { FAINT },
+                        ))
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(rgb(MUTED))
-                                .truncate()
-                                .child(detail),
+                                .text_color(rgb(if m.failed { AGENT_WAITING } else { MUTED }))
+                                .child(t(if m.failed {
+                                    "Resource monitor unavailable"
+                                } else {
+                                    "Measuring resource usage"
+                                })),
                         ),
                 )
-                .child(
-                    div()
-                        .w(px(136.))
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .child(if measured {
-                            u.trend()
-                                .chars()
-                                .rev()
-                                .take(16)
-                                .collect::<Vec<_>>()
-                                .into_iter()
-                                .rev()
-                                .collect::<String>()
-                        } else {
-                            String::new()
-                        }),
-                )
-                .child(div().flex_shrink_0().text_xs().child(value))
+                .into_any_element();
         };
+        let sys = &s.host;
+        let share = memory_share(s.totals.memory_bytes, sys.total_memory_bytes);
+        panel = panel
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .px(px(12.0))
+                    .py(px(8.0))
+                    .border_b_1()
+                    .border_color(rgb(BORDER))
+                    .flex()
+                    .items_center()
+                    .gap(px(14.0))
+                    .child(
+                        div()
+                            .id("resource-total-cpu")
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .tooltip(resource_tooltip(t("Total CPU across Alera and every terminal it spawned, as a share of everything this machine can run at once.")))
+                            .child(div().text_xs().text_color(rgb(FAINT)).child("CPU"))
+                            .child(
+                                div()
+                                    .font_family("JetBrains Mono")
+                                    .text_size(px(11.0))
+                                    .text_color(rgb(TEXT))
+                                    .child(cpu(&s.totals, s)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("resource-total-memory")
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .tooltip(resource_tooltip(t("Resident memory of Alera, the runtime host, and every terminal process.")))
+                            .child(div().text_xs().text_color(rgb(FAINT)).child(t("Memory")))
+                            .child(
+                                div()
+                                    .font_family("JetBrains Mono")
+                                    .text_size(px(11.0))
+                                    .text_color(rgb(TEXT))
+                                    .child(memory(s.totals.memory_bytes)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("resource-system-summary")
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .justify_end()
+                            .tooltip(resource_tooltip(t("Share of the machine memory these processes hold.")))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .font_family("JetBrains Mono")
+                                    .text_size(px(10.0))
+                                    .text_color(rgb(MUTED))
+                                    .child(format!(
+                                        "{share} {} · {} CPU · {} / {}",
+                                        t("of RAM"),
+                                        sys.cpu_core_count,
+                                        memory(sys.used_memory_bytes),
+                                        memory(sys.total_memory_bytes),
+                                    )),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .px(px(12.0))
+                    .py(px(4.0))
+                    .border_b_1()
+                    .border_color(rgb(BORDER))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(rgb(FAINT))
+                            .child(t("Name")),
+                    )
+                    .child(div().w(px(SPARKLINE_WIDTH)).flex_shrink_0())
+                    .child(
+                        div()
+                            .id("resource-cpu")
+                            .w(px(CPU_COL_WIDTH))
+                            .flex_shrink_0()
+                            .py(px(2.0))
+                            .cursor_pointer()
+                            .flex()
+                            .justify_end()
+                            .text_xs()
+                            .text_color(rgb(if m.by_cpu { TEXT } else { FAINT }))
+                            .hover(|style| style.text_color(rgb(TEXT)))
+                            .tooltip(resource_tooltip(t("Sort by CPU")))
+                            .on_click(cx.listener(|v, _, _, cx| {
+                                v.monitor.by_cpu = true;
+                                cx.notify()
+                            }))
+                            .child("CPU"),
+                    )
+                    .child(
+                        div()
+                            .id("resource-ram")
+                            .w(px(MEM_COL_WIDTH))
+                            .flex_shrink_0()
+                            .py(px(2.0))
+                            .cursor_pointer()
+                            .flex()
+                            .justify_end()
+                            .text_xs()
+                            .text_color(rgb(if !m.by_cpu { TEXT } else { FAINT }))
+                            .hover(|style| style.text_color(rgb(TEXT)))
+                            .tooltip(resource_tooltip(t("Sort by Memory")))
+                            .on_click(cx.listener(|v, _, _, cx| {
+                                v.monitor.by_cpu = false;
+                                cx.notify()
+                            }))
+                            .child(t("Memory")),
+                    )
+                    .child(div().w(px(ACTION_COL_WIDTH)).flex_shrink_0()),
+            );
         let assessment = m.assessment_scope.as_ref().and_then(|scope| {
             if self.resource_assessment_scope().as_ref() != Some(scope)
                 || self.terminals.session_list_is_stale()
@@ -581,72 +959,6 @@ impl Workbench {
                 None => t("Check the Host for saved terminal tab links."),
             }
         };
-        let mut body =
-            div()
-                .id("resource-rows")
-                .min_h_0()
-                .overflow_y_scroll()
-                .child(
-                    div()
-                        .px_2()
-                        .py_1()
-                        .border_t_1()
-                        .border_color(rgb(BORDER))
-                        .child(t("Terminal tabs in this workspace"))
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(MUTED))
-                                .child(assessment_summary),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(MUTED))
-                                .child(t("Sessions may still be open in another window or app.")),
-                        ),
-                )
-                .child(
-                    div()
-                        .px_2()
-                        .py_1()
-                        .border_t_1()
-                        .border_color(rgb(BORDER))
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .child(t("Saved terminal links (Host)"))
-                                .child(div().text_xs().text_color(rgb(MUTED)).child(saved_summary))
-                                .child(div().text_xs().text_color(rgb(MUTED)).child(t(
-                                    "No saved link does not mean the session is orphaned.",
-                                ))),
-                        )
-                        .child(
-                            native_components::action_button(
-                                "resource-persisted-claims",
-                                t("Check saved links"),
-                                false,
-                                false,
-                            )
-                            .disabled(m.persisted.pending() || scope.is_none() || s.warming)
-                            .on_click(
-                                cx.listener(|view, _, _, cx| view.check_saved_terminal_links(cx)),
-                            ),
-                        ),
-                )
-                .child(row("Alera · CPU / RAM".into(), None, &s.totals, true));
-        for (name, process) in [
-            ("GPUI", &s.processes.app),
-            ("Runtime Host", &s.processes.host),
-        ] {
-            if let Some(p) = process {
-                body = body.child(row(name.into(), Some(p.pid), &p.usage, true));
-            }
-        }
         let labels: std::collections::HashMap<_, _> = self
             .terminals
             .sessions
@@ -669,36 +981,84 @@ impl Workbench {
             .flat_map(|c| &c.projects)
             .map(|p| (p.id.as_str(), p.name.as_str()))
             .collect();
-        let cpu = m.by_cpu && !s.warming;
-        let tree = s.groups(|id| workspaces.get(id).map(|w| w.project_id.as_str()), cpu);
+        let by_cpu = m.by_cpu && !s.warming;
+        let tree = s.groups(|id| workspaces.get(id).map(|w| w.project_id.as_str()), by_cpu);
         let panel_epoch = m.assessment_epoch;
         let collected_at = s.collected_at;
         let focus_scope = scope
             .as_ref()
             .filter(|scope| m.assessment_scope.as_ref() == Some(*scope));
-        for (id, project) in tree.sorted(cpu) {
-            let name =
-                projects
+        let mut body = div()
+            .id("resource-rows")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll();
+        let sorted_projects = tree.sorted(by_cpu);
+        if sorted_projects.is_empty() {
+            body = body.child(
+                div()
+                    .py(px(20.0))
+                    .px_4()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(icon(UiIcon::Activity, 16.0, FAINT))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child(t("No terminal sessions are running")),
+                    ),
+            );
+        } else {
+            for (id, project) in sorted_projects {
+                let fallback_name = t("Unattributed Terminals");
+                let name = projects
                     .get(id)
                     .copied()
-                    .unwrap_or(if id.is_empty() { "Other" } else { id });
-            let collapsed = m.projects.is_collapsed(id);
-            let project_id = id.to_owned();
-            let label = t(if collapsed {
-                "Expand Project"
-            } else {
-                "Collapse Project"
-            });
-            body = body.child(
-                row(name.to_string(), None, &project.usage, project.measured).child(
-                    native_components::action_button(
-                        format!("resource-project:{id}"),
-                        label.clone(),
-                        false,
-                        false,
+                    .unwrap_or(if id.is_empty() {
+                        fallback_name.as_str()
+                    } else {
+                        id
+                    });
+                let collapsed = m.projects.is_collapsed(id);
+                let project_id = id.to_owned();
+                let toggle_label = t(if collapsed {
+                    "Expand Project"
+                } else {
+                    "Collapse Project"
+                });
+                body = body.child(
+                    render_resource_row(
+                        ResourceRowOptions {
+                            id: format!("resource-project:{id}").into(),
+                            indent_px: 0.0,
+                            label: name.to_string(),
+                            suffix: None,
+                            subtitle: None,
+                            leading: Some(
+                                icon(
+                                    if collapsed {
+                                        UiIcon::ChevronRight
+                                    } else {
+                                        UiIcon::ChevronDown
+                                    },
+                                    12.0,
+                                    FAINT,
+                                )
+                                .into_any_element(),
+                            ),
+                            bold: true,
+                            usage: &project.usage,
+                            measured: project.measured,
+                            show_sparkline: false,
+                            trailing: None,
+                            tooltip: Some(format!("{toggle_label}: {name}")),
+                            clickable: true,
+                        },
+                        s,
                     )
-                    .small()
-                    .tooltip(format!("{label}: {name}"))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         let monitor = &mut view.monitor;
                         if monitor.open
@@ -716,77 +1076,125 @@ impl Workbench {
                             cx.notify();
                         }
                     })),
-                ),
-            );
-            if collapsed {
-                continue;
-            }
-            for (workspace, group) in project.sorted(cpu) {
-                let name = workspaces
-                    .get(workspace)
-                    .map(|w| w.name.as_str())
-                    .unwrap_or(workspace);
-                body = body.child(row(
-                    format!("  ↳ {name}"),
-                    None,
-                    &group.usage,
-                    group.measured,
-                ));
-                for r in &group.sessions {
-                    let agent = labels
-                        .get(&(&r.session_id, &r.workspace_id, &r.tab_id))
-                        .copied()
-                        .unwrap_or("Terminal");
-                    let session_row = row(
-                        format!("      ↳ {agent} · {}", r.tab_id),
-                        r.shell_pid,
-                        &r.usage,
-                        r.measured,
-                    );
-                    let focus = focus_scope.and_then(|(generation, workspace)| {
-                        ResourceTabFocus::capture(
-                            s,
-                            r,
-                            workspace,
-                            *generation,
-                            &self.terminals,
-                            &self.mixed_panes,
-                        )
-                    });
-                    let navigation = (focus.is_none() && !m.navigation_busy)
-                        .then(|| ResourceWorkspaceTarget::capture(s, r))
-                        .flatten()
-                        .filter(|target| self.resource_target_root(target, id).is_some());
-                    let session_row = session_row.when_some(navigation, |line, target| {
-                        let project = id.to_owned();
-                        let label = t("Open Saved Terminal");
-                        line.child(
-                            native_components::action_button(
-                                format!("resource-open:{:?}", (&target.workspace, &target.tab, &target.session)),
-                                label.clone(), false, false,
-                            ).small()
-                                .tooltip(format!("{label}: {}", target.tab))
-                                .on_click(cx.listener(move |view, _, window, cx| {
-                                    view.open_resource_workspace(target.clone(), panel_epoch, project.clone(), window, cx);
-                                })),
-                        )
-                    });
-                    body = body.child(session_row.when_some(focus, |line, target| {
-                        let project = id.to_owned();
-                        let label = t("Focus Terminal");
-                        line.child(
-                            native_components::action_button(
+                );
+                if collapsed {
+                    continue;
+                }
+                for (workspace, group) in project.sorted(by_cpu) {
+                    let ws_name = workspaces
+                        .get(workspace)
+                        .map(|w| w.name.as_str())
+                        .unwrap_or(workspace);
+                    body = body.child(render_resource_row(
+                        ResourceRowOptions {
+                            id: format!("resource-workspace:{id}:{workspace}").into(),
+                            indent_px: 12.0,
+                            label: ws_name.to_string(),
+                            suffix: None,
+                            subtitle: None,
+                            leading: None,
+                            bold: false,
+                            usage: &group.usage,
+                            measured: group.measured,
+                            show_sparkline: false,
+                            trailing: None,
+                            tooltip: None,
+                            clickable: false,
+                        },
+                        s,
+                    ));
+                    for r in &group.sessions {
+                        let agent = labels
+                            .get(&(&r.session_id, &r.workspace_id, &r.tab_id))
+                            .copied()
+                            .unwrap_or("Terminal");
+                        let focus = focus_scope.and_then(|(generation, workspace)| {
+                            ResourceTabFocus::capture(
+                                s,
+                                r,
+                                workspace,
+                                *generation,
+                                &self.terminals,
+                                &self.mixed_panes,
+                            )
+                        });
+                        let navigation = (focus.is_none() && !m.navigation_busy)
+                            .then(|| ResourceWorkspaceTarget::capture(s, r))
+                            .flatten()
+                            .filter(|target| self.resource_target_root(target, id).is_some());
+                        let pid_info = r
+                            .shell_pid
+                            .map(|p| format!("PID {p} · {} {}", r.usage.process_count, t("processes")));
+                        let (row_id, trailing, tooltip, clickable) = if focus.is_some() {
+                            let label = t("Focus Terminal");
+                            let tip = match pid_info.as_deref() {
+                                Some(info) => format!("{label}: {} ({info})", r.tab_id),
+                                None => format!("{label}: {}", r.tab_id),
+                            };
+                            (
                                 format!(
                                     "resource-focus:{:?}",
                                     (&r.workspace_id, &r.tab_id, &r.session_id)
                                 ),
-                                label.clone(),
-                                false,
+                                Some(icon(UiIcon::ChevronRight, 12.0, MUTED).into_any_element()),
+                                Some(tip),
+                                true,
+                            )
+                        } else if let Some(target) = navigation.as_ref() {
+                            let label = t("Open Saved Terminal");
+                            let tip = match pid_info.as_deref() {
+                                Some(info) => format!("{label}: {} ({info})", target.tab),
+                                None => format!("{label}: {}", target.tab),
+                            };
+                            (
+                                format!(
+                                    "resource-open:{:?}",
+                                    (&target.workspace, &target.tab, &target.session)
+                                ),
+                                Some(icon(UiIcon::Open, 12.0, MUTED).into_any_element()),
+                                Some(tip),
+                                true,
+                            )
+                        } else {
+                            (
+                                format!(
+                                    "resource-session:{:?}",
+                                    (&r.workspace_id, &r.tab_id, &r.session_id)
+                                ),
+                                None,
+                                pid_info,
                                 false,
                             )
-                            .small()
-                            .tooltip(format!("{label}: {}", r.tab_id))
-                            .on_click(cx.listener(
+                        };
+                        let mut session_row = render_resource_row(
+                            ResourceRowOptions {
+                                id: row_id.into(),
+                                indent_px: 24.0,
+                                label: agent.to_string(),
+                                suffix: Some(r.tab_id.clone()),
+                                subtitle: None,
+                                leading: Some(
+                                    div()
+                                        .w(px(6.0))
+                                        .h(px(6.0))
+                                        .flex_shrink_0()
+                                        .rounded_full()
+                                        .bg(rgb(if r.running { AGENT_DONE } else { FAINT }))
+                                        .into_any_element(),
+                                ),
+                                bold: false,
+                                usage: &r.usage,
+                                measured: r.measured,
+                                show_sparkline: true,
+                                trailing,
+                                tooltip,
+                                clickable,
+                            },
+                            s,
+                        );
+                        if let Some(target) = focus {
+                            let project = id.to_owned();
+                            session_row = session_row.on_click(cx.listener(
                                 move |view, _, window, cx| {
                                     view.focus_resource_terminal(
                                         &target,
@@ -796,12 +1204,154 @@ impl Workbench {
                                         cx,
                                     );
                                 },
-                            )),
-                        )
-                    }));
+                            ));
+                        } else if let Some(target) = navigation {
+                            let project = id.to_owned();
+                            session_row = session_row.on_click(cx.listener(
+                                move |view, _, window, cx| {
+                                    view.open_resource_workspace(
+                                        target.clone(),
+                                        panel_epoch,
+                                        project.clone(),
+                                        window,
+                                        cx,
+                                    );
+                                },
+                            ));
+                        }
+                        body = body.child(session_row);
+                    }
                 }
             }
         }
-        panel.child(body).into_any_element()
+        let alera_usage = process_usage_sum(s);
+        let mut alera_section = div()
+            .border_t_1()
+            .border_color(rgb(BORDER))
+            .py(px(2.0))
+            .child(render_resource_row(
+                ResourceRowOptions {
+                    id: "resource-alera-total".into(),
+                    indent_px: 0.0,
+                    label: "Alera".into(),
+                    suffix: None,
+                    subtitle: None,
+                    leading: None,
+                    bold: true,
+                    usage: &alera_usage,
+                    measured: s.processes.app.is_some() || s.processes.host.is_some(),
+                    show_sparkline: false,
+                    trailing: None,
+                    tooltip: None,
+                    clickable: false,
+                },
+                s,
+            ));
+        for (id_key, name, process) in [
+            ("resource-process-app", "GPUI", &s.processes.app),
+            ("resource-process-host", "Runtime Host", &s.processes.host),
+        ] {
+            if let Some(p) = process {
+                alera_section = alera_section.child(render_resource_row(
+                    ResourceRowOptions {
+                        id: id_key.into(),
+                        indent_px: 12.0,
+                        label: name.into(),
+                        suffix: None,
+                        subtitle: Some(format!(
+                            "PID {} · {} {}",
+                            p.pid,
+                            p.usage.process_count,
+                            t("processes"),
+                        )),
+                        leading: None,
+                        bold: false,
+                        usage: &p.usage,
+                        measured: true,
+                        show_sparkline: true,
+                        trailing: None,
+                        tooltip: None,
+                        clickable: false,
+                    },
+                    s,
+                ));
+            }
+        }
+        let diagnostics = div()
+            .border_t_1()
+            .border_color(rgb(BORDER))
+            .bg(rgb(TOOLBAR))
+            .px(px(12.0))
+            .py(px(8.0))
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(rgb(TEXT))
+                            .child(t("Terminal tabs in this workspace")),
+                    )
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(assessment_summary))
+                    .child(
+                        div()
+                            .text_size(px(10.5))
+                            .text_color(rgb(FAINT))
+                            .child(t("Sessions may still be open in another window or app.")),
+                    ),
+            )
+            .child(
+                div()
+                    .border_t_1()
+                    .border_color(rgb(BORDER))
+                    .pt(px(8.0))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(rgb(TEXT))
+                                    .child(t("Saved terminal links (Host)")),
+                            )
+                            .child(div().text_xs().text_color(rgb(MUTED)).child(saved_summary))
+                            .child(
+                                div()
+                                    .text_size(px(10.5))
+                                    .text_color(rgb(FAINT))
+                                    .child(t("No saved link does not mean the session is orphaned.")),
+                            ),
+                    )
+                    .child(
+                        native_components::action_button(
+                            "resource-persisted-claims",
+                            t("Check saved links"),
+                            false,
+                            false,
+                        )
+                        .small()
+                        .disabled(m.persisted.pending() || scope.is_none() || s.warming)
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.check_saved_terminal_links(cx)
+                        })),
+                    ),
+            );
+        panel
+            .child(body.child(alera_section).child(diagnostics))
+            .into_any_element()
     }
 }

@@ -231,7 +231,7 @@ impl Workbench {
             .map(|mut hold| hold.consume_drop(&source_key))
             .unwrap_or(false);
         if !hold_completed {
-            self.model.set_status(tr(
+            self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Hold the handle for 0.5s to reorder",
             ));

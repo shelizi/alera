@@ -345,7 +345,7 @@ impl Workbench {
             self.pull_request_ui.edit_base_input = None;
             self.pull_request_ui.action_error = None;
             self.model
-                .set_status(tr(self.settings_menu_locale, "No changes to save."));
+                .set_info_status(tr(self.settings_menu_locale, "No changes to save."));
             cx.notify();
             return;
         }
@@ -392,7 +392,7 @@ impl Workbench {
                         view.pull_request_ui.edit_title_input = None;
                         view.pull_request_ui.edit_base_input = None;
                         view.pull_request_ui.action_error = None;
-                        view.model.set_status(tr(
+                        view.model.set_success_status(tr(
                             view.settings_menu_locale,
                             "Pull request updated.",
                         ));
@@ -534,7 +534,7 @@ impl Workbench {
                     Ok(()) => {
                         view.pull_request_ui.action_error = None;
                         view.model
-                            .set_status(tr(view.settings_menu_locale, success_key));
+                            .set_success_status(tr(view.settings_menu_locale, success_key));
                         view.open_pull_request_detail(number, cx);
                         view.refresh_pull_request_list(true, cx);
                     }
@@ -810,7 +810,7 @@ impl Workbench {
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy_url.clone()));
-                            this.model.set_status(tr(this.settings_menu_locale, "Copied"));
+                            this.model.set_success_status(tr(this.settings_menu_locale, "Copied"));
                             cx.notify();
                         })),
                     )

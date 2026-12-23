@@ -97,7 +97,7 @@ impl Workbench {
             current.title_generation == observed.title_generation
                 && self.can_generate_agent_title(current)
         }) {
-            self.model.set_status(tr(
+            self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Tab changed; action cancelled",
             ));
@@ -140,13 +140,13 @@ impl Workbench {
                     {
                         view.host_pin_snapshots.insert(key, snapshot);
                         view.model
-                            .set_status(tr(view.settings_menu_locale, "Title generation queued"));
+                            .set_success_status(tr(view.settings_menu_locale, "Title generation queued"));
                     }
-                    Ok(_) => view.model.set_status(tr(
+                    Ok(_) => view.model.set_info_status(tr(
                         view.settings_menu_locale,
                         "Tab changed; action cancelled",
                     )),
-                    Err(_) => view.model.set_status(tr(
+                    Err(_) => view.model.set_error_status(tr(
                         view.settings_menu_locale,
                         "Could not queue title; check AI Assist settings and refresh",
                     )),
@@ -204,7 +204,7 @@ impl Workbench {
             return;
         };
         if !self.can_change_host_title(id) {
-            self.model.set_status(tr(
+            self.model.set_error_status(tr(
                 self.settings_menu_locale,
                 "Host title unavailable; refresh and retry",
             ));
@@ -313,7 +313,7 @@ impl Workbench {
                 .contains(&WorkbenchTabIdentity::Host(target.clone()))
             || !observed.matches_target(&target)
         {
-            self.model.set_status(tr(
+            self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Tab changed; action cancelled",
             ));
@@ -321,7 +321,7 @@ impl Workbench {
             return true;
         }
         if self.host_pins_busy || self.host_pins_loading {
-            self.model.set_status(tr(
+            self.model.set_error_status(tr(
                 self.settings_menu_locale,
                 "Host title unavailable; refresh and retry",
             ));
@@ -373,9 +373,9 @@ impl Workbench {
                         );
                         view.refresh_mixed_host_titles();
                         view.model
-                            .set_status(tr(view.settings_menu_locale, "Terminal title changed"));
+                            .set_success_status(tr(view.settings_menu_locale, "Terminal title changed"));
                     }
-                    _ => view.model.set_status(tr(
+                    _ => view.model.set_error_status(tr(
                         view.settings_menu_locale,
                         "Host title unavailable; refresh and retry",
                     )),

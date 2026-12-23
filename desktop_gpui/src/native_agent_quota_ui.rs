@@ -6,10 +6,11 @@ use alera_gpui_desktop::agent_quota::{
     parse_quota_snapshots, scoped_quota_refresh, status_bar_account_label,
     ClaudeExtraUsageProgress, QuotaReading, QuotaSnapshot,
 };
-use alera_gpui_desktop::agent_status_visual::{AgentStateSummary, AgentVisualState};
+use alera_gpui_desktop::agent_status_visual::AgentVisualState;
 use alera_gpui_desktop::native_i18n::tr;
 use alera_gpui_desktop::usage_profiles::{parse_usage_profiles, UsageProfilePanelState, UsageProfileStatus};
 use alera_gpui_desktop::visual_tokens::{AGENT_WORKING, FAINT};
+use gpui_kit::component::IconName as LucideIcon;
 use gpui_kit::component::{hover_card::HoverCard, popover::Popover, progress::Progress, spinner::Spinner, Sizable as _};
 use std::io;
 use std::sync::OnceLock;
@@ -19,6 +20,26 @@ use std::sync::OnceLock;
 pub(super) enum QuotaHoverTarget {
     Overview,
     Account(String),
+}
+
+/// Classic `AgentQuotaStatusBarContent` breakpoints and per-density metrics.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct QuotaBarDensity {
+    collapsed: bool,
+    padding: f32,
+    icon: f32,
+    label: f32,
+    gap: f32,
+}
+
+impl QuotaBarDensity {
+    fn for_width(width: f32) -> Self {
+        if width < 1400.0 {
+            Self { collapsed: width < 500.0, padding: 6.0, icon: 12.0, label: 8.0, gap: 4.0 }
+        } else {
+            Self { collapsed: false, padding: 8.0, icon: 14.0, label: 9.0, gap: 6.0 }
+        }
+    }
 }
 
 fn update_quota_hover_target(
@@ -84,54 +105,6 @@ pub(super) fn agent_run_indicator(state: AgentVisualState, size: f32) -> gpui::A
     }
 }
 
-/// Render the same live Host Agent counts in the left sidebar and footer.
-/// Each item is a Classic-color status dot + count, with translated tooltip;
-/// neither surface owns or subscribes to an additional Host connection.
-pub(super) fn agent_state_summary_chips(
-    summary: AgentStateSummary,
-    locale: UiLocale,
-    labeled: bool,
-) -> gpui::Div {
-    let mut row = div().flex().items_center().gap_2().text_xs();
-    if labeled {
-        row = row.child(div().text_color(rgb(MUTED)).child(tr(locale, "Agents")));
-    }
-    for (state, count) in summary.groups() {
-        if count == 0 {
-            continue;
-        }
-        let tooltip = format!("{}: {}", tr(locale, state.label()), count);
-        row = row.child(
-            div()
-                .id(("agent-summary-count", state as usize))
-                .flex()
-                .items_center()
-                .gap_1()
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
-                })
-                .child(
-                    div()
-                        .w(px(12.0))
-                        .h(px(12.0))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(agent_run_indicator(
-                            state,
-                            if state == AgentVisualState::Working {
-                                11.0
-                            } else {
-                                TAB_ATTENTION_DOT_SIZE
-                            },
-                        )),
-                )
-                .child(div().text_color(rgb(MUTED)).child(count.to_string())),
-        );
-    }
-    row
-}
-
 /// Embed the exact provider artwork already shipped by Classic. Avoid
 /// hand-drawn monograms or runtime file paths that break portable builds.
 /// Some upstream SVG assets use CSS currentColor, which defaults to black
@@ -147,8 +120,7 @@ fn light_current_color_icon(
 
 /// Classic's compact quota gauge, rather than a generic bullet.
 fn quota_gauge_icon() -> gpui::AnyElement {
-    const SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#A1A1A1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 17a8.5 8.5 0 1 1 17 0"/><path d="M12 17l4.5-5"/><circle cx="12" cy="17" r="1.5" fill="#A1A1A1" stroke="none"/></svg>"##;
-    gpui::svg().data(SVG).size(px(13.0)).into_any_element()
+    icon(UiIcon::Gauge, 13.0, MUTED).into_any_element()
 }
 
 /// Embed the exact SVG artwork that Classic uses for AgentIdentityIcon.
@@ -205,7 +177,17 @@ pub(super) fn classic_agent_svg_bytes(provider: &str) -> Option<&'static [u8]> {
 /// on each popup open, preserving portable EXE behavior.
 pub(super) fn quota_provider_icon(provider: &str, size: f32) -> gpui::AnyElement {
     if let Some(svg) = classic_agent_svg_bytes(provider) {
-        return gpui::svg().data(svg).size(px(size)).into_any_element();
+        // gpui::svg() paints nothing without a tint and flattens brand colors
+        // with one, so decode the artwork as an image, once per provider.
+        static IMAGES: OnceLock<std::sync::Mutex<HashMap<String, Arc<gpui::Image>>>> = OnceLock::new();
+        let image = IMAGES.get_or_init(Default::default)
+            .lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+            .entry(provider.to_owned())
+            .or_insert_with(|| {
+                Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.to_vec()))
+            })
+            .clone();
+        return gpui::img(image).size(px(size)).flex_shrink_0().into_any_element();
     }
     match provider {
         "cursor" => {
@@ -385,6 +367,16 @@ mod quota_ui_tests {
         assert_eq!(sidebar_agent_display_name(" TERMINAL "), "Terminal");
         assert!(sidebar_agent_descriptor("claude working on a task").is_none());
         assert!(sidebar_agent_descriptor("custom-agent").is_none());
+    }
+
+    #[test]
+    fn quota_bar_density_follows_classic_breakpoints() {
+        assert!(super::QuotaBarDensity::for_width(499.0).collapsed);
+        let compact = super::QuotaBarDensity::for_width(1399.0);
+        assert!(!compact.collapsed);
+        assert_eq!((compact.padding, compact.icon, compact.label, compact.gap), (6.0, 12.0, 8.0, 4.0));
+        let wide = super::QuotaBarDensity::for_width(1400.0);
+        assert_eq!((wide.padding, wide.icon, wide.label, wide.gap), (8.0, 14.0, 9.0, 6.0));
     }
 
     #[test]
@@ -1203,7 +1195,10 @@ impl Workbench {
         }
     }
 
-    pub(super) fn render_native_quota_status(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(super) fn render_native_quota_status(
+        &self, window: &Window, cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let density = QuotaBarDensity::for_width(f32::from(window.viewport_size().width));
         let has_data = !self.quota_snapshots.is_empty();
         let empty_status = if self.quota_loading {
             "Refreshing quotas"
@@ -1213,6 +1208,9 @@ impl Workbench {
             "No quota data"
         };
         let unpinned_keys = self.quota_unpinned_keys();
+        let enabled_count = alera_gpui_desktop::agent_quota::status_bar_quotas(
+            &self.quota_snapshots, self.quota_enabled_order.as_deref(), &[],
+        ).len();
         let chips = alera_gpui_desktop::agent_quota::status_bar_quotas(
             &self.quota_snapshots, self.quota_enabled_order.as_deref(), &unpinned_keys,
         ).into_iter().map(|snapshot| {
@@ -1229,19 +1227,21 @@ impl Workbench {
                     quota_remaining_color(&snapshot.status, None), "-".into(),
                 ).into_any_element()]
             } else {
-                readings.iter().map(|reading| quota_inline_reading(&snapshot.status, reading, 8.0))
+                readings.iter().map(|reading| quota_inline_reading(&snapshot.status, reading, density.label))
                     .collect::<Vec<_>>()
             };
             let trigger = Button::new(format!("native-quota-status-provider-{account_key}"))
                 .ghost().compact().rounded(px(0.0))
-                .h(px(STATUS_BAR_HEIGHT)).flex_shrink_0().px(px(6.0)).py_0().gap_0()
+                .h(px(STATUS_BAR_HEIGHT)).flex_shrink_0().px(px(density.padding)).py_0().gap_0()
                 .border_r_1().border_color(rgb(BORDER))
                 .accessibility_label(snapshot.title())
-                .child(quota_provider_icon(&snapshot.provider, 12.0))
-                .children(profile_label.map(|label| {
-                    quota_mono_label(8.0, gpui::FontWeight::SEMIBOLD, MUTED, label).ml(px(4.0))
-                }))
-                .child(div().ml(px(6.0)).flex().items_center().gap(px(4.0)).children(reading_chips))
+                // One child, so Kit's own gap between Button children stays out.
+                .child(div().flex().items_center()
+                    .child(quota_provider_icon(&snapshot.provider, density.icon))
+                    .children(profile_label.map(|label| {
+                        quota_mono_label(density.label, gpui::FontWeight::SEMIBOLD, MUTED, label).ml(px(4.0))
+                    }))
+                    .child(div().ml(px(6.0)).flex().items_center().gap(px(density.gap)).children(reading_chips)))
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.quota_hover_target = None;
                     view.quota_popover_open = true;
@@ -1275,9 +1275,18 @@ impl Workbench {
         let overview_trigger = Button::new("native-quota-overview")
             .ghost().compact().rounded(px(0.0))
             .h(px(STATUS_BAR_HEIGHT)).px(px(6.0)).py_0()
-            .border_r_1().border_color(rgb(BORDER))
             .accessibility_label("Agent quota overview")
-            .child(quota_gauge_icon());
+            .map(|button| if density.collapsed {
+                button.child(div().flex().items_center().gap(px(6.0))
+                    .child(icon(UiIcon::Bot, 13.0, MUTED))
+                    .child(quota_mono_label(10.0, gpui::FontWeight::NORMAL, MUTED, if self.quota_loading {
+                        "Refreshing quotas".into()
+                    } else {
+                        format!("{enabled_count} agent quotas - Local")
+                    })))
+            } else {
+                button.border_r_1().border_color(rgb(BORDER)).child(quota_gauge_icon())
+            });
         // Keep the interactive Popover mounted at the same anchor even when
         // closed, so programmatic Settings opens and focus restoration work.
         let popup = Popover::new("native-quota-anchored-popover")
@@ -1314,8 +1323,48 @@ impl Workbench {
             .when(overview_hover, |card| card.w(px(380.0)).p_0().child(
                 self.render_native_quota_overview(cx)
             ));
-        div()
-            .flex().min_w_0().flex_1().items_center().h(px(STATUS_BAR_HEIGHT))
+        let refresh = Button::new("native-quota-status-refresh")
+            .ghost().compact().rounded(px(0.0))
+            .w(px(32.0)).h(px(STATUS_BAR_HEIGHT)).flex_shrink_0().p_0()
+            .disabled(self.quota_loading)
+            .tooltip(if self.quota_loading {
+                "Refreshing Quotas"
+            } else {
+                "Refresh Quotas - Automatically Refreshes Every 5 Minutes"
+            })
+            .child(if self.quota_loading {
+                // Classic spins the refresh glyph itself.
+                Spinner::new().icon(LucideIcon::RefreshCw).ease(gpui::linear)
+                    .with_size(px(13.0)).color(rgb(FAINT).into()).into_any_element()
+            } else {
+                icon(UiIcon::Refresh, 13.0, MUTED).into_any_element()
+            })
+            .on_click(cx.listener(|view, _, _, cx| {
+                if !view.quota_loading {
+                    view.refresh_agent_quotas(true, None, cx);
+                }
+            }));
+        let bar = div().flex().min_w_0().flex_1().items_center().h(px(STATUS_BAR_HEIGHT));
+        if density.collapsed {
+            return bar
+                .child(div().flex_1().min_w_0().overflow_hidden().child(overview))
+                .child(refresh)
+                .into_any_element();
+        }
+        bar
+            .child(
+                div()
+                    .h(px(STATUS_BAR_HEIGHT))
+                    .flex_shrink_0()
+                    .px(px(8.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .border_r_1()
+                    .border_color(rgb(BORDER))
+                    .child(icon(UiIcon::Server, 13.0, FAINT))
+                    .child(quota_mono_label(10.0, gpui::FontWeight::NORMAL, MUTED, "Local".into())),
+            )
             .child(overview)
             .child(
                 div().id("native-quota-status-scroll")
@@ -1325,23 +1374,7 @@ impl Workbench {
                     .when(!has_data, |row| row.child(
                         quota_mono_label(10.0, gpui::FontWeight::NORMAL, MUTED, empty_status.into()).px(px(8.0))
                     ))
-                    .child(
-                        Button::new("native-quota-status-refresh")
-                            .ghost().compact().rounded(px(0.0))
-                            .h(px(STATUS_BAR_HEIGHT)).flex_shrink_0().px(px(6.0)).py_0()
-                            .disabled(self.quota_loading)
-                            .tooltip(if self.quota_loading {
-                                "Refreshing Quotas"
-                            } else {
-                                "Refresh Quotas - Automatically Refreshes Every 5 Minutes"
-                            })
-                            .child(icon(UiIcon::Refresh, 13.0, if self.quota_loading { FAINT } else { MUTED }))
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                if !view.quota_loading {
-                                    view.refresh_agent_quotas(true, None, cx);
-                                }
-                            })),
-                    ),
+                    .child(refresh),
             )
             .into_any_element()
     }

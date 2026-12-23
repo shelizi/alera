@@ -65,6 +65,8 @@ mod native_workspace_directory_ui;
 #[path = "../../rust/src/api/keep_alive.rs"]
 mod keep_alive_backend;
 mod native_keep_alive_ui;
+mod native_runtime_host_ui;
+mod native_toast_ui;
 mod native_runtime_quit_ui;
 mod native_diagnostics;
 mod native_diagnostics_ui;
@@ -123,11 +125,10 @@ use alera_gpui_desktop::agent_status_notifications::{
     validated_agent_navigation_target, AgentNavigationTarget, AgentNotificationDelivery,
     AgentNotificationPolicy,
 };
-use alera_gpui_desktop::agent_status_visual::{AgentStateSummary, AgentVisualState};
+use alera_gpui_desktop::agent_status_visual::AgentVisualState;
 #[cfg(windows)]
 use alera_gpui_desktop::agent_windows_notifications::WindowsAgentToastPresenter;
 use alera_gpui_desktop::ai_commit_bridge::{is_commit_suggestion_target_current, GeneratedAiCommit};
-use alera_gpui_desktop::edition::NATIVE_APP_NAME;
 use alera_gpui_desktop::editor::EditorDraftStore;
 use alera_gpui_desktop::editor_tabs::{EditorTabs, SaveAllReport, MAX_EDITOR_TABS};
 use alera_gpui_desktop::explorer_drag::ExplorerDragBatch;
@@ -1258,6 +1259,11 @@ struct Workbench {
     git_action_busy: bool,
     git_action_request: u64,
     git_action_status: String,
+    /// Last Git status already offered as a toast.
+    toasted_git_status: String,
+    toasts: Entity<native_toast_ui::ToastHost>,
+    /// Right-click menu of one row in the status bar branch list.
+    status_branch_row_menu: Option<native_git_graph_center_ui::BranchRowMenu>,
     git_loading: bool,
     git_refresh_gate: GitRefreshGate,
     git_metadata_queue: GitMetadataQueue,
@@ -1365,8 +1371,7 @@ struct Workbench {
     detached_host_window: Option<native_detached_terminal_ui::DetachedHostWindow>,
     detached_host_ticket: u64,
     runtime_bridge: Option<RuntimeCliBridge>,
-    runtime_status: String,
-    runtime_loading: bool,
+    runtime_host_ui: native_runtime_host_ui::RuntimeHostUi,
     quota_snapshots: Vec<QuotaSnapshot>,
     quota_loading: bool,
     quota_error: Option<String>,
@@ -1973,7 +1978,7 @@ impl Workbench {
         // Explorer preferences are shared with Classic. Never optimistically
         // mutate the tree or write Native JSON before Host CAS acknowledges.
         if previous.show_hidden != next.show_hidden && previous.show_ignored != next.show_ignored {
-            self.model.set_status(tr(
+            self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Change one Explorer visibility option at a time",
             ));
@@ -1990,7 +1995,7 @@ impl Workbench {
 
     fn set_explorer_clipboard(&mut self, mode: ExplorerClipboardMode, cx: &mut Context<Self>) {
         let Some(selected) = self.explorer_selection.clone() else {
-            self.model.set_status(tr(
+            self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Select a file or folder to Copy or Cut",
             ));
@@ -2012,11 +2017,11 @@ impl Workbench {
                 } else {
                     "Cut {count} Explorer item(s); choose destination and Paste"
                 };
-                self.model.set_status(
+                self.model.set_success_status(
                     tr(self.settings_menu_locale, source).replace("{count}", &count.to_string()),
                 );
             }
-            Err(error) => self.model.set_status(
+            Err(error) => self.model.set_error_status(
                 tr(
                     self.settings_menu_locale,
                     "Explorer Copy/Cut refused: {error}",
@@ -2097,7 +2102,7 @@ impl Workbench {
             .map(|(_, path)| path)
             .collect();
         let Some(clipboard) = self.explorer_clipboard.as_mut() else {
-            self.model.set_status(tr(
+            self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Explorer clipboard is empty; Copy or Cut a file first",
             ));
@@ -2122,7 +2127,7 @@ impl Workbench {
                 self.file_index = None;
                 self.clear_content_search_matches();
                 self.persist_session();
-                self.model.set_status(
+                self.model.set_success_status(
                     tr(
                         self.settings_menu_locale,
                         "Explorer Paste succeeded: {count} item(s)",
@@ -2142,7 +2147,7 @@ impl Workbench {
                 }
                 self.file_index = None;
                 self.clear_content_search_matches();
-                self.model.set_status(
+                self.model.set_error_status(
                     tr(
                         self.settings_menu_locale,
                         "Explorer Paste refused or stopped: {error}",
@@ -2324,14 +2329,15 @@ impl Workbench {
                     .and_then(|path| {
                         ExplorerFiles::new(self.model.root())?.reveal_in_file_manager(path)
                     });
-                self.model.set_status(match result {
-                    Ok(()) => tr(self.settings_menu_locale, "Opened system file manager"),
-                    Err(error) => tr(
-                        self.settings_menu_locale,
-                        "Cannot reveal selected item: {error}",
-                    )
-                    .replace("{error}", &error.to_string()),
-                });
+                match result {
+                    Ok(()) => self.model.set_quiet_status(
+                        tr(self.settings_menu_locale, "Opened system file manager"),
+                    ),
+                    Err(error) => self.model.set_error_status(
+                        tr(self.settings_menu_locale, "Cannot reveal selected item: {error}")
+                            .replace("{error}", &error.to_string()),
+                    ),
+                }
                 cx.notify();
             }
             ExplorerMenuAction::ViewCurrentGitDiff => {
@@ -2354,7 +2360,7 @@ impl Workbench {
                     .as_ref()
                     .filter(|path| path.starts_with(self.model.root()) && path.exists())
                 else {
-                    self.model.set_status(tr(
+                    self.model.set_info_status(tr(
                         self.settings_menu_locale,
                         "Choose an existing Explorer item first",
                     ));
@@ -2370,7 +2376,7 @@ impl Workbench {
                     path.to_string_lossy().into_owned()
                 };
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
-                self.model.set_status(tr(
+                self.model.set_success_status(tr(
                     self.settings_menu_locale,
                     if action == ExplorerMenuAction::CopyRelativePath {
                         "Copied path relative to the project root"
@@ -2389,7 +2395,7 @@ impl Workbench {
                     if let Some(tree) = &mut self.tree {
                         if let Ok(relative) = folder.strip_prefix(self.model.root()) {
                             if let Err(error) = tree.collapse(relative) {
-                                self.model.set_status(
+                                self.model.set_error_status(
                                     tr(
                                         self.settings_menu_locale,
                                         "Collapse folder refused: {error}",
@@ -2406,7 +2412,7 @@ impl Workbench {
                 self.model.refresh_directory();
                 if let Some(tree) = &mut self.tree {
                     if let Err(error) = tree.refresh() {
-                        self.model.set_status(
+                        self.model.set_error_status(
                             tr(
                                 self.settings_menu_locale,
                                 "Explorer refresh failed: {error}",
@@ -2462,7 +2468,7 @@ impl Workbench {
                 | ExplorerAction::Delete
         ) && self.explorer_selection.is_none()
         {
-            self.model.set_status(tr(
+            self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Select a file or folder in Explorer first",
             ));
@@ -2512,7 +2518,7 @@ impl Workbench {
 
     fn apply_explorer_batch_delete(&mut self, cx: &mut Context<Self>) {
         if self.explorer_drop_busy || self.editor_dirty(cx) {
-            self.model.set_status(tr(
+            self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Save editor changes and finish imports before deleting files",
             ));
@@ -2528,7 +2534,7 @@ impl Workbench {
         let files = match ExplorerFiles::new(self.model.root()) {
             Ok(files) => files,
             Err(error) => {
-                self.model.set_status(
+                self.model.set_error_status(
                     tr(
                         self.settings_menu_locale,
                         "Explorer delete refused: {error}",
@@ -2548,18 +2554,18 @@ impl Workbench {
         if !self.explorer_delete_confirmed {
             match ExplorerDeleteBatch::capture(&files, &selection, self.workspace_generation) {
                 Ok(batch) if !batch.affects_open_files(&open_files) => {
-                    self.model.set_status(
+                    self.model.set_info_status(
                         tr(self.settings_menu_locale, "Permanently delete {count} selected item(s), including folder contents? This cannot be undone. Press CONFIRM PERMANENT DELETE to proceed.")
                             .replace("{count}", &batch.len().to_string()),
                     );
                     self.explorer_delete_confirmed = true;
                     self.explorer_delete_pending = Some(batch);
                 }
-                Ok(_) => self.model.set_status(tr(
+                Ok(_) => self.model.set_info_status(tr(
                     self.settings_menu_locale,
                     "Close any Native Editor files inside the selection before permanent deletion",
                 )),
-                Err(error) => self.model.set_status(
+                Err(error) => self.model.set_error_status(
                     tr(
                         self.settings_menu_locale,
                         "Explorer delete preflight refused: {error}",
@@ -2575,7 +2581,7 @@ impl Workbench {
         // originally armed selection, Editor paths and workspace generation.
         self.explorer_delete_confirmed = false;
         let Some(batch) = self.explorer_delete_pending.take() else {
-            self.model.set_status(tr(
+            self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Delete confirmation expired; choose the items again",
             ));
@@ -2585,7 +2591,7 @@ impl Workbench {
         if !batch.matches_selection(&files, &selection, self.workspace_generation)
             || batch.affects_open_files(&open_files)
         {
-            self.model.set_status(tr(
+            self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Delete selection or workspace changed; no files were deleted",
             ));
@@ -2616,9 +2622,9 @@ impl Workbench {
                 self.cancel_explorer_action(cx);
                 self.persist_session();
                 self.model
-                    .set_status(tr(self.settings_menu_locale, "Permanently deleted {count} Explorer item(s)").replace("{count}", &count.to_string()));
+                    .set_success_status(tr(self.settings_menu_locale, "Permanently deleted {count} Explorer item(s)").replace("{count}", &count.to_string()));
             }
-            Err(error) => self.model.set_status(tr(self.settings_menu_locale,
+            Err(error) => self.model.set_error_status(tr(self.settings_menu_locale,
                 "Explorer delete refused or partially completed: {error}. Check refreshed files.")
                 .replace("{error}", &error.to_string())),
         }
@@ -2655,7 +2661,7 @@ impl Workbench {
                 .map(|(_, path)| path)
                 .collect();
             if affects_open_editor_path(&source, &open_paths) {
-                self.model.set_status(tr(
+                self.model.set_info_status(tr(
                     self.settings_menu_locale,
                     "Close Editor tabs for the selected file or folder before Rename/Move",
                 ));
@@ -2711,7 +2717,7 @@ impl Workbench {
                 self.explorer_selection = target.clone();
                 self.cancel_explorer_action(cx);
                 self.persist_session();
-                self.model.set_status(
+                self.model.set_success_status(
                     tr(
                         self.settings_menu_locale,
                         "Explorer operation succeeded: {action}{target}",
@@ -2735,7 +2741,7 @@ impl Workbench {
                 self.refresh_git(cx);
             }
             Err(error) => {
-                self.model.set_status(
+                self.model.set_error_status(
                     tr(
                         self.settings_menu_locale,
                         "Explorer operation refused: {action}: {error}",
@@ -2892,7 +2898,7 @@ impl Workbench {
                 true
             }
             OpenBesidePlan::BlockedKeepOneInPrimary => {
-                self.model.set_status(tr(
+                self.model.set_info_status(tr(
                     self.settings_menu_locale,
                     if self.mixed_panes.has_secondary() {
                         "Keep at least one tab in the first pane"
@@ -2908,7 +2914,7 @@ impl Workbench {
                 split_right,
             } => {
                 if split_right && !self.can_open_in_new_secondary_pane() {
-                    self.model.set_status(tr(
+                    self.model.set_error_status(tr(
                         self.settings_menu_locale,
                         "Cannot open another pane while restoring layout",
                     ));
@@ -2916,7 +2922,7 @@ impl Workbench {
                     return false;
                 }
                 if !self.split_input_handoff_ready(cx) {
-                    self.model.set_status(tr(
+                    self.model.set_info_status(tr(
                         self.settings_menu_locale,
                         "Finish active input before opening in another pane",
                     ));
@@ -2999,7 +3005,7 @@ impl Workbench {
                         window.focus(&editor.read(cx).focus_handle(cx), cx);
                     }
                 }
-                self.model.set_status(tr(
+                self.model.set_info_status(tr(
                     self.settings_menu_locale,
                     if self.mixed_panes.has_secondary() {
                         "Keep at least one tab in the first pane"
@@ -3018,7 +3024,7 @@ impl Workbench {
                     return false;
                 };
                 if split_right && !self.can_open_in_new_secondary_pane() {
-                    self.model.set_status(tr(
+                    self.model.set_error_status(tr(
                         self.settings_menu_locale,
                         "Cannot open another pane while restoring layout",
                     ));
@@ -3026,7 +3032,7 @@ impl Workbench {
                     return false;
                 }
                 if !self.split_input_handoff_ready(cx) {
-                    self.model.set_status(tr(
+                    self.model.set_info_status(tr(
                         self.settings_menu_locale,
                         "Finish active input before opening in another pane",
                     ));
@@ -3062,7 +3068,7 @@ impl Workbench {
                 split_right,
             } => {
                 if split_right && !self.can_open_in_new_secondary_pane() {
-                    self.model.set_status(tr(
+                    self.model.set_error_status(tr(
                         self.settings_menu_locale,
                         "Cannot open another pane while restoring layout",
                     ));
@@ -3070,7 +3076,7 @@ impl Workbench {
                     return false;
                 }
                 if destination == PaneSlot::Secondary && !self.split_input_handoff_ready(cx) {
-                    self.model.set_status(tr(
+                    self.model.set_info_status(tr(
                         self.settings_menu_locale,
                         "Finish active input before opening in another pane",
                     ));
@@ -8312,25 +8318,25 @@ impl Workbench {
 
     fn switch_workspace_with_history(&mut self, root: PathBuf, forward: Option<bool>, initialize_empty_terminal: bool, cx: &mut Context<Self>) {
         if self.workspace_replace_applying() {
-            self.model.set_status(tr(self.settings_menu_locale, "Finish or stop replacements before switching workspaces"));
+            self.model.set_info_status(tr(self.settings_menu_locale, "Finish or stop replacements before switching workspaces"));
             cx.notify();
             return;
         }
         if self.has_live_composer_drafts(cx) && dunce::canonicalize(&root).is_ok_and(|path| path != self.model.root()) {
-            self.model.set_status(tr(self.settings_menu_locale, "Send or clear terminal composer drafts before switching workspaces"));
+            self.model.set_info_status(tr(self.settings_menu_locale, "Send or clear terminal composer drafts before switching workspaces"));
             cx.notify();
             return;
         }
         // Detached Editors retain their workspace's live draft owner.
         if self.detached_editor_window.is_some() && dunce::canonicalize(&root).is_ok_and(|path| path != self.model.root()) {
-            self.model.set_status(tr(self.settings_menu_locale, "Return the detached editor before switching workspaces"));
+            self.model.set_info_status(tr(self.settings_menu_locale, "Return the detached editor before switching workspaces"));
             cx.notify();
             return;
         }
         // A single shared TerminalDock belongs to this workspace. Return
         // its detached window before replacing the workspace generation.
         if self.detached_host_window.is_some() && dunce::canonicalize(&root).is_ok_and(|path| path != self.model.root()) {
-            self.model.set_status(tr(self.settings_menu_locale, "Return the detached terminal before switching workspaces"));
+            self.model.set_info_status(tr(self.settings_menu_locale, "Return the detached terminal before switching workspaces"));
             cx.notify();
             return;
         }
@@ -8785,7 +8791,7 @@ impl Workbench {
             view.update(cx, |view, cx| {
                 view.picking_workspace = false;
                 if view.workspace_generation != generation {
-                    view.model.set_status(tr(view.settings_menu_locale, "Project picker context changed; try again"));
+                    view.model.set_info_status(tr(view.settings_menu_locale, "Project picker context changed; try again"));
                     cx.notify();
                     return;
                 }
@@ -9565,36 +9571,6 @@ impl Workbench {
         }
         self.poll_pending_native_mcp_terminal_focus(cx);
         cx.notify();
-    }
-
-    fn refresh_runtime(&mut self, cx: &mut Context<Self>) {
-        if self.runtime_loading {
-            return;
-        }
-        let Some(bridge) = self.runtime_bridge.clone() else {
-            self.runtime_status =
-                "CLI unavailable. Set ALERA_CLI_PATH to the existing Alera CLI.".into();
-            cx.notify();
-            return;
-        };
-        self.runtime_loading = true;
-        self.runtime_status = "Checking existing Runtime Host…".into();
-        cx.notify();
-        // CLI handles authentication and the bounded probe runs off the UI
-        // thread. The experimental frontend never starts or owns a PTY.
-        cx.spawn(async move |view, cx| {
-            let result = cx.background_spawn(async move { bridge.probe() }).await;
-            view.update(cx, |view, cx| {
-                view.runtime_loading = false;
-                view.runtime_status = match result {
-                    Ok(status) => status.label(),
-                    Err(error) => format!("Runtime check failed: {error}"),
-                };
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
     }
 
     fn save_terminal_layout(&mut self) {
@@ -10804,7 +10780,7 @@ impl Workbench {
             return;
         }
         if self.host_tab_is_detached(&target) {
-            self.model.set_status(tr(self.settings_menu_locale, "Return the detached terminal before closing its tab"));
+            self.model.set_info_status(tr(self.settings_menu_locale, "Return the detached terminal before closing its tab"));
             cx.notify();
             return;
         }
@@ -13707,7 +13683,7 @@ impl Workbench {
         if self.detached_host_window.is_some() {
             // The legacy Terminal-only split chooses arbitrary Dock entries.
             // Mixed Workbench splits already exclude detached identities.
-            self.model.set_status(tr(self.settings_menu_locale, "Return the detached terminal before using the legacy Terminal split"));
+            self.model.set_info_status(tr(self.settings_menu_locale, "Return the detached terminal before using the legacy Terminal split"));
             cx.notify();
             return;
         }
@@ -14742,6 +14718,7 @@ impl Workbench {
                     {
                         view.refresh_agent_quotas(false, None, cx);
                     }
+                    view.refresh_runtime_host_if_due(cx);
                     view.poll_shared_git_favorites_if_due(cx);
                     if view.native_settings.editor_autosave_enabled {
                         let debounce = view.settings_extra_values
@@ -14801,6 +14778,7 @@ impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_management_panel(cx);
         self.sync_mixed_tabs(cx);
+        self.show_pending_toasts(cx);
         if let Some((epoch, notice)) = self.agent_navigation.take_deferred() {
             // Toast clicks and historical Host lookups share this queued
             // identity-only navigation. Resolve it on GPUI's actual Window
@@ -15139,7 +15117,6 @@ impl Render for Workbench {
                 })
             })
             .unwrap_or_else(|| filename.clone());
-        let status = self.model.status().to_owned();
         let branch = self.model.branch().to_owned();
         let workspace_root = self.model.root().to_path_buf();
 
@@ -15174,9 +15151,6 @@ impl Render for Workbench {
             self.agent_context_feedback = None;
         }
         let agent_context_overview = agent_context_selected.map(|(_, overview)| overview);
-        let agent_state_summary =
-            AgentStateSummary::from_sessions(&self.terminals.sessions, agent_inventory_current);
-        let agent_ui_locale = self.settings_menu_locale;
         // Session rows are rendered only under their registered Workspace.
 
         // Display live Host Agents beneath their registered Workspace, as in
@@ -15240,7 +15214,6 @@ impl Render for Workbench {
         let terminal_split_exists = terminal_secondary_output.is_some();
         let terminal_split_horizontal =
             self.terminal_panes.direction == TerminalSplitDirection::Horizontal;
-        let terminal_status = self.terminals.status.clone();
         let has_terminal_preview = primary_terminal.is_some();
         let terminal_input = self.terminal_input.clone();
         let secondary_terminal_input = self.secondary_terminal_input.clone();
@@ -15965,7 +15938,7 @@ impl Render for Workbench {
                                                     .on_click(cx.listener(|this, _, _, cx| {
                                                         if let Some(tree) = &mut this.tree {
                                                             if let Err(error) = tree.collapse_all() {
-                                                                this.model.set_status(tr(this.settings_menu_locale, "Collapse All failed: {error}").replace("{error}", &error.to_string()));
+                                                                this.model.set_error_status(tr(this.settings_menu_locale, "Collapse All failed: {error}").replace("{error}", &error.to_string()));
                                                             }
                                                         }
                                                         this.tree_mode = true;
@@ -16028,7 +16001,7 @@ impl Render for Workbench {
                                                                 let _ = collapse_owner.update(cx, |view, cx| {
                                                                     if let Some(tree) = &mut view.tree {
                                                                         if let Err(error) = tree.collapse_all() {
-                                                                            view.model.set_status(tr(view.settings_menu_locale, "Collapse All failed: {error}").replace("{error}", &error.to_string()));
+                                                                            view.model.set_error_status(tr(view.settings_menu_locale, "Collapse All failed: {error}").replace("{error}", &error.to_string()));
                                                                         }
                                                                     }
                                                                     view.tree_mode = true;
@@ -16045,7 +16018,7 @@ impl Render for Workbench {
                                                         this.model.refresh_directory();
                                                         if let Some(tree) = &mut this.tree {
                                                             if let Err(error) = tree.refresh() {
-                                                                this.model.set_status(tr(this.settings_menu_locale, "Tree refresh failed: {error}").replace("{error}", &error.to_string()));
+                                                                this.model.set_error_status(tr(this.settings_menu_locale, "Tree refresh failed: {error}").replace("{error}", &error.to_string()));
                                                             }
                                                         }
                                                         this.refresh_git(cx);
@@ -18528,21 +18501,13 @@ impl Render for Workbench {
                                     .flex_1()
                                     .min_h_0()
                                     .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || conflict_in_primary.is_some() || native_center_git_diff_ui::should_hide_underlying_terminal(center_is_editor, show_center_git_diff || show_center_git_conflict), |panel| panel.hidden())
-                                    .p_4()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .bg(rgb(BG))
                                     .text_sm()
-                                    .text_color(rgb(MUTED))
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .gap_2()
-                                            .child(tr(self.settings_menu_locale, "No Host terminal selected. Choose an existing session in Projects on the left."))
-                                            .child(
-                                                div()
-                                                    .text_color(rgb(TEXT))
-                                                    .child(terminal_status),
-                                            ),
-                                    )
+                                    .text_color(rgb(TEXT))
+                                    .child(tr(self.settings_menu_locale, "No tab selected"))
                                     .into_any_element()
                             })
                             .children(self.render_terminal_tool(PaneSlot::Primary, cx)),
@@ -18906,54 +18871,27 @@ impl Render for Workbench {
                     .flex_shrink_0()
                     .min_w_0()
                     .overflow_hidden()
-                    .px_3()
                     .flex()
                     .items_center()
-                    .gap_2()
-                    .justify_between()
                     .bg(rgb(TOOLBAR))
+                    .border_t_1()
+                    .border_color(rgb(BORDER))
                     .text_sm()
                     .text_color(rgb(MUTED))
-                    .child(
-                        div()
-                            .id("native-runtime-status")
-                            .flex_1()
-                            .max_w(px(320.0))
-                            .min_w_0()
-                            .h(px(STATUS_BAR_HEIGHT))
-                            .flex()
-                            .items_center()
-                            .overflow_hidden()
-                            .tooltip({
-                                let detail = status.clone();
-                                move |window, cx| gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window, cx)
-                            })
-                            .child(div().w_full().min_w_0().truncate()
-                                .child(status.replace(['\r', '\n'], " "))),
-                    )
-                    .when(agent_state_summary.total() > 0, |footer| {
-                        footer.child(
-                            native_agent_quota_ui::agent_state_summary_chips(
-                                agent_state_summary, agent_ui_locale, true,
-                            )
-                        )
-                    })
-                    .child(self.resource_chip(cx))
-                    .child(self.execution_plans_chip(cx))
-                    .child(self.render_native_quota_status(cx))
-                    .child(self.render_status_branch_popover(
-                        format!("{} · {}", branch, NATIVE_APP_NAME),
-                        window,
-                        cx,
-                    ))
+                    .child(self.render_native_quota_status(window, cx))
+                    .child(self.render_status_branch_popover(branch, window, cx))
+                    .child(self.resource_chip(window, cx))
+                    .child(self.render_keep_alive_chip(cx))
+                    .child(self.render_runtime_host_chip(cx))
                     .child(self.render_management_entry(cx)),
             )
             .when(self.global_agent_inspector.is_some(), |root| {
                 root.child(native_global_agents_ui::inspector_overlay(self, cx))
             })
             .children(self.management_panel.clone())
-            .when(self.monitor.open, |root| root.child(self.resource_panel(window, cx)))
             .when(self.execution_plans.is_open(), |root| root.child(self.execution_plans_panel(window, cx)))
+            .children(self.render_status_branch_row_menu())
+            .child(self.toasts.clone())
     }
 }
 
@@ -19077,11 +19015,6 @@ fn main() {
     // on disk: the deferred path saves only after a successful restore.
     trace_native_startup(startup_started, "preview_session_deferred");
     let runtime_bridge = if graph_smoke { None } else { RuntimeCliBridge::discover().ok() };
-    let runtime_status = if runtime_bridge.is_some() {
-        "Not checked · use existing Alera CLI".into()
-    } else {
-        "CLI not found · set ALERA_CLI_PATH".into()
-    };
     let recent_workspaces = session_store
         .as_ref()
         .and_then(|store| store.recent_workspaces().ok())
@@ -19611,6 +19544,9 @@ fn main() {
                             git_action_busy: false,
                             git_action_request: 0,
                             git_action_status: String::new(),
+                            toasted_git_status: String::new(),
+                            toasts: cx.new(|_| native_toast_ui::ToastHost::default()),
+                            status_branch_row_menu: None,
                             git_loading: false,
                             git_refresh_gate: GitRefreshGate::default(),
                             git_metadata_queue: GitMetadataQueue::default(),
@@ -19698,8 +19634,7 @@ fn main() {
                             detached_host_window: None,
                             detached_host_ticket: 0,
                             runtime_bridge,
-                            runtime_status,
-                            runtime_loading: false,
+                            runtime_host_ui: Default::default(),
                             quota_snapshots: Vec::new(),
                             quota_loading: false,
                             quota_error: None,

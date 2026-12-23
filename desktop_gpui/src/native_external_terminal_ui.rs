@@ -16,7 +16,7 @@ impl Workbench {
             return;
         };
         if !self.can_open_external_terminal(id) {
-            self.model.set_status(tr(
+            self.model.set_error_status(tr(
                 self.settings_menu_locale,
                 "External terminal target unavailable",
             ));
@@ -35,7 +35,7 @@ impl Workbench {
             .map(|tab| tab.title.clone())
             .unwrap_or_else(|| "Alera Terminal".into());
         let target = target.clone();
-        self.model.set_status(tr(
+        self.model.set_quiet_status(tr(
             self.settings_menu_locale,
             "Opening external terminal...",
         ));
@@ -45,10 +45,10 @@ impl Workbench {
             }).await;
             let _ = view.update(cx, |view, cx| {
                 if view.workspace_generation != generation { return; }
-                view.model.set_status(match result {
-                    Ok(emulator) => format!("{}: {emulator}", tr(view.settings_menu_locale, "External terminal launch requested")),
-                    Err(_) => tr(view.settings_menu_locale, "Could not open external terminal; check Host session and installed emulator"),
-                });
+                match result {
+                    Ok(emulator) => view.model.set_success_status(format!("{}: {emulator}", tr(view.settings_menu_locale, "External terminal launch requested"))),
+                    Err(_) => view.model.set_error_status(tr(view.settings_menu_locale, "Could not open external terminal; check Host session and installed emulator")),
+                }
                 cx.notify();
             });
         }).detach();
