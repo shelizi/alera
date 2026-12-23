@@ -111,12 +111,28 @@ impl Workbench {
         }
     }
 
-    pub(super) fn render_pr_comments_section(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(super) fn render_pr_comments_section(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let locale = self.settings_menu_locale;
         let loading = self.pull_request_ui.comments_loading;
         let loaded = self.pull_request_ui.comments_loaded;
         let error = self.pull_request_ui.comments_error.clone();
         let comments = self.pull_request_ui.comments.clone();
+        let composing = self.pull_request_ui.comment_composing;
+        let action_busy = self.pull_request_ui.action_busy;
+        let action_error = self.pull_request_ui.action_error.clone();
+        let can_comment = self.pull_request_ui.detail.as_ref().is_some_and(|detail| {
+            !matches!(
+                detail.state,
+                alera_gpui_desktop::pull_request_monitor::State::Merged
+                    | alera_gpui_desktop::pull_request_monitor::State::Closed
+            )
+        });
+        let comment_input = composing.then(|| self.ensure_comment_composer_input(cx));
+        let compose_label = if comments.is_empty() {
+            tr(locale, "Start Conversation")
+        } else {
+            tr(locale, "Add Comment")
+        };
         let heading = if comments.is_empty() {
             tr(locale, "Comments").to_owned()
         } else {
@@ -129,11 +145,82 @@ impl Workbench {
             .gap_2()
             .child(
                 div()
-                    .text_xs()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(rgb(MUTED))
-                    .child(heading),
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgb(MUTED))
+                            .child(heading),
+                    )
+                    .when(can_comment && !composing, |row| {
+                        row.child(
+                            native_components::compact_action(
+                                "pr-comment-compose-toggle",
+                                compose_label,
+                                !action_busy,
+                            )
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_comment_composer(window, cx);
+                            })),
+                        )
+                    }),
             )
+            .when_some(comment_input, |col, input| {
+                col.child(
+                    div()
+                        .id("pr-comment-composer")
+                        .p_2()
+                        .border_1()
+                        .border_color(rgb(BORDER))
+                        .rounded_md()
+                        .bg(rgb(PANEL))
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(input)
+                        .when_some(action_error.clone(), |box_div, message| {
+                            box_div.child(
+                                div().text_xs().text_color(rgb(0xe66b6b)).child(message),
+                            )
+                        })
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_end()
+                                .gap_1()
+                                .child(
+                                    native_components::action_button(
+                                        "pr-comment-cancel",
+                                        tr(locale, "Cancel"),
+                                        false,
+                                        false,
+                                    )
+                                    .disabled(action_busy)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.cancel_comment_composer(window, cx);
+                                    })),
+                                )
+                                .child(
+                                    native_components::action_button(
+                                        "pr-comment-submit",
+                                        tr(locale, "Post Comment"),
+                                        true,
+                                        false,
+                                    )
+                                    .disabled(action_busy)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.submit_pull_request_comment(window, cx);
+                                    })),
+                                ),
+                        ),
+                )
+            })
             .when(loading && comments.is_empty(), |col| {
                 col.child(
                     div()
@@ -163,6 +250,109 @@ impl Workbench {
                     .map(|(index, comment)| self.render_pr_comment_card(index, comment, cx)),
             )
             .into_any_element()
+    }
+
+    fn ensure_comment_composer_input(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Entity<QuickOpenInput> {
+        if let Some(existing) = &self.pull_request_ui.comment_input {
+            return existing.clone();
+        }
+        let placeholder = tr(self.settings_menu_locale, "Add a comment");
+        let input = cx.new(|cx| QuickOpenInput::pull_request_comment(placeholder, cx));
+        cx.observe(&input, |_: &mut Workbench, _, cx| cx.notify())
+            .detach();
+        self.pull_request_ui.comment_input = Some(input.clone());
+        input
+    }
+
+    fn open_comment_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pull_request_ui.action_busy {
+            return;
+        }
+        self.pull_request_ui.comment_composing = true;
+        self.pull_request_ui.action_error = None;
+        let input = self.ensure_comment_composer_input(cx);
+        window.focus(&input.read(cx).focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    fn cancel_comment_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pull_request_ui.action_busy {
+            return;
+        }
+        if let Some(input) = self.pull_request_ui.comment_input.clone() {
+            if !input.update(cx, |input, cx| input.form_action_ready(window, cx)) {
+                return;
+            }
+            input.update(cx, |input, cx| input.clear(cx));
+        }
+        self.pull_request_ui.comment_composing = false;
+        self.pull_request_ui.action_error = None;
+        cx.notify();
+    }
+
+    fn submit_pull_request_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pull_request_ui.action_busy {
+            return;
+        }
+        let Some(number) = self.pull_request_ui.selected_number else {
+            return;
+        };
+        let Some(input) = self.pull_request_ui.comment_input.clone() else {
+            return;
+        };
+        if !input.update(cx, |input, cx| input.form_action_ready(window, cx)) {
+            return;
+        }
+        let raw_body = input.read(cx).query().to_owned();
+        if let Err(error) = monitor::validate_comment_body(&raw_body) {
+            self.pull_request_ui.action_error = Some(error.to_owned());
+            cx.notify();
+            return;
+        }
+        self.pull_request_ui.action_busy = true;
+        self.pull_request_ui.action_error = None;
+        self.pull_request_ui.action_request =
+            self.pull_request_ui.action_request.wrapping_add(1);
+        let request = self.pull_request_ui.action_request;
+        let generation = self.workspace_generation;
+        let root = self.model.root().to_path_buf();
+        cx.notify();
+        cx.spawn(async move |owner, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    monitor::post_pull_request_comment(&root, number, &raw_body)
+                })
+                .await;
+            let _ = owner.update(cx, |view, cx| {
+                if view.workspace_generation != generation
+                    || view.pull_request_ui.action_request != request
+                    || view.pull_request_ui.selected_number != Some(number)
+                {
+                    return;
+                }
+                view.pull_request_ui.action_busy = false;
+                match result {
+                    Ok(()) => {
+                        if let Some(input) = view.pull_request_ui.comment_input.clone() {
+                            input.update(cx, |input, cx| input.clear(cx));
+                        }
+                        view.pull_request_ui.comment_composing = false;
+                        view.pull_request_ui.action_error = None;
+                        view.model
+                            .set_status(tr(view.settings_menu_locale, "Comment posted."));
+                        view.refresh_pull_request_comments(number, cx);
+                    }
+                    Err(error) => {
+                        view.pull_request_ui.action_error = Some(error);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn render_pr_comment_card(

@@ -15803,7 +15803,7 @@ impl Render for Workbench {
                                         cx.notify();
                                     })))
                                     .child(icon_button(
-                                        "right-sidebar-pr", UiIcon::PullRequest, "Pull Requests (browser)",
+                                        "right-sidebar-pr", UiIcon::PullRequest, tr(self.settings_menu_locale, "Pull Requests"),
                                         self.right_sidebar_view == RightSidebarView::PullRequests,
                                     ).on_click(cx.listener(|view, _, _, cx| {
                                         view.open_pull_requests_panel(cx);
@@ -17478,7 +17478,7 @@ impl Render for Workbench {
                                     this.save_sidebar_layout(cx);
                                     cx.notify();
                                 })))
-                            .child(icon_button("right-rail-pr", UiIcon::PullRequest, "Pull Requests (browser)", false)
+                            .child(icon_button("right-rail-pr", UiIcon::PullRequest, tr(self.settings_menu_locale, "Pull Requests"), false)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.open_pull_requests_panel(cx);
                                 })))

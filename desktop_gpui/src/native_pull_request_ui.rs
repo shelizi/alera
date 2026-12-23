@@ -49,6 +49,11 @@ pub(super) struct PullRequestUi {
     comments: Vec<PullRequestComment>,
     comments_error: Option<String>,
     comments_loaded: bool,
+    action_busy: bool,
+    action_request: u64,
+    action_error: Option<String>,
+    comment_composing: bool,
+    comment_input: Option<Entity<QuickOpenInput>>,
 }
 
 impl Workbench {
@@ -216,6 +221,12 @@ impl Workbench {
             self.pull_request_ui.comments.clear();
             self.pull_request_ui.comments_error = None;
             self.pull_request_ui.comments_loaded = false;
+            self.pull_request_ui.action_busy = false;
+            self.pull_request_ui.action_request =
+                self.pull_request_ui.action_request.wrapping_add(1);
+            self.pull_request_ui.action_error = None;
+            self.pull_request_ui.comment_composing = false;
+            self.pull_request_ui.comment_input = None;
         }
     }
 

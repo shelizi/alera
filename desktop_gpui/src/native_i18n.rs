@@ -794,6 +794,17 @@ mod tests {
             "Current",
             "Copy Link",
             "Copied",
+            "Showing first {shown} of {total} changed files.",
+            "Add Comment",
+            "Start Conversation",
+            "Post Comment",
+            "Add a comment",
+            "Mark Ready For Review",
+            "Convert To Draft",
+            "Comment posted.",
+            "Draft status updated.",
+            "This will convert the pull request to draft on GitHub.",
+            "This will mark the pull request as ready for review on GitHub.",
         ] {
             assert_eq!(tr(UiLocale::English, source), source);
             for locale in [

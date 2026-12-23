@@ -32,6 +32,12 @@ impl Workbench {
             self.pull_request_ui.comments.clear();
             self.pull_request_ui.comments_error = None;
             self.pull_request_ui.comments_loaded = false;
+            self.pull_request_ui.action_busy = false;
+            self.pull_request_ui.action_request =
+                self.pull_request_ui.action_request.wrapping_add(1);
+            self.pull_request_ui.action_error = None;
+            self.pull_request_ui.comment_composing = false;
+            self.pull_request_ui.comment_input = None;
         }
         self.pull_request_ui.detail_error = None;
         self.pull_request_ui.detail_loading = true;
@@ -84,6 +90,12 @@ impl Workbench {
         self.pull_request_ui.comments.clear();
         self.pull_request_ui.comments_error = None;
         self.pull_request_ui.comments_loaded = false;
+        self.pull_request_ui.action_busy = false;
+        self.pull_request_ui.action_request =
+            self.pull_request_ui.action_request.wrapping_add(1);
+        self.pull_request_ui.action_error = None;
+        self.pull_request_ui.comment_composing = false;
+        self.pull_request_ui.comment_input = None;
         cx.notify();
     }
 
@@ -235,14 +247,154 @@ impl Workbench {
             .into_any_element()
     }
 
+    fn confirm_pull_request_draft_toggle(
+        &mut self,
+        number: u64,
+        make_draft: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.pull_request_ui.action_busy || window.has_active_dialog(cx) {
+            return;
+        }
+        let locale = self.settings_menu_locale;
+        let label = tr(
+            locale,
+            if make_draft {
+                "Convert To Draft"
+            } else {
+                "Mark Ready For Review"
+            },
+        );
+        let message = tr(
+            locale,
+            if make_draft {
+                "This will convert the pull request to draft on GitHub."
+            } else {
+                "This will mark the pull request as ready for review on GitHub."
+            },
+        );
+        let title = format!("{label} PR #{number}?");
+        let owner = cx.entity().downgrade();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let confirm_owner = owner.clone();
+            dialog
+                .title(title.clone())
+                .centered()
+                .close_button(true)
+                .overlay_closable(true)
+                .child(div().p_2().text_xs().text_color(rgb(MUTED)).child(message.clone()))
+                .child(
+                    div()
+                        .p_2()
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            native_components::action_button(
+                                "pr-draft-confirm-cancel",
+                                tr(locale, "Cancel"),
+                                false,
+                                false,
+                            )
+                            .on_click(|_, window, cx| {
+                                window.close_dialog(cx);
+                            }),
+                        )
+                        .child(
+                            native_components::action_button(
+                                "pr-draft-confirm-ok",
+                                label.clone(),
+                                true,
+                                false,
+                            )
+                            .on_click(move |_, window, cx| {
+                                window.close_dialog(cx);
+                                let _ = confirm_owner.update(cx, |view, cx| {
+                                    view.apply_pull_request_draft_toggle(number, make_draft, cx);
+                                });
+                            }),
+                        ),
+                )
+        });
+    }
+
+    fn apply_pull_request_draft_toggle(
+        &mut self,
+        number: u64,
+        make_draft: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.pull_request_ui.action_busy
+            || self.pull_request_ui.selected_number != Some(number)
+        {
+            return;
+        }
+        self.pull_request_ui.action_busy = true;
+        self.pull_request_ui.action_error = None;
+        self.pull_request_ui.action_request =
+            self.pull_request_ui.action_request.wrapping_add(1);
+        let request = self.pull_request_ui.action_request;
+        let generation = self.workspace_generation;
+        let root = self.model.root().to_path_buf();
+        cx.notify();
+        cx.spawn(async move |owner, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    monitor::set_pull_request_draft(&root, number, make_draft)
+                })
+                .await;
+            let _ = owner.update(cx, |view, cx| {
+                if view.workspace_generation != generation
+                    || view.pull_request_ui.action_request != request
+                    || view.pull_request_ui.selected_number != Some(number)
+                {
+                    return;
+                }
+                view.pull_request_ui.action_busy = false;
+                match result {
+                    Ok(()) => {
+                        view.pull_request_ui.action_error = None;
+                        view.model.set_status(tr(
+                            view.settings_menu_locale,
+                            "Draft status updated.",
+                        ));
+                        view.open_pull_request_detail(number, cx);
+                        view.refresh_pull_request_list(true, cx);
+                    }
+                    Err(error) => {
+                        view.pull_request_ui.action_error = Some(error);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn render_pr_detail_content(
-        &self,
+        &mut self,
         details: PullRequestDetails,
         collapsed: &std::collections::BTreeSet<CheckGroup>,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let locale = self.settings_menu_locale;
         let state_color = pr_state_color(details.state);
+        let is_open = !matches!(
+            details.state,
+            alera_gpui_desktop::pull_request_monitor::State::Merged
+                | alera_gpui_desktop::pull_request_monitor::State::Closed
+        );
+        let number = details.number;
+        let make_draft = !details.is_draft;
+        let action_busy = self.pull_request_ui.action_busy;
+        let detail_loading = self.pull_request_ui.detail_loading;
+        let action_error = self
+            .pull_request_ui
+            .action_error
+            .clone()
+            .filter(|_| !self.pull_request_ui.comment_composing);
         let branch_line = format!(
             "{} · {} -> {}{}",
             details.author,
@@ -263,11 +415,28 @@ impl Workbench {
             details.changed_files,
             tr(locale, "Files changed")
         );
+        let shown_files = details.files.len() as u64;
+        let files_truncated = details.changed_files > shown_files;
         let files_heading = if details.files.is_empty() {
             tr(locale, "Files changed").to_owned()
+        } else if files_truncated {
+            format!(
+                "{} ({shown_files} / {})",
+                tr(locale, "Files changed"),
+                details.changed_files
+            )
         } else {
-            format!("{} ({})", tr(locale, "Files changed"), details.changed_files.max(details.files.len() as u64))
+            format!(
+                "{} ({})",
+                tr(locale, "Files changed"),
+                details.changed_files.max(shown_files)
+            )
         };
+        let files_truncated_note = files_truncated.then(|| {
+            tr(locale, "Showing first {shown} of {total} changed files.")
+                .replace("{shown}", &shown_files.to_string())
+                .replace("{total}", &details.changed_files.to_string())
+        });
         let checks_heading = if details.checks.is_empty() {
             tr(locale, "Checks").to_owned()
         } else {
@@ -344,6 +513,33 @@ impl Workbench {
                             cx.notify();
                         })),
                     )
+                    .when(is_open, |row| {
+                        let label = tr(
+                            locale,
+                            if make_draft {
+                                "Convert To Draft"
+                            } else {
+                                "Mark Ready For Review"
+                            },
+                        );
+                        row.child(
+                            native_components::action_button(
+                                "pr-detail-draft-toggle",
+                                label.clone(),
+                                false,
+                                false,
+                            )
+                            .disabled(action_busy || detail_loading)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.confirm_pull_request_draft_toggle(
+                                    number,
+                                    make_draft,
+                                    window,
+                                    cx,
+                                );
+                            })),
+                        )
+                    })
                     .when_some(details.compare_refs.clone(), |row, (base, head)| {
                         let base_beside = base.clone();
                         let head_beside = head.clone();
@@ -384,6 +580,9 @@ impl Workbench {
                         )
                     }),
             )
+            .when_some(action_error, |col, message| {
+                col.child(div().text_xs().text_color(rgb(0xe66b6b)).child(message))
+            })
             .when_some(details.compare_hint, |col, hint| {
                 col.child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, hint)))
             })
@@ -426,7 +625,12 @@ impl Workbench {
                                 .text_color(rgb(MUTED))
                                 .child(files_heading),
                         )
-                        .child(self.render_pr_changed_files(&details.files, cx)),
+                        .child(self.render_pr_changed_files(&details.files, cx))
+                        .when_some(files_truncated_note, |section, note| {
+                            section.child(
+                                div().text_xs().text_color(rgb(MUTED)).child(note),
+                            )
+                        }),
                 )
             })
             .child(

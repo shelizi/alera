@@ -651,3 +651,58 @@ _version: 2
   zh-TW: "已複製"
   zh-CN: "已复制"
   ja: "コピーしました"
+"Showing first {shown} of {total} changed files.":
+  en: "Showing first {shown} of {total} changed files."
+  zh-TW: "僅顯示前 {shown} 個變更檔案（共 {total} 個）。"
+  zh-CN: "仅显示前 {shown} 个更改文件（共 {total} 个）。"
+  ja: "変更されたファイル {total} 件中、最初の {shown} 件を表示しています。"
+"Add Comment":
+  en: "Add Comment"
+  zh-TW: "新增留言"
+  zh-CN: "添加评论"
+  ja: "コメントを追加"
+"Start Conversation":
+  en: "Start Conversation"
+  zh-TW: "開始對話"
+  zh-CN: "开始对话"
+  ja: "会話を開始"
+"Post Comment":
+  en: "Post Comment"
+  zh-TW: "發佈留言"
+  zh-CN: "发布评论"
+  ja: "コメントを投稿"
+"Add a comment":
+  en: "Add a comment"
+  zh-TW: "新增留言"
+  zh-CN: "添加评论"
+  ja: "コメントを追加"
+"Mark Ready For Review":
+  en: "Mark Ready For Review"
+  zh-TW: "標記為可供 Review"
+  zh-CN: "标记为可供 Review"
+  ja: "レビュー準備完了にする"
+"Convert To Draft":
+  en: "Convert To Draft"
+  zh-TW: "轉為草稿"
+  zh-CN: "转为草稿"
+  ja: "ドラフトに変換"
+"Comment posted.":
+  en: "Comment posted."
+  zh-TW: "已發佈留言。"
+  zh-CN: "已发布评论。"
+  ja: "コメントを投稿しました。"
+"Draft status updated.":
+  en: "Draft status updated."
+  zh-TW: "已更新草稿狀態。"
+  zh-CN: "已更新草稿状态。"
+  ja: "ドラフト状態を更新しました。"
+"This will convert the pull request to draft on GitHub.":
+  en: "This will convert the pull request to draft on GitHub."
+  zh-TW: "這會在 GitHub 上將此 Pull Request 轉為草稿。"
+  zh-CN: "这会在 GitHub 上将此 Pull Request 转为草稿。"
+  ja: "GitHub 上でこの Pull Request をドラフトに変換します。"
+"This will mark the pull request as ready for review on GitHub.":
+  en: "This will mark the pull request as ready for review on GitHub."
+  zh-TW: "這會在 GitHub 上將此 Pull Request 標記為可供 Review。"
+  zh-CN: "这会在 GitHub 上将此 Pull Request 标记为可供 Review。"
+  ja: "GitHub 上でこの Pull Request をレビュー準備完了にします。"

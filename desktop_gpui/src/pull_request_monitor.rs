@@ -16,6 +16,12 @@ pub use comments::{
     fetch_pull_request_comments, format_comment_timestamp, parse_pull_request_comments,
     CommentKind, PullRequestComment,
 };
+#[path = "pull_request_actions.rs"]
+mod actions;
+pub use actions::{
+    build_comment_args, build_draft_toggle_args, post_pull_request_comment,
+    set_pull_request_draft, validate_comment_body, MAX_PR_COMMENT_SUBMIT_BYTES,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Target {
@@ -60,7 +66,7 @@ pub fn new_failure(previous: Option<&Observation>, current: &Observation) -> boo
     !old.summary.as_ref().is_some_and(|s| s.failed && s.number == new.number && s.sha == new.sha)
 }
 
-fn github_repository(remote: &str) -> Option<String> {
+pub(super) fn github_repository(remote: &str) -> Option<String> {
     let path = remote.strip_prefix("https://github.com/")
         .or_else(|| remote.strip_prefix("git@github.com:"))
         .or_else(|| remote.strip_prefix("ssh://git@github.com/"))?;

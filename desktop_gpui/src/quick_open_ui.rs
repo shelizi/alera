@@ -364,6 +364,13 @@ impl QuickOpenInput {
         input
     }
 
+    pub fn pull_request_comment(placeholder: impl Into<String>, cx: &mut Context<Self>) -> Self {
+        let mut input = Self::with_placeholder(placeholder, cx);
+        input.multiline_mode = true;
+        input.max_input_bytes = 8192;
+        input
+    }
+
     /// Composer Enter is an explicit parent submit action. Shift+Enter
     /// edits the local draft and never uses the raw terminal IME sink.
     pub fn terminal_composer(placeholder: impl Into<String>, cx: &mut Context<Self>) -> Self {
