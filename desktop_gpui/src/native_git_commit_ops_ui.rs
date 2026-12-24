@@ -17,33 +17,43 @@ pub(super) struct GraphCommitTarget {
 }
 
 impl GraphCommitTarget {
-    pub(super) fn commit(view: &Workbench, oid: String, subject: String) -> Self {
+    pub(super) fn commit(view: &Workbench, request: u64, oid: String, subject: String) -> Self {
         Self {
             source: GitGraphArchiveSource { commit_oid: oid, reference: None },
-            scope: view.git_history_options.git_diff_root.clone(),
-            repository: view.git_history.as_ref().and_then(|history|history.repository_relative_root.clone()),
+            scope: view.graph_scope(request),
+            repository: view.graph_history(request).and_then(|history|history.repository_relative_root.clone()),
             generation: view.workspace_generation,
-            request: view.installed_graph_request(),
+            request,
             subject,
             source_control_branch: None,
         }
     }
 
     fn source_control(view: &Workbench, branch: String) -> Self {
-        Self {source:GitGraphArchiveSource{commit_oid:String::new(),reference:None},scope:None,repository:Some(None),generation:view.workspace_generation,request:view.git_action_request,subject:format!("refs/heads/{branch}"),source_control_branch:Some(branch)}
+        Self {source:GitGraphArchiveSource{commit_oid:String::new(),reference:None},scope:view.git_scope(),repository:Some(view.git_scope()),generation:view.workspace_generation,request:view.git_action_request,subject:format!("refs/heads/{branch}"),source_control_branch:Some(branch)}
     }
 
-    pub(super) fn has_reviewed_repository(&self)->bool{self.repository.is_some()}
+    pub(super) fn request(&self) -> u64 { self.request }
+
+    /// Some(None) is the workspace root, Some(Some(path)) a nested one.
+    pub(super) fn reviewed_repository(&self) -> Option<Option<String>> { self.repository.clone() }
+
+    /// Weaker than `current_in`: a refresh while a dialog is open is fine,
+    /// because the repository checks the exact ref again before it changes.
+    pub(super) fn same_repository(&self, view: &Workbench) -> bool {
+        self.generation == view.workspace_generation && view.graph_scope(self.request) == self.scope
+            && view.graph_history(self.request).is_some_and(|history| history.repository_relative_root == self.repository)
+    }
 
     pub(super) fn current_in(&self, view: &Workbench) -> bool {
         if self.source_control_branch.is_some() {
             return self.generation == view.workspace_generation && self.request == view.git_action_request;
         }
-        if self.generation != view.workspace_generation || self.request != view.git_history_request
-            || self.scope != view.git_history_options.git_diff_root || view.git_history_loading || !view.git_history_open {
+        if self.generation != view.workspace_generation || !view.graph_request_live(self.request)
+            || self.scope != view.graph_scope(self.request) {
             return false;
         }
-        let Some(history) = view.git_history.as_ref() else { return false; };
+        let Some(history) = view.graph_history(self.request) else { return false; };
         if self.repository.is_none() || history.repository_relative_root!=self.repository{return false;}
         match self.source.reference.as_ref() {
             Some((reference, expected)) => {
@@ -70,15 +80,8 @@ impl GraphCommitTarget {
 }
 
 impl Workbench {
-    pub(super) fn open_source_control_merge_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.git_action_busy || window.has_active_dialog(cx) { return; }
-        if !self.git_branch_input.update(cx,|input,cx|input.form_action_ready(window,cx)) {return;}
-        let branch=self.git_branch_input.read(cx).query().trim().to_owned();
-        if branch.is_empty() {
-            self.git_action_status="Select a local source branch before merging".into();cx.notify();return;
-        }
-        self.git_sensitive_armed=None;
-        self.git_conflict_confirm_armed=false;
+    /// Review merging one local branch into the checked-out branch.
+    pub(super) fn open_branch_merge_review(&mut self, branch: String, window: &mut Window, cx: &mut Context<Self>) {
         self.open_graph_commit_review(GraphCommitTarget::source_control(self,branch),GitGraphCommitOperation::Merge,window,cx);
     }
 
@@ -92,7 +95,7 @@ impl Workbench {
         let title = operation.label();
         let locale = self.settings_menu_locale;
         let current_branch = self.git_snapshot.as_ref().map(|snapshot| snapshot.branch.clone());
-        let root = self.model.root().to_path_buf();
+        let root = self.graph_repository_base(repository.as_deref()).to_path_buf();
         let source = target.source.clone();
         let branch = target.source_control_branch.clone();
         let preview_repository=repository.clone();
@@ -303,6 +306,7 @@ impl Workbench {
 impl Workbench {
     /// One Kit form for the Graph's named mutations. Inputs are created only
     /// when opening the modal; no abandoned draft remains in Source Control.
+    #[cfg_attr(not(all(feature = "workbench-graph-smoke", debug_assertions)), allow(dead_code))]
     pub(super) fn open_graph_named_dialog(&mut self, target: GraphCommitTarget, operation: GitGraphNamedOperation, window: &mut Window, cx: &mut Context<Self>) {
         if window.has_active_dialog(cx) || self.git_action_busy || !target.current_in(self) { return; }
         let Some(repository) = self.git_history.as_ref().and_then(|history| history.repository_relative_root.clone()) else {

@@ -44,7 +44,7 @@ impl ExplorerDragBatch {
                 "Stale workspace drag",
             ));
         }
-        if self.sources.is_empty() || self.sources.len() > 120 {
+        if self.sources.is_empty() || self.sources.len() > crate::explorer_ops::MAX_BATCH_ITEMS {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "Invalid drag size",
@@ -56,13 +56,24 @@ impl ExplorerDragBatch {
             .collect()
     }
 
-    /// A clean file still has an active editor identity and original save
-    /// target. Moving it underneath that editor would leave a stale path;
-    /// fail closed until the file is closed (or tab relocation is supported).
-    pub fn affects_open_files(&self, open_paths: &[PathBuf]) -> bool {
-        self.sources
-            .iter()
-            .any(|source| open_paths.iter().any(|open| open.starts_with(source)))
+    /// Paths a terminal drop types, valid only for the window that started it.
+    pub fn paths(&self, current_generation: u64) -> &[PathBuf] {
+        if current_generation == self.generation { &self.sources } else { &[] }
+    }
+
+    /// The guarded move this drag asks for; the caller runs it off the UI thread.
+    pub fn cut_batch(
+        &self,
+        files: &ExplorerFiles,
+        current_generation: u64,
+    ) -> io::Result<ExplorerClipboardBatch> {
+        if current_generation != self.generation || files.root() != self.root {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Explorer drag belongs to a different workspace generation",
+            ));
+        }
+        ExplorerClipboardBatch::capture(files, &self.sources, ExplorerClipboardMode::Cut)
     }
 
     /// Revalidate everything at drop time. The existing batch Cut preflight
@@ -75,14 +86,7 @@ impl ExplorerDragBatch {
         target_directory: &Path,
         current_generation: u64,
     ) -> io::Result<Vec<PathBuf>> {
-        if current_generation != self.generation || files.root() != self.root {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "Explorer drag belongs to a different workspace generation",
-            ));
-        }
-        let mut batch =
-            ExplorerClipboardBatch::capture(files, &self.sources, ExplorerClipboardMode::Cut)?;
+        let mut batch = self.cut_batch(files, current_generation)?;
         batch.paste_into(files, target_directory)
     }
 }
@@ -128,7 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn stale_workspace_cycle_and_name_collision_do_not_move_anything() {
+    fn stale_workspace_and_cycle_do_not_move_and_a_name_collision_keeps_both() {
         let temp = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(temp.path()).unwrap();
         fs::create_dir(root.join("folder")).unwrap();
@@ -146,8 +150,10 @@ mod tests {
         assert!(folder.exists());
         let file = folder.join("a");
         let drag_file = ExplorerDragBatch::for_row(&root, 10, &file, &[root.join("to/a")]);
-        assert!(drag_file.move_into(&files, &root.join("to"), 10).is_err());
-        assert_eq!(fs::read_to_string(&file).unwrap(), "a");
+        let moved = drag_file.move_into(&files, &root.join("to"), 10).unwrap();
+        assert!(!file.exists());
+        assert_ne!(moved[0], root.join("to/a"));
+        assert_eq!(fs::read_to_string(&moved[0]).unwrap(), "a");
         assert_eq!(fs::read_to_string(root.join("to/a")).unwrap(), "occupied");
     }
 
@@ -156,10 +162,10 @@ mod tests {
         let root = PathBuf::from("C:/safe");
         let parent = root.join("src");
         let child = parent.join("nested.txt");
-        let drag = ExplorerDragBatch::for_row(&root, 3, &child, &[parent.clone()]);
-        assert_eq!(drag.sources, vec![parent]);
-        assert!(drag.affects_open_files(&[child.clone()]));
-        assert!(!drag.affects_open_files(&[root.join("other.txt")]));
+        let drag = ExplorerDragBatch::for_row(&root, 3, &child, std::slice::from_ref(&parent));
+        assert_eq!(drag.sources, vec![parent.clone()]);
+        assert_eq!(drag.paths(3), std::slice::from_ref(&parent));
+        assert!(drag.paths(4).is_empty());
         let single = ExplorerDragBatch::for_row(&root, 3, &child, &[root.join("other.txt")]);
         assert_eq!(single.sources, vec![child]);
     }

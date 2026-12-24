@@ -119,3 +119,53 @@ _version: 2
   zh-TW: "已開啟工作區，但無法使用已儲存的終端"
   zh-CN: "已打开工作区，但已保存的终端不可用"
   ja: "ワークスペースを開きましたが、保存済みのターミナルは利用できません"
+"Memory":
+  en: "Memory"
+  zh-TW: "記憶體"
+  zh-CN: "内存"
+  ja: "メモリ"
+"Measuring resource usage":
+  en: "Measuring resource usage"
+  zh-TW: "正在測量資源用量"
+  zh-CN: "正在测量资源用量"
+  ja: "リソース使用量を計測しています"
+"No terminal sessions are running":
+  en: "No terminal sessions are running"
+  zh-TW: "目前沒有執行中的終端機工作階段"
+  zh-CN: "当前没有运行中的终端会话"
+  ja: "実行中のターミナルセッションはありません"
+"Unattributed Terminals":
+  en: "Unattributed Terminals"
+  zh-TW: "未歸屬的終端機"
+  zh-CN: "未归属的终端"
+  ja: "帰属不明のターミナル"
+"Total CPU across Alera and every terminal it spawned, as a share of everything this machine can run at once.":
+  en: "Total CPU across Alera and every terminal it spawned, as a share of everything this machine can run at once."
+  zh-TW: "Alera 與其啟動之所有終端機的 CPU 總用量，以此機器可同時執行的總容量為基準。"
+  zh-CN: "Alera 与其启动之所有终端的 CPU 总用量，以此机器可同时执行的总容量为基准。"
+  ja: "Alera と、そこから起動されたすべてのターミナルの CPU 使用量の合計を、このマシンが同時に処理できる量に対する割合で示します。"
+"Resident memory of Alera, the runtime host, and every terminal process.":
+  en: "Resident memory of Alera, the runtime host, and every terminal process."
+  zh-TW: "Alera、Runtime Host 與所有終端機程序目前占用的實體記憶體。"
+  zh-CN: "Alera、Runtime Host 与所有终端程序当前占用的物理内存。"
+  ja: "Alera、Runtime Host、およびすべてのターミナルプロセスが現在使用している物理メモリです。"
+"Share of the machine memory these processes hold.":
+  en: "Share of the machine memory these processes hold."
+  zh-TW: "這些程序占用整台機器記憶體的比例。"
+  zh-CN: "这些程序占用整台机器内存的比例。"
+  ja: "これらのプロセスがマシン全体のメモリに占める割合です。"
+"Sort by CPU":
+  en: "Sort by CPU"
+  zh-TW: "依 CPU 排序"
+  zh-CN: "按 CPU 排序"
+  ja: "CPU で並べ替え"
+"Sort by Memory":
+  en: "Sort by Memory"
+  zh-TW: "依記憶體排序"
+  zh-CN: "按内存排序"
+  ja: "メモリで並べ替え"
+"of RAM":
+  en: "of RAM"
+  zh-TW: "記憶體"
+  zh-CN: "内存"
+  ja: "RAM"

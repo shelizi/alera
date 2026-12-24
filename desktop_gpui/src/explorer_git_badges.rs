@@ -29,9 +29,9 @@ impl ExplorerGitBadge {
 
     pub fn color(self) -> u32 {
         match self {
-            Self::Added | Self::Untracked => 0x77c79b,
-            Self::Modified | Self::Renamed => 0xe7b96a,
-            Self::Deleted | Self::Conflict => 0xe58d8d,
+            Self::Added | Self::Untracked => 0x22c55e,
+            Self::Modified | Self::Renamed => 0xf59e0b,
+            Self::Deleted | Self::Conflict => 0xf87171,
         }
     }
 
@@ -157,6 +157,7 @@ mod tests {
                     )),
                     label: labels[(index / 6) % labels.len()],
                     status: git2::Status::WT_MODIFIED,
+                    ..GitChange::new(PathBuf::new(), git2::Status::CURRENT)
                 })
                 .collect(),
         }
@@ -186,6 +187,7 @@ mod tests {
                 relative: PathBuf::from(relative),
                 label,
                 status: git2::Status::WT_MODIFIED,
+                ..GitChange::new(PathBuf::new(), git2::Status::CURRENT)
             });
         }
         for reversed in [false, true] {
@@ -261,21 +263,25 @@ mod tests {
                     relative: PathBuf::from("src/new.rs"),
                     label: "?",
                     status: git2::Status::WT_NEW,
+                    ..GitChange::new(PathBuf::new(), git2::Status::CURRENT)
                 },
                 GitChange {
                     relative: PathBuf::from("src/modified.rs"),
                     label: "M",
                     status: git2::Status::WT_MODIFIED,
+                    ..GitChange::new(PathBuf::new(), git2::Status::CURRENT)
                 },
                 GitChange {
                     relative: PathBuf::from("src/deleted.rs"),
                     label: "D",
                     status: git2::Status::WT_DELETED,
+                    ..GitChange::new(PathBuf::new(), git2::Status::CURRENT)
                 },
                 GitChange {
                     relative: PathBuf::from("docs/readme.md"),
                     label: "A",
                     status: git2::Status::INDEX_NEW,
+                    ..GitChange::new(PathBuf::new(), git2::Status::CURRENT)
                 },
             ],
         };
@@ -320,16 +326,19 @@ mod tests {
                     relative: PathBuf::from("../outside"),
                     label: "M",
                     status: git2::Status::WT_MODIFIED,
+                    ..GitChange::new(PathBuf::new(), git2::Status::CURRENT)
                 },
                 GitChange {
                     relative: PathBuf::from("safe"),
                     label: "?",
                     status: git2::Status::WT_NEW,
+                    ..GitChange::new(PathBuf::new(), git2::Status::CURRENT)
                 },
                 GitChange {
                     relative: PathBuf::from("clean"),
                     label: "·",
                     status: git2::Status::CURRENT,
+                    ..GitChange::new(PathBuf::new(), git2::Status::CURRENT)
                 },
             ],
         };

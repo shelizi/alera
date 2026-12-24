@@ -65,7 +65,7 @@ impl Plan{
 #[derive(Clone,Copy,PartialEq,Eq,Debug)]
 pub(super) enum DictationStage{Checking,Consent,Recording,Transcribing,Improving,Review}
 #[derive(Clone,Copy,PartialEq,Eq,Debug)]
-enum DictationOwner{Composer(u64),SettingsTest}
+pub(super) enum DictationOwner{Composer(u64),CommitMessage,SettingsTest}
 
 struct Job{
     owner:DictationOwner,
@@ -138,7 +138,17 @@ impl Workbench{
     fn dictation_owner_active(&self,owner:DictationOwner,cx:&App)->bool{
         match owner{
             DictationOwner::Composer(ticket)=>self.settings_section.is_none()&&self.dictation_composer_input(ticket,cx).is_some(),
+            DictationOwner::CommitMessage=>self.settings_section.is_none()&&self.right_sidebar_visible
+                &&self.right_sidebar_view==RightSidebarView::Git&&self.dictation_input(owner,cx).is_some(),
             DictationOwner::SettingsTest=>self.settings_section.as_deref()==Some("aiDictation"),
+        }
+    }
+    fn dictation_input(&self,owner:DictationOwner,cx:&App)->Option<Entity<QuickOpenInput>>{
+        match owner{
+            DictationOwner::Composer(ticket)=>self.dictation_composer_input(ticket,cx),
+            DictationOwner::CommitMessage=>(!self.git_action_busy&&!self.git_ai_generate_loading&&!self.git_ai_prompt_loading)
+                .then(||self.git_commit_input.clone()),
+            DictationOwner::SettingsTest=>None,
         }
     }
     fn dictation_job_matches(&self,generation:u64,owner:DictationOwner,cx:&App)->bool{
@@ -168,11 +178,11 @@ impl Workbench{
         if matches{self.local_dictation.message=Some((owner,message));}
         cx.notify();
     }
-    fn start_local_dictation(&mut self,ticket:u64,window:&mut Window,cx:&mut Context<Self>){
+    fn start_local_dictation(&mut self,owner:DictationOwner,window:&mut Window,cx:&mut Context<Self>){
         if self.settings_section.is_some(){return;}
-        let Some(input)=self.dictation_composer_input(ticket,cx)else{return;};
+        let Some(input)=self.dictation_input(owner,cx)else{return;};
         if !input.update(cx,|input,cx|input.form_action_ready(window,cx)){return;}
-        self.start_dictation_for(DictationOwner::Composer(ticket),cx);
+        self.start_dictation_for(owner,cx);
     }
 
     fn start_settings_dictation_test(&mut self,cx:&mut Context<Self>){
@@ -429,20 +439,20 @@ impl Workbench{
             cx.notify();
         }
     }
-    fn insert_local_dictation(&mut self,ticket:u64,window:&mut Window,cx:&mut Context<Self>){
-        let Some(job)=self.local_dictation.job.as_ref().filter(|j|j.owner==DictationOwner::Composer(ticket)&&j.stage==DictationStage::Review)else{return;};
+    fn insert_local_dictation(&mut self,owner:DictationOwner,window:&mut Window,cx:&mut Context<Self>){
+        let Some(job)=self.local_dictation.job.as_ref().filter(|j|j.owner==owner&&j.stage==DictationStage::Review)else{return;};
         let Some(text)=job.transcript.clone()else{return;};
-        let Some(input)=self.dictation_composer_input(ticket,cx)else{self.cancel_local_dictation(cx);return;};
+        let Some(input)=self.dictation_input(owner,cx)else{self.cancel_local_dictation(cx);return;};
         if !input.update(cx,|input,cx|input.form_action_ready(window,cx)){return;}
         let mut draft=input.read(cx).query().to_owned();
         if !draft.is_empty()&&!draft.chars().last().is_some_and(char::is_whitespace){draft.push(' ');}
         draft.push_str(&text);
         if !input.update(cx,|input,cx|input.set_query(&draft,cx)){
-            self.local_dictation.message=Some((DictationOwner::Composer(ticket),"Transcript exceeds the 4 KiB Composer limit. Shorten the draft and try again.".into()));
+            self.local_dictation.message=Some((owner,"Transcript exceeds the text limit. Shorten the draft and try again.".into()));
             cx.notify();return;
         }
         self.local_dictation.job=None;
-        self.local_dictation.message=Some((DictationOwner::Composer(ticket),"Transcript added to draft. Review before sending.".into()));
+        self.local_dictation.message=Some((owner,"Transcript added to draft. Review before sending.".into()));
         window.focus(&input.read(cx).focus_handle(cx),cx);
         cx.notify();
     }
@@ -595,12 +605,17 @@ impl Workbench{
         panel.into_any_element()
     }
 
-    pub(super) fn render_local_dictation(&self,ticket:u64,cx:&mut Context<Self>)->Option<gpui::AnyElement>{
+    pub(super) fn render_local_dictation(&self,owner:DictationOwner,cx:&mut Context<Self>)->Option<gpui::AnyElement>{
         let state=&self.local_dictation;
         if !microphone::supported()&&!state.fixture(){return None;}
-        let owner=DictationOwner::Composer(ticket);
         let job=state.job.as_ref().filter(|j|j.owner==owner);
         let message=state.message.as_ref().filter(|(id,_)|*id==owner).map(|(_,m)|m.clone());
+        let locale=self.settings_menu_locale;
+        // The commit form stays compact until dictation is known to be on.
+        if owner==DictationOwner::CommitMessage&&job.is_none()&&message.is_none()
+            &&self.settings_extra_values.get("aiDictation.enabled")!=Some(&serde_json::json!(true)){
+            return None;
+        }
         if job.is_none()&&message.is_none()&&self.settings_extra_values.get("aiDictation.enabled")==Some(&serde_json::json!(false)){
             return None;
         }
@@ -625,7 +640,7 @@ impl Workbench{
             if job.stage==DictationStage::Review{
                 controls=controls.child(native_components::graph_review_action("dictation-insert",true,
                     native_components::compact_action("dictation-insert","Append to draft",true)
-                        .on_click(cx.listener(move|view,_,window,cx|view.insert_local_dictation(ticket,window,cx)))));
+                        .on_click(cx.listener(move|view,_,window,cx|view.insert_local_dictation(owner,window,cx)))));
             }
             controls=controls.child(native_components::graph_review_action("dictation-cancel",true,
                 native_components::compact_action("dictation-cancel","Cancel",true)
@@ -639,12 +654,12 @@ impl Workbench{
                 panel=panel.child(div().p_2().max_h(px(100.0)).id("dictation-review").overflow_y_scroll().rounded_md().bg(rgb(TOOLBAR)).text_sm().child(text.clone()));
             }
         }else{
-            let ready=!state.draining&&state.job.is_none()&&self.dictation_composer_input(ticket,cx).is_some()&&self.runtime_bridge.is_some();
+            let ready=!state.draining&&state.job.is_none()&&self.dictation_input(owner,cx).is_some()&&self.runtime_bridge.is_some();
             panel=panel.child(div().flex().items_center().gap_2()
                 .child(native_components::graph_review_action("dictation-start",ready,
-                    native_components::compact_action("dictation-start",if state.draining{"Stopping…"}else{"Record voice"},ready)
-                        .on_click(cx.listener(move|view,_,window,cx|view.start_local_dictation(ticket,window,cx)))))
-                .child(div().text_xs().text_color(rgb(MUTED)).child("Review before send")));
+                    native_components::compact_action("dictation-start",tr(locale,if state.draining{"Stopping…"}else{"Record voice"}),ready)
+                        .on_click(cx.listener(move|view,_,window,cx|view.start_local_dictation(owner,window,cx)))))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,if owner==DictationOwner::CommitMessage{"Review before committing"}else{"Review before send"}))));
         }
         if let Some(message)=message{panel=panel.child(div().text_xs().child(message));}
         Some(panel.into_any_element())

@@ -47,6 +47,16 @@ impl Default for ExplorerVisibilityOptions {
     }
 }
 
+const MAX_CONTENT_DEPTH: usize = 32;
+const MAX_CONTENT_VISITS: usize = 2048;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DirectoryContents {
+    Empty,
+    IgnoredOnly,
+    Listable,
+}
+
 pub struct ExplorerVisibility {
     root: PathBuf,
     options: ExplorerVisibilityOptions,
@@ -294,6 +304,47 @@ impl ExplorerVisibility {
         )
     }
 
+    /// Classic leaves a folder out when everything in it is ignored, but shows
+    /// it while it is empty or holds an empty folder. The search is bounded and
+    /// an unclear answer shows the folder.
+    pub(crate) fn directory_contents(&self, directory: &Path) -> DirectoryContents {
+        let mut pending = vec![(directory.to_path_buf(), 0)];
+        let mut visits = 0;
+        let mut nested_empty = false;
+        while let Some((current, depth)) = pending.pop() {
+            let Ok(entries) = std::fs::read_dir(&current) else { return DirectoryContents::Listable; };
+            let mut empty = true;
+            for entry in entries.flatten() {
+                if matches!(entry.file_name().to_str(), Some(".git" | ".worktrees")) { continue; }
+                if self.options.show_ignored { return DirectoryContents::Listable; }
+                empty = false;
+                visits += 1;
+                if visits > MAX_CONTENT_VISITS { return DirectoryContents::Listable; }
+                let path = entry.path();
+                if self.is_ignored(&path) { continue; }
+                if !entry.file_type().is_ok_and(|kind| kind.is_dir()) || depth >= MAX_CONTENT_DEPTH {
+                    return DirectoryContents::Listable;
+                }
+                pending.push((path, depth + 1));
+            }
+            if empty {
+                if depth == 0 { return DirectoryContents::Empty; }
+                nested_empty = true;
+            }
+        }
+        if nested_empty { DirectoryContents::Listable } else { DirectoryContents::IgnoredOnly }
+    }
+
+    fn is_ignored(&self, path: &Path) -> bool {
+        // Git knows which folders are really ignored; the name list is
+        // only a guess for workspaces without a repository.
+        let Some(repository) = &self.repository else {
+            return path.file_name().and_then(|name| name.to_str()).is_some_and(is_generated);
+        };
+        self.git_workdir.as_ref().and_then(|workdir| path.strip_prefix(workdir).ok())
+            .is_some_and(|relative| repository.status_should_ignore(relative).unwrap_or(false))
+    }
+
     pub(crate) fn parallel_worker_count(&self) -> usize {
         if !self.options.show_ignored && self.repository.is_some() {
             std::thread::available_parallelism()
@@ -304,6 +355,8 @@ impl ExplorerVisibility {
         }
     }
 
+    /// Links are visited as leaves, like Classic lists them. Callers must not
+    /// follow them.
     fn visit_visible_directory_entries_with_workers(
         &self,
         directory: std::fs::ReadDir,
@@ -314,7 +367,7 @@ impl ExplorerVisibility {
             for entry in directory {
                 let entry = entry?;
                 let kind = entry.file_type()?;
-                if kind.is_symlink() || (!kind.is_file() && !kind.is_dir()) {
+                if !kind.is_symlink() && !kind.is_file() && !kind.is_dir() {
                     continue;
                 }
                 if self.includes_entry(&entry, kind.is_dir()) {
@@ -336,7 +389,7 @@ impl ExplorerVisibility {
         for entry in directory {
             let entry = entry?;
             let kind = entry.file_type()?;
-            if kind.is_symlink() || (!kind.is_file() && !kind.is_dir()) {
+            if !kind.is_symlink() && !kind.is_file() && !kind.is_dir() {
                 continue;
             }
             batch.push(DirectoryVisibilityEntry {
@@ -518,17 +571,8 @@ impl ExplorerVisibility {
         if !self.options.show_hidden && hidden(name) {
             return false;
         }
-        if !self.options.show_ignored {
-            if is_generated(name) {
-                return false;
-            }
-            if let (Some(repository), Some(workdir)) = (&self.repository, &self.git_workdir) {
-                if let Ok(relative) = path.strip_prefix(workdir) {
-                    if repository.status_should_ignore(relative).unwrap_or(false) {
-                        return false;
-                    }
-                }
-            }
+        if !self.options.show_ignored && self.is_ignored(path) {
+            return false;
         }
         // Explicitly record directory-ness at call sites; visibility itself
         // must never traverse into a directory or modify any entry.
@@ -677,7 +721,6 @@ mod tests {
                         .any(|row| row.0 == ".git" || row.0 == ".worktrees"));
                     if !show_ignored {
                         assert!(!new.iter().any(|row| row.0.ends_with(".tmp")
-                            || row.0 == "node_modules"
                             || row.0 == "private.rs"));
                     }
                     #[cfg(windows)]
@@ -831,8 +874,9 @@ mod tests {
                             assert!(!after
                                 .iter()
                                 .any(|(path, _)| path.ends_with("excluded.local")
-                                    || path.ends_with("excluded.global")
-                                    || path.ends_with("node_modules")));
+                                    || path.ends_with("excluded.global")));
+                            // Not listed by any ignore file, so Git shows it.
+                            assert!(after.iter().any(|(path, _)| path.ends_with("node_modules")));
                         }
                     }
                 }

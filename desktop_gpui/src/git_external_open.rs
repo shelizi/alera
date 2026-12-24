@@ -624,7 +624,6 @@ pub struct LocalExternalFileLaunch {
     workspace: PathBuf,
     pub targets: Vec<PathBuf>,
     pub arguments: Vec<std::ffi::OsString>,
-    scoped_origin: Option<(crate::git_inspect::GitSourceControlScope, PathBuf)>,
 }
 
 pub fn prepare_local_external_files(
@@ -648,45 +647,6 @@ pub fn prepare_selected_local_external_file(
     prepare_local_external_files_inner(
         root, &[relative.to_path_buf()], editor, prefs, None, None, true,
     )
-}
-
-/// A nested Source Control row must remain in its exact Git worktree.
-/// Resolve the executable against the enclosing workspace, not the nested
-/// repository, so a sibling workspace executable cannot become trusted.
-fn scoped_external_file(
-    root: &Path,
-    scope: &crate::git_inspect::GitSourceControlScope,
-    source: &Path,
-) -> Result<(PathBuf, PathBuf), String> {
-    scope.open_repository()?;
-    let workspace = dunce::canonicalize(root).map_err(|_| "Workspace unavailable")?;
-    let nested = scope.to_workspace_relative(Path::new(""))
-        .ok_or("Invalid Source Control root")?;
-    if workspace.join(&nested) != scope.repository_root() {
-        return Err("Source Control root belongs to another workspace".into());
-    }
-    let relative = scope.to_workspace_relative(source).ok_or("Invalid Source Control file")?;
-    let target = checked_workspace_file(scope.repository_root(), source)?;
-    if checked_workspace_file(&workspace, &relative)? != target {
-        return Err("Source Control file identity changed".into());
-    }
-    Ok((relative, target))
-}
-
-pub fn prepare_selected_scoped_external_file(
-    root: &Path,
-    scope: &crate::git_inspect::GitSourceControlScope,
-    source: &Path,
-    editor: &str,
-    prefs: &LocalExternalEditorSettings,
-) -> Result<LocalExternalFileLaunch, String> {
-    let (relative, target) = scoped_external_file(root, scope, source)?;
-    let mut plan = prepare_selected_local_external_file(root, &relative, editor, prefs)?;
-    if plan.targets.as_slice() != [target] {
-        return Err("Source Control file identity changed".into());
-    }
-    plan.scoped_origin = Some((scope.clone(), source.to_path_buf()));
-    Ok(plan)
 }
 
 fn prepare_local_external_files_inner(
@@ -741,7 +701,6 @@ fn prepare_local_external_files_inner(
         workspace,
         targets,
         arguments,
-        scoped_origin: None,
     })
 }
 
@@ -780,12 +739,6 @@ pub fn prepare_default_external_code_file_at(
 
 impl LocalExternalFileLaunch {
     pub fn launch(&self) -> Result<(), String> {
-        if let Some((scope, source)) = &self.scoped_origin {
-            let (_, target) = scoped_external_file(&self.workspace, scope, source)?;
-            if self.targets.as_slice() != [target] {
-                return Err("Source Control file identity changed; retry".into());
-            }
-        }
         if dunce::canonicalize(&self.workspace).ok().as_ref() != Some(&self.workspace)
             || !self.workspace.is_dir()
             || dunce::canonicalize(&self.executable).ok().as_ref() != Some(&self.executable)
@@ -1387,37 +1340,6 @@ fn main(){
         prefs.executable_paths.insert("vscode".into(), unsafe_exe.to_str().unwrap().into());
         assert!(installed_local_external_editors(&workspace, &prefs).is_empty());
         assert!(installed_local_external_editors(&workspace.join("missing"), &before).is_empty());
-    }
-
-    #[test]
-    fn selected_scoped_editor_checks_exact_repository_and_workspace() {
-        use crate::git_inspect::GitSourceControlScope;
-        let (dir, workspace, exe) = local_editor_fixture();
-        let nested = workspace.join("nested");
-        std::fs::create_dir(&nested).unwrap();
-        git2::Repository::init(&workspace).unwrap();
-        git2::Repository::init(&nested).unwrap();
-        std::fs::write(nested.join("a file.rs"), "nested").unwrap();
-        let scope = GitSourceControlScope::new(&workspace, Some(Path::new("nested"))).unwrap();
-        let mut prefs = LocalExternalEditorSettings::default();
-        prefs.executable_paths.insert("zed".into(), exe.to_str().unwrap().into());
-        prefs.executable_paths.insert("vscode".into(), exe.to_str().unwrap().into());
-        for kind in ["zed", "vscode"] {
-            let plan = prepare_selected_scoped_external_file(&workspace, &scope, Path::new("a file.rs"), kind, &prefs).unwrap();
-            assert_eq!(plan.editor, kind);
-            assert_eq!(plan.targets, vec![nested.join("a file.rs")]);
-        }
-        assert!(prepare_selected_scoped_external_file(&workspace, &scope, Path::new("../a file.rs"), "zed", &prefs).is_err());
-        assert!(prepare_selected_scoped_external_file(&workspace, &scope, Path::new("missing.rs"), "zed", &prefs).is_err());
-        assert!(prepare_selected_scoped_external_file(dir.path(), &scope, Path::new("a file.rs"), "zed", &prefs).is_err());
-        let plan = prepare_selected_scoped_external_file(&workspace, &scope, Path::new("a file.rs"), "zed", &prefs).unwrap();
-        std::fs::rename(nested.join(".git"), nested.join(".retired-git")).unwrap();
-        assert!(plan.launch().is_err(), "must not open after the nested repository disappears");
-        let sibling = workspace.join("editor.exe");
-        std::fs::copy(&exe, &sibling).unwrap();
-        std::fs::rename(nested.join(".retired-git"), nested.join(".git")).unwrap();
-        prefs.executable_paths.insert("zed".into(), sibling.to_str().unwrap().into());
-        assert!(prepare_selected_scoped_external_file(&workspace, &scope, Path::new("a file.rs"), "zed", &prefs).is_err());
     }
 
     #[test]

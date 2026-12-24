@@ -47,6 +47,25 @@ impl Scenario {
                 );
             }
             2 => {
+                if !view.git_graph_compare_center {
+                    // A plain click opens the commit in its own preview tab.
+                    let Some((snapshot, text)) = commit_tab(view, &fixture.target) else {
+                        return Ok(false);
+                    };
+                    require(
+                        snapshot.files.len() == 2
+                            && text.contains("small unique")
+                            && !text.contains("dirty worktree"),
+                        "commit tab loaded the wrong snapshot",
+                    )?;
+                    println!("PASS real Workbench Graph row click opens the exact commit in its own tab");
+                    // The steps below cover the comparison inside the Graph.
+                    entity.update(cx, |view, cx| {
+                        close_commit_tab(view, cx);
+                        view.preview_git_graph_commit(fixture.target.clone(), cx);
+                    });
+                    return Ok(false);
+                }
                 if !ready(view, 0) {
                     return Ok(false);
                 }
@@ -73,7 +92,7 @@ impl Scenario {
                 if viewport(view, false, false).is_none() {
                     return Ok(false);
                 }
-                println!("PASS real Workbench Graph row click, automatic first-file selection and lazy patch");
+                println!("PASS real Workbench Graph comparison, automatic first-file selection and lazy patch");
                 entity.update(cx, |view, cx| {
                     view.git_graph_compare_full = true;
                     view.git_graph_compare_split = true;

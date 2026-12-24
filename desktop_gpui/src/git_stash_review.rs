@@ -6,9 +6,6 @@ use alera_core::git::{
 use alera_core::git_cli::git_in_dir;
 use std::path::Path;
 
-mod scoped;
-pub use scoped::{ScopedStashRepository, ScopedStashSavePlan};
-
 #[derive(Clone, Debug)]
 pub struct StashTarget {
     pub branch: String,

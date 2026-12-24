@@ -309,6 +309,7 @@ fn merged_projection_matches_classic_and_preserves_real_parent_edges() {
         scan_limit_reached: false,
         merged_branch_refs: vec!["merged-feature".into()],
         merged_target_oid: Some("m5".into()),
+        selected_tip: None,
         tracking: None,
         revision_order: None,
         revision_order_reused: false,

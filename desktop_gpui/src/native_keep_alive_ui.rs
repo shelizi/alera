@@ -40,11 +40,73 @@ impl Workbench {
                             "System and display sleep prevention active.".into()
                         } else { "Sleep prevention off.".into() };
                     }
-                    Err(error) => view.keep_alive_status = format!("Keep-awake not applied: {error}"),
+                    Err(error) => {
+                        view.show_toast(
+                            alera_gpui_desktop::workbench_toast::ToastTone::Error,
+                            format!("{} {error}", tr(view.settings_menu_locale, "Could not keep this computer awake.")),
+                            cx,
+                        );
+                        view.keep_alive_status = format!("Keep-awake not applied: {error}");
+                    }
                 }
                 cx.notify();
             });
         }).detach();
+    }
+
+    pub(super) fn render_keep_alive_chip(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let enabled = self.native_settings.keep_alive_enabled;
+        let active = self.keep_alive_active;
+        let has_error = !active && self.keep_alive_status.starts_with("Keep-awake not applied");
+        let color = if has_error {
+            AGENT_WAITING
+        } else if active || enabled {
+            AGENT_DONE
+        } else {
+            MUTED
+        };
+        let tooltip = if has_error {
+            self.keep_alive_status.trim_start_matches("Keep-awake not applied: ").to_owned()
+        } else if active || enabled {
+            tr(self.settings_menu_locale, "Keeping this computer and display awake")
+        } else {
+            tr(self.settings_menu_locale, "Keep this computer and display awake")
+        };
+        // apply_keep_alive ignores a click while busy, so the chip does not
+        // flash its disabled look for every toggle.
+        let ready = self.native_settings_store.is_some();
+        gpui_kit::component::button::Button::new("keep-alive-chip")
+            .ghost()
+            .compact()
+            .rounded(px(0.0))
+            .h(px(STATUS_BAR_HEIGHT))
+            .flex_shrink_0()
+            .px(px(8.0))
+            .py_0()
+            .border_l_1()
+            .border_color(rgb(BORDER))
+            .disabled(!ready)
+            .tooltip(tooltip)
+            .accessibility_label("Keep Alive")
+            .on_click(cx.listener(move |view, _, _, cx| {
+                view.apply_keep_alive(!enabled, true, cx);
+            }))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .whitespace_nowrap()
+                    .child(icon(UiIcon::Coffee, 13.0, color))
+                    .child(
+                        div()
+                            .font_family("JetBrains Mono")
+                            .text_size(px(10.0))
+                            .text_color(rgb(color))
+                            .child("Keep Alive"),
+                    ),
+            )
+            .into_any_element()
     }
 
     pub(super) fn render_keep_alive_setting(&self, cx: &mut Context<Self>) -> gpui::AnyElement {

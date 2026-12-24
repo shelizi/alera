@@ -363,11 +363,10 @@ mod tests {
     fn agent_status_summary_and_host_row_share_live_only_state_colors() {
         let source = include_str!("main.rs");
         let projects = include_str!("native_projects_sidebar_render.rs");
-        // Both summary surfaces must render from the same *current* Host
+        // Agent rows must render from the *current* Host
         // inventory, not from the last stale Terminal output or local profile.
-        assert!(source.contains(
-            "AgentStateSummary::from_sessions(&self.terminals.sessions, agent_inventory_current)"
-        ));
+        // Classic keeps Agent counts out of the status bar.
+        assert!(!source.contains("agent_state_summary"));
         assert!(projects.contains("AgentVisualState::for_session(session, agent_inventory_current)"));
         // Keep the rendered calls, but do not couple this test to rustfmt
         // indentation or whether the helper is namespace-qualified.
@@ -378,9 +377,6 @@ mod tests {
         assert!(source.contains("reconcile_current_workspace_sessions"));
         assert!(compact.contains("close_verified_host_tab(target.clone(),false,cx)"));
         assert!(compact.contains("close_verified_host_tab(target.clone(),true,cx)"));
-        assert!(
-            compact.contains("agent_state_summary_chips(agent_state_summary,agent_ui_locale,true,")
-        );
         assert!(source.contains("let inventory_current = !self.terminals.session_list_is_stale();"));
         assert!(source.contains("if is_agent && inventory_current && tab.running"));
         assert!(source.contains("AgentVisualState::from_hook(state, tab.interrupted).color()"));
@@ -651,20 +647,14 @@ mod tests {
         }
         // Keep the intended full-height Graph action in the Commits section,
         // and retain the central diff that opens from a changed-file click.
-        assert!(source.contains("git-graph-expand-center"));
-        assert!(source.contains("this.open_git_sidebar_file_diff("));
-        assert!(source.contains("git-commit-message-field"));
-        assert!(source.contains("git-commit-message-editor"));
+        assert!(include_str!("native_git_history_sidebar.rs").contains("git-graph-expand-center"));
+        assert!(include_str!("native_git_changes_ui.rs").contains("this.open_git_sidebar_file_diff("));
         assert!(source.contains("QuickOpenInput::git_commit_message(cx)"));
-        assert!(source.contains(".child(git_commit_input)"));
-        let message_field = source.split_once("\"git-commit-message-field\"")
-            .expect("commit message field").1
-            .split_once("\"git-commit-message-editor\"")
-            .expect("commit editor").0;
-        assert!(message_field.contains("\"git-ai-commit-shortcut\""));
-        assert!(message_field.contains(".disabled(!git_ai_active && !git_ai_can_start)"));
-        assert!(message_field.contains("GitSourceControlMenuAction::AiCommitMessage"));
-        assert_eq!(source.matches("\"git-ai-commit-shortcut\"").count(), 1);
+        let form = include_str!("native_git_commit_form_ui.rs");
+        assert!(form.contains("git-commit-message-field"));
+        assert!(form.contains(".child(self.git_commit_input.clone())"));
+        assert_eq!(form.matches("\"git-ai-commit-shortcut\"").count(), 1);
+        assert!(form.contains("GitSourceControlMenuAction::AiCommitMessage"));
 
         let inputs = include_str!("quick_open_ui.rs");
         let commit_input = inputs
@@ -675,7 +665,7 @@ mod tests {
             .expect("dedicated multiline input section")
             .0;
         assert!(commit_input.contains("input.multiline_mode = true;"));
-        assert!(commit_input.contains("input.max_input_bytes = 4096;"));
+        assert!(commit_input.contains("input.max_input_bytes = alera_gpui_desktop::git_actions::MAX_COMMIT_MESSAGE_BYTES;"));
         assert!(source.contains("self.git_commit_input.read(cx).query()"));
     }
     #[test]
@@ -816,19 +806,16 @@ mod tests {
             let guard = format!("when(self.right_sidebar_view == RightSidebarView::{view}, |sidebar| sidebar.child(");
             assert!(source.contains(&guard), "missing exclusive view construction: {view}");
         }
-        // References and Git each have mutually exclusive specialized panels.
-        // Both branches must still be gated by the selected sidebar view.
-        for (view, predicate, renderer, ordinary_id) in [
-            ("References", "self.semantic_navigation.visible()", "self.render_semantic_navigation(cx)", "right-references-panel"),
-            ("Git", "self.scoped_git.active()", "self.render_scoped_git_sidebar(cx)", "right-git-panel"),
+        // References has a specialized panel; Git keeps one panel for every
+        // selected repository.
+        assert!(source.contains(".when(self.right_sidebar_view == RightSidebarView::References && self.semantic_navigation.visible(), |sidebar| sidebar.child(self.render_semantic_navigation(cx)))"));
+        for (guard, panel) in [
+            ("RightSidebarView::References && !self.semantic_navigation.visible()", "right-references-panel"),
+            ("RightSidebarView::Git", "right-git-panel"),
         ] {
-            let specialized = format!(".when(self.right_sidebar_view == RightSidebarView::{view} && {predicate}, |sidebar| sidebar.child({renderer}))");
-            let ordinary = format!(".when(self.right_sidebar_view == RightSidebarView::{view} && !{predicate}, |sidebar| sidebar.child(");
-            assert!(source.contains(&specialized), "missing specialized view guard: {view}");
-            let body = source.split_once(&ordinary).expect("missing ordinary view guard").1;
+            let body = source.split_once(&format!(".when(self.right_sidebar_view == {guard}, |sidebar| sidebar.child(")).expect("missing view guard").1;
             assert!(body.trim_start().starts_with("div()"));
-            let first_id = body.split_once(".id(").expect("ordinary panel id").1;
-            assert!(first_id.starts_with(&format!("\"{ordinary_id}\")")));
+            assert!(body.split_once(".id(").expect("panel id").1.starts_with(&format!("\"{panel}\")")));
         }
         let explorer = source.split(".id(\"right-explorer-panel\")").nth(1).unwrap()
             .split("RightSidebarView::Search, |sidebar| sidebar.child(").next().unwrap();
@@ -836,11 +823,9 @@ mod tests {
         let search = source.split_once(".when(self.right_sidebar_view == RightSidebarView::Search, |sidebar| sidebar.child(").unwrap().1;
         assert!(search.trim_start().starts_with("self.render_content_search_panel(search_generation, cx)"));
         assert!(include_str!("native_workbench_search_render.rs").contains(".id(\"right-search-panel\")"));
-        assert!(source.contains("self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Git && !self.scoped_git.active() && git_graph_open"));
-        let graph = source.split_once(".id(\"git-graph-panel\")").expect("Git history footer").1
-            .split_once(".id(\"right-sidebar-rail\")").expect("sidebar boundary").0;
-        assert!(graph.contains(".child(git_history_status)"));
-        assert!(graph.contains(".when_some(sidebar_history_view"));
+        assert!(source.contains("let sidebar_history = (git_visible && git_active)"));
+        assert!(source.contains(".children(sidebar_history)"));
+        assert!(include_str!("native_git_history_sidebar.rs").contains(".id(\"git-graph-panel\")"));
         assert!(!source.contains(".id(\"git-graph-controls\")"));
     }
 
@@ -1359,5 +1344,52 @@ mod tests {
                 "GPUI agent Hook color drift: {name}",
             );
         }
+    }
+
+    #[test]
+    fn resource_manager_entry_and_panel_match_classic_structure() {
+        let main = include_str!("main.rs");
+        let branch_pos = main
+            .find(".child(self.render_status_branch_popover(")
+            .expect("status branch popover");
+        let resource_pos = main
+            .find(".child(self.resource_chip(window, cx))")
+            .expect("resource manager chip");
+        let keep_alive_pos = main
+            .find(".child(self.render_keep_alive_chip(cx))")
+            .expect("keep alive chip");
+        let runtime_pos = main
+            .find(".child(self.render_runtime_host_chip(cx))")
+            .expect("runtime host chip");
+        let management_pos = main
+            .find(".child(self.render_management_entry(cx))")
+            .expect("management agent entry");
+        assert!(
+            branch_pos < resource_pos
+                && resource_pos < keep_alive_pos
+                && keep_alive_pos < runtime_pos
+                && runtime_pos < management_pos,
+            "status bar order must match Classic: branch, resources, keep alive, runtime, management agent"
+        );
+        assert!(!main.contains("native-runtime-status"));
+        assert!(!main.contains("execution_plans_chip"));
+        let quota = include_str!("native_agent_quota_ui.rs");
+        assert!(quota.contains("UiIcon::Server"));
+        assert!(quota.contains("\"Local\""));
+        let branch = include_str!("native_git_graph_center_ui.rs");
+        assert!(!branch.contains("NATIVE_APP_NAME"));
+        let mgmt = include_str!("native_management_agent_ui.rs");
+        assert!(!mgmt.contains("native-management-bots-dock"));
+        let ui = include_str!("native_resource_ui.rs");
+        let icons = include_str!("native_ui_icons.rs");
+        assert!(icons.contains("CLASSIC_ACTIVITY_SVG"));
+        assert!(icons.contains("CLASSIC_COFFEE_SVG"));
+        assert!(ui.contains("UiIcon::Activity"));
+        assert!(ui.contains("UiIcon::Terminal"));
+        assert!(ui.contains(".border_l_1()"));
+        assert!(ui.contains(".bg(rgb(ELEVATED))"));
+        assert!(ui.contains("PathBuilder::stroke(px(1.0))"));
+        assert!(!ui.contains("↳"));
+        assert!(!ui.contains("—"));
     }
 }

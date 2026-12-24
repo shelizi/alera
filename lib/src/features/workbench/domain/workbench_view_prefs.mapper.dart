@@ -799,6 +799,13 @@ class WorkbenchViewPrefsMapper extends ClassMapperBase<WorkbenchViewPrefs> {
         opt: true,
         def: false,
       );
+  static bool _$showAgentsAsList(WorkbenchViewPrefs v) => v.showAgentsAsList;
+  static const Field<WorkbenchViewPrefs, bool> _f$showAgentsAsList = Field(
+    'showAgentsAsList',
+    _$showAgentsAsList,
+    opt: true,
+    def: false,
+  );
 
   @override
   final MappableFields<WorkbenchViewPrefs> fields = const {
@@ -836,6 +843,7 @@ class WorkbenchViewPrefsMapper extends ClassMapperBase<WorkbenchViewPrefs> {
     #pullRequestCreateAction: _f$pullRequestCreateAction,
     #workspaceKindFilter: _f$workspaceKindFilter,
     #showActiveWorkspacesOnly: _f$showActiveWorkspacesOnly,
+    #showAgentsAsList: _f$showAgentsAsList,
   };
 
   @override
@@ -878,6 +886,7 @@ class WorkbenchViewPrefsMapper extends ClassMapperBase<WorkbenchViewPrefs> {
       pullRequestCreateAction: data.dec(_f$pullRequestCreateAction),
       workspaceKindFilter: data.dec(_f$workspaceKindFilter),
       showActiveWorkspacesOnly: data.dec(_f$showActiveWorkspacesOnly),
+      showAgentsAsList: data.dec(_f$showAgentsAsList),
     );
   }
 
@@ -999,6 +1008,7 @@ abstract class WorkbenchViewPrefsCopyWith<
     PullRequestCreateAction? pullRequestCreateAction,
     WorkspaceKindFilter? workspaceKindFilter,
     bool? showActiveWorkspacesOnly,
+    bool? showAgentsAsList,
   });
   WorkbenchViewPrefsCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
@@ -1082,6 +1092,7 @@ class _WorkbenchViewPrefsCopyWithImpl<$R, $Out>
     PullRequestCreateAction? pullRequestCreateAction,
     WorkspaceKindFilter? workspaceKindFilter,
     bool? showActiveWorkspacesOnly,
+    bool? showAgentsAsList,
   }) => $apply(
     FieldCopyWithData({
       if (sectionSort != null) #sectionSort: sectionSort,
@@ -1136,6 +1147,7 @@ class _WorkbenchViewPrefsCopyWithImpl<$R, $Out>
         #workspaceKindFilter: workspaceKindFilter,
       if (showActiveWorkspacesOnly != null)
         #showActiveWorkspacesOnly: showActiveWorkspacesOnly,
+      if (showAgentsAsList != null) #showAgentsAsList: showAgentsAsList,
     }),
   );
   @override
@@ -1237,6 +1249,7 @@ class _WorkbenchViewPrefsCopyWithImpl<$R, $Out>
       #showActiveWorkspacesOnly,
       or: $value.showActiveWorkspacesOnly,
     ),
+    showAgentsAsList: data.get(#showAgentsAsList, or: $value.showAgentsAsList),
   );
 
   @override

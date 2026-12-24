@@ -2097,32 +2097,60 @@ impl Workbench {
             .as_ref()
             .map(|panel| panel.read(cx).attention.counts())
             .unwrap_or_default();
-        div()
-            .flex()
-            .items_center()
-            .gap_1()
+        let open = self
+            .management_panel
+            .as_ref()
+            .is_some_and(|panel| panel.read(cx).open);
+        let total = pending.saturating_add(unread as u64);
+        let label = management_tr(self.settings_menu_locale, "Management Agent");
+        let tooltip = if total > 0 {
+            format!("{label} · {pending} pending · {unread} unread")
+        } else {
+            label.clone()
+        };
+        let badge = if total > 99 {
+            "99+".to_owned()
+        } else {
+            total.to_string()
+        };
+        let tint = if open { TEXT } else { MUTED };
+        Button::new("native-management-agent-dock")
+            .ghost()
+            .compact()
+            .rounded(px(0.0))
+            .h(px(STATUS_BAR_HEIGHT))
+            .flex_shrink_0()
+            .px(px(8.0))
+            .py_0()
+            .border_l_1()
+            .border_color(rgb(BORDER))
+            .when(open, |button| button.bg(rgb(ACTIVE)))
+            .tooltip(tooltip)
+            .accessibility_label(label)
+            .on_click(cx.listener(|view, _, _, cx| view.toggle_management_panel(cx)))
             .child(
-                icon_button(
-                    "native-management-agent-dock",
-                    UiIcon::Bot,
-                    &management_tr(self.settings_menu_locale, "Management Agent"),
-                    false,
-                )
-                .on_click(cx.listener(|view, _, _, cx| view.toggle_management_panel(cx))),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .child(icon(UiIcon::Bot, 16.0, tint))
+                    .when(total > 0, |row| {
+                        row.child(
+                            div()
+                                .min_w(px(14.0))
+                                .h(px(14.0))
+                                .px(px(4.0))
+                                .rounded_full()
+                                .bg(rgb(AGENT_BLOCKED))
+                                .text_color(rgb(0x2c0d0d))
+                                .text_size(px(9.5))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(badge),
+                        )
+                    }),
             )
-            .child(
-                native_components::compact_action(
-                    "native-management-bots-dock",
-                    bot_text(self.settings_menu_locale, "Bots"),
-                    self.runtime_bridge.is_some(),
-                ).on_click(cx.listener(|view, _, _, cx| view.open_management_bots(cx)))
-            )
-            .when(pending > 0, |d| {
-                d.child(div().text_xs().child(format!("P{pending}")))
-            })
-            .when(unread > 0, |d| {
-                d.child(div().text_xs().child(format!("R{unread}")))
-            })
             .into_any_element()
     }
     pub(super) fn toggle_management_panel(&mut self, cx: &mut Context<Self>) {

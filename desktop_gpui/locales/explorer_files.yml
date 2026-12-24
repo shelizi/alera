@@ -1,0 +1,107 @@
+# Explorer file operations, rows and menus.
+_version: 2
+"Move this item to the trash?":
+  en: "Move this item to the trash?"
+  zh-TW: "要將此項目移到資源回收筒嗎？"
+  zh-CN: "要将此项目移到回收站吗？"
+  ja: "この項目をゴミ箱に移動しますか？"
+"Source control root":
+  en: "Source control root"
+  zh-TW: "原始碼控制根目錄"
+  zh-CN: "源代码控制根目录"
+  ja: "ソース管理のルート"
+"Create":
+  en: "Create"
+  zh-TW: "建立"
+  zh-CN: "创建"
+  ja: "作成"
+"Delete":
+  en: "Delete"
+  zh-TW: "刪除"
+  zh-CN: "删除"
+  ja: "削除"
+"Another file operation is still running":
+  en: "Another file operation is still running"
+  zh-TW: "另一項檔案操作仍在進行"
+  zh-CN: "另一项文件操作仍在进行"
+  ja: "別のファイル操作を実行中です"
+"The system clipboard refused these files: {error}":
+  en: "The system clipboard refused these files: {error}"
+  zh-TW: "系統剪貼簿無法接收這些檔案：{error}"
+  zh-CN: "系统剪贴板无法接收这些文件：{error}"
+  ja: "システムのクリップボードがファイルを受け付けませんでした: {error}"
+"Could not move the items: {error}":
+  en: "Could not move the items: {error}"
+  zh-TW: "無法移動項目：{error}"
+  zh-CN: "无法移动项目：{error}"
+  ja: "項目を移動できませんでした: {error}"
+"Could not import the files: {error}":
+  en: "Could not import the files: {error}"
+  zh-TW: "無法匯入檔案：{error}"
+  zh-CN: "无法导入文件：{error}"
+  ja: "ファイルを取り込めませんでした: {error}"
+"Could not duplicate the item: {error}":
+  en: "Could not duplicate the item: {error}"
+  zh-TW: "無法建立副本：{error}"
+  zh-CN: "无法创建副本：{error}"
+  ja: "項目を複製できませんでした: {error}"
+"Could not rename the item: {error}":
+  en: "Could not rename the item: {error}"
+  zh-TW: "無法重新命名：{error}"
+  zh-CN: "无法重命名：{error}"
+  ja: "名前を変更できませんでした: {error}"
+"Could not create the item: {error}":
+  en: "Could not create the item: {error}"
+  zh-TW: "無法建立項目：{error}"
+  zh-CN: "无法创建项目：{error}"
+  ja: "項目を作成できませんでした: {error}"
+"Could not delete the items: {error}":
+  en: "Could not delete the items: {error}"
+  zh-TW: "無法刪除項目：{error}"
+  zh-CN: "无法删除项目：{error}"
+  ja: "項目を削除できませんでした: {error}"
+"Cannot open folder: {error}":
+  en: "Cannot open folder: {error}"
+  zh-TW: "無法開啟資料夾：{error}"
+  zh-CN: "无法打开文件夹：{error}"
+  ja: "フォルダーを開けません: {error}"
+"Delete {name}":
+  en: "Delete {name}"
+  zh-TW: "刪除 {name}"
+  zh-CN: "删除 {name}"
+  ja: "{name} を削除"
+"Delete {count} items":
+  en: "Delete {count} items"
+  zh-TW: "刪除 {count} 個項目"
+  zh-CN: "删除 {count} 个项目"
+  ja: "{count} 個の項目を削除"
+"Move these items to the trash?":
+  en: "Move these items to the trash?"
+  zh-TW: "要將這些項目移到資源回收筒嗎？"
+  zh-CN: "要将这些项目移到回收站吗？"
+  ja: "これらの項目をごみ箱に移動しますか？"
+"{count} items":
+  en: "{count} items"
+  zh-TW: "{count} 個項目"
+  zh-CN: "{count} 个项目"
+  ja: "{count} 個の項目"
+"Reveal in Finder":
+  en: "Reveal in Finder"
+  zh-TW: "在 Finder 中顯示"
+  zh-CN: "在 Finder 中显示"
+  ja: "Finder で表示"
+"Reveal in File Explorer":
+  en: "Reveal in File Explorer"
+  zh-TW: "在檔案總管中顯示"
+  zh-CN: "在文件资源管理器中显示"
+  ja: "エクスプローラーで表示"
+"Reveal in File Manager":
+  en: "Reveal in File Manager"
+  zh-TW: "在檔案管理員中顯示"
+  zh-CN: "在文件管理器中显示"
+  ja: "ファイルマネージャーで表示"
+"Showing the first {count} items":
+  en: "Showing the first {count} items"
+  zh-TW: "僅顯示前 {count} 個項目"
+  zh-CN: "仅显示前 {count} 个项目"
+  ja: "最初の {count} 個の項目を表示しています"

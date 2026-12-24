@@ -141,7 +141,7 @@ impl Workbench {
             .collect();
         let mut sidebar_agents_by_workspace: HashMap<
             PathBuf,
-            Vec<(String, String, String, String, Option<AgentVisualState>, bool, native_agent_context_ui::AgentTaskPresentation)>,
+            Vec<native_sidebar_agent_icons::SidebarAgent>,
         > = HashMap::new();
         if !self.terminals.session_list_is_stale() {
             for session in &self.terminals.sessions {
@@ -358,7 +358,8 @@ impl Workbench {
                     .child(
                         {
                             use alera_gpui_desktop::workspace_sidebar_order::{
-                                append_sidebar_virtual_group, sidebar_section_title, SidebarVirtualKind,
+                                append_sidebar_virtual_group, sidebar_agent_icons_per_line, sidebar_agent_indent,
+                                sidebar_section_title, SidebarAgentLayout, SidebarVirtualKind,
                             };
                             let mut virtual_rows = Vec::new();
                             let mut project_metadata_by_root = HashMap::new();
@@ -399,8 +400,15 @@ impl Workbench {
                                     }
                                     append_sidebar_virtual_group(
                                         &mut virtual_rows, group_pos, collapsed, group.error.is_some(),
-                                        &workspaces, |path| sidebar_agents_by_workspace.get(path).into_iter().flatten()
-                                            .map(|(_, _, _, _, _, _, task)| task.has_inline_progress(show_agent_task_summaries)),
+                                        &workspaces, |row| SidebarAgentLayout {
+                                            summaries: sidebar_agents_by_workspace.get(&row.entry.path).into_iter().flatten()
+                                                .map(|(_, _, _, _, _, _, task)| task.has_inline_progress(show_agent_task_summaries))
+                                                .collect(),
+                                            icons_per_line: (!sidebar_filters.agents_as_list)
+                                                .then(|| sidebar_agent_icons_per_line(projects_width, row.depth)),
+                                            detailed_rows: sidebar_filters.agents_as_list
+                                                || sidebar_filters.expanded_agents.contains(&row.entry.path),
+                                        },
                                     );
                                     (index, group, collapsed, workspace_count, visible_worktree_ids, workspaces)
                                 }).collect();
@@ -681,6 +689,15 @@ impl Workbench {
                                                     is_primary_workspace, active,
                                                 )).into_any_element()
                                             }
+                                            SidebarVirtualKind::AgentIcons { group: group_pos, workspace, start, end } => {
+                                                let (index, _, _, _, _, workspaces) = &groups[group_pos];
+                                                let (row, _) = &workspaces[workspace];
+                                                this.render_sidebar_agent_icon_line(
+                                                    *index, &row.entry.path, &sidebar_agents_by_workspace[&row.entry.path],
+                                                    start..end, sidebar_agent_indent(row.depth), height,
+                                                    active_sidebar_session.as_ref(), cx,
+                                                )
+                                            }
                                             SidebarVirtualKind::Agent { group: group_pos, workspace, agent } => {
                                                 let (index, _, _, _, _, workspaces) = &groups[group_pos];
                                                 let (row, _) = &workspaces[workspace];
@@ -757,7 +774,7 @@ impl Workbench {
                                                 } else {
                                                     row.into_any_element()
                                                 };
-                                                div().w_full().min_w_0().h(px(height)).pl(px(24.0 + depth.min(8) as f32 * 12.0)).child(row).into_any_element()
+                                                div().w_full().min_w_0().h(px(height)).pl(px(sidebar_agent_indent(depth))).child(row).into_any_element()
                                             }
                                             SidebarVirtualKind::Error { group } => {
                                                 let error = format!("Git unavailable: {}", groups[group].1.error.as_deref().unwrap_or_default());

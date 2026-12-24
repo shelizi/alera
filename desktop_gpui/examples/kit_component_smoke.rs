@@ -35,7 +35,7 @@ use alera_gpui_desktop::{
     git_sidebar_layout::{layout_git_sidebar, section_actions, GitSidebarEntry, GitSidebarOptions, GitSidebarViewMode},
 };
 use alera_gpui_desktop::{
-    workspace_sidebar_order::{append_sidebar_virtual_group, visible_worktree_rows, SidebarVirtualKind, SidebarVirtualRow, SidebarWorktreeRow},
+    workspace_sidebar_order::{append_sidebar_virtual_group, visible_worktree_rows, SidebarAgentLayout, SidebarVirtualKind, SidebarVirtualRow, SidebarWorktreeRow},
     worktree_manager::WorktreeEntry,
 };
 use alera_gpui_desktop::{
@@ -153,7 +153,9 @@ impl SidebarVirtualFixture {
                 section_header: if index == 0 { Some("Pinned".into()) } else if index == 6 { Some("Others".into()) } else { None },
             }).collect();
             let visible: Vec<_> = visible_worktree_rows(workspaces, &Default::default()).collect();
-            append_sidebar_virtual_group(&mut self.rows, group, self.collapsed.contains(&group), false, &visible, |_| [false, true, false]);
+            append_sidebar_virtual_group(&mut self.rows, group, self.collapsed.contains(&group), false, &visible, |_| SidebarAgentLayout {
+                summaries: vec![false, true, false], icons_per_line: None, detailed_rows: true,
+            });
         }
     }
 }

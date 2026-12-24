@@ -93,7 +93,6 @@ impl Workbench {
                 .flatten(),
             obscured_primary: self.center_git_conflict_visible()
                 || self.git_original_active
-                || self.center_git_diff_is_current()
                 || self.explorer_preview_active,
         }
     }
@@ -368,7 +367,7 @@ impl Workbench {
         let origin = palette.origin.clone();
         if !origin.matches(&self.palette_origin()) {
             self.close_command_palette(ticket, window, cx);
-            self.model.set_status(tr(
+            self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Command context changed; open the palette again",
             ));
@@ -391,7 +390,7 @@ impl Workbench {
             || !origin.matches(&self.palette_origin())
             || !self.palette_route_available(route, &origin, cx)
         {
-            self.model.set_status(tr(
+            self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Command context changed; open the palette again",
             ));

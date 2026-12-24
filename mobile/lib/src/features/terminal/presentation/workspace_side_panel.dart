@@ -13,7 +13,8 @@ enum WorkspacePanelPage {
   files('Files', Icons.folder_outlined),
   git('Git', Icons.account_tree_outlined),
   search('Search', Icons.search),
-  tabs('Tabs', Icons.layers_outlined);
+  tabs('Tabs', Icons.layers_outlined),
+  quotas('Quotas', Icons.data_usage_outlined);
 
   WorkspacePanelPage(this.label, this.icon);
   final String label;

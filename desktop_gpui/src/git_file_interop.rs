@@ -71,6 +71,8 @@ mod tests {
             relative: path.into(),
             label: "M",
             area,
+            previous: None,
+            submodule: None,
         }
     }
 

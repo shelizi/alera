@@ -839,6 +839,20 @@ impl NativeEditor {
         self.tabs.file_backed_instances()
     }
 
+    pub fn retarget_moved_files(&mut self, moved: &[(PathBuf, PathBuf)], cx: &mut Context<Self>) {
+        let language = kit_language(self.doc().path());
+        match self.tabs.retarget_moved_files(moved) {
+            Ok(false) => return,
+            Ok(true) => {}
+            Err(error) => self.status = format!("Editor could not follow a moved file: {error}"),
+        }
+        if kit_language(self.doc().path()) != language {
+            // Remount once so highlighting matches the new extension.
+            self.input_mount_epoch = self.input_mount_epoch.wrapping_add(1);
+        }
+        cx.notify();
+    }
+
     pub fn file_path_for_instance(&self, instance: u64) -> Option<&Path> {
         self.tabs.file_path_for_instance(instance)
     }

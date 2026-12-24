@@ -488,7 +488,8 @@ pub fn range_comparison_root(workspace: &Path, scope: Option<&str>) -> Result<Pa
     };
     let repo = Repository::discover(&requested).map_err(|e| e.to_string())?;
     let root = dunce::canonicalize(repo.workdir().ok_or("Not a Git worktree")?).map_err(|e| e.to_string())?;
-    if !root.starts_with(&workspace) || !requested.starts_with(&root) {
+    // Without a scope the workspace itself may be a subfolder of its checkout.
+    if (scope.is_some() && !root.starts_with(&workspace)) || !requested.starts_with(&root) {
         return Err("Comparison repository outside the active workspace".into());
     }
     Ok(root)

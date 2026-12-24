@@ -265,11 +265,7 @@ fn spawn_refresh_state(
 fn refresh_workbench_git(owner: &gpui::WeakEntity<Workbench>, cx: &mut App) {
     let _ = owner.update(cx, |view, cx| {
         view.refresh_git(cx);
-        if view.git_history_open {
-            view.git_history_loading = false;
-            view.git_history_request = view.git_history_request.wrapping_add(1);
-            view.refresh_git_history(cx);
-        }
+        view.refresh_git_histories(cx);
         view.refresh_worktrees(cx);
     });
 }
@@ -377,15 +373,9 @@ fn run_complete_merge_in_dialog(
                     let _ = owner.update(cx, |view, cx| {
                         view.git_action_status = format!("{} ({short})", tr(locale, "Merge completed"));
                         view.git_merge_message_prefilled = false;
-                        view.git_merge_abort_armed = false;
                         view.git_commit_input.update(cx, |input, cx| input.clear(cx));
-                        view.git_snapshot = None;
                         view.refresh_git(cx);
-                        if view.git_history_open {
-                            view.git_history_loading = false;
-                            view.git_history_request = view.git_history_request.wrapping_add(1);
-                            view.refresh_git_history(cx);
-                        }
+                        view.refresh_git_histories(cx);
                         view.refresh_worktrees(cx);
                         cx.notify();
                     });
@@ -440,14 +430,8 @@ fn run_abort_merge_in_dialog(
                     let _ = owner.update(cx, |view, cx| {
                         view.git_action_status = tr(locale, "Merge aborted");
                         view.git_merge_message_prefilled = false;
-                        view.git_merge_abort_armed = false;
-                        view.git_snapshot = None;
                         view.refresh_git(cx);
-                        if view.git_history_open {
-                            view.git_history_loading = false;
-                            view.git_history_request = view.git_history_request.wrapping_add(1);
-                            view.refresh_git_history(cx);
-                        }
+                        view.refresh_git_histories(cx);
                         view.refresh_worktrees(cx);
                         cx.notify();
                     });
@@ -482,13 +466,11 @@ impl Workbench {
             cx.notify();
             return;
         }
-        let root = self.model.root().to_path_buf();
+        let root = self.git_root().to_path_buf();
         let generation = self.workspace_generation;
         self.git_action_request = self.git_action_request.wrapping_add(1);
         let ticket = self.git_action_request;
         self.git_action_busy = true;
-        self.git_sensitive_armed = None;
-        self.git_conflict_confirm_armed = false;
         self.git_action_status = format!("Merging {source_label}...");
         let window_handle = window.window_handle();
         let ref_for_worker = reference.clone();
@@ -504,7 +486,6 @@ impl Workbench {
                         return;
                     }
                     view.git_action_busy = false;
-                    view.git_snapshot = None;
                     match result {
                         Ok(MergeStartOutcome::Merged(oid)) => {
                             let suffix = oid
@@ -512,22 +493,14 @@ impl Workbench {
                                 .unwrap_or_default();
                             view.git_action_status = format!("Merged {source_label}{suffix}");
                             view.refresh_git(cx);
-                            if view.git_history_open {
-                                view.git_history_loading = false;
-                                view.git_history_request = view.git_history_request.wrapping_add(1);
-                                view.refresh_git_history(cx);
-                            }
+                            view.refresh_git_histories(cx);
                             view.refresh_worktrees(cx);
                         }
                         Ok(MergeStartOutcome::Conflicted { message }) => {
                             view.git_action_status = message;
                             view.git_merge_message_prefilled = false;
                             view.refresh_git(cx);
-                            if view.git_history_open {
-                                view.git_history_loading = false;
-                                view.git_history_request = view.git_history_request.wrapping_add(1);
-                                view.refresh_git_history(cx);
-                            }
+                            view.refresh_git_histories(cx);
                             view.refresh_worktrees(cx);
                             view.open_merge_conflict_resolution_dialog(
                                 Some(source_label),
@@ -559,12 +532,11 @@ impl Workbench {
             cx.notify();
             return;
         }
-        let root = self.model.root().to_path_buf();
+        let root = self.git_root().to_path_buf();
         let generation = self.workspace_generation;
         self.git_action_request = self.git_action_request.wrapping_add(1);
         let ticket = self.git_action_request;
         self.git_action_busy = true;
-        self.git_merge_abort_armed = false;
         let locale = self.settings_menu_locale;
         cx.spawn(async move |owner, cx| {
             let result = cx
@@ -583,13 +555,8 @@ impl Workbench {
                                 format!("{} ({short})", tr(locale, "Merge completed"));
                             view.git_merge_message_prefilled = false;
                             view.git_commit_input.update(cx, |input, cx| input.clear(cx));
-                            view.git_snapshot = None;
                             view.refresh_git(cx);
-                            if view.git_history_open {
-                                view.git_history_loading = false;
-                                view.git_history_request = view.git_history_request.wrapping_add(1);
-                                view.refresh_git_history(cx);
-                            }
+                            view.refresh_git_histories(cx);
                             view.refresh_worktrees(cx);
                         }
                         Err(error) => {
@@ -609,22 +576,11 @@ impl Workbench {
             return;
         }
         let locale = self.settings_menu_locale;
-        if !self.git_merge_abort_armed {
-            self.git_merge_abort_armed = true;
-            self.git_action_status = tr(
-                locale,
-                "Aborting restores the repository to its pre-merge state. Click Confirm Abort Merge again to abort.",
-            )
-            .to_owned();
-            cx.notify();
-            return;
-        }
-        let root = self.model.root().to_path_buf();
+        let root = self.git_root().to_path_buf();
         let generation = self.workspace_generation;
         self.git_action_request = self.git_action_request.wrapping_add(1);
         let ticket = self.git_action_request;
         self.git_action_busy = true;
-        self.git_merge_abort_armed = false;
         cx.spawn(async move |owner, cx| {
             let result = cx.background_spawn(async move { abort_merge(&root) }).await;
             owner
@@ -637,13 +593,8 @@ impl Workbench {
                         Ok(()) => {
                             view.git_action_status = tr(locale, "Merge aborted").to_owned();
                             view.git_merge_message_prefilled = false;
-                            view.git_snapshot = None;
                             view.refresh_git(cx);
-                            if view.git_history_open {
-                                view.git_history_loading = false;
-                                view.git_history_request = view.git_history_request.wrapping_add(1);
-                                view.refresh_git_history(cx);
-                            }
+                            view.refresh_git_histories(cx);
                             view.refresh_worktrees(cx);
                         }
                         Err(error) => {
@@ -669,7 +620,7 @@ impl Workbench {
             return;
         }
         let locale = self.settings_menu_locale;
-        let root = self.model.root().to_path_buf();
+        let root = self.git_root().to_path_buf();
         let generation = self.workspace_generation;
         let armed = Rc::new(Cell::new(true));
         let manual_editor = cx.new(|cx| {

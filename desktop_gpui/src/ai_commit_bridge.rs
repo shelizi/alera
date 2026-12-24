@@ -200,7 +200,7 @@ impl RuntimeCliBridge {
                 .as_deref()
                 .is_some_and(|branch| branch != preview.branch)
             || output.text.trim().is_empty()
-            || output.text.len() > 4096
+            || output.text.len() > crate::git_actions::MAX_COMMIT_MESSAGE_BYTES
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,

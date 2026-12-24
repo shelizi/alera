@@ -52,8 +52,10 @@ impl Drop for ComApartment {
     fn drop(&mut self) { unsafe { CoUninitialize(); } }
 }
 
-fn recycle_on_sta(path: &Path) -> Result<(), String> {
-    if !std::fs::symlink_metadata(path).map_err(|e| e.to_string())?.file_type().is_file() {
+fn recycle_on_sta(path: &Path, allow_folder: bool) -> Result<(), String> {
+    let kind = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?.file_type();
+    // A link is moved as itself: without recursion its target stays untouched.
+    if !kind.is_file() && !kind.is_symlink() && !(allow_folder && kind.is_dir()) {
         return Err("Recycle target is no longer a regular file".into());
     }
     let mut name: Vec<u16> = path.as_os_str().encode_wide().collect();
@@ -65,8 +67,9 @@ fn recycle_on_sta(path: &Path) -> Result<(), String> {
         let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_INPROC_SERVER).map_err(|e| e.to_string())?;
         // Request the Recycle Bin, never Yes-to-All or permanent deletion.
         // Early failure means the caller can stop the remainder of the batch.
+        let folder_scope = if kind.is_dir() { Default::default() } else { FOF_NORECURSION };
         op.SetOperationFlags(FOFX_RECYCLEONDELETE | FOFX_ADDUNDORECORD | FOFX_EARLYFAILURE
-            | FOF_NOERRORUI | FOF_NO_CONNECTED_ELEMENTS | FOF_NORECURSION | FOF_WANTNUKEWARNING | FOF_SILENT)
+            | FOF_NOERRORUI | FOF_NO_CONNECTED_ELEMENTS | folder_scope | FOF_WANTNUKEWARNING | FOF_SILENT)
             .map_err(|e| e.to_string())?;
         let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(name.as_ptr()), None).map_err(|e| e.to_string())?;
         let confirmed = Arc::new(AtomicBool::new(false));
@@ -81,10 +84,10 @@ fn recycle_on_sta(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn recycle(path: &Path) -> Result<(), String> {
+pub(super) fn recycle(path: &Path, allow_folder: bool) -> Result<(), String> {
     // The GPUI background executor may already have an incompatible COM
     // apartment. Own the STA on a short-lived worker and never change it.
-    std::thread::scope(|scope| scope.spawn(|| recycle_on_sta(path)).join())
+    std::thread::scope(|scope| scope.spawn(|| recycle_on_sta(path, allow_folder)).join())
         .map_err(|_| "Windows recycle worker panicked".to_owned())?
 }
 
@@ -100,8 +103,24 @@ mod tests {
         let root = dunce::canonicalize(dir.path()).unwrap();
         let path = root.join("synthetic-recycle-test.txt");
         std::fs::write(&path, b"Alera synthetic recycle acceptance fixture").unwrap();
-        recycle(&path).expect("Windows must confirm the recycled fixture");
+        recycle(&path, false).expect("Windows must confirm the recycled fixture");
         assert!(!path.exists(), "Confirmed recycled fixture still exists");
+    }
+
+    #[test]
+    #[ignore = "requires an interactive Windows Shell with Recycle Bin enabled"]
+    fn actual_windows_recycle_of_a_junction_keeps_its_target() {
+        let dir = tempfile::Builder::new().prefix("alera-recycle-fixture-").tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        let (target, link) = (root.join("target"), root.join("synthetic-recycle-link"));
+        std::fs::create_dir(&target).unwrap();
+        std::fs::write(target.join("keep.txt"), b"keep").unwrap();
+        // Junctions need no privilege, unlike symbolic links.
+        assert!(std::process::Command::new("cmd").args(["/d", "/c", "mklink", "/J"]).arg(&link).arg(&target)
+            .output().unwrap().status.success());
+        recycle(&link, false).expect("Windows must confirm the recycled link");
+        assert!(std::fs::symlink_metadata(&link).is_err());
+        assert_eq!(std::fs::read(target.join("keep.txt")).unwrap(), b"keep");
     }
 
     #[test]

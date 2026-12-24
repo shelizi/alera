@@ -636,12 +636,11 @@ impl Workbench {
         let identity = WorkbenchTabIdentity::GitFileCompare(id);
         self.active_git_compare_tab = Some(id);
         self.active_branch_range_tab = None;
+        self.active_working_diff = None;
         self.active_pinned_conflict = None;
         self.git_graph_center_open = false;
         self.git_original_active = false;
         self.explorer_preview_active = false;
-        self.center_git_diff_source = None;
-        self.center_git_diff_hunk = None;
         self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
         self.center_git_conflict = None;
         self.sync_mixed_tabs(cx);
@@ -826,7 +825,7 @@ impl Workbench {
         self.git_file_compare_ticket = self.git_file_compare_ticket.wrapping_add(1);
         let ticket = self.git_file_compare_ticket;
         let generation = self.workspace_generation;
-        let root = self.model.root().to_path_buf();
+        let (root, relative) = self.git_file_owner(&relative);
         let label = branch.clone().unwrap_or_else(|| "HEAD".to_owned());
         self.git_file_compare_result = None;
         self.git_file_compare_split = true;
@@ -949,7 +948,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if window.has_active_dialog(cx) { return; }
-        let branches = match list_local_git_branches(self.model.root()) {
+        let branches = match list_local_git_branches(&self.git_file_owner(&relative).0) {
             Ok(branches) => branches,
             Err(error) => {
                 self.model

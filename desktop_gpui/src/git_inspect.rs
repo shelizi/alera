@@ -6,15 +6,14 @@ use std::path::{Component, Path, PathBuf};
 
 #[path = "git_inspect_selection.rs"]
 mod git_inspect_selection;
-pub use git_inspect_selection::{
-    reviewed_scoped_batch_paths, GitChangeArea, GitChangeRow, ScopedChangeFilter,
-    ScopedChangeSelection,
-};
+pub use git_inspect_selection::{GitChangeArea, GitChangeRow};
 
-const MAX_CHANGES: usize = 120;
+/// Bounds one sidebar layout, not what a repository may contain.
+pub const MAX_CHANGES: usize = 2_000;
 const MAX_PATCH_BYTES: usize = 32 * 1024;
-const MAX_ALL_CHANGES_BYTES: usize = 24 * 1024;
-const MAX_ALL_CHANGES_FILES: usize = 48;
+/// All Changes is one virtual list; these only keep a huge batch responsive.
+pub const MAX_ALL_CHANGES_BYTES: usize = 1024 * 1024;
+const MAX_ALL_CHANGES_FILES: usize = 500;
 pub const ALL_CHANGES_PREVIEW_PATH: &str = "__alera_read_only_all_changes__";
 const MAX_PAGED_DIFF_LINES: usize = 100_000;
 
@@ -76,6 +75,56 @@ pub struct GitChange {
     pub relative: PathBuf,
     pub label: &'static str,
     pub status: git2::Status,
+    /// Old path of a staged and of an unstaged rename.
+    pub staged_from: Option<PathBuf>,
+    pub changed_from: Option<PathBuf>,
+    pub staged_submodule: Option<crate::git_submodules::GitSubmoduleState>,
+    pub changed_submodule: Option<crate::git_submodules::GitSubmoduleState>,
+}
+
+impl GitChange {
+    pub fn new(relative: PathBuf, status: git2::Status) -> Self {
+        Self {
+            relative, label: classify(status), status,
+            staged_from: None, changed_from: None, staged_submodule: None, changed_submodule: None,
+        }
+    }
+}
+
+/// Status bits of the working tree side.
+fn worktree_status() -> git2::Status {
+    use git2::Status;
+    Status::WT_NEW | Status::WT_MODIFIED | Status::WT_DELETED | Status::WT_RENAMED | Status::WT_TYPECHANGE
+}
+
+/// Old path when `delta` is a rename.
+fn renamed_from(delta: Option<&git2::DiffDelta<'_>>) -> Option<PathBuf> {
+    delta.filter(|delta| delta.status() == git2::Delta::Renamed)
+        .and_then(|delta| delta.old_file().path().map(Path::to_path_buf))
+}
+
+fn status_options() -> git2::StatusOptions {
+    let mut options = git2::StatusOptions::new();
+    options.include_untracked(true).recurse_untracked_dirs(true).include_ignored(false)
+        .renames_head_to_index(true).renames_index_to_workdir(true);
+    options
+}
+
+/// Old path of a file that this area lists as renamed. A lookup of one path
+/// reports such a file as new, so only then the whole status is read again.
+fn rename_source(repo: &git2::Repository, relative: &Path, status: git2::Status, area: GitChangeArea) -> Option<PathBuf> {
+    let candidate = match area {
+        GitChangeArea::Staged => status.contains(git2::Status::INDEX_NEW),
+        GitChangeArea::Changes => status.contains(git2::Status::WT_NEW),
+        _ => false,
+    };
+    if !candidate { return None; }
+    let statuses = repo.statuses(Some(&mut status_options())).ok()?;
+    let found = statuses.iter().find_map(|entry| {
+        let delta = if area == GitChangeArea::Staged { entry.head_to_index() } else { entry.index_to_workdir() }?;
+        (delta.new_file().path() == Some(relative)).then(|| renamed_from(Some(&delta))).flatten()
+    });
+    found
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,7 +156,7 @@ pub fn classic_primary_action(
     let changes = snapshot.visible_rows("");
     let conflicts = changes.iter().any(|row| row.area == GitChangeArea::Conflicts);
     let staged = changes.iter().any(|row| row.area == GitChangeArea::Staged);
-    let stageable = changes.iter().any(|row| row.area.can_stage());
+    let stageable = changes.iter().any(|row| row.can_stage());
     if !conflicts && (staged || snapshot.merge_in_progress) && !message.trim().is_empty() {
         return Some(GitPrimaryAction::Commit);
     }
@@ -319,7 +368,7 @@ pub fn status_first_primary_action(
     {
         return Some(GitPrimaryAction::Commit);
     }
-    if !snapshot.truncated && rows.iter().any(|row| row.area.can_stage()) {
+    if !snapshot.truncated && rows.iter().any(|row| row.can_stage()) {
         return Some(GitPrimaryAction::StageAll);
     }
     None
@@ -476,24 +525,37 @@ impl GitSnapshot {
 
     fn load_status_repository(repo: &git2::Repository) -> Result<GitStatusRead, String> {
         let identity = GitStatusIdentity::read(repo)?;
-        let mut opts = git2::StatusOptions::new();
-        opts.include_untracked(true)
-            .recurse_untracked_dirs(true)
-            .include_ignored(false);
-        let statuses = repo.statuses(Some(&mut opts)).map_err(|e| e.to_string())?;
-        let mut changed_files = Vec::new();
+        let statuses = repo.statuses(Some(&mut status_options())).map_err(|e| e.to_string())?;
+        let submodules = crate::git_submodules::submodule_paths(repo);
+        let mut changed_files: Vec<GitChange> = Vec::new();
         let mut truncated = false;
         for item in statuses.iter() {
             let Ok(path) = item.path() else { continue };
-            let relative = PathBuf::from(path);
-            if !safe_relative(&relative) {
+            let (staged, changed) = (item.head_to_index(), item.index_to_workdir());
+            let status = item.status();
+            let new_path = |delta: &git2::DiffDelta<'_>| delta.new_file().path().map(Path::to_path_buf);
+            let staged_path = staged.as_ref().and_then(new_path);
+            let changed_path = changed.as_ref().and_then(new_path);
+            let mut parts = match (staged_path, changed_path) {
+                // Staged and then renamed again: each area names its own file.
+                (Some(staged), Some(changed)) if staged != changed => vec![
+                    GitChange::new(staged, status - worktree_status()),
+                    GitChange::new(changed, status & worktree_status()),
+                ],
+                (staged, changed) => vec![GitChange::new(changed.or(staged).unwrap_or_else(|| path.into()), status)],
+            };
+            if parts.iter().any(|part| !safe_relative(&part.relative)) {
                 continue;
             }
-            changed_files.push(GitChange {
-                relative,
-                label: classify(item.status()),
-                status: item.status(),
-            });
+            parts[0].staged_from = renamed_from(staged.as_ref());
+            if let Some(part) = parts.last_mut() { part.changed_from = renamed_from(changed.as_ref()); }
+            for part in &mut parts {
+                if submodules.contains(&part.relative) {
+                    let state = |area| crate::git_submodules::submodule_state(repo, &part.relative, area);
+                    (part.staged_submodule, part.changed_submodule) = (state(GitChangeArea::Staged), state(GitChangeArea::Changes));
+                }
+            }
+            changed_files.extend(parts);
             if changed_files.len() >= MAX_CHANGES {
                 truncated = true;
                 break;
@@ -526,22 +588,20 @@ impl GitSnapshot {
         let filter = filter.trim().to_lowercase();
         let mut rows = Vec::new();
         for change in &self.changed_files {
-            if !filter.is_empty()
-                && !change
-                    .relative
-                    .to_string_lossy()
-                    .to_lowercase()
-                    .contains(&filter)
+            let named = |path: &Path| path.to_string_lossy().to_lowercase().contains(&filter);
+            if !filter.is_empty() && !named(&change.relative)
+                && ![&change.staged_from, &change.changed_from].into_iter().flatten().any(|path| named(path))
             {
                 continue;
             }
             let status = change.status;
             let mut push = |area, label| {
-                rows.push(GitChangeRow {
-                    relative: change.relative.clone(),
-                    label,
-                    area,
-                })
+                let (previous, submodule) = if area == GitChangeArea::Staged {
+                    (change.staged_from.clone(), change.staged_submodule)
+                } else {
+                    (change.changed_from.clone(), change.changed_submodule)
+                };
+                rows.push(GitChangeRow { relative: change.relative.clone(), label, area, previous, submodule })
             };
             if status.contains(Status::CONFLICTED) {
                 push(GitChangeArea::Conflicts, "!");
@@ -580,14 +640,8 @@ impl GitSnapshot {
 /// "All Changes" entry. It does not stage, discard, checkout or resolve files.
 /// Conflicted paths are listed without fabricating a two-way patch.
 pub fn read_all_changes_diff(workspace: &Path) -> Result<GitPatchPage, String> {
-    let repo = git2::Repository::discover(workspace).map_err(|error| error.to_string())?;
+    let repo = git2::Repository::open(workspace).map_err(|error| error.to_string())?;
     read_repository_all_changes_diff(repo)
-}
-
-/// All Changes for the exact selected nested worktree. Opening the scope
-/// first prevents repository discovery from falling back to its parent.
-pub fn read_scoped_all_changes_diff(scope: &GitSourceControlScope) -> Result<GitPatchPage, String> {
-    read_repository_all_changes_diff(scope.open_repository()?)
 }
 
 fn read_repository_all_changes_diff(mut repo: git2::Repository) -> Result<GitPatchPage, String> {
@@ -624,7 +678,7 @@ fn read_repository_all_changes_diff(mut repo: git2::Repository) -> Result<GitPat
             }
         };
         let budget = MAX_ALL_CHANGES_BYTES.saturating_sub(text.len() + 160);
-        let visible = patch.text.len().min(budget).min(4096);
+        let visible = patch.text.len().min(budget);
         let visible = patch.text.floor_char_boundary(visible);
         text.push_str(&patch.text[..visible]);
         if visible < patch.text.len() || patch.next_line.is_some() || patch.clipped_long_line {
@@ -758,12 +812,8 @@ pub fn read_file_diff_for_area(
     relative: &Path,
     area: GitChangeArea,
 ) -> Result<String, String> {
-    let repo = git2::Repository::discover(workspace).map_err(|error| error.to_string())?;
+    let repo = git2::Repository::open(workspace).map_err(|error| error.to_string())?;
     read_repository_file_diff(&repo, relative, area)
-}
-
-pub fn read_scoped_file_diff(scope: &GitSourceControlScope, relative: &Path, area: GitChangeArea) -> Result<String, String> {
-    read_repository_file_diff(&scope.open_repository()?, relative, area)
 }
 
 fn read_repository_file_diff(repo: &git2::Repository, relative: &Path, area: GitChangeArea) -> Result<String, String> {
@@ -797,6 +847,12 @@ fn read_repository_file_diff(repo: &git2::Repository, relative: &Path, area: Git
         );
     }
     if area == GitChangeArea::Untracked {
+        // Git stores a link as its target path; what it points at is not read.
+        let entry = root.join(relative);
+        if fs::symlink_metadata(&entry).is_ok_and(|entry| entry.file_type().is_symlink()) {
+            let target = fs::read_link(&entry).map_err(|error| error.to_string())?;
+            return Ok(format!("Untracked (read-only): {}\n\u{2192} {}", relative.display(), target.display()));
+        }
         let canonical =
             dunce::canonicalize(root.join(relative)).map_err(|error| error.to_string())?;
         let canonical_root = dunce::canonicalize(root).map_err(|error| error.to_string())?;
@@ -965,7 +1021,7 @@ pub fn read_git_original_snapshot(
     if !safe_relative(relative) {
         return Err("Unsafe Git original path".into());
     }
-    let repo = git2::Repository::discover(workspace).map_err(|e| e.to_string())?;
+    let repo = git2::Repository::open(workspace).map_err(|e| e.to_string())?;
     let root = dunce::canonicalize(repo.workdir().ok_or("No Git working tree")?)
         .map_err(|e| e.to_string())?;
     let workspace = dunce::canonicalize(workspace).map_err(|e| e.to_string())?;
@@ -973,22 +1029,6 @@ pub fn read_git_original_snapshot(
         return Err("Original requires the currently selected worktree root".into());
     }
     read_repository_original_snapshot(&repo, relative, area)
-}
-
-/// Lookup uses repository-relative paths. The immutable tab identity is
-/// workspace-relative, so parent and child files cannot alias.
-pub fn read_scoped_git_original_snapshot(
-    scope: &GitSourceControlScope,
-    relative: &Path,
-    area: GitChangeArea,
-) -> Result<GitOriginalSnapshot, String> {
-    if !safe_relative(relative) {
-        return Err("Unsafe Git original path".into());
-    }
-    let repo = scope.open_repository()?;
-    let mut snapshot = read_repository_original_snapshot(&repo, relative, area)?;
-    snapshot.relative = scope.to_workspace_relative(relative).ok_or("Unsafe Git original path")?;
-    Ok(snapshot)
 }
 
 fn read_repository_original_snapshot(
@@ -1000,6 +1040,8 @@ fn read_repository_original_snapshot(
     if status.contains(git2::Status::CONFLICTED) {
         return Err("Unresolved conflicts require the merge resolution view".into());
     }
+    let previous = rename_source(repo, relative, status, area);
+    let original = previous.as_deref().unwrap_or(relative);
     let id = match area {
         GitChangeArea::Staged => {
             if !status.intersects(
@@ -1015,12 +1057,12 @@ fn read_repository_original_snapshot(
                 .head()
                 .and_then(|head| head.peel_to_tree())
                 .map_err(|_| "No original HEAD revision exists".to_string())?;
-            tree.get_path(relative)
+            tree.get_path(original)
                 .map_err(|_| "New file: no committed HEAD original".to_string())?
                 .id()
         }
         GitChangeArea::Changes => {
-            if !status.intersects(
+            if previous.is_none() && !status.intersects(
                 git2::Status::WT_MODIFIED
                     | git2::Status::WT_DELETED
                     | git2::Status::WT_RENAMED
@@ -1030,7 +1072,7 @@ fn read_repository_original_snapshot(
             }
             let index = repo.index().map_err(|e| e.to_string())?;
             index
-                .get_path(relative, 0)
+                .get_path(original, 0)
                 .ok_or("No indexed original for this changed file")?
                 .id
         }
@@ -1076,7 +1118,7 @@ pub fn read_file_diff_page(
     if start_line >= MAX_PAGED_DIFF_LINES {
         return Err("Git diff paging safety limit reached".into());
     }
-    let repo = git2::Repository::discover(workspace).map_err(|e| e.to_string())?;
+    let repo = git2::Repository::open(workspace).map_err(|e| e.to_string())?;
     let mut options = git2::DiffOptions::new();
     options.pathspec(relative).context_lines(3);
     let unstaged = repo
@@ -1135,22 +1177,7 @@ pub fn read_file_diff_page_for_area(
     if area == GitChangeArea::Conflicts {
         return Err("Resolve the Git conflict before opening a file diff".into());
     }
-    let repo = git2::Repository::discover(workspace).map_err(|error| error.to_string())?;
-    read_repository_file_diff_page_for_area(&repo, relative, area, start_line)
-}
-
-/// Reopen the selected nested worktree for every page; never fall back to
-/// the parent repository when the nested Git metadata disappears.
-pub fn read_scoped_file_diff_page(
-    scope: &GitSourceControlScope,
-    relative: &Path,
-    area: GitChangeArea,
-    start_line: usize,
-) -> Result<GitPatchPage, String> {
-    if !safe_relative(relative) || start_line >= MAX_PAGED_DIFF_LINES || area == GitChangeArea::Conflicts {
-        return Err("Invalid scoped Git page target".into());
-    }
-    let repo = scope.open_repository()?;
+    let repo = git2::Repository::open(workspace).map_err(|error| error.to_string())?;
     read_repository_file_diff_page_for_area(&repo, relative, area, start_line)
 }
 
@@ -1161,10 +1188,18 @@ fn read_repository_file_diff_page_for_area(
     start_line: usize,
 ) -> Result<GitPatchPage, String> {
     use git2::Status;
+    use crate::git_submodules::{resolve_submodule_file, SubmoduleFile};
+    match resolve_submodule_file(repo, relative, area)? {
+        Some(SubmoduleFile::Worktree(root, inner)) => return read_file_diff_page_for_area(&root, &inner, area, start_line),
+        Some(SubmoduleFile::Range { child, from, to, relative }) =>
+            return render_git_diff_page(&SubmoduleFile::range_diff(&child, from, to, &relative)?, start_line),
+        None => {}
+    }
     let status = repo
         .status_file(relative)
         .map_err(|error| error.to_string())?;
-    let valid = match area {
+    let previous = rename_source(repo, relative, status, area);
+    let valid = previous.is_some() || match area {
         GitChangeArea::Staged => status.intersects(
             Status::INDEX_NEW
                 | Status::INDEX_MODIFIED
@@ -1201,7 +1236,10 @@ fn read_repository_file_diff_page_for_area(
     }
     let mut opts = git2::DiffOptions::new();
     opts.pathspec(relative).disable_pathspec_match(true).context_lines(3);
-    let patch = match area {
+    if let Some(previous) = &previous {
+        opts.pathspec(previous).include_untracked(true).recurse_untracked_dirs(true).show_untracked_content(true);
+    }
+    let mut patch = match area {
         GitChangeArea::Staged => {
             let tree = repo.head().ok().and_then(|head| head.peel_to_tree().ok());
             repo.diff_tree_to_index(tree.as_ref(), None, Some(&mut opts))
@@ -1210,6 +1248,11 @@ fn read_repository_file_diff_page_for_area(
         GitChangeArea::Untracked | GitChangeArea::Conflicts => unreachable!(),
     }
     .map_err(|error| error.to_string())?;
+    if previous.is_some() {
+        let mut similar = git2::DiffFindOptions::new();
+        similar.renames(true).for_untracked(true);
+        patch.find_similar(Some(&mut similar)).map_err(|error| error.to_string())?;
+    }
     if patch.deltas().len() == 0 {
         return Err("Selected Git patch changed; refresh Source Control".into());
     }

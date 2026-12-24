@@ -195,7 +195,7 @@ void _registerAleraShellSidebarStateTests() {
     expect(dots.map((dot) => dot.active), <bool>[true, false]);
   });
 
-  testWidgets('workspace agent pill toggles expanded rows', (tester) async {
+  testWidgets('workspace agent icons toggle expanded rows', (tester) async {
     final harness = await _pumpShell(
       tester,
       state: _stackedWorkbenchState(),
@@ -217,7 +217,7 @@ void _registerAleraShellSidebarStateTests() {
       },
     );
 
-    expect(find.byType(WorkspaceAgentCompactSummary), findsOneWidget);
+    expect(find.byType(WorkspaceAgentIconStrip), findsOneWidget);
     expect(find.text('Needs input'), findsNothing);
     expect(find.text('Ready to continue'), findsNothing);
 
@@ -230,7 +230,7 @@ void _registerAleraShellSidebarStateTests() {
       ),
       isTrue,
     );
-    expect(find.byType(WorkspaceAgentCompactSummary), findsOneWidget);
+    expect(find.byType(WorkspaceAgentIconStrip), findsOneWidget);
     expect(find.text('Needs input'), findsOneWidget);
     expect(find.text('Ready to continue'), findsOneWidget);
 

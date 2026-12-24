@@ -207,7 +207,7 @@ fn work(
 enum Target {
     Range(u64),
     Graph,
-    File,
+    File(u64),
 }
 
 fn severity_label(severity: Severity, locale: UiLocale) -> String {
@@ -252,7 +252,7 @@ impl Workbench {
         let active = match target {
             Target::Graph => self.git_graph_center_open,
             Target::Range(instance) => self.active_branch_range_tab == Some(instance),
-            Target::File => false,
+            Target::File(_) => false,
         };
         if !active || !self.reading_state(target, ticket).is_some_and(|state| {
             state.show && matches!(state.current_result(), Some(AiResult::CodeReview(review)) if Arc::ptr_eq(review, expected_review))
@@ -297,7 +297,7 @@ impl Workbench {
                     && (index.is_some() || tab.file_request != ticket)) else { return; };
                 &mut tab.reading
             }
-            Target::File => return,
+            Target::File(_) => return,
         };
         // A later comparison selection drops the per-ticket state and this pending jump.
         state.show = false;
@@ -313,7 +313,7 @@ impl Workbench {
         match target {
             Target::Graph => self.git_graph_center_open,
             Target::Range(instance) => self.active_branch_range_tab == Some(instance),
-            Target::File => false,
+            Target::File(_) => false,
         }
     }
 
@@ -391,7 +391,7 @@ impl Workbench {
                                 && tab.snapshot.as_ref().is_some_and(|current| Arc::ptr_eq(current, &snapshot)))
                             .map(|tab| &mut tab.reading)
                     }
-                    Target::File => None,
+                    Target::File(_) => None,
                 };
                 if let Some(state) = destination {
                     state.mode = AiMode::CodeReview;
@@ -438,7 +438,9 @@ impl Workbench {
                 .iter_mut()
                 .find(|t| t.instance == id && t.file_request == ticket && !t.file_loading)
                 .map(|t| &mut t.reading),
-            Target::Graph | Target::File => (self.git_diff_request == ticket
+            Target::File(id) => self.working_diffs.get_mut(id).filter(|tab| tab.view.shows(ticket))
+                .map(|tab| &mut tab.view.reading),
+            Target::Graph => (self.git_diff_request == ticket
                 && !self.git_diff_loading)
                 .then_some(&mut self.git_reading),
         }
@@ -497,30 +499,29 @@ impl Workbench {
                     if self.git_graph_compare_all { count } else { 1 },
                 ))
             }
-            Target::File if self.center_git_diff_is_current() => {
-                let text = self.git_diff.as_deref()?;
-                let page = self.git_file_diff_paging.as_ref()?;
-                let patch = alera_gpui_desktop::reading_diff::file_patch(
-                    text,
-                    page.start_line,
-                    page.previous_starts.len(),
-                    page.next_line,
-                    page.scoped_all_changes.is_some()
-                        || page.relative == std::path::Path::new(ALL_CHANGES_PREVIEW_PATH),
-                )?;
-                Some((AiSource::Inline(patch.as_bytes().to_vec()), false, 1))
+            Target::File(id) => {
+                let tab = self.working_diffs.get(id).filter(|tab| tab.view.shows(ticket))?;
+                let all_changes = tab.key.target == alera_gpui_desktop::git_working_diff_tabs::WorkingDiffTarget::AllChanges;
+                Some((AiSource::Inline(tab.view.reading_patch(all_changes)?), false, 1))
             }
             _ => None,
         }
     }
 
-    pub(crate) fn center_reading_ui(
+    pub(crate) fn working_diff_reading_ui(
         &self,
-        graph: bool,
+        instance: u64,
         cx: &mut Context<Self>,
     ) -> (Option<gpui::AnyElement>, Option<gpui::AnyElement>) {
-        let target = if graph { Target::Graph } else { Target::File };
-        self.reading_controls(target, self.git_diff_request, &self.git_reading, cx)
+        let Some(tab) = self.working_diffs.get(instance) else { return (None, None); };
+        self.reading_controls(Target::File(instance), tab.view.content(), &tab.view.reading, cx)
+    }
+
+    pub(crate) fn center_reading_ui(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> (Option<gpui::AnyElement>, Option<gpui::AnyElement>) {
+        self.reading_controls(Target::Graph, self.git_diff_request, &self.git_reading, cx)
     }
 
     fn run_reading(
@@ -659,7 +660,7 @@ impl Workbench {
         let key = match target {
             Target::Range(id) => id as usize,
             Target::Graph => usize::MAX - 1,
-            Target::File => usize::MAX,
+            Target::File(_) => usize::MAX,
         };
         let confirm = state.review.is_some();
         let has_result = state.current_result().is_some();

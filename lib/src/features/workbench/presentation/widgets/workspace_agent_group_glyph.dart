@@ -1,65 +1,12 @@
-import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/features/workbench/application/workspace_agent_run_groups.dart';
 import 'package:alera/src/features/workbench/presentation/widgets/agent_run_spinner_scope.dart';
 import 'package:flutter/material.dart';
 
-/// Compact tray control for a workspace's agent runs: agents grouped by state,
-/// each group showing its state glyph plus a run count. Clicking toggles the
-/// expanded per-agent rows under the workspace.
-class const WorkspaceAgentCompactSummary({
-  super.key,
-  required final List<WorkspaceAgentRunGroup> groups,
-  required final bool expanded,
-  required final VoidCallback onToggle,
-  this.tooltipOverride,
-}) extends StatelessWidget {
-  /// Optional tooltip; defaults to Show/Hide Agent Runs.
-  final String? tooltipOverride;
-
-  @override
-  Widget build(BuildContext context) {
-    final tooltip =
-        tooltipOverride ?? (expanded ? 'Hide Agent Runs' : 'Show Agent Runs');
-    return Tooltip(
-      message: context.tr(tooltip),
-      child: InkWell(
-        onTap: onToggle,
-        mouseCursor: SystemMouseCursors.click,
-        borderRadius: .circular(AleraTokens.radiusSm),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AleraTokens.space4,
-            vertical: AleraTokens.space2,
-          ),
-          child: Row(
-            mainAxisSize: .min,
-            children: <Widget>[
-              for (final (index, group) in groups.indexed) ...<Widget>[
-                if (index > 0) const SizedBox(width: AleraTokens.space6),
-                WorkspaceAgentGroupCount(
-                  kind: group.kind,
-                  count: group.runs.length,
-                ),
-              ],
-              const SizedBox(width: AleraTokens.space2),
-              Icon(
-                expanded ? AleraIcons.chevronUp : AleraIcons.chevronDown,
-                size: 12,
-                color: AleraTokens.foregroundMuted,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// State glyph for one [WorkspaceAgentGroupKind]. The compact tray and the
-/// project header badge share this mapping so a count beside a glyph means
-/// the same thing in both places.
+/// State glyph for one [WorkspaceAgentGroupKind]. The icon strip, the
+/// detailed rows and the project header badge share this mapping so a glyph
+/// means the same thing in all of them.
 class const WorkspaceAgentGroupGlyph({
   super.key,
   required final WorkspaceAgentGroupKind kind,

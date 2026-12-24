@@ -120,6 +120,13 @@ mixin _WorkbenchControllerViewPrefs
     _updateViewPrefs(state.viewPrefs.copyWith(showActiveWorkspacesOnly: show));
   }
 
+  void setShowAgentsAsList(bool show) {
+    if (state.viewPrefs.showAgentsAsList == show) {
+      return;
+    }
+    _updateViewPrefs(state.viewPrefs.copyWith(showAgentsAsList: show));
+  }
+
   void setShowPinnedWorkspacesBelow(bool show) {
     if (state.viewPrefs.showPinnedWorkspacesBelow == show) {
       return;

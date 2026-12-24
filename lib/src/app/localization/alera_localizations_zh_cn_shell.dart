@@ -223,6 +223,7 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'Done (Unread)': '完成（未读）',
   'Show Agent Runs': '显示 Agent 执行',
   'Hide Agent Runs': '隐藏 Agent 执行',
+  'Show Agents As List': '以列表显示 Agent',
   'Copy Commit Hash': '复制 Commit Hash',
   'Copy Commit Subject': '复制 Commit 标题',
   'Add Tag…': '添加标签…',

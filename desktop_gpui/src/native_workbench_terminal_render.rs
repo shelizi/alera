@@ -140,6 +140,9 @@ impl Workbench {
                 .on_drop(cx.listener(|this, drag: &SidebarPathDrag, window, cx| {
                     this.drop_sidebar_path(drag, PaneSlot::Primary, true, window, cx);
                 }))
+                .on_drop(cx.listener(|this, drag: &ExplorerDragBatch, window, cx| {
+                    this.drop_file_paths(drag, PaneSlot::Primary, true, window, cx);
+                }))
                 .relative()
                 .child(native_terminal_grid_ui::probe(inner_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance))
                 .flex_1()

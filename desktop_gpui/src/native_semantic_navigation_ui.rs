@@ -582,6 +582,7 @@ impl Workbench {
             if !self.focus_editor_instance(pane, instance, cx) {
                 return;
             }
+            self.preview_editors.remove(&instance);
             self.release_primary_center_overlays(pane);
             self.explorer_preview_active = false;
         } else {

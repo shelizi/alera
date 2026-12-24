@@ -342,47 +342,35 @@ class _WorkspaceRowState extends State<_WorkspaceRow> {
                             ),
                           ),
                         ),
-                        if (hasAgents ||
-                            (widget.visibleChildCount > 0 &&
-                                widget.onToggleChildren != null)) ...<Widget>[
+                        if (widget.visibleChildCount > 0 &&
+                            widget.onToggleChildren != null) ...<Widget>[
                           const SizedBox(width: AleraTokens.space8),
-                          _WorkspaceIconTray(
+                          _WorkspaceChildrenToggle(
+                            key: const Key('workspace-tray-children'),
                             visibleChildCount: widget.visibleChildCount,
                             childrenCollapsed: widget.childrenCollapsed,
-                            onToggleChildren: widget.onToggleChildren,
-                            agentGroups: widget.agentRunGroups,
-                            agentsExpanded: widget.expanded,
-                            onToggleAgents: hasAgents
-                                ? widget.onToggleExpanded
-                                : null,
-                            agentTooltip: hasAgents
-                                ? _agentTrayTooltip(
-                                    runs: widget.agentRuns,
-                                    groups: widget.agentRunGroups,
-                                    expanded: widget.expanded,
-                                  )
-                                : null,
+                            onToggle: widget.onToggleChildren!,
                           ),
                         ],
                       ],
                     ),
-                    if (hasAgents && widget.expanded) ...<Widget>[
-                      const SizedBox(height: AleraTokens.space4),
+                    if (hasAgents)
                       Padding(
                         padding: const EdgeInsets.only(
                           left: AleraTokens.space20,
                         ),
-                        child: _WorkspaceAgentRunList(
+                        child: _WorkspaceAgentSection(
                           workspace: widget.workspace,
                           runs: widget.agentRuns,
                           groups: widget.agentRunGroups,
                           workspaceIsActive: widget.isActive,
                           activeTabId: widget.activeTabId,
+                          expanded: widget.expanded,
+                          onToggle: widget.onToggleExpanded,
                           onSelectTerminal: widget.onSelectTerminal,
                           onCloseTerminal: widget.onCloseTerminal,
                         ),
                       ),
-                    ],
                   ],
                 ),
               ),
@@ -394,100 +382,46 @@ class _WorkspaceRowState extends State<_WorkspaceRow> {
   }
 }
 
-String _agentTrayTooltip({
-  required List<WorkspaceAgentRun> runs,
-  required List<WorkspaceAgentRunGroup> groups,
-  required bool expanded,
-}) {
-  if (expanded) {
-    return 'Hide Agent Runs';
-  }
-  if (runs.length == 1) {
-    return _agentRunDescription(
-      runs.single.status,
-      displayKind: groups.single.kind,
-    );
-  }
-  return 'Show Agent Runs';
-}
-
-/// Right-side icon tray for expandable controls: agents and children.
-class const _WorkspaceIconTray({
+/// Count and chevron that show or hide a workspace's nested children.
+class const _WorkspaceChildrenToggle({
+  super.key,
   required final int visibleChildCount,
   required final bool childrenCollapsed,
-  required final VoidCallback? onToggleChildren,
-  required final List<WorkspaceAgentRunGroup> agentGroups,
-  required final bool agentsExpanded,
-  required final VoidCallback? onToggleAgents,
-  required final String? agentTooltip,
+  required final VoidCallback onToggle,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final items = <Widget>[];
-
-    if (onToggleAgents != null && agentGroups.isNotEmpty) {
-      items.add(
-        WorkspaceAgentCompactSummary(
-          key: const Key('workspace-tray-agents'),
-          groups: agentGroups,
-          expanded: agentsExpanded,
-          onToggle: onToggleAgents!,
-          tooltipOverride: agentTooltip,
-        ),
-      );
-    }
-
-    if (visibleChildCount > 0 && onToggleChildren != null) {
-      items.add(
-        _TrayIconItem(
-          key: const Key('workspace-tray-children'),
-          tooltip: childrenCollapsed
-              ? 'Show Child Workspaces'
-              : 'Hide Child Workspaces',
-          onTap: onToggleChildren,
-          child: Row(
-            mainAxisSize: .min,
-            children: <Widget>[
-              const Icon(
-                AleraIcons.workspaceChildren,
-                size: 12,
-                color: AleraTokens.foregroundMuted,
-              ),
-              const SizedBox(width: AleraTokens.space2),
-              Text(
-                '$visibleChildCount',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: AleraTokens.foregroundMuted,
-                  fontWeight: .w600,
-                ),
-              ),
-              const SizedBox(width: AleraTokens.space2),
-              Icon(
-                childrenCollapsed
-                    ? AleraIcons.chevronRight
-                    : AleraIcons.chevronDown,
-                size: 12,
-                color: AleraTokens.foregroundMuted,
-              ),
-            ],
+    return _TrayIconItem(
+      tooltip: childrenCollapsed
+          ? 'Show Child Workspaces'
+          : 'Hide Child Workspaces',
+      onTap: onToggle,
+      child: Row(
+        mainAxisSize: .min,
+        children: <Widget>[
+          const Icon(
+            AleraIcons.workspaceChildren,
+            size: 12,
+            color: AleraTokens.foregroundMuted,
           ),
-        ),
-      );
-    }
-
-    if (items.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    return Row(
-      mainAxisSize: .min,
-      children: <Widget>[
-        for (final (index, item) in items.indexed) ...<Widget>[
-          if (index > 0) const SizedBox(width: AleraTokens.space6),
-          item,
+          const SizedBox(width: AleraTokens.space2),
+          Text(
+            '$visibleChildCount',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: AleraTokens.foregroundMuted,
+              fontWeight: .w600,
+            ),
+          ),
+          const SizedBox(width: AleraTokens.space2),
+          Icon(
+            childrenCollapsed
+                ? AleraIcons.chevronRight
+                : AleraIcons.chevronDown,
+            size: 12,
+            color: AleraTokens.foregroundMuted,
+          ),
         ],
-      ],
+      ),
     );
   }
 }

@@ -236,9 +236,8 @@ type PickerAllAction = dyn Fn(&mut Workbench, &mut Context<Workbench>);
 /// Its state is scoped to one navigator instance, not the workbench.
 pub(super) fn compared_file_status_menu(
     id: impl Into<gpui::ElementId>, status: Rc<std::cell::Cell<ComparedFileStatus>>,
-    cx: &mut Context<Workbench>,
+    locale: alera_gpui_desktop::native_i18n::UiLocale, cx: &mut Context<Workbench>,
 ) -> gpui::AnyElement {
-    let locale = cx.entity().read(cx).settings_menu_locale;
     let owner = cx.entity().downgrade();
     native_components::select_trigger(id, tr(locale, status.get().label()), false)
         .compact().min_w_0().w_full().h(px(28.))
@@ -272,8 +271,9 @@ pub(super) struct InlineComparedFileFilter {
 }
 
 impl InlineComparedFileFilter {
-    pub(super) fn new(cx: &mut Context<Workbench>) -> Rc<Self> {
-        let locale = cx.entity().read(cx).settings_menu_locale;
+    /// The caller passes the locale: it is already updating the Workbench, and
+    /// reading that entity again from here aborts the process.
+    pub(super) fn new(locale: alera_gpui_desktop::native_i18n::UiLocale, cx: &mut Context<Workbench>) -> Rc<Self> {
         let input = cx.new(|cx| QuickOpenInput::with_placeholder(tr(locale, "Filter changed files"), cx));
         cx.observe(&input, |_,_,cx|cx.notify()).detach();
         Rc::new(Self { input, status: Default::default(), results: Default::default() })
@@ -300,12 +300,11 @@ impl InlineComparedFileFilter {
         self.results.borrow().indices.as_ref().clone()
     }
 
-    pub(super) fn controls(&self, scope: &str, count: usize, total: usize, cx: &mut Context<Workbench>) -> gpui::AnyElement {
-        let locale = cx.entity().read(cx).settings_menu_locale;
+    pub(super) fn controls(&self, scope: &str, count: usize, total: usize, locale: alera_gpui_desktop::native_i18n::UiLocale, cx: &mut Context<Workbench>) -> gpui::AnyElement {
         native_git_compare_viewport::compare_toolbar_row(scope, &["search","status","count"])
             .flex().flex_col().gap_1().px_1().py_1().min_w_0().flex_shrink_0()
             .child(self.input.clone())
-            .child(compared_file_status_menu(scope.to_owned(),self.status.clone(),cx))
+            .child(compared_file_status_menu(scope.to_owned(),self.status.clone(),locale,cx))
             .child(div().px_1().text_xs().text_color(rgb(MUTED)).child(format!("{count} / {total} {}", tr(locale, "files"))))
             .into_any_element()
     }
@@ -508,7 +507,7 @@ impl Workbench {
                     .h(px(height)).w_full().p_2().min_h_0().flex().flex_col().gap_2()
                     .child(div().border_b_1().border_color(rgb(BORDER)).child(all_row))
                     .child(picker.input.clone())
-                    .child(compared_file_status_menu("committed-file-picker-status",picker.status.clone(),cx))
+                    .child(compared_file_status_menu("committed-file-picker-status",picker.status.clone(),locale,cx))
                     .child(div().text_xs().text_color(rgb(MUTED)).child(format!("{count} / {total}")))
                     .child(native_git_compare_viewport::compare_toolbar_row("committed-file-picker-viewport", &["list"])
                         .flex_1().min_h_0().min_w_0().flex().flex_col()
@@ -828,7 +827,7 @@ impl Workbench {
         let page_patch = patch.clone();
         let full_selected = !show_all && (full || full_loading);
         let split_available = ready && (full || patch.projection.split_rows.is_some());
-        let (reading_bar, reading_body) = if ready { self.center_reading_ui(true,cx) } else { (None,None) };
+        let (reading_bar, reading_body) = if ready { self.center_reading_ui(cx) } else { (None,None) };
         let reading_visible = reading_body.is_some();
         let shared_patch = if ready && !reading_visible {
             self.render_committed_projection(&patch, full, split, owner, !inline_files, window, cx)
@@ -882,7 +881,7 @@ impl Workbench {
             .bg(rgb(PANEL))
             .child(
                 div()
-                    .h(px(if compact { 30. } else { 38. }))
+                    .h(px(if compact { 26. } else { 38. }))
                     .flex_shrink_0()
                     .px_3()
                     .flex()
@@ -905,7 +904,7 @@ impl Workbench {
                                 UiIcon::History,
                                 "Reverse committed branch tips and Diff additions/deletions",
                                 false,
-                            )
+                            ).h(px(24.))
                             .on_click(cx.listener(
                                 move |this, _, _, cx| {
                                     let Some(snapshot) = reverse_snapshot.as_ref() else { return; };
@@ -931,7 +930,7 @@ impl Workbench {
                             UiIcon::Close,
                             "Close Git Graph comparison (does not change Git or Editor state)",
                             false,
-                        )
+                        ).h(px(24.))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.close_center_branch_compare(cx);
                         })),

@@ -177,16 +177,19 @@ pub struct GitWatchService {
 }
 
 impl GitWatchService {
-    pub fn start(workspace: &Path) -> Result<Self, String> {
+    /// `git_root` may be the workspace, a repository inside it, or the
+    /// checkout around it.
+    pub fn start(workspace: &Path, git_root: &Path) -> Result<Self, String> {
         let root = dunce::canonicalize(workspace).map_err(|e| e.to_string())?;
         if !root.is_dir() {
             return Err("Workspace is not a directory".into());
         }
-        // Plain folders (or subdirectories of a repository) still need file
-        // and search updates. Only exact checkout roots own Git invalidation.
-        let dirs = git2::Repository::discover(&root).ok().and_then(|repo| {
+        // Plain folders still need file and search updates. Only an exact
+        // checkout root owns Git invalidation.
+        let checkout = dunce::canonicalize(git_root).unwrap_or_else(|_| git_root.to_path_buf());
+        let dirs = git2::Repository::discover(&checkout).ok().and_then(|repo| {
             let workdir = dunce::canonicalize(repo.workdir()?).ok()?;
-            if workdir != root {
+            if workdir != checkout {
                 return None;
             }
             Some((
@@ -332,7 +335,7 @@ mod tests {
     fn ordinary_folder_watcher_observes_external_file_creation() {
         let dir = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(dir.path()).unwrap();
-        let mut watcher = GitWatchService::start(&root).unwrap();
+        let mut watcher = GitWatchService::start(&root, &root).unwrap();
         std::fs::write(root.join("new.txt"), "hello").unwrap();
         let mut observed = GitWatchInvalidation::default();
         for _ in 0..35 {
@@ -423,7 +426,7 @@ mod tests {
         repo.commit(Some("HEAD"), &sig, &sig, "base", &tree, &[])
             .unwrap();
         drop(tree);
-        let mut watcher = GitWatchService::start(&root).unwrap();
+        let mut watcher = GitWatchService::start(&root, &root).unwrap();
         let head = repo.head().unwrap().peel_to_commit().unwrap();
         repo.branch("external-update", &head, false).unwrap();
         let mut result = GitWatchInvalidation::default();
@@ -452,7 +455,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let repo = git2::Repository::init(dir.path()).unwrap();
         let root = dunce::canonicalize(dir.path()).unwrap();
-        let mut watcher = GitWatchService::start(&root).unwrap();
+        let mut watcher = GitWatchService::start(&root, &root).unwrap();
         drop(repo);
         fs::write(root.join("watched.txt"), "hello").unwrap();
         // Windows events are asynchronous; bounded wait avoids a flaky

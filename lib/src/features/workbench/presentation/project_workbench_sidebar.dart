@@ -54,7 +54,8 @@ import 'package:alera/src/features/workbench/domain/workspace_relative_path.dart
 import 'package:alera/src/features/workbench/domain/workspace_storage_impact.dart';
 import 'package:alera/src/features/resource_manager/presentation/resource_value_format.dart';
 import 'package:alera/src/features/workbench/presentation/widgets/agent_run_state_indicator.dart';
-import 'package:alera/src/features/workbench/presentation/widgets/workspace_agent_compact_summary.dart';
+import 'package:alera/src/features/workbench/presentation/widgets/workspace_agent_group_glyph.dart';
+import 'package:alera/src/features/workbench/presentation/widgets/workspace_agent_icon_strip.dart';
 import 'package:alera/src/features/workbench/presentation/workbench_dialog_launchers.dart';
 import 'package:alera/src/features/workbench/application/global_agent_dashboard_navigation.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_graph_dialogs.dart';

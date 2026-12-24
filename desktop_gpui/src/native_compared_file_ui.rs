@@ -323,14 +323,6 @@ pub(super) fn compared_file_picker_row(
     compared_file_row_impl(index, file, selected, true, true, None, action)
 }
 
-pub(super) fn compared_file_row_with_stats(
-    index: usize, file: &ComparedFile,
-    stats: Option<alera_gpui_desktop::git_branch_compare::CommitFileLineStats>,
-    action: impl Fn(ComparedFileAction, &mut Window, &mut App) + 'static,
-) -> ListItem {
-    compared_file_row_impl(index, file, false, true, false, Some(stats), action)
-}
-
 fn compared_file_row_impl(
     index: usize, file: &ComparedFile, selected: bool, center: bool, picker: bool,
     stats: Option<Option<alera_gpui_desktop::git_branch_compare::CommitFileLineStats>>,

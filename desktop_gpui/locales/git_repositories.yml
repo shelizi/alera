@@ -1,0 +1,107 @@
+# Repository selector and submodule rows of Source Control.
+_version: 2
+"Workspace Root":
+  en: "Workspace Root"
+  zh-TW: "工作區根目錄"
+  zh-CN: "工作区根目录"
+  ja: "ワークスペースのルート"
+"Finding Git Repositories...":
+  en: "Finding Git Repositories..."
+  zh-TW: "正在尋找 Git 儲存庫..."
+  zh-CN: "正在查找 Git 仓库..."
+  ja: "Git リポジトリを検索中..."
+"Select Git Repository":
+  en: "Select Git Repository"
+  zh-TW: "選擇 Git 儲存庫"
+  zh-CN: "选择 Git 仓库"
+  ja: "Git リポジトリを選択"
+"Switch Git Repository":
+  en: "Switch Git Repository"
+  zh-TW: "切換 Git 儲存庫"
+  zh-CN: "切换 Git 仓库"
+  ja: "Git リポジトリを切り替え"
+"Show Git Repositories":
+  en: "Show Git Repositories"
+  zh-TW: "顯示 Git 儲存庫"
+  zh-CN: "显示 Git 仓库"
+  ja: "Git リポジトリを表示"
+"Hide Git Repositories":
+  en: "Hide Git Repositories"
+  zh-TW: "隱藏 Git 儲存庫"
+  zh-CN: "隐藏 Git 仓库"
+  ja: "Git リポジトリを隠す"
+"Rescan Git Repositories":
+  en: "Rescan Git Repositories"
+  zh-TW: "重新掃描 Git 儲存庫"
+  zh-CN: "重新扫描 Git 仓库"
+  ja: "Git リポジトリを再スキャン"
+"Clean":
+  en: "Clean"
+  zh-TW: "無變更"
+  zh-CN: "无更改"
+  ja: "変更なし"
+"{count} changed files":
+  en: "{count} changed files"
+  zh-TW: "{count} 個檔案有變更"
+  zh-CN: "{count} 个文件有更改"
+  ja: "{count} 個のファイルに変更"
+"Status Unavailable":
+  en: "Status Unavailable"
+  zh-TW: "無法取得狀態"
+  zh-CN: "无法获取状态"
+  ja: "状態を取得できません"
+"Source Control Unavailable":
+  en: "Source Control Unavailable"
+  zh-TW: "無法使用原始檔控制"
+  zh-CN: "无法使用源代码管理"
+  ja: "ソース管理を利用できません"
+"Select a Git repository above to show its changes.":
+  en: "Select a Git repository above to show its changes."
+  zh-TW: "請在上方選擇 Git 儲存庫以顯示其變更。"
+  zh-CN: "请在上方选择 Git 仓库以显示其更改。"
+  ja: "上で Git リポジトリを選択すると変更が表示されます。"
+"No Git repository selected. Rescan or open a Git repository.":
+  en: "No Git repository selected. Rescan or open a Git repository."
+  zh-TW: "尚未選擇 Git 儲存庫。請重新掃描或開啟 Git 儲存庫。"
+  zh-CN: "尚未选择 Git 仓库。请重新扫描或打开 Git 仓库。"
+  ja: "Git リポジトリが選択されていません。再スキャンするか、Git リポジトリを開いてください。"
+"Loading submodule changes…":
+  en: "Loading submodule changes…"
+  zh-TW: "正在載入子模組變更…"
+  zh-CN: "正在加载子模块更改…"
+  ja: "サブモジュールの変更を読み込み中…"
+"Could not load submodule changes":
+  en: "Could not load submodule changes"
+  zh-TW: "無法載入子模組變更"
+  zh-CN: "无法加载子模块更改"
+  ja: "サブモジュールの変更を読み込めませんでした"
+"No changes in submodule":
+  en: "No changes in submodule"
+  zh-TW: "子模組沒有變更"
+  zh-CN: "子模块没有更改"
+  ja: "サブモジュールに変更はありません"
+"This folder is not a separate Git repository":
+  en: "This folder is not a separate Git repository"
+  zh-TW: "此資料夾不是獨立的 Git 儲存庫"
+  zh-CN: "此文件夹不是独立的 Git 仓库"
+  ja: "このフォルダーは独立した Git リポジトリではありません"
+"Record voice":
+  en: "Record voice"
+  zh-TW: "錄製語音"
+  zh-CN: "录制语音"
+  ja: "音声を録音"
+"Stopping…":
+  en: "Stopping…"
+  zh-TW: "正在停止…"
+  zh-CN: "正在停止…"
+  ja: "停止中…"
+"Review before send":
+  en: "Review before send"
+  zh-TW: "傳送前請先檢查"
+  zh-CN: "发送前请先检查"
+  ja: "送信前に確認してください"
+"Review before committing":
+  en: "Review before committing"
+  zh-TW: "提交前請先檢查"
+  zh-CN: "提交前请先检查"
+  ja: "コミット前に確認してください"

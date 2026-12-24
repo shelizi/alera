@@ -72,8 +72,10 @@ impl Usage {
 pub fn memory(n: u64) -> String {
     if n >= 1 << 30 {
         format!("{:.2} GiB", n as f64 / 1073741824.)
-    } else {
+    } else if n >= 1 << 20 {
         format!("{:.1} MiB", n as f64 / 1048576.)
+    } else {
+        format!("{} KiB", (n as f64 / 1024.).round() as u64)
     }
 }
 pub fn parse(bytes: &[u8], pid: u32) -> io::Result<Snapshot> {
@@ -471,6 +473,16 @@ mod tests {
                 "Saved terminal links (Host)",
                 "No saved link does not mean the session is orphaned.",
                 "Check saved links",
+                "Memory",
+                "Measuring resource usage",
+                "No terminal sessions are running",
+                "Unattributed Terminals",
+                "Total CPU across Alera and every terminal it spawned, as a share of everything this machine can run at once.",
+                "Resident memory of Alera, the runtime host, and every terminal process.",
+                "Share of the machine memory these processes hold.",
+                "Sort by CPU",
+                "Sort by Memory",
+                "of RAM",
             ] {
                 let translated = tr(locale, key);
                 assert!(!translated.is_empty());
@@ -487,6 +499,10 @@ mod tests {
         assert_eq!(s.totals.cpu(&s), Some(25.));
         assert_eq!(s.processes.app.unwrap().usage.trend(), "▁▄█");
         assert!(!s.sessions[0].measured);
+        assert_eq!(memory(0), "0 KiB");
+        assert_eq!(memory(1536), "2 KiB");
+        assert_eq!(memory(5 * (1 << 20)), "5.0 MiB");
+        assert_eq!(memory(2 * (1 << 30)), "2.00 GiB");
     }
     #[test]
     fn missing_cpu_is_not_zero() {

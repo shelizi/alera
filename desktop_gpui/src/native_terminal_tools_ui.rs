@@ -61,7 +61,6 @@ impl Workbench {
             || self.mixed_panes.focused_pane() != pane
             || (pane == PaneSlot::Primary
                 && (self.center_git_conflict_visible()
-                    || self.center_git_diff_is_current()
                     || self.git_original_active
                     || self.explorer_preview_active))
         {
@@ -922,7 +921,7 @@ impl Workbench {
                             )),
                         ),
                 );
-                if let Some(dictation)=self.render_local_dictation(ticket,cx){
+                if let Some(dictation)=self.render_local_dictation(native_local_dictation_ui::DictationOwner::Composer(ticket),cx){
                     panel=panel.child(dictation);
                 }
                 if draft.uncertain && draft.pending.is_none() {

@@ -289,6 +289,27 @@ impl EditorTabs {
 
     /// File-backed tabs alone can be restored by path on another launch.
     /// Unsaved scratch buffers remain exclusively in EditorDraftStore.
+    /// Point tabs at files that were moved or renamed, also inside a folder.
+    /// Returns whether any tab changed.
+    pub fn retarget_moved_files(&mut self, moved: &[(PathBuf, PathBuf)]) -> io::Result<bool> {
+        let mut changed = false;
+        for tab in &mut self.tabs {
+            let Some(path) = tab.target_path() else { continue };
+            let target = moved.iter().find_map(|(old, new)| {
+                let inside = path.strip_prefix(old).ok()?;
+                Some(if inside.as_os_str().is_empty() { new.clone() } else { new.join(inside) })
+            });
+            if let Some(target) = target {
+                tab.retarget(&target)?;
+                changed = true;
+            }
+        }
+        if changed {
+            self.revision = self.revision.wrapping_add(1);
+        }
+        Ok(changed)
+    }
+
     pub fn file_backed_instances(&self) -> Vec<(u64, PathBuf)> {
         self.tabs
             .iter()

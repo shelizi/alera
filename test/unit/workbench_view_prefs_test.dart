@@ -16,6 +16,7 @@ void main() {
       expect(WorkbenchViewPrefs.defaults.collapsedParentWorkspaceIds, isEmpty);
       expect(WorkbenchViewPrefs.defaults.showPinnedWorkspacesBelow, isTrue);
       expect(WorkbenchViewPrefs.defaults.showActiveWorkspacesOnly, isFalse);
+      expect(WorkbenchViewPrefs.defaults.showAgentsAsList, isFalse);
       expect(
         WorkbenchViewPrefs.defaults.sourceControlRootByWorkspaceId,
         isEmpty,
@@ -50,6 +51,7 @@ void main() {
         collapsedParentWorkspaceIds: <String>{'w-parent'},
         showPinnedWorkspacesBelow: false,
         showActiveWorkspacesOnly: true,
+        showAgentsAsList: true,
         sourceControlRootByWorkspaceId: <String, String>{
           'w-folder': 'packages/app',
         },
@@ -74,6 +76,7 @@ void main() {
       expect(restored.collapsedParentWorkspaceIds, <String>{'w-parent'});
       expect(restored.showPinnedWorkspacesBelow, isFalse);
       expect(restored.showActiveWorkspacesOnly, isTrue);
+      expect(restored.showAgentsAsList, isTrue);
       expect(restored.sourceControlRootByWorkspaceId, <String, String>{
         'w-folder': 'packages/app',
       });
@@ -141,6 +144,7 @@ void main() {
       expect(restored.workspaceKindFilter, WorkspaceKindFilter.all);
       expect(restored.showPinnedWorkspacesBelow, isTrue);
       expect(restored.showActiveWorkspacesOnly, isFalse);
+      expect(restored.showAgentsAsList, isFalse);
       expect(restored.quickOpenIncludeGitignored, isFalse);
       expect(restored.gitDiffGroupMode, GitDiffGroupMode.byArea);
       expect(restored.gitDiffContentMode, GitDiffContentMode.fullFile);

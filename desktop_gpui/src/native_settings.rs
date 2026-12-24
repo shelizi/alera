@@ -68,6 +68,13 @@ pub struct NativeSidebarLayout {
     /// Optional context tab for older Native settings snapshots.
     #[serde(default)]
     pub context_is_agent_context: bool,
+    /// Omitted at its default so older GPUI versions can still read the file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub agents_as_list: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub git_changes_flat: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub git_changes_unified: bool,
 }
 
 impl Default for NativeSidebarLayout {
@@ -82,6 +89,9 @@ impl Default for NativeSidebarLayout {
             context_is_references: false,
             context_is_pull_requests: false,
             context_is_agent_context: false,
+            agents_as_list: false,
+            git_changes_flat: false,
+            git_changes_unified: false,
         }
     }
 }
@@ -1506,6 +1516,9 @@ mod tests {
             context_is_references: false,
             context_is_pull_requests: false,
             context_is_agent_context: false,
+            agents_as_list: true,
+            git_changes_flat: true,
+            git_changes_unified: true,
         };
         let result = store
             .compare_and_set_sidebar_layout(&initial, &next)

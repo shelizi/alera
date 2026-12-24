@@ -136,7 +136,7 @@ impl Workbench {
             return;
         };
         if !self.can_detach_host_tab(id, cx) {
-            self.model.set_status(tr(
+            self.model.set_error_status(tr(
                 self.settings_menu_locale,
                 "Detached terminal unavailable; return existing window or finish input first",
             ));
@@ -189,7 +189,7 @@ impl Workbench {
             close_owner
                 .update(cx, |view, cx| {
                     if view.detached_host_window.is_some() {
-                        view.model.set_status(tr(
+                        view.model.set_info_status(tr(
                             view.settings_menu_locale,
                             "Return the detached terminal before closing the main window",
                         ));
@@ -264,7 +264,7 @@ impl Workbench {
                         {
                             entry.child = Some(child);
                             view.model
-                                .set_status(tr(locale, "Terminal moved to a new window"));
+                                .set_info_status(tr(locale, "Terminal moved to a new window"));
                         } else {
                             cx.defer(move |cx| {
                                 let _ = child.update(cx, |_, window, _| window.remove_window());
@@ -273,7 +273,7 @@ impl Workbench {
                     }
                     Err(_) => {
                         view.restore_detached_host_tab(ticket, cx);
-                        view.model.set_status(tr(
+                        view.model.set_error_status(tr(
                             locale,
                             "Could not open detached window; original tab kept",
                         ));
@@ -335,7 +335,7 @@ impl Workbench {
         self.save_terminal_layout();
         self.save_mixed_pane_layout(cx);
         self.refresh_host_tab_pins(cx);
-        self.model.set_status(tr(
+        self.model.set_info_status(tr(
             self.settings_menu_locale,
             "Terminal returned to main window",
         ));

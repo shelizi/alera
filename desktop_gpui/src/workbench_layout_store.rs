@@ -112,6 +112,65 @@ impl SavedWorkbenchHostTab {
     }
 }
 
+/// One open worktree diff. No path means every change of the repository, and
+/// no area means a file's staged and unstaged changes together.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedGitDiffTab {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub area: Option<String>,
+    #[serde(skip_serializing_if = "is_false")]
+    pub preview: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub secondary: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub pinned: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub active: bool,
+}
+
+impl SavedGitDiffTab {
+    fn valid(&self) -> bool {
+        [&self.repository, &self.path, &self.area].into_iter().flatten()
+            .all(|value| !value.is_empty() && value.len() <= 1024 && !value.chars().any(char::is_control))
+    }
+}
+
+/// Most commit tabs that stay open, and that a layout restores.
+pub const MAX_COMMIT_TABS: usize = 32;
+
+/// One open commit, or one file of it. Both sides are read from Git again.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedGitCommitTab {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    pub commit: String,
+    pub subject: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "is_false")]
+    pub preview: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub secondary: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub pinned: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub active: bool,
+}
+
+impl SavedGitCommitTab {
+    fn valid(&self) -> bool {
+        let plain = |value: &str| value.len() <= 1024 && !value.chars().any(char::is_control);
+        self.commit.len() == 40 && self.commit.bytes().all(|byte| byte.is_ascii_hexdigit()) && plain(&self.subject)
+            && [&self.repository, &self.path].into_iter().flatten().all(|value| !value.is_empty() && plain(value))
+    }
+}
+
 /// Versioned on-disk snapshot of the two-pane workbench layout.
 ///
 /// Editor references are opaque caller-supplied keys; Host references are
@@ -143,6 +202,9 @@ pub struct SavedWorkbenchLayoutV1 {
     /// Optional Editor pin keys, including recovered scratch identities.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pinned_editors: Vec<String>,
+    /// Editors shown as the replaceable preview of their pane.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preview_editors: Vec<String>,
     /// Inert Host pin hints. Never authorize an attach or a new PTY, and
     /// only restore pins for currently verified live Host pane identities.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -183,6 +245,11 @@ pub struct SavedWorkbenchLayoutV1 {
     /// Inert exact merge-target ref (not a revspec or Git authorization).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git_history_tab_merged_target_ref: Option<String>,
+    /// Open worktree diffs. Paths are names to look up again, never contents.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub git_diff_tabs: Vec<SavedGitDiffTab>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub git_commit_tabs: Vec<SavedGitCommitTab>,
 }
 
 impl SavedWorkbenchLayoutV1 {
@@ -257,6 +324,9 @@ impl SavedWorkbenchLayoutV1 {
         let mut pinned_editors = normalize_keys(&self.pinned_editors);
         pinned_editors
             .retain(|key| primary_editors.contains(key) || secondary_editors.contains(key));
+        let mut preview_editors = normalize_keys(&self.preview_editors);
+        preview_editors.retain(|key| !pinned_editors.contains(key)
+            && (primary_editors.contains(key) || secondary_editors.contains(key)));
         let primary_hosts = normalize_hosts(&self.primary_hosts);
         let mut secondary_hosts = normalize_hosts(&self.secondary_hosts);
         secondary_hosts.retain(|host| !primary_hosts.contains(host));
@@ -278,10 +348,16 @@ impl SavedWorkbenchLayoutV1 {
             .secondary_active_editor
             .clone()
             .filter(|key| secondary_editors.contains(key));
+        let git_diff_tabs: Vec<_> = self.git_diff_tabs.iter().filter(|tab| tab.valid())
+            .take(crate::git_working_diff_tabs::MAX_WORKING_DIFF_TABS).cloned().collect();
+        let git_commit_tabs: Vec<_> = self.git_commit_tabs.iter().filter(|tab| tab.valid())
+            .take(MAX_COMMIT_TABS).cloned().collect();
         let focused_pane = match self.focused_pane {
             SavedWorkbenchPane::Secondary
                 if secondary_editors.is_empty()
                     && secondary_hosts.is_empty()
+                    && !(self.split_enabled && (git_diff_tabs.iter().any(|tab| tab.secondary)
+                        || git_commit_tabs.iter().any(|tab| tab.secondary)))
                     && !(self.git_history_tab_open
                         && self.split_enabled
                         && self.git_history_tab_secondary) =>
@@ -298,6 +374,9 @@ impl SavedWorkbenchLayoutV1 {
                 && primary_preview_key_is_safe(key)
         });
         Self {
+            git_diff_tabs,
+            git_commit_tabs,
+            preview_editors,
             version: self.version,
             split_enabled: self.split_enabled,
             axis: self.axis,
@@ -457,6 +536,9 @@ mod tests {
 
     fn sample() -> SavedWorkbenchLayoutV1 {
         SavedWorkbenchLayoutV1 {
+            git_diff_tabs: Vec::new(),
+            git_commit_tabs: Vec::new(),
+            preview_editors: Vec::new(),
             version: WORKBENCH_LAYOUT_VERSION,
             split_enabled: true,
             axis: SavedWorkbenchAxis::Vertical,
@@ -572,6 +654,44 @@ mod tests {
             .unwrap()
             .pinned_hosts
             .is_empty());
+    }
+
+    #[test]
+    fn git_diff_tabs_roundtrip_and_older_layouts_have_none() {
+        let mut saved = sample();
+        assert!(!saved.to_json().unwrap().contains("git_diff_tabs"));
+        saved.secondary_editors.clear();
+        saved.secondary_active_editor = None;
+        let staged = SavedGitDiffTab {
+            path: Some("src/a.rs".into()), area: Some("staged".into()), secondary: true, active: true, ..Default::default()
+        };
+        let all = SavedGitDiffTab { repository: Some("tools/nested".into()), preview: true, ..Default::default() };
+        let broken = SavedGitDiffTab { path: Some("a\nb".into()), ..Default::default() };
+        saved.git_diff_tabs = vec![staged.clone(), broken, all.clone()];
+        let restored = SavedWorkbenchLayoutV1::from_json(&saved.to_json().unwrap()).unwrap();
+        assert_eq!(restored.git_diff_tabs, [staged, all]);
+        // The diff alone is reason enough to keep the second pane focused.
+        assert_eq!(restored.focused_pane, SavedWorkbenchPane::Secondary);
+    }
+
+    #[test]
+    fn commit_tabs_and_preview_editors_roundtrip() {
+        let mut saved = sample();
+        let json = saved.to_json().unwrap();
+        assert!(!json.contains("git_commit_tabs") && !json.contains("preview_editors"));
+        let file = SavedGitCommitTab {
+            commit: "a".repeat(40), subject: "fix".into(), path: Some("src/a.rs".into()), preview: true, ..Default::default()
+        };
+        let broken = SavedGitCommitTab { commit: "HEAD".into(), ..Default::default() };
+        saved.git_commit_tabs = vec![broken, file.clone()];
+        let open = saved.primary_editors[0].clone();
+        saved.preview_editors = vec![open.clone(), "closed.rs".into()];
+        let restored = SavedWorkbenchLayoutV1::from_json(&saved.to_json().unwrap()).unwrap();
+        assert_eq!(restored.git_commit_tabs, [file]);
+        assert_eq!(restored.preview_editors, [open.clone()]);
+        // A pinned tab is never replaced.
+        saved.pinned_editors = vec![open];
+        assert!(SavedWorkbenchLayoutV1::from_json(&saved.to_json().unwrap()).unwrap().preview_editors.is_empty());
     }
 
     #[test]

@@ -119,6 +119,34 @@ impl Workbench {
         let Some(text) = sidebar_terminal_path_text(&drag.path, self.model.root()) else {
             return;
         };
+        self.drop_terminal_text(text, pane, inner_split, window, cx);
+    }
+
+    /// Explorer and Git rows type absolute paths, as Classic does.
+    pub(super) fn drop_file_paths(
+        &mut self,
+        drag: &ExplorerDragBatch,
+        pane: PaneSlot,
+        inner_split: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let text = drag.paths(self.workspace_generation).iter()
+            .filter_map(|path| sidebar_terminal_path_text(path, Path::new("")))
+            .collect::<String>();
+        if !text.is_empty() {
+            self.drop_terminal_text(text, pane, inner_split, window, cx);
+        }
+    }
+
+    fn drop_terminal_text(
+        &mut self,
+        text: String,
+        pane: PaneSlot,
+        inner_split: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Select and validate the actual Host tab under the drop before writing.
         let target = if inner_split {
             if self.mixed_panes.has_secondary() {
@@ -231,7 +259,7 @@ impl Workbench {
             .map(|mut hold| hold.consume_drop(&source_key))
             .unwrap_or(false);
         if !hold_completed {
-            self.model.set_status(tr(
+            self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Hold the handle for 0.5s to reorder",
             ));
@@ -547,7 +575,7 @@ impl Workbench {
         let input = cx.new(|cx| QuickOpenInput::with_placeholder("New display name", cx));
         if !current_name.is_empty() {
             input.update(cx, |input, cx| {
-                input.set_query(&current_name, cx);
+                input.set_initial_selected(&current_name, cx);
             });
         }
         self.sidebar_rename_input = Some(input);

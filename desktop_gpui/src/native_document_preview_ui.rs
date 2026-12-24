@@ -214,6 +214,7 @@ impl Workbench {
         self.explorer_preview_active = true;
         self.clear_dashboard_popup_state();
         self.global_agent_maximized = false;
+        self.bot_tabs.state.visible = false;
         self.global_agent_history_open = false;
         self.center_view = CenterView::Editor;
         window.focus(&self.explorer_keyboard_focus, cx);
@@ -232,15 +233,12 @@ impl Workbench {
         if !self.model.open_native_document(path) {
             return false;
         }
-        self.center_git_diff_source = None;
-        self.center_git_diff_hunk = None;
-        self.center_git_diff_rows = Arc::new(Vec::new());
-        self.git_file_diff_paging = None;
         self.release_primary_center_overlays(PaneSlot::Primary);
         self.mixed_panes.focus_pane(PaneSlot::Primary);
         self.explorer_preview_active = true;
         self.clear_dashboard_popup_state();
         self.global_agent_maximized = false;
+        self.bot_tabs.state.visible = false;
         self.global_agent_history_open = false;
         self.center_view = CenterView::Editor;
         self.model

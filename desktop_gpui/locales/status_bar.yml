@@ -1,0 +1,97 @@
+# Status bar chips and panels, matching the Classic desktop.
+_version: 2
+"Start":
+  en: "Start"
+  zh-TW: "啟動"
+  zh-CN: "启动"
+  ja: "開始"
+"Status":
+  en: "Status"
+  zh-TW: "狀態"
+  zh-CN: "状态"
+  ja: "状態"
+"Stopped":
+  en: "Stopped"
+  zh-TW: "已停止"
+  zh-CN: "已停止"
+  ja: "停止"
+"Checking":
+  en: "Checking"
+  zh-TW: "檢查中"
+  zh-CN: "检查中"
+  ja: "確認中"
+"Host Version":
+  en: "Host Version"
+  zh-TW: "Host 版本"
+  zh-CN: "Host 版本"
+  ja: "Host バージョン"
+"Bundled Version":
+  en: "Bundled Version"
+  zh-TW: "內建版本"
+  zh-CN: "内置版本"
+  ja: "同梱バージョン"
+"Host Build":
+  en: "Host Build"
+  zh-TW: "Host 組建"
+  zh-CN: "Host 构建"
+  ja: "Host ビルド"
+"Bundled Build":
+  en: "Bundled Build"
+  zh-TW: "內建組建"
+  zh-CN: "内置构建"
+  ja: "同梱ビルド"
+"Lifecycle":
+  en: "Lifecycle"
+  zh-TW: "生命週期"
+  zh-CN: "生命周期"
+  ja: "ライフサイクル"
+"Persistent":
+  en: "Persistent"
+  zh-TW: "持續執行"
+  zh-CN: "持续运行"
+  ja: "常駐"
+"Update Runtime":
+  en: "Update Runtime"
+  zh-TW: "更新 Runtime"
+  zh-CN: "更新 Runtime"
+  ja: "Runtime を更新"
+"Force Stop Runtime":
+  en: "Force Stop Runtime"
+  zh-TW: "強制停止執行環境"
+  zh-CN: "强制停止运行时"
+  ja: "Runtime を強制停止"
+"Force Stop":
+  en: "Force Stop"
+  zh-TW: "強制停止"
+  zh-CN: "强制停止"
+  ja: "強制停止"
+"Force stop terminates them.":
+  en: "Force stop terminates them."
+  zh-TW: "強制停止會終止這些工作。"
+  zh-CN: "强制停止会终止这些工作。"
+  ja: "強制停止するとこれらは終了します。"
+"Pull Branch":
+  en: "Pull Branch"
+  zh-TW: "拉取此分支"
+  zh-CN: "拉取此分支"
+  ja: "このブランチを Pull"
+"Push Branch":
+  en: "Push Branch"
+  zh-TW: "推送此分支"
+  zh-CN: "推送此分支"
+  ja: "このブランチを Push"
+"Copy Branch Name":
+  en: "Copy Branch Name"
+  zh-TW: "複製 Branch 名稱"
+  zh-CN: "复制分支名称"
+  ja: "ブランチ名をコピー"
+"Keeping this computer and display awake":
+  en: "Keeping this computer and display awake"
+  zh-TW: "正在讓這台電腦與螢幕保持喚醒"
+  zh-CN: "正在让这台电脑和屏幕保持唤醒"
+  ja: "このコンピューターとディスプレイのスリープを防止しています"
+"Keep this computer and display awake":
+  en: "Keep this computer and display awake"
+  zh-TW: "讓這台電腦與螢幕保持喚醒"
+  zh-CN: "让这台电脑和屏幕保持唤醒"
+  ja: "このコンピューターとディスプレイのスリープを防止"

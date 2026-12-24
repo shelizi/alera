@@ -53,6 +53,8 @@ success.
 
 **Current MVP direction:** [GPUI three-pane workbench](../docs/gpui-three-pane-mvp-20261107.md) — **Projects on the left, Terminal (default) / basic Editor in the center, Explorer + read-only Git on the right.** Terminal input now goes through the existing Host CLI; this is not a new PTY owner or full TUI attach. The older architecture/history sections below describe earlier phases.
 
+**Explorer and Git (2026-12-24):** the Explorer, the Git changes list and the Git Graph follow Classic, including Git write actions. See the last section of the [Source Control and Git Graph parity notes](../docs/gpui-source-control-git-graph-parity-20261109.md) for the current rules and the remaining differences.
+
 **Latest active work and verified integration status (2026-11-07):** [GPUI active work ledger](../docs/gpui-active-work-ledger-20261107.md). It records the reconciled Git inspector, per-tab close, Explorer tree, native Find/Replace and project content-search panels, scratch recovery, verified Rust tests, and remaining real-GUI acceptance gates. Earlier test counts below are historical snapshots, not the latest merged baseline.
 
 This is an **experimental, independent Rust UI frontend**, not a replacement of the shipping Flutter desktop app. It is limited to Windows/macOS/Linux and does not affect the existing mobile application.
@@ -81,13 +83,27 @@ may cache the prior icon; restart the application and refresh the relevant
 shortcut/taskbar pin before attributing a stale graphic to the binary.
 macOS app-bundle icon packaging remains a separate distribution concern.
 
+## Status bar
+
+The status bar follows the Classic order: Local, the quota overview, pinned agent quotas and Refresh on the left, then Branch, Resource Manager, Keep Alive, Runtime and Management Agent on the right. It switches to Classic's roomier quota metrics at 1400 px and collapses the quotas into one summary below 500 px. Agent state counts are not shown there; each agent row in Projects carries its own state.
+
+Hover Runtime or Resource Manager to peek at its panel, or click to pin it. The Runtime panel shows the Host and bundled versions, sessions and agents, with Refresh, Start, Stop and Update Runtime. Showing status never starts a Host. Stop and Update first ask the Host for a soft stop, and only offer Force Stop after it refuses because work is still running. Classic's language-server chip is not available in GPUI yet.
+
+Click Branch to filter, favorite or create branches. Right-click the Branch chip or any branch in that list to switch to it, pull, push, copy its name, rename it, compare its files with the current branch, or merge it into the current branch. A branch checked out elsewhere offers **Switch to Worktree** instead. Merge always opens a review first.
+
+Action results appear as toasts in the bottom-right corner, as in Classic: at most three at once with later ones queued, each for four seconds, and clicks pass through them. Progress text and results the window already shows, such as a tab that opened, stay silent. Results from detached windows appear in the main window. Messages without a translation are shown in English.
+
 ## GPUI Bots
 
 The expanded left sidebar shows **Bots** above **Projects**. Bots own their conversations, start and stop their Agents automatically and open as tabs in the main work area. `docs/classic-bots-v1.md` describes the behavior shared with Classic.
 
-The **Bots** button in the status bar opens the detail view in the Management dock, where the name, purpose, picture, Agent, order and worktree bookmarks are edited.
+Open the detail view in the Management dock from the Management Agent header or **Projects → View Options**. The name, purpose, picture, Agent, order and worktree bookmarks are edited there.
 
 Bots and their schedules are kept by the Host and shared with Classic and paired phones. Bots saved by earlier GPUI versions are imported once.
+
+## Sidebar agent icons
+
+Each running session shows as one icon below its worktree, with no limit: icons wrap onto further lines as the sidebar narrows. A badge marks working, waiting, blocked, interrupted and unread completed agents. Click an icon to open that session, hover it for the title and state, and use the chevron to open the detailed rows. **Projects → View Options → Show Agents As List** keeps one row per agent instead; that choice is saved with the GPUI sidebar layout.
 
 ## Host-backed Project Settings editing (S07/S08)
 
@@ -379,12 +395,7 @@ on the GPUI thread, which requires profiling before full-scale adoption.
   Generated directories and symlinks are excluded; long-running scans and
   replaced-workspace results cannot cross workspace boundaries. Live IME
   candidate placement and keyboard-first result navigation remain unverified.
-- Native **Git changes / patch preview (read-only)**: background Git2 status
-  per repository, up to 120 changed paths, manual refresh and a 32 KiB
-  per-file unified patch/untracked text preview. Workspace switches and
-  older click responses are rejected; there is no stage/unstage, checkout,
-  merge, reset, fetch or Git mutation in this surface. Actual Windows GUI
-  click and rendering acceptance remains pending.
+- Native **Source Control**: every repository in the workspace, with Classic's changes list, commit form, submodule rows and Git Graph. See `docs/gpui-source-control-git-graph-parity-20261109.md` for the current behavior and the remaining differences.
 - Native GPUI window with dark workbench layout.
 - Bounded, read-only file browsing with explicit root containment; no shell spawning.
 - Read-only UTF-8 file preview, limited to 256 KiB / 600 lines.
@@ -472,7 +483,7 @@ Measure 10k/100k file entries using virtualized rows, 100k-line text (scroll/pai
 
 ### Local Execution Plans overview
 
-Select **Execution Plans** in the status bar while a registered workspace is open. The read-only panel shows draft, approved, and rejected counts. Select **Review stage details** to step through the 24 most recent policies for that workspace, showing policy status, stall handling, stage order, and fallback counts. It omits run IDs, plan titles, profile names, commands, and execution history. Older compatible Hosts show draft, approved, and rejected counts instead. Refresh to read the current local snapshot. An unregistered workspace, an unavailable Host, and a registered workspace without plans are distinct. The existing local App bridge cannot approve, reject, or run a plan through this view.
+Select **Projects → View Options → Execution Plans** while a registered workspace is open. The read-only panel shows draft, approved, and rejected counts. Select **Review stage details** to step through the 24 most recent policies for that workspace, showing policy status, stall handling, stage order, and fallback counts. It omits run IDs, plan titles, profile names, commands, and execution history. Older compatible Hosts show draft, approved, and rejected counts instead. Refresh to read the current local snapshot. An unregistered workspace, an unavailable Host, and a registered workspace without plans are distinct. The existing local App bridge cannot approve, reject, or run a plan through this view.
 
 ### Local Agent Usage Profiles
 In Agent Usage, select **Load Usage Profiles** for the selected period. The running same-user local Runtime Host supplies bounded profile totals via the app-authenticated bridge; an older or unavailable Host falls back to the existing provider summary without displaying guessed profile totals. Default and numbered profile names do not disclose identity. Numbers describe the local profile order for that result, not an account ID. Missing, partial, empty and unpriced data are distinguished. Profile estimates use already-cached prices or provider records; this action does not download pricing, start a Host, call an agent, persist the response, or send usage elsewhere.

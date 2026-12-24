@@ -110,6 +110,7 @@ class const WorkbenchViewPrefs({
   this.pullRequestCreateAction = PullRequestCreateAction.publish,
   this.workspaceKindFilter = WorkspaceKindFilter.all,
   this.showActiveWorkspacesOnly = false,
+  this.showAgentsAsList = false,
 }) with WorkbenchViewPrefsMappable {
   final WorkbenchGroupBy groupBy;
   final WorkbenchSortBy sectionSort;
@@ -208,6 +209,10 @@ class const WorkbenchViewPrefs({
   /// workspaces.
   final bool showActiveWorkspacesOnly;
 
+  /// Whether the sidebar always lists one detailed row per agent instead of
+  /// the icon strip. Local to this app, like the other layout preferences.
+  final bool showAgentsAsList;
+
   static const WorkbenchViewPrefs defaults = WorkbenchViewPrefs(
     groupBy: .project,
     projectSort: .name,
@@ -237,6 +242,7 @@ class const WorkbenchViewPrefs({
     pullRequestCreateAction: .publish,
     workspaceKindFilter: .all,
     showActiveWorkspacesOnly: false,
+    showAgentsAsList: false,
   );
 
   factory fromJson(Map<String, Object?> json) =>

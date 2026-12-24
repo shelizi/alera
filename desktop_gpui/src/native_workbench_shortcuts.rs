@@ -136,7 +136,7 @@ impl Workbench {
             || !self.can_request_directional_split(origin, cx)
         {
             self.model
-                .set_status(tr(self.settings_menu_locale, "Two-pane split unavailable"));
+                .set_error_status(tr(self.settings_menu_locale, "Two-pane split unavailable"));
             cx.notify();
             return;
         }
@@ -156,7 +156,6 @@ impl Workbench {
     pub(super) fn exposed_legacy_preview_ticket(&self) -> Option<u64> {
         if (!self.explorer_preview_active && !self.mixed_tabs.entries().is_empty())
             || self.git_original_active
-            || self.center_git_diff_source.is_some()
             || self.center_git_conflict.is_some()
         {
             return None;
@@ -192,7 +191,7 @@ impl Workbench {
         if !self.can_split_legacy_preview(generation, ticket, cx)
             || !self.workbench_shortcut_ready(window, cx)
         {
-            self.model.set_status(tr(self.settings_menu_locale, "Two-pane split unavailable"));
+            self.model.set_error_status(tr(self.settings_menu_locale, "Two-pane split unavailable"));
             cx.notify();
             return;
         }
@@ -232,7 +231,7 @@ impl Workbench {
             self.request_directional_split(&origin, direction, window, cx);
         } else {
             self.model
-                .set_status(tr(self.settings_menu_locale, "Open a tab to split"));
+                .set_info_status(tr(self.settings_menu_locale, "Open a tab to split"));
             cx.notify();
         }
     }
@@ -262,7 +261,7 @@ impl Workbench {
                         .still_valid(self.workspace_generation, &self.mixed_panes)
             }) {
                 self.mixed_panes.invalidate_split_reservations();
-                self.model.set_status(tr(
+                self.model.set_info_status(tr(
                     self.settings_menu_locale,
                     "Split placement canceled; any created terminal remains available",
                 ));
@@ -331,7 +330,7 @@ impl Workbench {
                     "Add a Git Project First"
                 };
             self.model
-                .set_status(tr(self.settings_menu_locale, message));
+                .set_info_status(tr(self.settings_menu_locale, message));
             cx.notify();
             return;
         }
@@ -443,7 +442,7 @@ impl Workbench {
                         .and_then(serde_json::Value::as_str)
                         != Some(preferred.as_str())
                 {
-                    view.model.set_status(if created {
+                    view.model.set_info_status(if created {
                         "Workspace created; external editor preference changed. Open it manually.".to_owned()
                     } else {
                         tr(view.settings_menu_locale, "External editor context changed; try again").to_string()
@@ -455,13 +454,13 @@ impl Workbench {
                     launch.launch()?;
                     Ok(launch.editor)
                 }) {
-                    Ok(editor) => view.model.set_status(format!(
+                    Ok(editor) => view.model.set_success_status(format!(
                         "{}: {}",
                         if created { "Workspace created and opened in external editor".to_owned() }
                         else { tr(view.settings_menu_locale, "Opened workspace in external editor").to_string() },
                         if editor == "zed" { "Zed" } else { "VS Code" }
                     )),
-                    Err(error) => view.model.set_status(format!(
+                    Err(error) => view.model.set_error_status(format!(
                         "{}: {error}",
                         if created { "Workspace created, but external editor could not be opened".to_owned() }
                         else { tr(view.settings_menu_locale, "Cannot open workspace in external editor").to_string() },
@@ -572,6 +571,7 @@ impl Workbench {
                 Some(
                     WorkbenchTabIdentity::GitHistory
                         | WorkbenchTabIdentity::GitFileCompare(_)
+                        | WorkbenchTabIdentity::GitWorkingDiff(_)
                         | WorkbenchTabIdentity::GitBranchCompare(_)
                         | WorkbenchTabIdentity::GitConflictCompare(_)
                 )
@@ -583,10 +583,6 @@ impl Workbench {
                         self.close_git_original_tab(instance, cx);
                         return;
                     }
-                }
-                if self.center_git_diff_is_current() {
-                    self.close_center_git_diff(cx);
-                    return;
                 }
                 if self.explorer_preview_active || self.mixed_tabs.entries().is_empty() {
                     if let Some(index) = self.model.active_tab() {
