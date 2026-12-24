@@ -78,6 +78,7 @@ pub(super) fn is_session_request(method: &str) -> bool {
             | "managementAgent.startSession"
             | "managementAgent.setSessionInstructions"
             | "managementAgent.flushHistory"
+            | "managementAgent.switchAgent"
     )
 }
 impl ServerActor {
@@ -401,6 +402,73 @@ impl ServerActor {
                         .ok_or_else(|| HostError::state("Bot instructions could not be saved."))?;
                 self.management_agent.reload_instructions(id, changed);
                 Ok(json!({"saved":true}))
+            }
+            "managementAgent.switchAgent" => {
+                fields(payload, &["managementSessionId", "expectedRevision", "provider"])?;
+                let id = id(payload)?;
+                let revision = payload["expectedRevision"]
+                    .as_i64()
+                    .ok_or_else(|| HostError::format("Expected management session revision."))?;
+                let provider: ManagementProvider =
+                    serde_json::from_value(payload["provider"].clone())
+                        .map_err(|_| HostError::format("Unknown management Agent."))?;
+                let unavailable = |_| HostError::state("Management session unavailable.");
+                let record = self
+                    .runtime_store
+                    .management_session(id)
+                    .await
+                    .map_err(unavailable)?
+                    .filter(|record| !record.archived && record.revision == revision)
+                    .ok_or_else(|| {
+                        HostError::conflict(
+                            "management_session_revision_conflict",
+                            "Management session changed elsewhere.",
+                            json!({}),
+                        )
+                    })?;
+                if record.provider == provider {
+                    return Ok(view(&record, self.management_agent.named_status(id), false));
+                }
+                if !self.management_agent.release(id).await {
+                    return Err(HostError::state(
+                        "Wait for the current response, or cancel it, before changing the Agent.",
+                    ));
+                }
+                let mut events = Vec::new();
+                let mut after = 0;
+                loop {
+                    let page = self
+                        .runtime_store
+                        .management_history_page(id, after, 128)
+                        .await
+                        .map_err(unavailable)?;
+                    let next = page["nextSequence"].as_i64().unwrap_or(after);
+                    if let Some(items) = page["items"].as_array() {
+                        events.extend(items.iter().map(|item| item["event"].clone()));
+                    }
+                    if next <= after {
+                        break;
+                    }
+                    after = next;
+                }
+                if !events.is_empty() {
+                    let folder = conversation_folder(&self.runtime_dir, id);
+                    let session = id.to_owned();
+                    tokio::task::spawn_blocking(move || {
+                        use crate::management_agent::handoff;
+                        handoff::prepare(&folder, &session, &handoff::transcript(&events))
+                    })
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .ok_or_else(|| HostError::state("The conversation could not be handed over."))?;
+                }
+                let record = self
+                    .runtime_store
+                    .switch_management_provider(id, revision, provider)
+                    .await
+                    .map_err(|_| HostError::state("The Agent could not be changed."))?;
+                Ok(view(&record, None, false))
             }
             "managementAgent.flushHistory" => {
                 fields(payload, &["managementSessionId"])?;

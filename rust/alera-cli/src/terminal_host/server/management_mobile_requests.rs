@@ -46,6 +46,11 @@ fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bool, bool)> 
             true,
             false,
         ),
+        "switchAgent" => (
+            &["managementSessionId", "expectedRevision", "provider"],
+            true,
+            false,
+        ),
         "createSession" => (
             &["managementSessionId", "provider", "title", "mcpEnabled"],
             true,
@@ -129,7 +134,7 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
         "permission" | "actionDecision" => mode == Review,
         "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stop"
         | "flushHistory" | "setConfigOption" | "saveBots" | "createBotSession"
-        | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" => matches!(mode, Control | Review),
+        | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "switchAgent" => matches!(mode, Control | Review),
         _ => false,
     }
 }
@@ -275,7 +280,7 @@ impl ServerActor {
                     }
                 }
             }
-            "sessionStatus" | "createSession" | "updateSession" | "createBotSession" => {
+            "sessionStatus" | "createSession" | "updateSession" | "createBotSession" | "switchAgent" => {
                 project_status(&mut result, review)
             }
             "events" | "sessionHistory" => project_events(&mut result),

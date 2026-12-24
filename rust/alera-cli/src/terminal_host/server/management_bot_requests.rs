@@ -866,4 +866,60 @@ mod tests {
                 .is_err());
         }
     }
+
+    #[tokio::test]
+    async fn another_agent_continues_a_chat_with_its_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut actor = actor(&dir).await;
+        with_bot(&mut actor).await;
+        let create = json!({"botId":id(1),"managementSessionId":id(7)});
+        call(&mut actor, "createBotSession", create).await.unwrap();
+        let generation = uuid::Uuid::new_v4().to_string();
+        let store = actor.runtime_store.clone();
+        store
+            .begin_management_native_open(&id(7), &generation, None)
+            .await
+            .unwrap();
+        store
+            .bind_management_native_session(&id(7), &generation, "native", true)
+            .await
+            .unwrap();
+        let event = alera_core::runtime::ManagementStoredEvent {
+            cursor: 1,
+            event: json!({"kind":"userPrompt","text":"Remember blue"}),
+        };
+        store
+            .append_management_history(&id(7), &generation, &[event])
+            .await
+            .unwrap();
+        let switch = |revision: i64| json!({"managementSessionId":id(7),"expectedRevision":revision,"provider":"codex"});
+        assert!(call(&mut actor, "switchAgent", switch(9)).await.is_err());
+        // A reply in progress is never cut off.
+        let mut adapter = actor.management_agent.test_idle(&id(7));
+        let live = actor.management_agent.named_status(&id(7)).unwrap();
+        let generation = live["generation"].as_str().unwrap().to_owned();
+        actor
+            .management_agent
+            .prompt(&generation, "busy".into())
+            .unwrap();
+        assert!(call(&mut actor, "switchAgent", switch(0)).await.is_err());
+        assert!(adapter.prompt().is_some());
+        actor.management_agent = Default::default();
+        let done = call(&mut actor, "switchAgent", switch(0)).await.unwrap();
+        assert_eq!(done["record"]["provider"], "codex");
+        assert!(done["record"]["nativeSessionId"].is_null());
+        assert_eq!(done["recoveryRequired"], false);
+        let home = actor.runtime_dir.join("bots").join(id(1));
+        let text =
+            std::fs::read_to_string(home.join(format!("earlier-chat-{}.md", id(7)))).unwrap();
+        assert!(text.contains("Remember blue"));
+        let kept = call(
+            &mut actor,
+            "sessionHistory",
+            json!({"managementSessionId":id(7),"limit":8}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(kept["items"][0]["event"]["text"], "Remember blue");
+    }
 }

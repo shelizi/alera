@@ -406,6 +406,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.updateSession"
         | "mobile.management.saveBots"
         | "mobile.management.createBotSession"
+        | "mobile.management.switchAgent"
         | "mobile.management.saveBotSchedule"
         | "mobile.management.deleteBotSchedule"
         | "mobile.management.runBotSchedule"

@@ -171,6 +171,25 @@ impl RuntimeStore {
         Ok(record)
     }
 
+    /// Continues a conversation with another Agent. Its history stays, but the
+    /// provider session is new, so an uncertain earlier launch is settled too.
+    pub async fn switch_management_provider(
+        &self,
+        id: &str,
+        revision: i64,
+        provider: ManagementProvider,
+    ) -> Result<ManagementSessionRecord> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let result = sqlx::query("UPDATE managementSessions SET provider=?,nativeSessionId=NULL,loadSession=0,launchAttempted=0,revision=revision+1,updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND revision=? AND archived=0")
+            .bind(provider_text(provider)).bind(id).bind(revision).execute(&mut *tx).await?;
+        if result.rows_affected() != 1 {
+            bail!("management_session_revision_conflict");
+        }
+        let record = find(&mut tx, id).await?;
+        tx.commit().await?;
+        Ok(record)
+    }
+
     /// Accept a provider-generated title once, only for an untouched default
     /// session and its currently bound native generation. Any manual metadata
     /// edit wins, including a rename back to the placeholder.

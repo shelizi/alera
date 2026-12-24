@@ -3,7 +3,7 @@
 use super::{client_delivery::LocalClientRole, ClientKind, ServerActor};
 use crate::management_actions::{
     AgentInputTarget, Decision, ManagementAction, Outcome, ResumeTarget, TerminalInputMode,
-    TerminalInputTarget, WorkspaceTarget,
+    TerminalInputTarget, WorkerTarget, WorkspaceTarget,
 };
 use crate::management_mcp::ExtraRequest;
 use crate::management_settings::{self, ReviewedChange};
@@ -155,6 +155,25 @@ impl ServerActor {
                     "handle":handle,"sessionInstanceId":target.session_instance_id,"running":session.running(),
                     "text":String::from_utf8_lossy(&bytes),"baseCursor":base,"cursor":start,"nextCursor":next,
                     "truncated":requested < base,"untrustedOutput":true,"taskSuccessVerified":false})
+            }
+            ExtraRequest::StartWorker { workspace_id, profile_id, text } => {
+                let workspace = self.management_workspace_target(&workspace_id).await?;
+                let profile = self
+                    .runtime_store
+                    .find_agent_profile(&profile_id)
+                    .await
+                    .map_err(|_| HostError::state("Agent profile unavailable."))?
+                    .ok_or_else(|| HostError::state("Configured Agent profile not found."))?;
+                let target = WorkerTarget {
+                    workspace,
+                    provider: profile.agent_type,
+                    profile_id,
+                    profile_revision: profile.revision,
+                    profile_name: profile.name,
+                };
+                self.management_agent
+                    .propose_action(generation, ManagementAction::StartWorker { target, text })
+                    .map_err(action_error)?
             }
             ExtraRequest::ResumeSession {
                 provider,
@@ -455,6 +474,33 @@ impl ServerActor {
                 match result{
                     Ok(result)=>self.management_terminal_receipt(&workspace.workspace_id,&result,false),
                     Err(_)=>uncertain("Terminal creation did not return a verified receipt; inspect the workspace before retrying."),
+                }
+            }
+            ManagementAction::StartWorker { target, text } => {
+                let workspace = &target.workspace;
+                if !self.management_workspace_still_matches(workspace).await
+                    || !self.mutation_queue.permits_workspace_execution(&self.runtime_store, &workspace.workspace_id, None).await
+                {
+                    return failed("Workspace changed or is currently being mutated.");
+                }
+                let profile = self.runtime_store.find_agent_profile(&target.profile_id).await.ok().flatten();
+                if !profile.is_some_and(|p| p.revision == target.profile_revision) {
+                    return failed("Agent profile changed since review; request a new proposal.");
+                }
+                // The action ID makes the launch idempotent.
+                let request = json!({"workspaceId":workspace.workspace_id,"profileId":target.profile_id,
+                    "prompt":text,"clientMutationId":id});
+                match self.launch_agent_profile(Some(client_id), &request).await {
+                    Ok(result) => match self.management_terminal_receipt(&workspace.workspace_id, &result, false) {
+                        Outcome::Applied(mut receipt) => {
+                            receipt["kind"] = json!("workerStarted");
+                            receipt["initialPromptSent"] = json!(true);
+                            receipt["note"] = json!("The Agent is starting with the task. Follow its Terminal; this does not mean the task is complete.");
+                            Outcome::Applied(receipt)
+                        }
+                        other => other,
+                    },
+                    Err(_) => uncertain("Agent launch did not return a verified receipt; inspect the workspace before retrying."),
                 }
             }
             ManagementAction::ResumeSession { target } => {

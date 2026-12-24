@@ -21,6 +21,7 @@ use tokio::{
 
 #[cfg(test)]
 mod bot_live_probe;
+pub(crate) mod handoff;
 mod lifecycle;
 
 const COMMAND_CAPACITY: usize = 16;
@@ -340,6 +341,7 @@ struct SessionPersistence {
     id: String,
     gate: Arc<tokio::sync::Mutex<()>>,
     choices: Option<PathBuf>,
+    folder: PathBuf,
 }
 
 impl Run {
@@ -741,6 +743,7 @@ impl ManagementAgent {
         }
         self.make_room()?;
         let choices = lifecycle::choice_file(&cwd, &record.id);
+        let folder = cwd.clone();
         let run = Self::spawn_run(
             record.provider,
             executable,
@@ -752,6 +755,7 @@ impl ManagementAgent {
                 id: record.id.clone(),
                 gate: Arc::new(tokio::sync::Mutex::new(())),
                 choices,
+                folder,
             }),
             on_finished,
         )?;
@@ -1589,7 +1593,13 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     }
                     Command::Prompt{turn,text}=>{
                         if state(shared).turn.as_deref()!=Some(turn.as_str()){continue}
-                        timeout(WRITE_TIMEOUT,session.start_prompt(&text)).await.map_err(|_|AcpError::Timeout)??;
+                        // Small local files, read once per message.
+                        let introduced=persistence.and_then(|p|handoff::introduce(&p.folder,&p.id,&text));
+                        let sent=introduced.as_deref().unwrap_or(&text);
+                        timeout(WRITE_TIMEOUT,session.start_prompt(sent)).await.map_err(|_|AcpError::Timeout)??;
+                        if let (Some(p),true)=(persistence,introduced.is_some()){
+                            handoff::introduced(&p.folder,&p.id);
+                        }
                         let mut s=state(shared);
                         if s.phase==Phase::Queued{s.phase=Phase::Running;}
                     }
@@ -2259,6 +2269,7 @@ mod tests {
             id: id.clone(),
             gate: Arc::new(tokio::sync::Mutex::new(())),
             choices: None,
+            folder: PathBuf::new(),
         };
         flush_history(&shared, &persistence).await.unwrap();
         flush_history(&shared, &persistence).await.unwrap();
@@ -2451,6 +2462,7 @@ mod tests {
                     id: id.clone(),
                     gate: Arc::new(tokio::sync::Mutex::new(())),
                     choices: None,
+                    folder: PathBuf::new(),
                 };
 
                 let (client, adapter) = duplex(65536);
