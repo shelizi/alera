@@ -1,6 +1,7 @@
 //! Bots for every app and paired phone, and the runner for their schedules.
 //! A scheduled run is an ordinary message in one of the Bot's own chats.
 use super::{ServerActor, ServerCommand};
+use crate::management_agent::resolve_preset;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::event;
 use alera_core::management_acp::ManagementProvider;
@@ -11,7 +12,10 @@ use alera_core::runtime::{
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{path::Path, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 /// Files each app kept before the Host owned Bots. They are never changed.
 const FILES: [(&str, &str); 2] = [
@@ -215,6 +219,52 @@ impl ServerActor {
     }
 
     /// Creates a chat that belongs to the Bot from the start.
+    /// The choice for the Bot or of the user comes first. Without one, the
+    /// Bot keeps the Agent of its latest chat, or gets any that is installed,
+    /// because a schedule or a phone has nobody to ask.
+    async fn agent_for(
+        &self,
+        bot: &ManagementBot,
+        session: &str,
+    ) -> HostResult<ManagementProvider> {
+        if let Ok(Some(existing)) = self.runtime_store.management_session(session).await {
+            return Ok(existing.provider);
+        }
+        if let Some(chosen) = bot
+            .provider
+            .as_ref()
+            .and_then(|provider| serde_json::from_value(json!(provider)).ok())
+        {
+            return Ok(chosen);
+        }
+        let preferences = self
+            .runtime_store
+            .management_preferences()
+            .await
+            .map_err(|_| HostError::state("Management preferences unavailable."))?
+            .preferences;
+        if let Some(chosen) = preferences.default_provider {
+            return Ok(chosen);
+        }
+        for chat in bot.session_ids.iter().rev() {
+            if let Ok(Some(chat)) = self.runtime_store.management_session(chat).await {
+                return Ok(chat.provider);
+            }
+        }
+        // Searching PATH can be slow on Windows.
+        tokio::task::spawn_blocking(move || {
+            ManagementProvider::ALL.into_iter().find(|provider| {
+                let configured = preferences.adapter_paths.get(provider).map(PathBuf::from);
+                resolve_preset(*provider, configured).is_ok()
+            })
+        })
+        .await
+        .map_err(|_| HostError::state("ACP adapter discovery failed."))?
+        .ok_or_else(|| {
+            HostError::state("No Agent is ready to use. Install and sign in to one first.")
+        })
+    }
+
     async fn create_bot_session(&mut self, request: &CreateSession) -> HostResult<Value> {
         let (bot_id, session) = (&request.bot_id, &request.management_session_id);
         let all = self.bots().await?;
@@ -224,14 +274,11 @@ impl ServerActor {
             .cloned()
             .ok_or_else(|| HostError::state("Bot not found."))?;
         let title = request.title.as_ref().unwrap_or(&bot.name);
-        let mut create = json!({"managementSessionId":session,"title":title});
-        if let Some(provider) = request.provider {
-            create["provider"] = json!(provider);
-        } else if let Some(provider) = &bot.provider {
-            if serde_json::from_value::<ManagementProvider>(json!(provider)).is_ok() {
-                create["provider"] = json!(provider);
-            }
-        }
+        let provider = match request.provider {
+            Some(provider) => provider,
+            None => self.agent_for(&bot, session).await?,
+        };
+        let create = json!({"managementSessionId":session,"title":title,"provider":provider});
         let owned = bot.own_session_ids.iter().any(|id| id == session);
         if !owned
             && all
@@ -840,6 +887,37 @@ mod tests {
             all.schedules[0].last_result,
             Some(BotScheduleResult::Missed)
         );
+    }
+
+    #[tokio::test]
+    async fn a_bot_without_a_chosen_agent_keeps_the_one_of_its_chat() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut actor = actor(&dir).await;
+        let bots = json!([{"id":id(1),"name":"Scout","purpose":"","sharesPurpose":true,
+            "archived":false,"sessionIds":[]}]);
+        call(
+            &mut actor,
+            "saveBots",
+            json!({"expectedRevision":0,"bots":bots}),
+        )
+        .await
+        .unwrap();
+        let create = |session: u32, provider: Option<&str>| {
+            let mut request = json!({"botId":id(1),"managementSessionId":id(session)});
+            if let Some(provider) = provider {
+                request["provider"] = json!(provider);
+            }
+            request
+        };
+        call(&mut actor, "createBotSession", create(10, Some("grok")))
+            .await
+            .unwrap();
+        for _ in 0..2 {
+            let created = call(&mut actor, "createBotSession", create(11, None))
+                .await
+                .unwrap();
+            assert_eq!(created["record"]["provider"], "grok");
+        }
     }
 
     #[tokio::test]

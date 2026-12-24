@@ -9,6 +9,7 @@ import 'dart:convert';
 
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_bots_screen.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_agent_sheet.dart';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -362,6 +363,27 @@ class const _WorkspaceOverview({required final PairedHostProfile host})
 
 class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
   PairedHostProfile get host => widget.host;
+
+  /// Separate from Management Agent, whose selection must not follow a Bot.
+  ManagementSessionMemory _botsMemory = ManagementSessionMemory();
+  MobileManagementHostIdentity? _botsIdentity;
+
+  void _openBots() {
+    final identity = mobileManagementIdentity(host);
+    if (_botsIdentity != identity) {
+      _botsMemory.clear();
+      _botsMemory = ManagementSessionMemory();
+      _botsIdentity = identity;
+    }
+    unawaited(
+      Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => MobileBotsScreen(host: host, memory: _botsMemory),
+        ),
+      ),
+    );
+  }
+
   late final _query = TextEditingController(
     text: ref.read(workspaceSearchControllerProvider(host.id)),
   );
@@ -429,6 +451,16 @@ class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
           ],
         ),
         actions: <Widget>[
+          if (connection.value?.runtimeCapabilities.contains(
+                mobileBotsCapability,
+              ) ??
+              false)
+            IconButton(
+              key: const Key('open-mobile-bots'),
+              tooltip: managementText(context, 'Bots'),
+              icon: const Icon(Icons.smart_toy_outlined),
+              onPressed: _openBots,
+            ),
           IconButton(
             tooltip: mobileText(context, 'Host Settings'),
             icon: const Icon(Icons.settings_outlined),

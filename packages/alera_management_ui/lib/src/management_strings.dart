@@ -938,4 +938,193 @@ const managementStrings = <String, List<String>>{
   ],
   'Task (sent once):': ['任務（只送出一次）：', '任务（只发送一次）：', '作業 (1 回だけ送信):'],
   'startWorker': ['開始 Agent 任務', '启动 Agent 任务', 'エージェント作業を開始'],
+  'Bots': ['Bots', 'Bots', 'Bots'],
+  'New Bot': ['新增 Bot', '新建 Bot', 'Bot を追加'],
+  'Edit Bot': ['編輯 Bot', '编辑 Bot', 'Bot を編集'],
+  'New Chat': ['新對話', '新对话', '新しいチャット'],
+  'Schedules': ['排程', '计划', 'スケジュール'],
+  'Change Agent': ['更換 Agent', '更换 Agent', 'エージェントを変更'],
+  'Pin Bot': ['釘選 Bot', '固定 Bot', 'Bot をピン留め'],
+  'Unpin Bot': ['取消釘選 Bot', '取消固定 Bot', 'Bot のピン留めを解除'],
+  'Archive Bot': ['封存 Bot', '归档 Bot', 'Bot をアーカイブ'],
+  'Restore Bot': ['還原 Bot', '恢复 Bot', 'Bot を復元'],
+  'Delete Bot': ['刪除 Bot', '删除 Bot', 'Bot を削除'],
+  'Show Archived': ['顯示已封存', '显示已归档', 'アーカイブ済みを表示'],
+  'Needs You': ['需要你處理', '需要你处理', '要対応'],
+  'Home Chat': ['主對話', '主对话', 'ホームチャット'],
+  'Rename Chat': ['重新命名對話', '重命名对话', 'チャットの名前を変更'],
+  'Remove Chat': ['移除對話', '移除对话', 'チャットを削除'],
+  'Name': ['名稱', '名称', '名前'],
+  'Picture': ['圖示', '图标', 'アイコン'],
+  'Who It Is and What It Does': ['它是誰，負責什麼', '它是谁，负责什么', '役割と担当する仕事'],
+  'Optional. You can also tell it in its first chat.': [
+    '選填，也可以在第一次對話時告訴它。',
+    '选填，也可以在第一次对话时告诉它。',
+    '任意です。最初のチャットで伝えることもできます。',
+  ],
+  'Agent for New Chats': ['新對話使用的 Agent', '新对话使用的 Agent', '新しいチャットのエージェント'],
+  'Create Bot': ['建立 Bot', '创建 Bot', 'Bot を作成'],
+  'Save Bot': ['儲存 Bot', '保存 Bot', 'Bot を保存'],
+  'Browse Templates': ['瀏覽範本', '浏览模板', 'テンプレートを見る'],
+  'Keep Private': ['不提供', '不提供', '渡さない'],
+  'Share': ['提供', '提供', '渡す'],
+  'Your AI Teammate': ['你的 AI 隊友', '你的 AI 队友', 'あなたの AI チームメイト'],
+  'Share the Purpose With Its Agent?': [
+    '要將用途提供給 Agent 嗎？',
+    '要将用途提供给 Agent 吗？',
+    '役割をエージェントに渡しますか？',
+  ],
+  'This Bot was saved when its purpose was only a local note. Bots now use it as their instructions.':
+      [
+        '此 Bot 儲存時，用途僅是本機備註。現在 Bot 會把用途當作指示。',
+        '此 Bot 保存时，用途仅是本地备注。现在 Bot 会把用途作为指示。',
+        'この Bot は、役割がローカルメモだった頃に保存されました。現在は Bot への指示として使われます。',
+      ],
+  'The Bot is removed and the chats made for it are archived. Chats linked by an earlier version stay in Management Agent. No project files are deleted.':
+      [
+        'Bot 會被移除，為它建立的對話會封存。舊版連結進來的對話會保留在 Management Agent。不會刪除任何專案檔案。',
+        'Bot 会被移除，为它创建的对话会归档。旧版关联进来的对话会保留在 Management Agent。不会删除任何项目文件。',
+        'Bot を削除し、この Bot 用に作られたチャットをアーカイブします。以前のバージョンで関連付けたチャットは Management Agent に残ります。プロジェクトのファイルは削除されません。',
+      ],
+  'The chat is no longer shown under this Bot. It is archived if it was made for this Bot.':
+      [
+        '此對話不再顯示於此 Bot 下。若是為此 Bot 建立的對話，則會封存。',
+        '此对话不再显示在此 Bot 下。若是为此 Bot 创建的对话，则会归档。',
+        'このチャットは Bot に表示されなくなります。この Bot 用に作られたものはアーカイブされます。',
+      ],
+  'The new Agent reads the earlier conversation before it answers. Its model and mode start from their defaults.':
+      [
+        '新 Agent 會先讀完之前的對話再回覆，模型和模式會從預設值開始。',
+        '新 Agent 会先读完之前的对话再回复，模型和模式会从默认值开始。',
+        '新しいエージェントは以前の会話を読んでから返信します。モデルとモードは既定値から始まります。',
+      ],
+  'This Bot was removed.': ['此 Bot 已移除。', '此 Bot 已移除。', 'この Bot は削除されました。'],
+  'The Bot was saved, but its chat is not ready yet. Select the Bot to try again.':
+      [
+        'Bot 已儲存，但對話尚未就緒。請點選 Bot 重試。',
+        'Bot 已保存，但对话尚未就绪。请点击 Bot 重试。',
+        'Bot は保存されましたが、チャットの準備ができていません。Bot を選択して再試行してください。',
+      ],
+  'Could not save the Bot.': ['無法儲存 Bot。', '无法保存 Bot。', 'Bot を保存できませんでした。'],
+  'Could not open the chat. Select the Bot to try again.': [
+    '無法開啟對話，請點選 Bot 重試。',
+    '无法打开对话，请点击 Bot 重试。',
+    'チャットを開けませんでした。Bot を選択して再試行してください。',
+  ],
+  'This chat was removed.': ['此對話已移除。', '此对话已移除。', 'このチャットは削除されました。'],
+  'The Agent of this Bot is not available on this computer. Edit the Bot to choose another.':
+      [
+        '這台電腦無法使用此 Bot 的 Agent，請編輯 Bot 改選其他 Agent。',
+        '此电脑无法使用该 Bot 的 Agent，请编辑 Bot 改选其他 Agent。',
+        'この Bot のエージェントはこのコンピューターで利用できません。Bot を編集して別のものを選んでください。',
+      ],
+  'No Agent is ready to use. Install and sign in to one first.': [
+    '沒有可用的 Agent，請先安裝並登入。',
+    '没有可用的 Agent，请先安装并登录。',
+    '利用できるエージェントがありません。先にインストールしてサインインしてください。',
+  ],
+  'Could not rename the chat.': [
+    '無法重新命名對話。',
+    '无法重命名对话。',
+    'チャットの名前を変更できませんでした。',
+  ],
+  'Could not remove the chat. Wait for its current reply, then try again.': [
+    '無法移除對話，請等目前的回覆完成後再試。',
+    '无法移除对话，请等当前回复完成后再试。',
+    'チャットを削除できませんでした。現在の返信が終わってから再試行してください。',
+  ],
+  'Could not delete the Bot. Wait for its current reply, then try again.': [
+    '無法刪除 Bot，請等目前的回覆完成後再試。',
+    '无法删除 Bot，请等当前回复完成后再试。',
+    'Bot を削除できませんでした。現在の返信が終わってから再試行してください。',
+  ],
+  'Could not change the Bot archive state.': [
+    '無法變更 Bot 封存狀態。',
+    '无法更改 Bot 归档状态。',
+    'Bot のアーカイブ状態を変更できませんでした。',
+  ],
+  'Could not save the worktree destination.': [
+    '無法儲存工作樹目的地。',
+    '无法保存工作树目标。',
+    'ワークツリーの移動先を保存できませんでした。',
+  ],
+  'Code Reviewer': ['程式碼審查員', '代码审查员', 'コードレビュアー'],
+  'Review the changes I point you to. Look for bugs, missing tests and unclear code, and list what matters most first.':
+      [
+        '審查我指定的變更，找出錯誤、缺少的測試與不清楚的程式碼，並先列出最重要的項目。',
+        '审查我指定的变更，找出错误、缺少的测试与不清楚的代码，并先列出最重要的项目。',
+        '指定した変更をレビューし、不具合、不足しているテスト、分かりにくいコードを重要な順に挙げてください。',
+      ],
+  'Bug Investigator': ['錯誤調查員', '错误调查员', '不具合調査担当'],
+  'Reproduce the bug I describe, find its cause and suggest the smallest safe fix before changing anything.':
+      [
+        '重現我描述的錯誤、找出原因，並在修改前先提出最小且安全的修正方式。',
+        '重现我描述的错误、找出原因，并在修改前先提出最小且安全的修复方式。',
+        '説明した不具合を再現して原因を特定し、変更前に最小で安全な修正案を示してください。',
+      ],
+  'Test Writer': ['測試撰寫員', '测试编写员', 'テスト作成担当'],
+  'Find important behavior without tests and add focused ones that follow the style of the project.':
+      [
+        '找出缺少測試的重要行為，並依專案風格補上重點測試。',
+        '找出缺少测试的重要行为，并按项目风格补上重点测试。',
+        'テストのない重要な動作を見つけ、プロジェクトの作法に沿ったテストを追加してください。',
+      ],
+  'Release Helper': ['發行助手', '发布助手', 'リリース担当'],
+  'Summarize what changed since the last release, draft release notes and check that nothing is missing.':
+      [
+        '整理上次發行後的變更、草擬發行說明，並檢查是否有遺漏。',
+        '整理上次发布后的变更、草拟发布说明，并检查是否有遗漏。',
+        '前回のリリース以降の変更をまとめ、リリースノートを下書きし、漏れがないか確認してください。',
+      ],
+  'Docs Keeper': ['文件管理員', '文档管理员', 'ドキュメント担当'],
+  'Compare the documentation with the current code and suggest updates where they no longer match.':
+      [
+        '比對文件與目前程式碼，並對不一致的地方提出更新建議。',
+        '比对文档与当前代码，并对不一致的地方提出更新建议。',
+        'ドキュメントと現在のコードを比べ、食い違う箇所の更新を提案してください。',
+      ],
+  'Research Assistant': ['研究助理', '研究助理', '調査アシスタント'],
+  'Look into the questions I ask, compare options and answer with a short recommendation and its sources.':
+      [
+        '研究我提出的問題、比較選項，並以簡短建議與來源回答。',
+        '研究我提出的问题、比较选项，并以简短建议与来源回答。',
+        '質問を調べて選択肢を比較し、短い提案と出典で答えてください。',
+      ],
+  'Show Active Only': ['只顯示使用中的 Bot', '仅显示使用中的 Bot', '使用中のみ表示'],
+  'Bot Actions': ['Bot 動作', 'Bot 操作', 'Bot の操作'],
+  'Chat Actions': ['聊天動作', '对话操作', 'チャットの操作'],
+  'Default Agent of the Computer': [
+    '電腦的預設 Agent',
+    '电脑的默认 Agent',
+    'PC の既定のエージェント',
+  ],
+  'Create a Bot, give it a purpose and chat with it from here. It runs on the paired computer.':
+      [
+        '建立 Bot、交代它的任務，就能在這裡和它對話。它會在配對的電腦上執行。',
+        '创建 Bot、交代它的任务，就能在这里与它对话。它会在配对的电脑上运行。',
+        'Bot を作成して役割を伝えると、ここで会話できます。Bot はペアリングした PC で動作します。',
+      ],
+  'No Bots yet.': ['還沒有 Bot。', '还没有 Bot。', 'Bot はまだありません。'],
+  'Update Alera on the computer to use Bots here.': [
+    '請更新電腦上的 Alera，才能在這裡使用 Bot。',
+    '请更新电脑上的 Alera，才能在此使用 Bot。',
+    'ここで Bot を使うには、PC の Alera を更新してください。',
+  ],
+  'This phone can only read. Allow control in the desktop Management Agent settings to make changes.':
+      [
+        '這支手機只能檢視。若要變更，請在桌面版 Management Agent 設定允許控制。',
+        '此手机只能查看。如需更改，请在桌面版 Management Agent 设置中允许控制。',
+        'このスマートフォンは閲覧のみです。変更するには、デスクトップ版の Management Agent 設定で操作を許可してください。',
+      ],
+  'This chat has not started yet.': [
+    '這個聊天還沒開始。',
+    '这个对话尚未开始。',
+    'このチャットはまだ始まっていません。',
+  ],
+  'Reconnecting to the computer…': [
+    '正在重新連線到電腦…',
+    '正在重新连接到电脑…',
+    'PC に再接続しています…',
+  ],
+  'Chat Name': ['對話名稱', '对话名称', 'チャット名'],
 };

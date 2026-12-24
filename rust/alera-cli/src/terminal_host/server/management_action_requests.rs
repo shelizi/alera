@@ -1428,6 +1428,78 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "opens a real Terminal, which refreshes the Agent hooks of the current user"]
+    async fn an_approved_worker_starts_once_with_the_reviewed_task() {
+        use alera_core::runtime::{
+            AgentProfile, Project, ProjectKind, Workspace, WorkspaceKind, WorkspaceStatus,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (app, _) = ClientHandle::test_channels();
+        let (cli, _) = ClientHandle::test_channels();
+        let mut actor = test_actor(&dir, HashMap::from([
+            (1, super::super::ClientState::local(app, true)),
+            (2, local_client(cli)),
+        ]), HashMap::new()).await;
+        let now = chrono::Utc::now();
+        let path = dir.path().to_string_lossy().into_owned();
+        actor.runtime_store.upsert_project(Project {
+            id: "project".into(), name: "Fixture".into(), repo_path: path.clone(),
+            created_at: now, updated_at: now, kind: ProjectKind::GitRepository,
+        }).await.unwrap();
+        actor.runtime_store.upsert_workspace(Workspace {
+            id: "workspace".into(), instance_id: "workspace-instance".into(),
+            host_id: "local".into(), project_id: "project".into(), name: "Main".into(),
+            branch: None, path, created_at: now, updated_at: now, kind: WorkspaceKind::Main,
+            status: WorkspaceStatus::Active, source_branch: None, reuses_existing_branch: false,
+            is_pinned: false, tag_ids: vec![], tag_names: vec![], section_id: None,
+            parent_workspace_id: None, child_count: 0, archived_at: None,
+        }).await.unwrap();
+        // Not a real Agent: the shell only prints what it would have received.
+        let profile: AgentProfile = serde_json::from_value(json!({"id":"worker","name":"Worker",
+            "agentType":"codex","command":"echo","createdAt":now,"updatedAt":now})).unwrap();
+        actor.runtime_store.upsert_agent_profile(profile, None).await.unwrap();
+        let mut prefs = actor.runtime_store.management_preferences().await.unwrap();
+        prefs.preferences.mcp_auto_approve = false;
+        actor.runtime_store.compare_and_set_management_preferences(prefs.revision, prefs.preferences).await.unwrap();
+        let (generation, token) = actor.management_agent.test_capability();
+        let turn = actor.management_agent.test_begin_action_turn(&generation);
+        let propose = |text: &str| call(&generation, &token, "alera.propose_worker",
+            json!({"workspaceId":"workspace","profileId":"worker","text":text}));
+        let decide = |proposal: &Value| json!({"generation":generation,"turnId":turn,
+            "actionId":proposal["actionId"],"approved":true});
+
+        let proposal = actor.handle_management_mcp_request(2, "managementMcp.call", &propose("Fix CI")).await.unwrap();
+        assert_eq!(proposal["status"], "pendingApproval");
+        assert_eq!(proposal["action"]["kind"], "startWorker");
+        assert_eq!(proposal["action"]["text"], "Fix CI");
+        assert_eq!(proposal["action"]["target"]["profileName"], "Worker");
+        assert!(actor.sessions.is_empty());
+        assert!(actor.handle_management_action_decision(2, &decide(&proposal)).await.is_err());
+        let receipt = actor.handle_management_action_decision(1, &decide(&proposal)).await.unwrap();
+        assert_eq!(receipt["status"], "applied", "{receipt}");
+        assert_eq!(receipt["result"]["kind"], "workerStarted");
+        let tab = actor.runtime_store
+            .find_workspace_tab(receipt["result"]["tabId"].as_str().unwrap()).await.unwrap().unwrap();
+        assert_eq!(tab.workspace_id, "workspace");
+        assert!(tab.payload.to_string().contains("Fix CI"), "{}", tab.payload);
+        let _ = actor.handle_management_action_decision(1, &decide(&proposal)).await;
+        assert_eq!(actor.sessions.len(), 1);
+
+        // A profile edited after the review never starts with the old approval.
+        let proposal = actor.handle_management_mcp_request(2, "managementMcp.call", &propose("Another task")).await.unwrap();
+        let mut edited = actor.runtime_store.find_agent_profile("worker").await.unwrap().unwrap();
+        edited.command = "echo changed".into();
+        let revision = edited.revision;
+        actor.runtime_store.upsert_agent_profile(edited, Some(revision)).await.unwrap();
+        let receipt = actor.handle_management_action_decision(1, &decide(&proposal)).await.unwrap();
+        assert_eq!(receipt["status"], "failed", "{receipt}");
+        assert_eq!(actor.sessions.len(), 1);
+        for (_, mut session) in actor.sessions.drain() {
+            let _ = session.terminate(true, &actor.history, 1024);
+        }
+    }
+
+    #[tokio::test]
     async fn management_default_direct_mode_uses_same_atomic_settings_receipt() {
         let dir = tempfile::tempdir().unwrap();
         let (cli, _) = ClientHandle::test_channels();

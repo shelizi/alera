@@ -28,6 +28,8 @@ Desktop and mobile panels have no Start, Stop or Resume. A conversation is durab
 
 `managementAgent.setSessionInstructions` (desktop only: `managementSessionId`, `botId`, `name`, `purpose`) writes the instructions of a Bot. Its conversations run in `bots/{botId}` of the runtime directory, because Agents may only write inside the folder they run in and all chats of a Bot share one `MEMORY.md`. A conversation that ran before it belonged to a Bot keeps the folder it is stored under. When the text changed, an idle Agent that started earlier is closed, so that it loads the new instructions. The verb is additive and does not change the protocol version.
 
+Bots live in the Host. `bots` returns `{revision, bots, schedules}` and `saveBots` replaces the Bots when `expectedRevision` matches, otherwise it fails with `management_bots_revision_conflict`. `createBotSession` creates a chat reserved by a Bot together with its instructions. `saveBotSchedule`, `deleteBotSchedule` and `runBotSchedule` return the whole document, and a schedule never changes `revision`. `switchAgent` continues a stopped or idle chat with another Agent and hands it the earlier conversation as a file. Every change is announced with `managementBotsChanged`. The same methods exist under `mobile.management.` and are advertised to phones as `mobileManagementBotsV1`. All of this is additive.
+
 ## Providers
 
 | Provider | Stored ID | ACP executable / arguments |

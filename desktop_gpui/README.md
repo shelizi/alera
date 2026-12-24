@@ -87,7 +87,7 @@ The expanded left sidebar shows **Bots** above **Projects**. Bots own their conv
 
 The **Bots** button in the status bar opens the detail view in the Management dock, where the name, purpose, picture, Agent, order and worktree bookmarks are edited.
 
-**Import Classic Bots** copies a compatible snapshot to an empty GPUI profile when it finds Classic metadata for the same Runtime Host directory. GPUI and Classic write separate metadata files so that neither overwrites the other. Their Host conversations are shared, and imported ones are never archived with the imported Bot.
+Bots and their schedules are kept by the Host and shared with Classic and paired phones. Bots saved by earlier GPUI versions are imported once.
 
 ## Host-backed Project Settings editing (S07/S08)
 

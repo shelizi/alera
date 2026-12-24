@@ -15,11 +15,15 @@ typedef ManagementBotDraft = ({
 /// processes are never managed here: the Host opens them for a message and
 /// closes them again when idle.
 class ManagementBotsController extends ChangeNotifier {
-  ManagementBotsController(this._client);
+  ManagementBotsController(this._client, {this.hostChoosesAgent = false});
 
   static const maxBots = 100;
 
   final ManagementAgentClient _client;
+
+  /// Set where the installed Agents are unknown. A Bot without its own Agent
+  /// then starts with the default one of the Host.
+  final bool hostChoosesAgent;
 
   ManagementBots _saved = const ManagementBots();
   Map<String, ManagementBotChat> _chats = const {};
@@ -302,7 +306,8 @@ class ManagementBotsController extends ChangeNotifier {
         : const {};
   }
 
-  Future<String> _providerFor(ManagementBot bot) async {
+  Future<String?> _providerFor(ManagementBot bot) async {
+    if (hostChoosesAgent) return bot.provider;
     final available = await availableProviders();
     final chosen = bot.provider;
     if (chosen != null) {

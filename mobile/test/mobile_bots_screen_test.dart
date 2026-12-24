@@ -1,0 +1,324 @@
+import 'package:alera_management/alera_management.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
+import 'package:alera_mobile/src/app/theme/alera_theme.dart';
+import 'package:alera_mobile/src/features/hosts/application/host_providers.dart';
+import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_bots_screen.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_agent_sheet.dart';
+import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support/memory_host_repository.dart';
+
+const _botId = '00000000-0000-4000-8000-000000000001';
+const _home = '00000000-0000-4000-8000-000000000011';
+final _host = PairedHostProfile(
+  id: 'host',
+  displayName: 'Desk',
+  endpoint: 'ws://localhost',
+  runtimeId: 'runtime',
+  deviceId: 'phone',
+  pairedAt: DateTime.utc(2026),
+);
+
+class _Runtime implements MobileRuntimeClient {
+  _Runtime({this.mode = 'control', this.supported = true});
+
+  String mode;
+  final bool supported;
+  bool usable = true;
+  int revision = 1;
+  List<Object?> bots = [
+    const ManagementBot(
+      id: _botId,
+      name: 'Scout',
+      purpose: 'Watch CI',
+      sessionIds: [_home],
+      ownSessionIds: [_home],
+      sharesPurpose: true,
+    ).toJson(),
+  ];
+  final schedules = <ManagementJson>[];
+  final sessions = <String, ManagementJson>{
+    _home: {
+      'id': _home,
+      'title': 'Scout',
+      'provider': 'codex',
+      'revision': 1,
+      'archived': false,
+    },
+  };
+  final calls = <(String, ManagementJson)>[];
+
+  List<ManagementJson> sent(String method) => [
+    for (final (name, payload) in calls)
+      if (name == method) payload,
+  ];
+
+  ManagementJson _row(String id) => {'record': sessions[id], 'live': null};
+
+  @override
+  bool get isConnectionUsable => usable;
+  @override
+  Set<String> get runtimeCapabilities => {
+    mobileManagementCapability,
+    if (supported) mobileBotsCapability,
+  };
+
+  @override
+  Future<Object?> request(
+    String type, [
+    Map<String, Object?> payload = const {},
+    Duration? timeout,
+  ]) async {
+    final method = type.replaceFirst('mobile.management.', '');
+    calls.add((method, payload));
+    final document = {
+      'revision': revision,
+      'bots': bots,
+      'schedules': schedules,
+    };
+    switch (method) {
+      case 'access':
+        return {
+          'enabled': mode != 'disabled',
+          'mode': mode,
+          'canControl': mode == 'control',
+          'canReview': false,
+          'providers': ['codex', 'claude'],
+          'defaultProvider': 'codex',
+          'mcpEnabled': true,
+        };
+      case 'bots':
+        return document;
+      case 'saveBots':
+        bots = payload['bots']! as List;
+        return {...document, 'bots': bots, 'revision': ++revision};
+      case 'saveBotSchedule':
+        schedules.add(payload);
+        return document;
+      case 'sessions':
+        return {
+          'items': [for (final id in sessions.keys) _row(id)],
+        };
+      case 'createBotSession':
+        final id = payload['managementSessionId']! as String;
+        sessions[id] = {
+          'id': id,
+          'title': 'New',
+          'provider': 'codex',
+          'revision': 1,
+          'archived': false,
+        };
+        return _row(id);
+      case 'switchAgent':
+        final id = payload['managementSessionId']! as String;
+        sessions[id] = {
+          ...sessions[id]!,
+          'provider': payload['provider'],
+          'revision': 2,
+        };
+        return _row(id);
+      case 'sessionStatus':
+        return _row(payload['managementSessionId']! as String);
+      default:
+        return {'items': <Object?>[], 'hasMore': false};
+    }
+  }
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Connection extends HostConnectionController {
+  _Connection(this.client);
+  final MobileRuntimeClient client;
+  @override
+  Future<MobileRuntimeClient> build(String hostId) async => client;
+}
+
+Future<void> _pump(
+  WidgetTester tester,
+  _Runtime runtime, {
+  Widget? page,
+}) async {
+  tester.view
+    ..physicalSize = const Size(400, 820)
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final hosts = MemoryHostRepository();
+  await hosts.savePairedHost(_host, 'token');
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        hostRepositoryProvider.overrideWithValue(hosts),
+        hostConnectionControllerProvider.overrideWith2(
+          (_) => _Connection(runtime),
+        ),
+      ],
+      child: MaterialApp(
+        theme: buildAleraMobileDarkTheme(),
+        home:
+            page ??
+            MobileBotsScreen(host: _host, memory: ManagementSessionMemory()),
+      ),
+    ),
+  );
+  await _settle(tester);
+}
+
+/// Progress indicators and the access timer never settle on their own.
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 8; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> _choose(WidgetTester tester, Finder menu, String action) async {
+  await tester.tap(menu);
+  await _settle(tester);
+  await tester.tap(find.text(action));
+  await _settle(tester);
+}
+
+final _bot = find.byKey(const ValueKey('mobile-bot-$_botId'));
+
+void main() {
+  testWidgets('a Bot opens its own chat, and back returns to the list', (
+    tester,
+  ) async {
+    final runtime = _Runtime();
+    await _pump(tester, runtime);
+    expect(find.text('Watch CI'), findsOneWidget);
+    await tester.tap(_bot);
+    await _settle(tester);
+    final panel = tester.widget<ManagementAgentPanel>(
+      find.byType(ManagementAgentPanel),
+    );
+    expect(panel.onlySessionId, _home);
+    expect(runtime.sent('createBotSession'), isEmpty);
+    expect(runtime.sent('startSession'), isEmpty);
+
+    await _choose(tester, find.byTooltip('Chat Actions'), 'Change Agent');
+    await tester.tap(find.byKey(const ValueKey('mobile-bot-agent-claude')));
+    await _settle(tester);
+    expect(runtime.sent('switchAgent').single, {
+      'managementSessionId': _home,
+      'expectedRevision': 1,
+      'provider': 'claude',
+    });
+
+    await tester.binding.handlePopRoute();
+    await _settle(tester);
+    expect(_bot, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a new Bot leaves its Agent to the computer', (tester) async {
+    final runtime = _Runtime();
+    await _pump(tester, runtime);
+    await tester.tap(find.byKey(const Key('mobile-bot-new')));
+    await _settle(tester);
+    await tester.enterText(find.byKey(const Key('mobile-bot-name')), 'Writer');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('mobile-bot-save')));
+    await _settle(tester);
+    final saved = ManagementBot.fromJson(runtime.bots.first);
+    expect(saved.name, 'Writer');
+    expect(saved.sharesPurpose, isTrue);
+    expect(runtime.sent('createBotSession').single, {
+      'botId': saved.id,
+      'managementSessionId': saved.sessionIds.single,
+    });
+    expect(
+      tester
+          .widget<ManagementAgentPanel>(find.byType(ManagementAgentPanel))
+          .onlySessionId,
+      saved.sessionIds.single,
+    );
+  });
+
+  testWidgets('schedules can be added from the phone', (tester) async {
+    final runtime = _Runtime();
+    await _pump(tester, runtime);
+    await _choose(tester, find.byTooltip('Bot Actions'), 'Schedules');
+    await tester.tap(find.byKey(const Key('management-bot-schedule-new')));
+    await _settle(tester);
+    await tester.enterText(
+      find.byKey(const Key('management-bot-schedule-name')),
+      'Morning',
+    );
+    await tester.enterText(
+      find.byKey(const Key('management-bot-schedule-task')),
+      'Summarize.',
+    );
+    await tester.pump();
+    final save = find.byKey(const Key('management-bot-schedule-save'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await _settle(tester);
+    expect(runtime.sent('saveBotSchedule').single['botId'], _botId);
+    expect(find.text('Morning'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a read-only phone sees Bots but cannot change them', (
+    tester,
+  ) async {
+    final runtime = _Runtime(mode: 'readOnly');
+    await _pump(tester, runtime);
+    expect(_bot, findsOneWidget);
+    expect(find.byKey(const Key('mobile-bot-new')), findsNothing);
+    expect(find.byTooltip('Bot Actions'), findsNothing);
+    await tester.tap(_bot);
+    await _settle(tester);
+    expect(find.byType(ManagementAgentPanel), findsOneWidget);
+    expect(find.byTooltip('Chat Actions'), findsNothing);
+    expect(runtime.sent('saveBots'), isEmpty);
+  });
+
+  testWidgets('disabled access and older Hosts are explained', (tester) async {
+    await _pump(tester, _Runtime(mode: 'disabled'));
+    expect(find.textContaining('Enable paired mobile'), findsOneWidget);
+    expect(_bot, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await _pump(tester, _Runtime(supported: false));
+    expect(find.textContaining('Update Alera'), findsOneWidget);
+  });
+
+  testWidgets('access taken back removes what was shown', (tester) async {
+    final runtime = _Runtime();
+    await _pump(tester, runtime);
+    await tester.tap(_bot);
+    await _settle(tester);
+    runtime.mode = 'disabled';
+    await tester.pump(const Duration(seconds: 4));
+    await _settle(tester);
+    expect(find.byType(ManagementAgentPanel), findsNothing);
+    expect(find.textContaining('Enable paired mobile'), findsOneWidget);
+  });
+
+  testWidgets('Management Agent still opens behind the same check', (
+    tester,
+  ) async {
+    Widget sheet() => Scaffold(
+      body: MobileManagementAgentSheet(
+        host: _host,
+        memory: ManagementSessionMemory(),
+      ),
+    );
+    await _pump(tester, _Runtime(supported: false), page: sheet());
+    expect(
+      tester
+          .widget<ManagementAgentPanel>(find.byType(ManagementAgentPanel))
+          .onlySessionId,
+      isNull,
+    );
+    await tester.pumpWidget(const SizedBox());
+    await _pump(tester, _Runtime(mode: 'disabled'), page: sheet());
+    expect(find.byType(ManagementAgentPanel), findsNothing);
+  });
+}

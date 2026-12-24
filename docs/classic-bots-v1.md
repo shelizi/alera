@@ -30,6 +30,28 @@ Dragging a worktree or a file from the sidebars onto the chat composer inserts i
 
 **Choose Worktree** saves an optional destination for a chat, and **Go to Worktree** opens exactly that worktree without creating a Terminal. A removed, archived or replaced worktree is never substituted. The bookmark does not change where the Agent runs.
 
+## Changing the Agent of a chat
+
+**Change Agent** in the chat menu continues the same chat with another Agent. The visible history stays. The Host writes the earlier conversation to a file in the folder of the Bot, and the new Agent is pointed to it with the first message, so it reads what was said but does not take over the native session, model or mode of the previous Agent. A running reply has to finish or be stopped first.
+
+## Schedules
+
+**Schedules** in the Bot menu gives a Bot tasks to do on its own: every hour, day, weekday or week, once, or with a custom cron expression.
+
+* All runs of a schedule continue in one chat, which is created with the first run. **Run Now** starts a run at once.
+* The Host runs schedules, not the app window. An enabled schedule keeps the Host alive, but nothing runs while the computer is off or the Host is stopped. A run up to 12 hours late is caught up once, and an older one is marked as missed.
+* A run waits up to 10 minutes for a busy chat. A run that was interrupted by a Host restart is marked as failed and never repeated by itself.
+* Permission requests are not answered for the user. The schedule and the Bot then show that the chat needs an answer.
+* Times use the time zone of the computer that runs the Host.
+
+## Delegating to an Agent
+
+With Alera MCP enabled, a Bot can propose to start an Agent for a task in a Workspace (`alera.propose_worker`). The review card names the Workspace, the Agent profile and the exact task, and nothing starts before it is approved.
+
+## On the phone
+
+The robot button of a paired Host opens its Bots: chats, new Bots, editing, archiving, schedules and changing the Agent. Access follows the paired mobile management setting of the desktop Management Agent. Read-only access shows Bots and chats without changing them. Worktree bookmarks, search and manual order are desktop only.
+
 ## Storage
 
-Bot metadata is stored per app in the local terminal Host support directory: Classic in `management-bots-v1.json`, GPUI in its own file. GPUI can import a snapshot of the Classic Bots, without the ownership of their conversations. Conversations live in the Host and are shared. Bots are not available on mobile.
+The Host keeps Bots and schedules in its database, so both desktop apps and paired phones see the same list. An edit made from an outdated copy is applied once more to the current one instead of replacing it. The files of earlier versions (`management-bots-v1.json` and `management-bots-gpui-v1.json`) are imported once and left in place.
