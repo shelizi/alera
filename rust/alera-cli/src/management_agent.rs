@@ -35,6 +35,8 @@ const MAX_PERMISSION_BYTES: usize = 16 * 1024;
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 const CANCEL_TIMEOUT: Duration = Duration::from_secs(30);
 const ACP_SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
+/// For a provider conversation nobody will open again.
+const ACP_DISCARD_GRACE: Duration = Duration::from_secs(1);
 const HOST_SHUTDOWN_GRACE: Duration = Duration::from_secs(15);
 const MAX_RUNNING_SESSIONS: usize = 4;
 const MAX_RESIDENT_SESSIONS: usize = 8;
@@ -119,6 +121,7 @@ struct State {
     stage: &'static str,
     remote_error_code: Option<i64>,
     shutdown_outcome: Option<&'static str>,
+    discarded: bool,
     pending: Vec<Permission>,
     tool_reviews: ToolReviewCache,
     actions: ActionBook,
@@ -154,6 +157,7 @@ impl State {
             stage: "adapterInitialize",
             remote_error_code: None,
             shutdown_outcome: None,
+            discarded: false,
             pending: Vec::new(),
             tool_reviews: ToolReviewCache::default(),
             actions: ActionBook::default(),
@@ -459,6 +463,8 @@ pub struct ManagementAgent {
     run: Option<Run>,
     named: BTreeMap<String, Run>,
     probes: BTreeMap<ManagementProvider, AdapterProbe>,
+    /// Agents found on this computer, for the preferences they were found with.
+    pub(crate) installed: Option<(tokio::time::Instant, u64, Vec<ManagementProvider>)>,
 }
 
 impl ManagementAgent {
@@ -1340,7 +1346,12 @@ async fn run_process(
             close_run_admission(&shared, &result);
         }
         let _ = timeout(Duration::from_secs(2), process.session.prepare_shutdown()).await;
-        let outcome = process.shutdown_gracefully(ACP_SHUTDOWN_GRACE).await;
+        let grace = if state(&shared).discarded {
+            ACP_DISCARD_GRACE
+        } else {
+            ACP_SHUTDOWN_GRACE
+        };
+        let outcome = process.shutdown_gracefully(grace).await;
         {
             let mut s = state(&shared);
             s.shutdown_outcome = Some(outcome.map_or("unconfirmed", |outcome| outcome.wire()));

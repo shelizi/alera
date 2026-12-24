@@ -2,10 +2,11 @@
 //! policy grants access only to already authenticated mobile identities.
 //! Never forwards desktop adapter paths, arbitrary RPCs or unscoped runs.
 use super::{ClientKind, ServerActor};
+use crate::management_agent::resolve_preset;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::{
     management_acp::ManagementProvider,
-    runtime::{ManagementMobileAccess, MobileDevicePermission},
+    runtime::{ManagementMobileAccess, ManagementPreferences, MobileDevicePermission},
 };
 use serde_json::{json, Value};
 
@@ -222,7 +223,39 @@ fn project_events(page: &mut Value) {
         }
     }
 }
+/// A phone asks for its access every few seconds; searching PATH that often
+/// would be slow on Windows.
+const INSTALLED_FOR: std::time::Duration = std::time::Duration::from_secs(60);
+
 impl ServerActor {
+    /// Offering an Agent that cannot start only leads to an error.
+    async fn installed_providers(
+        &mut self,
+        revision: u64,
+        preferences: &ManagementPreferences,
+    ) -> Vec<ManagementProvider> {
+        if let Some((at, known, found)) = &self.management_agent.installed {
+            if *known == revision && at.elapsed() < INSTALLED_FOR {
+                return found.clone();
+            }
+        }
+        let paths = preferences.adapter_paths.clone();
+        let found = tokio::task::spawn_blocking(move || {
+            ManagementProvider::ALL
+                .into_iter()
+                .filter(|provider| {
+                    let configured = paths.get(provider).map(std::path::PathBuf::from);
+                    resolve_preset(*provider, configured).is_ok()
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        self.management_agent.installed =
+            Some((tokio::time::Instant::now(), revision, found.clone()));
+        found
+    }
+
     async fn require_management_mobile(&self, client_id: u64) -> HostResult<()> {
         self.require_auth(client_id)?;
         let client = self
@@ -279,11 +312,17 @@ impl ServerActor {
         );
         if method == "access" {
             let enabled = mode != ManagementMobileAccess::Disabled;
+            let providers = if enabled {
+                self.installed_providers(stored.revision, &stored.preferences)
+                    .await
+            } else {
+                Vec::new()
+            };
             return Ok(
                 json!({"enabled":enabled,"mode":mode,"canControl":control,"canReview":review,
                 "defaultProvider":if enabled{json!(stored.preferences.default_provider)}else{Value::Null},
                 "mcpEnabled":enabled&&stored.preferences.mcp_enabled,
-                "providers":if enabled{json!(ManagementProvider::ALL)}else{json!([])}}),
+                "providers":providers}),
             );
         }
         if method == "createSession"
@@ -653,6 +692,33 @@ mod tests {
         assert!(status["live"].get("permissions").is_none());
         assert_eq!(status["record"]["nativeSessionBound"], true);
         assert!(status["record"].get("nativeSessionId").is_none());
+    }
+
+    #[tokio::test]
+    async fn management_mobile_lists_only_agents_that_can_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut actor = test_actor(&dir, HashMap::new(), HashMap::new()).await;
+        let program = |provider: ManagementProvider| {
+            dir.path().join(format!(
+                "{}{}",
+                provider.launch_preset().executable,
+                std::env::consts::EXE_SUFFIX
+            ))
+        };
+        let mut preferences = ManagementPreferences::default();
+        for provider in ManagementProvider::ALL {
+            preferences
+                .adapter_paths
+                .insert(provider, program(provider).display().to_string());
+        }
+        assert!(actor.installed_providers(1, &preferences).await.is_empty());
+        std::fs::write(program(ManagementProvider::Devin), b"").unwrap();
+        // Remembered until the preferences change.
+        assert!(actor.installed_providers(1, &preferences).await.is_empty());
+        assert_eq!(
+            actor.installed_providers(2, &preferences).await,
+            [ManagementProvider::Devin]
+        );
     }
 
     #[tokio::test]

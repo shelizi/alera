@@ -113,9 +113,13 @@ pub(super) fn introduced(folder: &Path, session: &str) {
 
 impl ManagementAgent {
     /// Closes the Agent of an idle conversation and forgets it once every
-    /// message is stored. False means it is still working or closing.
+    /// message is stored. False means it is still working or closing. The
+    /// provider session is given up, so it gets no time to save itself: some
+    /// adapters need nearly five seconds for that, and the Host waits here.
     pub(crate) async fn release(&mut self, id: &str) -> bool {
+        self.discard(id, true);
         if self.close_for_archive(id).is_err() {
+            self.discard(id, false);
             return false;
         }
         for _ in 0..100 {
@@ -135,6 +139,12 @@ impl ManagementAgent {
         }
         self.named.remove(id);
         true
+    }
+
+    fn discard(&self, id: &str, value: bool) {
+        if let Some(run) = self.named.get(id) {
+            state(&run.shared).discarded = value;
+        }
     }
 }
 
