@@ -28,6 +28,7 @@ ThemeData buildAleraDarkTheme() {
     error: AleraTokens.error,
     onError: AleraTokens.onError,
     outline: AleraTokens.border,
+    outlineVariant: AleraTokens.borderSubtle,
     onSurfaceVariant: AleraTokens.foregroundMuted,
   );
   final textTheme = base.textTheme

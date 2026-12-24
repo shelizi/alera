@@ -52,7 +52,7 @@ Future<List<ManagementSuggestion>?> findManagementChatFiles({
     for (final match in found)
       (
         insert: managementPathText(
-          p.joinAll([root, ...match.relativePath.split('/')]),
+          p.normalize(p.joinAll([root, ...match.relativePath.split('/')])),
         ),
         title: p.posix.basename(match.relativePath),
         detail: p.posix.dirname(match.relativePath) == '.'

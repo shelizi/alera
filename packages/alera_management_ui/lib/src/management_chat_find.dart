@@ -88,8 +88,16 @@ class ManagementFindBar extends StatelessWidget {
                   key: const ValueKey('management-find-input'),
                   controller: controller,
                   focusNode: focusNode,
-                  style: theme.textTheme.bodySmall,
-                  decoration: InputDecoration.collapsed(
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurface,
+                  ),
+                  // The bar is the frame; the theme would draw a second one.
+                  decoration: InputDecoration(
+                    isCollapsed: true,
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
                     hintText: managementText(context, 'Find in Chat'),
                   ),
                 ),

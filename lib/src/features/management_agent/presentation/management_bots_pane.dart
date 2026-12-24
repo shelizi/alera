@@ -8,6 +8,7 @@ import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_navigation.dart';
+import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
 import 'package:alera_management_ui/management_bots.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bot_avatar.dart';
@@ -43,6 +44,11 @@ class ManagementBotsPane extends ConsumerWidget {
     bool current() => identical(ref.read(runtimeHostClientProvider), host);
     return _ManagementBotsSection(
       key: ObjectKey(host),
+      visibleChat: ref.watch(
+        managementBotTabsProvider.select(
+          (state) => state.visible ? state.activeId : null,
+        ),
+      ),
       client: ManagementAgentClient(host.runtimeRequest),
       maxListHeight: maxListHeight,
       worktrees: worktrees,
@@ -80,6 +86,7 @@ class _ManagementBotsSection extends StatefulWidget {
   const _ManagementBotsSection({
     super.key,
     required this.client,
+    required this.visibleChat,
     required this.maxListHeight,
     required this.worktrees,
     required this.isCurrentWorktree,
@@ -90,6 +97,7 @@ class _ManagementBotsSection extends StatefulWidget {
   });
 
   final ManagementAgentClient client;
+  final String? visibleChat;
   final double maxListHeight;
   final List<ManagementBotWorktreeChoice> worktrees;
   final bool Function(ManagementBotWorktree) isCurrentWorktree;
@@ -117,6 +125,9 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
   String? _selectedBot;
   String? _selectedChat;
 
+  /// The chat on screen until the list names its Bot, as after a fork.
+  String? _unplacedChat;
+
   @override
   void initState() {
     super.initState();
@@ -135,9 +146,26 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(_ManagementBotsSection old) {
+    super.didUpdateWidget(old);
+    if (widget.visibleChat == old.visibleChat) return;
+    _selectedChat = _unplacedChat = widget.visibleChat;
+    _placeVisibleChat();
+  }
+
+  void _placeVisibleChat() {
+    final owner = _controller.bots
+        .where((bot) => bot.sessionIds.contains(_unplacedChat))
+        .firstOrNull;
+    if (owner == null) return;
+    _selectedBot = owner.id;
+    _unplacedChat = null;
+  }
+
   void _changed() {
     if (!mounted) return;
-    setState(() {});
+    setState(_placeVisibleChat);
     widget.onNamed({
       for (final bot in _controller.bots)
         for (final chat in bot.sessionIds) chat: _label(bot, chat),

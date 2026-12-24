@@ -67,7 +67,9 @@ Classic, the GPUI desktop and the paired phone follow the same rules. The phone 
 
 ## Changing the Agent of a chat
 
-**Change Agent** in the chat menu continues the same chat with another Agent. The visible history stays. The Host writes the earlier conversation to a file in the folder of the Bot, and the new Agent is pointed to it with the first message, so it reads what was said but does not take over the native session, model or mode of the previous Agent. A running reply has to finish or be stopped first.
+**Change Agent** in the chat menu continues the same chat with another Agent. The visible history stays. The Host writes the earlier conversation to a file in the folder of the Bot, and the new Agent is pointed to it with the first message, so it reads what was said but does not take over the native session, model or mode of the previous Agent. A running reply has to finish or be stopped first. The Agent button below the message box does the same in a Bot chat; it is off while the Agent works. In the Management Agent dock that button starts a new session instead.
+
+Tool calls an Agent makes for itself while it starts, such as its own startup hooks, are not shown in the chat.
 
 ## Schedules
 

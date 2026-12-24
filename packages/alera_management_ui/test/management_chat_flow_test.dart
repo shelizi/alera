@@ -30,7 +30,7 @@ class Host {
     'record': {
       'id': id,
       'title': 'Chat',
-      'provider': 'claude',
+      'provider': provider,
       'revision': 1,
       'pinned': false,
       'archived': false,
@@ -82,12 +82,29 @@ class Host {
     elapsed = null;
   }
 
+  String provider = 'claude';
+
   late final client = ManagementAgentClient.mobile((method, payload, _) async {
     requests.add((method.split('.').last, payload));
     switch (method.split('.').last) {
       case 'rewindSession':
         events.removeRange((payload['cursor'] as int) - 1, events.length);
         epoch++;
+        phase = 'stopped';
+        return view;
+      case 'preferences':
+        return {
+          'preferences': {'mcpEnabled': true, 'adapterPaths': <String, Object?>{}},
+        };
+      case 'providers':
+        return {
+          'items': [
+            for (final provider in ['claude', 'devin'])
+              {'provider': provider, 'available': true},
+          ],
+        };
+      case 'switchAgent':
+        provider = payload['provider'] as String;
         phase = 'stopped';
         return view;
       case 'forkBotSession':

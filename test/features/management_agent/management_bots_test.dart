@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_navigation.dart';
+import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
+import 'package:alera/src/features/management_agent/presentation/management_bot_row.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bots_pane.dart';
 import 'package:alera/src/features/projects/domain/project.dart';
@@ -345,6 +347,30 @@ void main() {
     expect(find.text('Home Chat'), findsOneWidget);
     // Conversations of others are never offered or shown.
     expect(find.text('Someone Else'), findsNothing);
+  });
+
+  testWidgets('the list marks the chat on screen, wherever it was opened', (
+    tester,
+  ) async {
+    final host = _Host();
+    await _pumpSection(tester, host, _MemoryStore(), ManagementBotNavigation());
+    await _menu(tester, _botRow, 'New Chat');
+    final chat = host.calls('createBotSession').single['managementSessionId'];
+    bool selected(Object? id) => tester
+        .widget<ManagementBotRow<Object?>>(
+          find.byKey(ValueKey('management-bot-session-$id')),
+        )
+        .selected;
+    expect(selected(chat), isTrue);
+    final tabs = ProviderScope.containerOf(
+      tester.element(_botRow),
+    ).read(managementBotTabsProvider.notifier);
+    tabs.open(oldId);
+    await tester.pumpAndSettle();
+    expect((selected(oldId), selected(chat)), (true, false));
+    tabs.showWorkspace();
+    await tester.pumpAndSettle();
+    expect(selected(oldId), isFalse);
   });
 
   testWidgets('an interrupted creation continues with the same chat', (

@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:flutter/material.dart';
@@ -270,6 +268,28 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('choosing an Agent keeps the chat and its messages', (
+    tester,
+  ) async {
+    final host = Host();
+    host.events.add({'kind': 'userPrompt', 'text': 'one'});
+    await tester.pumpWidget(chat(host));
+    await wait(tester);
+    await tester.tap(find.byKey(const ValueKey('management-quick-agent')));
+    await wait(tester);
+    await tester.tap(find.text('Devin').last);
+    await wait(tester, 1500);
+    expect(asked(host, 'switchAgent').single, {
+      'managementSessionId': id,
+      'expectedRevision': 1,
+      'provider': 'devin',
+    });
+    expect(asked(host, 'createSession'), isEmpty);
+    expect(find.text('Agent: Devin'), findsOneWidget);
+    expect(find.text('one'), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets('a fork opens with the message it left out', (tester) async {
     final host = Host();
     host.events.addAll([
@@ -314,6 +334,11 @@ void main() {
     await wait(tester, 1500);
     expect(find.text('question 119'), findsOneWidget);
     await tester.tap(input);
+    await tester.pump();
+    // A click beside the composer takes the focus from it, not from the chat.
+    await tester.tapAt(tester.getCenter(find.text('question 119')));
+    await tester.pump();
+    await tester.pump();
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
