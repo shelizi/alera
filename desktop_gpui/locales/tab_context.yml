@@ -428,3 +428,43 @@ _version: 2
   zh-TW: "已取消分割配置，已建立的終端機仍可使用"
   zh-CN: "已取消分割配置，已创建的终端仍可使用"
   ja: "分割をキャンセルしました。作成済みのターミナルは引き続き利用できます"
+"{name} changes":
+  en: "{name} changes"
+  zh-TW: "{name} 的變更"
+  zh-CN: "{name} 的更改"
+  ja: "{name} の変更"
+"{name} staged":
+  en: "{name} staged"
+  zh-TW: "{name} 已暫存"
+  zh-CN: "{name} 已暂存"
+  ja: "{name} ステージ済み"
+"{name} unstaged":
+  en: "{name} unstaged"
+  zh-TW: "{name} 未暫存"
+  zh-CN: "{name} 未暂存"
+  ja: "{name} 未ステージ"
+"{name} untracked":
+  en: "{name} untracked"
+  zh-TW: "{name} 未追蹤"
+  zh-CN: "{name} 未跟踪"
+  ja: "{name} 未追跡"
+"Close a diff tab before opening another one":
+  en: "Close a diff tab before opening another one"
+  zh-TW: "請先關閉一個差異分頁，再開啟新的分頁"
+  zh-CN: "请先关闭一个差异标签页，再打开新的标签页"
+  ja: "別の差分タブを開く前に、差分タブを 1 つ閉じてください"
+"This file has no changes here anymore.":
+  en: "This file has no changes here anymore."
+  zh-TW: "這個檔案在這裡已經沒有變更。"
+  zh-CN: "此文件在这里已没有更改。"
+  ja: "このファイルの変更はもうここにはありません。"
+"Cannot show these changes: {error}":
+  en: "Cannot show these changes: {error}"
+  zh-TW: "無法顯示這些變更：{error}"
+  zh-CN: "无法显示这些更改：{error}"
+  ja: "変更を表示できません: {error}"
+"Loading changes...":
+  en: "Loading changes..."
+  zh-TW: "正在載入變更..."
+  zh-CN: "正在加载更改..."
+  ja: "変更を読み込み中..."

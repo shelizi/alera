@@ -847,6 +847,12 @@ fn read_repository_file_diff(repo: &git2::Repository, relative: &Path, area: Git
         );
     }
     if area == GitChangeArea::Untracked {
+        // Git stores a link as its target path; what it points at is not read.
+        let entry = root.join(relative);
+        if fs::symlink_metadata(&entry).is_ok_and(|entry| entry.file_type().is_symlink()) {
+            let target = fs::read_link(&entry).map_err(|error| error.to_string())?;
+            return Ok(format!("Untracked (read-only): {}\n\u{2192} {}", relative.display(), target.display()));
+        }
         let canonical =
             dunce::canonicalize(root.join(relative)).map_err(|error| error.to_string())?;
         let canonical_root = dunce::canonicalize(root).map_err(|error| error.to_string())?;

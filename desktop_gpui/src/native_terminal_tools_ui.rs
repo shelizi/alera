@@ -61,7 +61,6 @@ impl Workbench {
             || self.mixed_panes.focused_pane() != pane
             || (pane == PaneSlot::Primary
                 && (self.center_git_conflict_visible()
-                    || self.center_git_diff_is_current()
                     || self.git_original_active
                     || self.explorer_preview_active))
         {

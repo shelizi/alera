@@ -103,6 +103,8 @@ impl Workbench {
     /// Checkout every Source Control row and action is relative to.
     pub(super) fn git_root(&self) -> &Path { self.git_repository.root() }
 
+    pub(super) fn workspace_git_root(&self) -> &Path { &self.git_repository.workspace_checkout }
+
     pub(super) fn has_git_repository(&self) -> bool { self.git_repository.active() }
 
     /// The selected nested repository, as Git Graph scopes name it.
@@ -212,7 +214,6 @@ impl Workbench {
         self.git_ai_prompt_loading = false;
         self.git_ai_auto_generate_after_preview = false;
         self.cancel_ai_commit_generation();
-        self.invalidate_git_file_diff_projection();
         self.close_center_git_conflict(cx);
         if self.git_branch_comparison.is_some() && !self.git_graph_compare_center { self.git_branch_comparison = None; }
         self.git_favorites_busy = false;

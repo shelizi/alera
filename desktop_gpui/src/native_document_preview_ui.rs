@@ -232,10 +232,6 @@ impl Workbench {
         if !self.model.open_native_document(path) {
             return false;
         }
-        self.center_git_diff_source = None;
-        self.center_git_diff_hunk = None;
-        self.center_git_diff_rows = Arc::new(Vec::new());
-        self.git_file_diff_paging = None;
         self.release_primary_center_overlays(PaneSlot::Primary);
         self.mixed_panes.focus_pane(PaneSlot::Primary);
         self.explorer_preview_active = true;

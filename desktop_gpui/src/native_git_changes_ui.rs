@@ -221,7 +221,19 @@ impl Workbench {
         // selection bar, which moves the row away from the pressed position,
         // and a menu that belongs to the row would not open.
         div().id("git-changes-menu-area").flex_1().min_h_0().w_full()
-            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.git_context_item = None))
+            .capture_any_mouse_down(cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
+                this.git_context_item = None;
+                // The first click may show the selection bar and move another row
+                // under the pointer, so a double click belongs to the first row.
+                if event.button == gpui::MouseButton::Left && event.click_count > 1 {
+                    if let Some(id) = this.git_clicked_diff {
+                        this.keep_preview_tab(&WorkbenchTabIdentity::GitWorkingDiff(id), cx);
+                        cx.stop_propagation();
+                    }
+                } else {
+                    this.git_clicked_diff = None;
+                }
+            }))
             .child(rows)
             .context_menu(move |menu, window, cx| {
                 let item = owner.upgrade().and_then(|view| view.read(cx).git_context_item.clone());
@@ -322,7 +334,6 @@ impl Workbench {
         let item = GitSidebarSelectionItem::File(change.clone());
         let visible = Arc::clone(&list.visible);
         let clicked = change.clone();
-        let open_path = path.clone();
         let tooltip = match &change.previous {
             Some(previous) => format!("{} → {path_label}", previous.to_string_lossy().replace('\\', "/")),
             None => path_label.clone(),
@@ -368,12 +379,10 @@ impl Workbench {
                 this.select_git_sidebar_item(GitSidebarSelectionItem::File(clicked.clone()), visible.as_ref(),
                     multi, !open_beside && modifiers.shift);
                 window.focus(&this.git_keyboard_focus, cx);
-                if open_beside {
-                    if this.open_file_beside(&open_path, window, cx) { this.persist_session(); }
-                } else if !multi && !modifiers.shift && clicked.submodule_worktree_only() {
+                if !multi && !modifiers.shift && clicked.submodule_worktree_only() {
                     this.toggle_git_submodule(&clicked, cx);
                 } else if !multi && !modifiers.shift {
-                    this.open_git_sidebar_file_diff(clicked.relative.clone(), clicked.area, cx);
+                    this.open_git_sidebar_file_diff(clicked.relative.clone(), clicked.area, event, cx);
                 }
                 cx.notify();
             }));
@@ -400,9 +409,9 @@ impl Workbench {
             .child(explorer_file_icon_element(&name, false, false, 15.0, MUTED))
             .child(div().flex_1().min_w_0().truncate().child(highlighted_name(path_label, &list.filter)))
             .child(div().w(px(12.0)).flex_shrink_0().flex().justify_center().text_color(rgb(color)).child(letter))
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
                 if this.workspace_generation == generation && change.area != GitChangeArea::Conflicts {
-                    this.open_git_sidebar_file_diff(change.relative.clone(), change.area, cx);
+                    this.open_git_sidebar_file_diff(change.relative.clone(), change.area, event, cx);
                 }
             }))
             .into_any_element()

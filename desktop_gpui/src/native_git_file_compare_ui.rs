@@ -636,12 +636,11 @@ impl Workbench {
         let identity = WorkbenchTabIdentity::GitFileCompare(id);
         self.active_git_compare_tab = Some(id);
         self.active_branch_range_tab = None;
+        self.active_working_diff = None;
         self.active_pinned_conflict = None;
         self.git_graph_center_open = false;
         self.git_original_active = false;
         self.explorer_preview_active = false;
-        self.center_git_diff_source = None;
-        self.center_git_diff_hunk = None;
         self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
         self.center_git_conflict = None;
         self.sync_mixed_tabs(cx);

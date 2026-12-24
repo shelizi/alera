@@ -42,6 +42,7 @@ pub mod git_committed_preview_cache;
 pub mod git_committed_preview_queue;
 pub mod git_comparison_discovery;
 pub mod git_compare_tabs;
+pub mod git_working_diff_tabs;
 pub mod git_conflict_compare;
 pub mod git_external_open;
 pub mod git_file_interop;

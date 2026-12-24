@@ -322,7 +322,7 @@ impl Workbench {
                     .child(icon(UiIcon::External, 13., MUTED))
                     .child(label_small(MUTED).child(tr(self.settings_menu_locale, "Open All Changes")))
                     .on_click(cx.listener(move |view, event: &gpui::ClickEvent, _, cx| {
-                        view.open_commit_tab(oid.clone(), subject.clone(), view.git_scope(), None, Self::is_open_beside_modifier(&event.modifiers()), cx);
+                        view.open_commit_tab(oid.clone(), subject.clone(), view.git_scope(), None, false, Self::is_open_beside_modifier(&event.modifiers()), cx);
                     }))
                     .into_any_element()
             }),
@@ -420,7 +420,7 @@ impl Workbench {
             .child(label_small(color).w(px(12.)).flex_shrink_0().text_center().child(letter))
             .on_click(cx.listener(move |view, event: &gpui::ClickEvent, _, cx| {
                 let beside = Self::is_open_beside_modifier(&event.modifiers());
-                view.open_commit_tab(oid.clone(), subject.clone(), view.git_scope(), Some(path.clone()), beside, cx);
+                view.open_commit_tab(oid.clone(), subject.clone(), view.git_scope(), Some(path.clone()), beside || event.click_count() < 2, beside, cx);
             }))
             .context_menu(menu)
             .into_any_element())

@@ -1,6 +1,6 @@
 //! Lazy, read-only workspace tree for the native GPUI Explorer.
 //! The UI owns selection; this model owns expansion and safe visible rows.
-use crate::explorer_visibility::{ExplorerVisibility, ExplorerVisibilityOptions};
+use crate::explorer_visibility::{DirectoryContents, ExplorerVisibility, ExplorerVisibilityOptions};
 #[cfg(test)]
 use alera_core::workspace_files::desktop_listing::sort_desktop_directory_entries;
 #[cfg(test)]
@@ -369,12 +369,13 @@ impl WorkspaceTree {
         fs::metadata(candidate)
     }
 
-    /// Git and worktree metadata are never listed, so they do not count.
-    fn has_children(&self, relative: &Path) -> bool {
-        if let Some(known) = self.known_children.get(relative) { return *known; }
-        fs::read_dir(self.root.join(relative)).is_ok_and(|entries| {
-            entries.flatten().any(|entry| !matches!(entry.file_name().to_str(), Some(".git" | ".worktrees")))
-        })
+    /// None when the folder only holds ignored files and is not listed.
+    fn has_children(&self, relative: &Path) -> Option<bool> {
+        if let Some(known) = self.known_children.get(relative) { return Some(*known); }
+        match self.visibility.directory_contents(&self.root.join(relative)) {
+            DirectoryContents::IgnoredOnly => None,
+            contents => Some(contents == DirectoryContents::Listable),
+        }
     }
 
     fn load_children(
@@ -431,7 +432,7 @@ impl WorkspaceTree {
             );
             let expanded = is_directory && self.expanded.contains(&path);
             let recurse = expanded.then(|| path.clone());
-            let has_children = is_directory && self.has_children(&path);
+            let Some(has_children) = (if is_directory { self.has_children(&path) } else { Some(false) }) else { continue; };
             rows.push(TreeRow {
                 relative_path: path,
                 name,
@@ -530,7 +531,7 @@ mod tests {
                     is_directory,
                     expanded,
                     is_symlink: false,
-                    has_children: is_directory && self.has_children(&path),
+                    has_children: is_directory && self.has_children(&path).unwrap_or_default(),
                 });
                 if expanded {
                     self.load_children_before_deferred_paths(&path, depth + 1, rows, truncated)?;
@@ -589,7 +590,7 @@ mod tests {
                 );
                 let expanded = is_directory && self.expanded.contains(&path);
                 let recurse = expanded.then(|| path.clone());
-                let has_children = is_directory && self.has_children(&path);
+                let has_children = is_directory && self.has_children(&path).unwrap_or_default();
                 rows.push(TreeRow {
                     relative_path: path,
                     name,
@@ -664,7 +665,7 @@ mod tests {
                 );
                 let expanded = is_directory && self.expanded.contains(&path);
                 let recurse = expanded.then(|| path.clone());
-                let has_children = is_directory && self.has_children(&path);
+                let has_children = is_directory && self.has_children(&path).unwrap_or_default();
                 rows.push(TreeRow {
                     relative_path: path,
                     name,
@@ -748,7 +749,7 @@ mod tests {
                 );
                 let expanded = is_directory && self.expanded.contains(&path);
                 let recurse = expanded.then(|| path.clone());
-                let has_children = is_directory && self.has_children(&path);
+                let has_children = is_directory && self.has_children(&path).unwrap_or_default();
                 rows.push(TreeRow {
                     relative_path: path,
                     name,
@@ -1330,5 +1331,26 @@ mod tests {
         assert!(!children(&tree, "inner"));
         tree.refresh().unwrap();
         assert!(children(&tree, "empty"));
+    }
+
+    #[test]
+    fn a_folder_with_only_ignored_files_is_left_out_until_ignored_files_are_shown() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        git2::Repository::init(root).unwrap();
+        fs::write(root.join(".gitignore"), "*.log\n").unwrap();
+        for folder in ["logs/deep", "mixed", "empty", "holds_empty/inner"] { fs::create_dir_all(root.join(folder)).unwrap(); }
+        fs::write(root.join("logs/a.log"), "x").unwrap();
+        fs::write(root.join("logs/deep/b.log"), "x").unwrap();
+        fs::write(root.join("mixed/a.log"), "x").unwrap();
+        fs::write(root.join("mixed/a.txt"), "x").unwrap();
+        let folders = |show_ignored: bool| {
+            let options = ExplorerVisibilityOptions { show_ignored, show_hidden: true };
+            WorkspaceTree::new_with_options(root, options).unwrap().rows().iter()
+                .filter(|row| row.is_directory).map(|row| (row.name.clone(), row.has_children)).collect::<Vec<_>>()
+        };
+        let row = |name: &str, children: bool| (name.to_owned(), children);
+        assert_eq!(folders(false), [row("empty", false), row("holds_empty", true), row("mixed", true)]);
+        assert_eq!(folders(true), [row("empty", false), row("holds_empty", true), row("logs", true), row("mixed", true)]);
     }
 }

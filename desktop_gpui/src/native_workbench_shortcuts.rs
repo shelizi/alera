@@ -155,7 +155,6 @@ impl Workbench {
     pub(super) fn exposed_legacy_preview_ticket(&self) -> Option<u64> {
         if (!self.explorer_preview_active && !self.mixed_tabs.entries().is_empty())
             || self.git_original_active
-            || self.center_git_diff_source.is_some()
             || self.center_git_conflict.is_some()
         {
             return None;
@@ -560,6 +559,7 @@ impl Workbench {
                 Some(
                     WorkbenchTabIdentity::GitHistory
                         | WorkbenchTabIdentity::GitFileCompare(_)
+                        | WorkbenchTabIdentity::GitWorkingDiff(_)
                         | WorkbenchTabIdentity::GitBranchCompare(_)
                         | WorkbenchTabIdentity::GitConflictCompare(_)
                 )
@@ -571,10 +571,6 @@ impl Workbench {
                         self.close_git_original_tab(instance, cx);
                         return;
                     }
-                }
-                if self.center_git_diff_is_current() {
-                    self.close_center_git_diff(cx);
-                    return;
                 }
                 if self.explorer_preview_active || self.mixed_tabs.entries().is_empty() {
                     if let Some(index) = self.model.active_tab() {

@@ -41,14 +41,17 @@ impl GitActions {
 
     fn discardable_untracked(&self, paths: &[PathBuf]) -> Result<BTreeSet<PathBuf>, String> {
         let mut unique = BTreeSet::new();
+        let index = self.repo.index().map_err(|error| error.to_string())?;
         for path in paths {
-            let path = self.relative(path, false)?;
+            // A link is discarded as itself and never followed.
+            let link = std::fs::symlink_metadata(self.root.join(path)).is_ok_and(|entry| entry.file_type().is_symlink());
+            let path = if link { self.index_relative(path, &index)? } else { self.relative(path, false)? };
             let status = self.repo.status_file(&path).map_err(|error| error.to_string())?;
             if status != Status::WT_NEW {
                 return Err(format!("{} is no longer untracked; refresh Source Control", path.display()));
             }
             let metadata = std::fs::symlink_metadata(self.root.join(&path)).map_err(|error| error.to_string())?;
-            if !metadata.file_type().is_file() {
+            if !metadata.file_type().is_file() && !metadata.file_type().is_symlink() {
                 return Err(format!("{} is not a regular file", path.display()));
             }
             unique.insert(path);
@@ -109,6 +112,26 @@ mod tests {
         assert_eq!(fs::read_to_string(root.join("tracked.txt")).unwrap(), "new\n");
         assert_eq!(actions.discard_changes(&["tracked.txt".into()], &[]).unwrap(), 1);
         assert_eq!(fs::read_to_string(root.join("tracked.txt")).unwrap(), "old\n");
+    }
+
+    /// Only the check runs here: a test must not fill the user's trash.
+    #[test]
+    fn an_untracked_link_can_be_discarded_but_nothing_behind_it() {
+        let (_dir, root, _repo) = repository();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("file.txt"), "x").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(outside.path(), root.join("link")).unwrap();
+        #[cfg(windows)]
+        assert!(std::process::Command::new("cmd").args(["/d", "/c", "mklink", "/J"])
+            .arg(root.join("link")).arg(outside.path()).output().unwrap().status.success());
+        let actions = GitActions::open(&root).unwrap();
+        let shown = crate::git_inspect::read_file_diff_page_for_area(
+            &root, std::path::Path::new("link"), crate::git_inspect::GitChangeArea::Untracked, 0).unwrap();
+        assert!(shown.text.contains('\u{2192}'), "{shown:?}");
+        assert_eq!(actions.discardable_untracked(&["link".into()]).unwrap().len(), 1);
+        assert!(actions.discardable_untracked(&["link/file.txt".into()]).is_err());
+        assert!(actions.discardable_untracked(&["../outside".into()]).is_err());
     }
 
     #[test]

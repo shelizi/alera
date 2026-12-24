@@ -138,8 +138,6 @@ impl Workbench {
         self.agent_navigation.cancel();
         self.mixed_tab_context = None;
         if self.mixed_panes.tabs_in(PaneSlot::Primary).contains(&id) {
-            self.center_git_diff_source = None;
-            self.center_git_diff_hunk = None;
             self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
             self.center_git_conflict = None;
         }
@@ -177,14 +175,13 @@ impl Workbench {
         }
         self.agent_navigation.cancel();
         self.mixed_tab_context = None;
-        self.center_git_diff_source = None;
-        self.center_git_diff_hunk = None;
         self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
         self.center_git_conflict = None;
         self.git_graph_center_open = false;
         self.active_pinned_conflict = None;
         self.active_git_compare_tab = None;
         self.active_branch_range_tab = None;
+        self.active_working_diff = None;
         self.focus_git_original_tab(instance, cx);
         if !self.git_original_active
             || self

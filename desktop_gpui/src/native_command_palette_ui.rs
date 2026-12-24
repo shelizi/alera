@@ -93,7 +93,6 @@ impl Workbench {
                 .flatten(),
             obscured_primary: self.center_git_conflict_visible()
                 || self.git_original_active
-                || self.center_git_diff_is_current()
                 || self.explorer_preview_active,
         }
     }

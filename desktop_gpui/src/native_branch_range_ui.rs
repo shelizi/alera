@@ -53,6 +53,8 @@ fn compared_file_index(snapshot: &BranchFileComparison, path: &Path) -> Option<u
 
 pub(super) struct NativeBranchRangeTab {
     pub instance: u64,
+    /// Replaced by the next preview of its pane until it is kept.
+    pub(super) preview: bool,
     source: ComparisonSource,
     /// File to show once the inventory arrives; None shows every file.
     pending_file: Option<PathBuf>,
@@ -390,12 +392,18 @@ impl Workbench {
     /// Show one commit's changes in its own tab, as Classic does. A commit
     /// that is already open is focused instead of loaded again.
     pub(super) fn open_commit_tab(
-        &mut self, oid: String, subject: String, scope: Option<String>, file: Option<PathBuf>, beside: bool, cx: &mut Context<Self>,
+        &mut self, oid: String, subject: String, scope: Option<String>, file: Option<PathBuf>, preview: bool, beside: bool, cx: &mut Context<Self>,
     ) {
+        let pane = match (self.mixed_panes.focused_pane(), beside) {
+            (PaneSlot::Primary, true) | (PaneSlot::Secondary, false) => PaneSlot::Secondary,
+            _ => PaneSlot::Primary,
+        };
         let existing = self.git_branch_range_tabs.iter()
             .find(|tab| matches!(&tab.source, ComparisonSource::Commit { oid: open, scope: at, .. } if *open == oid && *at == scope))
             .map(|tab| tab.instance);
+        let previous = (preview && existing.is_none()).then(|| self.preview_tab_in(pane)).flatten();
         let instance = if let Some(instance) = existing {
+            if !preview { self.keep_preview_tab(&WorkbenchTabIdentity::GitBranchCompare(instance), cx); }
             self.focus_comparison_tab(instance, cx);
             self.show_commit_tab_file(instance, file, cx);
             instance
@@ -411,33 +419,27 @@ impl Workbench {
             }
             let source = ComparisonSource::Commit { oid, subject, scope: scope.clone() };
             let Some(instance) = self.start_comparison_tab(source, scope, file, None, cx) else { return; };
+            if let Some(tab) = self.git_branch_range_tabs.iter_mut().find(|tab| tab.instance == instance) { tab.preview = preview; }
             instance
         };
-        if beside { self.move_non_editor_tab_beside(&WorkbenchTabIdentity::GitBranchCompare(instance), cx); }
+        let identity = WorkbenchTabIdentity::GitBranchCompare(instance);
+        if existing.is_none() && pane == PaneSlot::Secondary && self.mixed_panes.has_secondary() {
+            self.mixed_panes.move_to(&identity, pane);
+            self.mixed_panes.activate(&identity);
+        }
+        if beside && !self.mixed_panes.tabs_in(pane).contains(&identity) { self.move_non_editor_tab_beside(&identity, cx); }
+        if let Some(previous) = previous { self.close_mixed_tab(&previous, cx); }
+        self.save_mixed_pane_layout(cx);
         cx.notify();
     }
 
     fn focus_comparison_tab(&mut self, instance: u64, cx: &mut Context<Self>) {
-        self.clear_dashboard_popup_state();
-        self.global_agent_maximized = false;
-        self.global_agent_history_open = false;
-        self.agent_navigation.cancel();
-        self.active_git_compare_tab = None;
-        self.active_pinned_conflict = None;
-        self.active_branch_range_tab = Some(instance);
-        self.git_graph_center_open = false;
-        self.git_original_active = false;
-        self.explorer_preview_active = false;
-        self.center_git_diff_source = None;
-        self.center_git_diff_hunk = None;
-        self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
-        self.center_git_conflict = None;
-        self.clear_terminal_text_inputs(cx);
-        self.sync_mixed_tabs(cx);
         let identity = WorkbenchTabIdentity::GitBranchCompare(instance);
-        self.mixed_tabs.select(&identity);
-        self.mixed_tabs.set_pinned(&identity, true);
-        self.mixed_panes.activate(&identity);
+        self.reveal_git_tab(&identity, cx);
+        // Commits open like files do. Only a branch comparison starts pinned.
+        if self.git_branch_range_tabs.iter().any(|tab| tab.instance == instance && !tab.source.is_commit()) {
+            self.mixed_tabs.set_pinned(&identity, true);
+        }
         self.save_mixed_pane_layout(cx);
     }
 
@@ -467,7 +469,7 @@ impl Workbench {
         let generation = self.workspace_generation;
         let file_filter=InlineComparedFileFilter::new(self.settings_menu_locale,cx);
         self.git_branch_range_tabs.push(NativeBranchRangeTab {
-            instance, source: source.clone(), pending_file: file, root: None, snapshot: None,
+            instance, preview: false, source: source.clone(), pending_file: file, root: None, snapshot: None,
             loading: true, error: None, show_all: false, selected: None, file_request: 0, file_loading: false,
             file_error: None, patch: Arc::new(CenterBranchPatch::default()),
             text: None, full: false, split: false, preview_queue: Default::default(), preview_cache: Default::default(),
@@ -769,7 +771,6 @@ impl Workbench {
                         view.explorer_preview_active = false;
                         view.center_git_conflict_request = view.center_git_conflict_request.wrapping_add(1);
                         view.center_git_conflict = None;
-                        view.center_git_diff_source = None;
                         view.center_view = CenterView::Editor;
                         view.mixed_panes.focus_pane(PaneSlot::Primary);
                         view.model.set_status("Opened immutable merge-base original");

@@ -112,6 +112,34 @@ impl SavedWorkbenchHostTab {
     }
 }
 
+/// One open worktree diff. No path means every change of the repository, and
+/// no area means a file's staged and unstaged changes together.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedGitDiffTab {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub area: Option<String>,
+    #[serde(skip_serializing_if = "is_false")]
+    pub preview: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub secondary: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub pinned: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub active: bool,
+}
+
+impl SavedGitDiffTab {
+    fn valid(&self) -> bool {
+        [&self.repository, &self.path, &self.area].into_iter().flatten()
+            .all(|value| !value.is_empty() && value.len() <= 1024 && !value.chars().any(char::is_control))
+    }
+}
+
 /// Versioned on-disk snapshot of the two-pane workbench layout.
 ///
 /// Editor references are opaque caller-supplied keys; Host references are
@@ -183,6 +211,9 @@ pub struct SavedWorkbenchLayoutV1 {
     /// Inert exact merge-target ref (not a revspec or Git authorization).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git_history_tab_merged_target_ref: Option<String>,
+    /// Open worktree diffs. Paths are names to look up again, never contents.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub git_diff_tabs: Vec<SavedGitDiffTab>,
 }
 
 impl SavedWorkbenchLayoutV1 {
@@ -278,10 +309,13 @@ impl SavedWorkbenchLayoutV1 {
             .secondary_active_editor
             .clone()
             .filter(|key| secondary_editors.contains(key));
+        let git_diff_tabs: Vec<_> = self.git_diff_tabs.iter().filter(|tab| tab.valid())
+            .take(crate::git_working_diff_tabs::MAX_WORKING_DIFF_TABS).cloned().collect();
         let focused_pane = match self.focused_pane {
             SavedWorkbenchPane::Secondary
                 if secondary_editors.is_empty()
                     && secondary_hosts.is_empty()
+                    && !(self.split_enabled && git_diff_tabs.iter().any(|tab| tab.secondary))
                     && !(self.git_history_tab_open
                         && self.split_enabled
                         && self.git_history_tab_secondary) =>
@@ -298,6 +332,7 @@ impl SavedWorkbenchLayoutV1 {
                 && primary_preview_key_is_safe(key)
         });
         Self {
+            git_diff_tabs,
             version: self.version,
             split_enabled: self.split_enabled,
             axis: self.axis,
@@ -457,6 +492,7 @@ mod tests {
 
     fn sample() -> SavedWorkbenchLayoutV1 {
         SavedWorkbenchLayoutV1 {
+            git_diff_tabs: Vec::new(),
             version: WORKBENCH_LAYOUT_VERSION,
             split_enabled: true,
             axis: SavedWorkbenchAxis::Vertical,
@@ -572,6 +608,24 @@ mod tests {
             .unwrap()
             .pinned_hosts
             .is_empty());
+    }
+
+    #[test]
+    fn git_diff_tabs_roundtrip_and_older_layouts_have_none() {
+        let mut saved = sample();
+        assert!(!saved.to_json().unwrap().contains("git_diff_tabs"));
+        saved.secondary_editors.clear();
+        saved.secondary_active_editor = None;
+        let staged = SavedGitDiffTab {
+            path: Some("src/a.rs".into()), area: Some("staged".into()), secondary: true, active: true, ..Default::default()
+        };
+        let all = SavedGitDiffTab { repository: Some("tools/nested".into()), preview: true, ..Default::default() };
+        let broken = SavedGitDiffTab { path: Some("a\nb".into()), ..Default::default() };
+        saved.git_diff_tabs = vec![staged.clone(), broken, all.clone()];
+        let restored = SavedWorkbenchLayoutV1::from_json(&saved.to_json().unwrap()).unwrap();
+        assert_eq!(restored.git_diff_tabs, [staged, all]);
+        // The diff alone is reason enough to keep the second pane focused.
+        assert_eq!(restored.focused_pane, SavedWorkbenchPane::Secondary);
     }
 
     #[test]

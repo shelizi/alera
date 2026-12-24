@@ -543,7 +543,7 @@ impl Workbench {
             let file=self.git_history_options.file_path.as_deref().map(PathBuf::from);
             let scope=self.git_history_options.git_diff_root.clone();
             let beside=Self::is_open_beside_modifier(&modifiers);
-            self.open_commit_tab(oid,subject,scope,file,beside,cx);return;
+            self.open_commit_tab(oid,subject,scope,file,false,beside,cx);return;
         }
         if let Some(anchor)=self.current_graph_range_anchor(cx).cloned(){
             if anchor.oid==oid{return;}

@@ -827,7 +827,7 @@ impl Workbench {
         let page_patch = patch.clone();
         let full_selected = !show_all && (full || full_loading);
         let split_available = ready && (full || patch.projection.split_rows.is_some());
-        let (reading_bar, reading_body) = if ready { self.center_reading_ui(true,cx) } else { (None,None) };
+        let (reading_bar, reading_body) = if ready { self.center_reading_ui(cx) } else { (None,None) };
         let reading_visible = reading_body.is_some();
         let shared_patch = if ready && !reading_visible {
             self.render_committed_projection(&patch, full, split, owner, !inline_files, window, cx)

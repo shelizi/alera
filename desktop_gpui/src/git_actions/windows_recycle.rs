@@ -54,7 +54,8 @@ impl Drop for ComApartment {
 
 fn recycle_on_sta(path: &Path, allow_folder: bool) -> Result<(), String> {
     let kind = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?.file_type();
-    if !kind.is_file() && !(allow_folder && kind.is_dir()) {
+    // A link is moved as itself: without recursion its target stays untouched.
+    if !kind.is_file() && !kind.is_symlink() && !(allow_folder && kind.is_dir()) {
         return Err("Recycle target is no longer a regular file".into());
     }
     let mut name: Vec<u16> = path.as_os_str().encode_wide().collect();
@@ -104,6 +105,22 @@ mod tests {
         std::fs::write(&path, b"Alera synthetic recycle acceptance fixture").unwrap();
         recycle(&path, false).expect("Windows must confirm the recycled fixture");
         assert!(!path.exists(), "Confirmed recycled fixture still exists");
+    }
+
+    #[test]
+    #[ignore = "requires an interactive Windows Shell with Recycle Bin enabled"]
+    fn actual_windows_recycle_of_a_junction_keeps_its_target() {
+        let dir = tempfile::Builder::new().prefix("alera-recycle-fixture-").tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        let (target, link) = (root.join("target"), root.join("synthetic-recycle-link"));
+        std::fs::create_dir(&target).unwrap();
+        std::fs::write(target.join("keep.txt"), b"keep").unwrap();
+        // Junctions need no privilege, unlike symbolic links.
+        assert!(std::process::Command::new("cmd").args(["/d", "/c", "mklink", "/J"]).arg(&link).arg(&target)
+            .output().unwrap().status.success());
+        recycle(&link, false).expect("Windows must confirm the recycled link");
+        assert!(std::fs::symlink_metadata(&link).is_err());
+        assert_eq!(std::fs::read(target.join("keep.txt")).unwrap(), b"keep");
     }
 
     #[test]

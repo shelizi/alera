@@ -4,7 +4,7 @@ mod native_action_dialog_ui;
 mod native_agent_context_ui;
 mod native_agent_quota_ui;
 mod native_resource_ui;
-mod native_center_git_diff_ui;
+mod native_working_diff_ui;
 mod native_components;
 mod native_file_icons;
 mod native_explorer_files_ui;
@@ -159,6 +159,7 @@ use alera_gpui_desktop::git_branch_compare::{
     CompareDirection, ComparisonBasis,
 };
 use alera_gpui_desktop::git_compare_tabs::GitFileCompareTabs;
+use alera_gpui_desktop::git_working_diff_tabs::WorkingDiffTabs;
 use alera_gpui_desktop::git_comparison_discovery::{ComparisonIntent, DiscoveryQueue, DiscoveryRequest};
 use alera_gpui_desktop::git_file_interop::{preferred_visible_selection, selected_worktree_paths};
 use alera_gpui_desktop::git_graph_render::{GraphViewportProjection, GraphViewportEntry, PreparedGitGraph, PreparedGitGraphRow};
@@ -171,9 +172,8 @@ use alera_gpui_desktop::git_history::{
     MAX_HISTORY_PAGE,
 };
 use alera_gpui_desktop::git_inspect::{
-    status_first_primary_action, git_history_file_filter, read_all_changes_diff, read_file_diff,
-    read_file_diff_for_area, read_git_original_for_area, GitChangeArea, GitPrimaryAction,
-    GitRefreshGate, GitSnapshot, GitMetadataQueue, GitMetadataRead, MAX_CHANGES, ALL_CHANGES_PREVIEW_PATH,
+    status_first_primary_action, git_history_file_filter, read_all_changes_diff, GitChangeArea, GitPrimaryAction,
+    GitRefreshGate, GitSnapshot, GitMetadataQueue, GitMetadataRead, MAX_CHANGES,
 };
 use alera_gpui_desktop::git_inspect::{read_file_diff_page, read_file_diff_page_for_area};
 use alera_gpui_desktop::git_original_tabs::GitOriginalTabs;
@@ -779,6 +779,7 @@ enum MixedContextAction {
     CompareLatestRevision,
     CompareWithBranch,
     Focus,
+    KeepOpen,
     TogglePin,
     Close,
     CloseOthers,
@@ -886,20 +887,6 @@ struct SidebarResizeDrag {
     side: SidebarResizeSide,
     start_x: f32,
     start_width: f32,
-}
-
-/// File-patch-only navigation. History/branch compare previews must never
-/// inherit a file's paging cursor, and pages are replaced, not concatenated.
-#[derive(Clone)]
-struct GitFileDiffPaging {
-    relative: PathBuf,
-    area: Option<GitChangeArea>,
-    /// Stable for this exact file AND status area, even as each request increments
-    /// git_diff_request. Re-selecting the same filename gets a fresh identity.
-    source_ticket: u64,
-    start_line: usize,
-    next_line: Option<usize>,
-    previous_starts: Vec<usize>,
 }
 
 /// Editable Worktree copy row owned by the explicit Project Settings form.
@@ -1134,6 +1121,9 @@ struct Workbench {
     /// Branch deletion that ran without force, and whether Git refused it.
     git_force_delete_pending: Option<(GraphCommitTarget, String, bool)>,
     git_context_item: Option<GitSidebarSelectionItem>,
+    git_clicked_diff: Option<u64>,
+    /// Scroll position of each pane's tab strip and the tab it last revealed.
+    tab_strips: [(gpui::ScrollHandle, Option<(WorkbenchTabIdentity, usize, gpui::Pixels)>); 2],
     git_filter_input: Entity<QuickOpenInput>,
     git_graph_search_input: Entity<QuickOpenInput>,
     git_branch_picker_input: Entity<QuickOpenInput>,
@@ -1194,7 +1184,6 @@ struct Workbench {
     git_diff_request: u64,
     git_reading: native_branch_range_ui::reading_ui::Reading,
     git_reading_reopen: native_branch_range_ui::reading_ui::ReadingReopenCache,
-    git_file_diff_paging: Option<GitFileDiffPaging>,
     git_file_compare_ticket: u64,
     git_file_compare_result: Option<(
         u64,
@@ -1215,6 +1204,9 @@ struct Workbench {
     /// Opt-in, immutable mixed workbench comparison tabs. No editor buffers
     /// or Host PTY ownership is delegated to this view-only store.
     git_compare_tabs: GitFileCompareTabs,
+    working_diffs: WorkingDiffTabs<native_working_diff_ui::WorkingDiffView>,
+    active_working_diff: Option<u64>,
+    working_diff_request: u64,
     git_compare_find: HashMap<native_git_compare_viewport::CompareViewportOwner, native_git_compare_find_ui::CompareFindUi>,
     git_compare_viewports: HashMap<
         native_git_compare_viewport::CompareViewportKey,
@@ -1228,14 +1220,6 @@ struct Workbench {
     next_branch_range_id: u64,
     git_branch_range_draft: Option<native_branch_range_ui::BranchRangeDraft>,
     git_committed_file_picker: Option<std::rc::Rc<native_git_graph_compare_ui::CommittedFilePicker>>,
-    /// A temporary, read-only center projection; never owns or replaces an
-    /// Editor buffer, mixed tab or Host Terminal session.
-    center_git_diff_source: Option<native_action_dialog_ui::GitDialogFileSource>,
-    center_git_diff_scroll: UniformListScrollHandle,
-    center_git_diff_hunk: Option<usize>,
-    /// Parsed once on each bounded Git page response, shared with visible
-    /// virtual-list renders while Terminal/Host UI events keep arriving.
-    center_git_diff_rows: Arc<Vec<native_center_git_diff_ui::CenterGitDiffRow>>,
     /// Temporary three-way snapshot from unresolved stages or a planned merge.
     /// It never owns an EditorDocument or exposes Git mutation controls.
     center_git_conflict: Option<native_git_conflict_ui::CenterConflictPreview>,
@@ -1626,13 +1610,8 @@ impl Workbench {
     /// center Git projection. The read-only Original tab and dirty documents
     /// retain ownership of their data; secondary tabs keep the primary view.
     fn release_primary_center_overlays(&mut self, pane: PaneSlot) {
-        native_center_git_diff_ui::release_primary_center_overlays_for_navigation(
-            pane,
-            &mut self.center_git_diff_source,
-            &mut self.center_git_diff_hunk,
-            &mut self.git_original_active,
-        );
         if pane == PaneSlot::Primary {
+            self.git_original_active = false;
             self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
             self.center_git_conflict = None;
         }
@@ -1944,7 +1923,10 @@ impl Workbench {
                         let relative = relative.to_path_buf();
                         self.right_sidebar_view = RightSidebarView::Git;
                         self.save_sidebar_layout(cx);
-                        self.preview_git_change(relative, None, false, cx);
+                        self.open_working_diff(
+                            alera_gpui_desktop::git_working_diff_tabs::WorkingDiffTarget::File { relative, area: None },
+                            false, false, cx,
+                        );
                     }
                 }
             }
@@ -2106,6 +2088,7 @@ impl Workbench {
         }
         self.active_git_compare_tab = None;
         self.active_branch_range_tab = None;
+        self.active_working_diff = None;
         self.mixed_panes.activate(&WorkbenchTabIdentity::Editor {
             editor_epoch: self.editor_epoch,
             instance,
@@ -2398,6 +2381,7 @@ impl Workbench {
                         self.model.release_path(&path);
                         self.active_git_compare_tab = None;
                         self.active_branch_range_tab = None;
+                        self.active_working_diff = None;
                         self.git_original_active = false;
                         self.git_graph_center_open = false;
                         self.explorer_preview_active = false;
@@ -3102,6 +3086,7 @@ impl Workbench {
         self.git_selected_changes.retain(|row| rows.contains(row));
         self.git_snapshot = Some(snapshot);
         self.refresh_submodule_rows(cx);
+        self.refresh_visible_working_diffs(cx);
     }
 
     /// A workspace in a subfolder shows and changes only its own files.
@@ -3986,10 +3971,6 @@ impl Workbench {
         self.reset_center_branch_patch();
         self.git_graph_compare_scope = scope.clone();
         self.git_graph_compare_files_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
-        self.git_file_diff_paging = None;
-        self.center_git_diff_source = None;
-        self.center_git_diff_hunk = None;
-        self.center_git_diff_rows = Arc::new(Vec::new());
         self.git_diff = None;
         self.git_diff_loading = true;
         let request = DiscoveryRequest::new(generation, ticket, root, scope, intent);
@@ -4234,80 +4215,6 @@ impl Workbench {
         }
     }
 
-    /// Reopen a fresh, bounded, read-only all-area patch in the virtual center
-    /// Diff instead of silently staging or editing any Source Control file.
-    fn open_git_all_changes_diff(&mut self, cx: &mut Context<Self>) {
-        if self.git_action_busy {
-            return;
-        }
-        if self.git_loading || self.git_snapshot.is_none() {
-            self.git_action_status = "Load Source Control before opening All Changes".into();
-            cx.notify();
-            return;
-        }
-        self.advance_git_diff_request();
-        let ticket = self.git_diff_request;
-        let generation = self.workspace_generation;
-        let root = self.git_root().to_path_buf();
-        let relative = PathBuf::from(ALL_CHANGES_PREVIEW_PATH);
-        self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
-        self.center_git_conflict = None;
-        self.git_file_diff_paging = Some(GitFileDiffPaging {
-            relative: relative.clone(),
-            area: None,
-            source_ticket: ticket,
-            start_line: 0,
-            next_line: None,
-            previous_starts: Vec::new(),
-        });
-        self.center_git_diff_source = Some(native_action_dialog_ui::GitDialogFileSource {
-            workspace_generation: generation,
-            source_ticket: ticket,
-            relative,
-            area: None,
-        });
-        self.git_original_active = false;
-        self.center_git_diff_hunk = None;
-        self.center_git_diff_rows = Arc::new(Vec::new());
-        self.center_git_diff_scroll
-            .scroll_to_item(0, gpui::ScrollStrategy::Top);
-        self.git_diff = None;
-        self.git_diff_loading = true;
-        cx.spawn(async move |view, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    read_all_changes_diff(&root)
-                })
-                .await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation || view.git_diff_request != ticket {
-                    return;
-                }
-                if !view.center_git_diff_is_current() {
-                    view.invalidate_git_file_diff_projection();
-                    cx.notify();
-                    return;
-                }
-                view.git_diff_loading = false;
-                match result {
-                    Ok(page) => {
-                        view.center_git_diff_rows =
-                            Arc::new(native_center_git_diff_ui::center_git_diff_rows(&page.text));
-                        view.git_diff = Some(page.text);
-                    }
-                    Err(error) => {
-                        view.center_git_diff_rows = Arc::new(Vec::new());
-                        view.git_diff = Some(format!("All Changes unavailable: {error}"));
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
     fn run_git_action(&mut self, action: GitUiAction, cx: &mut Context<Self>) {
         if self.git_action_busy {
             self.git_action_status = "Finish the current Git operation first".into();
@@ -4346,6 +4253,15 @@ impl Workbench {
             self.git_action_status = "Wait for the current favorites synchronization before renaming".into();
             cx.notify();return;
         }
+        let renamed_files = match (&action, &self.git_snapshot) {
+            (GitUiAction::StageMany(paths) | GitUiAction::UnstageMany(paths), Some(snapshot)) => {
+                let unstage = matches!(&action, GitUiAction::UnstageMany(_));
+                let rows = snapshot.visible_rows("");
+                alera_gpui_desktop::git_sidebar_layout::renamed_files_in(
+                    rows.iter().filter(|row| row.area.can_unstage() == unstage), paths)
+            }
+            _ => 0,
+        };
         let submitted_commit_message = match &action {
             GitUiAction::Commit(message)
             | GitUiAction::CommitPush(message)
@@ -4425,13 +4341,13 @@ impl Workbench {
                     match action {
                         GitUiAction::StageMany(paths) => git
                             .stage_files(&paths)
-                            .map(|count| format!("Staged {count} selected files")),
+                            .map(|count| format!("Staged {} selected files", count.saturating_sub(renamed_files))),
                         GitUiAction::UnstageMany(paths) => git
                             .unstage_files(&paths)
-                            .map(|count| format!("Unstaged {count} selected files")),
+                            .map(|count| format!("Unstaged {} selected files", count.saturating_sub(renamed_files))),
                         GitUiAction::Discard(selection) => git
                             .discard_changes(&selection.tracked, &selection.untracked)
-                            .map(|count| format!("Discarded {count} file(s)")),
+                            .map(|count| format!("Discarded {} file(s)", count.saturating_sub(selection.renamed))),
                         GitUiAction::Commit(message) => {
                             git.commit(&message).map(|id| format!("Committed {id}"))
                         }
@@ -4750,6 +4666,7 @@ impl Workbench {
                         view.center_git_conflict = None;
                         view.active_git_compare_tab = None;
                         view.active_branch_range_tab = None;
+                        view.active_working_diff = None;
                         view.git_original_active = true;
                         view.explorer_preview_active = false;
                         view.center_view = CenterView::Editor;
@@ -4837,237 +4754,6 @@ impl Workbench {
             }
             cx.notify();
         }
-    }
-
-    fn preview_git_change(
-        &mut self,
-        relative: PathBuf,
-        area: Option<GitChangeArea>,
-        original: bool,
-        cx: &mut Context<Self>,
-    ) {
-        // A general Git preview can use the independently bounded patch
-        // pager; exact Staged/Changes/Original previews retain their area.
-        if native_center_git_diff_ui::uses_paged_git_preview(area, original) {
-            self.preview_git_change_paged(relative, area, cx);
-            return;
-        }
-        self.git_file_diff_paging = None;
-        self.advance_git_diff_request();
-        let ticket = self.git_diff_request;
-        let generation = self.workspace_generation;
-        let root = self.git_root().to_path_buf();
-        self.git_diff = None;
-        self.git_diff_loading = true;
-        cx.spawn(async move |view, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    match (area, original) {
-                        (Some(area), true) => read_git_original_for_area(&root, &relative, area),
-                        (Some(area), false) => read_file_diff_for_area(&root, &relative, area),
-                        (None, false) => read_file_diff(&root, &relative),
-                        (None, true) => {
-                            Err("Select a Git change row to view its exact original".into())
-                        }
-                    }
-                })
-                .await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation || view.git_diff_request != ticket {
-                    return;
-                }
-                view.git_diff_loading = false;
-                view.git_diff =
-                    Some(result.unwrap_or_else(|error| format!("Diff unavailable: {error}")));
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn preview_git_change_paged(
-        &mut self,
-        relative: PathBuf,
-        area: Option<GitChangeArea>,
-        cx: &mut Context<Self>,
-    ) {
-        // A new click is a new dialog source even if it chooses the same file.
-        // Paging preserves its source ticket, but re-selection invalidates it.
-        self.center_git_diff_source = None;
-        self.center_git_diff_hunk = None;
-        self.center_git_diff_rows = Arc::new(Vec::new());
-        self.git_file_diff_paging = None;
-        self.load_git_file_diff_page(relative, area, 0, Vec::new(), cx);
-    }
-
-    /// Classic opens a selected Source Control file's diff in the workbench,
-    /// rather than forcing users to scroll through a tiny right-side excerpt.
-    /// The source ticket is recorded synchronously before the bounded page
-    /// finishes loading, so a stale response cannot replace a newer click.
-    fn open_git_sidebar_file_diff(
-        &mut self,
-        relative: PathBuf,
-        area: GitChangeArea,
-        cx: &mut Context<Self>,
-    ) {
-        if area == GitChangeArea::Conflicts {
-            self.open_index_git_conflict(relative, cx);
-            return;
-        }
-        self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
-        self.center_git_conflict = None;
-        self.preview_git_change(relative, Some(area), false, cx);
-        if let Some(paging) = &self.git_file_diff_paging {
-            self.center_git_diff_source = Some(native_action_dialog_ui::GitDialogFileSource {
-                workspace_generation: self.workspace_generation,
-                source_ticket: paging.source_ticket,
-                relative: paging.relative.clone(),
-                area: paging.area,
-            });
-            self.git_original_active = false;
-            self.center_git_diff_hunk = None;
-            self.center_git_diff_scroll
-                .scroll_to_item(0, gpui::ScrollStrategy::Top);
-        } else {
-            // A non-paged preview has no navigable center source.
-            self.center_git_diff_source = None;
-        }
-        cx.notify();
-    }
-
-    fn change_git_file_diff_page(&mut self, forward: bool, cx: &mut Context<Self>) {
-        if self.git_diff_loading {
-            return;
-        }
-        let Some(state) = self.git_file_diff_paging.as_ref() else {
-            return;
-        };
-        // All Changes has no file cursor and must never dispatch a page
-        // request against its synthetic display path.
-        if state.area.is_none() && state.relative == Path::new(ALL_CHANGES_PREVIEW_PATH)
-        {
-            return;
-        }
-        let mut previous = state.previous_starts.clone();
-        let next_start = if forward {
-            if previous.len() >= 31 {
-                return;
-            }
-            let Some(next) = state.next_line else { return };
-            previous.push(state.start_line);
-            next
-        } else {
-            let Some(previous_start) = previous.pop() else {
-                return;
-            };
-            previous_start
-        };
-        let relative = state.relative.clone();
-        let area = state.area;
-        self.load_git_file_diff_page(relative, area, next_start, previous, cx);
-    }
-
-    fn load_git_file_diff_page(
-        &mut self,
-        relative: PathBuf,
-        area: Option<GitChangeArea>,
-        start_line: usize,
-        previous_starts: Vec<usize>,
-        cx: &mut Context<Self>,
-    ) {
-        self.advance_git_diff_request();
-        let ticket = self.git_diff_request;
-        let generation = self.workspace_generation;
-        let root = self.git_root().to_path_buf();
-        if self.center_git_diff_is_current() {
-            self.center_git_diff_hunk = None;
-            self.center_git_diff_scroll
-                .scroll_to_item(0, gpui::ScrollStrategy::Top);
-        }
-        let source_ticket = self
-            .git_file_diff_paging
-            .as_ref()
-            .filter(|current| current.relative == relative && current.area == area)
-            .map(|current| current.source_ticket)
-            .unwrap_or(ticket);
-        self.git_file_diff_paging = Some(GitFileDiffPaging {
-            relative: relative.clone(),
-            area,
-            source_ticket,
-            start_line,
-            next_line: None,
-            previous_starts,
-        });
-        self.git_diff = None;
-        self.git_diff_loading = true;
-        cx.spawn(async move |view, cx| {
-            let (result, preview_fallback) = cx
-                .background_spawn(async move {
-                    let result = match area {
-                        Some(area) => read_file_diff_page_for_area(&root, &relative, area, start_line),
-                        None => read_file_diff_page(&root, &relative, start_line),
-                    };
-                    #[cfg(windows)]
-                    let preview_fallback = if start_line == 0
-                        && native_center_git_diff_ui::is_non_diffable_git_patch(&result, &relative)
-                    {
-                        let candidate = root.join(&relative);
-                        alera_native_preview::probe(&root, &candidate).ok().map(|()| candidate)
-                    } else {
-                        None
-                    };
-                    #[cfg(not(windows))]
-                    let preview_fallback: Option<PathBuf> = None;
-                    (result, preview_fallback)
-                })
-                .await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation || view.git_diff_request != ticket {
-                    return;
-                }
-                view.git_diff_loading = false;
-                if view.git_file_diff_paging.is_none() {
-                    view.git_file_diff_paging = None;
-                    view.center_git_diff_source = None;
-                    view.center_git_diff_rows = Arc::new(Vec::new());
-                    view.git_diff = None;
-                    cx.notify();
-                    return;
-                }
-                #[cfg(windows)]
-                if let Some(candidate) = preview_fallback {
-                    if view.center_git_diff_is_current()
-                        && view.open_native_document_preview_from_git_diff(&candidate, cx)
-                    {
-                        return;
-                    }
-                }
-                #[cfg(not(windows))]
-                let _ = preview_fallback;
-                match result {
-                    Ok(page) => {
-                        view.center_git_diff_rows =
-                            Arc::new(native_center_git_diff_ui::center_git_diff_rows(&page.text));
-                        if let Some(paging) = view.git_file_diff_paging.as_mut() {
-                            paging.next_line = page.next_line;
-                        }
-                        view.git_diff = Some(page.text);
-                    }
-                    Err(error) => {
-                        let message = format!("Diff unavailable: {error}");
-                        view.center_git_diff_rows = Arc::new(Vec::new());
-                        view.git_file_diff_paging = None;
-                        view.git_diff = Some(message);
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
     }
 
     fn explorer_copy_action(
@@ -6302,6 +5988,7 @@ impl Workbench {
     fn open_editor(&mut self, cx: &mut Context<Self>) {
         self.active_git_compare_tab = None;
         self.active_branch_range_tab = None;
+        self.active_working_diff = None;
         self.git_original_active = false;
         self.git_graph_center_open = false;
         let Some(path) = self.model.selected_path().map(PathBuf::from) else {
@@ -6431,6 +6118,7 @@ impl Workbench {
         }
         self.active_git_compare_tab = None;
         self.active_branch_range_tab = None;
+        self.active_working_diff = None;
         self.explorer_preview_active = false;
         let root = self.model.root().to_path_buf();
         let mut opened = false;
@@ -6996,6 +6684,8 @@ impl Workbench {
         self.git_history_open = false;
         self.git_graph_center_open = false;
         self.git_compare_tabs.reset();
+        self.working_diffs.reset();
+        self.active_working_diff = None;
         self.git_compare_viewports.clear();
         self.git_compare_page_restore.clear();
         for find in self.git_compare_find.values() { find.retire(); }
@@ -7007,6 +6697,7 @@ impl Workbench {
         // actions, and its close handler retires the exact instance.
         self.active_git_compare_tab = None;
         self.active_branch_range_tab = None;
+        self.active_working_diff = None;
         self.pinned_conflict_tabs.reset();
         self.active_pinned_conflict = None;
         self.git_branch_picker_mode = None;
@@ -7156,10 +6847,6 @@ impl Workbench {
         self.git_branch_compare_loading = false;
         self.git_diff_loading = false;
         self.advance_git_diff_request();
-        self.git_file_diff_paging = None;
-        self.center_git_diff_source = None;
-        self.center_git_diff_hunk = None;
-        self.center_git_diff_rows = Arc::new(Vec::new());
         self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
         self.center_git_conflict = None;
         // Agent profiles are Host-owned, but selection and an in-flight
@@ -9376,6 +9063,7 @@ impl Workbench {
         if self.terminals.open(&handle) {
             self.active_git_compare_tab = None;
             self.active_branch_range_tab = None;
+            self.active_working_diff = None;
             self.explorer_preview_active = false;
             self.terminal_line_selection = None;
             self.center_view = CenterView::Terminal;
@@ -10512,6 +10200,7 @@ impl Workbench {
                     self.git_history_options.merged_target_ref =
                         saved.git_history_tab_merged_target_ref.clone();
                 }
+                self.load_saved_working_diffs(&saved.git_diff_tabs);
                 self.mixed_layout_restore = Some(saved);
             }
             Ok(None) => {}
@@ -10646,6 +10335,7 @@ impl Workbench {
                 != GitMergedBranchVisibility::ShowAll)
                 .then(|| self.git_history_options.merged_visibility.key().to_owned()),
             git_history_tab_merged_target_ref: self.git_history_options.merged_target_ref.clone(),
+            git_diff_tabs: self.saved_working_diffs(),
         };
         if let Err(error) = saved.save_to_path(&path) {
             eprintln!("Alera GPUI: could not save mixed pane layout: {error}");
@@ -10973,6 +10663,7 @@ impl Workbench {
                 self.refresh_git_history(cx);
             }
         }
+        self.place_saved_working_diffs(&saved, false, cx);
         for wanted in [
             saved.primary_active_editor.as_ref(),
             saved.secondary_active_editor.as_ref(),
@@ -11045,6 +10736,7 @@ impl Workbench {
             self.mixed_tabs.select(&graph);
             self.git_graph_center_open = true;
         }
+        self.place_saved_working_diffs(&saved, true, cx);
         self.save_mixed_pane_layout(cx);
     }
 
@@ -11057,6 +10749,7 @@ impl Workbench {
         pane: PaneSlot,
         selected: bool,
         pinned: bool,
+        preview: bool,
         drag_generation: u64,
         host_sessions: &[TerminalSession],
         host_metadata: &HashMap<(String, String), HostTabPinSnapshot>,
@@ -11209,6 +10902,7 @@ impl Workbench {
                             }))
                             .truncate()
                             .text_sm()
+                            .when(preview, |label| label.italic())
                             .tooltip(move |window, cx| {
                                 if is_agent_tooltip {
                                     native_agent_context_ui::build_agent_tooltip(tab_tooltip_title.clone(), window, cx)
@@ -11235,8 +10929,9 @@ impl Workbench {
                                 .child(stopped_label.unwrap_or("")),
                         )
                     })
-                    .on_click(cx.listener(move |this, _, window, cx| {
+                    .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                         this.focus_mixed_tab(&for_click, window, cx);
+                        if event.click_count() >= 2 { this.keep_preview_tab(&for_click, cx); }
                     }))
                     .on_mouse_up(
                         gpui::MouseButton::Middle,
@@ -11381,6 +11076,17 @@ impl Workbench {
                 interrupted: false,
             });
         }
+        for tab in self.working_diffs.entries() {
+            observed.push(WorkbenchTab {
+                identity: WorkbenchTabIdentity::GitWorkingDiff(tab.instance),
+                kind: WorkbenchTabKind::GitFileCompare,
+                title: tab.key.title(self.settings_menu_locale),
+                dirty: false,
+                running: true,
+                agent_state: None,
+                interrupted: false,
+            });
+        }
         for tab in &self.git_branch_range_tabs {
             observed.push(WorkbenchTab { identity: WorkbenchTabIdentity::GitBranchCompare(tab.instance), kind: WorkbenchTabKind::GitFileCompare, title: tab.title(), dirty: false, running: true, agent_state: None, interrupted: false });
         }
@@ -11401,12 +11107,20 @@ impl Workbench {
             } else {
                 self.active_git_compare_tab = None;
                 self.active_branch_range_tab = None;
+                self.active_working_diff = None;
             }
         }
         if let Some(instance) = self.active_branch_range_tab {
             if self.git_branch_range_tabs.iter().any(|tab| tab.instance == instance) {
                 preferred = Some(WorkbenchTabIdentity::GitBranchCompare(instance));
             } else { self.active_branch_range_tab = None; }
+        }
+        if let Some(instance) = self.active_working_diff {
+            if self.working_diffs.get(instance).is_some() {
+                preferred = Some(WorkbenchTabIdentity::GitWorkingDiff(instance));
+            } else {
+                self.active_working_diff = None;
+            }
         }
         if let Some(instance) = self.active_pinned_conflict {
             if self.pinned_conflict_tabs.get(instance).is_some() {
@@ -11572,6 +11286,7 @@ impl Workbench {
             WorkbenchTabIdentity::GitFileCompare(instance) => {
                 self.git_compare_tabs.get(*instance).is_some()
             }
+            WorkbenchTabIdentity::GitWorkingDiff(instance) => self.working_diffs.get(*instance).is_some(),
             WorkbenchTabIdentity::GitBranchCompare(instance) => self.git_branch_range_tabs.iter().any(|tab| tab.instance == *instance),
             WorkbenchTabIdentity::GitConflictCompare(instance) => {
                 self.pinned_conflict_tabs.get(*instance).is_some()
@@ -11630,8 +11345,6 @@ impl Workbench {
         // Selecting a primary Editor/Terminal tab restores it immediately,
         // while interactions with the secondary pane can continue alongside.
         if self.mixed_panes.tabs_in(PaneSlot::Primary).contains(id) {
-            self.center_git_diff_source = None;
-            self.center_git_diff_hunk = None;
             self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
             self.center_git_conflict = None;
         }
@@ -11639,6 +11352,7 @@ impl Workbench {
         self.git_graph_center_open = false;
         self.active_git_compare_tab = None;
         self.active_branch_range_tab = None;
+        self.active_working_diff = None;
         self.active_pinned_conflict = None;
         // A Secondary selection must not dismiss the read-only Primary preview.
         if self.mixed_panes.tabs_in(PaneSlot::Primary).contains(id) {
@@ -11676,6 +11390,11 @@ impl Workbench {
             WorkbenchTabIdentity::GitFileCompare(instance) => {
                 self.active_git_compare_tab = Some(*instance);
                 self.clear_terminal_text_inputs(cx);
+            }
+            WorkbenchTabIdentity::GitWorkingDiff(instance) => {
+                self.active_working_diff = Some(*instance);
+                self.clear_terminal_text_inputs(cx);
+                self.refresh_working_diff(*instance, cx);
             }
             WorkbenchTabIdentity::GitBranchCompare(instance) => {
                 self.active_branch_range_tab = Some(*instance);
@@ -11928,8 +11647,10 @@ impl Workbench {
                 if self.active_git_compare_tab == Some(*instance) {
                     self.active_git_compare_tab = None;
                     self.active_branch_range_tab = None;
+                    self.active_working_diff = None;
                 }
             }
+            WorkbenchTabIdentity::GitWorkingDiff(instance) => self.close_working_diff(*instance),
             WorkbenchTabIdentity::GitBranchCompare(instance) => {
                 self.retire_branch_range_viewports(*instance);
                 self.git_branch_range_tabs.retain(|tab| tab.instance != *instance);
@@ -12038,6 +11759,7 @@ impl Workbench {
                 drag.identity,
                 WorkbenchTabIdentity::GitHistory
                     | WorkbenchTabIdentity::GitFileCompare(_)
+                    | WorkbenchTabIdentity::GitWorkingDiff(_)
                     | WorkbenchTabIdentity::GitBranchCompare(_)
                     | WorkbenchTabIdentity::GitConflictCompare(_)
             ) {
@@ -12129,6 +11851,7 @@ impl Workbench {
                 self.request_directional_split(&id, direction, window, cx);
             }
             MixedContextAction::Focus => self.focus_mixed_tab(&id, window, cx),
+            MixedContextAction::KeepOpen => self.keep_preview_tab(&id, cx),
             MixedContextAction::TogglePin => match &id {
                 WorkbenchTabIdentity::Host(target) => {
                     self.toggle_host_tab_pinned(target.clone(), cx);
@@ -12136,9 +11859,11 @@ impl Workbench {
                 WorkbenchTabIdentity::Editor { .. }
                 | WorkbenchTabIdentity::GitHistory
                 | WorkbenchTabIdentity::GitFileCompare(_)
+                | WorkbenchTabIdentity::GitWorkingDiff(_)
                 | WorkbenchTabIdentity::GitBranchCompare(_)
                 | WorkbenchTabIdentity::GitConflictCompare(_) => {
                     let next = !self.mixed_tabs.is_pinned(&id);
+                    if next { self.keep_preview_tab(&id, cx); }
                     if self.mixed_tabs.set_pinned(&id, next) {
                         self.save_mixed_pane_layout(cx);
                     }
@@ -12166,6 +11891,7 @@ impl Workbench {
                     id,
                     WorkbenchTabIdentity::GitHistory
                         | WorkbenchTabIdentity::GitFileCompare(_)
+                        | WorkbenchTabIdentity::GitWorkingDiff(_)
                         | WorkbenchTabIdentity::GitBranchCompare(_)
                         | WorkbenchTabIdentity::GitConflictCompare(_)
                 ) {
@@ -12183,6 +11909,7 @@ impl Workbench {
                     id,
                     WorkbenchTabIdentity::GitHistory
                         | WorkbenchTabIdentity::GitFileCompare(_)
+                        | WorkbenchTabIdentity::GitWorkingDiff(_)
                         | WorkbenchTabIdentity::GitBranchCompare(_)
                         | WorkbenchTabIdentity::GitConflictCompare(_)
                 ) {
@@ -13398,21 +13125,29 @@ impl Render for Workbench {
         // Legacy read-only original tabs occupy the primary content surface.
         // A selected mixed tab remains intact underneath and is revealed
         // again when the original closes.
-        let native_doc_in_primary = cfg!(windows) && self.explorer_preview_active && self.model.active_native_document().is_some();
-        let graph_in_primary = !native_doc_in_primary && !git_original_is_active && mixed_primary_active == Some(WorkbenchTabIdentity::GitHistory);
+        // A selected Explorer preview covers the Git tab underneath it.
+        let preview_in_primary = self.explorer_preview_active && self.model.active_document().is_some();
+        let graph_in_primary = !preview_in_primary && !git_original_is_active && mixed_primary_active == Some(WorkbenchTabIdentity::GitHistory);
         let graph_in_secondary = mixed_secondary_active == Some(WorkbenchTabIdentity::GitHistory);
         let compare_in_primary = match &mixed_primary_active {
-            Some(WorkbenchTabIdentity::GitFileCompare(instance)) if !git_original_is_active && !native_doc_in_primary => Some(*instance),
+            Some(WorkbenchTabIdentity::GitFileCompare(instance)) if !git_original_is_active && !preview_in_primary => Some(*instance),
             _ => None,
         };
         let compare_in_secondary = match &mixed_secondary_active {
             Some(WorkbenchTabIdentity::GitFileCompare(instance)) => Some(*instance),
             _ => None,
         };
-        let branch_range_in_primary = match &mixed_primary_active { Some(WorkbenchTabIdentity::GitBranchCompare(instance)) if !git_original_is_active && !native_doc_in_primary => Some(*instance), _ => None };
+        let working_diff_in = |active: &Option<WorkbenchTabIdentity>| match active {
+            Some(WorkbenchTabIdentity::GitWorkingDiff(instance)) => Some(*instance),
+            _ => None,
+        };
+        let working_diff_in_primary = working_diff_in(&mixed_primary_active)
+            .filter(|_| !git_original_is_active && !preview_in_primary);
+        let working_diff_in_secondary = working_diff_in(&mixed_secondary_active);
+        let branch_range_in_primary = match &mixed_primary_active { Some(WorkbenchTabIdentity::GitBranchCompare(instance)) if !git_original_is_active && !preview_in_primary => Some(*instance), _ => None };
         let branch_range_in_secondary = match &mixed_secondary_active { Some(WorkbenchTabIdentity::GitBranchCompare(instance)) => Some(*instance), _ => None };
         let conflict_in_primary = match &mixed_primary_active {
-            Some(WorkbenchTabIdentity::GitConflictCompare(instance)) if !git_original_is_active && !native_doc_in_primary => Some(*instance),
+            Some(WorkbenchTabIdentity::GitConflictCompare(instance)) if !git_original_is_active && !preview_in_primary => Some(*instance),
             _ => None,
         };
         let conflict_in_secondary = match &mixed_secondary_active {
@@ -13466,6 +13201,21 @@ impl Render for Workbench {
                 .chain(secondary_regular_tabs)
                 .collect()
         };
+        // Like Classic, a newly selected tab is scrolled into view, and again
+        // when the strip changes its width.
+        for (strip, (tabs, active)) in self.tab_strips.iter_mut().zip([
+            (&mixed_primary_tabs, &mixed_primary_active),
+            (&mixed_secondary_tabs, &mixed_secondary_active),
+        ]) {
+            let width = strip.0.bounds().size.width;
+            let shown = active.as_ref().and_then(|active| {
+                tabs.iter().position(|tab| tab.identity == *active).map(|index| (active.clone(), index, width))
+            });
+            if strip.1 != shown {
+                if let Some((_, index, _)) = &shown { strip.0.scroll_to_item(*index); }
+                strip.1 = shown;
+            }
+        }
         let mixed_split_horizontal = self.mixed_panes.axis() == PaneAxis::Horizontal;
         let mixed_secondary_first = self.mixed_panes.secondary_first();
         let mixed_secondary_identity = self.mixed_panes.active_in(PaneSlot::Secondary).cloned();
@@ -13474,6 +13224,7 @@ impl Render for Workbench {
             WorkbenchTabIdentity::Editor { .. }
             | WorkbenchTabIdentity::GitHistory
             | WorkbenchTabIdentity::GitFileCompare(_)
+            | WorkbenchTabIdentity::GitWorkingDiff(_)
             | WorkbenchTabIdentity::GitBranchCompare(_)
             | WorkbenchTabIdentity::GitConflictCompare(_) => None,
         });
@@ -13507,6 +13258,7 @@ impl Render for Workbench {
                 }
                 WorkbenchTabIdentity::GitHistory
                 | WorkbenchTabIdentity::GitFileCompare(_)
+                | WorkbenchTabIdentity::GitWorkingDiff(_)
                 | WorkbenchTabIdentity::GitBranchCompare(_)
                 | WorkbenchTabIdentity::GitConflictCompare(_) => String::new(),
                 WorkbenchTabIdentity::Editor {
@@ -13614,7 +13366,7 @@ impl Render for Workbench {
             && (self.explorer_preview_active || self.mixed_tabs.entries().is_empty())
             && self.model.active_document().is_some();
         let native_document_selected = cfg!(windows) && showing_explorer_preview && self.model.active_native_document().is_some();
-        let center_is_editor = if compare_in_primary.is_some() || branch_range_in_primary.is_some() {
+        let center_is_editor = if compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() {
             false
         } else if git_original_is_active {
             true
@@ -13715,6 +13467,7 @@ impl Render for Workbench {
                     WorkbenchTabIdentity::Editor { .. }
                     | WorkbenchTabIdentity::GitHistory
                     | WorkbenchTabIdentity::GitFileCompare(_)
+                    | WorkbenchTabIdentity::GitWorkingDiff(_)
                     | WorkbenchTabIdentity::GitBranchCompare(_)
                     | WorkbenchTabIdentity::GitConflictCompare(_) => None,
                 })
@@ -13831,18 +13584,14 @@ impl Render for Workbench {
         let split_width = mixed_has_secondary && mixed_split_horizontal;
         let split_height = mixed_has_secondary && !mixed_split_horizontal;
         let primary_width = content_width / if split_width { 2.0 } else { 1.0 };
-        let show_center_git_diff = native_center_git_diff_ui::should_show_center_git_diff_view(
-            git_original_is_active,
-            self.center_git_diff_is_current(),
-        );
         let show_center_git_conflict = !git_original_is_active && self.center_git_conflict_visible();
         #[cfg(windows)]
         self.prepare_native_document_preview(native_document_selected && !self.global_agent_maximized
-            && !graph_in_primary && compare_in_primary.is_none() && branch_range_in_primary.is_none()
-            && conflict_in_primary.is_none() && !show_center_git_diff && !show_center_git_conflict, window, cx);
+            && !graph_in_primary && compare_in_primary.is_none() && branch_range_in_primary.is_none() && working_diff_in_primary.is_none()
+            && conflict_in_primary.is_none() && !show_center_git_conflict, window, cx);
         let editor_toolbar_visible = show_editor_toolbar && !graph_in_primary
-            && compare_in_primary.is_none() && branch_range_in_primary.is_none() && conflict_in_primary.is_none()
-            && !show_center_git_diff && !show_center_git_conflict;
+            && compare_in_primary.is_none() && branch_range_in_primary.is_none() && working_diff_in_primary.is_none() && conflict_in_primary.is_none()
+            && !show_center_git_conflict;
         let (primary_height, secondary_workbench_height) = mixed_pane_content_heights(
             f32::from(viewport.height), split_height, shared_pinned_row, secondary_two_rows,
             editor_toolbar_visible,
@@ -13892,8 +13641,8 @@ impl Render for Workbench {
         self.terminal_viewport_observations = viewport_observations.clone();
         let primary_fit_visible = self.settings_section.is_none()
             && !center_is_editor && !graph_in_primary && compare_in_primary.is_none()
-            && branch_range_in_primary.is_none() && conflict_in_primary.is_none()
-            && !show_center_git_diff && !show_center_git_conflict;
+            && branch_range_in_primary.is_none() && working_diff_in_primary.is_none() && conflict_in_primary.is_none()
+            && !show_center_git_conflict;
         let primary_fit_target = current_primary_host.as_ref().zip(primary_terminal)
             .filter(|(target, tab)| primary_fit_visible && tab.running && self.terminals.context_target_is_live(target))
             .map(|(target, _)| target.clone());
@@ -14850,12 +14599,13 @@ impl Render for Workbench {
                                             .border_color(rgb(BORDER))
                                             .children((if primary_two_rows { primary_pinned_tabs } else { Vec::new() }).into_iter().enumerate().map(|(index, tab)| {
                                                 let selected = mixed_primary_active.as_ref() == Some(&tab.identity);
+                                                let preview = self.is_preview_tab(&tab.identity);
                                                 Self::render_mixed_tab_chip(
                                                     index + 512,
                                                     tab,
                                                     PaneSlot::Primary,
                                                     selected,
-                                                    true,
+                                                    true, preview,
                                                     mixed_drag_generation,
                                                     &self.terminals.sessions,
                                                     &self.host_pin_snapshots,
@@ -14888,12 +14638,14 @@ impl Render for Workbench {
                                             .items_center()
                                             .overflow_x_scroll()
                                             .pl(px(TAB_STRIP_LEADING_PADDING))
+                                            .track_scroll(&self.tab_strips[0].0)
                                             .children(mixed_primary_tabs.into_iter().enumerate().map(|(index, tab)| {
                                                 let selected = !showing_explorer_preview
                                                     && mixed_primary_active.as_ref() == Some(&tab.identity);
                                                 let pinned = pinned_ids.contains(&tab.identity);
+                                                let preview = self.is_preview_tab(&tab.identity);
                                                 Self::render_mixed_tab_chip(
-                                                    index, tab, PaneSlot::Primary, selected, pinned,
+                                                    index, tab, PaneSlot::Primary, selected, pinned, preview,
                                                     mixed_drag_generation, &self.terminals.sessions, &self.host_pin_snapshots, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, cx,
                                                 )
                                             }))
@@ -15085,12 +14837,13 @@ impl Render for Workbench {
                                                             .border_color(rgb(BORDER))
                                                             .children((if secondary_two_rows { secondary_pinned_tabs.clone() } else { Vec::new() }).into_iter().enumerate().map(|(index, tab)| {
                                                                 let selected = mixed_secondary_active.as_ref() == Some(&tab.identity);
+                                                                let preview = self.is_preview_tab(&tab.identity);
                                                                 Self::render_mixed_tab_chip(
                                                                     index + 512,
                                                                     tab,
                                                                     PaneSlot::Secondary,
                                                                     selected,
-                                                                    true,
+                                                                    true, preview,
                                                                     mixed_drag_generation,
                                                                     &self.terminals.sessions,
                                                                     &self.host_pin_snapshots,
@@ -15121,11 +14874,13 @@ impl Render for Workbench {
                                                             .items_center()
                                                             .overflow_x_scroll()
                                                             .pl(px(TAB_STRIP_LEADING_PADDING))
+                                                            .track_scroll(&self.tab_strips[1].0)
                                                             .children(mixed_secondary_tabs.clone().into_iter().enumerate().map(|(index, tab)| {
                                                                 let selected = mixed_secondary_active.as_ref() == Some(&tab.identity);
                                                                 let pinned = pinned_ids.contains(&tab.identity);
+                                                                let preview = self.is_preview_tab(&tab.identity);
                                                                 Self::render_mixed_tab_chip(
-                                                                    index, tab, PaneSlot::Secondary, selected, pinned,
+                                                                    index, tab, PaneSlot::Secondary, selected, pinned, preview,
                                                                     mixed_drag_generation, &self.terminals.sessions, &self.host_pin_snapshots, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, cx,
                                                                 )
                                                             }))
@@ -15213,7 +14968,7 @@ impl Render for Workbench {
                                     .justify_between()
                                     .text_sm()
                                     .text_color(rgb(MUTED))
-                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || conflict_in_primary.is_some() || !show_editor_toolbar || show_center_git_diff || show_center_git_conflict, |panel| panel.hidden())
+                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() || conflict_in_primary.is_some() || !show_editor_toolbar || show_center_git_conflict, |panel| panel.hidden())
                                     .child(
                                         div()
                                             .flex_1()
@@ -15325,7 +15080,7 @@ impl Render for Workbench {
                                             .min_h_0()
                                             .flex()
                                             .flex_col()
-                                            .when(!center_is_editor && !show_center_git_diff && !show_center_git_conflict && conflict_in_primary.is_none(), |pane| {
+                                            .when(!center_is_editor && !show_center_git_conflict && conflict_in_primary.is_none(), |pane| {
                                                 pane.bg(rgb(terminal_theme_bg))
                                             })
                             .child(
@@ -15335,6 +15090,8 @@ impl Render for Workbench {
                                     self.render_pinned_git_conflict(instance, window, cx)
                                 } else if graph_in_primary {
                                     self.render_center_git_graph((primary_width-4.).max(0.), primary_height, window, cx)
+                                } else if let Some(instance) = working_diff_in_primary {
+                                    self.render_working_diff(instance, cx)
                                 } else if let Some(instance) = branch_range_in_primary {
                                     self.render_branch_range_tab(instance, primary_width, window, cx)
                                 } else if let Some(instance) = compare_in_primary {
@@ -15359,8 +15116,6 @@ impl Render for Workbench {
                                             .text_color(rgb(TEXT))
                                             .child(original.snapshot.content))
                                         .into_any_element()
-                                } else if show_center_git_diff {
-                                    self.render_center_git_diff(cx)
                                 } else if native_document_selected {
                                     #[cfg(windows)]
                                     { self.render_native_document_preview(window, cx) }
@@ -15375,6 +15130,7 @@ impl Render for Workbench {
                                             if this.mixed_panes.focus_pane(PaneSlot::Primary) {
                                                 this.active_git_compare_tab = None;
                                                 this.active_branch_range_tab = None;
+                                                this.active_working_diff = None;
                                                 this.center_view = CenterView::Editor;
                                                 this.save_mixed_pane_layout(cx);
                                                 cx.notify();
@@ -15403,7 +15159,7 @@ impl Render for Workbench {
                                     .min_h_0()
                                     .flex()
                                     .flex_col()
-                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || conflict_in_primary.is_some() || native_center_git_diff_ui::should_hide_underlying_terminal(center_is_editor, show_center_git_diff || show_center_git_conflict), |panel| panel.hidden())
+                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() || conflict_in_primary.is_some() || center_is_editor || show_center_git_conflict, |panel| panel.hidden())
                                     .border_t_1()
                                     .border_color(rgb(BORDER))
                                     // Match the VT viewport, including the 12px text inset,
@@ -15643,7 +15399,7 @@ impl Render for Workbench {
                                     .min_h_0()
                                     .flex()
                                     // Last, because a later flex() would show the panel again.
-                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || conflict_in_primary.is_some() || native_center_git_diff_ui::should_hide_underlying_terminal(center_is_editor, show_center_git_diff || show_center_git_conflict), |panel| panel.hidden())
+                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() || conflict_in_primary.is_some() || center_is_editor || show_center_git_conflict, |panel| panel.hidden())
                                     .items_center()
                                     .justify_center()
                                     .bg(rgb(BG))
@@ -15695,12 +15451,13 @@ impl Render for Workbench {
                                                             .border_color(rgb(BORDER))
                                                             .children(secondary_pinned_tabs.into_iter().enumerate().map(|(index, tab)| {
                                                                 let selected = mixed_secondary_active.as_ref() == Some(&tab.identity);
+                                                                let preview = self.is_preview_tab(&tab.identity);
                                                                 Self::render_mixed_tab_chip(
                                                                     index + 512,
                                                                     tab,
                                                                     PaneSlot::Secondary,
                                                                     selected,
-                                                                    true,
+                                                                    true, preview,
                                                                     mixed_drag_generation,
                                                                     &self.terminals.sessions,
                                                                     &self.host_pin_snapshots,
@@ -15732,11 +15489,13 @@ impl Render for Workbench {
                                                             .items_center()
                                                             .overflow_x_scroll()
                                                             .pl(px(TAB_STRIP_LEADING_PADDING))
+                                                            .track_scroll(&self.tab_strips[1].0)
                                                             .children(mixed_secondary_tabs.into_iter().enumerate().map(|(index, tab)| {
                                                                 let selected = mixed_secondary_active.as_ref() == Some(&tab.identity);
                                                                 let pinned = pinned_ids.contains(&tab.identity);
+                                                                let preview = self.is_preview_tab(&tab.identity);
                                                                 Self::render_mixed_tab_chip(
-                                                                    index, tab, PaneSlot::Secondary, selected, pinned,
+                                                                    index, tab, PaneSlot::Secondary, selected, pinned, preview,
                                                                     mixed_drag_generation, &self.terminals.sessions, &self.host_pin_snapshots, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, cx,
                                                                 )
                                                             }))
@@ -15815,6 +15574,8 @@ impl Render for Workbench {
                                                 self.render_center_git_graph((primary_width-4.).max(0.), secondary_workbench_height, window, cx)
                                             } else if let Some(instance) = conflict_in_secondary {
                                                 self.render_pinned_git_conflict(instance, window, cx)
+                                            } else if let Some(instance) = working_diff_in_secondary {
+                                                self.render_working_diff(instance, cx)
                                             } else if let Some(instance) = branch_range_in_secondary {
                                                 self.render_branch_range_tab(instance, primary_width, window, cx)
                                             } else if let Some(instance) = compare_in_secondary {
@@ -15828,6 +15589,7 @@ impl Render for Workbench {
                                                         if this.mixed_panes.focus_pane(PaneSlot::Secondary) {
                                                             this.active_git_compare_tab = None;
                                                             this.active_branch_range_tab = None;
+                                                            this.active_working_diff = None;
                                                             this.center_view = CenterView::Editor;
                                                             this.save_mixed_pane_layout(cx);
                                                             cx.notify();
@@ -16658,6 +16420,8 @@ fn main() {
                             git_open_resolver_pending: false,
                             git_force_delete_pending: None,
                             git_context_item: None,
+                            git_clicked_diff: None,
+                            tab_strips: Default::default(),
                             git_filter_input,
                             git_graph_search_input,
                             git_branch_picker_input,
@@ -16714,7 +16478,6 @@ fn main() {
                             git_diff_request: 0,
                             git_reading: Default::default(),
                             git_reading_reopen: Default::default(),
-                            git_file_diff_paging: None,
                             git_file_compare_ticket: 0,
                             git_file_compare_result: None,
                             git_file_compare_split: true,
@@ -16728,6 +16491,9 @@ fn main() {
                             git_file_compare_deletions: 0,
                             git_file_compare_clipped: false,
                             git_compare_tabs: GitFileCompareTabs::default(),
+                            working_diffs: WorkingDiffTabs::default(),
+                            active_working_diff: None,
+                            working_diff_request: 0,
                             git_compare_viewports: HashMap::new(),
                             git_compare_page_restore: HashMap::new(),
                             git_compare_find: HashMap::new(),
@@ -16737,10 +16503,6 @@ fn main() {
                             next_branch_range_id: 0,
                             git_branch_range_draft: None,
                             git_committed_file_picker: None,
-                            center_git_diff_source: None,
-                            center_git_diff_scroll: UniformListScrollHandle::new(),
-                            center_git_diff_hunk: None,
-                            center_git_diff_rows: Arc::new(Vec::new()),
                             center_git_conflict: None,
                             center_git_conflict_request: 0,
                             center_git_conflict_scroll: [

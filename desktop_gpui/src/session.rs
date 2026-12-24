@@ -942,7 +942,7 @@ impl PreviewSessionStore {
             if !saved.primary_editors.is_empty() || !saved.secondary_editors.is_empty()
                 || !saved.primary_hosts.is_empty() || !saved.secondary_hosts.is_empty()
                 || !saved.pinned_hosts.is_empty() || !saved.pinned_editors.is_empty()
-                || saved.git_history_tab_open { return Ok(false); }
+                || saved.git_history_tab_open || !saved.git_diff_tabs.is_empty() { return Ok(false); }
         }
         Ok(true)
     }

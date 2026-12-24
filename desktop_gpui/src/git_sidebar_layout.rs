@@ -138,6 +138,15 @@ impl GitDiscardSelection {
     }
 }
 
+/// Renamed files covered by `paths`. Such a file is two paths to Git but one
+/// file to the user, so messages count it once.
+pub fn renamed_files_in<'a>(rows: impl IntoIterator<Item = &'a GitChangeRow>, paths: &[PathBuf]) -> usize {
+    let paths = paths.iter().collect::<std::collections::HashSet<_>>();
+    rows.into_iter().filter(|row| {
+        row.previous.as_ref().is_some_and(|previous| paths.contains(previous)) && paths.contains(&row.relative)
+    }).count()
+}
+
 pub fn change_actions<'a>(rows: impl IntoIterator<Item = &'a GitChangeRow>) -> GitChangeActions {
     let mut actions = GitChangeActions::default();
     for row in rows {
