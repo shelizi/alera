@@ -375,6 +375,26 @@ fn ready(view: &Workbench, index: usize) -> bool {
         && view.git_graph_compare_selected == Some(index)
 }
 
+/// The loaded commit tab in front: a plain commit click opens one of these.
+fn commit_tab(
+    view: &Workbench,
+    oid: &str,
+) -> Option<(Arc<alera_gpui_desktop::git_branch_compare::BranchFileComparison>, String)> {
+    let instance = view.active_branch_range_tab?;
+    let tab = view.git_branch_range_tabs.iter().find(|tab| tab.instance == instance)?;
+    tab.smoke_commit().filter(|(snapshot, _)| {
+        snapshot.target_oid == oid && snapshot.basis == ComparisonBasis::CommitParent
+    })
+}
+
+/// Close the front commit tab and return to the Graph.
+fn close_commit_tab(view: &mut Workbench, cx: &mut Context<Workbench>) {
+    if let Some(instance) = view.active_branch_range_tab {
+        view.close_mixed_tab(&WorkbenchTabIdentity::GitBranchCompare(instance), cx);
+    }
+    view.activate_center_git_graph_tab(cx);
+}
+
 fn page(view: &Workbench) -> Option<usize> {
     view.git_graph_compare_patch.full_page.map(|info| info.page)
 }

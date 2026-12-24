@@ -63,7 +63,8 @@ impl GraphRangeAnchor {
 }
 
 fn range_modifier(modifiers:gpui::Modifiers)->bool {
-    if cfg!(target_os="macos") {modifiers.platform} else {modifiers.control}
+    // The open-beside chord contains the same key and wins, as in Classic.
+    !Workbench::is_open_beside_modifier(&modifiers) && if cfg!(target_os="macos") {modifiers.platform} else {modifiers.control}
 }
 const AUTHOR_WIDTH: f32 = 140.0;
 const DATE_WIDTH: f32 = 88.0;
@@ -538,6 +539,7 @@ impl Workbench {
         if self.workspace_generation!=generation || self.git_history_request!=request || self.git_history_loading || !self.git_history_tab_open
             || !self.git_history.as_ref().is_some_and(|history|history.commits.iter().any(|commit|commit.oid==oid)){return;}
         if !range_modifier(modifiers) {
+            self.git_graph_range_anchor=None;
             let subject=self.git_history.as_ref().and_then(|history|history.commits.iter().find(|commit|commit.oid==oid)).map(|commit|commit.subject.clone()).unwrap_or_default();
             // A file history opens the commit at that file.
             let file=self.git_history_options.file_path.as_deref().map(PathBuf::from);
@@ -720,6 +722,14 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn open_beside_chord_is_not_a_range_selection(){
+        let command=gpui::Modifiers{control:!cfg!(target_os="macos"),platform:cfg!(target_os="macos"),..Default::default()};
+        assert!(range_modifier(command));
+        assert!(!range_modifier(gpui::Modifiers{alt:true,..command}));
+        assert!(!range_modifier(gpui::Modifiers::default()));
+    }
+
     #[test]
     fn ref_budget_reserves_subject_and_overflow_for_every_supported_lane_count(){
         for sidebar in [false,true]{

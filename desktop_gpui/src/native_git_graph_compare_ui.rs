@@ -881,7 +881,7 @@ impl Workbench {
             .bg(rgb(PANEL))
             .child(
                 div()
-                    .h(px(if compact { 30. } else { 38. }))
+                    .h(px(if compact { 26. } else { 38. }))
                     .flex_shrink_0()
                     .px_3()
                     .flex()
@@ -904,7 +904,7 @@ impl Workbench {
                                 UiIcon::History,
                                 "Reverse committed branch tips and Diff additions/deletions",
                                 false,
-                            )
+                            ).h(px(24.))
                             .on_click(cx.listener(
                                 move |this, _, _, cx| {
                                     let Some(snapshot) = reverse_snapshot.as_ref() else { return; };
@@ -930,7 +930,7 @@ impl Workbench {
                             UiIcon::Close,
                             "Close Git Graph comparison (does not change Git or Editor state)",
                             false,
-                        )
+                        ).h(px(24.))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.close_center_branch_compare(cx);
                         })),

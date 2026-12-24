@@ -111,6 +111,12 @@ impl NativeBranchRangeTab {
         self.file_filter.clone()
     }
 
+    /// Inventory and loaded text of a whole commit, which shows all its files.
+    pub(super) fn smoke_commit(&self) -> Option<(Arc<BranchFileComparison>, String)> {
+        if self.loading || self.file_loading || !self.show_all || !self.is_commit() { return None; }
+        Some((self.snapshot.clone()?, self.text.clone()?))
+    }
+
     pub(super) fn smoke_state(&self) -> Option<BranchRangeSmokeState> {
         if self.loading || self.file_loading { return None; }
         Some(BranchRangeSmokeState {
@@ -909,7 +915,7 @@ impl Workbench {
                 })).track_scroll(&files_scroll).flex_1().min_h_0().w_full().into_any_element()
         } else { div().into_any_element() };
         div().id(("branch-range-tab", instance as usize)).flex_1().min_w_0().min_h_0().flex().flex_col().bg(rgb(BG))
-            .child(div().h(px(36.)).px_3().flex_shrink_0().flex().items_center().gap_2().border_b_1().border_color(rgb(BORDER))
+            .child(div().h(px(if compact { 30. } else { 36. })).px_3().flex_shrink_0().flex().items_center().gap_2().border_b_1().border_color(rgb(BORDER))
                 .child(icon(UiIcon::GitCompare, 15., TEXT))
                 .child(div().min_w_0().truncate().text_sm().child(title))
                 .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(MUTED)).children(subject))
