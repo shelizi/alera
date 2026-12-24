@@ -227,23 +227,6 @@ impl Workbench {
                 }
             }
         }
-        if let Some(next)=extended.get("terminal.wordSeparators"){
-            let draft=self.settings_word_separators_input.read(cx).query().to_owned();
-            let old=self.settings_word_separators_base.as_ref().and_then(serde_json::Value::as_str).unwrap_or("");
-            let text=next.as_str().unwrap_or("");
-            if self.settings_word_separators_base.is_none() || draft==old || draft==text {
-                if self.settings_word_separators_input.update(cx,|input,cx|input.set_query(text,cx)){
-                    self.settings_word_separators_base=Some(next.clone());
-                }
-            }
-        }
-        if let Some(next)=extended.get("terminal.colorOverrides"){
-            let draft=self.terminal_color_draft(cx);
-            if self.settings_terminal_color_base.is_none()
-                || (draft.is_some() && (draft.as_ref()==self.settings_terminal_color_base.as_ref() || draft.as_ref()==Some(next))) {
-                self.install_terminal_color_draft(next,cx);
-            }
-        }
         self.dictation_settings_changed(snapshot,cx);
         self.settings_extra_values = extended;
         #[cfg(windows)]
@@ -293,7 +276,7 @@ impl Workbench {
             .unwrap_or("Alera")
             .to_owned();
         for editor in self.all_editor_owners() {
-            editor.update(cx, |editor, cx| editor.set_syntax_theme(&syntax_theme, cx));
+            editor.update(cx, |editor, cx| { editor.set_syntax_theme(&syntax_theme, cx); editor.set_locale(locale, cx); });
         }
         Ok(())
     }
@@ -412,25 +395,25 @@ impl Workbench {
     ) {
         if self.settings_shared_error.is_some() {
             self.model
-                .set_status("Rust Host settings are unavailable; refresh before editing");
+                .set_error_status(tr(self.settings_menu_locale, "Settings are unavailable. Try again after the Runtime Host reconnects."));
             cx.notify();
             return;
         }
         if !self.settings_native_profile_migrated {
             self.model
-                .set_status("Load Rust Host settings before editing");
+                .set_info_status(tr(self.settings_menu_locale, "Settings are still loading."));
             cx.notify();
             return;
         }
         if self.settings_shared_busy {
             self.model
-                .set_status("Settings are updating; retry after the current operation");
+                .set_info_status(tr(self.settings_menu_locale, "Settings are being saved. Try again in a moment."));
             cx.notify();
             return;
         }
         let Some(bridge) = self.runtime_bridge.clone() else {
             self.model
-                .set_status("Shared settings need the running Classic Runtime Host");
+                .set_error_status(tr(self.settings_menu_locale, "Settings are unavailable. Try again after the Runtime Host reconnects."));
             cx.notify();
             return;
         };
@@ -458,7 +441,7 @@ impl Workbench {
             };
             if !valid {
                 self.model
-                    .set_status("Invalid shared portable settings value");
+                    .set_error_status(tr(self.settings_menu_locale, "This value is not valid."));
                 cx.notify();
                 return;
             }
@@ -466,7 +449,7 @@ impl Workbench {
                 Some(value) => value,
                 None => {
                     self.model
-                        .set_status("Load shared Rust settings before editing");
+                        .set_info_status(tr(self.settings_menu_locale, "Settings are still loading."));
                     cx.notify();
                     return;
                 }
@@ -476,7 +459,7 @@ impl Workbench {
                 Some(value) => value,
                 None => {
                     self.model
-                        .set_status("This setting is not supported by the shared Rust store");
+                        .set_error_status(tr(self.settings_menu_locale, "The running Runtime Host does not offer this option. Update Alera's runtime."));
                     cx.notify();
                     return;
                 }
@@ -510,20 +493,17 @@ impl Workbench {
                                 view.settings_exclusion_input
                                     .update(cx, |input, cx| input.clear(cx));
                             }
-                            view.model.set_status(format!(
-                                "Shared {path_for_status} saved in Rust Runtime Store"
-                            ));
                         }
                         Err(error) => {
                             view.settings_shared_error = Some(error.to_string());
                             view.model
-                                .set_status(format!("Shared settings readback failed: {error}"));
+                                .set_error_status(format!("{} {error}", tr(view.settings_menu_locale, "The setting could not be confirmed:")));
                         }
                     },
                     Err(error) => {
                         view.settings_shared_error = Some(error.to_string());
                         view.model
-                            .set_status(format!("Shared settings unchanged: {error}"));
+                            .set_error_status(format!("{} {error}", tr(view.settings_menu_locale, "The setting was not saved:")));
                         // Next housekeeping tick retries a fresh read after a
                         // stale CAS so the view cannot keep showing old values.
                         view.settings_shared_last_refresh = Instant::now()

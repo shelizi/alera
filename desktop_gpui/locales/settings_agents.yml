@@ -1,0 +1,2162 @@
+# Agents, quotas, profiles, mobile, remote host and project settings.
+_version: 2
+"A copy rule is too long for this editor. Edit it in Alera Classic.":
+  en: "A copy rule is too long for this editor. Edit it in Alera Classic."
+  zh-TW: "有複製規則超過編輯器上限。請在 Alera 經典版編輯。"
+  zh-CN: "有复制规则超过编辑器上限。请在 Alera 经典版编辑。"
+  ja: "コピールールが長すぎるため、ここでは編集できません。Alera Classic で編集してください。"
+"A project can have at most 64 copy rules.":
+  en: "A project can have at most 64 copy rules."
+  zh-TW: "每個專案最多可有 64 條複製規則。"
+  zh-CN: "每个项目最多可有 64 条复制规则。"
+  ja: "1 つのプロジェクトに設定できるコピールールは 64 件までです。"
+"A project can have at most 64 setup commands.":
+  en: "A project can have at most 64 setup commands."
+  zh-TW: "每個專案最多可有 64 個設定指令。"
+  zh-CN: "每个项目最多可有 64 个设置命令。"
+  ja: "1 つのプロジェクトに設定できるセットアップコマンドは 64 件までです。"
+"A setup command is too long for this editor. Edit it in Alera Classic.":
+  en: "A setup command is too long for this editor. Edit it in Alera Classic."
+  zh-TW: "有設定指令超過編輯器上限。請在 Alera 經典版編輯。"
+  zh-CN: "有设置命令超过编辑器上限。请在 Alera 经典版编辑。"
+  ja: "セットアップコマンドが長すぎるため、ここでは編集できません。Alera Classic で編集してください。"
+"Accept Edits":
+  en: "Accept Edits"
+  zh-TW: "接受編輯"
+  zh-CN: "接受修改"
+  ja: "編集を承認"
+"Accept connections from paired mobile devices.":
+  en: "Accept connections from paired mobile devices."
+  zh-TW: "接受已配對行動裝置的連線。"
+  zh-CN: "接受已配对移动设备的连接。"
+  ja: "ペアリング済みのモバイルデバイスからの接続を受け付けます。"
+"Action":
+  en: "Action"
+  zh-TW: "動作"
+  zh-CN: "操作"
+  ja: "操作"
+"Active Quota Host":
+  en: "Active Quota Host"
+  zh-TW: "作用中的配額 Host"
+  zh-CN: "作用中的配额 Host"
+  ja: "使用枠を取得する Host"
+"Adapter Type":
+  en: "Adapter Type"
+  zh-TW: "Adapter 類型"
+  zh-CN: "Adapter 类型"
+  ja: "Adapter の種類"
+"Add Account":
+  en: "Add Account"
+  zh-TW: "新增帳號"
+  zh-CN: "添加账号"
+  ja: "アカウントを追加"
+"Add Copy Rule":
+  en: "Add Copy Rule"
+  zh-TW: "新增複製規則"
+  zh-CN: "添加复制规则"
+  ja: "コピールールを追加"
+"Add Setup Command":
+  en: "Add Setup Command"
+  zh-TW: "新增設定指令"
+  zh-CN: "添加设置命令"
+  ja: "セットアップコマンドを追加"
+"Add a project before configuring workspace setup.":
+  en: "Add a project before configuring workspace setup."
+  zh-TW: "請先新增專案，再設定工作區初始化。"
+  zh-CN: "请先添加项目，再设置工作区初始化。"
+  ja: "ワークスペースのセットアップを設定する前に、プロジェクトを追加してください。"
+"Add an SSH target to bootstrap a runtime.":
+  en: "Add an SSH target to bootstrap a runtime."
+  zh-TW: "新增 SSH 目標以初始化執行環境。"
+  zh-CN: "添加 SSH 目标以初始化运行时。"
+  ja: "Runtime をブートストラップするには SSH ターゲットを追加してください。"
+"Add signed-in CODEX_HOME directories. Choose the active account from its quota card.":
+  en: "Add signed-in CODEX_HOME directories. Choose the active account from its quota card."
+  zh-TW: "新增已登入的 CODEX_HOME 目錄，並從配額卡片選擇作用中的帳號。"
+  zh-CN: "添加已登录的 CODEX_HOME 目录，并通过配额卡片选择当前账号。"
+  ja: "ログイン済みの CODEX_HOME ディレクトリを追加し、使用量カードから使用するアカウントを選びます。"
+"Address included in new pairing offers.":
+  en: "Address included in new pairing offers."
+  zh-TW: "新配對邀請中包含的位址。"
+  zh-CN: "新配对邀请中包含的地址。"
+  ja: "新しいペアリング招待に含めるアドレスです。"
+"Agent Default":
+  en: "Agent Default"
+  zh-TW: "Agent 預設值"
+  zh-CN: "Agent 默认值"
+  ja: "Agent の既定値"
+"Agent Executables":
+  en: "Agent Executables"
+  zh-TW: "Agent 執行檔"
+  zh-CN: "Agent 可执行文件"
+  ja: "Agent の実行ファイル"
+"Agent Profile In Use":
+  en: "Agent Profile In Use"
+  zh-TW: "Agent Profile 使用中"
+  zh-CN: "代理配置档正在使用"
+  ja: "使用中のエージェントプロファイル"
+"Agent profile cloned":
+  en: "Agent profile cloned"
+  zh-TW: "Agent 設定檔已複製"
+  zh-CN: "Agent 配置文件已复制"
+  ja: "Agent プロファイルを複製しました"
+"Agent profile deleted":
+  en: "Agent profile deleted"
+  zh-TW: "已刪除 Agent 設定檔"
+  zh-CN: "已删除 Agent 配置"
+  ja: "Agent プロファイルを削除しました"
+"Agent profile saved":
+  en: "Agent profile saved"
+  zh-TW: "Agent 設定檔已儲存"
+  zh-CN: "Agent 配置文件已保存"
+  ja: "Agent プロファイルを保存しました"
+"Alera CLI Command":
+  en: "Alera CLI Command"
+  zh-TW: "Alera CLI 命令"
+  zh-CN: "Alera CLI 命令"
+  ja: "Alera CLI コマンド"
+"Alera Orchestration Skill":
+  en: "Alera Orchestration Skill"
+  zh-TW: "Alera Orchestration Skill"
+  zh-CN: "Alera Orchestration Skill"
+  ja: "Alera Orchestration Skill"
+"Alera appends the dispatched prompt to this command as a single quoted {option} argument. Write only the other flags here.":
+  en: "Alera appends the dispatched prompt to this command as a single quoted {option} argument. Write only the other flags here."
+  zh-TW: "Alera 會把派送的提示詞加上引號，作為單一 {option} 引數附加到此指令。此處只填寫其他旗標。"
+  zh-CN: "Alera 会把派发的提示词加上引号，作为单个 {option} 参数附加到此命令。此处只填写其他标志。"
+  ja: "Alera は送信するプロンプトを引用符で囲み、1 つの {option} 引数としてこのコマンドに追加します。ここにはその他のフラグだけを記入してください。"
+"Alera appends the dispatched prompt to this command as one quoted argument after --, so a prompt starting with a dash is not read as an option. Write only the flags here.":
+  en: "Alera appends the dispatched prompt to this command as one quoted argument after --, so a prompt starting with a dash is not read as an option. Write only the flags here."
+  zh-TW: "Alera 會把派送的提示詞加上引號，作為 -- 之後的單一引數附加到此指令，因此以連字號開頭的提示詞不會被當成選項。此處只填寫旗標。"
+  zh-CN: "Alera 会把派发的提示词加上引号，作为 -- 之后的单个参数附加到此命令，因此以连字符开头的提示词不会被当成选项。此处只填写标志。"
+  ja: "Alera は送信するプロンプトを引用符で囲み、-- の後の 1 つの引数としてこのコマンドに追加します。そのため、ダッシュで始まるプロンプトもオプションとして扱われません。ここにはフラグだけを記入してください。"
+"Alera appends the dispatched prompt to this command as one quoted argument. This agent does not accept an option terminator, so a prompt starting with a dash gets a leading space to keep it out of the parser. Write only the flags here.":
+  en: "Alera appends the dispatched prompt to this command as one quoted argument. This agent does not accept an option terminator, so a prompt starting with a dash gets a leading space to keep it out of the parser. Write only the flags here."
+  zh-TW: "Alera 會把派送的提示詞加上引號，作為單一引數附加到此指令。此 Agent 不接受選項結束符號，因此以連字號開頭的提示詞前會加一個空格，避免被解析為選項。此處只填寫旗標。"
+  zh-CN: "Alera 会把派发的提示词加上引号，作为单个参数附加到此命令。此 Agent 不接受选项结束符，因此以连字符开头的提示词前会加一个空格，避免被解析为选项。此处只填写标志。"
+  ja: "Alera は送信するプロンプトを引用符で囲み、1 つの引数としてこのコマンドに追加します。この Agent はオプションの終端記号を受け付けないため、ダッシュで始まるプロンプトには先頭に空白を付けます。ここにはフラグだけを記入してください。"
+"Alera builds the interactive command from these agent-specific settings.":
+  en: "Alera builds the interactive command from these agent-specific settings."
+  zh-TW: "Alera 會依這些 Agent 專屬設定組合互動式命令。"
+  zh-CN: "Alera 会按这些 Agent 专属设置组合互动式命令。"
+  ja: "Alera はこれらの Agent 固有の設定から対話型コマンドを組み立てます。"
+"Alera launches this command, waits for the agent to report that its interactive interface is ready, then pastes and submits the dispatched prompt. Write only the flags here.":
+  en: "Alera launches this command, waits for the agent to report that its interactive interface is ready, then pastes and submits the dispatched prompt. Write only the flags here."
+  zh-TW: "Alera 會啟動此指令，等待 Agent 回報互動介面已就緒，再貼上並送出派送的提示詞。此處只填寫旗標。"
+  zh-CN: "Alera 会启动此命令，等待 Agent 报告交互界面已就绪，再粘贴并发送派发的提示词。此处只填写标志。"
+  ja: "Alera はこのコマンドを起動し、Agent の対話画面の準備完了を待ってから、送信するプロンプトを貼り付けて送信します。ここにはフラグだけを記入してください。"
+"Alias":
+  en: "Alias"
+  zh-TW: "別名"
+  zh-CN: "别名"
+  ja: "エイリアス"
+"Alias and profile are required.":
+  en: "Alias and profile are required."
+  zh-TW: "別名與 Profile 為必填。"
+  zh-CN: "别名和配置档为必填项。"
+  ja: "エイリアスとプロファイルは必須です。"
+"Alias and profile must be unique.":
+  en: "Alias and profile must be unique."
+  zh-TW: "別名與 Profile 不可重複。"
+  zh-CN: "别名与配置档的组合不得重复。"
+  ja: "エイリアスとプロファイルの組み合わせは重複できません。"
+"Alias, host, and username are required":
+  en: "Alias, host, and username are required"
+  zh-TW: "別名、主機與使用者名稱為必填。"
+  zh-CN: "别名、主机与用户名为必填。"
+  ja: "エイリアス、ホスト、ユーザー名は必須です。"
+"Allow All":
+  en: "Allow All"
+  zh-TW: "全部允許"
+  zh-CN: "全部允许"
+  ja: "すべて許可"
+"Allow Codex to search the web.":
+  en: "Allow Codex to search the web."
+  zh-TW: "允許 Codex 搜尋網路。"
+  zh-CN: "允许 Codex 搜索网络。"
+  ja: "Codex に Web 検索を許可します。"
+"Allow Skip Permissions":
+  en: "Allow Skip Permissions"
+  zh-TW: "允許略過權限"
+  zh-CN: "允许跳过权限"
+  ja: "権限確認のスキップを許可"
+"Allow signed-in Alera mobile devices to discover this runtime and use the encrypted relay.":
+  en: "Allow signed-in Alera mobile devices to discover this runtime and use the encrypted relay."
+  zh-TW: "允許已登入的 Alera 行動裝置探索此 Runtime 並使用加密 Relay。"
+  zh-CN: "允许已登录的 Alera 移动设备探索此 Runtime 并使用加密 Relay。"
+  ja: "サインイン済みの Alera モバイルデバイスがこの Runtime を検出し、暗号化された Relay を利用できるようにします。"
+"Allow tools and paths without individual prompts.":
+  en: "Allow tools and paths without individual prompts."
+  zh-TW: "允許工具與路徑，不需逐項提示。"
+  zh-CN: "允许工具与路径，不需逐项提示。"
+  ja: "個別の確認なしにツールとパスを許可します。"
+"Amp permission rules continue to come from the global Amp configuration.":
+  en: "Amp permission rules continue to come from the global Amp configuration."
+  zh-TW: "Amp 權限規則仍沿用全域 Amp 設定。"
+  zh-CN: "Amp 权限规则仍以全局 Amp 配置为准。"
+  ja: "Amp の権限ルールは引き続きグローバル設定から読み込まれます。"
+"Applies only while Codex is in plan mode, which is entered with Shift+Tab or /plan. Codex has no way to start there.":
+  en: "Applies only while Codex is in plan mode, which is entered with Shift+Tab or /plan. Codex has no way to start there."
+  zh-TW: "僅在 Codex 進入 Plan Mode 時套用；可透過 Shift+Tab 或 /plan 進入。Codex 無法直接以此模式啟動。"
+  zh-CN: "仅在 Codex 进入 Plan Mode 时应用；可通过 Shift+Tab 或 /plan 进入。Codex 无法直接以此模式启动。"
+  ja: "Codex が Plan Mode のときにのみ適用されます。Plan Mode には Shift+Tab または /plan で入ります。Codex を最初から Plan Mode で起動することはできません。"
+"Apply":
+  en: "Apply"
+  zh-TW: "套用"
+  zh-CN: "应用"
+  ja: "適用"
+"Apply Gateway Settings":
+  en: "Apply Gateway Settings"
+  zh-TW: "套用 Gateway 設定"
+  zh-CN: "应用 Gateway 设置"
+  ja: "ゲートウェイ設定を適用"
+"Approval Policy":
+  en: "Approval Policy"
+  zh-TW: "核准政策"
+  zh-CN: "批准策略"
+  ja: "承認ポリシー"
+"Approve OpenCode actions automatically.":
+  en: "Approve OpenCode actions automatically."
+  zh-TW: "自動核准 OpenCode 操作。"
+  zh-CN: "自动批准 OpenCode 操作。"
+  ja: "OpenCode の操作を自動的に承認します。"
+"Architecture":
+  en: "Architecture"
+  zh-TW: "架構"
+  zh-CN: "架构"
+  ja: "アーキテクチャ"
+"Ask":
+  en: "Ask"
+  zh-TW: "詢問"
+  zh-CN: "询问"
+  ja: "確認する"
+"Authentication":
+  en: "Authentication"
+  zh-TW: "驗證方式"
+  zh-CN: "验证方式"
+  ja: "認証"
+"Auto Approve":
+  en: "Auto Approve"
+  zh-TW: "自動核准"
+  zh-CN: "自动批准"
+  ja: "自動承認"
+"Auto-Detect":
+  en: "Auto-Detect"
+  zh-TW: "自動偵測"
+  zh-CN: "自动检测"
+  ja: "自動検出"
+"Auto-detect uses public hosts. Select GitHub for GitHub Enterprise Server.":
+  en: "Auto-detect uses public hosts. Select GitHub for GitHub Enterprise Server."
+  zh-TW: "自動偵測只使用公開 Host。GitHub Enterprise Server 請選擇 GitHub。"
+  zh-CN: "自动检测只使用公开 Host。GitHub Enterprise Server 请选择 GitHub。"
+  ja: "自動検出は公開ホストのみを対象とします。GitHub Enterprise Server の場合は GitHub を選択してください。"
+"Autopilot":
+  en: "Autopilot"
+  zh-TW: "自動執行"
+  zh-CN: "自动驾驶"
+  ja: "自動操縦"
+"Bind Host":
+  en: "Bind Host"
+  zh-TW: "綁定 Host"
+  zh-CN: "绑定 Host"
+  ja: "バインドする Host"
+"Bootstrap":
+  en: "Bootstrap"
+  zh-TW: "初始化"
+  zh-CN: "初始化"
+  ja: "ブートストラップ"
+"Bootstrap Plan":
+  en: "Bootstrap Plan"
+  zh-TW: "初始化規劃"
+  zh-CN: "初始化计划"
+  ja: "ブートストラップ計画"
+"Bypass All Protections":
+  en: "Bypass All Protections"
+  zh-TW: "略過所有保護"
+  zh-CN: "跳过所有保护"
+  ja: "すべての保護をバイパス"
+"Bypass Permissions":
+  en: "Bypass Permissions"
+  zh-TW: "略過權限"
+  zh-CN: "绕过权限检查"
+  ja: "権限チェックを省略"
+"Bypass both approval prompts and sandbox isolation.":
+  en: "Bypass both approval prompts and sandbox isolation."
+  zh-TW: "同時略過核准提示與 Sandbox 隔離。"
+  zh-CN: "同时跳过批准提示与 Sandbox 隔离。"
+  ja: "承認の確認と Sandbox の分離の両方をバイパスします。"
+"CCS Instance Or Config Directory":
+  en: "CCS Instance Or Config Directory"
+  zh-TW: "CCS 執行個體或設定目錄"
+  zh-CN: "CCS 实例或配置目录"
+  ja: "CCS インスタンスまたは設定ディレクトリ"
+"CCS Profile":
+  en: "CCS Profile"
+  zh-TW: "CCS 設定檔"
+  zh-CN: "CCS 配置文件"
+  ja: "CCS プロファイル"
+"CLI registration is not supported on this platform.":
+  en: "CLI registration is not supported on this platform."
+  zh-TW: "此平台不支援註冊 CLI。"
+  zh-CN: "此平台不支持注册 CLI。"
+  ja: "このプラットフォームでは CLI の登録に対応していません。"
+"Cancel Offer":
+  en: "Cancel Offer"
+  zh-TW: "取消配對邀請"
+  zh-CN: "取消配对邀请"
+  ja: "招待をキャンセル"
+"Cancel Pairing Offer":
+  en: "Cancel Pairing Offer"
+  zh-TW: "取消配對邀請"
+  zh-CN: "取消配对邀请"
+  ja: "ペアリング招待をキャンセル"
+"Cancel or wait for bootstrap before changing this host":
+  en: "Cancel or wait for bootstrap before changing this host"
+  zh-TW: "變更此主機前，請取消初始化或等待初始化完成。"
+  zh-CN: "变更此主机前，请取消初始化或等待初始化完成。"
+  ja: "この Host を変更する前に、ブートストラップをキャンセルするか完了を待ってください。"
+"Checking configured names...":
+  en: "Checking configured names..."
+  zh-TW: "正在檢查已設定的名稱..."
+  zh-CN: "正在检查已配置的名称..."
+  ja: "設定済みの名前を確認中..."
+"Checking registration...":
+  en: "Checking registration..."
+  zh-TW: "正在檢查註冊狀態..."
+  zh-CN: "正在检查注册状态..."
+  ja: "登録状態を確認中..."
+"Choose a specific address. An address for all interfaces cannot be saved here.":
+  en: "Choose a specific address. An address for all interfaces cannot be saved here."
+  zh-TW: "請選擇特定位址。此處無法儲存代表所有介面的位址。"
+  zh-CN: "请选择特定地址。此处无法保存代表所有接口的地址。"
+  ja: "特定のアドレスを選択してください。全インターフェースを表すアドレスはここでは保存できません。"
+"Choose an expiry from 1 to 60 minutes.":
+  en: "Choose an expiry from 1 to 60 minutes."
+  zh-TW: "到期時間請設為 1 到 60 分鐘。"
+  zh-CN: "到期时间请设为 1 到 60 分钟。"
+  ja: "有効期限は 1 分から 60 分の間で指定してください。"
+"Choose which CLI and model run this action.":
+  en: "Choose which CLI and model run this action."
+  zh-TW: "選擇執行此動作的 CLI 與模型。"
+  zh-CN: "选择执行此操作的 CLI 与模型。"
+  ja: "この操作を実行する CLI とモデルを選択します。"
+"Claude Accounts":
+  en: "Claude Accounts"
+  zh-TW: "Claude 帳號"
+  zh-CN: "Claude 账号"
+  ja: "Claude アカウント"
+"Claude Default Quotas":
+  en: "Claude Default Quotas"
+  zh-TW: "Claude 預設帳號配額"
+  zh-CN: "Claude 默认账号配额"
+  ja: "Claude 既定アカウントの使用枠"
+"Claude Default in Usage":
+  en: "Claude Default in Usage"
+  zh-TW: "在 Usage 顯示 Claude 預設帳號"
+  zh-CN: "在 Usage 显示 Claude 默认账号"
+  ja: "Usage に Claude 既定アカウントを表示"
+"Clear Default":
+  en: "Clear Default"
+  zh-TW: "清除預設"
+  zh-CN: "清除默认"
+  ja: "既定を解除"
+"Clone Profile":
+  en: "Clone Profile"
+  zh-TW: "複製設定檔"
+  zh-CN: "复制配置文件"
+  ja: "プロファイルを複製"
+"Codex Accounts":
+  en: "Codex Accounts"
+  zh-TW: "Codex 帳號"
+  zh-CN: "Codex 账号"
+  ja: "Codex アカウント"
+"Codex accounts can only be added or removed in Alera Classic.":
+  en: "Codex accounts can only be added or removed in Alera Classic."
+  zh-TW: "Codex 帳號只能在 Alera 經典版新增或移除。"
+  zh-CN: "Codex 账号只能在 Alera 经典版添加或移除。"
+  ja: "Codex アカウントの追加と削除は Alera Classic でのみ行えます。"
+"Command Preview":
+  en: "Command Preview"
+  zh-TW: "命令預覽"
+  zh-CN: "命令预览"
+  ja: "コマンドのプレビュー"
+"Command is required.":
+  en: "Command is required."
+  zh-TW: "指令為必填。"
+  zh-CN: "命令为必填项。"
+  ja: "コマンドは必須です。"
+"Command mode is for advanced or unsupported CLI options. Use an interactive command that can accept a dispatch and report completion.":
+  en: "Command mode is for advanced or unsupported CLI options. Use an interactive command that can accept a dispatch and report completion."
+  zh-TW: "Command 模式適用於進階或尚未支援的 CLI 選項。請使用可接收派送工作並回報完成狀態的互動式指令。"
+  zh-CN: "Command 模式适用于高级或尚未支持的 CLI 选项。请使用可接收派送工作并回报完成状态的互动式命令。"
+  ja: "Command モードは、高度な設定や未対応の CLI オプション向けです。ディスパッチを受け取り、完了を報告できる対話型コマンドを指定してください。"
+"Commands run from the new linked workspace.":
+  en: "Commands run from the new linked workspace."
+  zh-TW: "在新建立的連結工作區中執行的命令。"
+  zh-CN: "在新建的关联工作区中执行的命令。"
+  ja: "新しく作成されたリンク済みワークスペースで実行されるコマンドです。"
+"Config Source":
+  en: "Config Source"
+  zh-TW: "設定來源"
+  zh-CN: "设置来源"
+  ja: "設定の取得元"
+"Configure the bind host and endpoint yourself.":
+  en: "Configure the bind host and endpoint yourself."
+  zh-TW: "自行設定繫結主機與端點。"
+  zh-CN: "自行配置绑定主机与端点。"
+  ja: "バインドホストとエンドポイントを自分で設定します。"
+"Confirm Reduced Protections":
+  en: "Confirm Reduced Protections"
+  zh-TW: "確認降低保護"
+  zh-CN: "确认降低保护"
+  ja: "保護の緩和を確認"
+"Connected through relay":
+  en: "Connected through relay"
+  zh-TW: "透過 Relay 連線"
+  zh-CN: "通过中继连接"
+  ja: "リレー経由で接続中"
+"Connected through your Alera account. Disable Remote Access to disconnect these devices.":
+  en: "Connected through your Alera account. Disable Remote Access to disconnect these devices."
+  zh-TW: "透過你的 Alera 帳號連線。停用「遠端存取」即可中斷這些裝置。"
+  zh-CN: "通过你的 Alera 账号连接。禁用“远程访问”即可中断这些设备。"
+  ja: "Alera アカウント経由で接続しています。「リモートアクセス」を無効にすると、これらのデバイスの接続が切断されます。"
+"Connection":
+  en: "Connection"
+  zh-TW: "連線"
+  zh-CN: "连接"
+  ja: "接続"
+"Connection Mode":
+  en: "Connection Mode"
+  zh-TW: "連線模式"
+  zh-CN: "连接模式"
+  ja: "接続モード"
+"Context":
+  en: "Context"
+  zh-TW: "Context"
+  zh-CN: "Context"
+  ja: "Context"
+"Continue without asking the user for input.":
+  en: "Continue without asking the user for input."
+  zh-TW: "不詢問使用者輸入並繼續執行。"
+  zh-CN: "不询问用户输入并继续执行。"
+  ja: "ユーザーに入力を求めずに続行します。"
+"Copy Pairing JSON":
+  en: "Copy Pairing JSON"
+  zh-TW: "複製配對 JSON"
+  zh-CN: "复制配对 JSON"
+  ja: "ペアリング JSON をコピー"
+"Copy Rules":
+  en: "Copy Rules"
+  zh-TW: "複製規則"
+  zh-CN: "复制规则"
+  ja: "コピールール"
+"Could not change the profile order.":
+  en: "Could not change the profile order."
+  zh-TW: "無法變更設定檔順序。"
+  zh-CN: "无法更改配置顺序。"
+  ja: "プロファイルの順序を変更できませんでした。"
+"Could not clone the agent profile.":
+  en: "Could not clone the agent profile."
+  zh-TW: "無法複製 Agent 設定檔。"
+  zh-CN: "无法复制 Agent 配置。"
+  ja: "Agent プロファイルを複製できませんでした。"
+"Could not delete the agent profile.":
+  en: "Could not delete the agent profile."
+  zh-TW: "無法刪除 Agent 設定檔。"
+  zh-CN: "无法删除 Agent 配置。"
+  ja: "Agent プロファイルを削除できませんでした。"
+"Could not load the agent profile.":
+  en: "Could not load the agent profile."
+  zh-TW: "無法載入此 Agent 設定檔。"
+  zh-CN: "无法加载此 Agent 配置。"
+  ja: "この Agent プロファイルを読み込めませんでした。"
+"Could not load the agent profiles.":
+  en: "Could not load the agent profiles."
+  zh-TW: "無法載入 Agent 設定檔。"
+  zh-CN: "无法加载 Agent 配置。"
+  ja: "Agent プロファイルを読み込めませんでした。"
+"Could not load the project settings.":
+  en: "Could not load the project settings."
+  zh-TW: "無法載入專案設定。"
+  zh-CN: "无法加载项目设置。"
+  ja: "プロジェクト設定を読み込めませんでした。"
+"Could not load the project settings. Refresh and try again.":
+  en: "Could not load the project settings. Refresh and try again."
+  zh-TW: "無法載入專案設定。請重新整理後再試。"
+  zh-CN: "无法加载项目设置。请刷新后再试。"
+  ja: "プロジェクト設定を読み込めませんでした。更新してもう一度お試しください。"
+"Could not load the text actions.":
+  en: "Could not load the text actions."
+  zh-TW: "無法載入文字動作。"
+  zh-CN: "无法加载文本动作。"
+  ja: "テキストアクションを読み込めませんでした。"
+"Could not open a terminal for this command.":
+  en: "Could not open a terminal for this command."
+  zh-TW: "無法為此指令開啟終端機。"
+  zh-CN: "无法为此命令打开终端。"
+  ja: "このコマンド用のターミナルを開けませんでした。"
+"Could not read the agent choices.":
+  en: "Could not read the agent choices."
+  zh-TW: "無法讀取 Agent 選項。"
+  zh-CN: "无法读取 Agent 选项。"
+  ja: "Agent の選択肢を読み取れませんでした。"
+"Could not run the command.":
+  en: "Could not run the command."
+  zh-TW: "無法執行指令。"
+  zh-CN: "无法运行命令。"
+  ja: "コマンドを実行できませんでした。"
+"Could not save the agent profile.":
+  en: "Could not save the agent profile."
+  zh-TW: "無法儲存 Agent 設定檔。"
+  zh-CN: "无法保存 Agent 配置。"
+  ja: "Agent プロファイルを保存できませんでした。"
+"Create an action to replace selected text with AI.":
+  en: "Create an action to replace selected text with AI."
+  zh-TW: "建立動作，使用 AI 取代選取文字。"
+  zh-CN: "创建操作，使用 AI 替换选中的文本。"
+  ja: "選択したテキストを AI で置き換える操作を作成します。"
+"Credential Availability":
+  en: "Credential Availability"
+  zh-TW: "憑證可用性"
+  zh-CN: "凭据可用性"
+  ja: "認証情報の有無"
+"Custom":
+  en: "Custom"
+  zh-TW: "自訂"
+  zh-CN: "自定义"
+  ja: "カスタム"
+"Custom Prompt":
+  en: "Custom Prompt"
+  zh-TW: "自訂提示詞"
+  zh-CN: "自定义提示词"
+  ja: "カスタムプロンプト"
+"DNS Hostname":
+  en: "DNS Hostname"
+  zh-TW: "DNS 主機名稱"
+  zh-CN: "DNS 主机名称"
+  ja: "DNS ホスト名"
+"Danger Full Access":
+  en: "Danger Full Access"
+  zh-TW: "危險的完整存取"
+  zh-CN: "危险的完全访问"
+  ja: "危険なフルアクセス"
+"Dangerous":
+  en: "Dangerous"
+  zh-TW: "危險"
+  zh-CN: "危险"
+  ja: "危険"
+"Declare a profile to let a run dispatch work to it.":
+  en: "Declare a profile to let a run dispatch work to it."
+  zh-TW: "建立設定檔，讓執行工作可以派送給它。"
+  zh-CN: "创建配置文件，让执行工作可以派送给它。"
+  ja: "プロファイルを定義すると、実行時にそこへ処理をディスパッチできます。"
+"Default Agent Profile":
+  en: "Default Agent Profile"
+  zh-TW: "預設 Agent 設定檔"
+  zh-CN: "默认 Agent 配置"
+  ja: "既定の Agent プロファイル"
+"Default Context":
+  en: "Default Context"
+  zh-TW: "預設 Context"
+  zh-CN: "默认上下文"
+  ja: "既定のコンテキスト"
+"Default per platform":
+  en: "Default per platform"
+  zh-TW: "依平台使用預設值"
+  zh-CN: "按平台使用默认值"
+  ja: "プラットフォームごとの既定値"
+"Define the reusable instruction and its availability.":
+  en: "Define the reusable instruction and its availability."
+  zh-TW: "定義可重複使用的指示及其可用狀態。"
+  zh-CN: "定义可重复使用的指示及其可用状态。"
+  ja: "再利用する指示と、その利用可否を定義します。"
+"Delete Agent Profile?":
+  en: "Delete Agent Profile?"
+  zh-TW: "刪除 Agent Profile？"
+  zh-CN: "删除代理配置档？"
+  ja: "エージェントプロファイルを削除しますか？"
+"Delete Device":
+  en: "Delete Device"
+  zh-TW: "刪除裝置"
+  zh-CN: "删除设备"
+  ja: "デバイスを削除"
+"Delete Text Action":
+  en: "Delete Text Action"
+  zh-TW: "刪除文字操作"
+  zh-CN: "删除文本操作"
+  ja: "テキスト操作を削除"
+"Describe the replacement to generate.":
+  en: "Describe the replacement to generate."
+  zh-TW: "描述要產生的替換內容。"
+  zh-CN: "描述要生成的替换内容。"
+  ja: "生成したい置き換え内容を記述してください。"
+"Device Name":
+  en: "Device Name"
+  zh-TW: "裝置名稱"
+  zh-CN: "设备名称"
+  ja: "デバイス名"
+"Devices connect over a private overlay network - both devices must be connected to the same overlay":
+  en: "Devices connect over a private overlay network - both devices must be connected to the same overlay"
+  zh-TW: "裝置透過私人覆疊網路連線 - 兩台裝置都必須連到同一個覆疊網路"
+  zh-CN: "设备通过私人覆盖网络连接 - 两台设备都必须连到同一个覆盖网络"
+  ja: "デバイスはプライベートオーバーレイネットワークで接続します - 両方のデバイスが同じオーバーレイに接続している必要があります"
+"Devices on your NetBird network reach the gateway over NetBird.":
+  en: "Devices on your NetBird network reach the gateway over NetBird."
+  zh-TW: "NetBird 網路上的裝置透過 NetBird 連到閘道。"
+  zh-CN: "NetBird 网络上的设备通过 NetBird 连到网关。"
+  ja: "NetBird ネットワーク上のデバイスは NetBird 経由でゲートウェイに接続します。"
+"Devices on your Tailnet reach the gateway over Tailscale.":
+  en: "Devices on your Tailnet reach the gateway over Tailscale."
+  zh-TW: "Tailnet 上的裝置透過 Tailscale 連到閘道。"
+  zh-CN: "Tailnet 上的设备通过 Tailscale 连到网关。"
+  ja: "Tailnet 上のデバイスは Tailscale 経由でゲートウェイに接続します。"
+"Devices outside this machine must connect through wss:// - use a TLS proxy or a VPN address and provide a custom endpoint":
+  en: "Devices outside this machine must connect through wss:// - use a TLS proxy or a VPN address and provide a custom endpoint"
+  zh-TW: "此電腦以外的裝置必須透過 wss:// 連線 - 請使用 TLS 代理或 VPN 位址，並提供自訂端點"
+  zh-CN: "此电脑以外的设备必须通过 wss:// 连接 - 请使用 TLS 代理或 VPN 地址，并提供自定义端点"
+  ja: "このマシン以外のデバイスは wss:// で接続する必要があります - TLS プロキシまたは VPN アドレスを使い、カスタムエンドポイントを指定してください"
+"Direct encrypted connection over your local Wi-Fi, Ethernet or private VPN.":
+  en: "Direct encrypted connection over your local Wi-Fi, Ethernet or private VPN."
+  zh-TW: "透過本機 Wi-Fi、乙太網路或私人 VPN 直接加密連線。"
+  zh-CN: "通过本地 Wi-Fi、以太网或私人 VPN 直接加密连接。"
+  ja: "ローカルの Wi-Fi、イーサネット、またはプライベート VPN による直接の暗号化接続です。"
+"Disable Grok Build web search and web fetch tools.":
+  en: "Disable Grok Build web search and web fetch tools."
+  zh-TW: "停用 Grok Build 的網路搜尋與 Web Fetch 工具。"
+  zh-CN: "禁用 Grok Build 的网络搜索与 Web Fetch 工具。"
+  ja: "Grok Build の Web 検索と Web Fetch ツールを無効にします。"
+"Disable Web Search":
+  en: "Disable Web Search"
+  zh-TW: "停用網路搜尋"
+  zh-CN: "禁用网络搜索"
+  ja: "Web 検索を無効化"
+"Discard Unsaved Changes?":
+  en: "Discard Unsaved Changes?"
+  zh-TW: "捨棄未儲存的變更？"
+  zh-CN: "放弃未保存的更改？"
+  ja: "未保存の変更を破棄しますか？"
+"Do Not Ask":
+  en: "Do Not Ask"
+  zh-TW: "不詢問"
+  zh-CN: "不再询问"
+  ja: "確認しない"
+"Do Not Ask User":
+  en: "Do Not Ask User"
+  zh-TW: "不要詢問使用者"
+  zh-CN: "不要询问用户"
+  ja: "ユーザーに確認しない"
+"Do not load additional directories configured by fx.":
+  en: "Do not load additional directories configured by fx."
+  zh-TW: "不要載入 fx 設定的額外目錄。"
+  zh-CN: "不要加载 fx 设置的额外目录。"
+  ja: "fx で設定された追加ディレクトリを読み込みません。"
+"Each directory keeps its own CLI login, configuration, and history. The default account is retained.":
+  en: "Each directory keeps its own CLI login, configuration, and history. The default account is retained."
+  zh-TW: "每個目錄各自保留 CLI 登入、設定與歷史；預設帳號不會被移除。"
+  zh-CN: "每个目录分别保存 CLI 登录、配置和历史记录，默认账号将继续保留。"
+  ja: "各ディレクトリの CLI ログイン、設定、履歴は独立して保持され、既定のアカウントも保持されます。"
+"Edit Account":
+  en: "Edit Account"
+  zh-TW: "編輯帳號"
+  zh-CN: "编辑账号"
+  ja: "アカウントを編集"
+"Effort":
+  en: "Effort"
+  zh-TW: "推理強度"
+  zh-CN: "推理强度"
+  ja: "推論の深さ"
+"Enable Mobile Access":
+  en: "Enable Mobile Access"
+  zh-TW: "啟用行動裝置存取"
+  zh-CN: "启用移动设备访问"
+  ja: "モバイルからのアクセスを有効化"
+"Enable Remote Access":
+  en: "Enable Remote Access"
+  zh-TW: "啟用遠端存取"
+  zh-CN: "启用远程访问"
+  ja: "リモートアクセスを有効化"
+"Enable the Antigravity sandbox.":
+  en: "Enable the Antigravity sandbox."
+  zh-TW: "啟用 Antigravity Sandbox。"
+  zh-CN: "启用 Antigravity Sandbox。"
+  ja: "Antigravity の Sandbox を有効にします。"
+"Enables the gateway if it is disabled.":
+  en: "Enables the gateway if it is disabled."
+  zh-TW: "若 Gateway 尚未啟用，會一併啟用。"
+  zh-CN: "若 Gateway 尚未启用，会一并启用。"
+  ja: "ゲートウェイが無効の場合は、あわせて有効にします。"
+"Endpoint":
+  en: "Endpoint"
+  zh-TW: "Endpoint"
+  zh-CN: "Endpoint"
+  ja: "エンドポイント"
+"English":
+  en: "English"
+  zh-TW: "English"
+  zh-CN: "English"
+  ja: "English"
+"Enter a port between 1 and 65535.":
+  en: "Enter a port between 1 and 65535."
+  zh-TW: "請輸入 1 到 65535 之間的連接埠。"
+  zh-CN: "请输入 1 到 65535 之间的端口。"
+  ja: "1 から 65535 までのポートを入力してください。"
+"Enter a valid IP address of this computer.":
+  en: "Enter a valid IP address of this computer."
+  zh-TW: "請輸入這台電腦的有效 IP 位址。"
+  zh-CN: "请输入这台电脑的有效 IP 地址。"
+  ja: "このコンピューターの有効な IP アドレスを入力してください。"
+"Enter a valid number, or leave it empty.":
+  en: "Enter a valid number, or leave it empty."
+  zh-TW: "請輸入有效數字，或留空。"
+  zh-CN: "请输入有效数字，或留空。"
+  ja: "有効な数値を入力するか、空欄にしてください。"
+"Enter environment variable names only, not API keys or values.":
+  en: "Enter environment variable names only, not API keys or values."
+  zh-TW: "請只輸入環境變數名稱，不要輸入 API 金鑰或值。"
+  zh-CN: "请只输入环境变量名称，不要输入 API 密钥或值。"
+  ja: "環境変数の名前だけを入力してください。API キーや値は入力しないでください。"
+"Enter the full path to git-bash.exe.":
+  en: "Enter the full path to git-bash.exe."
+  zh-TW: "請輸入 git-bash.exe 的完整路徑。"
+  zh-CN: "请输入 git-bash.exe 的完整路径。"
+  ja: "git-bash.exe のフルパスを入力してください。"
+"Environment check unavailable or settings changed.":
+  en: "Environment check unavailable or settings changed."
+  zh-TW: "無法檢查環境，或設定已變更。"
+  zh-CN: "无法检查环境，或设置已更改。"
+  ja: "環境を確認できないか、設定が変更されています。"
+"Estimate OpenCode Go quota and local OpenCode Zen spend from the host database.":
+  en: "Estimate OpenCode Go quota and local OpenCode Zen spend from the host database."
+  zh-TW: "從 Host 資料庫估算 OpenCode Go 配額與本機 OpenCode Zen 花費。"
+  zh-CN: "从 Host 数据库估算 OpenCode Go 配额与本机 OpenCode Zen 花费。"
+  ja: "Host のデータベースから OpenCode Go のクォータと OpenCode Zen のローカル利用額を推定します。"
+"Exact Model ID":
+  en: "Exact Model ID"
+  zh-TW: "指定模型 ID"
+  zh-CN: "指定模型 ID"
+  ja: "モデル ID を直接指定"
+"Exact Persona":
+  en: "Exact Persona"
+  zh-TW: "指定 Persona"
+  zh-CN: "指定 Persona"
+  ja: "Persona を直接指定"
+"Executable path saved":
+  en: "Executable path saved"
+  zh-TW: "已儲存執行檔路徑"
+  zh-CN: "已保存可执行文件路径"
+  ja: "実行ファイルのパスを保存しました"
+"Expired":
+  en: "Expired"
+  zh-TW: "已過期"
+  zh-CN: "已过期"
+  ja: "期限切れ"
+"Expires In":
+  en: "Expires In"
+  zh-TW: "到期時間"
+  zh-CN: "到期时间"
+  ja: "有効期限"
+"Expires in {time}":
+  en: "Expires in {time}"
+  zh-TW: "{time} 後到期"
+  zh-CN: "{time} 后到期"
+  ja: "あと {time} で期限切れ"
+"Fast Mode":
+  en: "Fast Mode"
+  zh-TW: "快速模式"
+  zh-CN: "快速模式"
+  ja: "高速モード"
+"Files copied from the main worktree. Gitignored matches from .worktreeinclude are copied too.":
+  en: "Files copied from the main worktree. Gitignored matches from .worktreeinclude are copied too."
+  zh-TW: "從主要 Worktree 複製檔案；`.worktreeinclude` 中符合但被 Gitignore 的檔案也會複製。"
+  zh-CN: "从主要 Worktree 复制文件；`.worktreeinclude` 中匹配但被 Gitignore 的文件也会复制。"
+  ja: "メインの Worktree からコピーされるファイルです。`.worktreeinclude` に一致すれば、Gitignore 対象のファイルもコピーされます。"
+"Finish opening the other terminal, then try again.":
+  en: "Finish opening the other terminal, then try again."
+  zh-TW: "請等另一個終端機開啟完成後再試一次。"
+  zh-CN: "请等另一个终端打开完成后再试一次。"
+  ja: "別のターミナルが開き終わってから、もう一度お試しください。"
+"Finish typing before saving.":
+  en: "Finish typing before saving."
+  zh-TW: "請完成輸入後再儲存。"
+  zh-CN: "请完成输入后再保存。"
+  ja: "入力を確定してから保存してください。"
+"Follow System":
+  en: "Follow System"
+  zh-TW: "跟隨系統"
+  zh-CN: "跟随系统"
+  ja: "システムに従う"
+"Force":
+  en: "Force"
+  zh-TW: "強制"
+  zh-CN: "强制"
+  ja: "強制"
+"From":
+  en: "From"
+  zh-TW: "來源"
+  zh-CN: "来源"
+  ja: "変換元"
+"Full Access":
+  en: "Full Access"
+  zh-TW: "完整存取"
+  zh-CN: "完全访问"
+  ja: "フルアクセス"
+"Full path to git-bash.exe used when Windows Terminal is unavailable. Leave blank to auto-detect Git for Windows.":
+  en: "Full path to git-bash.exe used when Windows Terminal is unavailable. Leave blank to auto-detect Git for Windows."
+  zh-TW: "Windows Terminal 無法使用時所使用的 git-bash.exe 完整路徑。留空會自動偵測 Git for Windows。"
+  zh-CN: "Windows Terminal 无法使用时所使用的 git-bash.exe 完整路径。留空会自动检测 Git for Windows。"
+  ja: "Windows Terminal を利用できないときに使用する git-bash.exe のフルパスです。空欄にすると Git for Windows を自動検出します。"
+"Full path to the {agent} executable. Default: {command}":
+  en: "Full path to the {agent} executable. Default: {command}"
+  zh-TW: "{agent} 執行檔的完整路徑。預設：{command}"
+  zh-CN: "{agent} 可执行文件的完整路径。默认：{command}"
+  ja: "{agent} の実行ファイルのフルパス。既定値：{command}"
+"Gateway listener port.":
+  en: "Gateway listener port."
+  zh-TW: "Gateway 監聽連接埠。"
+  zh-CN: "Gateway 监听端口。"
+  ja: "ゲートウェイが待ち受けるポートです。"
+"Generate":
+  en: "Generate"
+  zh-TW: "產生"
+  zh-CN: "生成"
+  ja: "生成"
+"Generate Pairing QR":
+  en: "Generate Pairing QR"
+  zh-TW: "產生配對 QR Code"
+  zh-CN: "生成配对 QR Code"
+  ja: "ペアリング QR コードを生成"
+"Generate a pairing QR to link a new device.":
+  en: "Generate a pairing QR to link a new device."
+  zh-TW: "產生配對 QR Code 以連結新裝置。"
+  zh-CN: "生成配对 QR Code 以关联新设备。"
+  ja: "ペアリング QR コードを生成して、新しいデバイスを関連付けます。"
+"Generates a one-time QR offer for the Alera mobile app. The QR is only shown at creation time.":
+  en: "Generates a one-time QR offer for the Alera mobile app. The QR is only shown at creation time."
+  zh-TW: "為 Alera 行動應用程式產生一次性 QR 配對邀請。QR 只在建立時顯示。"
+  zh-CN: "为 Alera 移动应用生成一次性 QR 配对邀请。QR 只在创建时显示。"
+  ja: "Alera モバイルアプリ用の 1 回限りの QR オファーを生成します。QR は作成時にのみ表示されます。"
+"Generating...":
+  en: "Generating..."
+  zh-TW: "正在產生..."
+  zh-CN: "正在生成..."
+  ja: "生成中..."
+"Git Bash Executable":
+  en: "Git Bash Executable"
+  zh-TW: "Git Bash 執行檔"
+  zh-CN: "Git Bash 可执行文件"
+  ja: "Git Bash の実行ファイル"
+"Git hosting provider used for pull requests and checks.":
+  en: "Git hosting provider used for pull requests and checks."
+  zh-TW: "Pull Request 與檢查所使用的 Git 託管 Provider。"
+  zh-CN: "Pull Request 与检查所使用的 Git 托管 Provider。"
+  ja: "Pull Request とチェックで使用する Git ホスティングプロバイダーです。"
+"Host":
+  en: "Host"
+  zh-TW: "主機"
+  zh-CN: "主机"
+  ja: "ホスト"
+"Hosting Provider":
+  en: "Hosting Provider"
+  zh-TW: "託管 Provider"
+  zh-CN: "托管 Provider"
+  ja: "ホスティングプロバイダー"
+"How this agent is launched for a dispatched task.":
+  en: "How this agent is launched for a dispatched task."
+  zh-TW: "設定此 Agent 接收到派送工作時的啟動方式。"
+  zh-CN: "设置此 Agent 接收到派送工作时的启动方式。"
+  ja: "ディスパッチされたタスクに対して、この Agent をどう起動するかを設定します。"
+"IP Address":
+  en: "IP Address"
+  zh-TW: "IP 位址"
+  zh-CN: "IP 地址"
+  ja: "IP アドレス"
+"If needed, allow Alera on the selected gateway port for the trusted private subnet only.":
+  en: "If needed, allow Alera on the selected gateway port for the trusted private subnet only."
+  zh-TW: "如有需要，僅允許受信任的私人子網路透過所選閘道連接埠存取 Alera。"
+  zh-CN: "如有需要，仅允许受信任的私有子网通过所选网关端口访问 Alera。"
+  ja: "必要に応じて、信頼済みのプライベートサブネットからのみ、選択したゲートウェイポートへの Alera のアクセスを許可してください。"
+"If the phone cannot connect, allow Alera through Windows Firewall for incoming connections on the gateway port.":
+  en: "If the phone cannot connect, allow Alera through Windows Firewall for incoming connections on the gateway port."
+  zh-TW: "若手機無法連線，請在 Windows 防火牆允許 Alera 接受閘道連接埠的傳入連線。"
+  zh-CN: "若手机无法连接，请在 Windows 防火墙允许 Alera 接受网关端口的传入连接。"
+  ja: "スマートフォンが接続できない場合は、Windows ファイアウォールでゲートウェイポートへの Alera の受信接続を許可してください。"
+"Ignore Additional Directories":
+  en: "Ignore Additional Directories"
+  zh-TW: "忽略額外目錄"
+  zh-CN: "忽略额外目录"
+  ja: "追加ディレクトリを無視"
+"Include the default Claude account in Usage independently of quota polling.":
+  en: "Include the default Claude account in Usage independently of quota polling."
+  zh-TW: "不受配額輪詢設定影響，獨立決定是否在 Usage 顯示預設 Claude 帳號。"
+  zh-CN: "不受配额轮询设置影响，独立决定是否在 Usage 显示默认 Claude 账号。"
+  ja: "使用枠のポーリング設定とは独立して、既定の Claude アカウントを Usage に含めます。"
+"Inherit Global":
+  en: "Inherit Global"
+  zh-TW: "沿用全域設定"
+  zh-CN: "沿用全局设置"
+  ja: "グローバル設定を継承"
+"Inherit the global AI Assist agent by default.":
+  en: "Inherit the global AI Assist agent by default."
+  zh-TW: "預設繼承全域 AI Assist Agent。"
+  zh-CN: "默认继承全局 AI Assist Agent。"
+  ja: "既定ではグローバルの AI Assist Agent を引き継ぎます。"
+"Inherit the selected model unless overridden.":
+  en: "Inherit the selected model unless overridden."
+  zh-TW: "除非覆寫，否則繼承目前選取的模型。"
+  zh-CN: "除非覆盖，否则继承当前选择的模型。"
+  ja: "上書きしない限り、選択中のモデルを引き継ぎます。"
+"Install Directory":
+  en: "Install Directory"
+  zh-TW: "安裝目錄"
+  zh-CN: "安装目录"
+  ja: "インストール先ディレクトリ"
+"Install or update orchestration and reapply selected status hooks.":
+  en: "Install or update orchestration and reapply selected status hooks."
+  zh-TW: "安裝或更新 Orchestration，並重新套用已選擇的狀態 Hooks。"
+  zh-CN: "安装或更新 Orchestration，并重新应用已选择的状态 Hooks。"
+  ja: "Orchestration をインストールまたは更新し、選択中のステータス Hooks を再適用します。"
+"Install the Alera runtime sidecar on this host.":
+  en: "Install the Alera runtime sidecar on this host."
+  zh-TW: "在此主機安裝 Alera Runtime sidecar。"
+  zh-CN: "在此主机安装 Alera Runtime sidecar。"
+  ja: "この Host に Alera の Runtime サイドカーをインストールします。"
+"Installed":
+  en: "Installed"
+  zh-TW: "已安裝"
+  zh-CN: "已安装"
+  ja: "インストール済み"
+"Installing":
+  en: "Installing"
+  zh-TW: "安裝中"
+  zh-CN: "安装中"
+  ja: "インストール中"
+"Interactive":
+  en: "Interactive"
+  zh-TW: "互動"
+  zh-CN: "交互式"
+  ja: "対話型"
+"Interface the gateway listens on.":
+  en: "Interface the gateway listens on."
+  zh-TW: "Gateway 監聽的網路介面。"
+  zh-CN: "Gateway 监听的网络接口。"
+  ja: "ゲートウェイが待ち受けるネットワークインターフェイスです。"
+"Invalid Alera CLI path":
+  en: "Invalid Alera CLI path"
+  zh-TW: "Alera CLI 路徑無效"
+  zh-CN: "Alera CLI 路径无效"
+  ja: "Alera CLI のパスが無効です"
+"Its automation permissions will be cleared.":
+  en: "Its automation permissions will be cleared."
+  zh-TW: "其自動化權限將被清除。"
+  zh-CN: "其自动化权限将被清除。"
+  ja: "その自動化の権限は解除されます。"
+"Keep Computer Awake While Agents Are Working":
+  en: "Keep Computer Awake While Agents Are Working"
+  zh-TW: "Agent 工作時保持電腦喚醒"
+  zh-CN: "Agent 工作时保持电脑唤醒"
+  ja: "Agent の作業中はコンピューターをスリープさせない"
+"Keeps this computer and display awake while agents are working. Alera also asks this device to stay awake when the lid is closed, subject to its power policy.":
+  en: "Keeps this computer and display awake while agents are working. Alera also asks this device to stay awake when the lid is closed, subject to its power policy."
+  zh-TW: "Agent 工作期間讓此電腦與顯示器保持喚醒；闔上上蓋時 Alera 也會要求裝置保持喚醒，但仍受其電源政策限制。"
+  zh-CN: "代理工作期间保持电脑和显示器唤醒。Alera 也会根据设备电源策略，请求合盖后继续保持唤醒。"
+  ja: "エージェントの動作中はコンピューターとディスプレイのスリープを防ぎます。電源設定で許可される場合、ふたを閉じてもスリープしないよう要求します。"
+"Keeps this computer and display awake while agents are working. Lid-close behavior follows this device's power settings.":
+  en: "Keeps this computer and display awake while agents are working. Lid-close behavior follows this device's power settings."
+  zh-TW: "Agent 工作期間讓此電腦與顯示器保持喚醒；闔上上蓋時仍依此裝置的電源設定運作。"
+  zh-CN: "代理工作期间保持电脑和显示器唤醒。合盖行为遵循设备电源设置。"
+  ja: "エージェントの動作中はコンピューターとディスプレイのスリープを防ぎます。ふたを閉じたときの動作はデバイスの電源設定に従います。"
+"Key":
+  en: "Key"
+  zh-TW: "金鑰"
+  zh-CN: "密钥"
+  ja: "キー"
+"Kimi API Key Variable":
+  en: "Kimi API Key Variable"
+  zh-TW: "Kimi API Key 變數"
+  zh-CN: "Kimi API Key 变量"
+  ja: "Kimi API Key の変数"
+"LAN Address":
+  en: "LAN Address"
+  zh-TW: "區域網路位址"
+  zh-CN: "局域网地址"
+  ja: "LAN アドレス"
+"Launch Mode":
+  en: "Launch Mode"
+  zh-TW: "啟動模式"
+  zh-CN: "启动模式"
+  ja: "起動モード"
+"Leave as default to use the agent configuration.":
+  en: "Leave as default to use the agent configuration."
+  zh-TW: "保留預設值以使用 Agent 設定。"
+  zh-CN: "保留默认值以使用代理的配置。"
+  ja: "既定値のままにするとエージェントの設定が使われます。"
+"Leave empty to run Claude directly. A profile launches ccs with the profile first and the same flags after it. CCS points CLAUDE_CONFIG_DIR at its instance directory. Alera writes Claude status hooks into that instance settings.local.json.":
+  en: "Leave empty to run Claude directly. A profile launches ccs with the profile first and the same flags after it. CCS points CLAUDE_CONFIG_DIR at its instance directory. Alera writes Claude status hooks into that instance settings.local.json."
+  zh-TW: "留空則直接執行 Claude。設定後會以 ccs 加上該設定檔啟動，後面接相同旗標。CCS 會將 CLAUDE_CONFIG_DIR 指向其執行個體目錄，Alera 會把 Claude 狀態 Hook 寫入該執行個體的 settings.local.json。"
+  zh-CN: "留空则直接运行 Claude。设置后会以 ccs 加上该配置启动，后面接相同标志。CCS 会将 CLAUDE_CONFIG_DIR 指向其实例目录，Alera 会把 Claude 状态 Hook 写入该实例的 settings.local.json。"
+  ja: "空欄の場合は Claude を直接実行します。指定すると ccs にプロファイルを渡し、同じフラグを続けて起動します。CCS は CLAUDE_CONFIG_DIR をインスタンスのディレクトリに向け、Alera はそのインスタンスの settings.local.json に Claude のステータス Hook を書き込みます。"
+"Leave empty to use the agent default.":
+  en: "Leave empty to use the agent default."
+  zh-TW: "留空以使用 Agent 預設值。"
+  zh-CN: "留空以使用 Agent 默认值。"
+  ja: "空欄にすると Agent の既定値を使用します。"
+"Link a device to see it here.":
+  en: "Link a device to see it here."
+  zh-TW: "連結裝置後會顯示在這裡。"
+  zh-CN: "关联设备后会显示在这里。"
+  ja: "デバイスを関連付けると、ここに表示されます。"
+"Long Context":
+  en: "Long Context"
+  zh-TW: "長 Context"
+  zh-CN: "长上下文"
+  ja: "長いコンテキスト"
+"Make bypass available during the session without starting in it. Use the Bypass Permissions mode above to start in it.":
+  en: "Make bypass available during the session without starting in it. Use the Bypass Permissions mode above to start in it."
+  zh-TW: "讓工作階段中可切換為略過權限，而不必以該模式啟動。若要直接以該模式啟動，請使用上方的「略過權限」模式。"
+  zh-CN: "在会话期间允许切换至绕过权限模式，但启动时不直接进入。要直接以该模式启动，请使用上方的“绕过权限检查”。"
+  ja: "セッション中に権限回避モードへ切り替えられるようにしますが、最初からそのモードでは起動しません。最初から有効にするには上の「権限チェックを省略」を使用します。"
+"Managed Options":
+  en: "Managed Options"
+  zh-TW: "受管理選項"
+  zh-CN: "受管理选项"
+  ja: "管理対象のオプション"
+"Maximum AI Credits":
+  en: "Maximum AI Credits"
+  zh-TW: "AI Credits 上限"
+  zh-CN: "AI Credits 上限"
+  ja: "AI Credits の上限"
+"Maximum Autopilot Continues":
+  en: "Maximum Autopilot Continues"
+  zh-TW: "Autopilot 自動繼續上限"
+  zh-CN: "Autopilot 自动继续上限"
+  ja: "Autopilot の自動継続回数の上限"
+"MiniMax API Host Variable":
+  en: "MiniMax API Host Variable"
+  zh-TW: "MiniMax API Host 變數"
+  zh-CN: "MiniMax API Host 变量"
+  ja: "MiniMax API Host の変数"
+"MiniMax API Key Variable":
+  en: "MiniMax API Key Variable"
+  zh-TW: "MiniMax API Key 變數"
+  zh-CN: "MiniMax API Key 变量"
+  ja: "MiniMax API Key の変数"
+"Minimal":
+  en: "Minimal"
+  zh-TW: "最低"
+  zh-CN: "最小"
+  ja: "最小限"
+"Minutes before the offer expires.":
+  en: "Minutes before the offer expires."
+  zh-TW: "配對邀請到期前的分鐘數。"
+  zh-CN: "配对邀请到期前的分钟数。"
+  ja: "ペアリング招待が失効するまでの分数です。"
+"Mobile access unavailable":
+  en: "Mobile access unavailable"
+  zh-TW: "行動裝置存取無法使用"
+  zh-CN: "移动设备访问无法使用"
+  ja: "モバイルからのアクセスを利用できません"
+"Mode":
+  en: "Mode"
+  zh-TW: "模式"
+  zh-CN: "模式"
+  ja: "モード"
+"Move Down":
+  en: "Move Down"
+  zh-TW: "下移"
+  zh-CN: "下移"
+  ja: "下へ移動"
+"Move Up":
+  en: "Move Up"
+  zh-TW: "上移"
+  zh-CN: "上移"
+  ja: "上へ移動"
+"My Phone":
+  en: "My Phone"
+  zh-TW: "我的手機"
+  zh-CN: "我的手机"
+  ja: "マイフォン"
+"Name and prompt are required.":
+  en: "Name and prompt are required."
+  zh-TW: "名稱與提示詞為必填。"
+  zh-CN: "名称与提示词为必填。"
+  ja: "名前とプロンプトは必須です。"
+"Name is required.":
+  en: "Name is required."
+  zh-TW: "名稱為必填。"
+  zh-CN: "名称为必填项。"
+  ja: "名前は必須です。"
+"NetBird Endpoint":
+  en: "NetBird Endpoint"
+  zh-TW: "NetBird Endpoint"
+  zh-CN: "NetBird Endpoint"
+  ja: "NetBird のエンドポイント"
+"NetBird Status":
+  en: "NetBird Status"
+  zh-TW: "NetBird 狀態"
+  zh-CN: "NetBird 状态"
+  ja: "NetBird の状態"
+"Network Hint":
+  en: "Network Hint"
+  zh-TW: "網路提示"
+  zh-CN: "网络提示"
+  ja: "ネットワークのヒント"
+"Never Ask":
+  en: "Never Ask"
+  zh-TW: "永不詢問"
+  zh-CN: "永不询问"
+  ja: "常に確認しない"
+"New Action":
+  en: "New Action"
+  zh-TW: "新增動作"
+  zh-CN: "新建操作"
+  ja: "新規操作"
+"New Host":
+  en: "New Host"
+  zh-TW: "新增主機"
+  zh-CN: "新建主机"
+  ja: "新規 Host"
+"New Profile":
+  en: "New Profile"
+  zh-TW: "新增設定檔"
+  zh-CN: "新建配置文件"
+  ja: "新規プロファイル"
+"No Ask User":
+  en: "No Ask User"
+  zh-TW: "不詢問使用者"
+  zh-CN: "不询问用户"
+  ja: "ユーザーに確認しない"
+"No active offers":
+  en: "No active offers"
+  zh-TW: "沒有作用中的配對邀請"
+  zh-CN: "没有作用中的配对邀请"
+  ja: "有効なペアリング招待はありません"
+"No agent profiles":
+  en: "No agent profiles"
+  zh-TW: "沒有 Agent 設定檔"
+  zh-CN: "没有 Agent 配置文件"
+  ja: "Agent プロファイルがありません"
+"No copy rules":
+  en: "No copy rules"
+  zh-TW: "尚無複製規則"
+  zh-CN: "尚无复制规则"
+  ja: "コピールールがありません"
+"No paired devices":
+  en: "No paired devices"
+  zh-TW: "沒有已配對裝置"
+  zh-CN: "没有已配对设备"
+  ja: "ペアリング済みのデバイスはありません"
+"No pairing code was created. Check the endpoint and the active offers, then try again.":
+  en: "No pairing code was created. Check the endpoint and the active offers, then try again."
+  zh-TW: "未建立配對碼。請檢查端點與有效的配對邀請後再試一次。"
+  zh-CN: "未创建配对码。请检查端点与有效的配对邀请后再试一次。"
+  ja: "ペアリングコードは作成されませんでした。エンドポイントと有効なオファーを確認して、もう一度お試しください。"
+"No projects":
+  en: "No projects"
+  zh-TW: "沒有專案"
+  zh-CN: "没有项目"
+  ja: "プロジェクトがありません"
+"No providers enabled":
+  en: "No providers enabled"
+  zh-TW: "尚未啟用任何供應商"
+  zh-CN: "尚未启用任何供应商"
+  ja: "有効なプロバイダーはありません"
+"No remote hosts":
+  en: "No remote hosts"
+  zh-TW: "尚無遠端主機"
+  zh-CN: "尚无远程主机"
+  ja: "リモート Host がありません"
+"No setup commands":
+  en: "No setup commands"
+  zh-TW: "尚無設定指令"
+  zh-CN: "尚无设置命令"
+  ja: "セットアップコマンドがありません"
+"No text actions":
+  en: "No text actions"
+  zh-TW: "尚無文字操作"
+  zh-CN: "尚无文本操作"
+  ja: "テキスト操作がありません"
+"Not checked":
+  en: "Not checked"
+  zh-TW: "未檢查"
+  zh-CN: "未检查"
+  ja: "未確認"
+"Not checked (unsaved)":
+  en: "Not checked (unsaved)"
+  zh-TW: "未檢查（尚未儲存）"
+  zh-CN: "未检查（尚未保存）"
+  ja: "未確認（未保存）"
+"Not installed":
+  en: "Not installed"
+  zh-TW: "尚未安裝"
+  zh-CN: "尚未安装"
+  ja: "未インストール"
+"Not present":
+  en: "Not present"
+  zh-TW: "不存在"
+  zh-CN: "不存在"
+  ja: "なし"
+"Not registered":
+  en: "Not registered"
+  zh-TW: "未註冊"
+  zh-CN: "未注册"
+  ja: "未登録"
+"Not reported by the host yet":
+  en: "Not reported by the host yet"
+  zh-TW: "Host 尚未回報"
+  zh-CN: "Host 尚未返回"
+  ja: "Host からまだ報告されていません"
+"Not shown in Usage":
+  en: "Not shown in Usage"
+  zh-TW: "不顯示於 Usage"
+  zh-CN: "不显示于 Usage"
+  ja: "Usage に表示しない"
+"Offer expired - generate a new one":
+  en: "Offer expired - generate a new one"
+  zh-TW: "配對邀請已過期，請產生新的邀請"
+  zh-CN: "配对邀请已过期，请生成新的邀请"
+  ja: "ペアリング招待の有効期限が切れました。新しく生成してください"
+"On Request":
+  en: "On Request"
+  zh-TW: "依要求"
+  zh-CN: "按需"
+  ja: "要求時"
+"Only this machine can reach the gateway.":
+  en: "Only this machine can reach the gateway."
+  zh-TW: "只有這台電腦可以連到閘道。"
+  zh-CN: "只有这台电脑可以连到网关。"
+  ja: "このマシンだけがゲートウェイに接続できます。"
+"Optional expected name for the new device.":
+  en: "Optional expected name for the new device."
+  zh-TW: "新裝置的預期名稱（選填）。"
+  zh-CN: "新设备的预期名称（可选）。"
+  ja: "新しいデバイスに想定される名前（任意）。"
+"Optional instructions for every dispatched task":
+  en: "Optional instructions for every dispatched task"
+  zh-TW: "每個派送工作可選用的額外指示"
+  zh-CN: "每个派送工作可选用的额外指示"
+  ja: "ディスパッチされる各タスクに付加する指示（任意）"
+"Optional wss://host:port the phone connects to. Leave empty to use the bind host.":
+  en: "Optional wss://host:port the phone connects to. Leave empty to use the bind host."
+  zh-TW: "手機要連線的 wss://host:port，可不填。留空則使用繫結主機。"
+  zh-CN: "手机要连接的 wss://host:port，可不填。留空则使用绑定主机。"
+  ja: "スマートフォンが接続する wss://host:port（任意）。空欄の場合はバインドホストを使います。"
+"Override a supported agent CLI executable on this device. Leave a path blank to use the default command from PATH.":
+  en: "Override a supported agent CLI executable on this device. Leave a path blank to use the default command from PATH."
+  zh-TW: "覆寫此裝置上支援的 Agent CLI 執行檔。路徑留空則使用 PATH 中的預設命令。"
+  zh-CN: "覆盖此设备上支持的 Agent CLI 可执行文件。路径留空则使用 PATH 中的默认命令。"
+  ja: "このデバイスで、対応している Agent CLI の実行ファイルを上書きします。パスを空欄にすると PATH 上の既定のコマンドを使用します。"
+"Overwrite existing destination":
+  en: "Overwrite existing destination"
+  zh-TW: "覆寫現有目的地"
+  zh-CN: "覆盖现有目标"
+  ja: "既存の保存先を上書き"
+"Paired":
+  en: "Paired"
+  zh-TW: "已配對"
+  zh-CN: "已配对"
+  ja: "ペアリング済み"
+"Password":
+  en: "Password"
+  zh-TW: "密碼"
+  zh-CN: "密码"
+  ja: "パスワード"
+"Pending offers waiting to be claimed. The QR for an existing offer cannot be shown again - cancel it and generate a new one.":
+  en: "Pending offers waiting to be claimed. The QR for an existing offer cannot be shown again - cancel it and generate a new one."
+  zh-TW: "等待領取的配對邀請。既有邀請的 QR 無法再次顯示 - 請取消後重新產生。"
+  zh-CN: "等待领取的配对邀请。已有邀请的 QR 无法再次显示 - 请取消后重新生成。"
+  ja: "受け取り待ちのオファーです。既存のオファーの QR は再表示できません - キャンセルして新しく生成してください。"
+"Permanently removes this revoked device record from the list. This cannot be undone.":
+  en: "Permanently removes this revoked device record from the list. This cannot be undone."
+  zh-TW: "從清單永久移除此已撤銷的裝置紀錄。此操作無法復原。"
+  zh-CN: "从列表中永久删除此已撤销设备的记录，此操作无法撤销。"
+  ja: "取り消したデバイスの記録を一覧から完全に削除します。この操作は元に戻せません。"
+"Permission Mode":
+  en: "Permission Mode"
+  zh-TW: "權限模式"
+  zh-CN: "权限模式"
+  ja: "権限モード"
+"Persist gateway changes.":
+  en: "Persist gateway changes."
+  zh-TW: "儲存 Gateway 變更。"
+  zh-CN: "保存 Gateway 变更。"
+  ja: "ゲートウェイの変更を保存します。"
+"Persona":
+  en: "Persona"
+  zh-TW: "Persona"
+  zh-CN: "Persona"
+  ja: "Persona"
+"Plan":
+  en: "Plan"
+  zh-TW: "規劃"
+  zh-CN: "计划"
+  ja: "プラン"
+"Plan Mode Reasoning Effort":
+  en: "Plan Mode Reasoning Effort"
+  zh-TW: "Plan Mode 推理強度"
+  zh-CN: "Plan Mode 推理强度"
+  ja: "Plan Mode の推論の深さ"
+"Planned":
+  en: "Planned"
+  zh-TW: "已規劃"
+  zh-CN: "已计划"
+  ja: "計画済み"
+"Platform":
+  en: "Platform"
+  zh-TW: "平台"
+  zh-CN: "平台"
+  ja: "プラットフォーム"
+"Port":
+  en: "Port"
+  zh-TW: "連接埠"
+  zh-CN: "端口"
+  ja: "ポート"
+"Port must be between 1 and 65535":
+  en: "Port must be between 1 and 65535"
+  zh-TW: "連接埠必須介於 1 到 65535。"
+  zh-CN: "端口必须介于 1 到 65535。"
+  ja: "ポートは 1 から 65535 の範囲で指定してください。"
+"Prefer lower latency responses.":
+  en: "Prefer lower latency responses."
+  zh-TW: "優先使用較低延遲的回應。"
+  zh-CN: "优先使用较低延迟的响应。"
+  ja: "低レイテンシーの応答を優先します。"
+"Present":
+  en: "Present"
+  zh-TW: "存在"
+  zh-CN: "存在"
+  ja: "あり"
+"Private Interface":
+  en: "Private Interface"
+  zh-TW: "私有介面"
+  zh-CN: "专用网络接口"
+  ja: "プライベートネットワークインターフェイス"
+"Profiles sharing a quota group drain the same usage bucket. Alera never measures this; it only avoids falling back inside the same group. Leave empty if unsure.":
+  en: "Profiles sharing a quota group drain the same usage bucket. Alera never measures this; it only avoids falling back inside the same group. Leave empty if unsure."
+  zh-TW: "共用同一配額群組的設定檔會消耗相同的用量額度。Alera 不會量測額度，只會避免在同群組內進行 fallback；若不確定請留空。"
+  zh-CN: "共享同一配额组的配置文件会消耗相同的用量额度。Alera 不会测量额度，只会避免在同组内进行 fallback；若不确定请留空。"
+  ja: "同じ使用枠グループを共有するプロファイルは、同じ枠を消費します。Alera がこれを計測することはなく、同じグループ内でのフォールバックを避けるだけです。不明な場合は空欄のままにしてください。"
+"Project Trust":
+  en: "Project Trust"
+  zh-TW: "專案信任"
+  zh-CN: "项目信任"
+  ja: "プロジェクトの信頼"
+"Project instructions appended to prompts that start an agent.":
+  en: "Project instructions appended to prompts that start an agent."
+  zh-TW: "附加到啟動 Agent 提示詞後方的專案指示。"
+  zh-CN: "附加到启动 Agent 提示词后方的项目指示。"
+  ja: "Agent を起動するプロンプトの末尾に追加される、プロジェクト固有の指示です。"
+"Prompt Append":
+  en: "Prompt Append"
+  zh-TW: "附加提示詞"
+  zh-CN: "附加提示词"
+  ja: "プロンプトへの追記"
+"Prompt Delivery":
+  en: "Prompt Delivery"
+  zh-TW: "提示詞傳遞方式"
+  zh-CN: "提示词传递方式"
+  ja: "プロンプトの受け渡し方法"
+"Providers and their order can only be changed in Alera Classic. Pins can be changed here.":
+  en: "Providers and their order can only be changed in Alera Classic. Pins can be changed here."
+  zh-TW: "供應商與順序只能在 Alera 經典版變更。釘選可在此變更。"
+  zh-CN: "供应商与顺序只能在 Alera 经典版更改。固定可在此更改。"
+  ja: "プロバイダーとその順序は Alera Classic でのみ変更できます。ピン留めはここで変更できます。"
+"Query the default Claude account separately from configured CCS profiles.":
+  en: "Query the default Claude account separately from configured CCS profiles."
+  zh-TW: "將預設 Claude 帳號與已設定的 CCS Profiles 分開查詢。"
+  zh-CN: "将默认 Claude 账号与已设置的 CCS Profiles 分开查询。"
+  ja: "既定の Claude アカウントを、設定済みの CCS Profiles とは別に照会します。"
+"Quota Display Order":
+  en: "Quota Display Order"
+  zh-TW: "配額顯示順序"
+  zh-CN: "配额显示顺序"
+  ja: "使用枠の表示順"
+"Quota Group":
+  en: "Quota Group"
+  zh-TW: "配額群組"
+  zh-CN: "配额组"
+  ja: "使用枠グループ"
+"Quota settings changed":
+  en: "Quota settings changed"
+  zh-TW: "配額設定已變更"
+  zh-CN: "配额设置已更改"
+  ja: "クォータ設定を変更しました"
+"Quota settings need a running Alera runtime.":
+  en: "Quota settings need a running Alera runtime."
+  zh-TW: "配額設定需要執行中的 Alera 執行環境。"
+  zh-CN: "配额设置需要正在运行的 Alera 运行环境。"
+  ja: "クォータ設定には実行中の Alera ランタイムが必要です。"
+"Read Antigravity usage through the official agy CLI.":
+  en: "Read Antigravity usage through the official agy CLI."
+  zh-TW: "透過官方 agy CLI 讀取 Antigravity 用量。"
+  zh-CN: "通过官方 agy CLI 读取 Antigravity 用量。"
+  ja: "公式の agy CLI から Antigravity の使用量を読み取ります。"
+"Read Codex rate limits through the official app server.":
+  en: "Read Codex rate limits through the official app server."
+  zh-TW: "透過官方 app server 讀取 Codex 速率限制。"
+  zh-CN: "通过官方 app server 读取 Codex 速率限制。"
+  ja: "公式の app server から Codex のレート制限を読み取ります。"
+"Read Cursor plan usage from the local Cursor CLI session.":
+  en: "Read Cursor plan usage from the local Cursor CLI session."
+  zh-TW: "從本機 Cursor CLI 工作階段讀取 Cursor 方案用量。"
+  zh-CN: "从本机 Cursor CLI 会话读取 Cursor 套餐用量。"
+  ja: "ローカルの Cursor CLI セッションから Cursor プランの使用量を読み取ります。"
+"Read Devin daily and weekly quota from the host's signed-in Devin CLI session.":
+  en: "Read Devin daily and weekly quota from the host's signed-in Devin CLI session."
+  zh-TW: "從 Host 已登入的 Devin CLI 工作階段讀取 Devin 每日與每週配額。"
+  zh-CN: "从 Host 已登录的 Devin CLI 会话读取 Devin 每日与每周配额。"
+  ja: "Host でログイン済みの Devin CLI セッションから、Devin の日次および週次クォータを読み取ります。"
+"Read Grok Build usage through its official interactive CLI.":
+  en: "Read Grok Build usage through its official interactive CLI."
+  zh-TW: "透過官方互動式 CLI 讀取 Grok Build 用量。"
+  zh-CN: "通过官方交互式 CLI 读取 Grok Build 用量。"
+  ja: "公式の対話型 CLI から Grok Build の使用量を読み取ります。"
+"Read Kimi Coding Plan usage with an API key from the host environment.":
+  en: "Read Kimi Coding Plan usage with an API key from the host environment."
+  zh-TW: "使用 Host 環境中的 API 金鑰讀取 Kimi Coding Plan 用量。"
+  zh-CN: "使用 Host 环境中的 API 密钥读取 Kimi Coding Plan 用量。"
+  ja: "Host 環境の API キーで Kimi Coding Plan の使用量を読み取ります。"
+"Read MiniMax Token Plan usage with an API key from the host environment.":
+  en: "Read MiniMax Token Plan usage with an API key from the host environment."
+  zh-TW: "使用 Host 環境中的 API 金鑰讀取 MiniMax Token Plan 用量。"
+  zh-CN: "使用 Host 环境中的 API 密钥读取 MiniMax Token Plan 用量。"
+  ja: "Host 環境の API キーで MiniMax Token Plan の使用量を読み取ります。"
+"Read Only":
+  en: "Read Only"
+  zh-TW: "唯讀"
+  zh-CN: "只读"
+  ja: "読み取り専用"
+"Read Z.ai limits with an API key from the host environment.":
+  en: "Read Z.ai limits with an API key from the host environment."
+  zh-TW: "使用 Host 環境中的 API 金鑰讀取 Z.ai 限制。"
+  zh-CN: "使用 Host 环境中的 API 密钥读取 Z.ai 限制。"
+  ja: "Host 環境の API キーで Z.ai の上限を読み取ります。"
+"Read default Claude Code usage and any configured CCS profiles.":
+  en: "Read default Claude Code usage and any configured CCS profiles."
+  zh-TW: "讀取預設 Claude Code 用量與已設定的 CCS 設定檔。"
+  zh-CN: "读取默认 Claude Code 用量与已配置的 CCS 配置。"
+  ja: "既定の Claude Code の使用量と、設定済みの CCS プロファイルを読み取ります。"
+"Reasoning Effort":
+  en: "Reasoning Effort"
+  zh-TW: "推理強度"
+  zh-CN: "推理强度"
+  ja: "推論の深さ"
+"Reasoning effort for the effective model.":
+  en: "Reasoning effort for the effective model."
+  zh-TW: "設定實際使用模型的推理強度。"
+  zh-CN: "设置实际使用模型的推理强度。"
+  ja: "実際に使用するモデルの推論の深さです。"
+"Record Session":
+  en: "Record Session"
+  zh-TW: "記錄工作階段"
+  zh-CN: "记录会话"
+  ja: "セッションを記録"
+"Refresh Personas":
+  en: "Refresh Personas"
+  zh-TW: "重新整理 Persona"
+  zh-CN: "刷新 Persona"
+  ja: "Persona を再読み込み"
+"Register":
+  en: "Register"
+  zh-TW: "註冊"
+  zh-CN: "注册"
+  ja: "登録"
+"Register the Alera command on PATH for terminals and agents.":
+  en: "Register the Alera command on PATH for terminals and agents."
+  zh-TW: "將 Alera 命令註冊到 PATH，供終端機與 Agent 使用。"
+  zh-CN: "将 Alera 命令注册到 PATH，供终端与 Agent 使用。"
+  ja: "ターミナルや Agent から使えるよう、Alera コマンドを PATH に登録します。"
+"Register the Alera command to use it from terminals and agents.":
+  en: "Register the Alera command to use it from terminals and agents."
+  zh-TW: "註冊 Alera 指令，即可在終端機與 Agent 中使用。"
+  zh-CN: "注册 Alera 命令，即可在终端与 Agent 中使用。"
+  ja: "Alera コマンドを登録すると、ターミナルと Agent から使えます。"
+"Registered":
+  en: "Registered"
+  zh-TW: "已註冊"
+  zh-CN: "已注册"
+  ja: "登録済み"
+"Registered at {path}.":
+  en: "Registered at {path}."
+  zh-TW: "已註冊於 {path}。"
+  zh-CN: "已注册于 {path}。"
+  ja: "{path} に登録済みです。"
+"Registered at {path}. Add {other} to PATH.":
+  en: "Registered at {path}. Add {other} to PATH."
+  zh-TW: "已註冊於 {path}。請將 {other} 加入 PATH。"
+  zh-CN: "已注册于 {path}。请将 {other} 加入 PATH。"
+  ja: "{path} に登録済みです。{other} を PATH に追加してください。"
+"Registered on PATH":
+  en: "Registered on PATH"
+  zh-TW: "已註冊於 PATH"
+  zh-CN: "已注册到 PATH"
+  ja: "PATH に登録済み"
+"Registered, add to PATH":
+  en: "Registered, add to PATH"
+  zh-TW: "已註冊，請加入 PATH"
+  zh-CN: "已注册，请加入 PATH"
+  ja: "登録済み、PATH に追加してください"
+"Registration check failed":
+  en: "Registration check failed"
+  zh-TW: "檢查註冊狀態失敗"
+  zh-CN: "检查注册状态失败"
+  ja: "登録状態の確認に失敗しました"
+"Registration conflict":
+  en: "Registration conflict"
+  zh-TW: "註冊衝突"
+  zh-CN: "注册冲突"
+  ja: "登録の競合"
+"Registration failed":
+  en: "Registration failed"
+  zh-TW: "註冊失敗"
+  zh-CN: "注册失败"
+  ja: "登録に失敗しました"
+"Registration needs update":
+  en: "Registration needs update"
+  zh-TW: "註冊需要更新"
+  zh-CN: "注册需要更新"
+  ja: "登録の更新が必要です"
+"Registration unsupported":
+  en: "Registration unsupported"
+  zh-TW: "不支援註冊"
+  zh-CN: "不支持注册"
+  ja: "登録に対応していません"
+"Relay Status":
+  en: "Relay Status"
+  zh-TW: "Relay 狀態"
+  zh-CN: "Relay 状态"
+  ja: "Relay の状態"
+"Remote access can only be changed in Alera Classic.":
+  en: "Remote access can only be changed in Alera Classic."
+  zh-TW: "遠端存取只能在 Alera 經典版變更。"
+  zh-CN: "远程访问只能在 Alera 经典版更改。"
+  ja: "リモートアクセスは Alera Classic でのみ変更できます。"
+"Remote runtime install started":
+  en: "Remote runtime install started"
+  zh-TW: "遠端執行環境已開始安裝"
+  zh-CN: "远程运行时已开始安装"
+  ja: "リモート Runtime のインストールを開始しました"
+"Remove Account":
+  en: "Remove Account"
+  zh-TW: "移除帳號"
+  zh-CN: "移除账号"
+  ja: "アカウントを削除"
+"Remove Account?":
+  en: "Remove Account?"
+  zh-TW: "移除帳號？"
+  zh-CN: "移除账号？"
+  ja: "アカウントを削除しますか？"
+"Remove Copy Rule":
+  en: "Remove Copy Rule"
+  zh-TW: "移除複製規則"
+  zh-CN: "移除复制规则"
+  ja: "コピールールを削除"
+"Remove Setup Command":
+  en: "Remove Setup Command"
+  zh-TW: "移除設定指令"
+  zh-CN: "移除设置命令"
+  ja: "セットアップコマンドを削除"
+"Remove {name}":
+  en: "Remove {name}"
+  zh-TW: "移除 {name}"
+  zh-CN: "移除 {name}"
+  ja: "{name} を削除"
+"Rename Device":
+  en: "Rename Device"
+  zh-TW: "重新命名裝置"
+  zh-CN: "重命名设备"
+  ja: "デバイス名を変更"
+"Repo File":
+  en: "Repo File"
+  zh-TW: "儲存庫檔案"
+  zh-CN: "仓库文件"
+  ja: "リポジトリファイル"
+"Repo File Error":
+  en: "Repo File Error"
+  zh-TW: "儲存庫檔案錯誤"
+  zh-CN: "仓库文件错误"
+  ja: "リポジトリファイルエラー"
+"Resume Latest Session":
+  en: "Resume Latest Session"
+  zh-TW: "繼續最近工作階段"
+  zh-CN: "继续最近会话"
+  ja: "最新のセッションを再開"
+"Review Mode":
+  en: "Review Mode"
+  zh-TW: "檢閱模式"
+  zh-CN: "审阅模式"
+  ja: "レビューモード"
+"Review the plan, then choose Bootstrap to install.":
+  en: "Review the plan, then choose Bootstrap to install."
+  zh-TW: "請檢視計畫，然後選擇「啟動安裝」。"
+  zh-CN: "请查看计划，然后选择“引导安装”。"
+  ja: "計画を確認してから、ブートストラップを選択してインストールしてください。"
+"Revoke Device":
+  en: "Revoke Device"
+  zh-TW: "撤銷裝置"
+  zh-CN: "撤销设备"
+  ja: "デバイスを無効化"
+"Revoke {name}":
+  en: "Revoke {name}"
+  zh-TW: "撤銷 {name}"
+  zh-CN: "撤销 {name}"
+  ja: "{name} を失効"
+"Revoked":
+  en: "Revoked"
+  zh-TW: "已撤銷"
+  zh-CN: "已撤销"
+  ja: "無効化済み"
+"Routing":
+  en: "Routing"
+  zh-TW: "路由"
+  zh-CN: "路由"
+  ja: "ルーティング"
+"Run quota commands locally or through the installed Alera runtime for this workspace.":
+  en: "Run quota commands locally or through the installed Alera runtime for this workspace."
+  zh-TW: "在本機或透過此工作區已安裝的 Alera Runtime 執行配額命令。"
+  zh-CN: "在本地或通过此工作区已安装的 Alera Runtime 执行配额命令。"
+  ja: "使用枠のコマンドをローカルで実行するか、このワークスペース用にインストールされた Alera Runtime 経由で実行します。"
+"Run without Antigravity permission checks.":
+  en: "Run without Antigravity permission checks."
+  zh-TW: "執行時略過 Antigravity 權限檢查。"
+  zh-CN: "执行时跳过 Antigravity 权限检查。"
+  ja: "Antigravity の権限チェックを行わずに実行します。"
+"Runtime Bootstrap":
+  en: "Runtime Bootstrap"
+  zh-TW: "執行環境初始化"
+  zh-CN: "运行时初始化"
+  ja: "Runtime のブートストラップ"
+"SSH Targets":
+  en: "SSH Targets"
+  zh-TW: "SSH 目標"
+  zh-CN: "SSH 目标"
+  ja: "SSH ターゲット"
+"SSH target used by the runtime host.":
+  en: "SSH target used by the runtime host."
+  zh-TW: "Runtime Host 使用的 SSH 目標。"
+  zh-CN: "Runtime Host 使用的 SSH 目标。"
+  ja: "Runtime Host が使用する SSH ターゲットです。"
+"Sandbox":
+  en: "Sandbox"
+  zh-TW: "Sandbox"
+  zh-CN: "Sandbox"
+  ja: "Sandbox"
+"Sandbox Devin exec-tool processes where supported.":
+  en: "Sandbox Devin exec-tool processes where supported."
+  zh-TW: "在支援的平台上將 Devin exec-tool 程序置於 Sandbox。"
+  zh-CN: "在支持的平台上将 Devin exec-tool 程序置于 Sandbox。"
+  ja: "対応している環境では、Devin の exec-tool プロセスを Sandbox 内で実行します。"
+"Save Anyway":
+  en: "Save Anyway"
+  zh-TW: "仍要儲存"
+  zh-CN: "仍然保存"
+  ja: "それでも保存"
+"Save Names":
+  en: "Save Names"
+  zh-TW: "儲存名稱"
+  zh-CN: "保存名称"
+  ja: "名前を保存"
+"Save Override":
+  en: "Save Override"
+  zh-TW: "儲存覆寫設定"
+  zh-CN: "保存覆盖设置"
+  ja: "上書き設定を保存"
+"Save Profile":
+  en: "Save Profile"
+  zh-TW: "儲存設定檔"
+  zh-CN: "保存配置文件"
+  ja: "プロファイルを保存"
+"Saving":
+  en: "Saving"
+  zh-TW: "儲存中"
+  zh-CN: "保存中"
+  ja: "保存中"
+"Saving...":
+  en: "Saving..."
+  zh-TW: "正在儲存..."
+  zh-CN: "正在保存..."
+  ja: "保存中..."
+"Scan with the Alera mobile app":
+  en: "Scan with the Alera mobile app"
+  zh-TW: "使用 Alera 行動版 App 掃描"
+  zh-CN: "使用 Alera 移动版 App 扫描"
+  ja: "Alera モバイルアプリで読み取ってください"
+"Select a known agent persona or enter an exact name.":
+  en: "Select a known agent persona or enter an exact name."
+  zh-TW: "選擇已知的 Agent Persona，或輸入確切名稱。"
+  zh-CN: "选择已知的 Agent Persona，或输入确切名称。"
+  ja: "既知の Agent Persona を選ぶか、正確な名前を入力します。"
+"Select the local IPv4 address that your phone can reach.":
+  en: "Select the local IPv4 address that your phone can reach."
+  zh-TW: "選擇手機可連線的本機 IPv4 位址。"
+  zh-CN: "选择手机可以访问的本地 IPv4 地址。"
+  ja: "スマートフォンからアクセスできるローカル IPv4 アドレスを選択します。"
+"Set As Default":
+  en: "Set As Default"
+  zh-TW: "設為預設"
+  zh-CN: "设为默认"
+  ja: "既定に設定"
+"Set the left-to-right order of enabled providers in the status bar.":
+  en: "Set the left-to-right order of enabled providers in the status bar."
+  zh-TW: "設定已啟用 Provider 在狀態列由左至右的順序。"
+  zh-CN: "设置已启用 Provider 在状态栏由左至右的顺序。"
+  ja: "ステータスバーで有効なプロバイダーを左から右へ並べる順序を設定します。"
+"Settings unavailable or changed. Refresh before retrying.":
+  en: "Settings unavailable or changed. Refresh before retrying."
+  zh-TW: "設定無法使用或已變更。請重新整理後再試。"
+  zh-CN: "设置不可用或已更改。请刷新后再试。"
+  ja: "設定が利用できないか変更されています。更新してから再試行してください。"
+"Setup Commands":
+  en: "Setup Commands"
+  zh-TW: "設定命令"
+  zh-CN: "设置命令"
+  ja: "セットアップコマンド"
+"Show in Usage":
+  en: "Show in Usage"
+  zh-TW: "顯示於 Usage"
+  zh-CN: "显示于 Usage"
+  ja: "Usage に表示"
+"Show this action in the Text Actions menu.":
+  en: "Show this action in the Text Actions menu."
+  zh-TW: "在 Text Actions 選單中顯示此動作。"
+  zh-CN: "在 Text Actions 菜单中显示此操作。"
+  ja: "この操作を Text Actions メニューに表示します。"
+"Signals the orchestrator reads when planning a run.":
+  en: "Signals the orchestrator reads when planning a run."
+  zh-TW: "Orchestrator 規劃執行時會讀取的訊號。"
+  zh-CN: "Orchestrator 规划执行时会读取的信号。"
+  ja: "オーケストレーターが実行を計画するときに参照するシグナルです。"
+"Skip Permissions":
+  en: "Skip Permissions"
+  zh-TW: "略過權限檢查"
+  zh-CN: "跳过权限检查"
+  ja: "権限確認をスキップ"
+"Smart":
+  en: "Smart"
+  zh-TW: "智慧"
+  zh-CN: "智能"
+  ja: "スマート"
+"TLS Security":
+  en: "TLS Security"
+  zh-TW: "TLS 安全性"
+  zh-CN: "TLS 安全性"
+  ja: "TLS セキュリティ"
+"Tailscale Status":
+  en: "Tailscale Status"
+  zh-TW: "Tailscale 狀態"
+  zh-CN: "Tailscale 状态"
+  ja: "Tailscale の状態"
+"Test Command":
+  en: "Test Command"
+  zh-TW: "測試指令"
+  zh-CN: "测试命令"
+  ja: "コマンドをテスト"
+"The Alera CLI was not found.":
+  en: "The Alera CLI was not found."
+  zh-TW: "找不到 Alera CLI。"
+  zh-CN: "找不到 Alera CLI。"
+  ja: "Alera CLI が見つかりません。"
+"The Runtime Host is unavailable.":
+  en: "The Runtime Host is unavailable."
+  zh-TW: "Runtime Host 無法使用。"
+  zh-CN: "Runtime Host 不可用。"
+  ja: "Runtime Host を利用できません。"
+"The agent CLI was not found on this device.":
+  en: "The agent CLI was not found on this device."
+  zh-TW: "在此裝置上找不到 Agent CLI。"
+  zh-CN: "在此设备上找不到 Agent CLI。"
+  ja: "このデバイスで Agent CLI が見つかりません。"
+"The agent reported no choices.":
+  en: "The agent reported no choices."
+  zh-TW: "Agent 沒有回報任何選項。"
+  zh-CN: "Agent 没有返回任何选项。"
+  ja: "Agent から選択肢が返されませんでした。"
+"The changes to this agent profile have not been saved.":
+  en: "The changes to this agent profile have not been saved."
+  zh-TW: "此 Agent 設定檔的變更尚未儲存。"
+  zh-CN: "此 Agent 配置的更改尚未保存。"
+  ja: "この Agent プロファイルの変更は保存されていません。"
+"The changes to this host have not been saved.":
+  en: "The changes to this host have not been saved."
+  zh-TW: "此主機的變更尚未儲存。"
+  zh-CN: "此主机的更改尚未保存。"
+  ja: "このホストの変更は保存されていません。"
+"The changes to this project's settings have not been saved.":
+  en: "The changes to this project's settings have not been saved."
+  zh-TW: "此專案設定的變更尚未儲存。"
+  zh-CN: "此项目设置的更改尚未保存。"
+  ja: "このプロジェクト設定の変更は保存されていません。"
+"The changes to this text action have not been saved.":
+  en: "The changes to this text action have not been saved."
+  zh-TW: "此文字動作的變更尚未儲存。"
+  zh-CN: "此文本动作的更改尚未保存。"
+  ja: "このテキストアクションの変更は保存されていません。"
+"The command and custom prompt were not saved.":
+  en: "The command and custom prompt were not saved."
+  zh-TW: "指令與自訂提示詞未儲存。"
+  zh-CN: "命令与自定义提示词未保存。"
+  ja: "コマンドとカスタムプロンプトは保存されませんでした。"
+"The default agent profile no longer exists.":
+  en: "The default agent profile no longer exists."
+  zh-TW: "預設 Agent 設定檔已不存在。"
+  zh-CN: "默认 Agent 配置已不存在。"
+  ja: "既定の Agent プロファイルはもう存在しません。"
+"The default agent profile will be cleared.":
+  en: "The default agent profile will be cleared."
+  zh-TW: "預設 Agent 設定檔將被清除。"
+  zh-CN: "默认 Agent 配置将被清除。"
+  ja: "既定の Agent プロファイルは解除されます。"
+"The device loses access and active sessions disconnect immediately. This cannot be undone.":
+  en: "The device loses access and active sessions disconnect immediately. This cannot be undone."
+  zh-TW: "此裝置會失去存取權，作用中的工作階段會立即中斷連線。此操作無法復原。"
+  zh-CN: "该设备将失去访问权限，活动会话会立即断开，且无法撤销。"
+  ja: "このデバイスのアクセス権が失われ、アクティブなセッションは直ちに切断されます。元に戻せません。"
+"The host generates a private TLS identity. The pairing QR includes its certificate fingerprint.":
+  en: "The host generates a private TLS identity. The pairing QR includes its certificate fingerprint."
+  zh-TW: "Host 會產生私有 TLS 身分憑證，配對 QR Code 包含其憑證指紋。"
+  zh-CN: "Host 会生成私有 TLS 身份凭据，配对二维码包含其证书指纹。"
+  ja: "ホストがプライベート TLS ID を生成します。ペアリング用 QR コードには証明書のフィンガープリントが含まれます。"
+"The host is removed from this list. Files on the remote computer are not deleted.":
+  en: "The host is removed from this list. Files on the remote computer are not deleted."
+  zh-TW: "主機會從此清單移除。遠端電腦上的檔案不會被刪除。"
+  zh-CN: "主机会从此列表移除。远程电脑上的文件不会被删除。"
+  ja: "ホストはこの一覧から削除されます。リモートコンピューター上のファイルは削除されません。"
+"The host quotes these arguments for the actual platform shell.":
+  en: "The host quotes these arguments for the actual platform shell."
+  zh-TW: "Host 會依實際平台 Shell 正確引用這些參數。"
+  zh-CN: "Host 会按实际平台 Shell 正确引用这些参数。"
+  ja: "Host は実際のプラットフォームのシェルに合わせて、これらの引数を適切にクォートします。"
+"The offer becomes unusable immediately.":
+  en: "The offer becomes unusable immediately."
+  zh-TW: "此邀請會立即失效。"
+  zh-CN: "此邀请会立即失效。"
+  ja: "この招待はただちに使用できなくなります。"
+"The project settings were not saved.":
+  en: "The project settings were not saved."
+  zh-TW: "專案設定未儲存。"
+  zh-CN: "项目设置未保存。"
+  ja: "プロジェクト設定は保存されませんでした。"
+"The prompt is too long for this editor. Edit it in Alera Classic.":
+  en: "The prompt is too long for this editor. Edit it in Alera Classic."
+  zh-TW: "提示詞超過編輯器上限。請在 Alera 經典版編輯。"
+  zh-CN: "提示词超过编辑器上限。请在 Alera 经典版编辑。"
+  ja: "プロンプトが長すぎるため、ここでは編集できません。Alera Classic で編集してください。"
+"The repository's alera.toml is invalid, so the defaults apply. Fix that file, or save an override here.":
+  en: "The repository's alera.toml is invalid, so the defaults apply. Fix that file, or save an override here."
+  zh-TW: "儲存庫的 alera.toml 無效，因此套用預設值。請修正該檔案，或在此儲存覆寫。"
+  zh-CN: "仓库的 alera.toml 无效，因此应用默认值。请修正该文件，或在此保存覆盖。"
+  ja: "リポジトリの alera.toml が無効なため、既定値が適用されます。ファイルを修正するか、ここで上書きを保存してください。"
+"There are no changes to save.":
+  en: "There are no changes to save."
+  zh-TW: "沒有需要儲存的變更。"
+  zh-CN: "没有需要保存的更改。"
+  ja: "保存する変更はありません。"
+"These three choices can only be changed in Alera Classic. Saving here keeps them.":
+  en: "These three choices can only be changed in Alera Classic. Saving here keeps them."
+  zh-TW: "這三個選項只能在 Alera 經典版變更。在此儲存會保留它們。"
+  zh-CN: "这三个选项只能在 Alera 经典版更改。在此保存会保留它们。"
+  ja: "この 3 つの選択は Alera Classic でのみ変更できます。ここで保存しても維持されます。"
+"Thinking":
+  en: "Thinking"
+  zh-TW: "思考"
+  zh-CN: "思考"
+  ja: "思考"
+"This Device":
+  en: "This Device"
+  zh-TW: "此裝置"
+  zh-CN: "此设备"
+  ja: "このデバイス"
+"This action and its settings will be removed.":
+  en: "This action and its settings will be removed."
+  zh-TW: "此動作及其設定將被移除。"
+  zh-CN: "此操作及其设置将被移除。"
+  ja: "この操作とその設定が削除されます。"
+"This action cannot be edited here. Edit it in Alera Classic.":
+  en: "This action cannot be edited here. Edit it in Alera Classic."
+  zh-TW: "無法在此編輯此動作。請在 Alera 經典版編輯。"
+  zh-CN: "无法在此编辑此动作。请在 Alera 经典版编辑。"
+  ja: "このアクションはここでは編集できません。Alera Classic で編集してください。"
+"This action is too long for this editor. Edit it in Alera Classic.":
+  en: "This action is too long for this editor. Edit it in Alera Classic."
+  zh-TW: "此動作超過編輯器上限。請在 Alera 經典版編輯。"
+  zh-CN: "此动作超过编辑器上限。请在 Alera 经典版编辑。"
+  ja: "このアクションは長すぎるため、ここでは編集できません。Alera Classic で編集してください。"
+"This agent has no option for an initial prompt, so Alera runs the command through a generated script that feeds the dispatched prompt on standard input. Write only the flags here.":
+  en: "This agent has no option for an initial prompt, so Alera runs the command through a generated script that feeds the dispatched prompt on standard input. Write only the flags here."
+  zh-TW: "此 Agent 沒有初始提示詞選項，因此 Alera 會透過產生的指令碼執行指令，並由標準輸入送入派送的提示詞。此處只填寫旗標。"
+  zh-CN: "此 Agent 没有初始提示词选项，因此 Alera 会通过生成的脚本运行命令，并由标准输入送入派发的提示词。此处只填写标志。"
+  ja: "この Agent には初期プロンプト用のオプションがないため、Alera は生成したスクリプトでコマンドを実行し、送信するプロンプトを標準入力から渡します。ここにはフラグだけを記入してください。"
+"This profile has text that is too long for this editor. Use the Alera CLI to change it.":
+  en: "This profile has text that is too long for this editor. Use the Alera CLI to change it."
+  zh-TW: "此設定檔的文字超過編輯器上限。請使用 Alera CLI 修改。"
+  zh-CN: "此配置的文本超过编辑器上限。请使用 Alera CLI 修改。"
+  ja: "このプロファイルのテキストは長すぎるため、ここでは編集できません。Alera CLI で変更してください。"
+"This profile lets Antigravity skip permission checks.":
+  en: "This profile lets Antigravity skip permission checks."
+  zh-TW: "此 Profile 會讓 Antigravity 略過權限檢查。"
+  zh-CN: "此配置档允许 Antigravity 跳过权限检查。"
+  ja: "このプロファイルでは Antigravity の権限確認を省略できます。"
+"This profile lets Claude continue with reduced permission prompts.":
+  en: "This profile lets Claude continue with reduced permission prompts."
+  zh-TW: "此 Profile 會讓 Claude 在較少權限提示的情況下繼續執行。"
+  zh-CN: "此配置档减少 Claude 操作期间的权限确认提示。"
+  ja: "このプロファイルでは Claude の権限確認を減らして実行できます。"
+"This profile lets Copilot take broader actions with less supervision.":
+  en: "This profile lets Copilot take broader actions with less supervision."
+  zh-TW: "此 Profile 會讓 Copilot 在較少監督下執行更廣泛的操作。"
+  zh-CN: "此配置档允许 Copilot 在较少监督下执行更广泛的操作。"
+  ja: "このプロファイルでは Copilot が少ない監督で幅広い操作を実行できます。"
+"This profile lets Devin take broader actions with less supervision.":
+  en: "This profile lets Devin take broader actions with less supervision."
+  zh-TW: "此 Profile 會讓 Devin 在較少監督下執行更廣泛的操作。"
+  zh-CN: "此配置档允许 Devin 在较少监督下执行更广泛的操作。"
+  ja: "このプロファイルでは Devin が少ない監督で幅広い操作を実行できます。"
+"This profile lets Grok Build continue with reduced permission prompts.":
+  en: "This profile lets Grok Build continue with reduced permission prompts."
+  zh-TW: "此 Profile 會讓 Grok Build 在較少權限提示的情況下繼續執行。"
+  zh-CN: "此配置档减少 Grok Build 运行时的权限确认提示。"
+  ja: "このプロファイルでは Grok Build の権限確認を減らして実行できます。"
+"This profile lets OpenCode approve actions automatically.":
+  en: "This profile lets OpenCode approve actions automatically."
+  zh-TW: "此 Profile 會讓 OpenCode 自動核准操作。"
+  zh-CN: "此配置档允许 OpenCode 自动批准操作。"
+  ja: "このプロファイルでは OpenCode が操作を自動承認できます。"
+"This profile pre-approves project trust for Pi.":
+  en: "This profile pre-approves project trust for Pi."
+  zh-TW: "此 Profile 會預先核准 Pi 的專案信任。"
+  zh-CN: "此配置档预先批准 Pi 对项目的信任。"
+  ja: "このプロファイルでは Pi に対するプロジェクトの信頼確認を事前承認します。"
+"This profile reduces Codex approval or sandbox protections.":
+  en: "This profile reduces Codex approval or sandbox protections."
+  zh-TW: "此 Profile 會降低 Codex 的核准或沙盒保護。"
+  zh-CN: "此配置档减少 Codex 的批准或沙盒保护。"
+  ja: "このプロファイルでは Codex の承認やサンドボックス保護を弱めます。"
+"This profile reduces Cursor review, sandbox, or trust protections.":
+  en: "This profile reduces Cursor review, sandbox, or trust protections."
+  zh-TW: "此 Profile 會降低 Cursor 的審查、沙盒或信任保護。"
+  zh-CN: "此配置档减少 Cursor 的审阅、沙盒或信任保护。"
+  ja: "このプロファイルでは Cursor のレビュー、サンドボックス、信頼保護を弱めます。"
+"This profile will bypass Codex approvals and sandbox protections.":
+  en: "This profile will bypass Codex approvals and sandbox protections."
+  zh-TW: "此 Profile 會略過 Codex 的核准與沙盒保護。"
+  zh-CN: "此配置档将绕过 Codex 的批准和沙盒保护。"
+  ja: "このプロファイルでは Codex の承認とサンドボックス保護を回避します。"
+"This project is no longer registered. Refresh the projects.":
+  en: "This project is no longer registered. Refresh the projects."
+  zh-TW: "此專案已不再註冊。請重新整理專案。"
+  zh-CN: "此项目已不再注册。请刷新项目。"
+  ja: "このプロジェクトは登録されていません。プロジェクトを更新してください。"
+"This removes the UI override, including unsaved changes here. The repository's alera.toml takes effect, or the defaults if there is none. No repository file is changed.":
+  en: "This removes the UI override, including unsaved changes here. The repository's alera.toml takes effect, or the defaults if there is none. No repository file is changed."
+  zh-TW: "這會移除 UI 覆寫，包含此處未儲存的變更。之後改用儲存庫的 alera.toml；若沒有則使用預設值。不會變更任何儲存庫檔案。"
+  zh-CN: "这会移除 UI 覆盖，包括此处未保存的更改。之后改用仓库的 alera.toml；若没有则使用默认值。不会更改任何仓库文件。"
+  ja: "UI の上書きを、ここでの未保存の変更も含めて削除します。リポジトリの alera.toml が適用され、なければ既定値になります。リポジトリのファイルは変更されません。"
+"This runtime does not report relay connection health.":
+  en: "This runtime does not report relay connection health."
+  zh-TW: "此執行環境未回報中繼連線狀態。"
+  zh-CN: "此运行环境未返回中继连接状态。"
+  ja: "このランタイムはリレー接続の状態を報告しません。"
+"To":
+  en: "To"
+  zh-TW: "目的地"
+  zh-CN: "目标"
+  ja: "変換先"
+"Trust Workspace":
+  en: "Trust Workspace"
+  zh-TW: "信任工作區"
+  zh-CN: "信任工作区"
+  ja: "ワークスペースを信頼"
+"Trust the workspace without an interactive prompt.":
+  en: "Trust the workspace without an interactive prompt."
+  zh-TW: "不顯示互動提示，直接信任工作區。"
+  zh-CN: "不显示互动提示，直接信任工作区。"
+  ja: "確認を表示せずにワークスペースを信頼します。"
+"UI Override":
+  en: "UI Override"
+  zh-TW: "UI 覆寫"
+  zh-CN: "UI 覆盖"
+  ja: "UI 設定の上書き"
+"UI overrides take precedence over repo files.":
+  en: "UI overrides take precedence over repo files."
+  zh-TW: "UI 覆寫設定的優先順序高於 Repository 檔案。"
+  zh-CN: "UI 覆盖设置的优先级高于 Repository 文件。"
+  ja: "UI での上書き設定は、リポジトリ内のファイルより優先されます。"
+"Ultra":
+  en: "Ultra"
+  zh-TW: "超高"
+  zh-CN: "超高"
+  ja: "ウルトラ"
+"Unknown. This app does not receive the NetBird status.":
+  en: "Unknown. This app does not receive the NetBird status."
+  zh-TW: "未知。此應用程式不會收到 NetBird 狀態。"
+  zh-CN: "未知。此应用不会收到 NetBird 状态。"
+  ja: "不明です。このアプリは NetBird の状態を受け取りません。"
+"Unknown. This app does not receive the Tailscale status.":
+  en: "Unknown. This app does not receive the Tailscale status."
+  zh-TW: "未知。此應用程式不會收到 Tailscale 狀態。"
+  zh-CN: "未知。此应用不会收到 Tailscale 状态。"
+  ja: "不明です。このアプリは Tailscale の状態を受け取りません。"
+"Untrusted":
+  en: "Untrusted"
+  zh-TW: "不受信任"
+  zh-CN: "不受信任"
+  ja: "信頼されていません"
+"Update":
+  en: "Update"
+  zh-TW: "更新"
+  zh-CN: "更新"
+  ja: "更新"
+"Usage":
+  en: "Usage"
+  zh-TW: "用量"
+  zh-CN: "用量"
+  ja: "使用量"
+"Usage Name":
+  en: "Usage Name"
+  zh-TW: "用量顯示名稱"
+  zh-CN: "用量显示名称"
+  ja: "使用量の表示名"
+"Use Repo File":
+  en: "Use Repo File"
+  zh-TW: "使用儲存庫檔案"
+  zh-CN: "使用仓库文件"
+  ja: "リポジトリのファイルを使用"
+"Use a model ID that is not in the discovered list.":
+  en: "Use a model ID that is not in the discovered list."
+  zh-TW: "使用不在已偵測清單中的模型 ID。"
+  zh-CN: "使用不在已检测列表中的模型 ID。"
+  ja: "検出された一覧にないモデル ID を使用します。"
+"Use a persona name that is not in the discovered list.":
+  en: "Use a persona name that is not in the discovered list."
+  zh-TW: "使用不在已偵測清單中的 Persona 名稱。"
+  zh-CN: "使用不在已检测列表中的 Persona 名称。"
+  ja: "検出された一覧にない Persona 名を使用します。"
+"Username":
+  en: "Username"
+  zh-TW: "使用者名稱"
+  zh-CN: "用户名"
+  ja: "ユーザー名"
+"View Output":
+  en: "View Output"
+  zh-TW: "檢視輸出"
+  zh-CN: "查看输出"
+  ja: "出力を表示"
+"Web Search":
+  en: "Web Search"
+  zh-TW: "網路搜尋"
+  zh-CN: "网络搜索"
+  ja: "Web 検索"
+"WebSocket listener the mobile companion app connects to. Applying changes restarts the gateway and disconnects connected devices.":
+  en: "WebSocket listener the mobile companion app connects to. Applying changes restarts the gateway and disconnects connected devices."
+  zh-TW: "行動裝置應用程式連線的 WebSocket 監聽器。套用變更會重新啟動閘道並中斷已連線的裝置。"
+  zh-CN: "移动应用连接的 WebSocket 监听器。应用更改会重启网关并断开已连接的设备。"
+  ja: "モバイルアプリが接続する WebSocket リスナーです。変更を適用するとゲートウェイが再起動し、接続中のデバイスは切断されます。"
+"Wildcard bind hosts require an explicit wss:// endpoint to create an offer":
+  en: "Wildcard bind hosts require an explicit wss:// endpoint to create an offer"
+  zh-TW: "繫結到所有介面時，必須指定明確的 wss:// 端點才能建立配對邀請"
+  zh-CN: "绑定到所有接口时，必须指定明确的 wss:// 端点才能创建配对邀请"
+  ja: "ワイルドカードのバインドホストでオファーを作成するには、wss:// エンドポイントの明示的な指定が必要です"
+"Windows Firewall":
+  en: "Windows Firewall"
+  zh-TW: "Windows 防火牆"
+  zh-CN: "Windows 防火墙"
+  ja: "Windows ファイアウォール"
+"Work":
+  en: "Work"
+  zh-TW: "工作"
+  zh-CN: "工作"
+  ja: "作業"
+"Workspace Write":
+  en: "Workspace Write"
+  zh-TW: "工作區寫入"
+  zh-CN: "写入工作区"
+  ja: "ワークスペースへの書き込み"
+"Z.ai API Key Variable":
+  en: "Z.ai API Key Variable"
+  zh-TW: "Z.ai API Key 變數"
+  zh-CN: "Z.ai API Key 变量"
+  ja: "Z.ai API Key の変数"
+"Z.ai Base URL Variable":
+  en: "Z.ai Base URL Variable"
+  zh-TW: "Z.ai Base URL 變數"
+  zh-CN: "Z.ai Base URL 变量"
+  ja: "Z.ai Base URL の変数"
+"git-bash.exe was not found at this path.":
+  en: "git-bash.exe was not found at this path."
+  zh-TW: "在此路徑找不到 git-bash.exe。"
+  zh-CN: "在此路径找不到 git-bash.exe。"
+  ja: "このパスに git-bash.exe が見つかりません。"
+"{agent} Executable":
+  en: "{agent} Executable"
+  zh-TW: "{agent} 執行檔"
+  zh-CN: "{agent} 可执行文件"
+  ja: "{agent} の実行ファイル"
+"{name} is still used by {automations} automations, {tabs} tabs and {runs} execution policy runs. Remove these references before deleting it.":
+  en: "{name} is still used by {automations} automations, {tabs} tabs and {runs} execution policy runs. Remove these references before deleting it."
+  zh-TW: "{name} 仍被 {automations} 個自動化、{tabs} 個分頁與 {runs} 個執行政策工作使用。請先移除這些參照再刪除。"
+  zh-CN: "{name} 仍被 {automations} 个自动化、{tabs} 个标签页与 {runs} 个执行策略任务使用。请先移除这些引用再删除。"
+  ja: "{name} は {automations} 件の自動化、{tabs} 件のタブ、{runs} 件の実行ポリシーで使用中です。削除する前に参照を解除してください。"
+"{name} will be deleted. This cannot be undone.":
+  en: "{name} will be deleted. This cannot be undone."
+  zh-TW: "將刪除 {name}。此操作無法復原。"
+  zh-CN: "将删除 {name}。此操作无法撤销。"
+  ja: "{name} を削除します。この操作は元に戻せません。"
+"{name} will no longer be listed. Its sign-in and history files are not deleted.":
+  en: "{name} will no longer be listed. Its sign-in and history files are not deleted."
+  zh-TW: "{name} 將不再列出。其登入與歷史檔案不會被刪除。"
+  zh-CN: "{name} 将不再列出。其登录与历史文件不会被删除。"
+  ja: "{name} は一覧から外れます。ログイン情報と履歴ファイルは削除されません。"
+"{other} is earlier on PATH than {path}.":
+  en: "{other} is earlier on PATH than {path}."
+  zh-TW: "{other} 在 PATH 中的順序早於 {path}。"
+  zh-CN: "{other} 在 PATH 中的顺序早于 {path}。"
+  ja: "PATH では {other} が {path} より先にあります。"
+"{path} exists but is not managed by Alera.":
+  en: "{path} exists but is not managed by Alera."
+  zh-TW: "{path} 已存在，但不是由 Alera 管理。"
+  zh-CN: "{path} 已存在，但不是由 Alera 管理。"
+  ja: "{path} は存在しますが、Alera の管理対象ではありません。"
+"{path} exists but is not readable as text.":
+  en: "{path} exists but is not readable as text."
+  zh-TW: "{path} 已存在，但無法以文字讀取。"
+  zh-CN: "{path} 已存在，但无法以文本读取。"
+  ja: "{path} は存在しますが、テキストとして読み取れません。"
+"{path} is registered but is not executable. Update registration to repair permissions.":
+  en: "{path} is registered but is not executable. Update registration to repair permissions."
+  zh-TW: "{path} 已註冊但無法執行。請更新註冊以修復權限。"
+  zh-CN: "{path} 已注册但不可执行。请更新注册以修复权限。"
+  ja: "{path} は登録済みですが、実行できません。登録を更新して権限を修復してください。"
+"{path} points to an older Alera launcher.":
+  en: "{path} points to an older Alera launcher."
+  zh-TW: "{path} 指向舊版 Alera 啟動程式。"
+  zh-CN: "{path} 指向旧版 Alera 启动程序。"
+  ja: "{path} は古い Alera ランチャーを指しています。"
+"{provider} Quotas":
+  en: "{provider} Quotas"
+  zh-TW: "{provider} 配額"
+  zh-CN: "{provider} 配额"
+  ja: "{provider} のクォータ"
+"{target} to {folder}":
+  en: "{target} to {folder}"
+  zh-TW: "{target} 安裝至 {folder}"
+  zh-CN: "{target} 安装至 {folder}"
+  ja: "{target} を {folder} へ"
+"Auto Review":
+  en: "Auto Review"
+  zh-TW: "自動審查"
+  zh-CN: "自动审查"
+  ja: "自動レビュー"
+"Ignore":
+  en: "Ignore"
+  zh-TW: "忽略"
+  zh-CN: "忽略"
+  ja: "無視"
+"Strict":
+  en: "Strict"
+  zh-TW: "嚴格"
+  zh-CN: "严格"
+  ja: "厳格"
+"Devbox":
+  en: "Devbox"
+  zh-TW: "Devbox"
+  zh-CN: "Devbox"
+  ja: "Devbox"

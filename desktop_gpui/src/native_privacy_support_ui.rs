@@ -95,15 +95,19 @@ impl Workbench{
     pub(super) fn render_configuration_policy(&self, title: &str, cx: &mut Context<Self>) -> gpui::AnyElement {
         let locale = self.settings_menu_locale;
         let review = &self.privacy_support_ui.configuration_review.status;
-        let mut panel = div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-            .child(div().text_sm().child(tr(locale, title)))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,
-                "This review reads local preference counts only. GPUI does not upload, download, or apply Cloud configuration.")))
-            .child(native_components::compact_action(
+        let mut panel = div().p_4().flex().flex_col().gap_2()
+            .child(native_settings_row::setting_text(tr(locale, title), tr(locale,
+                "Review, download and upload configuration across your devices.")))
+            .child(self.render_private_preferences_page(cx))
+            .child(div().pt_3().mt_1().border_t_1().border_color(rgb(BORDER))
+                .child(native_settings_row::setting_text(tr(locale, "Local Preferences"), tr(locale,
+                    "Count the preferences saved on this device. Nothing is uploaded."))))
+            .child(native_components::action_button(
                 "configuration-review-local",
-                tr(locale, if matches!(review, ReviewStatus::Idle) { "Review local preferences" } else { "Refresh" }),
-                !matches!(review, ReviewStatus::Loading),
-            ).on_click(cx.listener(|view, _, _, cx| view.refresh_configuration_review(cx))));
+                tr(locale, if matches!(review, ReviewStatus::Idle) { "Review Local Preferences" } else { "Refresh" }),
+                false, false,
+            ).disabled(matches!(review, ReviewStatus::Loading))
+                .on_click(cx.listener(|view, _, _, cx| view.refresh_configuration_review(cx))));
 
         match review {
             ReviewStatus::Idle => {}
@@ -139,7 +143,7 @@ impl Workbench{
                 "The local backup is from before the last configuration apply on this device, not Cloud history.")))
             .child(native_components::compact_action(
                 "configuration-compare-local-backup",
-                tr(locale, "Compare with local backup"),
+                tr(locale, "Compare with Local Backup"),
                 !matches!(backup, ReviewStatus::Loading),
             ).on_click(cx.listener(|view, _, _, cx| view.compare_local_configuration_backup(cx))));
         let summary = match backup {
@@ -163,19 +167,14 @@ impl Workbench{
     }
 
     pub(super) fn render_crash_report_policy(&self,cx:&mut Context<Self>)->gpui::AnyElement{
-        let state=&self.privacy_support_ui;
-        let preference=match state.policy.as_ref().and_then(|p|p.1){
-            Some(true)=>"Warning: an older Host reports crash reporting on. Update the Host to enforce local-only diagnostics.",
-            Some(false)=>"Host crash-report preference: off.",
-            None=>"Host crash-report preference unavailable.",
-        };
-        div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-            .child(div().text_sm().child(tr(self.settings_menu_locale,"Send Crash Reports")))
-            .child(div().text_sm().child("Disabled by local-only privacy policy"))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(preference))
-            .child(div().text_xs().text_color(rgb(MUTED)).child("GPUI does not initialize a crash-reporting SDK. Local logs and manual Export Diagnostics remain available."))
-            .child(native_components::compact_action("refresh-crash-policy","Refresh Host Status",!state.policy_busy)
-                .on_click(cx.listener(|view,_,_,cx|view.refresh_privacy_policy(cx))))
+        let locale=self.settings_menu_locale;
+        let reported_on=self.privacy_support_ui.policy.as_ref().and_then(|p|p.1)==Some(true);
+        native_settings_row::setting_switch_row("send-crash-reports",tr(locale,"Send Crash Reports"),
+            tr(locale,"Disabled by local-only privacy policy. Logs stay on this device."),false,false,|_,_,_|{})
+            .when(reported_on,|row|row
+                .child(native_settings_row::setting_note(tr(locale,"The running runtime still reports crash reporting as on. Update it to keep reports on this device.")))
+                .child(native_components::compact_action("refresh-crash-policy",tr(locale,"Refresh"),!self.privacy_support_ui.policy_busy)
+                    .on_click(cx.listener(|view,_,_,cx|view.refresh_privacy_policy(cx)))))
             .into_any_element()
     }
 
@@ -201,23 +200,26 @@ impl Workbench{
 
     pub(super) fn render_github_star(&self,cx:&mut Context<Self>)->gpui::AnyElement{
         let state=&self.privacy_support_ui;
-        let status=if state.star_busy{"Contacting GitHub…"}else if state.star_write_unknown{"Star result unconfirmed. Check status before retrying."}else{
-            match state.star{Some(StarStatus::Starred)=>"Starred",Some(StarStatus::NotStarred)=>"Not starred",
-                Some(StarStatus::Unavailable)=>"GitHub CLI not installed, not authenticated, or unavailable.",None=>"Check the authenticated GitHub account's star status."}
-        };
-        let mut panel=div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-            .child(div().text_sm().child(tr(self.settings_menu_locale,"Star Alera on GitHub")))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(status))
-            .child(div().flex().flex_wrap().gap_2()
-                .child(native_components::compact_action("check-github-star","Check Status",!state.star_busy)
-                    .on_click(cx.listener(|view,_,_,cx|view.run_github_star(false,cx))))
-                .child(native_components::compact_action("star-alera",if state.star_confirm{"Confirm Star"}else{"Star"},!state.star_busy&&!state.star_write_unknown&&state.star==Some(StarStatus::NotStarred))
-                    .on_click(cx.listener(|view,_,_,cx|view.run_github_star(true,cx))))
-                .child(native_components::compact_action("open-alera-repository","Open GitHub",true)
-                    .on_click(cx.listener(|_,_,_,cx|cx.open_url(github_star::REPOSITORY_URL)))));
+        let locale=self.settings_menu_locale;
+        let starred=state.star==Some(StarStatus::Starred)&&!state.star_write_unknown;
+        let status=if state.star_write_unknown{Some("The star could not be confirmed. Check again before retrying.")}
+            else if state.star==Some(StarStatus::Unavailable){Some("Sign in with the GitHub CLI to star from here.")}
+            else if starred{Some("Thanks for starring Alera")}else{None};
+        // The first click looks up the star; only a confirmed second one sets it.
+        let can_star=state.star==Some(StarStatus::NotStarred)&&!state.star_write_unknown;
+        let label=if state.star_busy{"Loading..."}else if state.star_confirm{"Confirm Star"}else if can_star{"Star"}else{"Check Status"};
+        let mut panel=native_settings_row::setting_row(tr(locale,"Star Alera on GitHub"),tr(locale,"Show your support for the project."),
+            native_settings_row::CONTROL_WIDTH,
+            div().flex().items_center().gap_2()
+                .child(native_components::compact_action("open-alera-repository",tr(locale,"Open GitHub"),true)
+                    .on_click(cx.listener(|_,_,_,cx|cx.open_url(github_star::REPOSITORY_URL))))
+                .when(!starred,|row|row.child(native_components::action_button("star-alera",tr(locale,label),state.star_confirm,false)
+                    .disabled(state.star_busy)
+                    .on_click(cx.listener(move|view,_,_,cx|view.run_github_star(can_star,cx))))));
+        if let Some(status)=status{panel=panel.child(native_settings_row::setting_note(tr(locale,status)));}
         if state.star_confirm{
-            panel=panel.child(div().text_xs().text_color(rgb(MUTED)).child("Confirm starring leynier/alera using your authenticated gh account."))
-                .child(native_components::compact_action("cancel-alera-star","Cancel",true)
+            panel=panel.child(native_settings_row::setting_note(tr(locale,"This stars leynier/alera with your GitHub CLI account.")))
+                .child(native_components::compact_action("cancel-alera-star",tr(locale,"Cancel"),true)
                     .on_click(cx.listener(|view,_,_,cx|{view.privacy_support_ui.star_confirm=false;cx.notify();})));
         }
         panel.into_any_element()

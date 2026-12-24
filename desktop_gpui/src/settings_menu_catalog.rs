@@ -143,7 +143,12 @@ pub struct PreviewRow {
 
 #[derive(Debug, Clone, Copy)]
 pub struct PreviewGroup {
+    /// Heading painted above the panel; empty when the group has none.
     pub title: &'static str,
+    pub description: &'static str,
+    /// Jump-chip label. Classic leaves some groups out of its chip row and
+    /// shortens a few labels, so this is not always the heading.
+    pub chip: Option<&'static str>,
     pub rows: &'static [PreviewRow],
 }
 
@@ -169,29 +174,45 @@ macro_rules! row {
     };
 }
 macro_rules! group {
-    ($title:literal => [$($row:expr),* $(,)?]) => {
-        PreviewGroup { title: $title, rows: &[$($row),*] }
+    ($title:literal, $detail:literal => [$($row:expr),* $(,)?]) => {
+        PreviewGroup { title: $title, description: $detail, chip: Some($title), rows: &[$($row),*] }
+    };
+    ($title:literal, $detail:literal, chip $chip:literal => [$($row:expr),* $(,)?]) => {
+        PreviewGroup { title: $title, description: $detail, chip: Some($chip), rows: &[$($row),*] }
+    };
+    ($title:literal, $detail:literal, no_chip => [$($row:expr),* $(,)?]) => {
+        PreviewGroup { title: $title, description: $detail, chip: None, rows: &[$($row),*] }
     };
 }
 
 pub const SECTIONS: &[SettingsSection] = &[
     SettingsSection {
         id: "configurationSync", title: "Configuration Sync", icon: "↻",
-        description: "Review supported local preferences without syncing.",
+        description: "Review, download and upload configuration across your devices.",
         nav_group: SettingsNavGroup::Preferences, show_group_chips: false,
-        groups: &[group!("Configuration Sync" => [
-            row!("Configuration Sync", "Review supported local preferences without syncing.", Action),
-        ])],
+        groups: &[
+            group!("", "", no_chip => [
+                row!("Configuration Sync", "Review, download and upload configuration across your devices.", Action),
+            ]),
+        ],
     },
     SettingsSection {
         id: "account", title: "Account", icon: "◉",
-        description: "Private cloud server, sign-in, mobile push and runtime ownership.",
+        description: "Identity, mobile push and runtime ownership.",
         nav_group: SettingsNavGroup::Preferences, show_group_chips: true,
         groups: &[
-            group!("Private Cloud" => [row!("Private Cloud Server", "Configure your own server and mobile relay.", Action)]),
-            group!("Identity" => [row!("Account", "Manage identity for this device.", Action)]),
-            group!("Mobile Push" => [row!("Mobile Push", "Notification configuration.", Toggle)]),
-            group!("Ownership" => [row!("Runtime Ownership", "Manage registered runtime owners.", Action)]),
+            group!("", "", chip "Private Cloud" => [
+                row!("Private Cloud Server", "Configure your own server and mobile relay.", Action),
+            ]),
+            group!("", "", chip "Identity" => [
+                row!("Account", "Manage identity for this device.", Action),
+            ]),
+            group!("", "", chip "Mobile Push" => [
+                row!("Mobile Push", "Notification configuration.", Toggle),
+            ]),
+            group!("", "", chip "Ownership" => [
+                row!("Runtime Ownership", "Manage registered runtime owners.", Action),
+            ]),
         ],
     },
     SettingsSection {
@@ -199,40 +220,54 @@ pub const SECTIONS: &[SettingsSection] = &[
         description: "Storage, safety, runtime, diagnostics and updates.",
         nav_group: SettingsNavGroup::Preferences, show_group_chips: true,
         groups: &[
-            group!("Language" => [row!("App Language", "Follow the system language or choose a language for Alera.", Select)]),
-            group!("Storage" => [row!("Workspace Directory", "Where new linked workspaces are created on disk.", Input)]),
-            group!("Workspaces" => [
-                row!("Automatically Fetch Git Remotes", "Periodically fetch remote branch information.", Toggle),
-                row!("Auto Git Fetch Interval", "Minutes between automatic Git fetches.", Select),
-                row!("Auto-Archive After Inactivity", "Move inactive workspaces into Archived.", Select),
+            group!("Language", "Language used by the Alera interface." => [
+                row!("App Language", "Follow the system language or choose a language for Alera.", Select),
             ]),
-            group!("Safety" => [
-                row!("Confirm Project Removal", "Ask before unregistering a project.", Toggle),
-                row!("Confirm Workspace Removal", "Confirmation for worktree removal.", Toggle),
+            group!("", "", chip "Storage" => [
+                row!("Workspace Directory", "Where new linked workspaces are created on disk. Existing workspaces are not moved. Leave empty to use the default (~/.alera/workspaces).", Input),
             ]),
-            group!("Desktop" => [
-                row!("Show Tray Icon", "Keep Alera in the notification area.", Toggle),
-                row!("Show Dock Badge", "Show agents needing attention on the Dock or Windows taskbar.", Toggle),
-                row!("Show Tray Badge", "Draw the count on the tray icon (Linux only in Classic). Windows uses the taskbar badge.", Toggle),
+            group!("Workspaces", "Background maintenance for local workspaces." => [
+                row!("Automatically Fetch Git Remotes", "Periodically fetch remote branch information for Git projects. Does not pull, merge, or modify local files.", Toggle),
+                row!("Auto Git Fetch Interval", "Minutes between automatic Git fetches. Default: 5 minutes. Changes apply without restarting Alera.", Select),
+                row!("Auto-Archive After Inactivity", "Days without activity before a workspace moves to the Archived section. Set to 0 to keep workspaces listed.", Select),
             ]),
-            group!("Pull Requests" => [
-                row!("Show Pull Request Status", "Show review and CI state in the sidebar.", Toggle),
-                row!("Notify When Checks Fail", "Show a native notification for failed checks.", Toggle),
+            group!("Safety", "Confirmation prompts for destructive workspace actions." => [
+                row!("Confirm Project Removal", "Ask before unregistering a project and deleting its workspace metadata.", Toggle),
+                row!("Confirm Workspace Removal", "Always required because removal closes all tabs, stops running processes, and discards unsaved changes.", Toggle),
             ]),
-            group!("Runtime" => [
-                row!("Keep Computer Awake", "Prevent idle sleep while Alera is running.", Toggle),
-                row!("Keep Runtime Open When App Quits", "Leave the runtime sidecar running.", Toggle),
-                row!("Empty Host Shutdown", "Seconds to keep an idle Host alive after all clients disconnect and no sessions are running.", Select),
-                row!("Detached Session Shutdown", "Seconds to keep a Host with detached running sessions alive after all clients disconnect. Persistent runtimes are exempt.", Select),
+            group!("Desktop", "Tray icon and dock or taskbar badge while Alera is running." => [
+                row!("Show Tray Icon", "Keep Alera in the menu extra (macOS), notification area (Windows), or status bar (Ubuntu). Closing the window hides it; Quit from the tray or the app menu exits.", Toggle),
+                row!("Show Dock Badge", "Show how many agents are waiting for review on the Dock, taskbar, or Ubuntu Dock.", Toggle),
+                row!("Show Tray Badge", "Draw how many agents are waiting for review onto the tray icon itself. Linux only; macOS and Windows show that count on the Dock or taskbar.", Toggle),
             ]),
-            group!("Diagnostics" => [
-                row!("Open Logs Folder", "Show the folder holding app logs.", Action),
-                row!("Export Diagnostics", "Save diagnostics as a zip.", Action),
-                row!("Log Level", "How much detail is written to log files.", Select),
-                row!("Send Crash Reports", "Optional external crash reporting.", Toggle),
+            group!("Pull Requests", "Compact review and CI status for workspaces backed by a hosted Git repository." => [
+                row!("Show Pull Request Status", "Show draft, ready, running, failed, merged, and closed state beside each workspace. Alera batches GitHub workspaces into one refresh per repository.", Toggle),
+                row!("Notify When Checks Fail", "Show one native notification when a pull request enters a failed-check state. Enabling this keeps the lightweight monitor active while Alera is hidden.", Toggle),
             ]),
-            group!("Updates" => [row!("Updates", "Check releases for this platform.", Action)]),
-            group!("Support" => [row!("Star Alera on GitHub", "Show your support for the project.", Action)]),
+            group!("Runtime", "Lifecycle of the local runtime host that owns terminal sessions." => [
+                row!("Keep Computer Awake", "Prevents idle sleep and display sleep while Alera is running. Closing the lid still follows this device's power settings.", Toggle),
+                row!("Keep Runtime Open When App Quits", "Leave the app-launched sidecar running after a clean quit. Persistent CLI runtimes are never stopped by quitting, and unexpected exits always leave the host up.", Toggle),
+                row!("Empty Host Shutdown", "Seconds to keep the host alive after the app closes with no running sessions.", Select),
+                row!("Detached Session Shutdown", "Seconds to keep detached running sessions alive after the app closes.", Select),
+            ]),
+            group!("Automation History And Autostart", "Keep scheduled work available without a window and control local retention.", chip "Automations" => [
+                row!("Start Automations At Login", "Start the persistent local automation host when you sign in. This is off by default.", Toggle),
+                row!("Run History Retention", "Keep final runs for at most this many days.", Input),
+                row!("Audit Retention", "Keep automation audit events for at most this many days.", Input),
+                row!("Trash Retention", "Permanently remove trashed definitions after this many days.", Input),
+            ]),
+            group!("Diagnostics", "Alera keeps rotating log files on this computer so an error can be reviewed after it happens." => [
+                row!("Open Logs Folder", "Show the folder holding the app log files.", Action),
+                row!("Export Diagnostics", "Save a zip with app and runtime logs plus version details. Secrets such as tokens are masked before anything is written.", Action),
+                row!("Log Level", "How much detail is written to the log files.", Select),
+                row!("Send Crash Reports", "Disabled by local-only privacy policy. Logs stay on this device.", Toggle),
+            ]),
+            group!("", "", chip "Updates" => [
+                row!("Updates", "Check releases for this platform.", Action),
+            ]),
+            group!("Support Alera", "", chip "Support" => [
+                row!("Star Alera on GitHub", "Show your support for the project.", Action),
+            ]),
         ],
     },
     SettingsSection {
@@ -240,28 +275,41 @@ pub const SECTIONS: &[SettingsSection] = &[
         description: "Agent hooks, notifications and Alera skills.",
         nav_group: SettingsNavGroup::Preferences, show_group_chips: true,
         groups: &[
-            group!("CLI And Skills" => [row!("All Alera Skills", "Install or update core agent skills.", Action), row!("Alera CLI Skill", "Agent instructions for the CLI.", Action)]),
-            group!("Extra Skills" => [row!("Agent Profiles Skill", "Catalog and managed-profile instructions.", Action)]),
-            group!("Status Hooks" => [
-                row!("Codex Hooks", "Use Alera-managed Codex runtime home with status hooks.", Toggle),
-                row!("Claude Code Hooks", "Use Alera-managed Claude Code config with status hooks.", Toggle),
+            group!("Alera CLI And Skills", "Register the CLI command and install agent instructions.", chip "CLI And Skills" => [
+                row!("Alera CLI Command", "Register the Alera command on PATH for terminals and agents.", Action),
+                row!("All Alera Skills", "Install or update CLI and orchestration skills. Reapplies selected status hooks.", Action),
+                row!("Alera CLI Skill", "Install the Codex skill that teaches agents to use the Alera CLI.", Action),
+                row!("Alera Orchestration Skill", "Install or update orchestration and reapply selected status hooks.", Action),
+            ]),
+            group!("Extra Skills", "Install optional skills for specialized Alera workflows." => [
+                row!("Agent Profiles Skill", "Research models and design, manage, and validate quota-aware Agent Profiles.", Action),
+            ]),
+            group!("Agent Executables", "Override a supported agent CLI executable on this device. Leave a path blank to use the default command from PATH.", no_chip => [
+                row!("Agent Executables", "Override a supported agent CLI executable on this device. Leave a path blank to use the default command from PATH.", Input),
+                row!("Git Bash Executable", "Full path to git-bash.exe used when Windows Terminal is unavailable. Leave blank to auto-detect Git for Windows.", Input),
+            ]),
+            group!("Status Hooks", "Managed hooks let terminal tabs show agent state." => [
+                row!("Codex Hooks", "Use an Alera-managed Codex runtime home with status hooks.", Toggle),
+                row!("Claude Code Hooks", "Use an Alera-managed Claude Code config with status hooks.", Toggle),
                 row!("GitHub Copilot Hooks", "Use an Alera-managed GitHub Copilot home overlay.", Toggle),
                 row!("Cursor Hooks", "Use an Alera-managed Cursor agent plugin wrapper.", Toggle),
-                row!("Antigravity Hooks", "Install Alera-managed hooks for agy; disabling removes only managed entries.", Toggle),
+                row!("Antigravity Hooks", "Install Alera-managed Antigravity hooks for the agy CLI. Disable to remove only Alera-managed hook entries.", Toggle),
                 row!("OpenCode Hooks", "Use an Alera-managed OpenCode config overlay with status plugin.", Toggle),
                 row!("OpenCode 2 Hooks", "Use an Alera-managed OpenCode 2 config overlay with the v2 status plugin.", Toggle),
                 row!("Pi Hooks", "Use an Alera-managed Pi agent overlay with status extension.", Toggle),
                 row!("Amp Hooks", "Use an Alera-managed Amp config overlay.", Toggle),
                 row!("Grok Build Hooks", "Install Alera-managed Grok build hooks in a dedicated global file.", Toggle),
-                row!("Devin Hooks", "Install Alera-managed Devin lifecycle hooks in its global config.", Toggle),
-                row!("fx Status", "Receive fx lifecycle status through local Herdr integration on macOS and Linux.", Toggle),
+                row!("Devin Hooks", "Install Alera-managed Devin lifecycle hooks in the global Devin config.", Toggle),
+                row!("fx Status", "Receive fx lifecycle state through its built-in local Herdr integration on macOS and Linux.", Toggle),
             ]),
-            group!("Behavior" => [
+            group!("Behavior", "How Alera reacts while agents are running." => [
                 row!("Built-in Alera MCP", "Register alera-workbench for new Managed Codex and Claude sessions. Existing sessions must be restarted; other providers are not supported.", Toggle),
-                row!("Show Tab Titles in Sidebar", "Display agent tab titles in the project tree.", Toggle),
-                row!("Show Agent Task Summaries in Sidebar", "Show the overall task and recent report in multiline Agent rows (off by default).", Toggle),
-                row!("Agent Status Notifications", "Notify when an agent needs attention.", Toggle),
-                row!("Agent Finished Notifications", "Also notify when an agent reports completion.", Toggle),
+                row!("MCP connection diagnostics", "Inspect the last checked Host connection and available MCP tools.", Action),
+                row!("Show Tab Titles in Sidebar", "Use each agent tab title under a workspace instead of the latest activity.", Toggle),
+                row!("Show Agent Task Summaries in Sidebar", "Show the overall task goal and latest Agent report in expanded multiline sidebar rows. Off by default; the right Agent Context panel stays available.", Toggle),
+                row!("Agent Status Notifications", "Show native notifications when an agent needs attention. Bursts are grouped into one notification.", Toggle),
+                row!("Agent Finished Notifications", "Also notify when an agent finishes. Most agents report the end of a turn, not the end of a task, so this notifies on every reply.", Toggle),
+                row!("Keep Computer Awake While Agents Are Working", "Keeps this computer and display awake while agents are working. Lid-close behavior follows this device's power settings.", Toggle),
             ]),
         ],
     },
@@ -270,9 +318,21 @@ pub const SECTIONS: &[SettingsSection] = &[
         description: "Provider usage, Claude profiles and credential environment.",
         nav_group: SettingsNavGroup::Preferences, show_group_chips: true,
         groups: &[
-            group!("Providers" => [row!("Provider Quotas", "Usage and availability by provider.", Action)]),
-            group!("Claude" => [row!("Claude Profiles", "Configure quota profile display.", Action)]),
-            group!("Credentials" => [row!("Credential Environment", "Configure variable names and check availability without displaying secret values.", Action)]),
+            group!("Provider Quotas", "Choose which usage sources appear for the active workspace host.", chip "Providers" => [
+                row!("Provider Quotas", "Choose which usage sources appear for the active workspace host.", Action),
+            ]),
+            group!("Claude", "Configure the default Claude account, CCS profiles, and independent account directories." => [
+                row!("Claude Profiles", "Add a CCS instance name or an absolute CLAUDE_CONFIG_DIR. Switch accounts from the quota card.", Action),
+            ]),
+            group!("Codex Accounts", "Add signed-in CODEX_HOME directories. Choose the active account from its quota card.", no_chip => [
+                row!("Codex Accounts", "Add signed-in CODEX_HOME directories. Choose the active account from its quota card.", Action),
+            ]),
+            group!("Agent History Sync", "Keep account logins separate. Share native conversation history only between accounts of the same Agent on this host.", chip "History Sync" => [
+                row!("History Sharing Mode", "Accounts remain separate by default. Choose Sync All or Sync by Group to explicitly share history with other accounts of the same Agent.", Select),
+            ]),
+            group!("Credential Environment", "Configure environment variable names for the active workspace host.", chip "Credentials" => [
+                row!("Credential Environment", "Check whether each configured variable exists without reading its secret value.", Action),
+            ]),
         ],
     },
     SettingsSection {
@@ -280,15 +340,33 @@ pub const SECTIONS: &[SettingsSection] = &[
         description: "Local agent assistance for commits, pull requests, diffs, workspace identity, and speech.",
         nav_group: SettingsNavGroup::Preferences, show_group_chips: true,
         groups: &[
-            group!("Generation" => [row!("Generation", "Local assistance defaults.", Select)]),
-            group!("Commit Messages" => [row!("Commit Messages", "Configure commit agent, model, reasoning and instructions.", Select)]),
-            group!("Merge Conflicts" => [row!("Merge Conflicts", "Configure restricted conflict analysis agent, model, reasoning and instructions.", Select)]),
-            group!("Pull Request Details" => [row!("Pull Request Details", "Configure PR agent, model, reasoning and instructions.", Select)]),
-            group!("Reading Diffs" => [row!("Reading Diffs", "Configure diff-only agent, model, reasoning and instructions.", Select)]),
-            group!("Workspace Identity" => [row!("Workspace Identity", "Configure identity agent, model, reasoning and instructions.", Select)]),
-            group!("Agent Titles" => [row!("Agent Titles", "Configure conversation title agent, model, reasoning and instructions.", Select)]),
-            group!("Agent Work Reports" => [row!("Agent Work Reports", "Opt-in report summaries with Codex, Claude or Pi; configure model, reasoning and instructions.", Select)]),
-            group!("Speech Messages" => [row!("Speech Messages", "Configure built-in agent for speech text processing, model, reasoning and instructions.", Select)]),
+            group!("Generation", "Local agent CLIs run short background jobs from source control and workspace context." => [
+                row!("Generation", "Local agent CLIs run short background jobs from source control and workspace context.", Select),
+            ]),
+            group!("Commit Messages", "Configure the agent, model, reasoning and instructions for this prompt." => [
+                row!("Commit Messages", "Configure the agent, model, reasoning and instructions for this prompt.", Select),
+            ]),
+            group!("Merge Conflicts", "Configure the agent, model, reasoning and instructions for this prompt." => [
+                row!("Merge Conflicts", "Configure the agent, model, reasoning and instructions for this prompt.", Select),
+            ]),
+            group!("Pull Request Details", "Configure the agent, model, reasoning and instructions for this prompt." => [
+                row!("Pull Request Details", "Configure the agent, model, reasoning and instructions for this prompt.", Select),
+            ]),
+            group!("Reading Diffs", "Configure the agent, model, reasoning and instructions for this prompt." => [
+                row!("Reading Diffs", "Configure the agent, model, reasoning and instructions for this prompt.", Select),
+            ]),
+            group!("Workspace Identity", "Configure the agent, model, reasoning and instructions for this prompt." => [
+                row!("Workspace Identity", "Configure the agent, model, reasoning and instructions for this prompt.", Select),
+            ]),
+            group!("Agent Titles", "Configure the agent, model, reasoning and instructions for this prompt.", no_chip => [
+                row!("Agent Titles", "Configure the agent, model, reasoning and instructions for this prompt.", Select),
+            ]),
+            group!("Agent Work Reports", "Configure the agent, model, reasoning and instructions for this prompt.", no_chip => [
+                row!("Agent Work Reports", "Configure the agent, model, reasoning and instructions for this prompt.", Select),
+            ]),
+            group!("Speech Messages", "Configure the agent, model, reasoning and instructions for this prompt.", no_chip => [
+                row!("Speech Messages", "Configure the agent, model, reasoning and instructions for this prompt.", Select),
+            ]),
         ],
     },
     SettingsSection {
@@ -296,43 +374,66 @@ pub const SECTIONS: &[SettingsSection] = &[
         description: "Local, Codex subscription, and OpenAI-compatible speech-to-text.",
         nav_group: SettingsNavGroup::Preferences, show_group_chips: true,
         groups: &[
-            group!("Transcription" => [
-                row!("Enable AI Dictation", "Enable the shared microphone preference; Native Windows supports local Whisper recording.", Toggle),
-                row!("Transcription Engine", "Saved speech-to-text engine preference; does not start recording.", Select),
+            group!("Transcription", "Choose where speech is converted to text on this device." => [
+                row!("Enable AI Dictation", "Show microphone controls in supported composers.", Toggle),
+                row!("Transcription Engine", "Choose where speech is converted to text on this device.", Select),
                 row!("Language", "Optional locale or language code. Leave blank for automatic detection.", Input),
             ]),
-            group!("Remote Transcription" => [
+            group!("Remote Transcription", "Send recordings to Codex or an OpenAI-compatible speech API. Transcription endpoints do not use reasoning effort." => [
                 row!("Remote Transcription", "Configure the shared endpoint and model; review saved credential status. Remote audio consent is separate.", Select),
-                row!("Request Timeout", "Maximum transcription request time (seconds).", Input),
+                row!("Request Timeout", "Maximum time allowed for remote transcription.", Input),
             ]),
-            group!("Local Whisper Models" => [row!("Local Whisper Models", "Reuse, verify, select and manage Classic model downloads.", Action)]),
-            group!("Speech Processing" => [row!("Automatic Processing", "Choose transcript cleanup or summarization; GPUI processing is not connected yet.", Select)]),
-            group!("Test AI Dictation" => [row!("Test AI Dictation", "Record and review a local Whisper test without modifying an Agent draft.", Action)]),
+            group!("Local Whisper Models", "Install multiple multilingual models and select one for local transcription." => [
+                row!("Local Whisper Models", "Install multiple multilingual models and select one for local transcription.", Action),
+            ]),
+            group!("Speech Processing", "Optionally improve the transcript with the agent subscription configured for Speech Messages in AI Assist settings." => [
+                row!("Automatic Processing", "Raw text is always used if the selected agent is unavailable or fails.", Select),
+            ]),
+            group!("Test AI Dictation", "Record a short sample with the current configuration and review the transcript here." => [
+                row!("Test AI Dictation", "Record a short sample with the current configuration and review the transcript here.", Action),
+            ]),
         ],
     },
     SettingsSection {
         id: "textActions", title: "Text Actions", icon: "≡",
         description: "Create reusable replacements for selected text.",
         nav_group: SettingsNavGroup::Resources, show_group_chips: false,
-        groups: &[group!("Actions" => [row!("Text Actions", "Create or edit reusable text actions.", Action)])],
+        groups: &[
+            group!("", "", no_chip => [
+                row!("Text Actions", "Create or edit reusable text actions.", Action),
+            ]),
+        ],
     },
     SettingsSection {
         id: "editor", title: "Editor", icon: "<>",
         description: "Code editor defaults.",
-        nav_group: SettingsNavGroup::Preferences, show_group_chips: true,
+        nav_group: SettingsNavGroup::Preferences, show_group_chips: false,
         groups: &[
-            group!("Tabs" => [row!("Two-row tabs", "Pinned tabs on first row, regular tabs below.", Toggle)]),
-            group!("Appearance" => [row!("Syntax Theme", "Syntax highlighting defaults.", Select)]),
-            group!("Indentation" => [row!("Tab Size", "Spaces inserted when pressing Tab.", Select)]),
-            group!("Autosave" => [row!("Autosave", "Save dirty editor tabs after they are idle.", Toggle), row!("Autosave Delay", "Time before saving an idle buffer.", Select)]),
-            group!("Quick Open" => [row!("Excluded Directories", "Ignore generated and dependency folders.", Input)]),
-            group!("Language Intelligence" => [row!("Language Intelligence", "Code intelligence provider settings.", Select)]),
-            group!("External Editor" => [
+            group!("Tabs", "Choose how pinned and regular workspace tabs appear.", no_chip => [
+                row!("Two-row tabs", "Pinned tabs appear on the first row; regular tabs appear below.", Toggle),
+            ]),
+            group!("Appearance", "Syntax highlighting defaults for editor tabs.", no_chip => [
+                row!("Theme Preset", "Search and select a syntax highlighting theme.", Select),
+            ]),
+            group!("Indentation", "Defaults used by editor tabs.", no_chip => [
+                row!("Tab Size", "Spaces inserted when pressing tab.", Select),
+            ]),
+            group!("Autosave", "Save dirty editor tabs after they have been idle.", no_chip => [
+                row!("Autosave", "Automatically save editor changes after a pause.", Toggle),
+                row!("Autosave Delay", "Idle time before saving editor changes.", Select),
+            ]),
+            group!("Quick Open", "Control dependency and build directories that Quick Open never indexes.", no_chip => [
+                row!("Excluded Directory Names", "These directory names are never indexed, even when Git-ignored files are included. Matching is case-insensitive.", Input),
+            ]),
+            group!("Language Intelligence", "Enable project-aware definition and reference navigation per language. Semantic servers stay off until you enable them.", no_chip => [
+                row!("Language Intelligence", "Enable project-aware definition and reference navigation per language. Semantic servers stay off until you enable them.", Select),
+            ]),
+            group!("External Editor", "Open workspaces and files in an external editor without changing Alera's built-in editor behavior.", no_chip => [
                 row!("External Editor", "Editor used by Open In menu entries, keyboard shortcuts, and external file targets.", Select),
                 row!("Default Code Open Target", "Choose where normal editable source and text files open. Dedicated Alera previews stay internal.", Select),
-                row!("Custom Executable", "Optional per-device executable override.", Input),
-                row!("Open Workspaces in New Window", "Choose how external workspaces open.", Toggle),
-                row!("Auto-open New Workspaces Externally", "Launch newly created workspaces in the external editor.", Toggle),
+                row!("Custom Executable", "Full path to the external editor CLI executable or portable install directory.", Input),
+                row!("Open Workspaces in New Window", "Open each Alera worktree as a separate editor window instead of reusing the last one.", Toggle),
+                row!("Auto-open New Workspaces Externally", "After Alera creates a linked workspace, open that workspace in the external editor automatically.", Toggle),
                 row!("Check External Editor", "Run a non-destructive version check with the current executable setting.", Action),
             ]),
         ],
@@ -342,57 +443,116 @@ pub const SECTIONS: &[SettingsSection] = &[
         description: "Appearance defaults for new terminal sessions.",
         nav_group: SettingsNavGroup::Preferences, show_group_chips: true,
         groups: &[
-            group!("Typography" => [row!("Font Family", "Typeface used in new terminal sessions.", Select), row!("Font Size", "Text size for new sessions.", Select), row!("Font Weight", "Weight used for terminal text.", Select), row!("Line Height", "Vertical spacing for terminal rows.", Select)]),
-            group!("Cursor" => [row!("Cursor Shape", "Caret style in new sessions.", Select), row!("Blinking Cursor", "Blink the cursor while focused.", Toggle), row!("Cursor Opacity", "Opacity of the terminal cursor.", Select)]),
-            group!("Appearance" => [row!("Theme Preset", "Built-in terminal colors.", Select), row!("Background Opacity", "Opacity of terminal background.", Select), row!("Horizontal Padding", "Horizontal spacing around the terminal grid.", Select), row!("Vertical Padding", "Vertical spacing around the terminal grid.", Select), row!("Toolbar Corner", "Position the terminal toolbar in a viewport corner.", Select), row!("Color Overrides", "Custom Foreground Color, Background Color, Cursor Color and Selection Color.", Input)]),
-            group!("Interaction" => [row!("TUI Scroll Speed", "Mouse wheel speed for terminal applications.", Select), row!("Copy On Select", "Copy selections automatically.", Toggle), row!("Allow OSC 52 Clipboard Writes", "Allow trusted foreground terminal applications to write text to the local clipboard; disabled by default.", Toggle), row!("Show Code Block Copy Button", "Show copy buttons on recognized terminal code blocks.", Toggle), row!("Show Terminal Composer By Default", "Open the prompt composer when a new terminal session starts.", Toggle), row!("Confirm Before Closing Busy Terminals", "Ask for confirmation before closing tabs with running processes or active agents.", Toggle)]),
-            group!("Advanced" => [row!("Use Login Shell", "Load POSIX login shell profile files for new sessions.", Select), row!("Reload Shell Environment", "Re-read the Host login shell PATH for new sessions.", Action), row!("PowerShell 7 Executable", "Windows pwsh.exe path.", Input), row!("Scrollback Lines", "Maximum terminal history.", Select), row!("Host Scrollback Size", "Maximum host-side output retained per session (MB). Reducing it discards older retained output.", Select), row!("Output Refresh FPS", "Refresh cadence for visible Host terminal output streams.", Select), row!("Terminal Memory Budget", "Release least-recently-visible terminal buffers when the estimated local memory exceeds this budget. 0 is unlimited; visible and non-restorable views stay protected.", Select), row!("Terminal Engine", "Choose the Native terminal engine for the next app launch.", Select), row!("Word Separators", "Characters that delimit a double-click word selection. Blank uses Classic defaults.", Input)]),
+            group!("Typography", "Default terminal typography for new sessions." => [
+                row!("Font Family", "Typeface used in new terminal sessions.", Select),
+                row!("Font Size", "Text size used in new terminal sessions.", Select),
+                row!("Font Weight", "Weight used for terminal text.", Select),
+                row!("Line Height", "Vertical spacing for terminal rows.", Select),
+            ]),
+            group!("Cursor", "Default cursor appearance for terminal sessions." => [
+                row!("Cursor Shape", "Cursor style for new terminal sessions.", Select),
+                row!("Blinking Cursor", "Blink the cursor while the terminal has focus.", Toggle),
+                row!("Cursor Opacity", "Opacity of the terminal cursor.", Select),
+            ]),
+            group!("Appearance", "Terminal colors, theme and spacing." => [
+                row!("Theme Preset", "Search and select a built-in terminal color theme.", Select),
+                row!("Background Opacity", "Opacity of the terminal background.", Select),
+                row!("Horizontal Padding", "Horizontal spacing around the terminal grid.", Select),
+                row!("Vertical Padding", "Vertical spacing around the terminal grid.", Select),
+                row!("Toolbar Corner", "Where the pulse, composer, and refresh buttons sit on the terminal tab.", Select),
+                row!("Color Overrides", "Foreground, background, cursor and selection colors.", Input),
+            ]),
+            group!("Interaction", "Mouse, scrolling and clipboard behavior for TUIs." => [
+                row!("TUI Scroll Speed", "Mouse reports sent per wheel step while a TUI owns scrolling.", Select),
+                row!("Copy On Select", "Copy local terminal selections to the system clipboard.", Toggle),
+                row!("Allow OSC 52 Clipboard Writes", "Let terminal applications replace the system clipboard.", Toggle),
+                row!("Show Code Block Copy Button", "Keep copy buttons visible below recognized code blocks, including Claude Code.", Toggle),
+                row!("Show Terminal Composer By Default", "Open the prompt composer when a new terminal session starts.", Toggle),
+                row!("Confirm Before Closing Busy Terminals", "Ask for confirmation before closing tabs with running processes or active agents.", Toggle),
+            ]),
+            group!("Advanced", "History, shell startup and double-click selection behavior." => [
+                row!("Use Login Shell", "Start shells as login shells so profile files such as ~/.zprofile and ~/.profile are loaded.", Toggle),
+                row!("Reload Shell Environment", "Re-read the login shell PATH so tools installed since the runtime started resolve in new terminals.", Action),
+                row!("PowerShell 7 Executable", "Optional full path to pwsh.exe on Windows. Leave blank to auto-detect standard, Scoop, LocalAppData, and PATH locations.", Input),
+                row!("Scrollback Lines", "Maximum terminal history retained per session.", Select),
+                row!("Host Scrollback Size", "Maximum host-side terminal output retained per session.", Select),
+                row!("Output Refresh FPS", "Refresh rate used while terminal output is continuously streaming. Higher values look smoother but use more CPU. Interactive input can still refresh on the next frame.", Select),
+                row!("Terminal Memory Budget", "Ceiling for terminal scrollback held in the app. Over it, terminals you have not looked at recently are unloaded and restored when you return. Their agents keep running. Only panes currently on screen stay loaded over it. Use 0 for no limit.", Select),
+                row!("Word Separators", "Characters that break double-click word selection.", Input),
+                row!("Terminal Engine", "Choose the Native terminal engine for the next app launch.", Select),
+            ]),
         ],
     },
     SettingsSection {
         id: "keyboard", title: "Keyboard", icon: "⌘",
         description: "Shortcuts and key bindings.",
         nav_group: SettingsNavGroup::Preferences, show_group_chips: false,
-        groups: &[group!("Keyboard Shortcuts" => [row!("Search shortcuts", "Find command bindings.", Input), row!("Reset Keyboard Shortcuts", "Restore default bindings.", Action)])],
+        groups: &[
+            group!("", "", no_chip => [
+                row!("Search shortcuts", "Find command bindings.", Input),
+                row!("Reset Keyboard Shortcuts", "Restore default bindings.", Action),
+            ]),
+        ],
     },
     SettingsSection {
         id: "projects", title: "Projects", icon: "▣",
         description: "Per-project workspace setup.",
         nav_group: SettingsNavGroup::Resources, show_group_chips: false,
-        groups: &[group!("Projects" => [row!("Projects", "Select a project to view workspace options.", Action), row!("Project Settings", "Per-project configuration.", Input)])],
+        groups: &[
+            group!("", "", no_chip => [
+                row!("Project Settings", "Per-project configuration.", Input),
+            ]),
+        ],
     },
     SettingsSection {
         id: "mobileDevices", title: "Mobile Devices", icon: "▯",
         description: "Pair and manage the mobile companion app.",
         nav_group: SettingsNavGroup::Resources, show_group_chips: true,
         groups: &[
-            group!("Mobile Gateway" => [row!("Mobile Gateway", "Connect mobile companions.", Toggle)]),
-            group!("Link A Device" => [row!("Link A Device", "Show the pairing flow.", Action)]),
-            group!("Active Pairing Offers" => [row!("Active Pairing Offers", "Review pending offers.", Action)]),
-            group!("Paired Devices" => [row!("Paired Devices", "Review linked devices.", Action)]),
+            group!("Mobile Gateway", "WebSocket listener the mobile companion app connects to. Applying changes restarts the gateway and disconnects connected devices." => [
+                row!("Mobile Gateway", "Connect mobile companions.", Toggle),
+            ]),
+            group!("Link A Device", "Generates a one-time QR offer for the Alera mobile app. The QR is only shown at creation time." => [
+                row!("Link A Device", "Show the pairing flow.", Action),
+            ]),
+            group!("Active Pairing Offers", "Pending offers waiting to be claimed. The QR for an existing offer cannot be shown again - cancel it and generate a new one." => [
+                row!("Active Pairing Offers", "Review pending offers.", Action),
+            ]),
+            group!("Paired Devices", "Devices that can connect to this runtime." => [
+                row!("Paired Devices", "Review linked devices.", Action),
+            ]),
         ],
     },
     SettingsSection {
         id: "remoteHosts", title: "Remote Hosts", icon: "▤",
         description: "SSH runtime targets.",
         nav_group: SettingsNavGroup::Resources, show_group_chips: false,
-        groups: &[group!("Remote Hosts" => [row!("Remote Hosts", "Manage SSH runtime targets.", Action)])],
+        groups: &[
+            group!("", "", no_chip => [
+                row!("Remote Hosts", "Manage SSH runtime targets.", Action),
+            ]),
+        ],
     },
     SettingsSection {
         id: "agentProfiles", title: "Agent Profiles", icon: "◇",
         description: "Launch configurations orchestration can dispatch to.",
         nav_group: SettingsNavGroup::Resources, show_group_chips: false,
-        groups: &[group!("Agent Profiles" => [row!("Agent Profiles", "Configure available launch profiles.", Action)])],
-    },
-    SettingsSection {
-        id: "historySync", title: "History Sync", icon: "↻",
-        description: "Share Agent conversation history across account groups through Runtime Host.",
-        nav_group: SettingsNavGroup::Preferences, show_group_chips: false,
-        groups: &[],
+        groups: &[
+            group!("", "", no_chip => [
+                row!("Agent Profiles", "Launch configurations orchestration can dispatch to.", Action),
+            ]),
+        ],
     },
 ];
 
+/// Older callers may still open the former History Sync page; Classic keeps
+/// those controls inside Quotas.
+pub fn canonical_section_id(id: &str) -> &str {
+    if id == "historySync" { "quotas" } else { id }
+}
+
 pub fn section(id: &str) -> Option<&'static SettingsSection> {
+    let id = canonical_section_id(id);
     SECTIONS.iter().find(|section| section.id == id)
 }
 
@@ -430,11 +590,11 @@ pub fn shared_setting_row_path(section: &str, title: &str) -> Option<&'static st
         ("terminal", "Background Opacity") => "terminal.backgroundOpacity",
         ("terminal", "TUI Scroll Speed") => "terminal.tuiScrollSensitivity",
         ("terminal", "Copy On Select") => "terminal.clipboardOnSelect",
-        ("editor", "Syntax Theme") => "editor.themeName",
+        ("editor", "Theme Preset") => "editor.themeName",
         ("editor", "Tab Size") => "editor.tabSize",
         ("editor", "Autosave") => "editor.autosaveEnabled",
         ("editor", "Autosave Delay") => "editor.autosaveDelaySeconds",
-        ("editor", "Excluded Directories") => "editor.quickOpenExcludedDirectories",
+        ("editor", "Excluded Directory Names") => "editor.quickOpenExcludedDirectories",
         ("agents", "Built-in Alera MCP") => "agents.builtinMcpEnabled",
         ("agents", "Show Tab Titles in Sidebar") => "agents.showTabTitlesInSidebar",
         ("agents", "Show Agent Task Summaries in Sidebar") => "agents.showTaskSummariesInSidebar",
@@ -487,7 +647,7 @@ mod shared_row_tests {
             totals.read_only += current.read_only;
             totals.unavailable += current.unavailable;
         }
-        assert_eq!(SECTIONS.len(), 16);
+        assert_eq!(SECTIONS.len(), 15);
         assert!(
             totals.editable >= 20,
             "Host-backed controls unexpectedly missing"
@@ -499,6 +659,11 @@ mod shared_row_tests {
             ("agents", "All Alera Skills", SettingsOperationalAction::InstallAleraSkills),
             ("agents", "Alera CLI Skill", SettingsOperationalAction::InstallAleraSkills),
             ("agents", "Agent Profiles Skill", SettingsOperationalAction::InstallAleraSkills),
+            ("agents", "Alera Orchestration Skill", SettingsOperationalAction::InstallAleraSkills),
+            ("agents", "Alera CLI Command", SettingsOperationalAction::ConfigureAgentRuntime),
+            ("agents", "Agent Executables", SettingsOperationalAction::ConfigureAgentRuntime),
+            ("agents", "Git Bash Executable", SettingsOperationalAction::ConfigureAgentRuntime),
+            ("agents", "Keep Computer Awake While Agents Are Working", SettingsOperationalAction::ConfigureAgentRuntime),
             ("remoteHosts", "Remote Hosts", SettingsOperationalAction::ManageRemoteHosts),
             ("account", "Account", SettingsOperationalAction::ReadLocalAccount),
             ("mobileDevices", "Mobile Gateway", SettingsOperationalAction::ManageLocalMobile),
@@ -510,7 +675,6 @@ mod shared_row_tests {
             ("application", "Open Logs Folder", SettingsOperationalAction::OpenLogsFolder),
             ("application", "Export Diagnostics", SettingsOperationalAction::ExportDiagnostics),
             ("account", "Private Cloud Server", SettingsOperationalAction::ManagePrivateCloud),
-            ("projects", "Projects", SettingsOperationalAction::ManageProjects),
             ("projects", "Project Settings", SettingsOperationalAction::ViewHostProjectSettings),
             ("quotas", "Provider Quotas", SettingsOperationalAction::OpenQuotaOverview),
             ("quotas", "Claude Profiles", SettingsOperationalAction::ManageQuotaSettings),
@@ -533,13 +697,18 @@ mod shared_row_tests {
             assert_eq!(settings_operational_action(section, title), Some(action));
             assert_eq!(settings_row_support(section, title), SettingsRowSupport::OperationalAction);
         }
-        assert_eq!(totals.read_only, 6, "safety rows must not gain write controls");
+        assert_eq!(totals.read_only, 8, "safety rows must not gain write controls");
         let configuration = section("configurationSync").unwrap();
         let counts = settings_support_counts(configuration);
         assert_eq!(counts.total(), 1, "no placeholder Cloud action");
         assert_eq!(counts.read_only, 1, "the local Configuration Sync review is read-only");
         assert_eq!(settings_operational_action("configurationSync", "Upload configuration"), None);
-        assert_eq!(totals.unavailable, 0, "Every catalog row has a real control or an explicit read-only policy");
+        assert_eq!(
+            settings_support_counts(section("application").unwrap()).unavailable,
+            4,
+            "The four automation settings have no Runtime CLI route yet"
+        );
+        assert_eq!(totals.unavailable, 4, "Every other catalog row has a real control or an explicit read-only policy");
         assert_eq!(
             settings_support_counts(section("editor").unwrap()).editable,
             11,
@@ -592,8 +761,8 @@ mod shared_row_tests {
             Some(SettingsOperationalAction::OpenQuotaOverview)
         );
         assert_eq!(
-            settings_operational_action("projects", "Projects"),
-            Some(SettingsOperationalAction::ManageProjects)
+            settings_operational_action("projects", "Project Settings"),
+            Some(SettingsOperationalAction::ViewHostProjectSettings)
         );
         assert_eq!(
             settings_row_support("application", "Confirm Project Removal"),
@@ -647,6 +816,7 @@ mod shared_row_tests {
                                 || matches!(
                                     (section.id, row.title),
                                     ("application", "App Language") | ("application", "Workspace Directory") | ("application", "Keep Computer Awake") | ("application", "Keep Runtime Open When App Quits") | ("application", "Log Level") | ("application", "Show Pull Request Status") | ("application", "Notify When Checks Fail")
+                | ("quotas", "History Sharing Mode")
                 | ("editor", "Default Code Open Target")
                 | ("editor", "Custom Executable")
                 | ("editor", "Open Workspaces in New Window")
@@ -711,6 +881,7 @@ pub fn settings_row_support(section: &str, title: &str) -> SettingsRowSupport {
         || matches!(
             (section, title),
             ("application", "App Language") | ("application", "Workspace Directory") | ("application", "Keep Computer Awake") | ("application", "Keep Runtime Open When App Quits") | ("application", "Log Level") | ("application", "Show Pull Request Status") | ("application", "Notify When Checks Fail")
+                | ("quotas", "History Sharing Mode")
                 | ("editor", "Default Code Open Target")
                 | ("editor", "Custom Executable")
                 | ("editor", "Open Workspaces in New Window")
@@ -736,6 +907,8 @@ pub fn settings_row_support(section: &str, title: &str) -> SettingsRowSupport {
         ("application", "Confirm Project Removal")
         | ("application", "Confirm Workspace Removal")
         | ("account", "Mobile Push") | ("account", "Runtime Ownership")
+        | ("agents", "MCP connection diagnostics")
+        | ("quotas", "Codex Accounts")
         | ("configurationSync", "Configuration Sync")
         | ("application", "Send Crash Reports") => SettingsRowSupport::ReadOnly,
         _ => SettingsRowSupport::Unavailable,
@@ -753,11 +926,11 @@ pub enum SettingsOperationalAction {
     OpenLogsFolder,
     ExportDiagnostics,
     ManagePrivateCloud,
-    ManageProjects,
     ViewHostProjectSettings,
     OpenQuotaOverview,
     ManageQuotaSettings,
     InstallAleraSkills,
+    ConfigureAgentRuntime,
     StarAlera,
     SearchNativeKeyboardShortcuts,
     ResetNativeKeyboardShortcuts,
@@ -787,13 +960,13 @@ pub fn settings_operational_action(
         ("application", "Open Logs Folder") => Some(SettingsOperationalAction::OpenLogsFolder),
         ("application", "Export Diagnostics") => Some(SettingsOperationalAction::ExportDiagnostics),
         ("account", "Private Cloud Server") => Some(SettingsOperationalAction::ManagePrivateCloud),
-        ("projects", "Projects") => Some(SettingsOperationalAction::ManageProjects),
         ("projects", "Project Settings") => {
             Some(SettingsOperationalAction::ViewHostProjectSettings)
         }
         ("quotas", "Provider Quotas") => Some(SettingsOperationalAction::OpenQuotaOverview),
         ("quotas", "Claude Profiles" | "Credential Environment") => Some(SettingsOperationalAction::ManageQuotaSettings),
-        ("agents", "All Alera Skills" | "Alera CLI Skill" | "Agent Profiles Skill") => Some(SettingsOperationalAction::InstallAleraSkills),
+        ("agents", "All Alera Skills" | "Alera CLI Skill" | "Alera Orchestration Skill" | "Agent Profiles Skill") => Some(SettingsOperationalAction::InstallAleraSkills),
+        ("agents", "Alera CLI Command" | "Agent Executables" | "Git Bash Executable" | "Keep Computer Awake While Agents Are Working") => Some(SettingsOperationalAction::ConfigureAgentRuntime),
         ("keyboard", "Search shortcuts") => {
             Some(SettingsOperationalAction::SearchNativeKeyboardShortcuts)
         }
@@ -866,6 +1039,7 @@ pub fn matching_sections(query: &str) -> Vec<&'static SettingsSection> {
                 || section.description.to_lowercase().contains(&query)
                 || section.groups.iter().any(|group| {
                     group.title.to_lowercase().contains(&query)
+                        || group.description.to_lowercase().contains(&query)
                         || group.rows.iter().any(|row| {
                             row.title.to_lowercase().contains(&query)
                                 || row.detail.to_lowercase().contains(&query)
@@ -891,6 +1065,7 @@ pub fn matching_sections_localized(query: &str, locale: UiLocale) -> Vec<&'stati
                 || hit(section.description)
                 || section.groups.iter().any(|group| {
                     hit(group.title)
+                        || hit(group.description)
                         || group
                             .rows
                             .iter()
@@ -922,8 +1097,8 @@ pub fn matching_row_count_localized(
         .count()
 }
 
-/// The settings body paints its capability summary first, then one direct
-/// scroll child per group. Callers add one to this index when scrolling.
+/// The settings body paints one direct scroll child per group, so this index
+/// is also the scroll target.
 pub fn first_matching_group_index_localized(
     section: &SettingsSection,
     query: &str,
@@ -938,6 +1113,7 @@ pub fn first_matching_group_index_localized(
     };
     section.groups.iter().position(|group| {
         matches(group.title)
+            || matches(group.description)
             || group
                 .rows
                 .iter()
@@ -1004,8 +1180,7 @@ mod tests {
                 "projects",
                 "mobileDevices",
                 "remoteHosts",
-                "agentProfiles",
-                "historySync"
+                "agentProfiles"
             ]
         );
         assert_eq!(
@@ -1015,7 +1190,8 @@ mod tests {
                 .count(),
             5
         );
-        assert_eq!(section("application").unwrap().groups.len(), 10);
+        assert_eq!(section("application").unwrap().groups.len(), 11);
+        assert_eq!(section("historySync").unwrap().id, "quotas");
         assert_eq!(section("terminal").unwrap().groups.len(), 5);
     }
 
@@ -1024,12 +1200,12 @@ mod tests {
         for section in SECTIONS {
             assert_eq!(
                 section.show_group_chips,
-                section.groups.len() >= 3,
-                "Classic renders group chips for every section with at least three groups: {}",
+                section.groups.iter().filter(|group| group.chip.is_some()).count() >= 3,
+                "Classic renders chips only for three or more declared groups: {}",
                 section.id
             );
         }
-        assert!(section("editor").unwrap().show_group_chips);
+        assert!(!section("editor").unwrap().show_group_chips);
         assert!(section("terminal").unwrap().show_group_chips);
     }
 

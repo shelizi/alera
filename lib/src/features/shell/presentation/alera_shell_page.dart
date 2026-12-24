@@ -65,12 +65,15 @@ import 'package:alera/src/platform/runtime_host/runtime_host_transport_errors.da
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera/src/shared/infra/git/git_diff_models.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_context_sidebar.dart';
+import 'package:alera/src/features/workbench/presentation/workspace_git_history_commit_menus.dart'
+    show gitHistoryErrorMessage;
 import 'package:alera/src/features/workbench/presentation/workbench_dialog_launchers.dart';
 import 'package:alera/src/features/workbench/presentation/project_workbench_sidebar.dart';
 import 'package:alera/src/features/workbench/presentation/welcome_dashboard.dart';
 import 'package:alera/src/features/workbench/presentation/global_agent_dashboard_dialog.dart';
 import 'package:alera/src/features/workbench/application/global_agent_dashboard_navigation.dart';
 import 'package:alera/src/features/workbench/application/terminal_driver_presence_controller.dart';
+import 'package:alera/src/features/workbench/presentation/local_branch_deletion.dart';
 import 'package:alera/src/features/workbench/presentation/mobile_driver_overlay.dart';
 import 'package:alera/src/features/workbench/presentation/workbench_close_confirmation.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_workbench_view.dart';

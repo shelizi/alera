@@ -22,7 +22,8 @@ impl Workbench {
                 | WorkbenchTabIdentity::GitFileCompare(_)
                 | WorkbenchTabIdentity::GitWorkingDiff(_)
                 | WorkbenchTabIdentity::GitBranchCompare(_)
-                | WorkbenchTabIdentity::GitConflictCompare(_) => None,
+                | WorkbenchTabIdentity::GitConflictCompare(_)
+                | WorkbenchTabIdentity::MarkdownPreview(_) => None,
             })
             .collect();
         // Dashboard cards may belong to a different registered Worktree

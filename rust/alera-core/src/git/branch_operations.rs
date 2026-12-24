@@ -1,6 +1,9 @@
 use std::collections::HashSet;
 
-use git2::{build::CheckoutBuilder, Branch, BranchType, ErrorCode, RepositoryState, StatusOptions};
+use git2::{
+    build::CheckoutBuilder, Branch, BranchType, ErrorCode, Repository, RepositoryState,
+    StatusOptions,
+};
 
 use super::{canonical, checkout_path_for_branch, open_repo, GitError, GitErrorKind};
 
@@ -200,7 +203,7 @@ pub fn is_valid_branch_name(name: &str) -> Result<bool, GitError> {
     Branch::name_is_valid(name).map_err(GitError::from_git2)
 }
 
-pub fn delete_branch(repo_path: &str, branch: &str, _force: bool) -> Result<(), GitError> {
+pub fn delete_branch(repo_path: &str, branch: &str, force: bool) -> Result<(), GitError> {
     let repo = open_repo(repo_path)?;
     let mut target = repo
         .find_branch(branch, BranchType::Local)
@@ -208,6 +211,35 @@ pub fn delete_branch(repo_path: &str, branch: &str, _force: bool) -> Result<(), 
             ErrorCode::NotFound => GitError::new(GitErrorKind::BranchNotFound, branch),
             _ => GitError::from_git2(error),
         })?;
+    if !force && !is_merged(&repo, &target)? {
+        return Err(GitError::new(
+            GitErrorKind::Conflict,
+            "the branch is not fully merged",
+        ));
+    }
     target.delete().map_err(GitError::from_git2)?;
     Ok(())
+}
+
+/// The rule of `git branch -d`: contained in its upstream, or in HEAD when it
+/// has none.
+fn is_merged(repo: &Repository, branch: &Branch<'_>) -> Result<bool, GitError> {
+    let tip = branch
+        .get()
+        .peel_to_commit()
+        .map_err(GitError::from_git2)?
+        .id();
+    let upstream = branch
+        .upstream()
+        .ok()
+        .and_then(|upstream| upstream.get().target());
+    let Some(target) =
+        upstream.or_else(|| repo.head().ok().and_then(|head| head.target()))
+    else {
+        return Ok(false);
+    };
+    Ok(target == tip
+        || repo
+            .graph_descendant_of(target, tip)
+            .map_err(GitError::from_git2)?)
 }

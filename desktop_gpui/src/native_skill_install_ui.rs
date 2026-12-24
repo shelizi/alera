@@ -6,7 +6,7 @@ use serde_json::Value;
 
 #[derive(Default)]
 pub(super) struct SkillInstallUi {
-    runners:[Runner;3],
+    runners:[Runner;4],
     pending:Option<(SkillScope,Runner)>,
     running:Option<SkillScope>,
     last_scope:Option<SkillScope>,
@@ -15,7 +15,7 @@ pub(super) struct SkillInstallUi {
     status:String,
     show_output:bool,
 }
-fn index(scope:SkillScope)->usize{match scope{SkillScope::All=>0,SkillScope::Cli=>1,SkillScope::AgentProfiles=>2}}
+fn index(scope:SkillScope)->usize{match scope{SkillScope::All=>0,SkillScope::Cli=>1,SkillScope::AgentProfiles=>2,SkillScope::Orchestration=>3}}
 impl SkillInstallUi {
     fn runner(&self,scope:SkillScope)->Runner{self.runners[index(scope)]}
 }

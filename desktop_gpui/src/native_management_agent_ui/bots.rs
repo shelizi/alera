@@ -379,6 +379,7 @@ impl NativeManagementPanel {
             .child(editor.purpose.clone())
             .child(caption("Agent for New Chats"))
             .child(agents)
+            .children(editor.agents.as_ref().and_then(|_| self.missing_agents(cx)))
             .when_some(agent_hint, |form, hint| form.child(caption(hint)))
             .child(
                 div()

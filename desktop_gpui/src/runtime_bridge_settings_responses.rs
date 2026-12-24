@@ -120,7 +120,8 @@ pub(super) fn validate_desktop_settings_response(verb: Option<&str>, response: &
             && (response["plan"].is_null()||response["plan"].is_object())
             && (response["selectedId"].is_null()||response["selectedId"].is_string()),
         Some("mobile-pairing-create") => crate::mobile_pairing::valid_grant(response),
-        Some("mobile-status" | "mobile-gateway-set" | "mobile-device-action" | "mobile-gateway-configure") => response.as_object().is_some_and(|o| o.len() == 5)
+        Some("mobile-status" | "mobile-gateway-set" | "mobile-device-action" | "mobile-gateway-configure") => response.as_object().is_some_and(|o| o.len() == 5 + usize::from(o.contains_key("connectedRelayDevices")))
+            && (response["connectedRelayDevices"].is_null() || response["connectedRelayDevices"].as_array().is_some_and(|rows| rows.len() <= 512))
             && response["lanAddresses"].as_array().is_some_and(|rows|rows.len()<=256&&rows.iter().all(|v|v.as_str().and_then(|s|s.parse::<std::net::Ipv4Addr>().ok()).is_some_and(|ip|ip.is_private())))
             && response["gatewayRunning"].is_boolean() && response["gateway"]["enabled"].is_boolean()
             && response["gateway"]["bindHost"].is_string() && response["gateway"]["port"].as_u64().is_some_and(|p| (1..=65535).contains(&p))

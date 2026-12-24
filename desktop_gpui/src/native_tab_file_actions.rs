@@ -306,7 +306,7 @@ impl Workbench {
             return;
         };
         let result = editor.update(cx, |editor, cx| {
-            editor.reload_file_instance(*instance, path, confirmed_content, cx)
+            editor.reload_file_instance(*instance, path, confirmed_content, None, cx)
         });
         match result {
             Ok(()) => self.model.set_success_status(tr(self.settings_menu_locale, "Document reloaded from disk")),

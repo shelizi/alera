@@ -27,7 +27,6 @@ fn classic_settings_category_icon(id: &str) -> UiIcon {
         "projects" => UiIcon::Folder,
         "mobileDevices" => UiIcon::Smartphone,
         "remoteHosts" => UiIcon::Server,
-        "historySync" => UiIcon::History,
         _ => UiIcon::Settings,
     }
 }
@@ -65,7 +64,7 @@ impl Workbench {
             })))
             .child(icon(
                 classic_settings_category_icon(id),
-                18.0,
+                16.0,
                 if active { TEXT } else { MUTED },
             ))
             .child(
@@ -73,7 +72,8 @@ impl Workbench {
                     .flex_1()
                     .min_w_0()
                     .text_sm()
-                    .text_color(rgb(if active { TEXT } else { MUTED }))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(rgb(TEXT))
                     .child(tr(self.settings_menu_locale, label)),
             )
             .children((match_count > 0).then(|| {
@@ -89,7 +89,7 @@ impl Workbench {
             .on_click(cx.listener(move |view, _, _window, cx| {
                 if let Err(code) = view.show_native_settings_section(id, cx) {
                     view.model
-                        .set_status(format!("Native settings unavailable: {code}"));
+                        .set_status(format!("{} {code}", tr(view.settings_menu_locale, "Settings are unavailable.")));
                 }
                 cx.notify();
             }))
@@ -100,7 +100,6 @@ impl Workbench {
         &self,
         viewport: (f32, f32),
         selection: NativeSettingsShellSelection,
-        rows: gpui::AnyElement,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let (viewport_width, viewport_height) = viewport;
@@ -108,10 +107,6 @@ impl Workbench {
         let section = selected.map(|selected| selected.id).unwrap_or("");
         let metrics = NativeModalSize::Settings.resolve(viewport_width, viewport_height);
         let compact = metrics.stacked_navigation;
-        // Existing shared settings are rendered directly through the catalog.
-        // The separately Host-owned History Sync and Agent Profile panels
-        // remain connected Native controls rather than inert catalog previews.
-        let has_native_controls = matches!(section, "agents" | "agentProfiles" | "historySync");
         let navigation = div()
             .id("native-settings-sidebar")
             .flex()
@@ -131,18 +126,6 @@ impl Workbench {
                     .border_r_1()
                     .border_color(rgb(BORDER))
             })
-            .child(
-                div()
-                    .h(px(44.0))
-                    .px_4()
-                    .flex()
-                    .items_center()
-                    .border_b_1()
-                    .border_color(rgb(BORDER))
-                    .text_sm()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(tr(locale, "Settings")),
-            )
             .child(
                 div()
                     .px_3()
@@ -209,7 +192,17 @@ impl Workbench {
                                         })),
                                 )
                             }),
-                    ),
+                    )
+                    .when(visible.is_empty(), |nav| {
+                        nav.child(
+                            div()
+                                .px_3()
+                                .py_2()
+                                .text_sm()
+                                .text_color(rgb(MUTED))
+                                .child(tr(locale, "No matching settings.")),
+                        )
+                    }),
             );
         let heading = selected
             .map(|selected| tr(locale, selected.title))
@@ -220,9 +213,10 @@ impl Workbench {
                 vec![div()
                     .text_sm()
                     .text_color(rgb(MUTED))
-                    .child(tr(locale, "No matching settings."))
+                    .child(tr(locale, "No settings found."))
                     .into_any_element()]
             });
+
         // Give the catalog its own bounded viewport. Otherwise GPUI Kit's
         // outer dialog scrolls the entire sidebar/header and the group's
         // ScrollHandle never receives a scrollable viewport.
@@ -230,10 +224,6 @@ impl Workbench {
         // builder does not add the extra scrollbar used by Dialog.child().
         let modal_body_height = (metrics.height - 72.0).max(0.0);
         let dictation_transport=self.render_dictation_test_transport(cx);
-        let transport_height=if dictation_transport.is_some(){44.0}else{0.0};
-        let rows_height = (modal_body_height - if compact { 315.0 } else { 225.0 } - transport_height)
-            .max(64.0)
-            .min(modal_body_height);
         let content = div()
             .id("native-settings-content")
             .flex_1()
@@ -244,8 +234,11 @@ impl Workbench {
             .flex_col()
             .child(
                 div()
-                    .px_4()
-                    .py_3()
+                    .pt(px(20.0))
+                    .pr(px(24.0))
+                    .pb(px(16.0))
+                    .pl(px(24.0))
+                    .flex_shrink_0()
                     .flex()
                     .flex_col()
                     .gap_2()
@@ -267,8 +260,8 @@ impl Workbench {
                                     .child(
                                         div()
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                                            .text_lg()
-                                            .child(heading),
+                                            .text_xl()
+                                            .child(heading.clone()),
                                     ),
                             )
                             .child(
@@ -276,16 +269,16 @@ impl Workbench {
                                     .flex()
                                     .items_center()
                                     .gap_2()
-                                    .when(self.settings_shared_error.is_some(), |actions| {
+                                    .when(native_settings_reset_ui::can_reset(section), |actions| {
+                                        let ready = self.settings_section_reset_ready(section);
                                         actions.child(
-                                            native_components::action_button(
-                                                "native-settings-host-retry-header",
-                                                tr(locale, "Refresh"),
-                                                false,
-                                                false,
+                                            native_components::compact_action(
+                                                "native-settings-reset-section",
+                                                format!("{} {heading}", tr(locale, "Reset")),
+                                                ready,
                                             )
-                                            .on_click(cx.listener(|view, _, _, cx| {
-                                                view.refresh_shared_desktop_settings(cx);
+                                            .on_click(cx.listener(move |view, _, _, cx| {
+                                                view.reset_settings_section(section, cx);
                                             })),
                                         )
                                     })
@@ -293,7 +286,7 @@ impl Workbench {
                                         icon_button(
                                             "native-settings-close",
                                             UiIcon::Close,
-                                            "Close settings",
+                                            tr(locale, "Close"),
                                             false,
                                         )
                                         .on_click(cx.listener(|view, _, window, cx| {
@@ -312,14 +305,14 @@ impl Workbench {
                     .children(selected.filter(|selected| selected.show_group_chips).map(
                         |selected| {
                             div().flex().flex_wrap().gap_2().children(
-                                selected.groups.iter().enumerate().map(|(index, group)| {
-                                    native_components::compact_action(
-                                        ("native-settings-group-chip", index), tr(locale, group.title), true,
+                                selected.groups.iter().enumerate().filter_map(|(index, group)| {
+                                    Some(native_components::choice_button(
+                                        ("native-settings-group-chip", index), tr(locale, group.chip?), false, true,
                                     )
                                         .on_click(cx.listener(move |view, _, _, cx| {
-                                            view.settings_catalog_scroll.scroll_to_item(index + 1);
+                                            view.settings_catalog_scroll.scroll_to_item(index);
                                             cx.notify();
-                                        }))
+                                        })))
                                 }),
                             )
                         },
@@ -328,36 +321,22 @@ impl Workbench {
             .child(
                 div()
                     .id("native-settings-rows")
-                    .h(px(rows_height))
-                    .max_h(px(rows_height))
+                    .flex_1()
+                    .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.settings_catalog_scroll)
-                    .p_4()
+                    .p(px(24.0))
                     .flex()
                     .flex_col()
                     .gap_4()
-                    .children(preview)
-                    .children(has_native_controls.then(|| {
-                        div()
-                            .id("native-settings-connected-controls")
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .child(tr(locale, "Connected Native Controls")),
-                            )
-                            .child(rows)
-                    })),
+                    .children(preview),
             )
             .children(self.native_settings_error.clone().map(|error| {
                 div()
                     .px_4()
                     .text_sm()
                     .text_color(rgb(MUTED))
-                    .child(format!("Settings load error: {error}"))
+                    .child(format!("{} {error}", tr(locale, "Settings could not be loaded.")))
             }))
             .children(self.settings_shared_error.clone().map(|error| {
                 div()
@@ -372,7 +351,7 @@ impl Workbench {
                             .min_w_0()
                             .text_sm()
                             .text_color(rgb(MUTED))
-                            .child(format!("Classic / GPUI settings sync unavailable: {error}")),
+                            .child(format!("{} {error}", tr(locale, "Settings are unavailable."))),
                     )
                     .child(
                         native_components::action_button(
@@ -385,23 +364,7 @@ impl Workbench {
                             view.refresh_shared_desktop_settings(cx);
                         })),
                     )
-            }))
-            .child(
-                div()
-                    .border_t_1()
-                    .border_color(rgb(BORDER))
-                    .px_4()
-                    .py_2()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child(if section == "historySync" {
-                        "Agent History Sync is shared through the Runtime Host.".to_owned()
-                    } else {
-                        tr(locale,
-                            "Connected controls save to shared Rust Core · other items are unavailable in GPUI",
-                        ).to_string()
-                    }),
-            );
+            }));
         let body = div()
             .id("native-settings-panel")
             .flex()

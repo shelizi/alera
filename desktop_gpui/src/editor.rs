@@ -4,6 +4,7 @@
 //! containment and the original disk bytes to avoid silent external-change
 //! overwrites. IME uses UTF-16 offsets at the GPUI boundary and byte offsets
 //! internally, with grapheme-aware cursor movements.
+use crate::editor_text_encoding::{self, TextEncoding};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::fs::{self, OpenOptions};
@@ -223,8 +224,14 @@ impl EditorDraftStore {
         }
         // Keep the historical disk snapshot. If the disk changed while
         // Alera was closed, Save will refuse to overwrite its new contents.
-        doc.original = Some(saved.disk_original);
-        doc.content = saved.unsaved;
+        // Drafts of older versions still hold the byte order mark as text.
+        let text = |text: String| match text.strip_prefix('\u{feff}') {
+            Some(rest) if doc.encoding == TextEncoding::Utf8Bom => rest.to_owned(),
+            _ => text,
+        };
+        let (original, unsaved) = (text(saved.disk_original), text(saved.unsaved));
+        doc.original = Some(original);
+        doc.content = unsaved;
         let cursor = doc.content.len();
         doc.selection = cursor..cursor;
         doc.anchor = None;
@@ -323,6 +330,10 @@ pub struct EditorDocument {
     scratch_id: Option<String>,
     content: String,
     original: Option<String>,
+    /// How the file is read and written back.
+    encoding: TextEncoding,
+    /// The encoding the user chose, or None to detect it.
+    requested_encoding: Option<TextEncoding>,
     selection: Range<usize>,
     /// Anchor is set only while extending a selection. The caret may be at
     /// either end (Windows TSF needs this orientation in UTF-16 units).
@@ -346,15 +357,23 @@ struct EditorSnapshot {
 
 impl EditorDocument {
     pub fn open(root: impl AsRef<Path>, file: impl AsRef<Path>) -> io::Result<Self> {
+        Self::open_with_encoding(root, file, None)
+    }
+
+    pub fn open_with_encoding(
+        root: impl AsRef<Path>, file: impl AsRef<Path>, requested_encoding: Option<TextEncoding>,
+    ) -> io::Result<Self> {
         let root = checked_root(root.as_ref())?;
         let path = checked_file(&root, file.as_ref())?;
-        let content = load_text(&path)?;
+        let (content, encoding) = load_text(&path, requested_encoding)?;
         let cursor = content.len();
         Ok(Self {
             root,
             path: Some(path),
             scratch_id: None,
             original: Some(content.clone()),
+            encoding,
+            requested_encoding,
             content,
             selection: cursor..cursor,
             anchor: None,
@@ -374,6 +393,8 @@ impl EditorDocument {
             scratch_id: Some(scratch_recovery::new_identity()),
             content: String::new(),
             original: None,
+            encoding: TextEncoding::Utf8,
+            requested_encoding: None,
             selection: 0..0,
             anchor: None,
             desired_column: None,
@@ -396,6 +417,12 @@ impl EditorDocument {
     /// Stable local recovery identity, retained after Save As for cleanup retries.
     pub fn scratch_id(&self) -> Option<&str> {
         self.scratch_id.as_deref()
+    }
+    pub fn encoding(&self) -> TextEncoding {
+        self.encoding
+    }
+    pub fn requested_encoding(&self) -> Option<TextEncoding> {
+        self.requested_encoding
     }
     pub fn root(&self) -> &Path {
         &self.root
@@ -1002,7 +1029,7 @@ impl EditorDocument {
                 "Document path changed since opening",
             ));
         }
-        let disk = load_text(&path)?;
+        let (disk, _) = load_text(&path, Some(self.encoding))?;
         if self.original.as_ref() != Some(&disk) {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
@@ -1012,6 +1039,8 @@ impl EditorDocument {
         if self.content == disk {
             return Ok(());
         }
+        // Text the encoding cannot hold is refused before any file is made.
+        let bytes = editor_text_encoding::encode(&self.content, self.encoding)?;
         let permissions = fs::metadata(&path)?.permissions();
         if permissions.readonly() {
             return Err(io::Error::new(
@@ -1030,12 +1059,12 @@ impl EditorDocument {
         let result = (|| -> io::Result<()> {
             let mut file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
             file.set_permissions(permissions)?;
-            file.write_all(self.content.as_bytes())?;
+            file.write_all(&bytes)?;
             file.sync_all()?;
             // The destination is validated a second time immediately before
             // replacement. This does not make arbitrary concurrent hostile
             // path mutation safe; production file saves need stronger OS APIs.
-            if checked_file(&self.root, &path)? != path || load_text(&path)? != disk {
+            if checked_file(&self.root, &path)? != path || load_text(&path, Some(self.encoding))?.0 != disk {
                 return Err(io::Error::new(
                     io::ErrorKind::AlreadyExists,
                     "File changed while saving",
@@ -1075,6 +1104,7 @@ impl EditorDocument {
             ));
         }
         let destination = checked_destination(&self.root, destination)?;
+        let bytes = editor_text_encoding::encode(&self.content, self.encoding)?;
         if self.path.as_deref() == Some(destination.as_path()) {
             return self.save();
         }
@@ -1085,9 +1115,9 @@ impl EditorDocument {
                     "Save As destination already exists",
                 ));
             }
-            replace_new_bytes(&destination, self.content.as_bytes())?;
+            replace_new_bytes(&destination, &bytes)?;
         } else {
-            create_new_bytes(&destination, self.content.as_bytes())?;
+            create_new_bytes(&destination, &bytes)?;
         }
         self.path = Some(destination);
         self.original = Some(self.content.clone());
@@ -1242,7 +1272,7 @@ fn checked_file(root: &Path, candidate: &Path) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-fn load_text(path: &Path) -> io::Result<String> {
+fn load_text(path: &Path, requested: Option<TextEncoding>) -> io::Result<(String, TextEncoding)> {
     if crate::model::external_document_format(path) {
         return Err(io::Error::new(io::ErrorKind::InvalidData,
             "This file format requires a system application"));
@@ -1253,11 +1283,11 @@ fn load_text(path: &Path) -> io::Result<String> {
             "File exceeds 256 KiB",
         ));
     }
-    let content = fs::read_to_string(path)?;
+    let (content, encoding) = editor_text_encoding::decode(&fs::read(path)?, requested)?;
     if content.contains('\0') {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "Binary file"));
     }
-    Ok(content)
+    Ok((content, encoding))
 }
 
 pub fn utf16_to_byte(text: &str, offset: usize) -> usize {

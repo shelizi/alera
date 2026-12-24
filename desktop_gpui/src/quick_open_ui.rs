@@ -384,13 +384,13 @@ impl QuickOpenInput {
         input.multiline_mode = true;
         input.composer_mode = true;
         input.max_input_bytes = 4096;
+        input.frameless = true;
         input
     }
 
     pub fn management_composer(cx: &mut Context<Self>) -> Self {
         let mut input = Self::terminal_composer("Ask Management Agent...", cx);
         input.max_input_bytes = 64 * 1024;
-        input.frameless = true;
         input
     }
 

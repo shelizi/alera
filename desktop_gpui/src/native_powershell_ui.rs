@@ -166,16 +166,22 @@ impl Workbench {
             .powershell7_executable_path
             .as_deref()
             .unwrap_or("Automatic detection");
-        let mut panel=div().rounded_lg().bg(rgb(PANEL)).p_3().flex().flex_col().gap_2()
-            .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child("PowerShell 7 Executable"))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(if cfg!(windows) {
-                "New Windows desktop terminals: PowerShell 7, Windows PowerShell, then cmd. Existing sessions and Agent launches are unchanged."
-            }else{"Windows-only setting."}))
-            .child(div().flex().items_center().gap_2()
-                .child(div().flex_1().min_w_0().text_xs().child(path.to_owned()))
+        let locale = self.settings_menu_locale;
+        let path = if self.native_settings.powershell7_executable_path.is_some() {
+            path.to_owned()
+        } else {
+            tr(locale, "Automatic detection").to_string()
+        };
+        let mut panel = native_settings_row::setting_row(
+            tr(locale, "PowerShell 7 Executable"),
+            tr(locale, "Optional full path to pwsh.exe on Windows. Leave blank to auto-detect standard, Scoop, LocalAppData, and PATH locations."),
+            native_settings_row::CONTROL_WIDTH,
+            div().min_w_0().flex().items_center().gap_2()
+                .child(div().flex_1().min_w_0().truncate().text_xs().child(path))
                 .child(native_components::graph_review_action("native-pwsh-configure",ready,
-                    native_components::compact_action("native-pwsh-configure","Configure",ready)
-                    .on_click(cx.listener(|view,_,_,cx|view.begin_powershell_setting(cx))))));
+                    native_components::compact_action("native-pwsh-configure",tr(locale,"Edit"),ready)
+                    .on_click(cx.listener(|view,_,_,cx|view.begin_powershell_setting(cx))))),
+        );
         if state.draft.is_some() {
             panel = panel.child(state.input.clone()).child(
                 div()
@@ -187,7 +193,7 @@ impl Workbench {
                         ready,
                         native_components::compact_action(
                             "native-pwsh-detect",
-                            "Detect installed",
+                            tr(locale, "Detect"),
                             ready,
                         )
                         .on_click(cx.listener(|view, _, window, cx| {
@@ -203,7 +209,7 @@ impl Workbench {
                     .child(native_components::graph_review_action(
                         "native-pwsh-save",
                         ready,
-                        native_components::compact_action("native-pwsh-save", "Save path", ready)
+                        native_components::compact_action("native-pwsh-save", tr(locale, "Save"), ready)
                             .on_click(cx.listener(|view, _, window, cx| {
                                 view.save_powershell_setting(false, window, cx)
                             })),
@@ -213,7 +219,7 @@ impl Workbench {
                         ready,
                         native_components::compact_action(
                             "native-pwsh-auto",
-                            "Use automatic",
+                            tr(locale, "Use Automatic"),
                             ready,
                         )
                         .on_click(cx.listener(|view, _, window, cx| {
@@ -223,7 +229,7 @@ impl Workbench {
                     .child(native_components::graph_review_action(
                         "native-pwsh-cancel",
                         ready,
-                        native_components::compact_action("native-pwsh-cancel", "Cancel", ready)
+                        native_components::compact_action("native-pwsh-cancel", tr(locale, "Cancel"), ready)
                             .on_click(cx.listener(|view, _, _, cx| {
                                 if !view.powershell_ui.busy {
                                     view.powershell_ui.draft = None;

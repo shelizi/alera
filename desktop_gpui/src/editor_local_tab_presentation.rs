@@ -1,5 +1,6 @@
 //! Native editor's optional local tab strip and tab actions.
 use super::*;
+use alera_gpui_desktop::native_i18n::tr;
 
 pub(super) struct EditorLocalTabSnapshot {
     tab_labels: Vec<EditorTabLabel>,
@@ -7,6 +8,7 @@ pub(super) struct EditorLocalTabSnapshot {
     active_tab: Option<usize>,
     tab_count: usize,
     tab_guards: Vec<Option<EditorSaveGuard>>,
+    locale: alera_gpui_desktop::native_i18n::UiLocale,
 }
 
 impl NativeEditor {
@@ -18,7 +20,7 @@ impl NativeEditor {
         let active_tab = self.tabs.active_index();
         let tab_count = tab_labels.len();
         let tab_guards: Vec<_> = (0..tab_count).map(|index| self.tabs.tab_guard_at(index)).collect();
-        EditorLocalTabSnapshot { tab_labels, drag_identities, active_tab, tab_count, tab_guards }
+        EditorLocalTabSnapshot { tab_labels, drag_identities, active_tab, tab_count, tab_guards, locale: self.locale }
     }
 
     pub(super) fn render_editor_local_tabs(
@@ -26,7 +28,7 @@ impl NativeEditor {
         snapshot: EditorLocalTabSnapshot,
         cx: &mut Context<Self>,
     ) -> [gpui::AnyElement; 2] {
-        let EditorLocalTabSnapshot { tab_labels, drag_identities, active_tab, tab_count, tab_guards } = snapshot;
+        let EditorLocalTabSnapshot { tab_labels, drag_identities, active_tab, tab_count, tab_guards, locale } = snapshot;
         [
             div()
                 .flex()
@@ -70,8 +72,8 @@ impl NativeEditor {
                                             ))
                                             .on_mouse_up(
                                                 MouseButton::Middle,
-                                                cx.listener(move |this, _, _, cx| {
-                                                    this.close_editor_tab(index, false, cx);
+                                                cx.listener(move |this, _, window, cx| {
+                                                    this.request_close_at(index, window, cx);
                                                 }),
                                             )
                                             .on_click(cx.listener(
@@ -109,11 +111,11 @@ impl NativeEditor {
                                     .child(
                                         native_components::action_button(
                                             ("editor-file-tab-close", index),
-                                            if label.armed { "Confirm" } else { "Close" },
-                                            false, label.armed,
+                                            tr(locale, "Close"),
+                                            false, false,
                                         ).tab_stop(false)
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.close_editor_tab(index, true, cx);
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.request_close_at(index, window, cx);
                                             })),
                                     )
                             },

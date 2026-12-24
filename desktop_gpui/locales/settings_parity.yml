@@ -1,0 +1,2412 @@
+# Settings strings used outside the generated settings catalog.
+_version: 2
+"A token is stored for this API origin.":
+  en: "A token is stored for this API origin."
+  zh-TW: "此 API origin 已儲存 Token。"
+  zh-CN: "此 API origin 已保存 Token。"
+  ja: "この API オリジンのトークンが保存されています。"
+"Absolute executable path":
+  en: "Absolute executable path"
+  zh-TW: "執行檔的絕對路徑"
+  zh-CN: "可执行文件的绝对路径"
+  ja: "実行ファイルの絶対パス"
+"Absolute path to pwsh.exe":
+  en: "Absolute path to pwsh.exe"
+  zh-TW: "pwsh.exe 的絕對路徑"
+  zh-CN: "pwsh.exe 的绝对路径"
+  ja: "pwsh.exe の絶対パス"
+"Actions":
+  en: "Actions"
+  zh-TW: "操作"
+  zh-CN: "操作"
+  ja: "操作"
+"Add project-specific agent instructions":
+  en: "Add project-specific agent instructions"
+  zh-TW: "新增專案專屬的 Agent 指示"
+  zh-CN: "添加项目专属的 Agent 指示"
+  ja: "プロジェクト固有の Agent 指示を追加します"
+"After Alera creates a linked workspace, open that workspace in {product} automatically.":
+  en: "After Alera creates a linked workspace, open that workspace in {product} automatically."
+  zh-TW: "Alera 建立連結工作區後，自動在 {product} 中開啟該工作區。"
+  zh-CN: "Alera 创建链接工作区后，自动在 {product} 中打开该工作区。"
+  ja: "Alera がリンクされたワークスペースを作成した後、{product} で自動的に開きます。"
+"Agent":
+  en: "Agent"
+  zh-TW: "Agent"
+  zh-CN: "Agent"
+  ja: "Agent"
+"Agent Finished":
+  en: "Agent Finished"
+  zh-TW: "Agent 已完成"
+  zh-CN: "Agent 已完成"
+  ja: "Agent の完了"
+"Agent quota or rate limit reached":
+  en: "Agent quota or rate limit reached"
+  zh-TW: "已達 Agent 額度或速率限制"
+  zh-CN: "已达到 Agent 额度或速率限制"
+  ja: "Agent の利用枠またはレート制限に達しました"
+"AI Assist settings unavailable":
+  en: "AI Assist settings unavailable"
+  zh-TW: "無法取得 AI Assist 設定"
+  zh-CN: "无法获取 AI Assist 设置"
+  ja: "AI Assist の設定を取得できません"
+"Alacritty (Ghostty mirror)":
+  en: "Alacritty (Ghostty mirror)"
+  zh-TW: "Alacritty（Ghostty 鏡像）"
+  zh-CN: "Alacritty（Ghostty 镜像）"
+  ja: "Alacritty（Ghostty ミラー）"
+"Alera Account":
+  en: "Alera Account"
+  zh-TW: "Alera 帳號"
+  zh-CN: "Alera 账号"
+  ja: "Alera アカウント"
+"Alera asks before each recording is sent. Recordings are deleted locally after transcription.":
+  en: "Alera asks before each recording is sent. Recordings are deleted locally after transcription."
+  zh-TW: "每次傳送錄音前 Alera 都會詢問。轉錄後會刪除本機錄音。"
+  zh-CN: "每次发送录音前 Alera 都会询问。转录后会删除本地录音。"
+  ja: "録音を送信する前に Alera が毎回確認します。文字起こし後、録音はローカルから削除されます。"
+"Alera is up to date.":
+  en: "Alera is up to date."
+  zh-TW: "Alera 已是最新版本。"
+  zh-CN: "Alera 已是最新版本。"
+  ja: "Alera は最新の状態です。"
+"ALERA_CLOUD_URL overrides the saved server.":
+  en: "ALERA_CLOUD_URL overrides the saved server."
+  zh-TW: "ALERA_CLOUD_URL 會覆寫已儲存的伺服器。"
+  zh-CN: "ALERA_CLOUD_URL 会覆盖已保存的服务器。"
+  ja: "ALERA_CLOUD_URL が保存済みのサーバーより優先されます。"
+"Allow and Record":
+  en: "Allow and Record"
+  zh-TW: "允許並錄音"
+  zh-CN: "允许并录音"
+  ja: "許可して録音"
+"Allow Remote Audio Processing":
+  en: "Allow Remote Audio Processing"
+  zh-TW: "允許遠端音訊處理"
+  zh-CN: "允许远程音频处理"
+  ja: "リモートでの音声処理を許可"
+"An environment override takes precedence.":
+  en: "An environment override takes precedence."
+  zh-TW: "目前環境變數的覆寫設定優先。"
+  zh-CN: "当前环境变量的覆盖设置优先。"
+  ja: "環境変数による上書きが優先されます。"
+"Another window is managing this model. Try again after it finishes.":
+  en: "Another window is managing this model. Try again after it finishes."
+  zh-TW: "另一個視窗正在處理這個模型。請在完成後再試。"
+  zh-CN: "另一个窗口正在处理此模型。请在完成后重试。"
+  ja: "別のウィンドウがこのモデルを処理しています。完了後に再試行してください。"
+"API Token":
+  en: "API Token"
+  zh-TW: "API Token"
+  zh-CN: "API Token"
+  ja: "API トークン"
+"App first lets Alera capture combinations the shell would otherwise receive. Terminal first defers to the shell.":
+  en: "App first lets Alera capture combinations the shell would otherwise receive. Terminal first defers to the shell."
+  zh-TW: "「應用程式優先」會讓 Alera 攔截原本會傳給 Shell 的組合鍵；「終端機優先」則優先交由 Shell 處理。"
+  zh-CN: "“应用程序优先”会让 Alera 拦截原本会传给 Shell 的组合键；“终端优先”则优先交由 Shell 处理。"
+  ja: "「アプリ優先」では、本来シェルが受け取るキーの組み合わせを Alera が横取りします。「ターミナル優先」ではシェルを優先します。"
+"Applied locally. Upload not confirmed; retry the pending upload.":
+  en: "Applied locally. Upload not confirmed; retry the pending upload."
+  zh-TW: "已在本機套用。上傳未確認，請重試待上傳的內容。"
+  zh-CN: "已在本地应用。上传未确认，请重试待上传的内容。"
+  ja: "ローカルに適用しました。アップロードは未確認です。保留中のアップロードを再試行してください。"
+"Apply and Upload":
+  en: "Apply and Upload"
+  zh-TW: "套用並上傳"
+  zh-CN: "应用并上传"
+  ja: "適用してアップロード"
+"Apply Locally":
+  en: "Apply Locally"
+  zh-TW: "在本機套用"
+  zh-CN: "在本地应用"
+  ja: "ローカルに適用"
+"Applying sleep prevention…":
+  en: "Applying sleep prevention…"
+  zh-TW: "正在套用防止睡眠…"
+  zh-CN: "正在应用防止睡眠…"
+  ja: "スリープ防止を適用中…"
+"Applying...":
+  en: "Applying..."
+  zh-TW: "正在套用..."
+  zh-CN: "正在应用..."
+  ja: "適用中..."
+"Approve and Enable":
+  en: "Approve and Enable"
+  zh-TW: "核准並啟用"
+  zh-CN: "批准并启用"
+  ja: "承認して有効化"
+"Approve runtime and mobile keys with the private server administrator. Push delivery and public MCP are disabled.":
+  en: "Approve runtime and mobile keys with the private server administrator. Push delivery and public MCP are disabled."
+  zh-TW: "請由私人伺服器管理員核准 Runtime 與行動裝置金鑰。推播與公開 MCP 已停用。"
+  zh-CN: "请由私有服务器管理员批准 Runtime 与移动设备密钥。推送与公开 MCP 已停用。"
+  ja: "Runtime とモバイルの鍵はプライベートサーバーの管理者が承認します。プッシュ配信と公開 MCP は無効です。"
+"Attention Required":
+  en: "Attention Required"
+  zh-TW: "需要注意"
+  zh-CN: "需要注意"
+  ja: "対応が必要"
+"Audio: local Whisper only":
+  en: "Audio: local Whisper only"
+  zh-TW: "音訊：僅使用本機 Whisper"
+  zh-CN: "音频：仅使用本地 Whisper"
+  ja: "音声: ローカル Whisper のみ"
+"Audio: Windows system speech recognition":
+  en: "Audio: Windows system speech recognition"
+  zh-TW: "音訊：Windows 系統語音辨識"
+  zh-CN: "音频：Windows 系统语音识别"
+  ja: "音声: Windows のシステム音声認識"
+"Auto-Generate Agent Titles":
+  en: "Auto-Generate Agent Titles"
+  zh-TW: "自動產生 Agent 標題"
+  zh-CN: "自动生成 Agent 标题"
+  ja: "Agent のタイトルを自動生成"
+"Auto-Summarize Agent Work Reports":
+  en: "Auto-Summarize Agent Work Reports"
+  zh-TW: "自動摘要 Agent 工作報告"
+  zh-CN: "自动摘要 Agent 工作报告"
+  ja: "Agent 作業レポートの自動要約"
+"Automatic":
+  en: "Automatic"
+  zh-TW: "自動"
+  zh-CN: "自动"
+  ja: "自動"
+"Automatic detection":
+  en: "Automatic detection"
+  zh-TW: "自動偵測"
+  zh-CN: "自动检测"
+  ja: "自動検出"
+"Available on Windows only.":
+  en: "Available on Windows only."
+  zh-TW: "僅適用於 Windows。"
+  zh-CN: "仅适用于 Windows。"
+  ja: "Windows でのみ利用できます。"
+"Background Color":
+  en: "Background Color"
+  zh-TW: "背景色"
+  zh-CN: "背景色"
+  ja: "背景色"
+"Balanced speed and accuracy. Recommended for most devices.":
+  en: "Balanced speed and accuracy. Recommended for most devices."
+  zh-TW: "兼顧速度與準確度，建議大多數裝置使用。"
+  zh-CN: "兼顾速度与准确度，建议大多数设备使用。"
+  ja: "速度と精度のバランスが取れています。ほとんどのデバイスに推奨します。"
+"Bar":
+  en: "Bar"
+  zh-TW: "直線"
+  zh-CN: "直线"
+  ja: "縦線"
+"Base API URL. Alera appends /audio/transcriptions when needed and preserves query parameters.":
+  en: "Base API URL. Alera appends /audio/transcriptions when needed and preserves query parameters."
+  zh-TW: "API Base URL。Alera 會在需要時附加 /audio/transcriptions，並保留 query parameters。"
+  zh-CN: "API Base URL。Alera 会在需要时附加 /audio/transcriptions，并保留 query parameters。"
+  ja: "API の Base URL です。Alera は必要に応じて /audio/transcriptions を追加し、クエリパラメーターはそのまま保持します。"
+"Base URL":
+  en: "Base URL"
+  zh-TW: "Base URL"
+  zh-CN: "Base URL"
+  ja: "Base URL"
+"Bearer token":
+  en: "Bearer token"
+  zh-TW: "Bearer Token"
+  zh-CN: "Bearer Token"
+  ja: "Bearer トークン"
+"Block":
+  en: "Block"
+  zh-TW: "方塊"
+  zh-CN: "方块"
+  ja: "ブロック"
+"Browse":
+  en: "Browse"
+  zh-TW: "瀏覽"
+  zh-CN: "浏览"
+  ja: "参照"
+"Cancel Browser Sign-In":
+  en: "Cancel Browser Sign-In"
+  zh-TW: "取消瀏覽器登入"
+  zh-CN: "取消浏览器登录"
+  ja: "ブラウザーでのサインインをキャンセル"
+"Cancel Download":
+  en: "Cancel Download"
+  zh-TW: "取消下載"
+  zh-CN: "取消下载"
+  ja: "ダウンロードをキャンセル"
+"Candidate selected. Review the path and arguments, then Approve & Enable.":
+  en: "Candidate selected. Review the path and arguments, then Approve & Enable."
+  zh-TW: "已選擇候選項目。請檢視路徑與參數，再按「核准並啟用」。"
+  zh-CN: "已选择候选项。请查看路径与参数，再按“批准并启用”。"
+  ja: "候補を選択しました。パスと引数を確認し、「承認して有効化」を押してください。"
+"Cannot confirm shared dictation settings.":
+  en: "Cannot confirm shared dictation settings."
+  zh-TW: "無法確認共用的聽寫設定。"
+  zh-CN: "无法确认共享的听写设置。"
+  ja: "共有の音声入力設定を確認できません。"
+"Check Agent installation and Runtime Host PATH":
+  en: "Check Agent installation and Runtime Host PATH"
+  zh-TW: "請檢查 Agent 安裝與 Runtime Host 的 PATH"
+  zh-CN: "请检查 Agent 安装与 Runtime Host 的 PATH"
+  ja: "Agent のインストールと Runtime Host の PATH を確認してください"
+"Check Agent login, account and model permissions":
+  en: "Check Agent login, account and model permissions"
+  zh-TW: "請檢查 Agent 登入、帳號與模型權限"
+  zh-CN: "请检查 Agent 登录、账号与模型权限"
+  ja: "Agent のログイン、アカウント、モデルの権限を確認してください"
+"Check for Updates":
+  en: "Check for Updates"
+  zh-TW: "檢查更新"
+  zh-CN: "检查更新"
+  ja: "更新を確認"
+"Check Now":
+  en: "Check Now"
+  zh-TW: "立即檢查"
+  zh-CN: "立即检查"
+  ja: "今すぐ確認"
+"Check Status":
+  en: "Check Status"
+  zh-TW: "檢查狀態"
+  zh-CN: "检查状态"
+  ja: "状態を確認"
+"Check {editor}":
+  en: "Check {editor}"
+  zh-TW: "檢查 {editor}"
+  zh-CN: "检查 {editor}"
+  ja: "{editor} を確認"
+"Checking files...":
+  en: "Checking files..."
+  zh-TW: "正在檢查檔案..."
+  zh-CN: "正在检查文件..."
+  ja: "ファイルを確認中..."
+"Checking for updates...":
+  en: "Checking for updates..."
+  zh-TW: "正在檢查更新..."
+  zh-CN: "正在检查更新..."
+  ja: "アップデートを確認中..."
+"Checking inactive workspaces…":
+  en: "Checking inactive workspaces…"
+  zh-TW: "正在檢查閒置的工作區…"
+  zh-CN: "正在检查闲置的工作区…"
+  ja: "非アクティブなワークスペースを確認中…"
+"Checking installed local tools…":
+  en: "Checking installed local tools…"
+  zh-TW: "正在檢查已安裝的本機工具…"
+  zh-CN: "正在检查已安装的本地工具…"
+  ja: "インストール済みのローカルツールを確認中…"
+"Checking saved test configuration…":
+  en: "Checking saved test configuration…"
+  zh-TW: "正在檢查已儲存的測試設定…"
+  zh-CN: "正在检查已保存的测试设置…"
+  ja: "保存済みのテスト設定を確認中…"
+"Checking saved token...":
+  en: "Checking saved token..."
+  zh-TW: "正在檢查已儲存的 Token…"
+  zh-CN: "正在检查已保存的 Token…"
+  ja: "保存済みトークンを確認しています…"
+"Checking the existing Runtime Host…":
+  en: "Checking the existing Runtime Host…"
+  zh-TW: "正在檢查現有的 Runtime Host…"
+  zh-CN: "正在检查现有的 Runtime Host…"
+  ja: "既存の Runtime Host を確認中…"
+"Checking whether {model} can be safely removed…":
+  en: "Checking whether {model} can be safely removed…"
+  zh-TW: "正在檢查能否安全移除 {model}…"
+  zh-CN: "正在检查能否安全移除 {model}…"
+  ja: "{model} を安全に削除できるか確認中…"
+"Checking...":
+  en: "Checking..."
+  zh-TW: "檢查中..."
+  zh-CN: "检查中..."
+  ja: "確認中..."
+"Choose a Classic database, then Preview. Nothing is enabled or copied yet.":
+  en: "Choose a Classic database, then Preview. Nothing is enabled or copied yet."
+  zh-TW: "請選擇 Classic 資料庫，再按「預覽」。目前尚未啟用或複製任何內容。"
+  zh-CN: "请选择 Classic 数据库，再按“预览”。目前尚未启用或复制任何内容。"
+  ja: "Classic のデータベースを選択して「プレビュー」を押してください。まだ何も有効化やコピーはされていません。"
+"Choose a detected server, then Approve & Enable.":
+  en: "Choose a detected server, then Approve & Enable."
+  zh-TW: "請選擇偵測到的伺服器，再按「核准並啟用」。"
+  zh-CN: "请选择检测到的服务器，再按“批准并启用”。"
+  ja: "検出されたサーバーを選択し、「承認して有効化」を押してください。"
+"Choose a folder for the diagnostics ZIP.":
+  en: "Choose a folder for the diagnostics ZIP."
+  zh-TW: "選擇診斷 ZIP 的資料夾。"
+  zh-CN: "选择诊断 ZIP 的文件夹。"
+  ja: "診断 ZIP の保存先フォルダーを選択してください。"
+"Choose a local executable or a detected npm package with its Node runtime; shell wrappers are not supported":
+  en: "Choose a local executable or a detected npm package with its Node runtime; shell wrappers are not supported"
+  zh-TW: "請選擇本機執行檔，或偵測到的 npm 套件及其 Node 執行環境，不支援 Shell 包裝程式"
+  zh-CN: "请选择本地可执行文件，或检测到的 npm 包及其 Node 运行时，不支持 Shell 包装脚本"
+  ja: "ローカルの実行ファイル、または検出された npm パッケージと Node ランタイムを選択してください。シェルラッパーには対応していません"
+"Choose a revision to review before restoring.":
+  en: "Choose a revision to review before restoring."
+  zh-TW: "還原前請先選擇要檢視的版本。"
+  zh-CN: "恢复前请先选择要查看的版本。"
+  ja: "復元する前に確認するリビジョンを選択してください。"
+"Choose a supported agent before saving.":
+  en: "Choose a supported agent before saving."
+  zh-TW: "儲存前請選擇支援的 Agent。"
+  zh-CN: "保存前请选择支持的 Agent。"
+  ja: "保存する前に対応している Agent を選択してください。"
+"Choose an absolute Classic alera.sqlite path":
+  en: "Choose an absolute Classic alera.sqlite path"
+  zh-TW: "請選擇 Classic alera.sqlite 的絕對路徑"
+  zh-CN: "请选择 Classic alera.sqlite 的绝对路径"
+  ja: "Classic の alera.sqlite の絶対パスを選択してください"
+"Choose an installed pwsh.exe. Saving changes future desktop terminals only.":
+  en: "Choose an installed pwsh.exe. Saving changes future desktop terminals only."
+  zh-TW: "選擇已安裝的 pwsh.exe。儲存後只會影響之後的桌面終端機。"
+  zh-CN: "选择已安装的 pwsh.exe。保存后只会影响之后的桌面终端。"
+  ja: "インストール済みの pwsh.exe を選択してください。変更は今後のデスクトップターミナルにのみ適用されます。"
+"Choose between 100 and 200,000 lines.":
+  en: "Choose between 100 and 200,000 lines."
+  zh-TW: "請選擇 100 到 200,000 行。"
+  zh-CN: "请选择 100 到 200,000 行。"
+  ja: "100 から 200,000 行の間で指定してください。"
+"Classic changed the model selection; refresh.":
+  en: "Classic changed the model selection; refresh."
+  zh-TW: "Classic 已變更模型選擇，請重新整理。"
+  zh-CN: "Classic 已更改模型选择，请刷新。"
+  ja: "Classic でモデルの選択が変更されました。更新してください。"
+"Classic preview unavailable":
+  en: "Classic preview unavailable"
+  zh-TW: "無法預覽 Classic 設定"
+  zh-CN: "无法预览 Classic 设置"
+  ja: "Classic の設定をプレビューできません"
+"Classic suggestion loaded. Review the local executable and fixed arguments; Approve & Enable to save.":
+  en: "Classic suggestion loaded. Review the local executable and fixed arguments; Approve & Enable to save."
+  zh-TW: "已載入 Classic 建議。請檢視本機執行檔與固定參數，再按「核准並啟用」儲存。"
+  zh-CN: "已加载 Classic 建议。请查看本地可执行文件与固定参数，再按“批准并启用”保存。"
+  ja: "Classic の候補を読み込みました。ローカルの実行ファイルと固定引数を確認し、「承認して有効化」で保存してください。"
+"Clean Up":
+  en: "Clean Up"
+  zh-TW: "整理"
+  zh-CN: "整理"
+  ja: "整形"
+"CLI used for AI Assist jobs.":
+  en: "CLI used for AI Assist jobs."
+  zh-TW: "AI Assist 工作所使用的 CLI。"
+  zh-CN: "AI Assist 工作所使用的 CLI。"
+  ja: "AI Assist のジョブで使用する CLI です。"
+"Closing Alera…":
+  en: "Closing Alera…"
+  zh-TW: "正在關閉 Alera…"
+  zh-CN: "正在关闭 Alera…"
+  ja: "Alera を終了中…"
+"Codex Subscription (Experimental)":
+  en: "Codex Subscription (Experimental)"
+  zh-TW: "Codex 訂閱（實驗性）"
+  zh-CN: "Codex 订阅（实验性）"
+  ja: "Codex サブスクリプション（実験的）"
+"Compare with Local Backup":
+  en: "Compare with Local Backup"
+  zh-TW: "與本機備份比較"
+  zh-CN: "与本地备份比较"
+  ja: "ローカルバックアップと比較"
+"Complete sign-in in your browser, then Refresh.":
+  en: "Complete sign-in in your browser, then Refresh."
+  zh-TW: "請在瀏覽器中完成登入，然後重新整理。"
+  zh-CN: "请在浏览器中完成登录，然后刷新。"
+  ja: "ブラウザーでサインインを完了してから更新してください。"
+"Configure":
+  en: "Configure"
+  zh-TW: "設定"
+  zh-CN: "配置"
+  ja: "設定"
+"Confirm Star":
+  en: "Confirm Star"
+  zh-TW: "確認加星"
+  zh-CN: "确认加星"
+  ja: "スターを確認"
+"Connect a private server and sign in under Account to sync configuration.":
+  en: "Connect a private server and sign in under Account to sync configuration."
+  zh-TW: "請在「帳號」中連接私人伺服器並登入，以同步設定。"
+  zh-CN: "请在“账号”中连接私有服务器并登录，以同步配置。"
+  ja: "設定を同期するには、「アカウント」でプライベートサーバーに接続してサインインしてください。"
+"Connect only to your own trusted server. Approved mobile devices have full remote control.":
+  en: "Connect only to your own trusted server. Approved mobile devices have full remote control."
+  zh-TW: "只連接您自己信任的伺服器。已核准的行動裝置擁有完整的遠端控制權。"
+  zh-CN: "只连接您自己信任的服务器。已批准的移动设备拥有完整的远程控制权。"
+  ja: "信頼できる自分のサーバーにのみ接続してください。承認済みのモバイルデバイスは完全なリモート操作が可能です。"
+"Connect to a compatible Runtime Host first.":
+  en: "Connect to a compatible Runtime Host first."
+  zh-TW: "請先連線相容的 Runtime Host。"
+  zh-CN: "请先连接兼容的 Runtime Host。"
+  ja: "先に互換性のある Runtime Host に接続してください。"
+"Connected Native Controls":
+  en: "Connected Native Controls"
+  zh-TW: "已連接的 Native 設定"
+  zh-CN: "已连接的 Native 设置"
+  ja: "接続済みの Native 設定"
+"Contacting local Runtime Host…":
+  en: "Contacting local Runtime Host…"
+  zh-TW: "正在連線本機 Runtime Host…"
+  zh-CN: "正在连接本地 Runtime Host…"
+  ja: "ローカルの Runtime Host に接続中…"
+"Contacting your private server…":
+  en: "Contacting your private server…"
+  zh-TW: "正在連線您的私人伺服器…"
+  zh-CN: "正在连接您的私有服务器…"
+  ja: "プライベートサーバーに接続中…"
+"Copy Transcript":
+  en: "Copy Transcript"
+  zh-TW: "複製轉錄文字"
+  zh-CN: "复制转录文本"
+  ja: "文字起こしをコピー"
+"Could not check for updates. Try again, or open GitHub Releases.":
+  en: "Could not check for updates. Try again, or open GitHub Releases."
+  zh-TW: "無法檢查更新。請再試一次，或開啟 GitHub Releases。"
+  zh-CN: "无法检查更新。请重试，或打开 GitHub Releases。"
+  ja: "アップデートを確認できませんでした。再試行するか、GitHub Releases を開いてください。"
+"Could not confirm setting":
+  en: "Could not confirm setting"
+  zh-TW: "無法確認設定"
+  zh-CN: "无法确认设置"
+  ja: "設定を確認できませんでした"
+"Could not export diagnostics.":
+  en: "Could not export diagnostics."
+  zh-TW: "無法匯出診斷資料。"
+  zh-CN: "无法导出诊断数据。"
+  ja: "診断情報をエクスポートできませんでした。"
+"Could not open the logs folder.":
+  en: "Could not open the logs folder."
+  zh-TW: "無法開啟 Log 資料夾。"
+  zh-CN: "无法打开 Log 文件夹。"
+  ja: "ログフォルダーを開けませんでした。"
+"Could not prepare language server executable input":
+  en: "Could not prepare language server executable input"
+  zh-TW: "無法準備語言伺服器執行檔的輸入欄"
+  zh-CN: "无法准备语言服务器可执行文件的输入框"
+  ja: "言語サーバーの実行ファイル入力欄を準備できませんでした"
+"Could not read local Host settings; refresh and retry.":
+  en: "Could not read local Host settings; refresh and retry."
+  zh-TW: "無法讀取本機 Host 設定，請重新整理後再試。"
+  zh-CN: "无法读取本地 Host 设置，请刷新后重试。"
+  ja: "ローカル Host の設定を読み取れませんでした。更新して再試行してください。"
+"Could not save Pull Request setting.":
+  en: "Could not save Pull Request setting."
+  zh-TW: "無法儲存 Pull Request 設定。"
+  zh-CN: "无法保存 Pull Request 设置。"
+  ja: "Pull Request の設定を保存できませんでした。"
+"Count the preferences saved on this device. Nothing is uploaded.":
+  en: "Count the preferences saved on this device. Nothing is uploaded."
+  zh-TW: "計算儲存在此裝置上的偏好設定數量。不會上傳任何內容。"
+  zh-CN: "统计保存在此设备上的偏好设置数量。不会上传任何内容。"
+  ja: "このデバイスに保存された設定の数を数えます。アップロードはされません。"
+"Current startup engine":
+  en: "Current startup engine"
+  zh-TW: "目前啟動時選用的引擎"
+  zh-CN: "当前启动时选用的引擎"
+  ja: "現在の起動時エンジン"
+"Cursor Color":
+  en: "Cursor Color"
+  zh-TW: "游標顏色"
+  zh-CN: "光标颜色"
+  ja: "カーソルの色"
+"Custom Command":
+  en: "Custom Command"
+  zh-TW: "自訂命令"
+  zh-CN: "自定义命令"
+  ja: "カスタムコマンド"
+"Custom {editor} Executable":
+  en: "Custom {editor} Executable"
+  zh-TW: "自訂 {editor} 執行檔"
+  zh-CN: "自定义 {editor} 可执行文件"
+  ja: "カスタム {editor} 実行ファイル"
+"days":
+  en: "days"
+  zh-TW: "天"
+  zh-CN: "天"
+  ja: "日"
+"Default":
+  en: "Default"
+  zh-TW: "預設"
+  zh-CN: "默认"
+  ja: "既定"
+"Defaults to from":
+  en: "Defaults to from"
+  zh-TW: "預設與來源相同"
+  zh-CN: "默认与来源相同"
+  ja: "既定では変換元と同じ"
+"Detect":
+  en: "Detect"
+  zh-TW: "偵測"
+  zh-CN: "检测"
+  ja: "検出"
+"Detect Installed":
+  en: "Detect Installed"
+  zh-TW: "偵測已安裝項目"
+  zh-CN: "检测已安装项"
+  ja: "インストール済みを検出"
+"Detected. Review the path and save, or leave automatic.":
+  en: "Detected. Review the path and save, or leave automatic."
+  zh-TW: "已偵測到。請檢視路徑後儲存，或保留自動。"
+  zh-CN: "已检测到。请查看路径后保存，或保留自动。"
+  ja: "検出しました。パスを確認して保存するか、自動のままにしてください。"
+"Detecting installed PowerShell…":
+  en: "Detecting installed PowerShell…"
+  zh-TW: "正在偵測已安裝的 PowerShell…"
+  zh-CN: "正在检测已安装的 PowerShell…"
+  ja: "インストール済みの PowerShell を検出中…"
+"Detection failed":
+  en: "Detection failed"
+  zh-TW: "偵測失敗"
+  zh-CN: "检测失败"
+  ja: "検出に失敗しました"
+"Device name":
+  en: "Device name"
+  zh-TW: "裝置名稱"
+  zh-CN: "设备名称"
+  ja: "デバイス名"
+"Diagnostics exported":
+  en: "Diagnostics exported"
+  zh-TW: "診斷資料已匯出"
+  zh-CN: "诊断数据已导出"
+  ja: "診断情報をエクスポートしました"
+"Dictation cancelled.":
+  en: "Dictation cancelled."
+  zh-TW: "已取消聽寫。"
+  zh-CN: "已取消听写。"
+  ja: "音声入力をキャンセルしました。"
+"Dictation settings changed or the recording was cancelled.":
+  en: "Dictation settings changed or the recording was cancelled."
+  zh-TW: "聽寫設定已變更或錄音已取消。"
+  zh-CN: "听写设置已更改或录音已取消。"
+  ja: "音声入力の設定が変更されたか、録音がキャンセルされました。"
+"Directory is already excluded":
+  en: "Directory is already excluded"
+  zh-TW: "此目錄已被排除"
+  zh-CN: "此目录已被排除"
+  ja: "このディレクトリは既に除外されています"
+"Directory picker unavailable.":
+  en: "Directory picker unavailable."
+  zh-TW: "無法開啟資料夾選擇器。"
+  zh-CN: "无法打开文件夹选择器。"
+  ja: "フォルダー選択画面を利用できません。"
+"Disable":
+  en: "Disable"
+  zh-TW: "停用"
+  zh-CN: "停用"
+  ja: "無効化"
+"Disable Relay":
+  en: "Disable Relay"
+  zh-TW: "停用中繼"
+  zh-CN: "停用中继"
+  ja: "リレーを無効化"
+"Discovering…":
+  en: "Discovering…"
+  zh-TW: "正在尋找…"
+  zh-CN: "正在查找…"
+  ja: "検出中…"
+"Download":
+  en: "Download"
+  zh-TW: "下載"
+  zh-CN: "下载"
+  ja: "ダウンロード"
+"Download and verify the selected Whisper model in Settings.":
+  en: "Download and verify the selected Whisper model in Settings."
+  zh-TW: "請在設定中下載並驗證所選的 Whisper 模型。"
+  zh-CN: "请在设置中下载并验证所选的 Whisper 模型。"
+  ja: "設定で選択した Whisper モデルをダウンロードして検証してください。"
+"Download models in the Classic app, which also prepares the Core ML encoder. Installed models can be selected here.":
+  en: "Download models in the Classic app, which also prepares the Core ML encoder. Installed models can be selected here."
+  zh-TW: "請在 Classic 應用程式中下載模型，它也會準備 Core ML 編碼器。已安裝的模型可在此選擇。"
+  zh-CN: "请在 Classic 应用中下载模型，它也会准备 Core ML 编码器。已安装的模型可在此选择。"
+  ja: "モデルは Classic アプリでダウンロードしてください。Core ML エンコーダーも準備されます。インストール済みのモデルはここで選択できます。"
+"Download paused at":
+  en: "Download paused at"
+  zh-TW: "下載已暫停於"
+  zh-CN: "下载已暂停于"
+  ja: "ダウンロード一時停止:"
+"Download size":
+  en: "Download size"
+  zh-TW: "下載大小"
+  zh-CN: "下载大小"
+  ja: "ダウンロードサイズ"
+"Downloading":
+  en: "Downloading"
+  zh-TW: "正在下載"
+  zh-CN: "正在下载"
+  ja: "ダウンロード中"
+"Downloading {model}. Partial data is retained on pause.":
+  en: "Downloading {model}. Partial data is retained on pause."
+  zh-TW: "正在下載 {model}。暫停時會保留部分資料。"
+  zh-CN: "正在下载 {model}。暂停时会保留部分数据。"
+  ja: "{model} をダウンロード中です。一時停止しても途中のデータは保持されます。"
+"Downloads run one at a time. A paused download keeps its partial data.":
+  en: "Downloads run one at a time. A paused download keeps its partial data."
+  zh-TW: "一次只會進行一項下載。暫停的下載會保留部分資料。"
+  zh-CN: "一次只进行一项下载。暂停的下载会保留部分数据。"
+  ja: "ダウンロードは一度に 1 件ずつ実行されます。一時停止しても途中のデータは保持されます。"
+"Editable":
+  en: "Editable"
+  zh-TW: "可編輯設定"
+  zh-CN: "可编辑设置"
+  ja: "編集可能"
+"Empty":
+  en: "Empty"
+  zh-TW: "空白"
+  zh-CN: "空白"
+  ja: "空"
+"Enable":
+  en: "Enable"
+  zh-TW: "啟用"
+  zh-CN: "启用"
+  ja: "有効化"
+"Enable AI Assist":
+  en: "Enable AI Assist"
+  zh-TW: "啟用 AI Assist"
+  zh-CN: "启用 AI Assist"
+  ja: "AI Assist を有効化"
+"Enable AI Assist and choose Codex, Claude or Pi":
+  en: "Enable AI Assist and choose Codex, Claude or Pi"
+  zh-TW: "請啟用 AI Assist 並選擇 Codex、Claude 或 Pi"
+  zh-CN: "请启用 AI Assist 并选择 Codex、Claude 或 Pi"
+  ja: "AI Assist を有効にして Codex、Claude、Pi のいずれかを選択してください"
+"Enable AI Dictation before testing.":
+  en: "Enable AI Dictation before testing."
+  zh-TW: "測試前請先啟用 AI 聽寫。"
+  zh-CN: "测试前请先启用 AI 听写。"
+  ja: "テストの前に AI 音声入力を有効にしてください。"
+"Enable AI Dictation in Settings first.":
+  en: "Enable AI Dictation in Settings first."
+  zh-TW: "請先在設定中啟用 AI 聽寫。"
+  zh-CN: "请先在设置中启用 AI 听写。"
+  ja: "先に設定で AI 音声入力を有効にしてください。"
+"Enable Trusted Private Relay (Full Control)":
+  en: "Enable Trusted Private Relay (Full Control)"
+  zh-TW: "啟用信任的私人中繼（完整控制）"
+  zh-CN: "启用受信任的私有中继（完全控制）"
+  ja: "信頼済みプライベートリレーを有効化（フルコントロール）"
+"Enter a timeout between 10 and 600 seconds.":
+  en: "Enter a timeout between 10 and 600 seconds."
+  zh-TW: "請輸入 10 到 600 秒之間的逾時。"
+  zh-CN: "请输入 10 到 600 秒之间的超时。"
+  ja: "10 から 600 秒の間でタイムアウトを入力してください。"
+"Enter a valid Bearer token.":
+  en: "Enter a valid Bearer token."
+  zh-TW: "請輸入有效的 Bearer Token。"
+  zh-CN: "请输入有效的 Bearer Token。"
+  ja: "有効な Bearer トークンを入力してください。"
+"Enter an executable path.":
+  en: "Enter an executable path."
+  zh-TW: "請輸入執行檔路徑。"
+  zh-CN: "请输入可执行文件路径。"
+  ja: "実行ファイルのパスを入力してください。"
+"Errors only":
+  en: "Errors only"
+  zh-TW: "僅錯誤"
+  zh-CN: "仅错误"
+  ja: "エラーのみ"
+"Executable path missing":
+  en: "Executable path missing"
+  zh-TW: "缺少執行檔路徑"
+  zh-CN: "缺少可执行文件路径"
+  ja: "実行ファイルのパスがありません"
+"Existing Runtime Host is unavailable.":
+  en: "Existing Runtime Host is unavailable."
+  zh-TW: "無法使用現有的 Runtime Host。"
+  zh-CN: "无法使用现有的 Runtime Host。"
+  ja: "既存の Runtime Host を利用できません。"
+"Export cancelled.":
+  en: "Export cancelled."
+  zh-TW: "已取消匯出。"
+  zh-CN: "已取消导出。"
+  ja: "エクスポートをキャンセルしました。"
+"External editor context changed; check again":
+  en: "External editor context changed; check again"
+  zh-TW: "外部編輯器的內容已變更，請重新檢查"
+  zh-CN: "外部编辑器的上下文已更改，请重新检查"
+  ja: "外部エディターの対象が変わりました。もう一度確認してください"
+"External editor context changed; retry":
+  en: "External editor context changed; retry"
+  zh-TW: "外部編輯器的內容已變更，請再試一次"
+  zh-CN: "外部编辑器的上下文已更改，请重试"
+  ja: "外部エディターの対象が変わりました。再試行してください"
+"External editor setting not saved":
+  en: "External editor setting not saved"
+  zh-TW: "外部編輯器設定未儲存"
+  zh-CN: "外部编辑器设置未保存"
+  ja: "外部エディターの設定は保存されませんでした"
+"External editor settings unavailable or changed; retry":
+  en: "External editor settings unavailable or changed; retry"
+  zh-TW: "外部編輯器設定無法使用或已變更，請再試一次"
+  zh-CN: "外部编辑器设置无法使用或已更改，请重试"
+  ja: "外部エディターの設定を利用できないか、変更されています。再試行してください"
+"External editor unavailable":
+  en: "External editor unavailable"
+  zh-TW: "無法使用外部編輯器"
+  zh-CN: "无法使用外部编辑器"
+  ja: "外部エディターを利用できません"
+"Extra High":
+  en: "Extra High"
+  zh-TW: "極高"
+  zh-CN: "极高"
+  ja: "最高"
+"Fastest, with lower transcription accuracy.":
+  en: "Fastest, with lower transcription accuracy."
+  zh-TW: "速度最快，但轉錄準確度較低。"
+  zh-CN: "速度最快，但转录准确度较低。"
+  ja: "最速ですが、文字起こしの精度は低めです。"
+"File verification failed. Repair this model before using it.":
+  en: "File verification failed. Repair this model before using it."
+  zh-TW: "檔案驗證失敗。使用前請先修復此模型。"
+  zh-CN: "文件验证失败。使用前请先修复此模型。"
+  ja: "ファイルの検証に失敗しました。使用する前にこのモデルを修復してください。"
+"Finish editing the existing draft before reviewing this entry.":
+  en: "Finish editing the existing draft before reviewing this entry."
+  zh-TW: "檢視此項目前，請先完成目前草稿的編輯。"
+  zh-CN: "查看此条目前，请先完成当前草稿的编辑。"
+  ja: "この項目を確認する前に、編集中の下書きを完了してください。"
+"Finish input composition before selecting a detected executable":
+  en: "Finish input composition before selecting a detected executable"
+  zh-TW: "選擇偵測到的執行檔前，請先完成輸入"
+  zh-CN: "选择检测到的可执行文件前，请先完成输入"
+  ja: "検出された実行ファイルを選択する前に入力を確定してください"
+"Finish input composition, then detect again.":
+  en: "Finish input composition, then detect again."
+  zh-TW: "請先完成輸入，再重新偵測。"
+  zh-CN: "请先完成输入，再重新检测。"
+  ja: "入力を確定してから、もう一度検出してください。"
+"Finish the text input before saving.":
+  en: "Finish the text input before saving."
+  zh-TW: "請先完成文字輸入再儲存。"
+  zh-CN: "请先完成文字输入再保存。"
+  ja: "文字入力を確定してから保存してください。"
+"Finish the text input before selecting a model.":
+  en: "Finish the text input before selecting a model."
+  zh-TW: "請先完成文字輸入再選擇模型。"
+  zh-CN: "请先完成文字输入再选择模型。"
+  ja: "文字入力を確定してからモデルを選択してください。"
+"Fixed arguments:":
+  en: "Fixed arguments:"
+  zh-TW: "固定參數："
+  zh-CN: "固定参数："
+  ja: "固定引数:"
+"Force stop and quit":
+  en: "Force stop and quit"
+  zh-TW: "強制停止並結束"
+  zh-CN: "强制停止并退出"
+  ja: "強制停止して終了"
+"Foreground Color":
+  en: "Foreground Color"
+  zh-TW: "前景色"
+  zh-CN: "前景色"
+  ja: "前景色"
+"Full path to the {product} CLI executable or portable install directory.":
+  en: "Full path to the {product} CLI executable or portable install directory."
+  zh-TW: "{product} CLI 執行檔或可攜式安裝目錄的完整路徑。"
+  zh-CN: "{product} CLI 可执行文件或便携安装目录的完整路径。"
+  ja: "{product} の CLI 実行ファイルまたはポータブル版インストールフォルダーのフルパスです。"
+"Generate text for source control, workspaces, and agent conversations.":
+  en: "Generate text for source control, workspaces, and agent conversations."
+  zh-TW: "為版本控制、工作區與 Agent 對話產生文字。"
+  zh-CN: "为版本控制、工作区与 Agent 对话生成文本。"
+  ja: "バージョン管理、ワークスペース、Agent の会話のためのテキストを生成します。"
+"Ghostty is unavailable in this build.":
+  en: "Ghostty is unavailable in this build."
+  zh-TW: "此版本未包含 Ghostty 引擎。"
+  zh-CN: "此版本未包含 Ghostty 引擎。"
+  ja: "このビルドでは Ghostty を利用できません。"
+"GitHub Releases":
+  en: "GitHub Releases"
+  zh-TW: "GitHub Releases"
+  zh-CN: "GitHub Releases"
+  ja: "GitHub Releases"
+"Global model":
+  en: "Global model"
+  zh-TW: "全域模型"
+  zh-CN: "全局模型"
+  ja: "グローバルモデル"
+"Highest curated accuracy with the largest memory cost.":
+  en: "Highest curated accuracy with the largest memory cost."
+  zh-TW: "提供最高的精選準確度，但記憶體占用也最大。"
+  zh-CN: "提供最高的精选准确度，但内存占用也最大。"
+  ja: "最も高い精度が得られますが、メモリ使用量も最大です。"
+"History":
+  en: "History"
+  zh-TW: "歷史記錄"
+  zh-CN: "历史记录"
+  ja: "履歴"
+"How shortcuts behave while a terminal is focused.":
+  en: "How shortcuts behave while a terminal is focused."
+  zh-TW: "設定終端機取得焦點時快速鍵的行為。"
+  zh-CN: "设置终端取得焦点时快捷键的行为。"
+  ja: "ターミナルにフォーカスがあるときのショートカットの動作を設定します。"
+"HTTP endpoint: audio transport is not encrypted.":
+  en: "HTTP endpoint: audio transport is not encrypted."
+  zh-TW: "HTTP 端點：音訊傳輸未加密。"
+  zh-CN: "HTTP 端点：音频传输未加密。"
+  ja: "HTTP エンドポイント: 音声の転送は暗号化されません。"
+"Idle archive unavailable; no destructive cleanup attempted.":
+  en: "Idle archive unavailable; no destructive cleanup attempted."
+  zh-TW: "無法使用閒置封存，未進行任何清除。"
+  zh-CN: "无法使用闲置归档，未进行任何清除。"
+  ja: "アイドルアーカイブを利用できません。削除は行われていません。"
+"Import from Classic":
+  en: "Import from Classic"
+  zh-TW: "從 Classic 匯入"
+  zh-CN: "从 Classic 导入"
+  ja: "Classic からインポート"
+"Import language settings from the Classic app. Existing settings are kept.":
+  en: "Import language settings from the Classic app. Existing settings are kept."
+  zh-TW: "從 Classic 應用程式匯入語言設定。會保留現有設定。"
+  zh-CN: "从 Classic 应用导入语言设置。会保留现有设置。"
+  ja: "Classic アプリから言語設定をインポートします。既存の設定は保持されます。"
+"Improved accuracy with slower transcription.":
+  en: "Improved accuracy with slower transcription."
+  zh-TW: "準確度較高，但轉錄速度較慢。"
+  zh-CN: "准确度较高，但转录速度较慢。"
+  ja: "精度は高めですが、文字起こしは遅くなります。"
+"Inherit":
+  en: "Inherit"
+  zh-TW: "繼承"
+  zh-CN: "继承"
+  ja: "継承"
+"Installed and selected.":
+  en: "Installed and selected."
+  zh-TW: "已安裝並選取。"
+  zh-CN: "已安装并选择。"
+  ja: "インストールして選択しました。"
+"Installed on this device.":
+  en: "Installed on this device."
+  zh-TW: "已安裝在此裝置。"
+  zh-CN: "已安装在此设备。"
+  ja: "このデバイスにインストール済みです。"
+"Instructions":
+  en: "Instructions"
+  zh-TW: "指示"
+  zh-CN: "指示"
+  ja: "指示"
+"Instructions. Leave blank for the default.":
+  en: "Instructions. Leave blank for the default."
+  zh-TW: "指示。留空則使用預設值。"
+  zh-CN: "指示。留空则使用默认值。"
+  ja: "指示。空欄の場合は既定値を使います。"
+"Invalid dictation language setting.":
+  en: "Invalid dictation language setting."
+  zh-TW: "聽寫語言設定無效。"
+  zh-CN: "听写语言设置无效。"
+  ja: "音声入力の言語設定が無効です。"
+"Invalid dictation processing setting.":
+  en: "Invalid dictation processing setting."
+  zh-TW: "聽寫處理設定無效。"
+  zh-CN: "听写处理设置无效。"
+  ja: "音声入力の処理設定が無効です。"
+"Invalid dictation timeout setting.":
+  en: "Invalid dictation timeout setting."
+  zh-TW: "聽寫逾時設定無效。"
+  zh-CN: "听写超时设置无效。"
+  ja: "音声入力のタイムアウト設定が無効です。"
+"Keep Alive":
+  en: "Keep Alive"
+  zh-TW: "保持喚醒"
+  zh-CN: "保持唤醒"
+  ja: "スリープ防止"
+"Keep All Local":
+  en: "Keep All Local"
+  zh-TW: "全部保留本機版本"
+  zh-CN: "全部保留本地版本"
+  ja: "すべてローカル版を保持"
+"Keep All Server":
+  en: "Keep All Server"
+  zh-TW: "全部保留伺服器版本"
+  zh-CN: "全部保留服务器版本"
+  ja: "すべてサーバーを保持"
+"Keep Local":
+  en: "Keep Local"
+  zh-TW: "保留本機版本"
+  zh-CN: "保留本地版本"
+  ja: "ローカル版を保持"
+"Keep Server":
+  en: "Keep Server"
+  zh-TW: "保留伺服器版本"
+  zh-CN: "保留服务器版本"
+  ja: "サーバーを保持"
+"Keep-awake not applied":
+  en: "Keep-awake not applied"
+  zh-TW: "未套用防止睡眠"
+  zh-CN: "未应用防止睡眠"
+  ja: "スリープ防止は適用されませんでした"
+"Language server disabled":
+  en: "Language server disabled"
+  zh-TW: "語言伺服器已停用"
+  zh-CN: "语言服务器已停用"
+  ja: "言語サーバーを無効にしました"
+"Latest published version:":
+  en: "Latest published version:"
+  zh-TW: "最新發布版本："
+  zh-CN: "最新发布版本："
+  ja: "最新の公開バージョン:"
+"Loading Rust Host settings":
+  en: "Loading Rust Host settings"
+  zh-TW: "正在讀取 Rust Host 設定"
+  zh-CN: "正在读取 Rust Host 设置"
+  ja: "Rust Host の設定を読み込み中"
+"Loading…":
+  en: "Loading…"
+  zh-TW: "載入中…"
+  zh-CN: "加载中…"
+  ja: "読み込み中…"
+"Local editor settings changed; refresh before checking":
+  en: "Local editor settings changed; refresh before checking"
+  zh-TW: "本機編輯器設定已變更，檢查前請重新整理"
+  zh-CN: "本地编辑器设置已更改，检查前请刷新"
+  ja: "ローカルのエディター設定が変更されました。確認する前に更新してください"
+"Local external editor settings changed; reopen Settings":
+  en: "Local external editor settings changed; reopen Settings"
+  zh-TW: "本機外部編輯器設定已變更，請重新開啟設定"
+  zh-CN: "本地外部编辑器设置已更改，请重新打开设置"
+  ja: "ローカルの外部エディター設定が変更されました。設定を開き直してください"
+"Local external editor settings changed; reopen Settings and retry":
+  en: "Local external editor settings changed; reopen Settings and retry"
+  zh-TW: "本機外部編輯器設定已變更，請重新開啟設定後再試"
+  zh-CN: "本地外部编辑器设置已更改，请重新打开设置后重试"
+  ja: "ローカルの外部エディター設定が変更されました。設定を開き直して再試行してください"
+"Local Host settings loaded.":
+  en: "Local Host settings loaded."
+  zh-TW: "已載入本機 Host 設定。"
+  zh-CN: "已加载本地 Host 设置。"
+  ja: "ローカル Host の設定を読み込みました。"
+"Local language server enabled; press F12 in its editor":
+  en: "Local language server enabled; press F12 in its editor"
+  zh-TW: "本機語言伺服器已啟用，請在編輯器中按 F12"
+  zh-CN: "本地语言服务器已启用，请在编辑器中按 F12"
+  ja: "ローカル言語サーバーを有効にしました。エディターで F12 を押してください"
+"Local password sign-in requires Classic on this platform.":
+  en: "Local password sign-in requires Classic on this platform."
+  zh-TW: "在此平台上，本機密碼登入需要使用 Classic。"
+  zh-CN: "在此平台上，本地密码登录需要使用 Classic。"
+  ja: "このプラットフォームでのローカルパスワードによるサインインには Classic が必要です。"
+"Local Preferences":
+  en: "Local Preferences"
+  zh-TW: "本機偏好設定"
+  zh-CN: "本地偏好设置"
+  ja: "ローカル設定"
+"Local Runtime Host unavailable.":
+  en: "Local Runtime Host unavailable."
+  zh-TW: "無法使用本機 Runtime Host。"
+  zh-CN: "无法使用本地 Runtime Host。"
+  ja: "ローカルの Runtime Host を利用できません。"
+"Local Whisper":
+  en: "Local Whisper"
+  zh-TW: "本機 Whisper"
+  zh-CN: "本地 Whisper"
+  ja: "ローカル Whisper"
+"Local Whisper capability check failed.":
+  en: "Local Whisper capability check failed."
+  zh-TW: "本機 Whisper 功能檢查失敗。"
+  zh-CN: "本地 Whisper 功能检查失败。"
+  ja: "ローカル Whisper の機能確認に失敗しました。"
+"Log level not saved.":
+  en: "Log level not saved."
+  zh-TW: "記錄層級未儲存。"
+  zh-CN: "日志级别未保存。"
+  ja: "ログレベルは保存されませんでした。"
+"Manage and revoke private cloud accounts and devices using the server administrator CLI.":
+  en: "Manage and revoke private cloud accounts and devices using the server administrator CLI."
+  zh-TW: "請使用伺服器管理 CLI 管理及撤銷私人雲端帳號與裝置。"
+  zh-CN: "请使用服务器管理 CLI 管理及撤销私有云账号与设备。"
+  ja: "プライベートクラウドのアカウントとデバイスの管理と取り消しは、サーバー管理者用 CLI で行います。"
+"Max":
+  en: "Max"
+  zh-TW: "最高"
+  zh-CN: "最大"
+  ja: "最大"
+"Maximum time allowed for one AI Assist job.":
+  en: "Maximum time allowed for one AI Assist job."
+  zh-TW: "單次 AI Assist 工作允許的最長時間。"
+  zh-CN: "单次 AI Assist 任务允许的最长时间。"
+  ja: "1 回の AI Assist ジョブに許可する最長時間です。"
+"MCP awaiting discovery":
+  en: "MCP awaiting discovery"
+  zh-TW: "MCP 等待工具探索"
+  zh-CN: "MCP 等待工具发现"
+  ja: "MCP ツール検出待ち"
+"MCP connected":
+  en: "MCP connected"
+  zh-TW: "MCP 已連線"
+  zh-CN: "MCP 已连接"
+  ja: "MCP 接続済み"
+"MCP disabled":
+  en: "MCP disabled"
+  zh-TW: "MCP 未啟用"
+  zh-CN: "MCP 未启用"
+  ja: "MCP 無効"
+"MCP disconnected":
+  en: "MCP disconnected"
+  zh-TW: "MCP 已斷線"
+  zh-CN: "MCP 已断开"
+  ja: "MCP 切断済み"
+"MCP not registered":
+  en: "MCP not registered"
+  zh-TW: "MCP 未註冊"
+  zh-CN: "MCP 未注册"
+  ja: "MCP 未登録"
+"MCP unavailable":
+  en: "MCP unavailable"
+  zh-TW: "MCP 無法使用"
+  zh-CN: "MCP 不可用"
+  ja: "MCP 利用不可"
+"MCP unsupported":
+  en: "MCP unsupported"
+  zh-TW: "MCP 不支援"
+  zh-CN: "MCP 不支持"
+  ja: "MCP 未対応"
+"Microphone recording is not supported on this platform yet.":
+  en: "Microphone recording is not supported on this platform yet."
+  zh-TW: "此平台尚不支援麥克風錄音。"
+  zh-CN: "此平台尚不支持麦克风录音。"
+  ja: "このプラットフォームではマイク録音はまだ利用できません。"
+"Microphone unavailable, recording too short, or recording cancelled.":
+  en: "Microphone unavailable, recording too short, or recording cancelled."
+  zh-TW: "無法使用麥克風、錄音過短或已取消錄音。"
+  zh-CN: "无法使用麦克风、录音过短或已取消录音。"
+  ja: "マイクを利用できないか、録音が短すぎるか、キャンセルされました。"
+"Model":
+  en: "Model"
+  zh-TW: "模型"
+  zh-CN: "模型"
+  ja: "モデル"
+"Model checksum or installation verification failed.":
+  en: "Model checksum or installation verification failed."
+  zh-TW: "模型檢查碼或安裝驗證失敗。"
+  zh-CN: "模型校验和或安装验证失败。"
+  ja: "モデルのチェックサムまたはインストールの検証に失敗しました。"
+"Model did not pass the synthetic generation test":
+  en: "Model did not pass the synthetic generation test"
+  zh-TW: "模型未通過合成生成測試"
+  zh-CN: "模型未通过合成生成测试"
+  ja: "モデルが合成生成テストに合格しませんでした"
+"Model file verification failed. Choose Repair to download it again.":
+  en: "Model file verification failed. Choose Repair to download it again."
+  zh-TW: "模型檔案驗證失敗。請選擇「修復」重新下載。"
+  zh-CN: "模型文件验证失败。请选择“修复”重新下载。"
+  ja: "モデルファイルの検証に失敗しました。「修復」を選んで再ダウンロードしてください。"
+"Model ID":
+  en: "Model ID"
+  zh-TW: "模型 ID"
+  zh-CN: "模型 ID"
+  ja: "モデル ID"
+"Model ID. Leave blank for the provider default.":
+  en: "Model ID. Leave blank for the provider default."
+  zh-TW: "模型 ID。留空則使用供應商預設值。"
+  zh-CN: "模型 ID。留空则使用提供商默认值。"
+  ja: "モデル ID。空欄の場合はプロバイダーの既定値を使います。"
+"Model override. Leave blank to inherit.":
+  en: "Model override. Leave blank to inherit."
+  zh-TW: "模型覆寫。留空則繼承。"
+  zh-CN: "模型覆盖。留空则继承。"
+  ja: "モデルの上書き。空欄の場合は継承します。"
+"Model request failed; check the selected model":
+  en: "Model request failed; check the selected model"
+  zh-TW: "模型請求失敗，請檢查選擇的模型"
+  zh-CN: "模型请求失败，请检查所选模型"
+  ja: "モデルへのリクエストに失敗しました。選択したモデルを確認してください"
+"Model storage is unavailable.":
+  en: "Model storage is unavailable."
+  zh-TW: "無法使用模型儲存空間。"
+  zh-CN: "无法使用模型存储。"
+  ja: "モデルの保存場所を利用できません。"
+"Model test failed; check compatible Host, CLI and Agent configuration":
+  en: "Model test failed; check compatible Host, CLI and Agent configuration"
+  zh-TW: "模型測試失敗，請檢查 Host、CLI 與 Agent 設定"
+  zh-CN: "模型测试失败，请检查 Host、CLI 与 Agent 配置"
+  ja: "モデルのテストに失敗しました。Host、CLI、Agent の設定を確認してください"
+"Model test timed out":
+  en: "Model test timed out"
+  zh-TW: "模型測試逾時"
+  zh-CN: "模型测试超时"
+  ja: "モデルのテストがタイムアウトしました"
+"Model used by the selected agent.":
+  en: "Model used by the selected agent."
+  zh-TW: "所選 Agent 使用的模型。"
+  zh-CN: "所选 Agent 使用的模型。"
+  ja: "選択した Agent が使用するモデルです。"
+"Name new agent conversations from their first prompt or recent context.":
+  en: "Name new agent conversations from their first prompt or recent context."
+  zh-TW: "依第一個提示詞或近期 Context 為新的 Agent 對話命名。"
+  zh-CN: "按第一个提示词或近期 Context 为新的 Agent 对话命名。"
+  ja: "最初のプロンプトや直近の Context をもとに、新しい Agent の会話に名前を付けます。"
+"Native settings storage unavailable":
+  en: "Native settings storage unavailable"
+  zh-TW: "Native 設定儲存空間無法使用"
+  zh-CN: "Native 设置存储空间不可用"
+  ja: "Native 設定ストレージを利用できません"
+"Next":
+  en: "Next"
+  zh-TW: "下一步"
+  zh-CN: "下一步"
+  ja: "次へ"
+"Next Start":
+  en: "Next Start"
+  zh-TW: "下次啟動"
+  zh-CN: "下次启动"
+  ja: "次回起動時"
+"Next startup engine":
+  en: "Next startup engine"
+  zh-TW: "下次啟動的引擎"
+  zh-CN: "下次启动的引擎"
+  ja: "次回起動時のエンジン"
+"No AI Assist change":
+  en: "No AI Assist change"
+  zh-TW: "AI Assist 沒有變更"
+  zh-CN: "AI Assist 没有更改"
+  ja: "AI Assist に変更はありません"
+"No Classic language settings found":
+  en: "No Classic language settings found"
+  zh-TW: "找不到 Classic 語言設定"
+  zh-CN: "找不到 Classic 语言设置"
+  ja: "Classic の言語設定が見つかりません"
+"No Git repository":
+  en: "No Git repository"
+  zh-TW: "沒有 Git 儲存庫"
+  zh-CN: "没有 Git 仓库"
+  ja: "Git リポジトリがありません"
+"No release for this platform was found.":
+  en: "No release for this platform was found."
+  zh-TW: "找不到適用於此平台的版本。"
+  zh-CN: "找不到适用于此平台的版本。"
+  ja: "このプラットフォーム向けのリリースが見つかりません。"
+"No settings found.":
+  en: "No settings found."
+  zh-TW: "找不到設定。"
+  zh-CN: "未找到设置。"
+  ja: "設定が見つかりません。"
+"No shared revisions yet.":
+  en: "No shared revisions yet."
+  zh-TW: "尚無共用版本。"
+  zh-CN: "尚无共享版本。"
+  ja: "共有リビジョンはまだありません。"
+"No supported executable found. Enter the path manually.":
+  en: "No supported executable found. Enter the path manually."
+  zh-TW: "找不到支援的執行檔，請手動輸入路徑。"
+  zh-CN: "找不到支持的可执行文件，请手动输入路径。"
+  ja: "対応する実行ファイルが見つかりません。パスを手動で入力してください。"
+"No supported GitHub origin remotes.":
+  en: "No supported GitHub origin remotes."
+  zh-TW: "沒有支援的 GitHub origin 遠端。"
+  zh-CN: "没有支持的 GitHub origin 远程。"
+  ja: "対応する GitHub の origin リモートがありません。"
+"No supported remote found; check Git remote settings and refresh":
+  en: "No supported remote found; check Git remote settings and refresh"
+  zh-TW: "找不到支援的遠端，請檢查 Git 遠端設定後重新整理"
+  zh-CN: "找不到支持的远程，请检查 Git 远程设置后刷新"
+  ja: "対応するリモートが見つかりません。Git リモートの設定を確認して更新してください"
+"No themes found.":
+  en: "No themes found."
+  zh-TW: "找不到佈景主題。"
+  zh-CN: "找不到主题。"
+  ja: "テーマが見つかりません。"
+"No token is stored. Tokenless local APIs are also supported.":
+  en: "No token is stored. Tokenless local APIs are also supported."
+  zh-TW: "尚未儲存 Token；也支援不需要 Token 的本機 API。"
+  zh-CN: "尚未保存 Token；也支持不需要 Token 的本地 API。"
+  ja: "トークンは保存されていません。トークン不要のローカル API にも対応しています。"
+"Node executable":
+  en: "Node executable"
+  zh-TW: "Node 執行檔"
+  zh-CN: "Node 可执行文件"
+  ja: "Node 実行ファイル"
+"Normal":
+  en: "Normal"
+  zh-TW: "一般"
+  zh-CN: "普通"
+  ja: "標準"
+"Not available":
+  en: "Not available"
+  zh-TW: "尚未提供"
+  zh-CN: "暂不可用"
+  ja: "未対応"
+"Not saved":
+  en: "Not saved"
+  zh-TW: "未儲存"
+  zh-CN: "未保存"
+  ja: "保存されませんでした"
+"Notify for waiting or blocked agents, decision gates, and escalations.":
+  en: "Notify for waiting or blocked agents, decision gates, and escalations."
+  zh-TW: "當 Agent 等待中、受阻、需要決策或升級處理時通知。"
+  zh-CN: "当 Agent 等待中、受阻、需要决策或升级处理时通知。"
+  ja: "Agent の入力待ち、ブロック、判断待ち、エスカレーション時に通知します。"
+"Notify when a terminal session exits or is closed.":
+  en: "Notify when a terminal session exits or is closed."
+  zh-TW: "終端機工作階段結束或關閉時通知。"
+  zh-CN: "终端会话结束或关闭时通知。"
+  ja: "ターミナルセッションが終了または閉じられたときに通知します。"
+"Notify when an agent finishes a turn.":
+  en: "Notify when an agent finishes a turn."
+  zh-TW: "Agent 完成一個回合時通知。"
+  zh-CN: "Agent 完成一个回合时通知。"
+  ja: "Agent が 1 ターンを終えたときに通知します。"
+"Off":
+  en: "Off"
+  zh-TW: "關閉"
+  zh-CN: "关闭"
+  ja: "オフ"
+"Off uses the {command} command from the local command environment.":
+  en: "Off uses the {command} command from the local command environment."
+  zh-TW: "關閉時使用本機命令環境中的 {command} 命令。"
+  zh-CN: "关闭时使用本地命令环境中的 {command} 命令。"
+  ja: "オフの場合はローカルのコマンド環境にある {command} コマンドを使います。"
+"Official Alera sign-in is disabled here. Connect a private server under Private Cloud Server.":
+  en: "Official Alera sign-in is disabled here. Connect a private server under Private Cloud Server."
+  zh-TW: "此處停用官方 Alera 登入。請在「私人雲端伺服器」中連接私人伺服器。"
+  zh-CN: "此处停用官方 Alera 登录。请在“私有云服务器”中连接私有服务器。"
+  ja: "ここでは公式の Alera サインインは無効です。「プライベートクラウドサーバー」でプライベートサーバーに接続してください。"
+"Only the transcript is sent to AI Assist; subscription usage and provider retention may apply.":
+  en: "Only the transcript is sent to AI Assist; subscription usage and provider retention may apply."
+  zh-TW: "只有轉錄文字會傳送給 AI Assist，可能會計入訂閱用量並由供應商保留。"
+  zh-CN: "只有转录文本会发送给 AI Assist，可能会计入订阅用量并由提供商保留。"
+  ja: "AI Assist に送信されるのは文字起こしだけです。サブスクリプションの使用量やプロバイダーでの保持が適用される場合があります。"
+"Open Account":
+  en: "Open Account"
+  zh-TW: "開啟帳號"
+  zh-CN: "打开账号"
+  ja: "アカウントを開く"
+"Open each Alera worktree as a separate {editor} window instead of reusing the last one.":
+  en: "Open each Alera worktree as a separate {editor} window instead of reusing the last one."
+  zh-TW: "每個 Alera 工作樹都在獨立的 {editor} 視窗中開啟，而不重用上一個視窗。"
+  zh-CN: "每个 Alera 工作树都在独立的 {editor} 窗口中打开，而不重用上一个窗口。"
+  ja: "直前のウィンドウを再利用せず、Alera のワークツリーごとに別の {editor} ウィンドウで開きます。"
+"Open GitHub":
+  en: "Open GitHub"
+  zh-TW: "開啟 GitHub"
+  zh-CN: "打开 GitHub"
+  ja: "GitHub を開く"
+"Open the runtime-local automation manager.":
+  en: "Open the runtime-local automation manager."
+  zh-TW: "開啟此執行環境的自動化管理器。"
+  zh-CN: "打开此运行时的自动化管理器。"
+  ja: "このランタイムのオートメーションマネージャーを開きます。"
+"OpenAI-Compatible API":
+  en: "OpenAI-Compatible API"
+  zh-TW: "OpenAI 相容 API"
+  zh-CN: "OpenAI 兼容 API"
+  ja: "OpenAI 互換 API"
+"Opening default microphone…":
+  en: "Opening default microphone…"
+  zh-TW: "正在開啟預設麥克風…"
+  zh-CN: "正在打开默认麦克风…"
+  ja: "既定のマイクを開いています…"
+"Optional Bearer token. It uses the system credential store, with a private 0600 file fallback on Linux, and is never stored in Settings.":
+  en: "Optional Bearer token. It uses the system credential store, with a private 0600 file fallback on Linux, and is never stored in Settings."
+  zh-TW: "選填的 Bearer Token。它使用系統憑證儲存區，在 Linux 上會改用權限為 0600 的私人檔案，絕不會儲存在設定中。"
+  zh-CN: "可选的 Bearer Token。它使用系统凭据存储，在 Linux 上会改用权限为 0600 的私有文件，绝不会保存在设置中。"
+  ja: "任意の Bearer トークンです。システムの認証情報ストアを使い、Linux では権限 0600 のプライベートファイルを代わりに使います。設定には保存されません。"
+"Optional Codex realtime model override. Leave blank to use the subscription default. This Codex API is experimental.":
+  en: "Optional Codex realtime model override. Leave blank to use the subscription default. This Codex API is experimental."
+  zh-TW: "可選擇覆寫 Codex realtime 模型；留空使用訂閱預設值。此 Codex API 為實驗性。"
+  zh-CN: "可选择覆盖 Codex realtime 模型；留空使用订阅默认值。此 Codex API 为实验性。"
+  ja: "Codex realtime モデルの上書き設定（任意）。空欄の場合はサブスクリプションの既定値を使用します。この Codex API は実験的です。"
+"Optional prompt guidance.":
+  en: "Optional prompt guidance."
+  zh-TW: "選用的提示詞指引。"
+  zh-CN: "选用的提示词指引。"
+  ja: "プロンプトへの補足指示（任意）。"
+"Override the global agent for this prompt.":
+  en: "Override the global agent for this prompt."
+  zh-TW: "針對此提示詞覆寫全域 Agent。"
+  zh-CN: "针对此提示词覆盖全局 Agent。"
+  ja: "このプロンプトに限りグローバル Agent を上書きします。"
+"Override the global model for this prompt.":
+  en: "Override the global model for this prompt."
+  zh-TW: "針對此提示詞覆寫全域模型。"
+  zh-CN: "针对此提示词覆盖全局模型。"
+  ja: "このプロンプトに限りグローバルモデルを上書きします。"
+"Override the terminal background color.":
+  en: "Override the terminal background color."
+  zh-TW: "覆寫終端機背景顏色。"
+  zh-CN: "覆盖终端背景颜色。"
+  ja: "ターミナルの背景色を上書きします。"
+"Override the terminal cursor color.":
+  en: "Override the terminal cursor color."
+  zh-TW: "覆寫終端機游標顏色。"
+  zh-CN: "覆盖终端光标颜色。"
+  ja: "ターミナルのカーソル色を上書きします。"
+"Override the terminal selection color.":
+  en: "Override the terminal selection color."
+  zh-TW: "覆寫終端機選取範圍顏色。"
+  zh-CN: "覆盖终端选区颜色。"
+  ja: "ターミナルの選択範囲の色を上書きします。"
+"Override the terminal text color.":
+  en: "Override the terminal text color."
+  zh-TW: "覆寫終端機文字顏色。"
+  zh-CN: "覆盖终端文本颜色。"
+  ja: "ターミナルの文字色を上書きします。"
+"Passed":
+  en: "Passed"
+  zh-TW: "通過"
+  zh-CN: "通过"
+  ja: "合格"
+"Pause was not acknowledged; refresh retained data before retrying.":
+  en: "Pause was not acknowledged; refresh retained data before retrying."
+  zh-TW: "未收到暫停確認，請重新整理保留的資料後再試。"
+  zh-CN: "未收到暂停确认，请刷新保留的数据后重试。"
+  ja: "一時停止を確認できませんでした。保持データを更新してから再試行してください。"
+"Paused; partial data retained.":
+  en: "Paused; partial data retained."
+  zh-TW: "已暫停，部分資料已保留。"
+  zh-CN: "已暂停，部分数据已保留。"
+  ja: "一時停止しました。途中のデータは保持されています。"
+"Pausing download…":
+  en: "Pausing download…"
+  zh-TW: "正在暫停下載…"
+  zh-CN: "正在暂停下载…"
+  ja: "ダウンロードを一時停止中…"
+"Pausing…":
+  en: "Pausing…"
+  zh-TW: "正在暫停…"
+  zh-CN: "正在暂停…"
+  ja: "一時停止中…"
+"Pending upload completed.":
+  en: "Pending upload completed."
+  zh-TW: "待上傳的內容已完成上傳。"
+  zh-CN: "待上传的内容已完成上传。"
+  ja: "保留中のアップロードが完了しました。"
+"PowerShell 7 not found; automatic uses Windows PowerShell or cmd.":
+  en: "PowerShell 7 not found; automatic uses Windows PowerShell or cmd."
+  zh-TW: "找不到 PowerShell 7，自動模式會使用 Windows PowerShell 或 cmd。"
+  zh-CN: "找不到 PowerShell 7，自动模式会使用 Windows PowerShell 或 cmd。"
+  ja: "PowerShell 7 が見つかりません。自動では Windows PowerShell または cmd を使います。"
+"PowerShell path is not UTF-8":
+  en: "PowerShell path is not UTF-8"
+  zh-TW: "PowerShell 路徑不是 UTF-8"
+  zh-CN: "PowerShell 路径不是 UTF-8"
+  ja: "PowerShell のパスが UTF-8 ではありません"
+"PowerShell setting not saved":
+  en: "PowerShell setting not saved"
+  zh-TW: "PowerShell 設定未儲存"
+  zh-CN: "PowerShell 设置未保存"
+  ja: "PowerShell の設定は保存されませんでした"
+"Preferences applied.":
+  en: "Preferences applied."
+  zh-TW: "已套用偏好設定。"
+  zh-CN: "已应用偏好设置。"
+  ja: "設定を適用しました。"
+"Press keys… (Esc to cancel)":
+  en: "Press keys… (Esc to cancel)"
+  zh-TW: "請按下快速鍵…（Esc 取消）"
+  zh-CN: "请按下快捷键…（Esc 取消）"
+  ja: "キーを押してください…（Esc でキャンセル）"
+"Preview":
+  en: "Preview"
+  zh-TW: "預覽"
+  zh-CN: "预览"
+  ja: "プレビュー"
+"Preview Builds":
+  en: "Preview Builds"
+  zh-TW: "預覽版本"
+  zh-CN: "预览版本"
+  ja: "プレビュービルド"
+"Previous":
+  en: "Previous"
+  zh-TW: "上一頁"
+  zh-CN: "上一页"
+  ja: "前へ"
+"Private cloud request failed. Refresh and retry; check the running Host version.":
+  en: "Private cloud request failed. Refresh and retry; check the running Host version."
+  zh-TW: "私人雲端請求失敗。請重新整理後再試，並檢查執行中的 Host 版本。"
+  zh-CN: "私有云请求失败。请刷新后重试，并检查运行中的 Host 版本。"
+  ja: "プライベートクラウドへのリクエストに失敗しました。更新して再試行し、実行中の Host のバージョンを確認してください。"
+"Private preference operation failed. Review again; a pending upload may remain.":
+  en: "Private preference operation failed. Review again; a pending upload may remain."
+  zh-TW: "私人偏好設定操作失敗。請重新檢視，可能仍有待上傳的內容。"
+  zh-CN: "私有偏好设置操作失败。请重新查看，可能仍有待上传的内容。"
+  ja: "プライベート設定の操作に失敗しました。もう一度確認してください。保留中のアップロードが残っている可能性があります。"
+"Private Preference Sync":
+  en: "Private Preference Sync"
+  zh-TW: "私人偏好設定同步"
+  zh-CN: "私有偏好设置同步"
+  ja: "プライベート設定の同期"
+"Processing transcript…":
+  en: "Processing transcript…"
+  zh-TW: "正在處理轉錄文字…"
+  zh-CN: "正在处理转录文本…"
+  ja: "文字起こしを処理中…"
+"Project settings saved.":
+  en: "Project settings saved."
+  zh-TW: "專案設定已儲存。"
+  zh-CN: "项目设置已保存。"
+  ja: "プロジェクトの設定を保存しました。"
+"Provider changed; select a new executable or detected package.":
+  en: "Provider changed; select a new executable or detected package."
+  zh-TW: "提供者已變更，請選擇新的執行檔或偵測到的套件。"
+  zh-CN: "提供者已更改，请选择新的可执行文件或检测到的包。"
+  ja: "プロバイダーが変わりました。新しい実行ファイルまたは検出されたパッケージを選択してください。"
+"Provider default":
+  en: "Provider default"
+  zh-TW: "供應商預設值"
+  zh-CN: "提供商默认值"
+  ja: "プロバイダーの既定値"
+"Push delivery is unavailable on the private server.":
+  en: "Push delivery is unavailable on the private server."
+  zh-TW: "私人伺服器不支援推播。"
+  zh-CN: "私有服务器不支持推送。"
+  ja: "プライベートサーバーではプッシュ配信を利用できません。"
+"Queue Download":
+  en: "Queue Download"
+  zh-TW: "排入下載佇列"
+  zh-CN: "排入下载队列"
+  ja: "ダウンロードをキューに追加"
+"Queued. This download starts when the active transfer finishes.":
+  en: "Queued. This download starts when the active transfer finishes."
+  zh-TW: "已排入佇列；目前的傳輸完成後會開始下載。"
+  zh-CN: "已排入队列；当前的传输完成后会开始下载。"
+  ja: "キューに追加しました。現在の転送が完了するとダウンロードが始まります。"
+"Quit Alera":
+  en: "Quit Alera"
+  zh-TW: "結束 Alera"
+  zh-CN: "退出 Alera"
+  ja: "Alera を終了"
+"Quit and leave Runtime open":
+  en: "Quit and leave Runtime open"
+  zh-TW: "結束並保留 Runtime 執行"
+  zh-CN: "退出并保留 Runtime 运行"
+  ja: "Runtime を残して終了"
+"Read from the installed agent CLI.":
+  en: "Read from the installed agent CLI."
+  zh-TW: "從已安裝的 Agent CLI 讀取。"
+  zh-CN: "从已安装的 Agent CLI 读取。"
+  ja: "インストール済みの Agent CLI から読み取ります。"
+"Read-only":
+  en: "Read-only"
+  zh-TW: "唯讀"
+  zh-CN: "只读"
+  ja: "読み取り専用"
+"Reading Classic language settings (read-only)…":
+  en: "Reading Classic language settings (read-only)…"
+  zh-TW: "正在讀取 Classic 語言設定（唯讀）…"
+  zh-CN: "正在读取 Classic 语言设置（只读）…"
+  ja: "Classic の言語設定を読み取り中（読み取り専用）…"
+"Reading local Host settings…":
+  en: "Reading local Host settings…"
+  zh-TW: "正在讀取本機 Host 設定…"
+  zh-CN: "正在读取本地 Host 设置…"
+  ja: "ローカル Host の設定を読み取り中…"
+"Reading workspace directory…":
+  en: "Reading workspace directory…"
+  zh-TW: "正在讀取工作區目錄…"
+  zh-CN: "正在读取工作区目录…"
+  ja: "ワークスペースのディレクトリを読み取り中…"
+"Realtime Model":
+  en: "Realtime Model"
+  zh-TW: "Realtime 模型"
+  zh-CN: "Realtime 模型"
+  ja: "Realtime モデル"
+"Reasoning":
+  en: "Reasoning"
+  zh-TW: "推理"
+  zh-CN: "推理"
+  ja: "推論"
+"Reasoning effort for models that support it.":
+  en: "Reasoning effort for models that support it."
+  zh-TW: "支援此功能的模型所使用的推理強度。"
+  zh-CN: "支持此功能的模型所使用的推理强度。"
+  ja: "対応しているモデルで使用する推論の深さです。"
+"Reasoning: low, medium, high, xhigh or max. Leave blank to inherit.":
+  en: "Reasoning: low, medium, high, xhigh or max. Leave blank to inherit."
+  zh-TW: "推理：low、medium、high、xhigh 或 max。留空則繼承。"
+  zh-CN: "推理：low、medium、high、xhigh 或 max。留空则继承。"
+  ja: "推論: low、medium、high、xhigh、max。空欄の場合は継承します。"
+"Reasoning: off, on, none, minimal, low, medium, high, xhigh, max or default. Leave blank to inherit.":
+  en: "Reasoning: off, on, none, minimal, low, medium, high, xhigh, max or default. Leave blank to inherit."
+  zh-TW: "推理：off、on、none、minimal、low、medium、high、xhigh、max 或 default。留空則繼承。"
+  zh-CN: "推理：off、on、none、minimal、low、medium、high、xhigh、max 或 default。留空则继承。"
+  ja: "推論: off、on、none、minimal、low、medium、high、xhigh、max、default。空欄の場合は継承します。"
+"Reassign":
+  en: "Reassign"
+  zh-TW: "重新指派"
+  zh-CN: "重新分配"
+  ja: "再割り当て"
+"Record a short sample with the saved configuration.":
+  en: "Record a short sample with the saved configuration."
+  zh-TW: "使用已儲存的設定錄製一段短樣本。"
+  zh-CN: "使用已保存的配置录制一段短样本。"
+  ja: "保存済みの設定で短いサンプルを録音します。"
+"Record locally and transcribe with the selected Whisper model.":
+  en: "Record locally and transcribe with the selected Whisper model."
+  zh-TW: "在本機錄音，並使用所選 Whisper 模型轉錄。"
+  zh-CN: "在本地录音，并使用所选 Whisper 模型转录。"
+  ja: "ローカルで録音し、選択した Whisper モデルで文字起こしします。"
+"Record Test":
+  en: "Record Test"
+  zh-TW: "錄製測試"
+  zh-CN: "录制测试"
+  ja: "テスト録音"
+"Record Without Text Processing":
+  en: "Record Without Text Processing"
+  zh-TW: "錄音但不處理文字"
+  zh-CN: "录音但不处理文本"
+  ja: "テキスト処理なしで録音"
+"Refresh Models":
+  en: "Refresh Models"
+  zh-TW: "重新整理模型"
+  zh-CN: "刷新模型"
+  ja: "モデルを再読み込み"
+"Refreshing…":
+  en: "Refreshing…"
+  zh-TW: "正在重新整理…"
+  zh-CN: "正在刷新…"
+  ja: "更新中…"
+"Relay":
+  en: "Relay"
+  zh-TW: "中繼"
+  zh-CN: "中继"
+  ja: "リレー"
+"Remote or speech processing settings changed; review before recording again.":
+  en: "Remote or speech processing settings changed; review before recording again."
+  zh-TW: "遠端或語音處理設定已變更，再次錄音前請先檢視。"
+  zh-CN: "远程或语音处理设置已更改，再次录音前请先查看。"
+  ja: "リモートまたは音声処理の設定が変更されました。再録音する前に確認してください。"
+"Remote settings are unavailable or changed. Refresh before trying again.":
+  en: "Remote settings are unavailable or changed. Refresh before trying again."
+  zh-TW: "遠端設定無法使用或已變更。請重新整理後再試。"
+  zh-CN: "远程设置无法使用或已更改。请刷新后重试。"
+  ja: "リモート設定を利用できないか、変更されています。更新してから再試行してください。"
+"Removal refused because this model is selected.":
+  en: "Removal refused because this model is selected."
+  zh-TW: "此模型正在使用中，因此拒絕移除。"
+  zh-CN: "此模型正在使用中，因此拒绝移除。"
+  ja: "このモデルは選択中のため削除できません。"
+"Removal refused or incomplete. Refresh before trying again.":
+  en: "Removal refused or incomplete. Refresh before trying again."
+  zh-TW: "移除遭拒或未完成。請重新整理後再試。"
+  zh-CN: "移除被拒绝或未完成。请刷新后重试。"
+  ja: "削除が拒否されたか完了していません。更新してから再試行してください。"
+"Remove Model":
+  en: "Remove Model"
+  zh-TW: "移除模型"
+  zh-CN: "移除模型"
+  ja: "モデルを削除"
+"Remove the saved API token?":
+  en: "Remove the saved API token?"
+  zh-TW: "要移除已儲存的 API Token 嗎？"
+  zh-CN: "要移除已保存的 API Token 吗？"
+  ja: "保存済みの API トークンを削除しますか?"
+"Remove this model and its partial data from this device?":
+  en: "Remove this model and its partial data from this device?"
+  zh-TW: "要從此裝置移除這個模型及其部分資料嗎？"
+  zh-CN: "要从此设备移除此模型及其部分数据吗？"
+  ja: "このモデルと途中のデータをこのデバイスから削除しますか?"
+"Remove Token":
+  en: "Remove Token"
+  zh-TW: "移除 Token"
+  zh-CN: "移除 Token"
+  ja: "トークンを削除"
+"Repair":
+  en: "Repair"
+  zh-TW: "修復"
+  zh-CN: "修复"
+  ja: "修復"
+"Replace Token":
+  en: "Replace Token"
+  zh-TW: "替換 Token"
+  zh-CN: "替换 Token"
+  ja: "トークンを置き換え"
+"Reports unavailable: choose Codex, Claude or Pi. No fallback provider will receive reports.":
+  en: "Reports unavailable: choose Codex, Claude or Pi. No fallback provider will receive reports."
+  zh-TW: "無法使用報告：請選擇 Codex、Claude 或 Pi。不會將報告傳給備援供應商。"
+  zh-CN: "无法使用报告：请选择 Codex、Claude 或 Pi。不会将报告发送给备用提供商。"
+  ja: "レポートを利用できません。Codex、Claude、Pi のいずれかを選択してください。代替プロバイダーにレポートは送信されません。"
+"Resolving changed files…":
+  en: "Resolving changed files…"
+  zh-TW: "正在解析變更的檔案…"
+  zh-CN: "正在解析更改的文件…"
+  ja: "変更されたファイルを解決中…"
+"Resolving default code editor…":
+  en: "Resolving default code editor…"
+  zh-TW: "正在尋找預設程式碼編輯器…"
+  zh-CN: "正在查找默认代码编辑器…"
+  ja: "既定のコードエディターを確認中…"
+"Resolving external editor…":
+  en: "Resolving external editor…"
+  zh-TW: "正在尋找外部編輯器…"
+  zh-CN: "正在查找外部编辑器…"
+  ja: "外部エディターを確認中…"
+"Restart Alera Native to apply.":
+  en: "Restart Alera Native to apply."
+  zh-TW: "重新啟動 Alera Native 後生效。"
+  zh-CN: "重新启动 Alera Native 后生效。"
+  ja: "Alera Native を再起動すると適用されます。"
+"Restart Runtime Host to apply the saved URL before enabling.":
+  en: "Restart Runtime Host to apply the saved URL before enabling."
+  zh-TW: "啟用前請重新啟動 Runtime Host 以套用已儲存的 URL。"
+  zh-CN: "启用前请重启 Runtime Host 以应用已保存的 URL。"
+  ja: "有効にする前に Runtime Host を再起動して、保存済みの URL を適用してください。"
+"Retry Pending Upload":
+  en: "Retry Pending Upload"
+  zh-TW: "重試待上傳項目"
+  zh-CN: "重试待上传项目"
+  ja: "保留中のアップロードを再試行"
+"Review":
+  en: "Review"
+  zh-TW: "檢視"
+  zh-CN: "查看"
+  ja: "確認"
+"Review and apply manually. Commands, prompts, credentials and remote service URLs remain local. The server operator can read shared preferences.":
+  en: "Review and apply manually. Commands, prompts, credentials and remote service URLs remain local. The server operator can read shared preferences."
+  zh-TW: "手動檢視並套用。命令、提示詞、憑證與遠端服務 URL 會留在本機。伺服器營運者可讀取共用的偏好設定。"
+  zh-CN: "手动查看并应用。命令、提示词、凭据与远程服务 URL 会留在本地。服务器运营者可读取共享的偏好设置。"
+  ja: "手動で確認して適用します。コマンド、プロンプト、認証情報、リモートサービスの URL はローカルに残ります。共有された設定はサーバー運営者が読み取れます。"
+"Review Changes":
+  en: "Review Changes"
+  zh-TW: "檢視變更"
+  zh-CN: "查看变更"
+  ja: "変更を確認"
+"Review each entry before enabling.":
+  en: "Review each entry before enabling."
+  zh-TW: "啟用前請檢視每個項目。"
+  zh-CN: "启用前请查看每个条目。"
+  ja: "有効にする前に各項目を確認してください。"
+"Review each entry before enabling. Settings for unsupported languages were left out.":
+  en: "Review each entry before enabling. Settings for unsupported languages were left out."
+  zh-TW: "啟用前請檢視每個項目。已略過不支援語言的設定。"
+  zh-CN: "启用前请查看每个条目。已略过不支持语言的设置。"
+  ja: "有効にする前に各項目を確認してください。未対応の言語の設定は除外されました。"
+"Review Local Preferences":
+  en: "Review Local Preferences"
+  zh-TW: "檢視本機偏好設定"
+  zh-CN: "查看本地偏好设置"
+  ja: "ローカル設定を確認"
+"Review recording destinations":
+  en: "Review recording destinations"
+  zh-TW: "檢視錄音傳送目的地"
+  zh-CN: "查看录音发送目的地"
+  ja: "録音の送信先を確認"
+"Review recording destinations in Test AI Dictation":
+  en: "Review recording destinations in Test AI Dictation"
+  zh-TW: "請在「測試 AI 聽寫」中檢視錄音傳送目的地"
+  zh-CN: "请在“测试 AI 听写”中查看录音发送目的地"
+  ja: "「AI 音声入力をテスト」で録音の送信先を確認してください"
+"Review the differences, then choose how to apply.":
+  en: "Review the differences, then choose how to apply."
+  zh-TW: "檢視差異，然後選擇套用方式。"
+  zh-CN: "查看差异，然后选择应用方式。"
+  ja: "差分を確認してから、適用方法を選択してください。"
+"Review the exact local executable before enabling. It can access your workspace.":
+  en: "Review the exact local executable before enabling. It can access your workspace."
+  zh-TW: "啟用前請確認本機執行檔。它可以存取您的工作區。"
+  zh-CN: "启用前请确认本地可执行文件。它可以访问您的工作区。"
+  ja: "有効にする前にローカルの実行ファイルを確認してください。ワークスペースにアクセスできます。"
+"Review the selected folder and save.":
+  en: "Review the selected folder and save."
+  zh-TW: "檢視選擇的資料夾後儲存。"
+  zh-CN: "查看所选文件夹后保存。"
+  ja: "選択したフォルダーを確認して保存してください。"
+"Reviewing":
+  en: "Reviewing"
+  zh-TW: "正在檢視"
+  zh-CN: "正在查看"
+  ja: "確認中"
+"Runtime Host unavailable":
+  en: "Runtime Host unavailable"
+  zh-TW: "無法使用 Runtime Host"
+  zh-CN: "无法使用 Runtime Host"
+  ja: "Runtime Host を利用できません"
+"Runtime still has work":
+  en: "Runtime still has work"
+  zh-TW: "Runtime 仍有工作進行中"
+  zh-CN: "Runtime 仍有工作进行中"
+  ja: "Runtime でまだ作業が実行中です"
+"Rust Host settings unavailable":
+  en: "Rust Host settings unavailable"
+  zh-TW: "無法取得 Rust Host 設定"
+  zh-CN: "无法获取 Rust Host 设置"
+  ja: "Rust Host の設定を取得できません"
+"Save Alera diagnostics here":
+  en: "Save Alera diagnostics here"
+  zh-TW: "將 Alera 診斷資料儲存於此"
+  zh-CN: "将 Alera 诊断数据保存于此"
+  ja: "Alera の診断情報をここに保存"
+"Save not confirmed":
+  en: "Save not confirmed"
+  zh-TW: "未確認已儲存"
+  zh-CN: "未确认已保存"
+  ja: "保存を確認できませんでした"
+"Save not confirmed. Refresh the Host setting before retrying.":
+  en: "Save not confirmed. Refresh the Host setting before retrying."
+  zh-TW: "未確認已儲存。請重新整理 Host 設定後再試。"
+  zh-CN: "未确认已保存。请刷新 Host 设置后重试。"
+  ja: "保存を確認できませんでした。Host の設定を更新してから再試行してください。"
+"Save Server URL":
+  en: "Save Server URL"
+  zh-TW: "儲存伺服器 URL"
+  zh-CN: "保存服务器 URL"
+  ja: "サーバー URL を保存"
+"Save Token":
+  en: "Save Token"
+  zh-TW: "儲存 Token"
+  zh-CN: "保存 Token"
+  ja: "トークンを保存"
+"Saved dictation language is unavailable.":
+  en: "Saved dictation language is unavailable."
+  zh-TW: "無法使用已儲存的聽寫語言。"
+  zh-CN: "无法使用已保存的听写语言。"
+  ja: "保存済みの音声入力の言語を利用できません。"
+"Saved dictation settings changed; result discarded.":
+  en: "Saved dictation settings changed; result discarded."
+  zh-TW: "已儲存的聽寫設定已變更，結果已捨棄。"
+  zh-CN: "已保存的听写设置已更改，结果已丢弃。"
+  ja: "保存済みの音声入力設定が変更されたため、結果を破棄しました。"
+"Saved dictation settings changed; start a new recording.":
+  en: "Saved dictation settings changed; start a new recording."
+  zh-TW: "已儲存的聽寫設定已變更，請重新錄音。"
+  zh-CN: "已保存的听写设置已更改，请重新录音。"
+  ja: "保存済みの音声入力設定が変更されました。新しく録音してください。"
+"Saved. Applies to new Windows desktop terminals.":
+  en: "Saved. Applies to new Windows desktop terminals."
+  zh-TW: "已儲存。會套用到新的 Windows 桌面終端機。"
+  zh-CN: "已保存。会应用到新的 Windows 桌面终端。"
+  ja: "保存しました。新しい Windows デスクトップターミナルに適用されます。"
+"Saved. Existing workspaces are not moved.":
+  en: "Saved. Existing workspaces are not moved."
+  zh-TW: "已儲存。不會移動現有工作區。"
+  zh-CN: "已保存。不会移动现有工作区。"
+  ja: "保存しました。既存のワークスペースは移動されません。"
+"Saving does not restart PTYs. Individual Ghostty terminals may fall back to Alacritty.":
+  en: "Saving does not restart PTYs. Individual Ghostty terminals may fall back to Alacritty."
+  zh-TW: "儲存不會重新啟動 PTY；個別 Ghostty 終端機可能退回 Alacritty。"
+  zh-CN: "保存不会重新启动 PTY；个别 Ghostty 终端可能回退到 Alacritty。"
+  ja: "保存しても PTY は再起動されません。個別の Ghostty ターミナルは Alacritty にフォールバックすることがあります。"
+"Saving reviewed device-local language server…":
+  en: "Saving reviewed device-local language server…"
+  zh-TW: "正在儲存已檢視的本機語言伺服器…"
+  zh-CN: "正在保存已查看的本地语言服务器…"
+  ja: "確認済みのローカル言語サーバーを保存中…"
+"Saving terminal engine preference...":
+  en: "Saving terminal engine preference..."
+  zh-TW: "正在儲存終端機引擎設定…"
+  zh-CN: "正在保存终端引擎设置…"
+  ja: "ターミナルエンジン設定を保存中…"
+"Saving through Runtime Host…":
+  en: "Saving through Runtime Host…"
+  zh-TW: "正在透過 Runtime Host 儲存…"
+  zh-CN: "正在通过 Runtime Host 保存…"
+  ja: "Runtime Host 経由で保存中…"
+"seconds":
+  en: "seconds"
+  zh-TW: "秒"
+  zh-CN: "秒"
+  ja: "秒"
+"Secure local sign-in dialog unavailable. Sign in using Classic.":
+  en: "Secure local sign-in dialog unavailable. Sign in using Classic."
+  zh-TW: "無法使用安全的本機登入對話框。請使用 Classic 登入。"
+  zh-CN: "无法使用安全的本地登录对话框。请使用 Classic 登录。"
+  ja: "安全なローカルサインイン画面を利用できません。Classic でサインインしてください。"
+"Select a built-in agent.":
+  en: "Select a built-in agent."
+  zh-TW: "請選擇內建 Agent。"
+  zh-CN: "请选择内置 Agent。"
+  ja: "内蔵の Agent を選択してください。"
+"Select a supported local Whisper model in Settings.":
+  en: "Select a supported local Whisper model in Settings."
+  zh-TW: "請在設定中選擇支援的本機 Whisper 模型。"
+  zh-CN: "请在设置中选择支持的本地 Whisper 模型。"
+  ja: "設定で対応しているローカル Whisper モデルを選択してください。"
+"Select a supported reasoning level for Agent Work Reports.":
+  en: "Select a supported reasoning level for Agent Work Reports."
+  zh-TW: "請為 Agent 工作報告選擇支援的推理層級。"
+  zh-CN: "请为 Agent 工作报告选择支持的推理级别。"
+  ja: "Agent 作業レポートで対応している推論レベルを選択してください。"
+"Selected":
+  en: "Selected"
+  zh-TW: "已選取"
+  zh-CN: "已选择"
+  ja: "選択済み"
+"Selected Agent CLI is not installed or its executable path is invalid":
+  en: "Selected Agent CLI is not installed or its executable path is invalid"
+  zh-TW: "選擇的 Agent CLI 未安裝或執行檔路徑無效"
+  zh-CN: "所选 Agent CLI 未安装或可执行文件路径无效"
+  ja: "選択した Agent CLI がインストールされていないか、実行ファイルのパスが無効です"
+"Selected path could not be entered.":
+  en: "Selected path could not be entered."
+  zh-TW: "無法填入選擇的路徑。"
+  zh-CN: "无法填入所选路径。"
+  ja: "選択したパスを入力できませんでした。"
+"Selected path is invalid or not UTF-8.":
+  en: "Selected path is invalid or not UTF-8."
+  zh-TW: "選擇的路徑無效或不是 UTF-8。"
+  zh-CN: "所选路径无效或不是 UTF-8。"
+  ja: "選択したパスが無効か、UTF-8 ではありません。"
+"Selection Color":
+  en: "Selection Color"
+  zh-TW: "選取範圍顏色"
+  zh-CN: "选区颜色"
+  ja: "選択範囲の色"
+"Send completed model replies to Codex, Claude or Pi. Off by default; existing summaries are retained when disabled. Original replies stay in history.":
+  en: "Send completed model replies to Codex, Claude or Pi. Off by default; existing summaries are retained when disabled. Original replies stay in history."
+  zh-TW: "將已完成的模型回覆傳送至 Codex、Claude 或 Pi。預設關閉；停用時保留既有摘要，原始回覆仍保留於歷程。"
+  zh-CN: "将已完成的模型回复发送至 Codex、Claude 或 Pi。默认关闭；停用时保留已有摘要，原始回复仍保留在历史记录中。"
+  ja: "完了したモデルの応答を Codex、Claude、または Pi に送信します。既定では無効です。無効化しても既存の要約は保持され、元の応答は履歴に残ります。"
+"Send recordings to an OpenAI-compatible audio transcription endpoint.":
+  en: "Send recordings to an OpenAI-compatible audio transcription endpoint."
+  zh-TW: "將錄音傳送到 OpenAI 相容的音訊轉錄端點。"
+  zh-CN: "将录音发送到 OpenAI 兼容的音频转录端点。"
+  ja: "録音を OpenAI 互換の音声文字起こしエンドポイントに送信します。"
+"Server":
+  en: "Server"
+  zh-TW: "伺服器"
+  zh-CN: "服务器"
+  ja: "サーバー"
+"Server executable":
+  en: "Server executable"
+  zh-TW: "伺服器執行檔"
+  zh-CN: "服务器可执行文件"
+  ja: "サーバー実行ファイル"
+"Settings are being saved. Try again in a moment.":
+  en: "Settings are being saved. Try again in a moment."
+  zh-TW: "正在儲存設定，請稍候再試。"
+  zh-CN: "正在保存设置，请稍后重试。"
+  ja: "設定を保存中です。少し待ってから再試行してください。"
+"Settings are still loading.":
+  en: "Settings are still loading."
+  zh-TW: "設定仍在載入中。"
+  zh-CN: "设置仍在加载中。"
+  ja: "設定を読み込み中です。"
+"Settings are unavailable.":
+  en: "Settings are unavailable."
+  zh-TW: "無法使用設定。"
+  zh-CN: "无法使用设置。"
+  ja: "設定を利用できません。"
+"Settings are unavailable. Try again after the Runtime Host reconnects.":
+  en: "Settings are unavailable. Try again after the Runtime Host reconnects."
+  zh-TW: "無法使用設定。請在 Runtime Host 重新連線後再試。"
+  zh-CN: "无法使用设置。请在 Runtime Host 重新连接后重试。"
+  ja: "設定を利用できません。Runtime Host の再接続後に再試行してください。"
+"Settings changed; refresh and retry":
+  en: "Settings changed; refresh and retry"
+  zh-TW: "設定已變更，請重新整理後再試"
+  zh-CN: "设置已更改，请刷新后重试"
+  ja: "設定が変更されました。更新して再試行してください"
+"Settings could not be loaded.":
+  en: "Settings could not be loaded."
+  zh-TW: "無法載入設定。"
+  zh-CN: "无法加载设置。"
+  ja: "設定を読み込めませんでした。"
+"Shared":
+  en: "Shared"
+  zh-TW: "共用"
+  zh-CN: "共享"
+  ja: "共有"
+"Shortcut already in use":
+  en: "Shortcut already in use"
+  zh-TW: "快速鍵已被使用"
+  zh-CN: "快捷键已被使用"
+  ja: "このショートカットは使用中です"
+"Sign In with GitHub":
+  en: "Sign In with GitHub"
+  zh-TW: "使用 GitHub 登入"
+  zh-CN: "使用 GitHub 登录"
+  ja: "GitHub でサインイン"
+"Sign In with Google":
+  en: "Sign In with Google"
+  zh-TW: "使用 Google 登入"
+  zh-CN: "使用 Google 登录"
+  ja: "Google でサインイン"
+"Sign In with Local Account":
+  en: "Sign In with Local Account"
+  zh-TW: "使用本機帳號登入"
+  zh-CN: "使用本地账号登录"
+  ja: "ローカルアカウントでサインイン"
+"Sign in with the GitHub CLI to star from here.":
+  en: "Sign in with the GitHub CLI to star from here."
+  zh-TW: "請使用 GitHub CLI 登入，以便在此加星。"
+  zh-CN: "请使用 GitHub CLI 登录，以便在此加星。"
+  ja: "ここからスターを付けるには GitHub CLI でサインインしてください。"
+"Sign Out":
+  en: "Sign Out"
+  zh-TW: "登出"
+  zh-CN: "退出登录"
+  ja: "サインアウト"
+"Signed out":
+  en: "Signed out"
+  zh-TW: "已登出"
+  zh-CN: "已退出登录"
+  ja: "サインアウト済み"
+"Sleep prevention off.":
+  en: "Sleep prevention off."
+  zh-TW: "防止睡眠已關閉。"
+  zh-CN: "防止睡眠已关闭。"
+  ja: "スリープ防止はオフです。"
+"Sleep prevention unavailable":
+  en: "Sleep prevention unavailable"
+  zh-TW: "無法使用防止睡眠"
+  zh-CN: "无法使用防止睡眠"
+  ja: "スリープ防止を利用できません"
+"Some GitHub queries failed. Last known status retained; check gh authentication.":
+  en: "Some GitHub queries failed. Last known status retained; check gh authentication."
+  zh-TW: "部分 GitHub 查詢失敗。已保留上次的狀態，請檢查 gh 驗證。"
+  zh-CN: "部分 GitHub 查询失败。已保留上次的状态，请检查 gh 认证。"
+  ja: "一部の GitHub クエリに失敗しました。直前の状態を保持しています。gh の認証を確認してください。"
+"Some settings could not be reset.":
+  en: "Some settings could not be reset."
+  zh-TW: "部分設定無法重設。"
+  zh-CN: "部分设置无法重置。"
+  ja: "一部の設定をリセットできませんでした。"
+"Speech processing requires a built-in agent; custom commands are not supported.":
+  en: "Speech processing requires a built-in agent; custom commands are not supported."
+  zh-TW: "語音處理需要內建 Agent，不支援自訂命令。"
+  zh-CN: "语音处理需要内置 Agent，不支持自定义命令。"
+  ja: "音声処理には内蔵の Agent が必要です。カスタムコマンドには対応していません。"
+"Speech-to-text model accepted by the configured API.":
+  en: "Speech-to-text model accepted by the configured API."
+  zh-TW: "設定的 API 所接受的語音轉文字模型。"
+  zh-CN: "设置的 API 所接受的语音转文本模型。"
+  ja: "設定した API が受け付ける音声認識モデルです。"
+"Star":
+  en: "Star"
+  zh-TW: "加星"
+  zh-CN: "加星"
+  ja: "スター"
+"Stop Recording":
+  en: "Stop Recording"
+  zh-TW: "停止錄製"
+  zh-CN: "停止录制"
+  ja: "記録を停止"
+"Stopping sends audio to this service, which may retain it.":
+  en: "Stopping sends audio to this service, which may retain it."
+  zh-TW: "停止後會將音訊傳送到此服務，該服務可能會保留音訊。"
+  zh-CN: "停止后会将音频发送到此服务，该服务可能会保留音频。"
+  ja: "停止すると音声がこのサービスに送信され、保持される場合があります。"
+"Stopping the confirmed Runtime Host…":
+  en: "Stopping the confirmed Runtime Host…"
+  zh-TW: "正在停止已確認的 Runtime Host…"
+  zh-CN: "正在停止已确认的 Runtime Host…"
+  ja: "確認済みの Runtime Host を停止中…"
+"Subscription default":
+  en: "Subscription default"
+  zh-TW: "訂閱預設值"
+  zh-CN: "订阅默认值"
+  ja: "サブスクリプションの既定値"
+"Summarize":
+  en: "Summarize"
+  zh-TW: "摘要"
+  zh-CN: "摘要"
+  ja: "要約"
+"System and display sleep prevention active.":
+  en: "System and display sleep prevention active."
+  zh-TW: "正在防止系統與顯示器睡眠。"
+  zh-CN: "正在防止系统与显示器睡眠。"
+  ja: "システムとディスプレイのスリープを防止しています。"
+"System On-Device":
+  en: "System On-Device"
+  zh-TW: "系統裝置端"
+  zh-CN: "系统设备端"
+  ja: "システム（デバイス内）"
+"System Recognition":
+  en: "System Recognition"
+  zh-TW: "系統語音辨識"
+  zh-CN: "系统语音识别"
+  ja: "システムの音声認識"
+"Terminal Ended":
+  en: "Terminal Ended"
+  zh-TW: "終端機已結束"
+  zh-CN: "终端已结束"
+  ja: "ターミナルの終了"
+"Terminal engine preference not confirmed; review the saved choice and retry.":
+  en: "Terminal engine preference not confirmed; review the saved choice and retry."
+  zh-TW: "無法確認引擎設定已儲存，請檢查目前的選擇並重試。"
+  zh-CN: "无法确认引擎设置已保存，请检查当前选择并重试。"
+  ja: "エンジン設定の保存を確認できません。保存済みの選択を確認して再試行してください。"
+"Terminal engine preference saved.":
+  en: "Terminal engine preference saved."
+  zh-TW: "已儲存終端機引擎設定。"
+  zh-CN: "已保存终端引擎设置。"
+  ja: "ターミナルエンジン設定を保存しました。"
+"Terminal engine setting unreadable; using Alacritty.":
+  en: "Terminal engine setting unreadable; using Alacritty."
+  zh-TW: "無法讀取引擎設定，暫時使用 Alacritty。"
+  zh-CN: "无法读取引擎设置，暂时使用 Alacritty。"
+  ja: "エンジン設定を読み込めないため Alacritty を使用します。"
+"Test Again":
+  en: "Test Again"
+  zh-TW: "再次測試"
+  zh-CN: "再次测试"
+  ja: "もう一度テスト"
+"Test cancelled; no transcript saved.":
+  en: "Test cancelled; no transcript saved."
+  zh-TW: "已取消測試，未儲存轉錄文字。"
+  zh-CN: "已取消测试，未保存转录文本。"
+  ja: "テストをキャンセルしました。文字起こしは保存されていません。"
+"Test Model":
+  en: "Test Model"
+  zh-TW: "測試模型"
+  zh-CN: "测试模型"
+  ja: "モデルをテスト"
+"Test recording":
+  en: "Test recording"
+  zh-TW: "測試錄音"
+  zh-CN: "测试录音"
+  ja: "テスト録音中"
+"Test Summary Model":
+  en: "Test Summary Model"
+  zh-TW: "測試摘要模型"
+  zh-CN: "测试摘要模型"
+  ja: "要約モデルをテスト"
+"Test Transcript":
+  en: "Test Transcript"
+  zh-TW: "測試轉錄"
+  zh-CN: "测试转录"
+  ja: "文字起こしをテスト"
+"Test transcript copied.":
+  en: "Test transcript copied."
+  zh-TW: "已複製測試轉錄文字。"
+  zh-CN: "已复制测试转录文本。"
+  ja: "テストの文字起こしをコピーしました。"
+"Testing local Whisper…":
+  en: "Testing local Whisper…"
+  zh-TW: "正在測試本機 Whisper…"
+  zh-CN: "正在测试本地 Whisper…"
+  ja: "ローカル Whisper をテスト中…"
+"Testing remote transcription…":
+  en: "Testing remote transcription…"
+  zh-TW: "正在測試遠端轉錄…"
+  zh-CN: "正在测试远程转录…"
+  ja: "リモート文字起こしをテスト中…"
+"Testing system recognition…":
+  en: "Testing system recognition…"
+  zh-TW: "正在測試系統辨識…"
+  zh-CN: "正在测试系统识别…"
+  ja: "システム認識をテスト中…"
+"Testing…":
+  en: "Testing…"
+  zh-TW: "測試中…"
+  zh-CN: "测试中…"
+  ja: "テスト中…"
+"Thanks for starring Alera":
+  en: "Thanks for starring Alera"
+  zh-TW: "感謝你在 GitHub 為 Alera 加星"
+  zh-CN: "感谢你在 GitHub 为 Alera 加星"
+  ja: "Alera にスターを付けていただきありがとうございます"
+"The change was not confirmed. Refresh before trying again.":
+  en: "The change was not confirmed. Refresh before trying again."
+  zh-TW: "未確認變更。請重新整理後再試。"
+  zh-CN: "未确认更改。请刷新后重试。"
+  ja: "変更を確認できませんでした。更新してから再試行してください。"
+"The existing file needs verification or repair.":
+  en: "The existing file needs verification or repair."
+  zh-TW: "現有檔案需要驗證或修復。"
+  zh-CN: "现有文件需要验证或修复。"
+  ja: "既存のファイルは検証または修復が必要です。"
+"The model download did not finish. Refresh, then resume or repair it.":
+  en: "The model download did not finish. Refresh, then resume or repair it."
+  zh-TW: "模型下載未完成。請重新整理後繼續或修復。"
+  zh-CN: "模型下载未完成。请刷新后继续或修复。"
+  ja: "モデルのダウンロードが完了しませんでした。更新してから再開または修復してください。"
+"The model was not selected because another transfer or change is active. Refresh and try again.":
+  en: "The model was not selected because another transfer or change is active. Refresh and try again."
+  zh-TW: "因為另有傳輸或變更進行中，未選擇此模型。請重新整理後再試。"
+  zh-CN: "因为另有传输或更改进行中，未选择此模型。请刷新后重试。"
+  ja: "別の転送または変更が実行中のため、モデルは選択されませんでした。更新して再試行してください。"
+"The model was verified, but the setting could not be confirmed. Refresh.":
+  en: "The model was verified, but the setting could not be confirmed. Refresh."
+  zh-TW: "模型已驗證，但無法確認設定。請重新整理。"
+  zh-CN: "模型已验证，但无法确认设置。请刷新。"
+  ja: "モデルは検証されましたが、設定を確認できませんでした。更新してください。"
+"The number of days can be changed in Alera Classic.":
+  en: "The number of days can be changed in Alera Classic."
+  zh-TW: "可在 Alera Classic 中變更天數。"
+  zh-CN: "可在 Alera Classic 中更改天数。"
+  ja: "日数は Alera Classic で変更できます。"
+"The platform speech service handles recognition. No Whisper model is required.":
+  en: "The platform speech service handles recognition. No Whisper model is required."
+  zh-TW: "由平台語音服務進行辨識，不需要 Whisper 模型。"
+  zh-CN: "由平台语音服务进行识别，不需要 Whisper 模型。"
+  ja: "認識はプラットフォームの音声サービスが行います。Whisper モデルは不要です。"
+"The running Runtime Host does not offer this option. Update Alera's runtime.":
+  en: "The running Runtime Host does not offer this option. Update Alera's runtime."
+  zh-TW: "執行中的 Runtime Host 不提供此選項。請更新 Alera 的 Runtime。"
+  zh-CN: "运行中的 Runtime Host 不提供此选项。请更新 Alera 的 Runtime。"
+  ja: "実行中の Runtime Host はこのオプションに対応していません。Alera の Runtime を更新してください。"
+"The running runtime still reports crash reporting as on. Update it to keep reports on this device.":
+  en: "The running runtime still reports crash reporting as on. Update it to keep reports on this device."
+  zh-TW: "執行中的 Runtime 仍回報當機回報為開啟。請更新 Runtime，讓報告只留在此裝置。"
+  zh-CN: "运行中的 Runtime 仍报告崩溃报告为开启。请更新 Runtime，让报告只留在此设备。"
+  ja: "実行中の Runtime ではクラッシュレポートが有効のままです。レポートをこのデバイスに留めるには Runtime を更新してください。"
+"The Runtime shutdown outcome could not be confirmed. You may quit without issuing another shutdown, or cancel.":
+  en: "The Runtime shutdown outcome could not be confirmed. You may quit without issuing another shutdown, or cancel."
+  zh-TW: "無法確認 Runtime 的關閉結果。您可以直接結束而不再次關閉 Runtime，或取消。"
+  zh-CN: "无法确认 Runtime 的关闭结果。您可以直接退出而不再次关闭 Runtime，或取消。"
+  ja: "Runtime の停止結果を確認できませんでした。再度停止せずに終了するか、キャンセルできます。"
+"The saved custom command is kept. Edit it in the Classic app.":
+  en: "The saved custom command is kept. Edit it in the Classic app."
+  zh-TW: "已保留儲存的自訂命令。請在 Classic 應用程式中編輯。"
+  zh-CN: "已保留保存的自定义命令。请在 Classic 应用中编辑。"
+  ja: "保存済みのカスタムコマンドは保持されます。Classic アプリで編集してください。"
+"The saved system speech engine is unavailable on this platform.":
+  en: "The saved system speech engine is unavailable on this platform."
+  zh-TW: "已儲存的系統語音引擎不支援此平台。"
+  zh-CN: "已保存的系统语音引擎不支持此平台。"
+  ja: "保存済みのシステム音声エンジンはこのプラットフォームでは利用できません。"
+"The saved token belongs to another API origin. Replace it before transcribing.":
+  en: "The saved token belongs to another API origin. Replace it before transcribing."
+  zh-TW: "已儲存的 Token 屬於另一個 API origin；轉錄前請先替換。"
+  zh-CN: "已保存的 Token 属于另一个 API origin；转录前请先替换。"
+  ja: "保存済みのトークンは別の API オリジンのものです。文字起こしの前に置き換えてください。"
+"The selected speech engine is unavailable on this platform.":
+  en: "The selected speech engine is unavailable on this platform."
+  zh-TW: "所選的語音引擎不支援此平台。"
+  zh-CN: "所选的语音引擎不支持此平台。"
+  ja: "選択した音声エンジンはこのプラットフォームでは利用できません。"
+"The setting could not be confirmed:":
+  en: "The setting could not be confirmed:"
+  zh-TW: "無法確認設定："
+  zh-CN: "无法确认设置："
+  ja: "設定を確認できませんでした:"
+"The setting was not saved:":
+  en: "The setting was not saved:"
+  zh-TW: "設定未儲存："
+  zh-CN: "设置未保存："
+  ja: "設定は保存されませんでした:"
+"The star could not be confirmed. Check again before retrying.":
+  en: "The star could not be confirmed. Check again before retrying."
+  zh-TW: "無法確認加星。請重新檢查後再試。"
+  zh-CN: "无法确认加星。请重新检查后重试。"
+  ja: "スターを確認できませんでした。もう一度確認してから再試行してください。"
+"The system credential store is unavailable.":
+  en: "The system credential store is unavailable."
+  zh-TW: "無法使用系統憑證儲存區。"
+  zh-CN: "无法使用系统凭据存储。"
+  ja: "システムの認証情報ストアを利用できません。"
+"The token was not changed because settings changed. Refresh before trying again.":
+  en: "The token was not changed because settings changed. Refresh before trying again."
+  zh-TW: "因設定已變更，Token 未更改。請重新整理後再試。"
+  zh-CN: "因设置已更改，Token 未更改。请刷新后重试。"
+  ja: "設定が変更されたため、トークンは変更されませんでした。更新してから再試行してください。"
+"The UI override was removed.":
+  en: "The UI override was removed."
+  zh-TW: "已移除 UI 覆寫。"
+  zh-CN: "已移除 UI 覆盖。"
+  ja: "UI の上書きを削除しました。"
+"These settings changed elsewhere. Undo your changes before saving.":
+  en: "These settings changed elsewhere. Undo your changes before saving."
+  zh-TW: "這些設定已在其他地方變更。儲存前請先復原您的變更。"
+  zh-CN: "这些设置已在其他地方更改。保存前请先撤销您的更改。"
+  ja: "これらの設定は別の場所で変更されました。保存する前に変更を元に戻してください。"
+"This agent has no model list command. Enter an exact model ID or use its default.":
+  en: "This agent has no model list command. Enter an exact model ID or use its default."
+  zh-TW: "此 Agent 沒有列出模型的命令。請輸入確切的模型 ID 或使用預設值。"
+  zh-CN: "此 Agent 没有列出模型的命令。请输入准确的模型 ID 或使用默认值。"
+  ja: "この Agent にはモデル一覧のコマンドがありません。正確なモデル ID を入力するか、既定値を使ってください。"
+"This prompt needs a read-only agent, so Codex is used until you choose one.":
+  en: "This prompt needs a read-only agent, so Codex is used until you choose one."
+  zh-TW: "此提示需要唯讀 Agent，因此在您選擇之前會使用 Codex。"
+  zh-CN: "此提示需要只读 Agent，因此在您选择之前会使用 Codex。"
+  ja: "このプロンプトには読み取り専用の Agent が必要なため、選択するまで Codex を使います。"
+"This stars leynier/alera with your GitHub CLI account.":
+  en: "This stars leynier/alera with your GitHub CLI account."
+  zh-TW: "這會使用您的 GitHub CLI 帳號為 leynier/alera 加星。"
+  zh-CN: "这会使用您的 GitHub CLI 账号为 leynier/alera 加星。"
+  ja: "GitHub CLI のアカウントで leynier/alera にスターを付けます。"
+"This text is too long to edit here. Edit it in the Classic app.":
+  en: "This text is too long to edit here. Edit it in the Classic app."
+  zh-TW: "此文字過長，無法在此編輯。請在 Classic 應用程式中編輯。"
+  zh-CN: "此文本过长，无法在此编辑。请在 Classic 应用中编辑。"
+  ja: "このテキストは長すぎるため、ここでは編集できません。Classic アプリで編集してください。"
+"This value is not valid.":
+  en: "This value is not valid."
+  zh-TW: "此值無效。"
+  zh-CN: "此值无效。"
+  ja: "この値は無効です。"
+"Timeout (10 to 600 seconds)":
+  en: "Timeout (10 to 600 seconds)"
+  zh-TW: "逾時（10 到 600 秒）"
+  zh-CN: "超时（10 到 600 秒）"
+  ja: "タイムアウト（10 から 600 秒）"
+"Timeout in seconds":
+  en: "Timeout in seconds"
+  zh-TW: "逾時（秒）"
+  zh-CN: "超时（秒）"
+  ja: "タイムアウト（秒）"
+"UI preview only · controls are not connected to settings":
+  en: "UI preview only · controls are not connected to settings"
+  zh-TW: "僅預覽介面 · 控制項尚未連接設定功能"
+  zh-CN: "仅预览界面 · 控件尚未连接设置功能"
+  ja: "UI プレビューのみ · 設定への連携は未実装です"
+"Unassigned":
+  en: "Unassigned"
+  zh-TW: "未指派"
+  zh-CN: "未分配"
+  ja: "未割り当て"
+"Underline":
+  en: "Underline"
+  zh-TW: "底線"
+  zh-CN: "下划线"
+  ja: "下線"
+"Unexpected provider authorization URL":
+  en: "Unexpected provider authorization URL"
+  zh-TW: "供應商授權 URL 不符預期"
+  zh-CN: "提供商授权 URL 不符合预期"
+  ja: "プロバイダーの認可 URL が想定と異なります"
+"Update Alera's runtime to download models.":
+  en: "Update Alera's runtime to download models."
+  zh-TW: "請更新 Alera 的 Runtime 以下載模型。"
+  zh-CN: "请更新 Alera 的 Runtime 以下载模型。"
+  ja: "モデルをダウンロードするには Alera の Runtime を更新してください。"
+"Update available:":
+  en: "Update available:"
+  zh-TW: "有可用更新："
+  zh-CN: "有可用更新："
+  ja: "アップデートがあります:"
+"Update checks are not available on this device.":
+  en: "Update checks are not available on this device."
+  zh-TW: "此裝置無法檢查更新。"
+  zh-CN: "此设备无法检查更新。"
+  ja: "このデバイスではアップデートを確認できません。"
+"Update Runtime CLI with local-whisper support.":
+  en: "Update Runtime CLI with local-whisper support."
+  zh-TW: "請更新支援 local-whisper 的 Runtime CLI。"
+  zh-CN: "请更新支持 local-whisper 的 Runtime CLI。"
+  ja: "local-whisper に対応した Runtime CLI に更新してください。"
+"Upload configuration":
+  en: "Upload configuration"
+  zh-TW: "上傳設定"
+  zh-CN: "上传设置"
+  ja: "設定をアップロード"
+"Use":
+  en: "Use"
+  zh-TW: "使用"
+  zh-CN: "使用"
+  ja: "使用"
+"Use a modifier and a supported key, or F1-F12":
+  en: "Use a modifier and a supported key, or F1-F12"
+  zh-TW: "請使用修飾鍵加上支援的按鍵，或 F1-F12"
+  zh-CN: "请使用修饰键加上支持的按键，或 F1-F12"
+  ja: "修飾キーと対応するキー、または F1-F12 を使ってください"
+"Use as workspace directory":
+  en: "Use as workspace directory"
+  zh-TW: "作為工作區目錄使用"
+  zh-CN: "用作工作区目录"
+  ja: "ワークスペースのディレクトリとして使用"
+"Use Automatic":
+  en: "Use Automatic"
+  zh-TW: "使用自動"
+  zh-CN: "使用自动"
+  ja: "自動を使用"
+"Use Model":
+  en: "Use Model"
+  zh-TW: "使用模型"
+  zh-CN: "使用模型"
+  ja: "このモデルを使用"
+"Use one directory name without slashes, spaces at the ends or control characters":
+  en: "Use one directory name without slashes, spaces at the ends or control characters"
+  zh-TW: "請使用一個目錄名稱，不可包含斜線、頭尾空格或控制字元"
+  zh-CN: "请使用一个目录名称，不可包含斜杠、首尾空格或控制字符"
+  ja: "スラッシュ、前後の空白、制御文字を含まないディレクトリ名を 1 つ指定してください"
+"Use Stop or Cancel at the top of Settings.":
+  en: "Use Stop or Cancel at the top of Settings."
+  zh-TW: "請使用設定頂部的「停止」或「取消」。"
+  zh-CN: "请使用设置顶部的“停止”或“取消”。"
+  ja: "設定の上部にある「停止」または「キャンセル」を使ってください。"
+"Use the experimental Codex app-server realtime API with your Codex subscription.":
+  en: "Use the experimental Codex app-server realtime API with your Codex subscription."
+  zh-TW: "使用 Codex 訂閱搭配實驗性的 Codex app-server realtime API。"
+  zh-CN: "使用 Codex 订阅搭配实验性的 Codex app-server realtime API。"
+  ja: "Codex サブスクリプションで、実験的な Codex app-server realtime API を使用します。"
+"Use the platform recognizer only when it guarantees offline processing.":
+  en: "Use the platform recognizer only when it guarantees offline processing."
+  zh-TW: "僅在平台辨識器保證離線處理時使用。"
+  zh-CN: "仅在平台识别器保证离线处理时使用。"
+  ja: "オフライン処理が保証されている場合にのみ、プラットフォームの認識エンジンを使用します。"
+"Use the platform speech service, which may process audio online.":
+  en: "Use the platform speech service, which may process audio online."
+  zh-TW: "使用平台語音服務；音訊可能在線上處理。"
+  zh-CN: "使用平台语音服务；音频可能会在线处理。"
+  ja: "プラットフォームの音声サービスを使用します。音声がオンラインで処理される場合があります。"
+"Validating and saving local shell preference…":
+  en: "Validating and saving local shell preference…"
+  zh-TW: "正在驗證並儲存本機 Shell 偏好設定…"
+  zh-CN: "正在验证并保存本地 Shell 偏好设置…"
+  ja: "ローカルシェルの設定を検証して保存中…"
+"Verbose":
+  en: "Verbose"
+  zh-TW: "詳細"
+  zh-CN: "详细"
+  ja: "詳細"
+"Verify the saved agent, login and model through Runtime Host using a synthetic prompt. Uses model quota but sends no work reports.":
+  en: "Verify the saved agent, login and model through Runtime Host using a synthetic prompt. Uses model quota but sends no work reports."
+  zh-TW: "透過 Runtime Host 以合成提示驗證已儲存的 Agent、登入與模型。會使用模型額度，但不會傳送工作報告。"
+  zh-CN: "通过 Runtime Host 以合成提示验证已保存的 Agent、登录与模型。会使用模型额度，但不会发送工作报告。"
+  ja: "合成プロンプトを使い、保存済みの Agent、ログイン、モデルを Runtime Host 経由で検証します。モデルの利用枠を消費しますが、作業レポートは送信しません。"
+"Verifying downloaded model...":
+  en: "Verifying downloaded model..."
+  zh-TW: "正在驗證下載的模型…"
+  zh-CN: "正在验证下载的模型…"
+  ja: "ダウンロードしたモデルを検証しています…"
+"Verifying {model} with SHA-256…":
+  en: "Verifying {model} with SHA-256…"
+  zh-TW: "正在以 SHA-256 驗證 {model}…"
+  zh-CN: "正在用 SHA-256 验证 {model}…"
+  ja: "{model} を SHA-256 で検証中…"
+"Warnings":
+  en: "Warnings"
+  zh-TW: "警告"
+  zh-CN: "警告"
+  ja: "警告"
+"Windows did not accept a PR notification.":
+  en: "Windows did not accept a PR notification."
+  zh-TW: "Windows 未接受 PR 通知。"
+  zh-CN: "Windows 未接受 PR 通知。"
+  ja: "Windows が PR 通知を受け付けませんでした。"
+"Windows uses an .exe file or a detected npm package through Node. Batch scripts are never run.":
+  en: "Windows uses an .exe file or a detected npm package through Node. Batch scripts are never run."
+  zh-TW: "Windows 使用 .exe 檔案，或透過 Node 執行偵測到的 npm 套件。絕不會執行批次檔。"
+  zh-CN: "Windows 使用 .exe 文件，或通过 Node 运行检测到的 npm 包。绝不会运行批处理脚本。"
+  ja: "Windows では .exe ファイル、または検出された npm パッケージを Node 経由で使います。バッチスクリプトは実行されません。"
+"Workspace changed; detect again.":
+  en: "Workspace changed; detect again."
+  zh-TW: "工作區已變更，請重新偵測。"
+  zh-CN: "工作区已更改，请重新检测。"
+  ja: "ワークスペースが変わりました。もう一度検出してください。"
+"Workspace directory unavailable; refresh to try again.":
+  en: "Workspace directory unavailable; refresh to try again."
+  zh-TW: "無法使用工作區目錄，請重新整理後再試。"
+  zh-CN: "无法使用工作区目录，请刷新后重试。"
+  ja: "ワークスペースのディレクトリを利用できません。更新して再試行してください。"
+"Workspace directory unchanged.":
+  en: "Workspace directory unchanged."
+  zh-TW: "工作區目錄未變更。"
+  zh-CN: "工作区目录未更改。"
+  ja: "ワークスペースのディレクトリに変更はありません。"
+"Workspace directory write not confirmed":
+  en: "Workspace directory write not confirmed"
+  zh-TW: "未確認工作區目錄已寫入"
+  zh-CN: "未确认工作区目录已写入"
+  ja: "ワークスペースのディレクトリの書き込みを確認できませんでした"
+"Workspace selection or archive policy changed":
+  en: "Workspace selection or archive policy changed"
+  zh-TW: "工作區選取或封存原則已變更"
+  zh-CN: "工作区选择或归档策略已更改"
+  ja: "ワークスペースの選択またはアーカイブ方針が変更されました"
+"Your Alera identity protects cloud delivery and stays optional for local features.":
+  en: "Your Alera identity protects cloud delivery and stays optional for local features."
+  zh-TW: "你的 Alera 身分可保護雲端傳送，本機功能仍可不登入使用。"
+  zh-CN: "你的 Alera 身份可保护云端发送，本地功能仍可不登录使用。"
+  ja: "Alera のアイデンティティはクラウド配信を保護します。ローカル機能の利用には必須ではありません。"
+"Your test transcription appears here":
+  en: "Your test transcription appears here"
+  zh-TW: "測試轉錄結果會顯示在這裡"
+  zh-CN: "测试转录结果会显示在这里"
+  ja: "テストの文字起こし結果がここに表示されます"
+"{editor} Executable":
+  en: "{editor} Executable"
+  zh-TW: "{editor} 執行檔"
+  zh-CN: "{editor} 可执行文件"
+  ja: "{editor} 実行ファイル"
+"{model} downloaded and SHA-256 verified. Choose Use Model to select it.":
+  en: "{model} downloaded and SHA-256 verified. Choose Use Model to select it."
+  zh-TW: "{model} 已下載並通過 SHA-256 驗證。請選擇「使用模型」以選用。"
+  zh-CN: "{model} 已下载并通过 SHA-256 验证。请选择“使用模型”以选用。"
+  ja: "{model} をダウンロードし、SHA-256 で検証しました。「モデルを使用」で選択できます。"
+"{model} removed.":
+  en: "{model} removed."
+  zh-TW: "已移除 {model}。"
+  zh-CN: "已移除 {model}。"
+  ja: "{model} を削除しました。"
+"{model} verified and selected.":
+  en: "{model} verified and selected."
+  zh-TW: "{model} 已驗證並選用。"
+  zh-CN: "{model} 已验证并选用。"
+  ja: "{model} を検証して選択しました。"
+"{shortcut} is assigned to \"{owner}\". Reassign it to \"{target}\"?":
+  en: "{shortcut} is assigned to \"{owner}\". Reassign it to \"{target}\"?"
+  zh-TW: "{shortcut} 已指派給「{owner}」。要改指派給「{target}」嗎？"
+  zh-CN: "{shortcut} 已分配给“{owner}”。要改分配给“{target}”吗？"
+  ja: "{shortcut} は「{owner}」に割り当てられています。「{target}」に割り当て直しますか?"

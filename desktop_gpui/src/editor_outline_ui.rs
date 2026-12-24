@@ -1,5 +1,6 @@
 //! Native document outline using the existing Kit Tree-sitter grammar registry.
 //! The outline is a read-only snapshot of the active unsaved document.
+use alera_gpui_desktop::native_i18n::tr;
 use super::*;
 use gpui_kit::component::{highlighter::SyntaxHighlighter, input::Rope};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -307,6 +308,7 @@ impl NativeEditor {
         let result = self.outline.result.clone();
         let request = self.outline.request.clone();
         let count = result.as_ref().map_or(0, |r| r.symbols.len());
+        let locale = self.locale;
         let message = match result.as_ref() {
             None => "Loading symbols...",
             Some(r) if !r.supported => "Outline unavailable for this file type",
@@ -315,7 +317,7 @@ impl NativeEditor {
         };
         let mut panel = div()
             .id("editor-outline")
-            .w(px(220.))
+            .w(px(280.))
             .max_w(relative(0.45))
             .min_h_0()
             .flex_shrink_0()
@@ -329,9 +331,11 @@ impl NativeEditor {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .px_2()
-                    .py_1()
-                    .child(div().flex_1().min_w_0().text_sm().child("Outline"))
+                    .h(px(alera_gpui_desktop::visual_tokens::SECTION_HEADER_HEIGHT))
+                    .px_3()
+                    .border_b_1()
+                    .border_color(rgb(alera_gpui_desktop::visual_tokens::BORDER))
+                    .child(div().flex_1().min_w_0().text_sm().child(tr(locale, "Outline")))
                     .child(
                         div()
                             .text_xs()
@@ -342,13 +346,13 @@ impl NativeEditor {
                         icon_button(
                             "editor-outline-refresh",
                             UiIcon::Refresh,
-                            "Refresh Outline",
+                            tr(locale, "Refresh Outline"),
                             false,
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.refresh_outline(cx))),
                     )
                     .child(
-                        icon_button("editor-outline-close", UiIcon::Close, "Hide Outline", false)
+                        icon_button("editor-outline-close", UiIcon::Close, tr(locale, "Hide Outline"), false)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.toggle_outline(&ToggleOutline, window, cx)
                             })),
@@ -360,7 +364,7 @@ impl NativeEditor {
                     .p_3()
                     .text_xs()
                     .text_color(rgb(MUTED_TEXT))
-                    .child(message),
+                    .child(if message.is_empty() { String::new() } else { tr(locale, message) }),
             );
         } else if let (Some(result), Some(request)) = (result, request) {
             if result.truncated {
@@ -370,7 +374,7 @@ impl NativeEditor {
                         .py_1()
                         .text_xs()
                         .text_color(rgb(MUTED_TEXT))
-                        .child("Showing the first 1000 symbols"),
+                        .child(tr(locale, "Showing the first 1000 symbols")),
                 );
             }
             panel = panel.child(

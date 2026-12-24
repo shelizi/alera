@@ -41,45 +41,42 @@ impl Workbench {
     pub(super) fn render_native_updates(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let state = &self.native_updates_ui;
         let allowed = native_updates::supported() && !native_updates::network_disabled();
+        let locale = self.settings_menu_locale;
         let status = if !allowed {
-            "Online preview checks are disabled or not supported on this platform.".to_owned()
+            tr(locale, "Update checks are not available on this device.").to_string()
         } else if state.busy {
-            "Checking GitHub for completed Native previews…".to_owned()
+            tr(locale, "Checking for updates...").to_string()
         } else if state.failed {
-            "Could not check GitHub. Retry, or open the release page manually.".to_owned()
+            tr(locale, "Could not check for updates. Try again, or open GitHub Releases.").to_string()
         } else {
             match &state.result {
-                None => "Check for manually downloadable GPUI previews.".into(),
-                Some(CheckResult::NoPreview) => "No completed Windows x64 GPUI preview with a checksum was found among the latest 20 public GitHub releases. Private final-link packages and CI artifacts are separate.".into(),
-                Some(CheckResult::Same(release)) => format!("A published preview matches this build version: {}.", release.version),
-                Some(CheckResult::Newer(release)) => format!("GPUI preview {} is available for manual download.", release.version),
-                Some(CheckResult::Different(release)) => format!("Published GPUI preview: {}. Cannot determine whether this is newer than your build.", release.version),
-                Some(CheckResult::Older(release)) => format!("Published GPUI preview {} is older than your installed preview.", release.version),
+                None => tr(locale, "Check releases for this platform.").to_string(),
+                Some(CheckResult::NoPreview) => tr(locale, "No release for this platform was found.").to_string(),
+                Some(CheckResult::Same(_) | CheckResult::Older(_)) => tr(locale, "Alera is up to date.").to_string(),
+                Some(CheckResult::Newer(release)) => format!("{} {}", tr(locale, "Update available:"), release.version),
+                Some(CheckResult::Different(release)) => format!("{} {}", tr(locale, "Latest published version:"), release.version),
             }
         };
         let candidate = match &state.result {
             Some(CheckResult::Newer(release) | CheckResult::Different(release)) => Some(release.page.clone()),
             _ => None,
         };
-        let mut actions = div().flex().flex_wrap().gap_2()
-            .child(native_components::compact_action("native-updates-check",
-                if state.busy {"Checking…"} else {"Check for Updates"}, allowed && !state.busy)
-                .on_click(cx.listener(|view, _, _, cx| view.check_native_updates(cx))));
+        let mut actions = div().flex().items_center().gap_2();
         if let Some(page) = candidate {
-            actions = actions.child(native_components::compact_action("native-updates-download", "Download Manually", true)
+            actions = actions.child(native_components::action_button("native-updates-download", tr(locale, "Download"), true, false)
                 .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&page))));
         }
-        actions = actions
-            .child(native_components::compact_action("native-updates-releases", "GitHub Releases", true)
-                .on_click(cx.listener(|_, _, _, cx| cx.open_url(native_updates::RELEASES_PAGE))))
-            .child(native_components::compact_action("native-updates-previews", "Preview Builds", true)
-                .on_click(cx.listener(|_, _, _, cx| cx.open_url(native_updates::PREVIEW_RUNS_PAGE))));
-        div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-            .child(div().text_sm().child(tr(self.settings_menu_locale, "Updates")))
-            .child(div().text_sm().child(state.installed.label()))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(status))
-            .child(div().text_xs().text_color(rgb(MUTED)).child("Manual preview downloads only. Verify the published checksum; do not install a Classic package over GPUI."))
-            .child(actions)
+        actions = actions.child(native_components::action_button("native-updates-check",
+            tr(locale, if state.busy {"Checking..."} else {"Check for Updates"}), false, false)
+            .disabled(!allowed || state.busy)
+            .on_click(cx.listener(|view, _, _, cx| view.check_native_updates(cx))));
+        native_settings_row::setting_row(tr(locale, "Updates"), status, native_settings_row::WIDE_CONTROL_WIDTH, actions)
+            .child(div().flex().items_center().gap_2()
+                .child(native_settings_row::setting_note(state.installed.label()).flex_1())
+                .child(native_components::compact_action("native-updates-releases", tr(locale, "GitHub Releases"), true)
+                    .on_click(cx.listener(|_, _, _, cx| cx.open_url(native_updates::RELEASES_PAGE))))
+                .child(native_components::compact_action("native-updates-previews", tr(locale, "Preview Builds"), true)
+                    .on_click(cx.listener(|_, _, _, cx| cx.open_url(native_updates::PREVIEW_RUNS_PAGE)))))
             .into_any_element()
     }
 }

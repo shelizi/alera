@@ -14,6 +14,7 @@ use std::{
     collections::BTreeSet,
     hash::{Hash, Hasher},
 };
+mod agent_picker;
 mod bots;
 use bots::{bot_text, BotWorktreeNavigation, NativeBots};
 mod center_tabs;
@@ -208,6 +209,8 @@ pub(super) struct NativeManagementPanel {
     pending_send: Option<PendingSend>,
     config_menu: bool,
     quick_agent_choices: Option<Vec<String>>,
+    missing_adapters: Vec<alera_gpui_desktop::management_bot_chats::MissingAdapter>,
+    copied_adapter: Option<String>,
     session_options_open: bool,
     rename: Option<Value>,
     error: Option<String>,
@@ -456,6 +459,8 @@ impl NativeManagementPanel {
             pending_send: None,
             config_menu: false,
             quick_agent_choices: None,
+            missing_adapters: Vec::new(),
+            copied_adapter: None,
             session_options_open: false,
             rename: None,
             error: None,
@@ -2010,7 +2015,9 @@ impl NativeManagementPanel {
                     .collect::<Vec<_>>();
                 choices.sort();
                 choices.dedup();
-                Ok(choices)
+                let missing =
+                    alera_gpui_desktop::management_bot_chats::missing_adapters(&snapshot);
+                Ok((choices, missing))
             },
             move |panel, result, _| {
                 if !panel.open
@@ -2020,8 +2027,10 @@ impl NativeManagementPanel {
                 {
                     return;
                 }
-                if let Ok(choices) = result {
-                    if choices.is_empty() {
+                if let Ok((choices, missing)) = result {
+                    let nothing = choices.is_empty() && missing.is_empty();
+                    panel.remember_missing(missing);
+                    if nothing {
                         panel.error = Some("No available management Agent.".into());
                     } else {
                         panel.quick_agent_choices = Some(choices);

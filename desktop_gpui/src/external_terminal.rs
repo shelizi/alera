@@ -255,7 +255,7 @@ fn installed_on_path(name: &str) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
-fn available_emulators() -> Vec<(Emulator, PathBuf)> {
+fn available_emulators(git_bash: Option<&Path>) -> Vec<(Emulator, PathBuf)> {
     let mut result = Vec::new();
     if cfg!(windows) {
         let wt = std::env::var_os("LOCALAPPDATA")
@@ -265,6 +265,10 @@ fn available_emulators() -> Vec<(Emulator, PathBuf)> {
             .or_else(|| installed_on_path("wt.exe"));
         if let Some(wt) = wt {
             result.push((Emulator::WindowsTerminal, wt));
+        }
+        // The user's own choice comes before the detected installations.
+        if let Some(chosen) = git_bash.filter(|path| path.is_absolute() && path.is_file()) {
+            result.push((Emulator::GitBash, chosen.to_owned()));
         }
         for (variable, suffix) in [
             ("ProgramFiles", "Git"),
@@ -352,6 +356,7 @@ pub(crate) fn open_verified_terminal(
     runtime_dir: &Path,
     target: &ExternalAttachTarget,
     title: &str,
+    git_bash: Option<&Path>,
 ) -> io::Result<&'static str> {
     let cli = dunce::canonicalize(cli)?;
     let runtime_dir = dunce::canonicalize(runtime_dir)?;
@@ -372,7 +377,7 @@ pub(crate) fn open_verified_terminal(
         ErrorKind::NotFound,
         "No compatible external terminal emulator installed",
     );
-    for (emulator, executable) in available_emulators() {
+    for (emulator, executable) in available_emulators(git_bash) {
         match build_invocation(
             emulator,
             &executable,

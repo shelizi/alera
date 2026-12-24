@@ -1,5 +1,6 @@
 import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/design_system/feedback/alera_toast.dart';
+import 'package:alera/src/features/workbench/presentation/local_branch_deletion.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_history_input_dialogs.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_history_ref_dialogs.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_history_ref_menus.dart';

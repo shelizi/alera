@@ -2028,6 +2028,24 @@ impl Scenario {
             }
             return Ok(false);
         }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("resource-manager") {
+            use crate::native_resource_ui::smoke;
+            match smoke::advance(self.step, entity, window, cx) {
+                Ok(true) => { self.step += 1; self.waited = 0; }
+                Ok(false) => { self.waited += 1; if self.waited > 100 && std::env::var_os("ALERA_GPUI_GRAPH_SMOKE_CAPTURE_WAIT").is_none() { return Err(format!("resource manager step {} timed out", self.step)); } }
+                Err(error) => return Err(format!("resource manager step {}: {error}", self.step)),
+            }
+            return Ok(self.step >= smoke::STEPS);
+        }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("automations") {
+            use crate::native_automations_ui::smoke;
+            match smoke::advance(self.step, entity, window, cx) {
+                Ok(true) => { self.step += 1; self.waited = 0; }
+                Ok(false) => { self.waited += 1; if self.waited > 100 && std::env::var_os("ALERA_GPUI_GRAPH_SMOKE_CAPTURE_WAIT").is_none() { return Err(format!("automations step {} timed out", self.step)); } }
+                Err(error) => return Err(format!("automations step {}: {error}", self.step)),
+            }
+            return Ok(self.step >= smoke::STEPS);
+        }
         if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("terminal-engine-settings") {
             match advance_terminal_engine_settings(self.step, fixture, entity, window, cx) {
                 Ok(true) => { self.step += 1; self.waited = 0; }

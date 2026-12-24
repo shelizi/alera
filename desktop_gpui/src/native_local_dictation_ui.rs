@@ -462,30 +462,31 @@ impl Workbench{
         let plan=job.plan.as_ref()?;
         let generation=job.generation;
         let owner=job.owner;
+        let locale=self.settings_menu_locale;
         let mut panel=div().p_2().flex().flex_col().gap_2().rounded_md().border_1().border_color(rgb(BORDER))
-            .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child("Review recording destinations"));
+            .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(tr(locale,"Review recording destinations")));
         if let Some(remote)=plan.remote.as_ref(){
             let cleartext=remote.config.base_url.as_deref().is_some_and(|url|url.starts_with("http://"))&&remote.engine=="openAiCompatible";
             panel=panel.child(div().text_xs().child(format!("Audio: {} · {}",remote.provider_label(),remote.model_label())))
-                .child(div().text_xs().text_color(rgb(MUTED)).child("Stopping sends audio to this service, which may retain it."))
-                .when(cleartext,|row|row.child(div().text_xs().child("HTTP endpoint: audio transport is not encrypted.")));
+                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,"Stopping sends audio to this service, which may retain it.")))
+                .when(cleartext,|row|row.child(div().text_xs().child(tr(locale,"HTTP endpoint: audio transport is not encrypted."))));
         }else if plan.system{
-            panel=panel.child(div().text_xs().child("Audio: Windows system speech recognition"))
-                .child(div().text_xs().text_color(rgb(MUTED)).child("The platform speech service handles recognition. No Whisper model is required."));
+            panel=panel.child(div().text_xs().child(tr(locale,"Audio: Windows system speech recognition")))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,"The platform speech service handles recognition. No Whisper model is required.")));
         }else{
-            panel=panel.child(div().text_xs().child("Audio: local Whisper only"));
+            panel=panel.child(div().text_xs().child(tr(locale,"Audio: local Whisper only")));
         }
         if let Some(speech)=job.speech.as_ref(){
             panel=panel.child(div().text_xs().child(format!("{} text: {} · {}",speech.mode_label(),speech.agent,
                 if speech.model.is_empty(){"CLI default"}else{&speech.model})))
-                .child(div().text_xs().text_color(rgb(MUTED)).child("Only the transcript is sent to AI Assist; subscription usage and provider retention may apply."));
+                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,"Only the transcript is sent to AI Assist; subscription usage and provider retention may apply.")));
         }
         panel=panel.child(native_components::graph_review_action("dictation-allow-remote",true,
-            native_components::compact_action("dictation-allow-remote","Allow and record",true)
+            native_components::compact_action("dictation-allow-remote",tr(locale,"Allow and Record"),true)
                 .on_click(cx.listener(move|view,_,_,cx|view.confirm_remote_recording(generation,owner,true,cx)))));
         if job.speech.is_some(){
             panel=panel.child(native_components::graph_review_action("dictation-skip-processing",true,
-                native_components::compact_action("dictation-skip-processing","Record without text processing",true)
+                native_components::compact_action("dictation-skip-processing",tr(locale,"Record Without Text Processing"),true)
                     .on_click(cx.listener(move|view,_,_,cx|view.confirm_remote_recording(generation,owner,false,cx)))));
         }
         Some(panel.into_any_element())
@@ -497,13 +498,14 @@ impl Workbench{
         let job=self.local_dictation.job.as_ref().filter(|job|
             job.owner==DictationOwner::SettingsTest&&job.stage!=DictationStage::Review)?;
         let generation=job.generation;
+        let locale=self.settings_menu_locale;
         let status=match job.stage{
-            DictationStage::Checking=>"Checking saved test configuration…".to_owned(),
-            DictationStage::Consent=>"Review recording destinations in Test AI Dictation".to_owned(),
-            DictationStage::Recording if job.capture.started()=>format!("Test recording · {:.1}s / 120s",job.capture.samples() as f64/16_000.0),
-            DictationStage::Recording=>"Opening default microphone…".to_owned(),
-            DictationStage::Transcribing=>if job.plan.as_ref().is_some_and(|p|p.remote.is_some()){"Testing remote transcription…".into()}else if job.plan.as_ref().is_some_and(|p|p.system){"Testing system recognition…".into()}else{"Testing local Whisper…".into()},
-            DictationStage::Improving=>"Processing transcript…".to_owned(),
+            DictationStage::Checking=>tr(locale,"Checking saved test configuration…"),
+            DictationStage::Consent=>tr(locale,"Review recording destinations in Test AI Dictation"),
+            DictationStage::Recording if job.capture.started()=>format!("{} · {:.1}s / 120s",tr(locale,"Test recording"),job.capture.samples() as f64/16_000.0),
+            DictationStage::Recording=>tr(locale,"Opening default microphone…"),
+            DictationStage::Transcribing=>if job.plan.as_ref().is_some_and(|p|p.remote.is_some()){tr(locale,"Testing remote transcription…")}else if job.plan.as_ref().is_some_and(|p|p.system){tr(locale,"Testing system recognition…")}else{tr(locale,"Testing local Whisper…")},
+            DictationStage::Improving=>tr(locale,"Processing transcript…"),
             DictationStage::Review=>return None,
         };
         let mut row=div().h(px(36.0)).flex_shrink_0().px_3().rounded_md()
@@ -512,7 +514,7 @@ impl Workbench{
             .child(div().flex_1().min_w_0().text_xs().truncate().child(status));
         if job.stage==DictationStage::Recording&&job.capture.started(){
             row=row.child(native_components::graph_review_action("dictation-test-stop",true,
-                native_components::compact_action("dictation-test-stop","Stop",true)
+                native_components::compact_action("dictation-test-stop",tr(locale,"Stop"),true)
                     .on_click(cx.listener(move|view,_,_,cx|{
                         if view.dictation_job_matches(generation,DictationOwner::SettingsTest,cx){
                             view.stop_dictation_for(DictationOwner::SettingsTest,cx);
@@ -520,7 +522,7 @@ impl Workbench{
                     }))));
         }
         Some(row.child(native_components::graph_review_action("dictation-test-cancel",true,
-            native_components::compact_action("dictation-test-cancel","Cancel",true)
+            native_components::compact_action("dictation-test-cancel",tr(locale,"Cancel"),true)
                 .on_click(cx.listener(move|view,_,_,cx|{
                     if view.dictation_job_matches(generation,DictationOwner::SettingsTest,cx){
                         view.cancel_local_dictation(cx);
@@ -530,6 +532,7 @@ impl Workbench{
 
     pub(super) fn render_dictation_test_settings(&self,cx:&mut Context<Self>)->gpui::AnyElement{
         let state=&self.local_dictation;
+        let locale=self.settings_menu_locale;
         let owner=DictationOwner::SettingsTest;
         let job=state.job.as_ref().filter(|job|job.owner==owner);
         let supported=microphone::supported()||state.fixture();
@@ -539,14 +542,14 @@ impl Workbench{
         let host_ready=self.runtime_bridge.is_some()&&!self.settings_shared_busy&&self.settings_shared_error.is_none()
             &&self.settings_native_profile_migrated;
         let ready=supported&&enabled&&local&&host_ready&&!state.draining&&state.job.is_none();
-        let description=if !supported{"Native microphone capture is not supported on this platform yet."}
-            else if !host_ready{"Refresh the compatible Runtime Host before testing."}
+        let description=if !supported{"Microphone recording is not supported on this platform yet."}
+            else if !host_ready{"Settings unavailable"}
             else if !enabled{"Enable AI Dictation before testing."}
             else if !local{"The selected speech engine is unavailable on this platform."}
-            else{"Record a short sample with the saved configuration. Nothing is sent to a terminal; optional speech processing requires confirmation."};
-        let mut panel=div().p_3().flex().flex_col().gap_2()
-            .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child("Test Transcript"))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(description));
+            else{"Your test transcription appears here"};
+        let mut panel=div().p_4().flex().flex_col().gap_2()
+            .child(div().text_sm().font_weight(gpui::FontWeight::MEDIUM).child(tr(locale,"Test Transcript")))
+            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,description)));
         if let Some(job)=job{
             if let Some(plan)=job.plan.as_ref(){
                 let model=plan.label();
@@ -567,24 +570,24 @@ impl Workbench{
                 }
                 panel=panel.child(div().flex().items_center().gap_2().flex_wrap()
                     .child(native_components::graph_review_action("dictation-test-copy",true,
-                        native_components::compact_action("dictation-test-copy","Copy transcript",true)
+                        native_components::compact_action("dictation-test-copy",tr(locale,"Copy Transcript"),true)
                             .on_click(cx.listener(move|view,_,_,cx|{
                                 if !view.dictation_job_matches(generation,owner,cx){return;}
                                 if let Some(text)=view.local_dictation.job.as_ref().and_then(|j|j.transcript.clone()){
                                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
-                                    view.local_dictation.message=Some((owner,"Test transcript copied.".into()));
+                                    view.local_dictation.message=Some((owner,tr(view.settings_menu_locale,"Test transcript copied.")));
                                     cx.notify();
                                 }
                             }))))
                     .child(native_components::graph_review_action("dictation-test-clear",true,
-                        native_components::compact_action("dictation-test-clear","Clear",true)
+                        native_components::compact_action("dictation-test-clear",tr(locale,"Clear"),true)
                             .on_click(cx.listener(move|view,_,_,cx|{
                                 if view.dictation_job_matches(generation,owner,cx){
                                     view.leave_dictation_settings(cx);cx.notify();
                                 }
                             }))))
                     .child(native_components::graph_review_action("dictation-test-again",host_ready&&enabled&&local,
-                        native_components::compact_action("dictation-test-again","Test again",host_ready&&enabled&&local)
+                        native_components::compact_action("dictation-test-again",tr(locale,"Test Again"),host_ready&&enabled&&local)
                             .on_click(cx.listener(move|view,_,_,cx|{
                                 if !view.dictation_job_matches(generation,owner,cx){return;}
                                 view.leave_dictation_settings(cx);
@@ -592,15 +595,15 @@ impl Workbench{
                             })))));
             }else if job.stage!=DictationStage::Consent{
                 panel=panel.child(div().text_xs().text_color(rgb(MUTED)).child(
-                    "Use Stop or Cancel in the Settings header. No draft is modified."));
+                    tr(locale,"Use Stop or Cancel at the top of Settings.")));
             }
         }else{
             panel=panel.child(native_components::graph_review_action("dictation-test-start",ready,
-                native_components::compact_action("dictation-test-start",if state.draining{"Stopping…"}else{"Record test"},ready)
+                native_components::compact_action("dictation-test-start",tr(locale,if state.draining{"Stopping…"}else{"Record Test"}),ready)
                     .on_click(cx.listener(|view,_,_,cx|view.start_settings_dictation_test(cx)))));
         }
         if let Some((_,message))=state.message.as_ref().filter(|(id,_)|*id==owner){
-            panel=panel.child(div().text_xs().child(message.clone()));
+            panel=panel.child(div().text_xs().child(native_settings_row::setting_status(self.settings_menu_locale,message)));
         }
         panel.into_any_element()
     }

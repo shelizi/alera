@@ -24,6 +24,8 @@ pub enum WorkbenchTabIdentity {
     /// A pinned, immutable Base/Ours/Theirs conflict view. Never a Git action,
     /// editor document, or Host-owned terminal.
     GitConflictCompare(u64),
+    /// A read-only Markdown or Mermaid preview of a workspace file.
+    MarkdownPreview(u64),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +36,7 @@ pub enum WorkbenchTabKind {
     GitHistory,
     GitFileCompare,
     GitConflictCompare,
+    MarkdownPreview,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

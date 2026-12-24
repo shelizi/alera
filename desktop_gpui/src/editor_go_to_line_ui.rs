@@ -1,4 +1,5 @@
 //! Classic-style Go to Line bar. Navigation acts only on the current tab.
+use alera_gpui_desktop::native_i18n::tr;
 use super::*;
 use gpui_kit::component::input::{Input, InputState};
 
@@ -82,7 +83,7 @@ impl NativeEditor {
         let previous = self.go_to_line.previous.clone();
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(format!("Go to Line (1-{line_count})"))
+                .placeholder(format!("{} (1-{line_count})", tr(self.locale, "Go to Line")))
                 .default_value(previous)
         });
         window.focus(&input.read(cx).focus_handle(cx), cx);
@@ -171,9 +172,10 @@ impl NativeEditor {
         if session.line_count != line_count {
             session.line_count = line_count;
             session.input.update(cx, |input, cx| {
-                input.set_placeholder(format!("Go to Line (1-{line_count})"), window, cx)
+                input.set_placeholder(format!("{} (1-{line_count})", tr(self.locale, "Go to Line")), window, cx)
             });
         }
+        let locale = self.locale;
         let input = session.input.clone();
         if std::mem::take(&mut session.select_on_mount) {
             // Change only this input's selection. Never dispatch a keyboard
@@ -200,7 +202,7 @@ impl NativeEditor {
                     .gap_2()
                     .child(div().flex_1().min_w_0().child(Input::new(&input).w_full()))
                     .child(
-                        native_components::compact_action("editor-go-to-line-submit", "Go", true)
+                        native_components::compact_action("editor-go-to-line-submit", tr(locale, "Go"), true)
                             .tab_stop(false)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.submit_go_to_line(&SubmitGoToLine, window, cx)
@@ -210,7 +212,7 @@ impl NativeEditor {
                         icon_button(
                             "editor-go-to-line-close",
                             UiIcon::Close,
-                            "Close Go to Line",
+                            tr(locale, "Close Go to Line"),
                             false,
                         )
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -223,7 +225,7 @@ impl NativeEditor {
                     div()
                         .text_xs()
                         .text_color(rgb(MUTED_TEXT))
-                        .child(format!("Enter a line from 1 to {line_count}")),
+                        .child(tr(locale, "Enter a line from 1 to {count}").replace("{count}", &line_count.to_string())),
                 )
             })
             .into_any_element()

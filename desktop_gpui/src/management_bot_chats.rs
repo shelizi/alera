@@ -17,7 +17,57 @@ pub type Request<'a> = &'a dyn Fn(&str, Value) -> io::Result<Value>;
 
 /// The default Agent of the user comes first when it can be used.
 pub fn available_agents(request: Request) -> io::Result<Vec<String>> {
+    agent_choices(request).map(|(agents, _)| agents)
+}
+
+/// An Agent that is offered but cannot start until its adapter is installed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MissingAdapter {
+    pub provider: String,
+    package: String,
+}
+
+impl MissingAdapter {
+    pub fn install_command(&self) -> String {
+        format!("npm install -g {}", self.package)
+    }
+}
+
+/// Claude Code and Codex are always listed; another Agent only when its own
+/// command line is already installed. A saved adapter path that no longer
+/// exists is a settings problem, which an installation would not fix.
+pub fn missing_adapters(providers: &Value) -> Vec<MissingAdapter> {
+    providers["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            let discovery = &row["discovery"];
+            let provider = row["provider"].as_str()?;
+            let package = discovery["adapterPackage"].as_str()?;
+            // The command is pasted into a shell, so only a plain package name.
+            let plain = !package.is_empty()
+                && package.len() <= 128
+                && package
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"@/-_.".contains(&b));
+            let wanted =
+                matches!(provider, "claude" | "codex") || discovery["cliAvailable"] == true;
+            (row["available"] == false
+                && plain
+                && wanted
+                && discovery["status"] != "configuredPathUnavailable")
+                .then(|| MissingAdapter {
+                    provider: provider.to_owned(),
+                    package: package.to_owned(),
+                })
+        })
+        .collect()
+}
+
+pub fn agent_choices(request: Request) -> io::Result<(Vec<String>, Vec<MissingAdapter>)> {
     let value = request("providers", json!({}))?;
+    let missing = missing_adapters(&value);
     let mut agents: Vec<String> = value["items"]
         .as_array()
         .into_iter()
@@ -36,7 +86,7 @@ pub fn available_agents(request: Request) -> io::Result<Vec<String>> {
     {
         agents[..=index].rotate_right(1);
     }
-    Ok(agents)
+    Ok((agents, missing))
 }
 
 pub fn read_chats(request: Request) -> io::Result<Vec<BotSession>> {
@@ -141,6 +191,31 @@ mod tests {
         rows: RefCell<Vec<Value>>,
         calls: RefCell<Vec<(String, Value)>>,
         refuse: &'static str,
+    }
+
+    #[test]
+    fn agents_without_an_adapter_stay_visible_with_their_install_command() {
+        let row = |provider: &str, available: bool, cli: bool, status: &str, package: &str| {
+            json!({"provider":provider,"available":available,"discovery":{
+                "status":status,"cliAvailable":cli,"adapterPackage":package}})
+        };
+        let missing = missing_adapters(&json!({"items":[
+            row("claude", false, false, "adapterMissing", "@agentclientprotocol/claude-agent-acp"),
+            row("codex", false, true, "cliOnly", "@agentclientprotocol/codex-acp"),
+            row("pi", false, false, "adapterMissing", "@openma/pi-acp"),
+            row("codex", true, true, "available", "@agentclientprotocol/codex-acp"),
+            row("codex", false, true, "configuredPathUnavailable", "@agentclientprotocol/codex-acp"),
+            row("claude", false, true, "cliOnly", "adapter; other command"),
+            {"provider":"devin","available":false}
+        ]}));
+        assert_eq!(
+            missing.iter().map(|row| row.provider.as_str()).collect::<Vec<_>>(),
+            ["claude", "codex"]
+        );
+        assert_eq!(
+            missing[1].install_command(),
+            "npm install -g @agentclientprotocol/codex-acp"
+        );
     }
 
     impl Host {

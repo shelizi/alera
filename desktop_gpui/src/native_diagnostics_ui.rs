@@ -20,7 +20,7 @@ impl Workbench {
         let previous = self.native_settings.diagnostics_log_level;
         if previous == next { return; }
         self.diagnostics_ui.busy = true;
-        self.diagnostics_ui.status = "Saving log level…".into();
+        self.diagnostics_ui.status = String::new();
         cx.notify();
         cx.spawn(async move |owner, cx| {
             let result = cx.background_spawn(async move {
@@ -33,7 +33,7 @@ impl Workbench {
                         view.native_settings.diagnostics_log_level = next;
                         diagnostics::set_level(next);
                         diagnostics::record(Level::Info, "diagnostics.level_changed");
-                        view.diagnostics_ui.status = "Log level saved.".into();
+                        view.diagnostics_ui.status = String::new();
                     }
                     Err(_) => {
                         diagnostics::record(Level::Error, "diagnostics.level_save_failed");
@@ -48,26 +48,33 @@ impl Workbench {
     pub(super) fn render_diagnostics_log_level(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let selected = self.native_settings.diagnostics_log_level;
         let ready = !self.diagnostics_ui.busy && self.native_settings_store.is_some();
-        let choices = [
-            (Level::Error, "Errors only"),
-            (Level::Warning, "Warnings"),
-            (Level::Info, "Normal"),
-            (Level::Debug, "Verbose"),
+        let locale = self.settings_menu_locale;
+        const LEVELS: [(&str, Level, &str); 4] = [
+            ("error", Level::Error, "Errors only"),
+            ("warning", Level::Warning, "Warnings"),
+            ("info", Level::Info, "Normal"),
+            ("debug", Level::Debug, "Verbose"),
         ];
-        div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-            .child(div().text_sm().child(tr(self.settings_menu_locale, "Log Level")))
-            .child(div().text_xs().text_color(rgb(MUTED)).child("How much detail is written to the app log files."))
-            .child(div().flex().flex_wrap().gap_2().children(choices.into_iter().map(|(level,label)| {
-                let caption = if level == selected { format!("{label} (selected)") } else { label.to_owned() };
-                native_components::compact_action(
-                    format!("diagnostics-level-{}", level as u8),
-                    caption,
-                    ready && level != selected,
-                ).on_click(cx.listener(move |view, _, _, cx| {
-                    view.change_diagnostics_log_level(level, cx);
-                }))
-            })))
-            .into_any_element()
+        let current = LEVELS.iter().find(|(_, level, _)| *level == selected).map_or("info", |(id, _, _)| *id);
+        native_settings_row::setting_row(
+            tr(locale, "Log Level"),
+            tr(locale, "How much detail is written to the log files."),
+            native_settings_row::CONTROL_WIDTH,
+            native_settings_row::setting_dropdown(
+                "diagnostics-log-level",
+                current,
+                LEVELS.iter().map(|(id, _, label)| {
+                    ((*id).to_owned(), gpui::SharedString::from(tr(locale, label)))
+                }),
+                ready,
+                cx.listener(|view, id: &str, _, cx| {
+                    if let Some((_, level, _)) = LEVELS.iter().find(|(known, _, _)| *known == id) {
+                        view.change_diagnostics_log_level(*level, cx);
+                    }
+                }),
+            ),
+        )
+        .into_any_element()
     }
 
     fn open_diagnostics_logs(&mut self, cx: &mut Context<Self>) {
@@ -80,7 +87,7 @@ impl Workbench {
             let _ = owner.update(cx, |view, cx| {
                 view.diagnostics_ui.busy = false;
                 view.diagnostics_ui.status = if result.is_ok() {
-                    "Requested the system file manager.".into()
+                    String::new()
                 } else {
                     diagnostics::record(Level::Warning, "diagnostics.open_folder_failed");
                     "Could not open the logs folder.".into()
@@ -138,20 +145,23 @@ impl Workbench {
     pub(super) fn render_diagnostics_action(&self, export: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
         let ready = !self.diagnostics_ui.busy && (export || self.diagnostics_app_log_dir().is_some());
         let title = if export { "Export Diagnostics" } else { "Open Logs Folder" };
+        let locale = self.settings_menu_locale;
         let desc = if export {
-            "Save a local ZIP with app and Runtime logs plus build details. Review it before sharing."
-        } else { "Show the local Native app log directory." };
-        div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-            .child(div().flex().items_center().gap_2()
-                .child(div().flex_1().text_sm().child(tr(self.settings_menu_locale,title)))
-                .child(native_components::compact_action(
-                    if export {"diagnostics-export"} else {"diagnostics-folder"},
-                    if export {"Export"} else {"Open"}, ready,
-                ).on_click(cx.listener(move |view, _, _, cx| {
-                    if export { view.export_diagnostics(cx); } else { view.open_diagnostics_logs(cx); }
-                }))))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(desc))
-            .when(export && !self.diagnostics_ui.status.is_empty(), |row| row.child(div().text_xs().text_color(rgb(MUTED)).child(self.diagnostics_ui.status.clone())))
-            .into_any_element()
+            "Save a zip with app and runtime logs plus version details. Secrets such as tokens are masked before anything is written."
+        } else { "Show the folder holding the app log files." };
+        native_settings_row::setting_button_row(
+            if export {"diagnostics-export"} else {"diagnostics-folder"},
+            tr(locale, title),
+            tr(locale, desc),
+            tr(locale, if export {"Export"} else {"Open"}),
+            ready,
+            cx.listener(move |view, _, _, cx| {
+                if export { view.export_diagnostics(cx); } else { view.open_diagnostics_logs(cx); }
+            }),
+        )
+        .when(export && !self.diagnostics_ui.status.is_empty(), |row| {
+            row.child(native_settings_row::setting_note(tr(locale, &self.diagnostics_ui.status)))
+        })
+        .into_any_element()
     }
 }

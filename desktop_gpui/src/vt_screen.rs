@@ -1059,6 +1059,55 @@ impl VtScreen {
         Some(VtWordSelection{text,columns,revision,offset,dimensions:self.dimensions()})
     }
 
+    /// The web link under a cell: an explicit hyperlink of the program first,
+    /// then an address in the text, as Classic resolves them.
+    pub fn link_at_visible_cell(&self,row:usize,column:u16)->Option<crate::terminal_links::TerminalLink>{
+        if row>=usize::from(self.rows)||column>=self.cols{return None;}
+        if let Some(link)=self.hyperlink_at_visible_cell(row,column){return Some(link);}
+        let top=-(self.scrollback_offset() as i32);
+        let mut first=row;
+        while first>0&&self.line_wraps(top+first as i32-1){first-=1;}
+        let mut last=row;
+        while last+1<usize::from(self.rows)&&self.line_wraps(top+last as i32){last+=1;}
+        // The pointer crosses many cells, so ordinary text is refused before
+        // the styled grid is built.
+        let mut text=String::new();
+        for index in first..=last {text.push_str(&self.search_row_text(top+index as i32)?);}
+        if !text.contains("://"){return None;}
+        let rows=self.styled_rows();
+        crate::terminal_links::link_at(rows.get(first..=last)?,first,self.line_wraps(top+last as i32),row,column)
+    }
+
+    /// The experimental engine keeps its own grid, which has no link lookup.
+    fn hyperlink_at_visible_cell(&self,row:usize,column:u16)->Option<crate::terminal_links::TerminalLink>{
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if self.ghostty_visible{return None;}
+        let line=&self.terminal.grid()[Line(row as i32-self.scrollback_offset() as i32)];
+        let at=|column:u16|line[Column(usize::from(column))].hyperlink();
+        let link=at(column).filter(|link|crate::terminal_links::is_web_uri(link.uri()))?;
+        let mut start=column;
+        while start>0&&at(start-1).as_ref()==Some(&link){start-=1;}
+        let mut end=column+1;
+        while end<self.cols&&at(end).as_ref()==Some(&link){end+=1;}
+        Some(crate::terminal_links::TerminalLink{uri:link.uri().to_owned(),cells:vec![(row,start..end)]})
+    }
+
+    /// All retained text, with wrapped rows joined, for Select All.
+    pub fn buffer_text(&self)->String{
+        let mut text=String::new();
+        let mut blank=0;
+        for line in -(self.scrollback_available() as i32)..i32::from(self.rows) {
+            let wraps=self.line_wraps(line);
+            let Some(row)=self.grid_row_text(line,wraps) else{continue;};
+            if row.is_empty()&&!wraps {blank+=1;continue;}
+            // Blank rows below the last output are not part of it.
+            text.extend(std::iter::repeat_n('\n',std::mem::take(&mut blank)));
+            text.push_str(&row);
+            if !wraps {blank=1;}
+        }
+        text
+    }
+
     /// Reproject the same VT grid with a Classic theme. The PTY output and
     /// scrollback stay untouched, so selecting a theme is immediate and safe.
     pub fn styled_rows_themed(&self, theme: &TerminalTheme) -> Vec<StyledRow> {

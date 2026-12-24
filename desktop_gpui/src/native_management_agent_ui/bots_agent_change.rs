@@ -1,6 +1,6 @@
 //! Lets another Agent continue a chat of a Bot.
 use super::*;
-use alera_gpui_desktop::management_bot_chats::{available_agents, change_agent, read_chats};
+use alera_gpui_desktop::management_bot_chats::{agent_choices, change_agent, read_chats};
 
 pub(super) struct AgentChange {
     chat: String,
@@ -13,10 +13,12 @@ impl NativeManagementPanel {
         self.bots.agent_change = Some(AgentChange { chat, agents: None });
         self.show_bots();
         self.bots_task(
-            |relay| available_agents(&|method, payload| relay.request(method, payload)),
+            |relay| agent_choices(&|method, payload| relay.request(method, payload)),
             |view, agents, _| {
+                let (agents, missing) = agents.unwrap_or_default();
+                view.remember_missing(missing);
                 if let Some(change) = view.bots.agent_change.as_mut() {
-                    change.agents = Some(agents.unwrap_or_default());
+                    change.agents = Some(agents);
                 }
             },
             cx,
@@ -95,6 +97,7 @@ impl NativeManagementPanel {
                 "The new Agent reads the earlier conversation and continues in this chat.",
             ))
             .child(agents)
+            .children(change.agents.as_ref().and_then(|_| self.missing_agents(cx)))
             .when_some(hint, |card, hint| card.child(caption(hint)))
             .child(div().flex().child(
                 bot_button("bots-cancel-agent", t("Cancel"), self.bots.busy).on_click(cx.listener(

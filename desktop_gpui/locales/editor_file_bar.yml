@@ -1,0 +1,231 @@
+_version: 2
+"AI Assist is disabled":
+  en: "AI Assist is disabled"
+  zh-TW: "AI 輔助已停用"
+  zh-CN: "AI 辅助已停用"
+  ja: "AI アシストは無効です"
+"Auto":
+  en: "Auto"
+  zh-TW: "自動"
+  zh-CN: "自动"
+  ja: "自動"
+"Close Go to Line":
+  en: "Close Go to Line"
+  zh-TW: "關閉前往行"
+  zh-CN: "关闭转到行"
+  ja: "行へ移動を閉じる"
+"Close Text Actions":
+  en: "Close Text Actions"
+  zh-TW: "關閉文字動作"
+  zh-CN: "关闭文本操作"
+  ja: "テキストアクションを閉じる"
+"Close Unsaved Editor?":
+  en: "Close Unsaved Editor?"
+  zh-TW: "要關閉未儲存的編輯器嗎？"
+  zh-CN: "要关闭未保存的编辑器吗？"
+  ja: "未保存のエディターを閉じますか？"
+"Close Unsaved Editors?":
+  en: "Close Unsaved Editors?"
+  zh-TW: "要關閉未儲存的編輯器嗎？"
+  zh-CN: "要关闭未保存的编辑器吗？"
+  ja: "未保存のエディターをまとめて閉じますか？"
+"Discard Changes":
+  en: "Discard Changes"
+  zh-TW: "捨棄變更"
+  zh-CN: "放弃更改"
+  ja: "変更を破棄"
+"Enter a line from 1 to {count}":
+  en: "Enter a line from 1 to {count}"
+  zh-TW: "請輸入 1 到 {count} 的行號"
+  zh-CN: "请输入 1 到 {count} 的行号"
+  ja: "1 から {count} までの行番号を入力してください"
+"File Encoding":
+  en: "File Encoding"
+  zh-TW: "檔案編碼"
+  zh-CN: "文件编码"
+  ja: "ファイルのエンコーディング"
+"File could not be reloaded":
+  en: "File could not be reloaded"
+  zh-TW: "無法重新載入檔案"
+  zh-CN: "无法重新加载文件"
+  ja: "ファイルを再読み込みできませんでした"
+"Find in File":
+  en: "Find in File"
+  zh-TW: "在檔案中尋找"
+  zh-CN: "在文件中查找"
+  ja: "ファイル内を検索"
+"Go":
+  en: "Go"
+  zh-TW: "前往"
+  zh-CN: "转到"
+  ja: "移動"
+"Go to Line":
+  en: "Go to Line"
+  zh-TW: "前往行"
+  zh-CN: "转到行"
+  ja: "行へ移動"
+"Hide Outline":
+  en: "Hide Outline"
+  zh-TW: "隱藏大綱"
+  zh-CN: "隐藏大纲"
+  ja: "アウトラインを非表示"
+"Invalid pattern":
+  en: "Invalid pattern"
+  zh-TW: "搜尋模式無效"
+  zh-CN: "搜索模式无效"
+  ja: "無効なパターン"
+"Loading Text Actions...":
+  en: "Loading Text Actions..."
+  zh-TW: "正在載入文字動作..."
+  zh-CN: "正在加载文本操作..."
+  ja: "テキストアクションを読み込み中..."
+"Loading symbols...":
+  en: "Loading symbols..."
+  zh-TW: "正在載入符號..."
+  zh-CN: "正在加载符号..."
+  ja: "シンボルを読み込み中..."
+"Match case":
+  en: "Match case"
+  zh-TW: "區分大小寫"
+  zh-CN: "区分大小写"
+  ja: "大文字と小文字を区別"
+"Match whole word":
+  en: "Match whole word"
+  zh-TW: "全字拼寫須相符"
+  zh-CN: "全字匹配"
+  ja: "単語単位で一致"
+"Next Match (F3)":
+  en: "Next Match (F3)"
+  zh-TW: "下一個相符項目 (F3)"
+  zh-CN: "下一个匹配项 (F3)"
+  ja: "次の一致 (F3)"
+"No Git diff for this file":
+  en: "No Git diff for this file"
+  zh-TW: "此檔案沒有 Git 差異"
+  zh-CN: "此文件没有 Git 差异"
+  ja: "このファイルに Git 差分はありません"
+"No enabled Text Actions":
+  en: "No enabled Text Actions"
+  zh-TW: "沒有已啟用的文字動作"
+  zh-CN: "没有已启用的文本操作"
+  ja: "有効なテキストアクションはありません"
+"No symbols":
+  en: "No symbols"
+  zh-TW: "沒有符號"
+  zh-CN: "没有符号"
+  ja: "シンボルはありません"
+"Open Preview":
+  en: "Open Preview"
+  zh-TW: "開啟預覽"
+  zh-CN: "打开预览"
+  ja: "プレビューを開く"
+"Outline":
+  en: "Outline"
+  zh-TW: "大綱"
+  zh-CN: "大纲"
+  ja: "アウトライン"
+"Outline unavailable for this file type":
+  en: "Outline unavailable for this file type"
+  zh-TW: "此檔案類型無法顯示大綱"
+  zh-CN: "此文件类型无法显示大纲"
+  ja: "このファイル形式ではアウトラインを表示できません"
+"Previous Match (Shift+F3)":
+  en: "Previous Match (Shift+F3)"
+  zh-TW: "上一個相符項目 (Shift+F3)"
+  zh-CN: "上一个匹配项 (Shift+F3)"
+  ja: "前の一致 (Shift+F3)"
+"Refresh Outline":
+  en: "Refresh Outline"
+  zh-TW: "重新整理大綱"
+  zh-CN: "刷新大纲"
+  ja: "アウトラインを更新"
+"Reopen":
+  en: "Reopen"
+  zh-TW: "重新開啟"
+  zh-CN: "重新打开"
+  ja: "開き直す"
+"Reopen File With Encoding?":
+  en: "Reopen File With Encoding?"
+  zh-TW: "要用此編碼重新開啟檔案嗎？"
+  zh-CN: "要用此编码重新打开文件吗？"
+  ja: "このエンコーディングでファイルを開き直しますか？"
+"Replace Current":
+  en: "Replace Current"
+  zh-TW: "取代目前項目"
+  zh-CN: "替换当前项"
+  ja: "現在の項目を置換"
+"Replace all matches in this file":
+  en: "Replace all matches in this file"
+  zh-TW: "取代此檔案中的所有相符項目"
+  zh-CN: "替换此文件中的所有匹配项"
+  ja: "このファイル内の一致をすべて置換"
+"Replace selected match":
+  en: "Replace selected match"
+  zh-TW: "取代選取的相符項目"
+  zh-CN: "替换选中的匹配项"
+  ja: "選択した一致を置換"
+"Running {name}...":
+  en: "Running {name}..."
+  zh-TW: "正在執行 {name}..."
+  zh-CN: "正在运行 {name}..."
+  ja: "{name} を実行中..."
+"Select All":
+  en: "Select All"
+  zh-TW: "全選"
+  zh-CN: "全选"
+  ja: "すべて選択"
+"Show Outline":
+  en: "Show Outline"
+  zh-TW: "顯示大綱"
+  zh-CN: "显示大纲"
+  ja: "アウトラインを表示"
+"Showing the first 1000 symbols":
+  en: "Showing the first 1000 symbols"
+  zh-TW: "顯示前 1000 個符號"
+  zh-CN: "显示前 1000 个符号"
+  ja: "最初の 1000 個のシンボルを表示しています"
+"Toggle Replace (Ctrl+H)":
+  en: "Toggle Replace (Ctrl+H)"
+  zh-TW: "切換取代 (Ctrl+H)"
+  zh-CN: "切换替换 (Ctrl+H)"
+  ja: "置換の表示切り替え (Ctrl+H)"
+"Unsaved changes will be discarded before reopening the file.":
+  en: "Unsaved changes will be discarded before reopening the file."
+  zh-TW: "重新開啟檔案前會捨棄未儲存的變更。"
+  zh-CN: "重新打开文件前会放弃未保存的更改。"
+  ja: "ファイルを開き直す前に、未保存の変更は破棄されます。"
+"Unsupported Agent":
+  en: "Unsupported Agent"
+  zh-TW: "不支援的 Agent"
+  zh-CN: "不支持的 Agent"
+  ja: "サポートされていない Agent"
+"Untitled":
+  en: "Untitled"
+  zh-TW: "未命名"
+  zh-CN: "未命名"
+  ja: "無題"
+"Use regular expression":
+  en: "Use regular expression"
+  zh-TW: "使用規則運算式"
+  zh-CN: "使用正则表达式"
+  ja: "正規表現を使用"
+"View Diff":
+  en: "View Diff"
+  zh-TW: "檢視差異"
+  zh-CN: "查看差异"
+  ja: "差分を表示"
+"{count} editor tabs have unsaved changes.":
+  en: "{count} editor tabs have unsaved changes."
+  zh-TW: "{count} 個編輯器分頁有未儲存的變更。"
+  zh-CN: "{count} 个编辑器标签页有未保存的更改。"
+  ja: "{count} 個のエディタータブに未保存の変更があります。"
+"{title} has unsaved changes.":
+  en: "{title} has unsaved changes."
+  zh-TW: "{title} 有未儲存的變更。"
+  zh-CN: "{title} 有未保存的更改。"
+  ja: "{title} に未保存の変更があります。"
+"Replace with":
+  en: "Replace with"
+  zh-TW: "取代為"
+  zh-CN: "替换为"
+  ja: "置換後の文字列"

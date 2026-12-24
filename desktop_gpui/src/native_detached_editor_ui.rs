@@ -248,6 +248,7 @@ impl Workbench {
             editor.set_local_tab_strip_visible(false, cx);
             editor.set_tab_size(self.native_settings.editor_tab_size, cx);
             editor.set_syntax_theme(&syntax_theme, cx);
+            editor.set_locale(self.settings_menu_locale, cx);
         });
         let main = window.window_handle();
         self.detached_editor_window = Some(DetachedEditorWindow {

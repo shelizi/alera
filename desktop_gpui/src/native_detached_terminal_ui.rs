@@ -23,6 +23,7 @@ struct DetachedTerminalView {
     last_title: String,
     cursor_blink: native_terminal_grid_ui::CursorBlinkClock,
     word_selection: Option<TerminalLineSelection>,
+    links: native_terminal_links_ui::TerminalLinkPointer,
     pointer_capture: Option<TerminalPointerCapture>,
     drag_edge_clock: native_terminal_grid_ui::DragEdgeScrollClock,
     key_release_gate: TerminalKeyReleaseGate,
@@ -579,6 +580,7 @@ impl DetachedTerminalView {
             last_title: String::new(),
             cursor_blink: Default::default(),
             word_selection: None,
+            links: Default::default(),
             pointer_capture: None,
             drag_edge_clock: Default::default(),
             key_release_gate: Default::default(),
@@ -624,6 +626,36 @@ impl DetachedTerminalView {
         }
     }
 
+    /// The terminal of this window, wherever the owner keeps it now.
+    fn screen_in<'a>(&self,view:&'a Workbench)->Option<&'a alera_gpui_desktop::vt_screen::VtScreen>{
+        if view.detached_host_window.as_ref()?.placement!=self.placement{return None;}
+        Some(&view.terminals.tabs.get(view.detached_index()?)?.screen)
+    }
+
+    fn hover_link(&mut self,sample:&TerminalPointerSample,cx:&mut Context<Self>){
+        let changed=self.owner.upgrade().is_some_and(|owner|{
+            let view=owner.read(cx);
+            match self.screen_in(view){
+                Some(screen)=>self.links.move_to(screen,sample.row,sample.column),
+                None=>self.links.leave(),
+            }
+        });
+        if changed{cx.notify();}
+    }
+
+    fn select_all(&mut self,cx:&mut Context<Self>)->bool{
+        let selection=self.owner.upgrade().and_then(|owner|{
+            let view=owner.read(cx);
+            let screen=self.screen_in(view)?;
+            let index=view.detached_index()?;
+            TerminalLineSelection::select_all(view.terminals.context_target_at(index)?,view.terminals.tabs[index].next_cursor,screen)
+        });
+        if selection.is_none(){return false;}
+        self.word_selection=selection;
+        cx.notify();
+        true
+    }
+
     fn pointer_down(&mut self,sample:TerminalPointerSample,clicks:usize,modifiers:gpui::Modifiers,cx:&mut Context<Self>){
         self.pointer_press(sample,clicks,modifiers,TerminalPointerButton::Left,cx);
     }
@@ -632,6 +664,11 @@ impl DetachedTerminalView {
         if let Some(selection)=self.word_selection.as_mut(){selection.clear_drag_edge();}
         let Some(owner)=self.owner.upgrade()else{return false;};
         let view=owner.read(cx);
+        if button==TerminalPointerButton::Left{
+            if let Some(screen)=self.screen_in(view){
+                if self.links.press(screen,&sample,modifiers){return true;}
+            }
+        }
         if view.detached_host_window.as_ref().is_none_or(|entry|entry.placement!=self.placement){return false;}
         let Some(index)=view.detached_index()else{return false;};
         let is_live=view.detached_live_index(&self.placement)==Some(index);
@@ -723,7 +760,11 @@ impl DetachedTerminalView {
             Some(terminal_pointer_route(&view.terminals.tabs.get(index)?.screen,sample,action,modifiers.shift,modifiers.control,modifiers.alt,self.pointer_capture.is_some()))
         });
         match route {
-            Some(TerminalPointerRoute::Report(payload))=>{self.send(&payload,cx);true}
+            Some(TerminalPointerRoute::Report(payload))=>{
+                let repeat=self.owner.upgrade().and_then(|owner|owner.read(cx).settings_extra_values
+                    .get("terminal.tuiScrollSensitivity").and_then(serde_json::Value::as_u64)).unwrap_or(1).clamp(1,10);
+                self.send(&payload.repeat(repeat as usize),cx);true
+            }
             Some(TerminalPointerRoute::Consumed|TerminalPointerRoute::Unsupported)=>true,
             Some(TerminalPointerRoute::Local) if self.pointer_capture.is_none()=>{
                 let placement=self.placement.clone();
@@ -736,7 +777,7 @@ impl DetachedTerminalView {
                     if changed {
                         let keep=selection.as_mut().is_some_and(|s|s.is_native_pointer()&&s.is_dragging()
                             &&s.extend_pointer(&placement.target,tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column));
-                        if !keep{*selection=None;}
+                        if !keep&&!selection.as_ref().is_some_and(|s|s.is_whole_buffer()){*selection=None;}
                         cx.notify();
                     }
                     Some(changed)
@@ -753,6 +794,17 @@ impl DetachedTerminalView {
     }
 
     fn pointer_release(&mut self,sample:Option<TerminalPointerSample>,button:TerminalPointerButton,cx:&mut Context<Self>)->bool{
+        if button==TerminalPointerButton::Left{
+            let released=self.owner.upgrade().and_then(|owner|{
+                let view=owner.read(cx);
+                let screen=self.screen_in(view);
+                self.links.release(screen,sample.as_ref())
+            });
+            if let Some(uri)=released{
+                if let Some(uri)=uri{cx.open_url(&uri);}
+                return true;
+            }
+        }
         if self.pointer_capture.as_ref().is_some_and(|c|c.button==button){
             let capture=self.pointer_capture.take().unwrap();
             let route=self.owner.upgrade().and_then(|owner|{
@@ -863,16 +915,57 @@ impl DetachedTerminalView {
     }
 
     fn paste_clipboard(&mut self, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            let result = self.owner.upgrade().and_then(|owner| {
+        let Some(item) = cx.read_from_clipboard() else { return };
+        if let Some(text) = item.text().filter(|text| !text.is_empty()) {
+            self.paste_text(&text, cx);
+            return;
+        }
+        let mut image = None;
+        for entry in item.into_entries() {
+            match entry {
+                gpui::ClipboardEntry::ExternalPaths(paths) => {
+                    self.paste_paths(paths.paths(), cx);
+                    return;
+                }
+                gpui::ClipboardEntry::Image(found) => image = Some(found),
+                _ => {}
+            }
+        }
+        let Some(image) = image else { return };
+        cx.spawn(async move |view, cx| {
+            let saved = cx.background_spawn(async move {
+                native_terminal_paste_ui::save_clipboard_image(&image)
+            }).await;
+            let _ = view.update(cx, |view, cx| match saved {
+                Ok(path) => view.paste_paths(&[path], cx),
+                Err(_) => {
+                    view.feedback = Some("Could not paste clipboard image.".into());
+                    cx.notify();
+                }
+            });
+        }).detach();
+    }
+
+    fn paste_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        let Some(owner) = self.owner.upgrade() else { return };
+        let text = native_project_sidebar_ui::terminal_paths_text(paths, owner.read(cx).model.root());
+        self.paste_text(&text, cx);
+    }
+
+    fn paste_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        if !text.is_empty() {
+            let bracketed = self.owner.upgrade().and_then(|owner| {
                 let view = owner.read(cx);
                 let index = view.detached_live_index(&self.placement)?;
-                Some(terminal_clipboard_payload_on_screen(&view.terminals.tabs[index].screen, &text))
+                Some(view.terminals.tabs[index].screen.bracketed_paste())
             });
-            match result {
-                Some(Ok(payload)) => { self.send(&payload, cx); }
-                Some(Err(message)) => { self.feedback = Some(message.into()); cx.notify(); }
-                None => {}
+            let payload = bracketed.and_then(|bracketed| {
+                alera_gpui_desktop::terminal::terminal_paste_payload(text, bracketed)
+            });
+            for part in payload.iter().flat_map(|payload| alera_gpui_desktop::terminal::split_terminal_paste(payload)) {
+                if !self.send(part, cx) {
+                    break;
+                }
             }
         }
     }
@@ -935,6 +1028,18 @@ impl DetachedTerminalView {
         {
             self.word_selection = None;
             cx.notify();
+            return true;
+        }
+        if !composing
+            && is_terminal_select_all_shortcut(
+                &key.key,
+                key.modifiers.control,
+                key.modifiers.shift,
+                key.modifiers.alt,
+                key.modifiers.platform,
+            )
+            && self.select_all(cx)
+        {
             return true;
         }
         if !composing
@@ -1041,6 +1146,7 @@ impl Render for DetachedTerminalView {
         let mut cursor = (0, 0);
         let mut connected = false;
         let mut original_exists = false;
+        let mut link_hovered = false;
         let mut viewport_status = None;
         if let Some(owner) = self.owner.upgrade() {
             let view = owner.read(cx);
@@ -1074,6 +1180,8 @@ impl Render for DetachedTerminalView {
                         .and_then(|snapshot| snapshot.title.clone())
                         .unwrap_or_else(|| tab.title.clone());
                     rows = tab.screen.styled_rows_with_cursor(&theme, appearance.cursor(phase), view.native_settings.terminal_show_code_block_copy_button);
+                    self.links.underline(&tab.screen, &mut rows);
+                    link_hovered = self.links.is_over_link(&tab.screen);
                     if let Some(selection)=self.word_selection.as_ref().filter(|selection|
                         selection.is_current_on_screen(&self.placement.target,tab.next_cursor,&tab.screen)){
                         word_columns=(0..rows.len()).map(|index|(selection.includes_row(index),selection.word_columns(index))).collect::<Vec<_>>();
@@ -1186,6 +1294,9 @@ impl Render for DetachedTerminalView {
             .child(
                 div()
                     .id("detached-terminal-viewport")
+                    .on_hover(cx.listener(|view, hovered: &bool, _, cx| {
+                        if !*hovered && view.links.leave() { cx.notify(); }
+                    }))
                     .relative()
                     .child(probe)
                     .flex_1()
@@ -1238,7 +1349,7 @@ impl Render for DetachedTerminalView {
                     )
                     .children(rows.into_iter().enumerate().map(|(index, row)| {
                         let (line_selected,word)=word_columns.get(index).cloned().unwrap_or_default();
-                        let hit=native_terminal_grid_ui::RowHit::default();
+                        let hit=native_terminal_grid_ui::RowHit::localized(locale);
                         let mouse_hit=hit.clone();
                         let move_hit=hit.clone();
                         let up_hit=hit.clone();
@@ -1248,6 +1359,7 @@ impl Render for DetachedTerminalView {
                         let columns=row.columns;
                         div()
                             .id(("detached-terminal-row", index))
+                            .when(link_hovered, |row| row.cursor_pointer())
                             .whitespace_nowrap()
                             .flex_shrink_0()
                             .h(px(line_px))
@@ -1282,6 +1394,7 @@ impl Render for DetachedTerminalView {
                             .on_mouse_move(cx.listener(move|view,event:&gpui::MouseMoveEvent,window,cx|{
                                 if window.is_window_active(){if let Some(sample)=move_hit.pointer_sample(event.position,index,cell_width,line_px,columns,window.scale_factor()){
                                     let button=match event.pressed_button{Some(gpui::MouseButton::Left)=>Some(TerminalPointerButton::Left),Some(gpui::MouseButton::Right)=>Some(TerminalPointerButton::Right),Some(gpui::MouseButton::Middle)=>Some(TerminalPointerButton::Middle),None=>None,_=>return};
+                                    if button.is_none(){view.hover_link(&sample,cx);}
                                     view.pointer_move(sample,button,event.modifiers,cx);
                                 }}
                             }))
@@ -1296,7 +1409,7 @@ impl Render for DetachedTerminalView {
                                 view.pointer_up(sample,cx);
                             }))
                             .child(native_terminal_grid_ui::row_with_hit(
-                                row, cell_width, line_px, font_size, theme.background, line_selected, appearance,Some(hit),word.map(|range|(range,theme.selection)),
+                                row, cell_width, line_px, font_size, theme.background, line_selected, appearance,Some(hit),word.map(|range|(range,theme.selection)).into_iter().collect(),
                             ))
                     }))
                     .context_menu({

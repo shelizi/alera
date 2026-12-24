@@ -78,6 +78,7 @@ impl Workbench {
         self.active_git_compare_tab = None;
         self.active_branch_range_tab = None;
         self.active_working_diff = None;
+        self.markdown_previews.active = None;
         self.active_pinned_conflict = None;
         self.git_history_open = true;
         self.sync_mixed_tabs(cx);

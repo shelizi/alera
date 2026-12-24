@@ -1226,6 +1226,13 @@ pub fn is_terminal_selection_copy_shortcut(
     control && !shift && !alt && !platform && key.eq_ignore_ascii_case("c")
 }
 
+/// Classic's terminal selects its whole buffer with this shortcut instead of
+/// sending it to the shell.
+pub fn is_terminal_select_all_shortcut(key: &str, control: bool, shift: bool, alt: bool, platform: bool) -> bool {
+    let (wanted, other) = if cfg!(target_os = "macos") { (platform, control) } else { (control, platform) };
+    wanted && !other && !shift && !alt && key.eq_ignore_ascii_case("a")
+}
+
 /// Composer text is staged locally, then submitted as one observed Host
 /// request with deferred Enter. Never permit embedded escape/control
 /// sequences to break the paste frame; its total encoded size is bounded.
@@ -1248,6 +1255,64 @@ pub fn terminal_clipboard_payload(text: &str, bracketed: bool) -> Option<String>
         text.to_owned()
     };
     (payload.len() <= 4096).then_some(payload)
+}
+
+/// A clipboard paste, wrapped like Classic. Control characters that could end
+/// the paste frame or run by themselves are dropped, so multiline text is
+/// safe to send; without bracketed paste a line break is an Enter key.
+pub fn terminal_paste_payload(text: &str, bracketed: bool) -> Option<String> {
+    let text: String = text
+        .replace("\r\n", "\n")
+        .chars()
+        .filter(|ch| !ch.is_control() || matches!(ch, '\r' | '\n' | '\t'))
+        .collect();
+    if text.is_empty() {
+        return None;
+    }
+    Some(if bracketed {
+        format!("\x1b[200~{text}\x1b[201~")
+    } else {
+        text.replace('\n', "\r")
+    })
+}
+
+/// Parts that each fit one Host write, never splitting a character.
+pub fn split_terminal_paste(payload: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut rest = payload;
+    while !rest.is_empty() {
+        let mut end = rest.len().min(4096);
+        while !rest.is_char_boundary(end) {
+            end -= 1;
+        }
+        let (part, tail) = rest.split_at(end);
+        parts.push(part);
+        rest = tail;
+    }
+    parts
+}
+
+#[cfg(test)]
+mod terminal_paste_tests {
+    use super::{split_terminal_paste, terminal_paste_payload};
+
+    #[test]
+    fn multiline_paste_cannot_leave_its_frame() {
+        assert_eq!(
+            terminal_paste_payload("a\r\nb\x1b[201~c", true).as_deref(),
+            Some("\x1b[200~a\nb[201~c\x1b[201~")
+        );
+        assert_eq!(terminal_paste_payload("a\r\nb\n", false).as_deref(), Some("a\rb\r"));
+        assert_eq!(terminal_paste_payload("\0\x1b", true), None);
+    }
+
+    #[test]
+    fn long_paste_is_split_on_character_boundaries() {
+        let text = "\u{4e2d}".repeat(3000);
+        let parts = split_terminal_paste(&text);
+        assert!(parts.len() > 2 && parts.iter().all(|part| part.len() <= 4096));
+        assert_eq!(parts.concat(), text);
+    }
 }
 
 /// Clipboard input follows the selected backend. Ghostty's unsafe paste

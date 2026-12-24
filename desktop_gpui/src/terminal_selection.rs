@@ -19,6 +19,8 @@ pub struct TerminalLineSelection {
     cell_range: Option<AlacrittyCellRange>,
     captured_text: Option<String>,
     screen_stamp: Option<(u64, usize, (u16,u16))>,
+    /// Select All covers the history too, so scrolling keeps it.
+    whole_buffer: bool,
     #[cfg(feature = "ghostty-vt-experiment")]
     native_range: Option<NativePointerRange>,
 }
@@ -49,6 +51,7 @@ impl TerminalLineSelection {
             cell_range: None,
             captured_text: (!captured.is_empty()).then_some(captured),
             screen_stamp: None,
+            whole_buffer: false,
             #[cfg(feature = "ghostty-vt-experiment")]
             native_range: None,
         })
@@ -74,6 +77,31 @@ impl TerminalLineSelection {
         Some(selection)
     }
 
+    /// Select everything the terminal still holds, history included.
+    pub fn select_all(target: TerminalTabContextTarget, output_cursor: Option<u64>, screen: &VtScreen) -> Option<Self> {
+        let text = screen.buffer_text();
+        if text.is_empty() { return None; }
+        Some(Self {
+            target,
+            output_cursor,
+            rows: Vec::new(),
+            anchor_row: 0,
+            current_row: usize::from(screen.dimensions().0).saturating_sub(1),
+            dragging: false,
+            word: None,
+            cell_range: None,
+            captured_text: Some(text),
+            screen_stamp: Some((screen.search_revision(), screen.scrollback_offset(), screen.dimensions())),
+            whole_buffer: true,
+            #[cfg(feature = "ghostty-vt-experiment")]
+            native_range: None,
+        })
+    }
+
+    pub fn is_whole_buffer(&self) -> bool {
+        self.whole_buffer
+    }
+
     pub fn belongs_to_target(&self, target: &TerminalTabContextTarget) -> bool {
         self.target == *target
     }
@@ -85,12 +113,12 @@ impl TerminalLineSelection {
     pub fn begin_word(target:TerminalTabContextTarget,output_cursor:Option<u64>,screen:&VtScreen,row:usize,column:u16,separators:Option<&str>)->Option<Self>{
         let word=screen.word_at_visible_cell(row,column,separators)?;
         let captured = (!word.text.is_empty()).then(|| word.text.clone());
-        Some(Self{target,output_cursor,rows:Vec::new(),anchor_row:row,current_row:row,dragging:true,word:Some(word),cell_range:None,captured_text:captured,screen_stamp:None,#[cfg(feature = "ghostty-vt-experiment")] native_range:None})
+        Some(Self{target,output_cursor,rows:Vec::new(),anchor_row:row,current_row:row,dragging:true,word:Some(word),cell_range:None,captured_text:captured,screen_stamp:None,whole_buffer:false,#[cfg(feature = "ghostty-vt-experiment")] native_range:None})
     }
 
     pub fn is_current_on_screen(&self,target:&TerminalTabContextTarget,cursor:Option<u64>,screen:&VtScreen)->bool{
         self.is_current(target,cursor) && self.word.as_ref().is_none_or(|word|word.matches_screen(screen))
-            && self.screen_stamp.is_none_or(|(revision,offset,dimensions)| offset==screen.scrollback_offset() && dimensions==screen.dimensions() && revision==screen.search_revision())
+            && self.screen_stamp.is_none_or(|(revision,offset,dimensions)| (self.whole_buffer || offset==screen.scrollback_offset()) && dimensions==screen.dimensions() && revision==screen.search_revision())
     }
 
     /// Whether the user actually made a selection (dragged across cells,
@@ -132,7 +160,7 @@ impl TerminalLineSelection {
             return Some(Self{
                 target,output_cursor:cursor,rows:Vec::new(),anchor_row:row,current_row:row,
                 dragging:true,word:None,cell_range:None,captured_text:None,
-                screen_stamp:Some((revision,offset,dimensions)),
+                screen_stamp:Some((revision,offset,dimensions)),whole_buffer:false,
                 native_range:Some(NativePointerRange{anchor:point,current:point,top,columns:dimensions.1,rectangle,dragged:false,edge_scroll:None}),
             });
         }
@@ -186,6 +214,7 @@ impl TerminalLineSelection {
             }),
             captured_text: None,
             screen_stamp: Some((revision, offset, dimensions)),
+            whole_buffer: false,
             #[cfg(feature = "ghostty-vt-experiment")]
             native_range: None,
         })
@@ -356,6 +385,7 @@ impl TerminalLineSelection {
     }
 
     pub fn selected_text(&self) -> String {
+        if self.whole_buffer { return self.captured_text.clone().unwrap_or_default(); }
         if let Some(word)=&self.word {return word.text.clone();}
         if let Some(cell) = &self.cell_range {
             return cell.extract_text();
@@ -477,5 +507,40 @@ impl NativePointerRange {
             (if y==a.0{a.1}else{0},if y==b.0{b.1}else{self.columns-1})
         };
         Some(start..end+1)
+    }
+}
+
+#[cfg(test)]
+mod select_all_tests {
+    use super::*;
+
+    #[test]
+    fn select_all_covers_the_history_and_survives_scrolling_but_not_new_output() {
+        let target = TerminalTabContextTarget {
+            handle: "one".into(), workspace_id: "w".into(), tab_id: "t".into(),
+            generation: 1, workspace_generation: 1,
+        };
+        let mut screen = VtScreen::new(3, 20);
+        screen.feed("one\r\ntwo\r\n\r\nfour\r\nfive");
+        let selection = TerminalLineSelection::select_all(target.clone(), Some(1), &screen).unwrap();
+        assert!((0..3).all(|row| selection.includes_row(row)) && !selection.is_dragging());
+        assert_eq!(selection.copyable_text(&target, Some(1), &screen).as_deref(), Some("one\ntwo\n\nfour\nfive"));
+        screen.scroll_history_page(true);
+        assert!(selection.is_current_on_screen(&target, Some(1), &screen));
+        assert!(!selection.is_current_on_screen(&target, Some(2), &screen));
+        let empty = VtScreen::new(3, 20);
+        assert!(TerminalLineSelection::select_all(target, None, &empty).is_none());
+    }
+
+    #[test]
+    fn wrapped_rows_are_copied_as_one_line() {
+        let target = TerminalTabContextTarget {
+            handle: "one".into(), workspace_id: "w".into(), tab_id: "t".into(),
+            generation: 1, workspace_generation: 1,
+        };
+        let mut screen = VtScreen::new(4, 5);
+        screen.feed("abcdefgh\r\nend");
+        let selection = TerminalLineSelection::select_all(target, None, &screen).unwrap();
+        assert_eq!(selection.selected_text(), "abcdefgh\nend");
     }
 }

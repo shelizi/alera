@@ -13,22 +13,26 @@ impl Workbench {
         let Some(store) = self.native_settings_store.clone() else { return; };
         let previous = self.native_settings.keep_alive_enabled;
         let was_active = self.keep_alive_active;
+        // Agents at work can hold the same guard; turning the manual choice
+        // off must not release it for them.
+        let agents = self.agents_settings_ui.awake_active;
+        let wanted = next || agents;
         self.keep_alive_busy = true;
         self.keep_alive_status = "Applying sleep prevention…".into();
         cx.notify();
         cx.spawn(async move |owner, cx| {
             let result = cx.background_spawn(async move {
-                let status = crate::keep_alive_backend::set_keep_alive(next);
-                if status.active != next || status.error.is_some() {
+                let status = crate::keep_alive_backend::set_keep_alive(wanted);
+                if status.active != wanted || status.error.is_some() {
                     return (status.active, Err(status.error.unwrap_or_else(|| "Sleep prevention unavailable".into())));
                 }
                 if persist {
                     if let Err(error) = store.compare_and_set_keep_alive(previous, next) {
-                        let restored = crate::keep_alive_backend::set_keep_alive(was_active);
-                        return (restored.active, Err(error.to_string()));
+                        let restored = crate::keep_alive_backend::set_keep_alive(was_active || agents);
+                        return (restored.active && was_active, Err(error.to_string()));
                     }
                 }
-                (status.active, Ok(()))
+                (status.active && next, Ok(()))
             }).await;
             let _ = owner.update(cx, |view, cx| {
                 view.keep_alive_busy = false;
@@ -111,21 +115,26 @@ impl Workbench {
 
     pub(super) fn render_keep_alive_setting(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let ready = self.native_settings_store.is_some() && !self.keep_alive_busy;
-        let active = self.keep_alive_active;
-        let enabled = self.native_settings.keep_alive_enabled;
-        div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-            .child(div().flex().items_center().gap_2()
-                .child(div().flex_1().text_sm().child(tr(self.settings_menu_locale, "Keep Computer Awake")))
-                .child(native_components::compact_action("keep-awake-toggle", if enabled { "Disable" } else { "Enable" }, ready)
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        if view.settings_section.as_deref() == Some("application") {
-                            view.apply_keep_alive(!enabled, true, cx);
-                        }
-                    }))))
-            .child(div().text_xs().text_color(rgb(MUTED)).child("Prevents idle sleep and display sleep while Alera is running. Closing the lid follows the device power settings."))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(if self.keep_alive_status.is_empty() {
-                if active { "Active".to_owned() } else { "Off".to_owned() }
-            } else { self.keep_alive_status.clone() }))
-            .into_any_element()
+        let locale = self.settings_menu_locale;
+        let failed = self.keep_alive_status.starts_with("Keep-awake not applied");
+        native_settings_row::setting_switch_row(
+            "keep-awake-toggle",
+            tr(locale, "Keep Computer Awake"),
+            tr(locale, "Prevents idle sleep and display sleep while Alera is running. Closing the lid still follows this device's power settings."),
+            self.native_settings.keep_alive_enabled,
+            ready,
+            cx.listener(|view, next: &bool, _, cx| {
+                if view.settings_section.as_deref() == Some("application") {
+                    view.apply_keep_alive(*next, true, cx);
+                }
+            }),
+        )
+        .when(failed, |row| {
+            row.child(native_settings_row::setting_note(tr(
+                locale,
+                "Could not keep this computer awake.",
+            )))
+        })
+        .into_any_element()
     }
 }

@@ -146,6 +146,20 @@ fn title(kind: NavigationKind) -> &'static str {
     }
 }
 
+fn language_title(id: &str) -> &str {
+    match id {
+        "csharp" => "C#",
+        "dart" => "Dart",
+        "go" => "Go",
+        "javascript" => "JavaScript",
+        "php" => "PHP",
+        "python" => "Python",
+        "rust" => "Rust",
+        "typescript" => "TypeScript",
+        _ => id,
+    }
+}
+
 impl Workbench {
     fn current_semantic_editor(&self, cx: &App) -> Option<Entity<NativeEditor>> {
         if self.settings_section.is_some() || self.global_agent_maximized {
@@ -791,7 +805,7 @@ impl Workbench {
                 match result {
                     Ok(preview)=>{
                         state.import_status=if preview.entries.is_empty() {"No Classic language settings found".into()}
-                            else {format!("{} language setting(s), {} unknown. Review each entry before enabling.",preview.entries.len(),preview.unknown_languages)};
+                            else if preview.unknown_languages>0 {"Review each entry before enabling. Settings for unsupported languages were left out.".into()} else {"Review each entry before enabling.".into()};
                         state.import_preview=Some(Arc::new(preview));
                     }
                     Err(error)=>state.import_status=format!("Classic preview unavailable: {error}"),
@@ -953,10 +967,7 @@ impl Workbench {
                 state.discovery_status = if candidates.is_empty() {
                     "No supported executable found. Enter the path manually.".into()
                 } else {
-                    format!(
-                        "{} detected candidate(s). Choose one, then Approve & Enable.",
-                        candidates.len()
-                    )
+                    "Choose a detected server, then Approve & Enable.".into()
                 };
                 state.discovered = Arc::new(candidates);
                 cx.notify();
@@ -1093,17 +1104,16 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let state = &self.semantic_navigation;
+        let locale = self.settings_menu_locale;
         let ready = !state.setting_busy && self.native_settings_store.is_some();
-        let mut panel = div().id("native-language-server-settings").p_3().flex().flex_col().gap_2()
-            .child(div().text_sm().child("Language Intelligence"))
-            .child(div().text_xs().text_color(rgb(MUTED)).child("Local language servers are off by default. Enable a reviewed executable to use F12 / Ctrl+F12 / Shift+F12. These paths stay on this device."))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(state.setting_status.clone()))
+        let mut panel = div().id("native-language-server-settings").p_4().flex().flex_col().gap_2()
+            .when(!state.setting_status.is_empty(), |panel| panel.child(native_settings_row::setting_note(native_settings_row::setting_status(locale, &state.setting_status))))
             .child(self.render_mobile_language_approval(cx));
         panel=panel.child(
             div().flex().items_center().gap_2()
-                .child(div().flex_1().text_xs().text_color(rgb(MUTED)).child("Reuse Classic's local language settings. Preview only; existing Native settings are preserved."))
+                .child(div().flex_1().text_xs().text_color(rgb(MUTED)).child(tr(locale,"Import language settings from the Classic app. Existing settings are kept.")))
                 .child(native_components::graph_review_action("lsp-classic-import",ready,
-                    native_components::compact_action("language-classic-import",if state.import_open {"Close import"}else{"Import Classic…"},ready)
+                    native_components::compact_action("language-classic-import",tr(locale,if state.import_open {"Close"}else{"Import from Classic"}),ready)
                     .on_click(cx.listener(|view,_,_,cx|view.open_classic_language_import(cx)))))
         );
         if state.import_open {
@@ -1126,14 +1136,14 @@ impl Workbench {
                                 .flex_1()
                                 .text_xs()
                                 .text_color(rgb(MUTED))
-                                .child(state.import_status.clone()),
+                                .child(native_settings_row::setting_status(locale, &state.import_status)),
                         )
                         .child(native_components::graph_review_action(
                             "lsp-classic-preview",
                             ready && !state.import_busy,
                             native_components::compact_action(
                                 "language-classic-preview",
-                                "Preview",
+                                tr(locale, "Preview"),
                                 ready && !state.import_busy,
                             )
                             .on_click(cx.listener(
@@ -1175,7 +1185,7 @@ impl Workbench {
                                             .child(div().text_sm().child(format!(
                                                 "{} · {}",
                                                 entry.language,
-                                                entry.provider_id.unwrap_or("—")
+                                                entry.provider_id.unwrap_or("-")
                                             )))
                                             .child(
                                                 div()
@@ -1188,7 +1198,7 @@ impl Workbench {
                                         row.child({
                                             let button = native_components::compact_action(
                                                 ("language-classic-review", index),
-                                                "Review",
+                                                tr(locale, "Review"),
                                                 ready,
                                             )
                                             .on_click(cx.listener(move |view, _, window, cx| {
@@ -1225,8 +1235,8 @@ impl Workbench {
         for language in LANGUAGES {
             let id = language.settings_id;
             let config = self.native_settings.language_servers.get(id);
-            let status = config.map_or("Disabled".into(), |server| {
-                format!("Enabled · {}", server.provider_id)
+            let status = config.map_or_else(|| tr(locale, "Disabled"), |server| {
+                format!("{} · {}", tr(locale, "Enabled"), server.provider_id)
             });
             panel = panel.child(
                 div()
@@ -1242,12 +1252,12 @@ impl Workbench {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(div().flex_1().text_sm().child(id))
+                            .child(div().flex_1().text_sm().font_weight(gpui::FontWeight::MEDIUM).child(language_title(id)))
                             .child(div().text_xs().text_color(rgb(MUTED)).child(status))
                             .child({
                                 let button = native_components::compact_action(
                                     format!("language-server-configure-{id}"),
-                                    "Configure",
+                                    tr(locale, "Configure"),
                                     ready,
                                 )
                                 .on_click(cx.listener(move |view, _, _, cx| {
@@ -1317,7 +1327,7 @@ impl Workbench {
                     .child(
                         div()
                             .text_sm()
-                            .child(format!("Configure {}", draft.language)),
+                            .child(format!("{} {}", tr(locale, "Configure"), language_title(draft.language))),
                     )
                     .child(div().flex().flex_wrap().gap_1().children(
                         language.providers.iter().map(|item| {
@@ -1353,12 +1363,12 @@ impl Workbench {
                                     .flex_1()
                                     .text_xs()
                                     .text_color(rgb(MUTED))
-                                    .child(state.discovery_status.clone()),
+                                    .child(native_settings_row::setting_status(locale, &state.discovery_status)),
                             )
                             .child(
                                 native_components::compact_action(
                                     "language-server-rescan",
-                                    "Detect installed",
+                                    tr(locale, "Detect Installed"),
                                     ready && state.discovery.is_none(),
                                 )
                                 .on_click(
@@ -1409,7 +1419,7 @@ impl Workbench {
                                     .child({
                                         let button = native_components::compact_action(
                                             ("use-detected-language-server", index),
-                                            "Use",
+                                            tr(locale, "Use"),
                                             ready,
                                         )
                                         .on_click(cx.listener(move |view, _, window, cx| {
@@ -1445,10 +1455,11 @@ impl Workbench {
                                         cx.notify();
                                     }
                                 })))))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(if draft.node_entrypoint.is_some() {"Node executable"}else{"Server executable"}))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, if draft.node_entrypoint.is_some() {"Node executable"}else{"Server executable"})))
                     .child(state.setting_input.clone())
                     .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
-                        "Fixed arguments: {}",
+                        "{} {}",
+                        tr(locale, "Fixed arguments:"),
                         provider.default_args.join(" ")
                     )))
                     .child(
@@ -1461,7 +1472,7 @@ impl Workbench {
                                 ready,
                                 native_components::compact_action(
                                     "language-server-enable",
-                                    "Approve & Enable",
+                                    tr(locale, "Approve and Enable"),
                                     ready,
                                 )
                                 .on_click(cx.listener(
@@ -1475,7 +1486,7 @@ impl Workbench {
                                 ready && draft.expected.is_some(),
                                 native_components::compact_action(
                                     "language-server-disable",
-                                    "Disable",
+                                    tr(locale, "Disable"),
                                     ready && draft.expected.is_some(),
                                 )
                                 .on_click(cx.listener(
@@ -1487,7 +1498,7 @@ impl Workbench {
                             .child(
                                 native_components::compact_action(
                                     "language-server-cancel",
-                                    "Cancel",
+                                    tr(locale, "Cancel"),
                                     ready,
                                 )
                                 .on_click(cx.listener(
@@ -1504,7 +1515,7 @@ impl Workbench {
                         div()
                             .text_xs()
                             .text_color(rgb(MUTED))
-                            .child("Windows uses direct .exe or a detected npm package via Node; .cmd/.bat scripts are never run."),
+                            .child(tr(locale, "Windows uses an .exe file or a detected npm package through Node. Batch scripts are never run.")),
                     );
                 }
                 panel = panel.child(form);

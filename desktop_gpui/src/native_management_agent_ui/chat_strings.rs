@@ -11,6 +11,21 @@ pub(super) fn chat_text(locale: UiLocale, source: &str) -> String {
     let translations = match source {
         "Show Full Message" => ["顯示完整訊息", "显示完整消息", "全文を表示"],
         "Show Less" => ["收合", "收起", "折りたたむ"],
+        "Needs an ACP Adapter" => [
+            "需要 ACP 轉接器",
+            "需要 ACP 适配器",
+            "ACP アダプターが必要",
+        ],
+        "Click to copy the install command." => [
+            "點一下複製安裝指令。",
+            "点击复制安装命令。",
+            "クリックでインストールコマンドをコピーします。",
+        ],
+        "Copied. Run it in a terminal, then open this list again." => [
+            "已複製。請在終端機執行，再重新開啟這個選單。",
+            "已复制。请在终端运行，再重新打开此菜单。",
+            "コピーしました。ターミナルで実行し、この一覧を開き直してください。",
+        ],
         "Copy Message" => ["複製訊息", "复制消息", "メッセージをコピー"],
         "Sending…" => ["傳送中…", "发送中…", "送信中…"],
         "Working…" => ["工作中…", "工作中…", "作業中…"],

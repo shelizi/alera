@@ -12,6 +12,56 @@ use std::{any::TypeId, collections::HashSet, rc::Rc};
 pub(super) struct ShortcutRecording {
     id: &'static str,
     base: SharedKeyboardSettings,
+    /// A chord owned by other actions, waiting for the user's decision.
+    reassign: Option<Chord>,
+}
+
+fn chords_match(left: &Chord, right: &Chord) -> bool {
+    [false, true].into_iter().any(|mac| left.native(mac) == right.native(mac))
+}
+
+/// Actions other than `id` that already use `chord` on either platform.
+fn chord_owners(
+    settings: &SharedKeyboardSettings,
+    id: &str,
+    chord: &Chord,
+) -> Vec<&'static ClassicShortcut> {
+    CLASSIC_SHORTCUTS
+        .iter()
+        .filter(|def| def.id != id)
+        .filter(|def| {
+            [false, true].into_iter().any(|mac| {
+                settings
+                    .effective(def, mac)
+                    .iter()
+                    .any(|existing| existing.native(mac) == chord.native(mac))
+            })
+        })
+        .collect()
+}
+
+/// Give `chord` to `id` and remove it from every other owner in one value.
+fn reassigned_overrides(
+    settings: &SharedKeyboardSettings,
+    id: &str,
+    chord: &Chord,
+) -> Option<serde_json::Value> {
+    let policy = if settings.terminal_first { "terminalFirst" } else { "appFirst" };
+    let mut next = settings.clone();
+    for owner in chord_owners(settings, id, chord) {
+        let rest = next
+            .effective(owner, cfg!(target_os = "macos"))
+            .iter()
+            .filter(|existing| !chords_match(existing, chord))
+            .map(Chord::canonical)
+            .collect::<Vec<_>>();
+        let overrides = next.with_binding(owner.id, Some(rest))?;
+        let mut values = serde_json::Map::new();
+        values.insert(OVERRIDES.to_owned(), overrides);
+        values.insert(TERMINAL_POLICY.to_owned(), serde_json::json!(policy));
+        next = SharedKeyboardSettings::from_values(&values)?;
+    }
+    next.with_binding(id, Some(vec![chord.canonical()]))
 }
 
 fn managed_action(id: &str) -> Option<Box<dyn Action>> {
@@ -227,6 +277,7 @@ impl Workbench {
         self.keyboard_recording = Some(ShortcutRecording {
             id,
             base: self.keyboard_settings.clone(),
+            reassign: None,
         });
         cx.notify();
     }
@@ -260,6 +311,10 @@ impl Workbench {
         if key.is_modifier_key() {
             return true;
         }
+        if recording.reassign.is_some() {
+            // The Reassign and Cancel buttons own the keyboard until answered.
+            return false;
+        }
         if !self.keyboard_overrides_writable() || recording.base != self.keyboard_settings {
             self.keyboard_recording = None;
             self.keyboard_recording_error = Some(
@@ -289,19 +344,10 @@ impl Workbench {
             .flatten();
         let Some(chord) = chord else {
             self.keyboard_recording_error =
-                Some(tr(locale, "Use a modifier and a supported key, or F1–F12").into());
+                Some(tr(locale, "Use a modifier and a supported key, or F1-F12").into());
             cx.notify();
             return true;
         };
-        if let Some(conflict) = self.keyboard_settings.conflict(id, &chord) {
-            self.keyboard_recording_error = Some(format!(
-                "{}: {}",
-                tr(locale, "Shortcut conflicts with"),
-                tr(locale, conflict.label)
-            ));
-            cx.notify();
-            return true;
-        }
         if native_only_conflict(id, &chord, cx) {
             self.keyboard_recording_error = Some(
                 tr(
@@ -310,6 +356,24 @@ impl Workbench {
                 )
                 .into(),
             );
+            cx.notify();
+            return true;
+        }
+        let owners = chord_owners(&self.keyboard_settings, id, &chord);
+        if let Some(owner) = owners.iter().find(|def| !def.connected) {
+            self.keyboard_recording_error = Some(format!(
+                "{}: {}",
+                tr(locale, "Shortcut conflicts with"),
+                tr(locale, owner.label)
+            ));
+            cx.notify();
+            return true;
+        }
+        if !owners.is_empty() {
+            self.keyboard_recording_error = None;
+            if let Some(recording) = self.keyboard_recording.as_mut() {
+                recording.reassign = Some(chord);
+            }
             cx.notify();
             return true;
         }
@@ -322,44 +386,123 @@ impl Workbench {
         true
     }
 
-    pub(super) fn render_shared_keyboard_reset(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn confirm_keyboard_reassign(&mut self, cx: &mut Context<Self>) {
+        let Some(recording) = self.keyboard_recording.as_ref() else {
+            return;
+        };
+        let Some(chord) = recording.reassign.as_ref() else {
+            return;
+        };
+        if recording.base != self.keyboard_settings {
+            self.keyboard_recording = None;
+            self.keyboard_recording_error = Some(tr(
+                self.settings_menu_locale,
+                "Keyboard settings changed; record again",
+            ));
+            cx.notify();
+            return;
+        }
+        let next = reassigned_overrides(&self.keyboard_settings, recording.id, chord);
+        if let Some(next) = next {
+            self.change_keyboard_overrides(next, cx);
+        }
+    }
+
+    /// Header and row reset share the same readiness rule.
+    pub(super) fn keyboard_reset_ready(&self) -> bool {
+        self.keyboard_overrides_writable()
+            && self.keyboard_settings.reset_supported() != self.keyboard_settings.overrides_value()
+    }
+
+    pub(super) fn reset_keyboard_overrides(&mut self, cx: &mut Context<Self>) {
+        let next = self.keyboard_settings.reset_supported();
+        self.change_keyboard_overrides(next, cx);
+    }
+
+    fn render_reassign_question(
+        &self,
+        id: &'static str,
+        chord: &Chord,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
         let locale = self.settings_menu_locale;
+        let owners = chord_owners(&self.keyboard_settings, id, chord)
+            .into_iter()
+            .map(|def| tr(locale, def.label))
+            .collect::<Vec<_>>()
+            .join("\", \"");
+        let target = definition(id).map_or_else(String::new, |def| tr(locale, def.label));
+        let question = tr(
+            locale,
+            "{shortcut} is assigned to \"{owner}\". Reassign it to \"{target}\"?",
+        )
+        .replace("{shortcut}", &chord.display(cfg!(target_os = "macos")))
+        .replace("{owner}", &owners)
+        .replace("{target}", &target);
         div()
             .p_3()
-            .bg(rgb(PANEL))
+            .rounded_md()
+            .border_1()
+            .border_color(rgb(BORDER_ACTIVE))
             .flex()
             .flex_col()
             .gap_2()
             .child(
                 div()
                     .text_sm()
-                    .child(tr(locale, "Reset Keyboard Shortcuts")),
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(tr(locale, "Shortcut already in use")),
             )
-            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(
-                locale,
-                "Reset GPUI-supported actions; keep Classic-only overrides and terminal policy",
-            )))
+            .child(native_settings_row::setting_note(question))
             .child(
-                native_components::action_button(
-                    "reset-shared-keyboard",
-                    tr(locale, "Reset to Default"),
-                    false,
-                    false,
-                )
-                .disabled(
-                    !self.keyboard_overrides_writable()
-                        || self.keyboard_settings.reset_supported()
-                            == self.keyboard_settings.overrides_value(),
-                )
-                .on_click(cx.listener(|view, _, _, cx| {
-                    let next = view.keyboard_settings.reset_supported();
-                    view.change_keyboard_overrides(next, cx);
-                })),
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        native_components::action_button(
+                            "cancel-shortcut-reassign",
+                            tr(locale, "Cancel"),
+                            false,
+                            false,
+                        )
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.cancel_keyboard_recording();
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        native_components::action_button(
+                            "confirm-shortcut-reassign",
+                            tr(locale, "Reassign"),
+                            true,
+                            false,
+                        )
+                        .on_click(cx.listener(|view, _, _, cx| view.confirm_keyboard_reassign(cx))),
+                    ),
             )
-            .into_any_element()
+    }
+
+    pub(super) fn render_shared_keyboard_reset(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        native_settings_row::setting_group(
+            "",
+            "",
+            vec![native_settings_row::setting_button_row(
+                "reset-shared-keyboard",
+                tr(locale, "Reset Keyboard Shortcuts"),
+                tr(locale, "Restore default bindings."),
+                tr(locale, "Reset to Default"),
+                self.keyboard_reset_ready(),
+                cx.listener(|view, _, _, cx| view.reset_keyboard_overrides(cx)),
+            )
+            .into_any_element()],
+        )
+        .into_any_element()
     }
 
     pub(super) fn render_shared_keyboard_search(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        use native_settings_row::{setting_group, setting_note, setting_row};
         let locale = self.settings_menu_locale;
         let query = self
             .settings_shortcut_search
@@ -373,21 +516,20 @@ impl Workbench {
             .iter()
             .filter_map(|def| {
                 let effective = self.keyboard_settings.effective(def, mac);
-                let binding = effective
+                let chords = effective
                     .iter()
                     .map(|chord| chord.display(mac))
-                    .collect::<Vec<_>>()
-                    .join(" / ");
+                    .collect::<Vec<_>>();
                 let label = tr(locale, def.label);
                 let haystack = format!(
                     "{} {} {} {} {}",
-                    def.id, def.group, def.label, label, binding
+                    def.id, def.group, def.label, label, chords.join(" / ")
                 )
                 .to_lowercase();
                 query
                     .split_whitespace()
                     .all(|word| haystack.contains(word))
-                    .then_some((def, label, binding))
+                    .then_some((def, label, chords))
             })
             .collect::<Vec<_>>();
         // Keep discoverability of GPUI-only fixed bindings, without displaying
@@ -401,134 +543,158 @@ impl Workbench {
                         .any(|def| def.connected && def.label == row.action)
             })
             .collect::<Vec<_>>();
-        let mut panel = div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-            .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(tr(locale, "When a Terminal Is Focused")))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "App first handles Alera shortcuts; terminal first passes non-global shortcuts to the shell")))
-            .child(div().flex().gap_2()
-                .children([("appFirst", "App First"), ("terminalFirst", "Terminal First")].into_iter().map(|(value, label)| {
-                    native_components::action_button(value, tr(locale, label),
-                        self.keyboard_settings.terminal_first == (value == "terminalFirst"), false)
-                        .disabled(!ready)
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.cancel_keyboard_recording();
-                            view.change_shared_desktop_setting(TERMINAL_POLICY, serde_json::json!(value), cx);
-                        }))
-                })))
-            .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(tr(locale, "Keyboard Shortcuts")))
-            .child(div().rounded_md().border_1().border_color(rgb(BORDER)).bg(rgb(TOOLBAR)).p_2().child(self.settings_shortcut_search.clone()))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(format!("{} / {} · {}", CLASSIC_SHORTCUTS.iter().filter(|def| def.connected).count(), CLASSIC_SHORTCUTS.len(), tr(locale, "Classic actions supported"))));
+        let policy = div()
+            .flex()
+            .gap_1()
+            .children([("appFirst", "App First"), ("terminalFirst", "Terminal First")].map(
+                |(value, label)| {
+                    native_components::action_button(
+                        value,
+                        tr(locale, label),
+                        self.keyboard_settings.terminal_first == (value == "terminalFirst"),
+                        false,
+                    )
+                    .disabled(!ready)
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.cancel_keyboard_recording();
+                        view.change_shared_desktop_setting(
+                            TERMINAL_POLICY,
+                            serde_json::json!(value),
+                            cx,
+                        );
+                    }))
+                },
+            ));
+        let mut page = div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(setting_group(
+                tr(locale, "Behavior"),
+                tr(locale, "How shortcuts behave while a terminal is focused."),
+                vec![setting_row(
+                    tr(locale, "When a Terminal Is Focused"),
+                    tr(locale, "App first lets Alera capture combinations the shell would otherwise receive. Terminal first defers to the shell."),
+                    280.0,
+                    policy,
+                )
+                .into_any_element()],
+            ))
+            .child(
+                div()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(rgb(BORDER))
+                    .bg(rgb(TOOLBAR))
+                    .p_2()
+                    .child(self.settings_shortcut_search.clone()),
+            );
         if !ready {
-            panel = panel.child(div().text_xs().text_color(rgb(MUTED)).child(tr(
+            page = page.child(setting_note(tr(
                 locale,
                 "Keyboard settings require a compatible Rust Host",
             )));
         } else if !writable {
-            panel = panel.child(div().text_xs().text_color(rgb(MUTED)).child(tr(
+            page = page.child(setting_note(tr(
                 locale,
                 "Keyboard settings unavailable or too large to edit",
             )));
         }
-        if let Some(recording) = self.keyboard_recording.as_ref() {
-            let label = definition(recording.id).map_or(recording.id, |def| def.label);
-            panel = panel.child(
-                div()
-                    .p_2()
-                    .border_1()
-                    .border_color(rgb(BORDER_ACTIVE))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(div().flex_1().text_sm().child(format!(
-                        "{}: {}",
-                        tr(locale, "Press keys (Esc to cancel)"),
-                        tr(locale, label)
-                    )))
-                    .child(
-                        native_components::action_button(
-                            "cancel-shortcut-recording",
-                            tr(locale, "Cancel"),
-                            false,
-                            false,
-                        )
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            view.cancel_keyboard_recording();
-                            cx.notify();
-                        })),
-                    ),
-            );
-        }
-        if let Some(error) = self.keyboard_recording_error.as_ref() {
-            panel = panel.child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(AGENT_BLOCKED))
-                    .child(error.clone()),
-            );
+        if self.keyboard_recording.is_none() {
+            if let Some(error) = self.keyboard_recording_error.as_ref() {
+                page = page.child(setting_note(error.clone()).text_color(rgb(AGENT_BLOCKED)));
+            }
         }
         if rows.is_empty() && native.is_empty() {
-            panel = panel.child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child(tr(locale, "No shortcuts match")),
-            );
+            page = page.child(setting_note(tr(locale, "No shortcuts match")));
         }
-        for (index, (def, label, binding)) in rows.into_iter().enumerate() {
-            let id = def.id;
-            let modified = self.keyboard_settings.modified(id);
-            let disabled = self.keyboard_settings.disabled(id);
-            let recording = self
-                .keyboard_recording
-                .as_ref()
-                .is_some_and(|recording| recording.id == id);
-            let binding = if disabled {
-                tr(locale, "Disabled").to_string()
-            } else if binding.is_empty() {
-                tr(locale, "No valid binding").to_string()
-            } else {
-                binding
-            };
-            let mut row =
-                div()
-                    .id(("shared-keyboard-row", index))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .p_2()
-                    .border_b_1()
-                    .border_color(rgb(BORDER))
+        let mut groups: Vec<(&'static str, Vec<gpui::AnyElement>)> =
+            ["Global", "Workspace", "Editor", "Tabs", "Panes"]
+                .into_iter()
+                .map(|group| (group, Vec::new()))
+                .collect();
+        for (index, (def, label, chords)) in rows.into_iter().enumerate() {
+            let row = self.render_shared_shortcut_row(index, def, label, chords, writable, cx);
+            if let Some((_, rows)) = groups.iter_mut().find(|(group, _)| *group == def.group) {
+                rows.push(row);
+            }
+        }
+        page = page.children(
+            groups
+                .into_iter()
+                .filter(|(_, rows)| !rows.is_empty())
+                .map(|(group, rows)| setting_group(tr(locale, group), "", rows)),
+        );
+        if !native.is_empty() {
+            page = page.child(setting_group(
+                tr(locale, "Native-only fixed shortcuts"),
+                "",
+                native
+                    .into_iter()
+                    .map(|row| {
+                        setting_row(
+                            tr(locale, row.action),
+                            "",
+                            280.0,
+                            shortcut_chip(if mac { row.mac } else { row.windows }.to_owned()),
+                        )
+                        .into_any_element()
+                    })
+                    .collect(),
+            ));
+        }
+        page.into_any_element()
+    }
+
+    fn render_shared_shortcut_row(
+        &self,
+        index: usize,
+        def: &'static ClassicShortcut,
+        label: String,
+        chords: Vec<String>,
+        writable: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        use native_ui_icons::{icon_button, UiIcon};
+        let locale = self.settings_menu_locale;
+        let id = def.id;
+        let modified = self.keyboard_settings.modified(id);
+        let disabled = self.keyboard_settings.disabled(id);
+        let recording = self
+            .keyboard_recording
+            .as_ref()
+            .filter(|recording| recording.id == id);
+        let is_recording = recording.is_some();
+        let binding = div().flex_1().min_w_0().flex().flex_wrap().justify_end().gap_1();
+        let binding = if is_recording {
+            binding.child(
+                native_settings_row::setting_note(tr(locale, "Press keys… (Esc to cancel)"))
+                    .text_color(rgb(alera_gpui_desktop::visual_tokens::ACCENT)),
+            )
+        } else if disabled {
+            binding.child(native_settings_row::setting_note(tr(locale, "Disabled")))
+        } else if chords.is_empty() {
+            binding.child(native_settings_row::setting_note(tr(locale, "Unassigned")))
+        } else {
+            binding.children(chords.into_iter().map(shortcut_chip))
+        };
+        let control = div()
+            .w_full()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(binding)
+            .when(def.connected, |control| {
+                control
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(div().text_sm().child(label))
-                            .child(div().text_xs().text_color(rgb(MUTED)).child(
-                                if def.connected {
-                                    tr(locale, def.group)
-                                } else {
-                                    tr(locale, "Classic only")
-                                },
-                            )),
-                    )
-                    .child(div().text_xs().max_w(px(180.0)).child(binding));
-            if def.connected {
-                row = row
-                    .child(
-                        native_components::action_button(
+                        icon_button(
                             ("record-shortcut", index),
+                            if is_recording { UiIcon::Close } else { UiIcon::Keyboard },
                             tr(
                                 locale,
-                                if recording {
-                                    "Cancel"
-                                } else {
-                                    "Change Shortcut"
-                                },
+                                if is_recording { "Stop Recording" } else { "Change Shortcut" },
                             ),
-                            false,
-                            false,
+                            is_recording,
                         )
                         .disabled(!writable)
                         .on_click(cx.listener(move |view, _, _, cx| {
@@ -544,71 +710,92 @@ impl Workbench {
                             }
                         })),
                     )
-                    .child(
-                        native_components::action_button(
-                            ("default-shortcut", index),
-                            tr(locale, "Reset to Default"),
-                            false,
-                            false,
+                    .when(modified, |control| {
+                        control.child(
+                            icon_button(
+                                ("default-shortcut", index),
+                                UiIcon::Reset,
+                                tr(locale, "Reset to Default"),
+                                false,
+                            )
+                            .disabled(!writable)
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                if let Some(next) = view.keyboard_settings.with_binding(id, None) {
+                                    view.change_keyboard_overrides(next, cx);
+                                }
+                            })),
                         )
-                        .disabled(!writable || !modified)
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            if let Some(next) = view.keyboard_settings.with_binding(id, None) {
-                                view.change_keyboard_overrides(next, cx);
-                            }
-                        })),
-                    )
-                    .child(
-                        native_components::action_button(
-                            ("disable-shortcut", index),
-                            tr(locale, "Disable Shortcut"),
-                            false,
-                            false,
+                    })
+                    .when(!disabled, |control| {
+                        control.child(
+                            icon_button(
+                                ("disable-shortcut", index),
+                                UiIcon::Blocked,
+                                tr(locale, "Disable Shortcut"),
+                                false,
+                            )
+                            .disabled(!writable)
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                if let Some(next) =
+                                    view.keyboard_settings.with_binding(id, Some(vec![]))
+                                {
+                                    view.change_keyboard_overrides(next, cx);
+                                }
+                            })),
                         )
-                        .disabled(!writable || disabled)
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            if let Some(next) =
-                                view.keyboard_settings.with_binding(id, Some(vec![]))
-                            {
-                                view.change_keyboard_overrides(next, cx);
-                            }
-                        })),
-                    );
+                    })
+            });
+        let mut row =
+            native_settings_row::setting_row(label, tr(locale, def.description), 280.0, control);
+        if !def.connected {
+            row = row.child(native_settings_row::setting_note(tr(locale, "Classic only")));
+        }
+        if let Some(recording) = recording {
+            if let Some(chord) = recording.reassign.as_ref() {
+                row = row.child(self.render_reassign_question(id, chord, cx));
+            } else if let Some(error) = self.keyboard_recording_error.as_ref() {
+                row = row.child(
+                    native_settings_row::setting_note(error.clone())
+                        .text_color(rgb(AGENT_BLOCKED)),
+                );
             }
-            panel = panel.child(row);
         }
-        if !native.is_empty() {
-            panel = panel
-                .child(
-                    div()
-                        .pt_2()
-                        .text_sm()
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child(tr(locale, "Native-only fixed shortcuts")),
-                )
-                .children(native.into_iter().map(|row| {
-                    div()
-                        .flex()
-                        .justify_between()
-                        .gap_2()
-                        .p_2()
-                        .border_b_1()
-                        .border_color(rgb(BORDER))
-                        .child(div().text_sm().child(tr(locale, row.action)))
-                        .child(
-                            div()
-                                .text_xs()
-                                .child(if mac { row.mac } else { row.windows }),
-                        )
-                }));
-        }
-        panel.into_any_element()
+        row.into_any_element()
     }
+}
+
+fn shortcut_chip(label: String) -> gpui::Div {
+    div()
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .border_1()
+        .border_color(rgb(BORDER))
+        .bg(rgb(TOOLBAR))
+        .text_xs()
+        .child(label)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reassigning_moves_the_chord_and_keeps_the_previous_owner_without_it() {
+        let settings = SharedKeyboardSettings::default();
+        let owner = definition("newTerminalTab").unwrap();
+        let chord = settings.effective(owner, false).remove(0);
+        assert_eq!(chord_owners(&settings, "closeTab", &chord)[0].id, "newTerminalTab");
+        let overrides = reassigned_overrides(&settings, "closeTab", &chord).unwrap();
+        let next = SharedKeyboardSettings::from_values(
+            serde_json::json!({ (OVERRIDES): overrides, (TERMINAL_POLICY): "appFirst" })
+                .as_object()
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(chord_owners(&next, "closeTab", &chord).is_empty());
+        assert_eq!(next.effective(definition("closeTab").unwrap(), false), vec![chord]);
+    }
 
     #[test]
     fn every_supported_classic_action_has_exactly_one_native_action_type() {

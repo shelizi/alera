@@ -945,69 +945,6 @@ impl Workbench {
             .into_any_element()
     }
 
-    pub(super) fn render_quota_settings_pin_rows(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> Vec<gpui::AnyElement> {
-        if self.quota_snapshots.is_empty() {
-            return vec![div()
-                .text_xs()
-                .text_color(rgb(MUTED))
-                .child(
-                    "Pin controls appear on each quota row after the Runtime Host reports usage.",
-                )
-                .into_any_element()];
-        }
-        let owner = cx.entity().downgrade();
-        let unpinned = self.quota_unpinned_keys();
-        let mut entries = self.quota_snapshots.clone();
-        entries.sort_by_key(|row| {
-            let rank = self
-                .quota_enabled_order
-                .as_deref()
-                .and_then(|order| order.iter().position(|id| id == &row.provider))
-                .unwrap_or(usize::MAX);
-            (rank, row.account_id != "default", row.account_id.clone())
-        });
-        entries
-            .into_iter()
-            .enumerate()
-            .map(|(index, snapshot)| {
-                let pin_key = snapshot.pin_key();
-                let pinned = !unpinned.iter().any(|key| key == &pin_key);
-                div()
-                    .id(("native-settings-quota-pin-row", index))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .py_1()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(quota_provider_icon(&snapshot.provider, 16.0))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(rgb(TEXT))
-                                    .child(snapshot.title()),
-                            ),
-                    )
-                    .child(self.quota_pin_button(
-                        ("native-settings-quota-pin", index),
-                        pin_key,
-                        pinned,
-                        true,
-                        owner.clone(),
-                    ))
-                    .into_any_element()
-            })
-            .collect()
-    }
-
     fn toggle_quota_pin(&mut self, key: String, cx: &mut Context<Self>) {
         #[cfg(all(feature = "quota-visual-fixture", debug_assertions))]
         if Self::quota_visual_fixture_enabled() {

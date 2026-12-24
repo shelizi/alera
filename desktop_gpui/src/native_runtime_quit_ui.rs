@@ -20,12 +20,12 @@ pub(super) struct RuntimeQuitUi {
 }
 
 impl Workbench {
-    fn change_runtime_quit_setting(&mut self, next: bool, cx: &mut Context<Self>) {
+    pub(super) fn change_runtime_quit_setting(&mut self, next: bool, cx: &mut Context<Self>) {
         if self.runtime_quit.saving || self.runtime_quit.stage != QuitStage::Idle { return; }
         let Some(store) = self.native_settings_store.clone() else { return; };
         let previous = self.native_settings.keep_runtime_open_on_quit;
         self.runtime_quit.saving = true;
-        self.runtime_quit.status = "Saving…".into();
+        self.runtime_quit.status.clear();
         cx.notify();
         cx.spawn(async move |owner, cx| {
             let result = cx.background_spawn(async move {
@@ -36,7 +36,7 @@ impl Workbench {
                 match result {
                     Ok(()) => {
                         view.native_settings.keep_runtime_open_on_quit = next;
-                        view.runtime_quit.status = "Saved.".into();
+                        view.runtime_quit.status.clear();
                     }
                     Err(error) => view.runtime_quit.status = format!("Not saved: {error}"),
                 }
@@ -49,18 +49,23 @@ impl Workbench {
         let enabled = self.native_settings.keep_runtime_open_on_quit;
         let ready = self.native_settings_store.is_some() && !self.runtime_quit.saving
             && self.runtime_quit.stage == QuitStage::Idle;
-        div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-            .child(div().flex().items_center().gap_2()
-                .child(div().flex_1().text_sm().child(tr(self.settings_menu_locale, "Keep Runtime Open When App Quits")))
-                .child(native_components::compact_action("keep-runtime-open-toggle", if enabled { "On" } else { "Off" }, ready)
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        if view.settings_section.as_deref() == Some("application") {
-                            view.change_runtime_quit_setting(!enabled, cx);
-                        }
-                    }))))
-            .child(div().text_xs().text_color(rgb(MUTED)).child("Leave the app-launched sidecar running after a clean quit. Persistent CLI runtimes and unexpected exits always leave the host up."))
-            .when(!self.runtime_quit.status.is_empty(), |row| row.child(div().text_xs().text_color(rgb(MUTED)).child(self.runtime_quit.status.clone())))
-            .into_any_element()
+        let locale = self.settings_menu_locale;
+        native_settings_row::setting_switch_row(
+            "keep-runtime-open-toggle",
+            tr(locale, "Keep Runtime Open When App Quits"),
+            tr(locale, "Leave the app-launched sidecar running after a clean quit. Persistent CLI runtimes are never stopped by quitting, and unexpected exits always leave the host up."),
+            enabled,
+            ready,
+            cx.listener(|view, next: &bool, _, cx| {
+                if view.settings_section.as_deref() == Some("application") {
+                    view.change_runtime_quit_setting(*next, cx);
+                }
+            }),
+        )
+        .when(!self.runtime_quit.status.is_empty(), |row| {
+            row.child(native_settings_row::setting_note(tr(locale, &self.runtime_quit.status)))
+        })
+        .into_any_element()
     }
 
     fn commit_runtime_quit(&mut self, cx: &mut Context<Self>) {

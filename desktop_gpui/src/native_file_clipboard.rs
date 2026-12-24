@@ -13,7 +13,7 @@ use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
-use windows::Win32::System::Ole::CF_HDROP;
+use windows::Win32::System::Ole::{CF_HDROP, CF_UNICODETEXT};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 
 fn io_error(error: impl std::fmt::Display) -> io::Error {
@@ -147,9 +147,58 @@ pub fn write_native_files(paths: &[PathBuf], mode: ExplorerClipboardMode) -> io:
     Ok(())
 }
 
+/// The "HTML Format" payload: byte offsets, then the marked fragment.
+fn html_format_bytes(html: &str) -> Vec<u8> {
+    const START: &str = "<html><body>\r\n<!--StartFragment-->";
+    const END: &str = "<!--EndFragment-->\r\n</body></html>";
+    let header = |start: usize, fragment: usize, fragment_end: usize, end: usize| {
+        format!("Version:0.9\r\nStartHTML:{start:010}\r\nEndHTML:{end:010}\r\nStartFragment:{fragment:010}\r\nEndFragment:{fragment_end:010}\r\n")
+    };
+    let start = header(0, 0, 0, 0).len();
+    let fragment = start + START.len();
+    let fragment_end = fragment + html.len();
+    let mut bytes = header(start, fragment, fragment_end, fragment_end + END.len()).into_bytes();
+    for part in [START, html, END] {
+        bytes.extend_from_slice(part.as_bytes());
+    }
+    bytes.push(0);
+    bytes
+}
+
+/// Put the same content on the clipboard as formatted and as plain text.
+pub fn write_formatted_text(html: &str, plain: &str) -> io::Result<()> {
+    let rich = GlobalClipboardMemory::from_bytes(&html_format_bytes(html))?;
+    let text = plain.replace("\r\n", "\n").replace('\n', "\r\n");
+    let units = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<_>>();
+    let text = GlobalClipboardMemory::from_bytes(&units)?;
+    let format = unsafe { RegisterClipboardFormatW(w!("HTML Format")) };
+    if format == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let owner = unsafe { GetActiveWindow() };
+    if owner.0.is_null() {
+        return Err(io::Error::new(io::ErrorKind::NotConnected, "No active Alera clipboard owner"));
+    }
+    unsafe { OpenClipboard(Some(owner)) }.map_err(io_error)?;
+    let _guard = OpenClipboardGuard;
+    unsafe { EmptyClipboard() }.map_err(io_error)?;
+    text.transfer(CF_UNICODETEXT.0 as u32)?;
+    rich.transfer(format)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn html_format_offsets_point_at_the_fragment() {
+        let bytes = html_format_bytes("<b>粗體</b>");
+        let text = std::str::from_utf8(&bytes).unwrap();
+        let offset = |name: &str| text.split(name).nth(1).unwrap()[..10].parse::<usize>().unwrap();
+        assert_eq!(&text[offset("StartFragment:")..offset("EndFragment:")], "<b>粗體</b>");
+        assert!(text[offset("StartHTML:")..].starts_with("<html>"));
+        assert_eq!(offset("EndHTML:"), bytes.len() - 1);
+    }
 
     #[test]
     fn hdrop_layout_contains_utf16_multi_sz_and_wide_flag() {

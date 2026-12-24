@@ -12,6 +12,17 @@ use gpui_kit::component::{Icon, Sizable as _};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UiIcon {
+    Checks,
+    Secure,
+    Download,
+    Warning,
+    Success,
+    Error,
+    Blocked,
+    Loading,
+    Composer,
+    PanelTop,
+    PanelBottom,
     Add,
     Activity,
     Coffee,
@@ -182,7 +193,9 @@ impl UiIcon {
             // Drawn from the bundled Lucide files below.
             Self::Cut | Self::Paste | Self::Link | Self::External | Self::Publish
             | Self::Stash | Self::StashPop | Self::Tag | Self::Archive | Self::Stop | Self::Reset
-            | Self::Worktree | Self::Star => '\u{eab2}',
+            | Self::Worktree | Self::Star | Self::Checks | Self::Secure | Self::Download
+            | Self::Warning | Self::Success | Self::Error | Self::Blocked | Self::Loading
+            | Self::Composer | Self::PanelTop | Self::PanelBottom => '\u{eab2}',
         }
     }
 }
@@ -309,7 +322,15 @@ fn lucide_name(kind: UiIcon) -> Option<LucideIcon> {
         | UiIcon::Stop
         | UiIcon::Reset
         | UiIcon::Worktree
-        | UiIcon::Star => return None,
+        | UiIcon::Star
+        | UiIcon::Checks
+        | UiIcon::Secure
+        | UiIcon::Download
+        | UiIcon::Warning
+        | UiIcon::Success
+        | UiIcon::Error
+        | UiIcon::Blocked
+        | UiIcon::Loading | UiIcon::Composer | UiIcon::PanelTop | UiIcon::PanelBottom => return None,
     })
 }
 
@@ -454,6 +475,17 @@ fn lucide_file(kind: UiIcon) -> Option<&'static [u8]> {
         UiIcon::Reset => lucide!("rotate-ccw"),
         UiIcon::Worktree => lucide!("folder-git-2"),
         UiIcon::Star => lucide!("star"),
+        UiIcon::Checks => lucide!("list-checks"),
+        UiIcon::Secure => lucide!("shield-check"),
+        UiIcon::Download => lucide!("download"),
+        UiIcon::Warning => lucide!("triangle-alert"),
+        UiIcon::Success => lucide!("circle-check"),
+        UiIcon::Error => lucide!("circle-alert"),
+        UiIcon::Blocked => lucide!("ban"),
+        UiIcon::Loading => lucide!("loader-circle"),
+        UiIcon::Composer => lucide!("message-square-plus"),
+        UiIcon::PanelTop => lucide!("panel-top"),
+        UiIcon::PanelBottom => lucide!("panel-bottom"),
         _ => return None,
     })
 }

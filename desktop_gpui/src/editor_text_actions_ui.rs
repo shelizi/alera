@@ -1,5 +1,6 @@
 //! Classic Text Actions for the active document selection. A worker runs
 //! the configured read-only Agent. Only an unchanged target can accept output.
+use alera_gpui_desktop::native_i18n::tr;
 use super::*;
 use alera_gpui_desktop::{
     runtime_bridge::RuntimeCliBridge,
@@ -334,6 +335,7 @@ impl NativeEditor {
             self.status = "Text Actions canceled: selection or document changed".into();
             return div().h(px(0.)).into_any_element();
         }
+        let locale = self.locale;
         let phase = &session.phase;
         let mut bar = div()
             .id("editor-text-actions")
@@ -348,21 +350,21 @@ impl NativeEditor {
                     .items_center()
                     .gap_2()
                     .child(div().flex_1().text_sm().child(match phase {
-                        Phase::Loading => "Loading Classic Text Actions…".to_owned(),
+                        Phase::Loading => tr(locale, "Loading Text Actions..."),
                         Phase::Choose(catalog) if !catalog.enabled => {
-                            "AI Assist disabled in Classic".to_owned()
+                            tr(locale, "AI Assist is disabled")
                         }
                         Phase::Choose(catalog) if catalog.actions.is_empty() => {
-                            "No enabled Classic Text Actions".to_owned()
+                            tr(locale, "No enabled Text Actions")
                         }
-                        Phase::Choose(_) => "Text Actions · selected text only".to_owned(),
-                        Phase::Running(name) => format!("Running {name}…"),
+                        Phase::Choose(_) => tr(locale, "Text Actions"),
+                        Phase::Running(name) => tr(locale, "Running {name}...").replace("{name}", name),
                     }))
                     .child(
                         icon_button(
                             "text-actions-close",
                             UiIcon::Close,
-                            "Close / Cancel Text Actions",
+                            tr(locale, "Close Text Actions"),
                             false,
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -394,13 +396,13 @@ impl NativeEditor {
                                     entry
                                         .agent_label
                                         .clone()
-                                        .unwrap_or_else(|| "Unsupported Agent".into()),
+                                        .unwrap_or_else(|| tr(locale, "Unsupported Agent")),
                                 ),
                             )
                             .child(
                                 native_components::compact_action(
                                     ("text-action-run", index),
-                                    "Run",
+                                    tr(locale, "Run"),
                                     available,
                                 )
                                 .tab_stop(false)

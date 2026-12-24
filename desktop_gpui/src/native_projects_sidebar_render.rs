@@ -134,6 +134,9 @@ impl Workbench {
         let worktree_create_from_existing = self.worktree_create_from_existing;
         let worktree_delete_pending = self.worktree_delete_pending.clone();
 
+        let show_agent_tab_titles = self.settings_extra_values
+            .get("agents.showTabTitlesInSidebar")
+            .and_then(serde_json::Value::as_bool) == Some(true);
         let registered_sidebar_workspaces: HashMap<&str, &PathBuf> = self
             .mcp_host_workspaces
             .iter()
@@ -714,7 +717,10 @@ impl Workbench {
                                                 let host_title = this.host_pin_snapshots.get(&(workspace_id.clone(), tab_id.clone()))
                                                     .filter(|snapshot| snapshot.terminal_session_id.as_deref() == Some(handle.as_str()));
                                                 let manual_title = host_title.is_some_and(|snapshot| snapshot.manual_title);
-                                                let fallback_title = host_title.and_then(|snapshot| snapshot.title.as_deref()).unwrap_or(&agent_caption);
+                                                let fallback_title = sidebar_agent_title(
+                                                    host_title.and_then(|snapshot| snapshot.title.as_deref()),
+                                                    manual_title, show_agent_tab_titles, &agent_caption,
+                                                );
                                                 let agent_caption = task.title(show_agent_task_summaries && !manual_title, fallback_title);
                                                 let summary = task.inline_progress(show_agent_task_summaries);
                                                 let agent_tooltip = if done_unread {
@@ -774,7 +780,13 @@ impl Workbench {
                                                 } else {
                                                     row.into_any_element()
                                                 };
-                                                div().w_full().min_w_0().h(px(height)).pl(px(sidebar_agent_indent(depth))).child(row).into_any_element()
+                                                div().w_full().min_w_0().h(px(height)).pl(px(sidebar_agent_indent(depth))).relative()
+                                                    .child(row)
+                                                    .when(selected, |line| line.child(
+                                                        div().absolute().left(px(sidebar_agent_indent(depth))).top(px(4.0)).bottom(px(4.0))
+                                                            .w(px(3.0)).rounded_full().bg(rgb(alera_gpui_desktop::visual_tokens::ACCENT))
+                                                    ))
+                                                    .into_any_element()
                                             }
                                             SidebarVirtualKind::Error { group } => {
                                                 let error = format!("Git unavailable: {}", groups[group].1.error.as_deref().unwrap_or_default());
@@ -1064,5 +1076,32 @@ impl Workbench {
                             })),
                     ),
             )
+    }
+}
+
+/// "Show Tab Titles in Sidebar" is off by default. A title the user typed is
+/// always shown, because it was chosen for exactly this tab.
+fn sidebar_agent_title<'a>(
+    title: Option<&'a str>,
+    manual: bool,
+    show_titles: bool,
+    agent: &'a str,
+) -> &'a str {
+    title
+        .filter(|title| (manual || show_titles) && !title.trim().is_empty())
+        .unwrap_or(agent)
+}
+
+#[cfg(test)]
+mod sidebar_title_tests {
+    use super::sidebar_agent_title;
+
+    #[test]
+    fn tab_titles_need_the_setting_unless_typed_by_the_user() {
+        assert_eq!(sidebar_agent_title(Some("Fix"), false, false, "Codex"), "Codex");
+        assert_eq!(sidebar_agent_title(Some("Fix"), false, true, "Codex"), "Fix");
+        assert_eq!(sidebar_agent_title(Some("Mine"), true, false, "Codex"), "Mine");
+        assert_eq!(sidebar_agent_title(Some(" "), true, true, "Codex"), "Codex");
+        assert_eq!(sidebar_agent_title(None, false, true, "Codex"), "Codex");
     }
 }

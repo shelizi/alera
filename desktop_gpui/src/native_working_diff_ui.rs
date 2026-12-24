@@ -232,6 +232,7 @@ impl Workbench {
         self.active_pinned_conflict = None;
         self.active_branch_range_tab = match identity { WorkbenchTabIdentity::GitBranchCompare(id) => Some(*id), _ => None };
         self.active_working_diff = match identity { WorkbenchTabIdentity::GitWorkingDiff(id) => Some(*id), _ => None };
+        self.markdown_previews.active = match identity { WorkbenchTabIdentity::MarkdownPreview(id) => Some(*id), _ => None };
         self.git_graph_center_open = false;
         self.git_original_active = false;
         self.explorer_preview_active = false;
@@ -427,6 +428,7 @@ impl Workbench {
     pub(super) fn load_saved_working_diffs(&mut self, saved: &[SavedGitDiffTab]) {
         self.working_diffs.reset();
         self.active_working_diff = None;
+        self.markdown_previews.active = None;
         for item in saved {
             if let Some(key) = self.saved_working_diff_key(item) { self.working_diffs.open(key, item.preview, None); }
         }

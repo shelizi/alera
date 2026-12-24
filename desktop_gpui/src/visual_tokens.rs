@@ -683,14 +683,14 @@ mod tests {
         assert!(closed.contains(".id(\"editor-find-collapsed\")"));
         assert!(closed.contains(".h(px(0.))") || closed.contains(".h(px(0.0))"));
         assert!(!closed.contains(".child("));
-        let editor = include_str!("editor_ui.rs");
+        let editor = include_str!("editor_file_bar_ui.rs");
         assert!(editor.contains(r#""editor-show-find""#));
         assert!(editor.contains("this.show_find(&ShowFind, window, cx)"));
     }
 
     #[test]
     fn editor_status_is_single_line_but_plaintext_warning_remains_visible() {
-        let editor = include_str!("editor_ui.rs");
+        let editor = include_str!("editor_file_bar_ui.rs");
         let status = editor
             .split_once(r#".id("editor-compact-status")"#)
             .unwrap()
@@ -700,7 +700,7 @@ mod tests {
             .0;
         assert!(status.contains(".whitespace_nowrap()"));
         assert!(status.contains(".truncate()"));
-        assert!(editor.contains("Drafts: plaintext"));
+        assert!(status.contains(".tooltip("));
         assert!(editor.contains("RECOVERY_PLAINTEXT_NOTICE"));
     }
 
