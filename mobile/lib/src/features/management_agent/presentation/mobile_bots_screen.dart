@@ -10,6 +10,7 @@ import 'package:alera_mobile/src/design_system/menus/alera_action_sheet.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_bot_dialogs.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_bot_list.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_chat_files.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_gate.dart';
 import 'package:flutter/material.dart';
 
@@ -168,6 +169,12 @@ class _MobileBotsScreenState extends State<MobileBotsScreen> {
     } else {
       _controller.report('This chat has not started yet.');
     }
+  }
+
+  /// The Host already added the new chat to this Bot.
+  Future<void> _showFork(ManagementBot bot, String chat) async {
+    await _controller.refresh();
+    if (mounted && _botId == bot.id) _show(bot.id, chat: chat);
   }
 
   /// Earlier versions promised that this text is never sent.
@@ -412,6 +419,10 @@ class _MobileBotsScreenState extends State<MobileBotsScreen> {
                   active: scope.active,
                   onlySessionId: chat,
                   onClose: _back,
+                  platform: ManagementChatPlatform(
+                    pickFiles: () => pickMobileChatFiles(context),
+                    openChat: (id, _) => unawaited(_showFork(bot, id)),
+                  ),
                 )
               : bot != null
               ? Padding(

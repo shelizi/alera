@@ -11,6 +11,7 @@ class ManagementQueueCards extends StatelessWidget {
     required this.onEdit,
     required this.onDelete,
     required this.onResume,
+    required this.onSendNow,
   });
   final ManagementPromptQueue queue;
 
@@ -18,6 +19,15 @@ class ManagementQueueCards extends StatelessWidget {
   final ValueChanged<int>? onEdit;
   final ValueChanged<int> onDelete;
   final VoidCallback? onResume;
+
+  /// Interrupts the running turn, then sends this message first.
+  final ValueChanged<int>? onSendNow;
+
+  static String _label(ManagementDraftMessage message) => [
+    if (message.text.trim().isNotEmpty) message.text,
+    if (message.attachments.isNotEmpty)
+      '📎 ${message.attachments.map((item) => item.name).join(', ')}',
+  ].join('\n');
 
   @override
   Widget build(BuildContext context) {
@@ -54,6 +64,7 @@ class ManagementQueueCards extends StatelessWidget {
             primary: false,
             itemCount: queue.items.length,
             itemBuilder: (context, index) => Container(
+              key: ValueKey('management-queued-$index'),
               margin: const EdgeInsets.only(bottom: 4),
               padding: const EdgeInsets.only(left: 12),
               decoration: BoxDecoration(
@@ -65,11 +76,21 @@ class ManagementQueueCards extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      queue.items[index],
+                      _label(queue.items[index]),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodyMedium,
                     ),
+                  ),
+                  IconButton(
+                    tooltip: managementText(
+                      context,
+                      'Send Now, Stopping the Current Turn',
+                    ),
+                    onPressed: onSendNow == null
+                        ? null
+                        : () => onSendNow!(index),
+                    icon: const Icon(Icons.arrow_upward, size: 16),
                   ),
                   IconButton(
                     tooltip: managementText(context, 'Edit Queued Message'),

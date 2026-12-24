@@ -35,13 +35,20 @@ async fn wait_ready(owner: &ManagementAgent, id: &str) -> Vec<String> {
     permissions
 }
 
-async fn ask(owner: &ManagementAgent, id: &str, text: &str) -> Reply {
+async fn ask_with(
+    owner: &ManagementAgent,
+    id: &str,
+    text: &str,
+    folder: &Path,
+    files: Value,
+) -> Reply {
+    let files = attachments::resolve(folder, id, &files, true).unwrap();
     let generation = owner.named_status(id).unwrap()["generation"]
         .as_str()
         .unwrap()
         .to_owned();
     let start = state(&owner.exact(&generation).unwrap().shared).cursor;
-    owner.prompt(&generation, text.into()).unwrap();
+    owner.prompt_with(&generation, text.into(), files).unwrap();
     let permissions = wait_ready(owner, id).await;
     let run = owner.exact(&generation).unwrap();
     let text = state(&run.shared)
@@ -53,6 +60,10 @@ async fn ask(owner: &ManagementAgent, id: &str, text: &str) -> Reply {
         .filter_map(|item| item.value["update"]["content"]["text"].as_str())
         .collect();
     Reply { text, permissions }
+}
+
+async fn ask(owner: &ManagementAgent, id: &str, text: &str) -> Reply {
+    ask_with(owner, id, text, Path::new(""), Value::Null).await
 }
 
 #[tokio::test]
@@ -139,4 +150,99 @@ async fn installed_agent_uses_bot_memory_and_purpose() {
         record = store.management_session(&id).await.unwrap().unwrap();
     }
     println!("BOT_PROBE {report}");
+}
+
+/// What an installed Agent makes of attachments, and what it reports back.
+#[tokio::test]
+#[ignore = "uses the installed Agent named by ALERA_BOT_PROBE and its account"]
+async fn installed_agent_reads_attachments_and_reports_details() {
+    const RED: &str = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAS0lEQVR42u3PQQkAAAgAsetfWiP4FgYrsKZeS0BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEDgsqnc8OJg6Ln3AAAAAElFTkSuQmCC";
+    let provider = ManagementProvider::ALL
+        .into_iter()
+        .find(|p| json!(p) == json!(std::env::var("ALERA_BOT_PROBE").unwrap()))
+        .expect("ALERA_BOT_PROBE names an Agent");
+    let root = tempfile::tempdir_in(std::env::var("ALERA_BOT_PROBE_ROOT").unwrap()).unwrap();
+    let folder = dunce::canonicalize(root.path()).unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    let picture = uuid::Uuid::new_v4().to_string();
+    attachments::upload(&folder, &id, &picture, "square.png", 0, RED).unwrap();
+    let note = folder.join("note.txt");
+    std::fs::write(&note, "The word is WILLOW.\n").unwrap();
+    let store = RuntimeStore::open(&folder.join("db")).await.unwrap();
+    let record = store
+        .create_management_session(&id, provider, "Attachment probe", false)
+        .await
+        .unwrap();
+    let executable = resolve_preset(provider, None).expect("adapter unavailable");
+    let mut owner = ManagementAgent::default();
+    owner
+        .start_named(
+            &record,
+            store.clone(),
+            Some(executable),
+            folder.clone(),
+            || {},
+        )
+        .unwrap();
+    wait_ready(&owner, &id).await;
+    let seen = ask_with(
+        &owner,
+        &id,
+        "Read the attached note with your file tool and look at the attached picture. Reply only with the word of the note and the color of the picture.",
+        &folder,
+        json!([{"id":picture},{"path":note}]),
+    )
+    .await;
+    let status = owner.named_status(&id).unwrap();
+    let generation = status["generation"].as_str().unwrap().to_owned();
+    let run = owner.exact(&generation).unwrap();
+    let events: Vec<Value> = state(&run.shared)
+        .events
+        .iter()
+        .map(|e| e.value.clone())
+        .collect();
+    let calls: Vec<_> = events
+        .iter()
+        .filter_map(|e| e["update"]["toolCallId"].as_str())
+        .collect();
+    // Details leave the live state once they are saved.
+    let mut details = Vec::new();
+    for call in &calls {
+        details.push(match owner.live_tool_detail(&id, &generation, call) {
+            Some(detail) => Some(detail),
+            None => store
+                .management_tool_detail(&id, &generation, call)
+                .await
+                .unwrap(),
+        });
+    }
+    let detail = details.iter().flatten().find(|detail| !detail.is_empty());
+    let thoughts = events
+        .iter()
+        .filter(|e| e["update"]["sessionUpdate"] == "agent_thought_chunk")
+        .count();
+    // Send Now: stop a running turn, then the next message goes through.
+    let turn = owner
+        .prompt(
+            &generation,
+            "Count from 1 to 400, one number per line.".into(),
+        )
+        .unwrap()["turnId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    owner.cancel(&generation, &turn).unwrap();
+    wait_ready(&owner, &id).await;
+    let next = ask(&owner, &id, "Reply only with the word NEXT.").await;
+    println!(
+        "ATTACHMENT_PROBE {}",
+        json!({"provider":provider,"seen":seen.text,"permissions":seen.permissions,
+            "images":status["imagesSupported"],"usage":status["usage"],
+            "commands":status["commands"].as_array().map(Vec::len),
+            "calls":calls.len(),"input":detail.as_ref().and_then(|d| d.input.as_ref().map(String::len)),
+            "output":detail.as_ref().and_then(|d| d.output.as_ref().map(String::len)),
+            "thoughts":thoughts,"afterCancel":next.text})
+    );
+    owner.shutdown().await;
 }

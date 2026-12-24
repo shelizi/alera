@@ -60,7 +60,8 @@ pub(super) fn view(record: &ManagementSessionRecord, live: Option<Value>, compac
     } else {
         live
     };
-    json!({"record":record,"live":live,
+    // Tells clients that details, attachments, rewind and forks are available.
+    json!({"record":record,"live":live,"chatVersion":1,
         "recoveryRequired":record.launch_attempted&&record.native_session_id.is_none(),
         "canResume":record.native_session_id.is_some()&&record.load_session&&!record.archived})
 }

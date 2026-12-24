@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'management_attachments.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
 import 'management_text_reveal.dart';
@@ -33,19 +35,27 @@ String managementDuration(Duration value) {
   return '${seconds ~/ 3600}h ${two(seconds ~/ 60 % 60)}m';
 }
 
-/// Copy fades in under the pointer or keyboard focus. Its space is reserved,
-/// so revealing it moves nothing. Touch has no hover and keeps it visible.
+typedef ManagementRowAction = ({
+  String tooltip,
+  IconData icon,
+  VoidCallback onPressed,
+});
+
+/// The actions fade in under the pointer or keyboard focus. Their space is
+/// reserved, so revealing them moves nothing. Touch has no hover and keeps them visible.
 class _ManagementRowActions extends StatefulWidget {
   const _ManagementRowActions({
     required this.text,
     required this.touch,
     required this.alignment,
     required this.child,
+    this.actions = const [],
   });
   final String text;
   final bool touch;
   final CrossAxisAlignment alignment;
   final Widget child;
+  final List<ManagementRowAction> actions;
 
   @override
   State<_ManagementRowActions> createState() => _ManagementRowActionsState();
@@ -72,6 +82,23 @@ class _ManagementRowActionsState extends State<_ManagementRowActions> {
     });
   }
 
+  Widget _button(String tooltip, IconData icon, VoidCallback onPressed) =>
+      IconButton(
+        tooltip: managementText(context, tooltip),
+        onPressed: onPressed,
+        iconSize: 14,
+        padding: EdgeInsets.zero,
+        constraints: BoxConstraints.tightFor(
+          width: widget.touch ? 40 : 24,
+          height: widget.touch ? 32 : 24,
+        ),
+        style: IconButton.styleFrom(
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+        icon: Icon(icon),
+      );
+
   @override
   Widget build(BuildContext context) => MouseRegion(
     onEnter: (_) => setState(() => _hovered = true),
@@ -90,20 +117,18 @@ class _ManagementRowActionsState extends State<_ManagementRowActions> {
           child: Focus(
             canRequestFocus: false,
             onFocusChange: (focused) => setState(() => _focused = focused),
-            child: IconButton(
-              tooltip: managementText(context, 'Copy message'),
-              onPressed: _copy,
-              iconSize: 14,
-              padding: EdgeInsets.zero,
-              constraints: BoxConstraints.tightFor(
-                width: widget.touch ? 40 : 24,
-                height: widget.touch ? 32 : 24,
-              ),
-              style: IconButton.styleFrom(
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-              icon: Icon(_copied == null ? Icons.copy_outlined : Icons.check),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.text.isNotEmpty)
+                  _button(
+                    'Copy message',
+                    _copied == null ? Icons.copy_outlined : Icons.check,
+                    _copy,
+                  ),
+                for (final action in widget.actions)
+                  _button(action.tooltip, action.icon, action.onPressed),
+              ],
             ),
           ),
         ),
@@ -121,12 +146,16 @@ class ManagementUserBubble extends StatelessWidget {
     this.expanded = false,
     this.onExpanded,
     this.sending = false,
+    this.attachments = const [],
+    this.actions = const [],
   });
   final String text;
   final bool touch;
   final bool expanded;
   final ValueChanged<bool>? onExpanded;
   final bool sending;
+  final List<ManagementAttachment> attachments;
+  final List<ManagementRowAction> actions;
 
   static const _foldLines = 12;
   static const _foldChars = 1200;
@@ -139,7 +168,7 @@ class ManagementUserBubble extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final folded = _folds && !expanded;
-    final bubble = LayoutBuilder(
+    final words = LayoutBuilder(
       builder: (context, constraints) => ConstrainedBox(
         constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.8),
         child: Container(
@@ -173,6 +202,20 @@ class ManagementUserBubble extends StatelessWidget {
         ),
       ),
     );
+    final bubble = attachments.isEmpty
+        ? words
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              ManagementAttachmentChips(
+                items: attachments,
+                localFiles: !touch,
+                alignment: WrapAlignment.end,
+              ),
+              if (text.isNotEmpty) ...[const SizedBox(height: 6), words],
+            ],
+          );
     if (sending) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -204,6 +247,7 @@ class ManagementUserBubble extends StatelessWidget {
         text: text,
         touch: touch,
         alignment: CrossAxisAlignment.end,
+        actions: actions,
         child: bubble,
       ),
     );
@@ -218,17 +262,20 @@ class ManagementAnswer extends StatelessWidget {
     required this.touch,
     required this.shown,
     required this.onShown,
+    this.actions = const [],
   });
   final String text;
   final bool touch;
   final int shown;
   final ValueChanged<int> onShown;
+  final List<ManagementRowAction> actions;
 
   @override
   Widget build(BuildContext context) => _ManagementRowActions(
     text: text,
     touch: touch,
     alignment: CrossAxisAlignment.start,
+    actions: actions,
     child: SizedBox(
       width: double.infinity,
       child: ManagementTextReveal(
@@ -249,6 +296,7 @@ class ManagementTranscriptLine extends StatelessWidget {
     required this.touch,
     this.icon,
     this.trailing,
+    this.badge,
     this.failed = false,
     this.open,
     this.onTap,
@@ -257,6 +305,7 @@ class ManagementTranscriptLine extends StatelessWidget {
   final bool touch;
   final IconData? icon;
   final String? trailing;
+  final Widget? badge;
   final bool failed;
 
   /// Null when there is nothing to open.
@@ -296,6 +345,7 @@ class ManagementTranscriptLine extends StatelessWidget {
               ),
             ),
           ],
+          if (badge != null) ...[const SizedBox(width: 6), badge!],
           if (open != null) ...[
             const SizedBox(width: 4),
             Icon(
@@ -318,6 +368,54 @@ class ManagementTranscriptLine extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What the Agent thought before it went on, closed until someone asks.
+class ManagementThought extends StatelessWidget {
+  const ManagementThought({
+    super.key,
+    required this.text,
+    required this.touch,
+    required this.open,
+    required this.onTap,
+  });
+  final String text;
+  final bool touch;
+  final bool open;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ManagementTranscriptLine(
+        label: managementText(context, 'Thought'),
+        icon: Icons.psychology_outlined,
+        touch: touch,
+        open: open,
+        onTap: onTap,
+      ),
+      if (open)
+        Container(
+          margin: const EdgeInsets.only(left: 7, bottom: 6),
+          padding: const EdgeInsets.only(left: 13),
+          decoration: BoxDecoration(
+            border: Border(
+              left: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
+          ),
+          child: SelectableText(
+            text.trim(),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              height: 1.5,
+            ),
+          ),
+        ),
+    ],
+  );
 }
 
 /// What the Agent is doing now, at the end of a running turn.

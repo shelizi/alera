@@ -4,6 +4,7 @@ import 'package:alera/src/design_system/buttons/alera_icon_button.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
+import 'package:alera/src/features/management_agent/presentation/management_chat_platform.dart';
 import 'package:alera/src/features/management_agent/presentation/management_composer_drop_target.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
@@ -168,13 +169,19 @@ class ManagementBotChatPage extends ConsumerWidget {
     final id = state.activeId;
     if (id == null) return const SizedBox.shrink();
     final request = state.focusRequest;
+    final client = ManagementAgentClient(host.runtimeRequest);
     return ManagementAgentPanel(
       key: ValueKey((host, id)),
-      client: ManagementAgentClient(host.runtimeRequest),
+      client: client,
       memory: tabs.memory,
       onClose: () => tabs.close(id),
       onlySessionId: id,
       composerBuilder: managementComposerDropTarget,
+      platform: managementDesktopChatPlatform(
+        ref,
+        client,
+        openChat: (chat, title) => tabs.open(chat, label: title),
+      ),
       navigationTarget: request == null ? null : (request: request, id: id),
     );
   }

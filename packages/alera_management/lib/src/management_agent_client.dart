@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'management_bot.dart';
 import 'management_session_cache.dart';
 
@@ -171,8 +174,86 @@ class ManagementAgentClient {
       request('stop', scope.fields);
   Future<ManagementJson> events(ManagementScope scope, int after) =>
       request('events', {...scope.fields, 'afterCursor': after, 'limit': 64});
-  Future<ManagementJson> prompt(ManagementScope scope, String text) =>
-      request('prompt', {...scope.fields, 'text': text});
+  Future<ManagementJson> prompt(
+    ManagementScope scope,
+    String text, [
+    List<ManagementAttachment> attachments = const [],
+  ]) => request('prompt', {
+    ...scope.fields,
+    'text': text,
+    if (attachments.isNotEmpty)
+      'attachments': [for (final item in attachments) item.toRequest()],
+  });
+
+  /// Null when nothing was saved about the call.
+  Future<ManagementToolDetail?> toolDetail(
+    String id,
+    String generation,
+    String call,
+  ) async => ManagementToolDetail.fromJson(
+    (await request('toolDetail', {
+      'managementSessionId': id,
+      'generation': generation,
+      'toolCallId': call,
+    }))['detail'],
+  );
+
+  static const maxUpload = 10 * 1024 * 1024;
+
+  /// In parts, because a relayed request may not be larger than 1 MB.
+  Future<ManagementAttachment> upload(
+    String id,
+    String uploadId,
+    ManagementAttachment file,
+  ) async {
+    final bytes = file.bytes!;
+    const part = 256 * 1024;
+    var saved = <String, Object?>{};
+    for (var offset = 0; offset < bytes.length; offset += part) {
+      final end = offset + part < bytes.length ? offset + part : bytes.length;
+      saved = await request('uploadAttachment', {
+        'managementSessionId': id,
+        'uploadId': uploadId,
+        'name': file.name,
+        'offset': offset,
+        'data': base64Encode(Uint8List.sublistView(bytes, offset, end)),
+      });
+    }
+    return ManagementAttachment(
+      name: saved['name'] as String? ?? file.name,
+      id: uploadId,
+      image: saved['image'] == true,
+      bytes: bytes,
+    );
+  }
+
+  /// Takes back one message of the user and everything after it.
+  Future<ManagementJson> rewind({
+    required String id,
+    required int revision,
+    required ({String generation, int cursor}) place,
+  }) => request('rewindSession', {
+    'managementSessionId': id,
+    'expectedRevision': revision,
+    'generation': place.generation,
+    'cursor': place.cursor,
+  }, const Duration(seconds: 30));
+
+  /// Continues a chat in a new one, with everything before [before] or all.
+  Future<ManagementJson> fork({
+    required String source,
+    required String id,
+    required String title,
+    ({String generation, int cursor})? before,
+  }) => request('forkBotSession', {
+    'sourceSessionId': source,
+    'managementSessionId': id,
+    'title': title,
+    if (before != null) ...{
+      'generation': before.generation,
+      'cursor': before.cursor,
+    },
+  }, const Duration(seconds: 30));
   Future<ManagementJson> setConfigOption(
     ManagementScope scope,
     String configId,

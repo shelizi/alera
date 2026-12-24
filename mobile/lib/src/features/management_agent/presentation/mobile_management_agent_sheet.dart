@@ -1,6 +1,7 @@
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_chat_files.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_gate.dart';
 import 'package:flutter/material.dart';
 
@@ -57,6 +58,9 @@ class _MobileManagementAgentSheetState
                 connected: scope.connected,
                 active: scope.active,
                 expanded: _expanded,
+                platform: ManagementChatPlatform(
+                  pickFiles: () => pickMobileChatFiles(context),
+                ),
                 onClose: () => Navigator.of(context).pop(),
                 onToggleSize: () => setState(() => _expanded = !_expanded),
               )

@@ -171,11 +171,11 @@ void main() {
   test('queue keeps order, its limit and paused messages', () {
     final queue = ManagementPromptQueue();
     for (var i = 0; i < 25; i++) {
-      queue.add('$i');
+      queue.add(ManagementDraftMessage('$i'));
     }
     expect(queue.items.length, ManagementPromptQueue.limit);
-    queue.restore('back');
-    expect(queue.items.first, 'back');
+    queue.restore(const ManagementDraftMessage('back'));
+    expect(queue.items.first.text, 'back');
     expect(queue.paused, isTrue);
     while (!queue.isEmpty) {
       queue.removeAt(0);

@@ -11,6 +11,8 @@ const MAX_PICTURES: u64 = 10 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Attachment {
+    /// Set for uploads, so the message can be edited and sent again.
+    pub(crate) id: Option<String>,
     pub(crate) name: String,
     pub(crate) path: PathBuf,
 }
@@ -54,9 +56,9 @@ fn canonical(id: &str) -> bool {
     uuid::Uuid::parse_str(id).is_ok_and(|parsed| parsed.to_string() == id)
 }
 
-fn find(folder: &Path, session: &str, upload: &str) -> Option<Attachment> {
+fn find_in(directory: &Path, upload: &str) -> Option<Attachment> {
     let prefix = format!("{upload}-");
-    std::fs::read_dir(uploads(folder, session))
+    std::fs::read_dir(directory)
         .ok()?
         .flatten()
         .find_map(|entry| {
@@ -66,10 +68,22 @@ fn find(folder: &Path, session: &str, upload: &str) -> Option<Attachment> {
                 .strip_prefix(&prefix)?
                 .to_owned();
             Some(Attachment {
+                id: Some(upload.to_owned()),
                 name,
                 path: entry.path(),
             })
         })
+}
+
+/// A forked chat still refers to the uploads of the one it came from, which
+/// lie in the same Agent folder.
+fn find(folder: &Path, session: &str, upload: &str) -> Option<Attachment> {
+    find_in(&uploads(folder, session), upload).or_else(|| {
+        std::fs::read_dir(folder.join("attachments"))
+            .ok()?
+            .flatten()
+            .find_map(|entry| find_in(&entry.path(), upload))
+    })
 }
 
 /// Adds one part of a file next to the conversation. Parts arrive in order,
@@ -149,7 +163,11 @@ pub(crate) fn resolve(
                 || path.display().to_string(),
                 |name| name.to_string_lossy().into_owned(),
             );
-            Ok(Attachment { name, path })
+            Ok(Attachment {
+                id: None,
+                name,
+                path,
+            })
         })
         .collect()
 }
@@ -159,7 +177,7 @@ pub(super) fn listed(attachments: &[Attachment]) -> Value {
     attachments
         .iter()
         .map(
-            |item| json!({"name":item.name,"path":item.path,"image":picture(&item.path).is_some()}),
+            |item| json!({"id":item.id,"name":item.name,"path":item.path,"image":picture(&item.path).is_some()}),
         )
         .collect()
 }
@@ -212,7 +230,8 @@ mod tests {
         std::fs::write(&notes, "hi").unwrap();
         let wanted = json!([{"id":id},{"path":notes}]);
         assert!(resolve(&folder, "s", &wanted, false).is_err());
-        assert!(resolve(&folder, "other", &json!([{"id":id}]), false).is_err());
+        assert!(resolve(&folder, "fork", &json!([{"id":id}]), false).is_ok());
+        assert!(resolve(root.path(), "s", &json!([{"id":id}]), false).is_err());
         let found = resolve(&folder, "s", &wanted, true).unwrap();
         assert_eq!(std::fs::read(&found[0].path).unwrap(), b"abcd");
         assert_eq!(listed(&found)[1]["name"], "my notes.txt");

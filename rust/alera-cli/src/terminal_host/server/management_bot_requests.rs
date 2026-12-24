@@ -96,7 +96,7 @@ struct SaveBots {
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct CreateSession {
+pub(super) struct CreateSession {
     bot_id: String,
     management_session_id: String,
     /// The Agent the user sees for this chat, when the Bot has no choice.

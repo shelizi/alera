@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'management_localizations.dart';
 import 'management_message_rows.dart';
+import 'management_tool_detail_view.dart';
 
 String managementToolStatusLabel(String? status) => switch (status) {
   'pending' => 'Queued',
@@ -84,6 +85,12 @@ String? managementToolProblems(
       : managementText(context, '{count} failed', {'count': failed});
 }
 
+/// Changed lines of all these calls, or null when nothing was changed.
+Widget? managementChangeBadge(Iterable<ManagementMessage> calls) {
+  final files = [for (final call in calls) ...?call.tool?.files];
+  return files.isEmpty ? null : ManagementLineCounts(files: files);
+}
+
 /// Several calls behind one sentence.
 class ManagementToolRunLine extends StatelessWidget {
   const ManagementToolRunLine({
@@ -113,6 +120,7 @@ class ManagementToolRunLine extends StatelessWidget {
           touch: touch,
           trailing: problems,
           failed: problems != null,
+          badge: managementChangeBadge(calls),
           open: open,
           onTap: onTap,
         ),
@@ -129,8 +137,7 @@ class ManagementToolRunLine extends StatelessWidget {
   }
 }
 
-/// One call. Its raw input and output never reach this client, so the details
-/// hold only what the Agent reported about it.
+/// One call. Its input and output are loaded when it is opened.
 class ManagementToolLine extends StatelessWidget {
   const ManagementToolLine({
     super.key,
@@ -138,11 +145,15 @@ class ManagementToolLine extends StatelessWidget {
     required this.touch,
     required this.open,
     required this.onTap,
+    this.details,
   });
   final ManagementMessage message;
   final bool touch;
   final bool open;
   final VoidCallback onTap;
+
+  /// Builds what was saved about the call, or its summary without that.
+  final Widget Function(Widget summary)? details;
 
   @override
   Widget build(BuildContext context) {
@@ -156,6 +167,7 @@ class ManagementToolLine extends StatelessWidget {
           icon: _toolIcon(tool.toolKind),
           touch: touch,
           failed: failed,
+          badge: managementChangeBadge([message]),
           trailing: tool.status == 'completed' || tool.status == null
               ? null
               : managementText(context, managementToolStatusLabel(tool.status)),
@@ -165,13 +177,16 @@ class ManagementToolLine extends StatelessWidget {
         if (open)
           Padding(
             padding: const EdgeInsets.only(left: 21, bottom: 8),
-            child: _details(context, tool),
+            child: switch (details) {
+              final details? => details(_summary(context, tool)),
+              null => _summary(context, tool),
+            },
           ),
       ],
     );
   }
 
-  Widget _details(BuildContext context, ManagementToolCall tool) {
+  Widget _summary(BuildContext context, ManagementToolCall tool) {
     final theme = Theme.of(context);
     final small = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
@@ -228,8 +243,6 @@ class ManagementToolLine extends StatelessWidget {
                 ],
               ),
           ],
-          if (tool.rawOutputReported)
-            const ManagementText('Raw result reported; content not retained.'),
           if (tool.id != null)
             Row(
               children: [
@@ -243,9 +256,7 @@ class ManagementToolLine extends StatelessWidget {
                 ),
               ],
             ),
-          const ManagementText(
-            'Raw input and output are not retained in chat history.',
-          ),
+          const ManagementText('No input or output was saved for this call.'),
         ],
       ),
     );

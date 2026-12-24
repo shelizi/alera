@@ -40,7 +40,30 @@ The conversation is one centered column. Messages of the user are bubbles at the
 * Up and Down in an empty composer recall earlier messages of the chat.
 * Agents deliver answers in large pieces. The app reveals them at an even pace on a timer, not once per display frame. Reduced motion shows them at once.
 
-Classic, the GPUI desktop and the paired phone follow the same rules. Reasoning text, attachments, diffs and raw tool output are not shown, because the Host does not retain them.
+### What the Agent did
+
+* **Thought** opens the reasoning text, for Agents that report it.
+* An opened tool line shows its input, its output and one card per changed file. The line itself counts added and removed lines. The Host saves these details for calls made since this version, cuts very long ones and keeps at most 24 MB per chat, dropping the oldest.
+* **Tasks** above the composer shows the plan of the Agent while something in it is open. The ring beside **Send** shows how full the context is. Both appear only when the Agent reports them.
+
+### Writing
+
+* `/` at the start of a message lists the commands of the Agent, once it is open. `@` finds files in the worktree chosen for the chat and inserts the whole path. Without a chosen worktree on this computer it finds nothing.
+* A message can hold 10 attachments. The desktop picks, pastes and drops files and passes their location, so a file must still exist when it is sent. The phone uploads up to 10 MB per file into the folder of the Bot. Pictures are shown to Agents that accept them, and others get a link.
+* **Send Now** on a queued message stops the running turn and sends that message next. No Agent accepts a message inside a running turn through ACP.
+
+### Going back and branching
+
+* **Edit and Send Again** on an earlier message removes it and everything after it, but only once the new version is sent. Files that the Agent changed are not restored. GPUI asks for confirmation instead and then removes them at once, with the message back in the composer.
+* **Fork** continues in a new chat of the same Bot, either before a message, which is then in the composer, or after an answer. The original chat is untouched.
+* Both start a new native Agent session. As with **Change Agent**, the Agent gets what was said until then as a file and does not take over its earlier internal state.
+
+### Finding
+
+* `Ctrl+F` (`Cmd+F` on macOS) or **Find in Chat** in the chat menu searches the whole chat, including earlier pages. Tool input and output are not searched.
+* In a wide chat, the marks at the right edge lead to each message of the user.
+
+Classic, the GPUI desktop and the paired phone follow the same rules. The phone has no `@` files, pasting of files or marks at the edge, and a message edited there loses attachments that are files of the computer.
 
 ## Changing the Agent of a chat
 

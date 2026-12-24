@@ -4,6 +4,7 @@ import 'package:alera/src/features/management_agent/application/management_agent
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
 import 'package:alera/src/features/management_agent/presentation/management_composer_drop_target.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
+import 'package:alera/src/features/management_agent/presentation/management_chat_platform.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
@@ -72,6 +73,10 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
             sessionsElsewhere: {for (final tab in tabs.tabs) tab.sessionId},
             onShowElsewhere: _showInWorkArea,
             composerBuilder: managementComposerDropTarget,
+            platform: managementDesktopChatPlatform(
+              ref,
+              ManagementAgentClient(host.runtimeRequest),
+            ),
           ),
         );
       },

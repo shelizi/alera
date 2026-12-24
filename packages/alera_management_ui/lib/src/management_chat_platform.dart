@@ -1,0 +1,29 @@
+import 'package:alera_management/alera_management.dart';
+
+import 'management_suggestions.dart';
+
+/// What the surrounding app can do for a chat. Anything left out is hidden.
+class ManagementChatPlatform {
+  const ManagementChatPlatform({
+    this.pickFiles,
+    this.pastedFiles,
+    this.findFiles,
+    this.openChat,
+  });
+
+  final Future<List<ManagementAttachment>> Function()? pickFiles;
+
+  /// Files or a picture on the clipboard. Text is pasted as usual.
+  final Future<List<ManagementAttachment>> Function()? pastedFiles;
+
+  /// Files in the worktree chosen for a chat, best match first. Null when the
+  /// chat has none.
+  final Future<List<ManagementSuggestion>?> Function(
+    String sessionId,
+    String query,
+  )?
+  findFiles;
+
+  /// Shows another chat of the same Bot.
+  final void Function(String sessionId, String title)? openChat;
+}

@@ -21,6 +21,9 @@ class Host {
   Completer<void>? holdPrompt;
   final events = <ManagementJson>[];
   final prompts = <String>[];
+  final requests = <(String, ManagementJson)>[];
+  final live = <String, Object?>{};
+  int epoch = 0;
   final memory = ManagementSessionMemory()..selectedId = id;
 
   ManagementJson get view => {
@@ -33,7 +36,9 @@ class Host {
       'archived': false,
       'nativeSessionBound': true,
       'launchAttempted': true,
+      'historyEpoch': epoch,
     },
+    'chatVersion': 1,
     'live': {
       'phase': phase,
       if (phase != 'stopped') 'generation': generation,
@@ -43,6 +48,7 @@ class Host {
       'pendingApprovals': 0,
       'turnId': turn,
       'turnElapsedMs': elapsed,
+      ...live,
     },
     'canResume': true,
     'recoveryRequired': false,
@@ -77,7 +83,38 @@ class Host {
   }
 
   late final client = ManagementAgentClient.mobile((method, payload, _) async {
+    requests.add((method.split('.').last, payload));
     switch (method.split('.').last) {
+      case 'rewindSession':
+        events.removeRange((payload['cursor'] as int) - 1, events.length);
+        epoch++;
+        phase = 'stopped';
+        return view;
+      case 'forkBotSession':
+        return view;
+      case 'uploadAttachment':
+        return {
+          'id': payload['uploadId'],
+          'name': payload['name'],
+          'image': false,
+        };
+      case 'toolDetail':
+        return {
+          'toolCallId': payload['toolCallId'],
+          'detail': {
+            'input': 'the input',
+            'output': 'the output',
+            'truncated': false,
+            'diffs': [
+              {
+                'path': 'src/a.dart',
+                'added': 2,
+                'removed': 1,
+                'patch': '@@ -1 +1,2 @@\n-old\n+new\n+more',
+              },
+            ],
+          },
+        };
       case 'sessions':
         return {
           'items': [view],
@@ -99,7 +136,14 @@ class Host {
         phase = 'running';
         turn = 'turn-${++turns}';
         elapsed = 0;
-        events.add({'kind': 'userPrompt', 'text': text});
+        events.add({
+          'kind': 'userPrompt',
+          'text': text,
+          if (payload['attachments'] case final List<Object?> files)
+            'attachments': [
+              for (final file in files) {'name': 'sent', ...file! as Map},
+            ],
+        });
         return {'accepted': true, 'turnId': turn};
       case 'sessionHistory':
         return {
@@ -131,7 +175,12 @@ class Host {
   });
 }
 
-Widget chat(Host host, {bool phone = false, double width = 900}) => MaterialApp(
+Widget chat(
+  Host host, {
+  bool phone = false,
+  double width = 900,
+  ManagementChatPlatform platform = const ManagementChatPlatform(),
+}) => MaterialApp(
   home: ManagementLocaleScope(
     locale: const Locale('en'),
     child: Scaffold(
@@ -152,6 +201,7 @@ Widget chat(Host host, {bool phone = false, double width = 900}) => MaterialApp(
                   }
                 : null,
             onlySessionId: id,
+            platform: platform,
             onClose: () {},
           ),
         ),

@@ -614,7 +614,7 @@ Initial resource limits: 256 stored sessions, four occupied ACP processes,
 eight resident named runs, and up to 4096 history events or 8 MiB of retained
 history per session. Checkpoint live events every 750 ms in bounded batches,
 including prompt text, assistant text, tool summaries and action result
-events. Native replay and raw tool payloads are excluded from saved history.
+events. Native replay is excluded from saved history. Tool input, output and changed files are saved apart from it, see below.
 Explicit stop/normal exit attempt a final flush. An abrupt Host crash can
 lose uncheckpointed events; durable mutation receipts and crash recovery
 reconciliation still need further acceptance work.
@@ -656,6 +656,20 @@ reconciliation still need further acceptance work.
 - The default Agent preference applies to new sessions only. Existing
   sessions keep their provider identity. Agent-initiated session creation or
   delegation must be explicit and bounded; no recursive unbounded spawning.
+
+### Tool details, attachments, rewind and forks
+
+A session view with `chatVersion` 1 supports everything below. All of it is additive.
+
+- `live.commands`, `live.plan`, `live.usage` and `live.imagesSupported` carry what the Agent last reported. Null means it reported nothing.
+- Tool updates carry `files` with a path and line counts. `agent_thought_chunk` text is saved like answers.
+- managementAgent.toolDetail: managementSessionId, generation and toolCallId. Returns input, output, `truncated` and one unified patch per file, or null. Details are bounded per call and to 24 MB per session, oldest first.
+- managementAgent.prompt: optional attachments, at most 10, each a `path` (desktop clients only) or the `id` of an upload. The text may then be empty.
+- managementAgent.uploadAttachment: uploadId, name, offset and base64 data in parts of at most 512 KiB, 10 MB per file. Parts must arrive in order.
+- managementAgent.rewindSession: expectedRevision plus the generation and cursor of a user prompt. It removes that prompt and everything after it, raises `historyEpoch` in the record and is refused while a turn runs. A client that sees a new epoch drops its cached transcript.
+- managementAgent.forkBotSession: sourceSessionId, a caller-generated managementSessionId, title and optionally the place of a user prompt. The new session gets the history before that prompt, or all of it.
+
+Paired phones need at least read-only access for toolDetail and control access for the rest.
 
 ## Native GPUI management panel
 
@@ -721,7 +735,8 @@ to be copied onto the phone.
   response exposes only the management policy and safe provider choices.
   Mobile session views omit the native provider session ID. Below review
   level, full pending action and permission payloads are omitted. Live event
-  projection omits raw tool I/O and native replay while preserving cursors.
+  projection omits native replay and paths of attachments while preserving
+  cursors. Tool details are read with toolDetail.
 - Allow mobile prompts, streamed replies, cancellation, settings review and
   authorized management actions. The Host remains the sole owner of process
   lifecycle and action admission. Duplicate submissions, stale generations

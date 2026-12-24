@@ -46,6 +46,7 @@ import 'package:alera/src/features/workbench/domain/workspace_source_control_sco
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/domain/workspace_relative_path.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
+import 'package:alera/src/features/workbench/presentation/file_drop_hit_test.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_path_drop.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_file_compare.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_ignore.dart';
@@ -401,12 +402,15 @@ class _WorkspaceGitDiffPanelState extends ConsumerState<WorkspaceGitDiffPanel> {
         behavior: HitTestBehavior.deferToChild,
         onPointerDown: (_) => _changesListFocusNode.requestFocus(),
         child: DropTarget(
-          onDragDone: (details) => unawaited(
-            _gitImportExternal(
-              details.files.map((file) => file.path).toList(growable: false),
-              _gitDropDirectoryAt(details.globalPosition),
-            ),
-          ),
+          onDragDone: (details) {
+            if (!fileDropReaches(context, details.globalPosition)) return;
+            unawaited(
+              _gitImportExternal(
+                details.files.map((file) => file.path).toList(growable: false),
+                _gitDropDirectoryAt(details.globalPosition),
+              ),
+            );
+          },
           child: DragTarget<TerminalPathDragPayload>(
             onAcceptWithDetails: (details) => unawaited(
               _gitMoveInternalDrag(
