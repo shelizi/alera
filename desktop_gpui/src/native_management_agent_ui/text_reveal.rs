@@ -174,7 +174,7 @@ mod tests {
             kind: "Agent",
             text: text.into(),
             tool: None,
-            elapsed_ms: None,
+            ..Default::default()
         }
     }
 

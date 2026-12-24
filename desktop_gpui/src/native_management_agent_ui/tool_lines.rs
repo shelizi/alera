@@ -1,5 +1,6 @@
 //! Tool calls as quiet lines that open to what the Agent reported.
 use super::{
+    tool_details::change_notes,
     transcript_rows::{failed_calls, tool_sentence, tool_unfinished},
     transcript_view::line,
     *,
@@ -30,15 +31,21 @@ impl NativeManagementPanel {
             local.expanded_tool_groups.contains(key) || local.expanded_tools.contains(key)
         });
         let failed = failed_calls(calls);
-        let note = (failed > 0).then(|| {
+        let files = calls
+            .iter()
+            .filter_map(|call| call.tool.as_ref())
+            .flat_map(|tool| tool.files.iter().cloned())
+            .collect::<Vec<_>>();
+        let mut notes = change_notes(&files);
+        notes.extend((failed > 0).then(|| {
             let text = chat_template(self.locale, "{count} failed", "count", &failed.to_string());
             (text, FAILED)
-        });
+        }));
         let (target, group) = (id.to_owned(), anchor.clone());
         let row = line(
             format!("management-tool-group-{anchor}"),
             tool_sentence(self.locale, calls, live),
-            note,
+            notes,
             Some(open),
         )
         .on_click(cx.listener(move |panel, _, _, cx| {
@@ -59,6 +66,7 @@ impl NativeManagementPanel {
                 }
                 local.dirty_tool(&group);
             }
+            panel.load_tool_details(cx);
             cx.notify();
         }));
         let mut run = div().w_full().min_w_0().flex().flex_col().child(row);
@@ -87,7 +95,8 @@ impl NativeManagementPanel {
         };
         let open = local.expanded_tools.contains(&tool.key);
         let status = tool.status();
-        let note = (!matches!(status, None | Some("completed"))).then(|| {
+        let mut notes = change_notes(&tool.files);
+        notes.extend((!matches!(status, None | Some("completed"))).then(|| {
             let color = if status == Some("failed") {
                 FAILED
             } else {
@@ -100,12 +109,12 @@ impl NativeManagementPanel {
                 self.t(tool_status(status))
             };
             (text, color)
-        });
+        }));
         let (key, group, target) = (tool.key.clone(), group.cloned(), id.to_owned());
         let row = line(
             format!("management-tool-{}", tool.key),
             message.text.clone(),
-            note,
+            notes,
             Some(open),
         )
         .on_click(cx.listener(move |panel, _, _, cx| {
@@ -125,6 +134,7 @@ impl NativeManagementPanel {
                 }
                 local.dirty_tool(&key);
             }
+            panel.load_tool_details(cx);
             cx.notify();
         }));
         div()
@@ -134,11 +144,16 @@ impl NativeManagementPanel {
             .flex_col()
             .child(row)
             .when(open, |line| {
-                line.child(self.tool_details(message, tool, cx))
+                line.child(if self.chat_features() {
+                    self.reported_details(local, tool, cx)
+                } else {
+                    self.tool_details(message, tool, cx)
+                })
             })
             .into_any_element()
     }
 
+    /// What is known of a call when the Host keeps no details.
     fn tool_details(
         &self,
         message: &ManagementMessage,

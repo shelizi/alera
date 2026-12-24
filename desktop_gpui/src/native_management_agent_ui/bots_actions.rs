@@ -482,6 +482,32 @@ impl NativeManagementPanel {
         }
     }
 
+    /// The next look at the Bots does not wait for its turn.
+    pub(in crate::native_management_agent_ui) fn expect_bot_change(&mut self) {
+        self.bots.last_presence = None;
+    }
+
+    pub(in crate::native_management_agent_ui) fn is_bot_chat(&self, chat: &str) -> bool {
+        self.bots
+            .profiles
+            .iter()
+            .any(|bot| bot.session_ids.iter().any(|id| id == chat))
+    }
+
+    /// The worktree that was chosen for a chat.
+    pub(in crate::native_management_agent_ui) fn bot_worktree(
+        &self,
+        chat: &str,
+    ) -> Option<(RuntimeCliBridge, BotWorktree)> {
+        let target = self
+            .bots
+            .profiles
+            .iter()
+            .filter(|bot| bot.session_ids.iter().any(|id| id == chat))
+            .find_map(|bot| bot.worktrees_by_session.get(chat))?;
+        Some((self.bots.bridge.clone()?, target.clone()))
+    }
+
     pub(in crate::native_management_agent_ui) fn bot_tab_label(
         &self,
         chat: &str,

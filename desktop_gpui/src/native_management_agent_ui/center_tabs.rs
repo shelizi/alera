@@ -1,14 +1,22 @@
 //! Bot chats as pages of the main work area. Each tab has its own panel, so
 //! switching or closing one never disturbs a draft or a message being sent.
-use super::*;
+use super::{prompt_queue::Prompt, *};
 use crate::native_project_sidebar_ui::SidebarPathDrag;
 use alera_gpui_desktop::management_bot_tabs::{dropped_path_text, BotTab, BotTabs};
 use std::collections::HashSet;
 
 /// What the dock and the Bots section ask the main work area to do.
-pub(crate) enum BotChatEvent {
-    Open { chat: String, focus: bool },
+pub(super) enum BotChatEvent {
+    Open {
+        chat: String,
+        focus: bool,
+    },
     Closed(Vec<String>),
+    /// A chat that was just made from another one, and what to write next.
+    Branched {
+        chat: String,
+        prompt: Prompt,
+    },
 }
 impl gpui::EventEmitter<BotChatEvent> for NativeManagementPanel {}
 
@@ -118,10 +126,23 @@ impl Workbench {
         self.bot_tabs.state.visible && !self.global_agent_maximized
     }
 
-    pub(crate) fn on_bot_chat_event(&mut self, event: &BotChatEvent, cx: &mut Context<Self>) {
+    pub(super) fn on_bot_chat_event(&mut self, event: &BotChatEvent, cx: &mut Context<Self>) {
         match event {
             BotChatEvent::Open { chat, focus } => self.open_bot_chat(chat, *focus, cx),
             BotChatEvent::Closed(chats) => self.close_bot_chats(chats, cx),
+            BotChatEvent::Branched { chat, prompt } => {
+                if let Some(dock) = &self.management_panel {
+                    // The Host already lists it under its Bot.
+                    dock.update(cx, |dock, _| {
+                        dock.list_due = true;
+                        dock.expect_bot_change();
+                    });
+                }
+                self.open_bot_chat(chat, true, cx);
+                if let Some(page) = self.bot_tabs.panels.get(chat) {
+                    page.update(cx, |page, cx| page.continue_with(chat, prompt.clone(), cx));
+                }
+            }
         }
     }
 
@@ -218,28 +239,31 @@ impl Workbench {
         if let Some(chat) = &shown {
             if !self.bot_tabs.panels.contains_key(chat) {
                 let relay = bridge.management_relay();
-                let text = dock.read(cx).draft_text(chat, cx);
+                let draft = dock.read(cx).draft_prompt(chat, cx);
                 let target = chat.clone();
                 let page = cx.new(|cx| {
                     let mut page = NativeManagementPanel::new(relay, locale, cx);
                     page.center = true;
                     page.select_with_policy(Some(target.clone()), true, cx);
-                    if let (Some(text), Some(local)) = (text, page.local.get(&target)) {
-                        local
-                            .draft
-                            .clone()
-                            .update(cx, |input, cx| input.set_query(&text, cx));
+                    if let (Some(draft), Some(local)) = (draft, page.local.get_mut(&target)) {
+                        local.fill_draft(draft, cx);
                     }
                     page
                 });
+                cx.subscribe(&page, |view, _, event: &BotChatEvent, cx| {
+                    view.on_bot_chat_event(event, cx);
+                })
+                .detach();
                 self.bot_tabs.panels.insert(chat.clone(), page);
             }
         }
         for (chat, page) in &self.bot_tabs.panels {
             let open = shown.as_ref() == Some(chat);
+            let worktree = dock.read(cx).bot_worktree(chat);
             page.update(cx, |page, cx| {
                 page.set_page_open(open, cx);
                 page.drag_generation = generation;
+                page.files.source = worktree;
                 page.set_locale(locale, cx);
             });
         }

@@ -4,8 +4,10 @@
 //! back to its author; one with an unknown outcome also raises the warning
 //! that blocks sending. Neither is ever sent again on its own.
 use super::{
-    prompt_queue::{PromptQueue, PromptRecall},
+    chat_files::DraftFiles,
+    prompt_queue::{Prompt, PromptQueue, PromptRecall},
     text_reveal::TextReveal,
+    tool_details::ToolDetails,
     transcript_rows::{turn_end, TranscriptRow},
     *,
 };
@@ -26,7 +28,7 @@ pub(super) enum SendStage {
 }
 
 pub(super) struct Outgoing {
-    pub text: String,
+    pub prompt: Prompt,
     pub stage: SendStage,
     since: Instant,
     /// The newest prompt already in the transcript, which is not this one.
@@ -43,6 +45,12 @@ pub(super) struct ChatState {
     pub rows: Vec<TranscriptRow>,
     pub open_turns: HashSet<String>,
     pub full_prompts: HashSet<String>,
+    pub open_thoughts: HashSet<String>,
+    /// Row and key of every message a person wrote.
+    pub prompt_rows: Vec<(usize, String)>,
+    pub files: DraftFiles,
+    pub details: ToolDetails,
+    pub tasks_open: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,7 +91,8 @@ impl NativeManagementPanel {
             || record["archived"] == true
             || local.unknown_prompt
             || draft.composing()
-            || text.trim().is_empty()
+            || local.chat.files.uploading()
+            || text.trim().is_empty() && local.chat.files.ready.is_empty()
             || text.len() > 65536
         {
             return None;
@@ -116,22 +125,24 @@ impl NativeManagementPanel {
         draft.update(cx, |input, cx| input.set_query("", cx));
         let chat = &mut self.local.get_mut(&id).unwrap().chat;
         chat.recall = PromptRecall::default();
+        let files = std::mem::take(&mut chat.files.ready);
+        let prompt = Prompt { text, files };
         match route {
             SubmitRoute::Queue => {
-                chat.queue.push(text);
+                chat.queue.push(prompt);
             }
-            SubmitRoute::Send => self.begin_send(text, cx),
+            SubmitRoute::Send => self.begin_send(prompt, cx),
         }
         cx.notify();
     }
 
-    pub(super) fn begin_send(&mut self, text: String, cx: &mut Context<Self>) {
+    pub(super) fn begin_send(&mut self, prompt: Prompt, cx: &mut Context<Self>) {
         let before = last_prompt_key(&self.messages).cloned();
         let Some(local) = self.selected.as_ref().and_then(|id| self.local.get_mut(id)) else {
             return;
         };
         local.chat.outgoing = Some(Outgoing {
-            text,
+            prompt,
             stage: SendStage::Waiting,
             since: Instant::now(),
             before,
@@ -181,7 +192,7 @@ impl NativeManagementPanel {
             let chat = &mut self.local.get_mut(&id).unwrap().chat;
             if let Some(outgoing) = chat.outgoing.take() {
                 let paused = chat.queue.paused;
-                chat.queue.restore(outgoing.text);
+                chat.queue.restore(outgoing.prompt);
                 chat.queue.paused = paused;
             }
         } else if self.can_start() {
@@ -306,7 +317,16 @@ impl NativeManagementPanel {
         {
             return;
         }
-        let payload = scope.payload(json!({"text":outgoing.text}));
+        let mut payload = json!({"text":outgoing.prompt.text});
+        if !outgoing.prompt.files.is_empty() {
+            payload["attachments"] = outgoing
+                .prompt
+                .files
+                .iter()
+                .filter_map(management_center::ManagementAttachment::request)
+                .collect();
+        }
+        let payload = scope.payload(payload);
         let id = scope.session_id;
         self.set_stage(&id, SendStage::Handing);
         self.request(
@@ -318,7 +338,7 @@ impl NativeManagementPanel {
                 } else if let Some(local) = panel.local.get_mut(&id) {
                     local.unknown_prompt = true;
                     if let Some(outgoing) = local.chat.outgoing.take() {
-                        panel.return_text(&id, outgoing.text, cx);
+                        panel.return_prompt(&id, outgoing.prompt, cx);
                     }
                 }
             },
@@ -339,7 +359,7 @@ impl NativeManagementPanel {
             .outgoing
             .take_if(|out| matches!(out.stage, SendStage::Waiting | SendStage::Starting));
         if let Some(outgoing) = unsent {
-            self.return_text(id, outgoing.text, cx);
+            self.return_prompt(id, outgoing.prompt, cx);
         }
     }
 
@@ -351,20 +371,18 @@ impl NativeManagementPanel {
     }
 
     /// Never overwrites something written in the meantime.
-    fn return_text(&mut self, id: &str, text: String, cx: &mut Context<Self>) {
+    fn return_prompt(&mut self, id: &str, prompt: Prompt, cx: &mut Context<Self>) {
         let Some(local) = self.local.get_mut(id) else {
             return;
         };
         local.chat.queue.pause();
         let input = local.draft.read(cx);
-        if input.query().is_empty() && !input.composing() {
+        if input.query().is_empty() && !input.composing() && local.chat.files.is_empty() {
             // Restoring is not writing, so it does not start the Agent again.
             self.warm_started = Some(id.to_owned());
-            local
-                .draft
-                .update(cx, |input, cx| input.set_query(&text, cx));
+            local.fill_draft(prompt, cx);
         } else {
-            local.chat.queue.restore(text);
+            local.chat.queue.restore(prompt);
         }
         cx.notify();
     }
@@ -435,8 +453,7 @@ fn management_bot_chat_reads_only_the_newest_turn_end() {
         key: text.into(),
         kind,
         text: text.into(),
-        tool: None,
-        elapsed_ms: None,
+        ..Default::default()
     };
     let mut messages = vec![
         row("You", "a"),

@@ -23,17 +23,28 @@ use center_tabs::BotChatEvent;
 mod center_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod chat_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod chat_features_smoke;
 mod chat_activity;
+mod chat_branch;
+mod chat_completion;
 mod chat_content;
+mod chat_files;
+mod chat_find;
+pub(super) use chat_find::{bind_chat_keys, ShowChatFind};
 mod chat_queue;
 mod chat_sending;
 mod chat_strings;
+mod composer_tray;
 mod composer_view;
 mod markdown_view;
+mod message_actions;
+mod message_rail;
 mod panel_view;
 mod prompt_queue;
 mod session_views;
 mod text_reveal;
+mod tool_details;
 mod tool_lines;
 mod transcript_rows;
 mod transcript_view;
@@ -201,6 +212,15 @@ pub(super) struct NativeManagementPanel {
     sync_warning: Option<&'static str>,
     last_sync_failure: Option<Instant>,
     follow: bool,
+    find: Option<chat_find::ChatFind>,
+    /// Keyboard focus of the transcript itself.
+    chat_focus: gpui::FocusHandle,
+    detail_loading: bool,
+    /// The message that is about to be taken back.
+    confirm_edit: Option<String>,
+    files: chat_completion::WorktreeFiles,
+    completion_choice: chat_completion::CompletionChoice,
+    completion_scroll: gpui::ScrollHandle,
     #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
     smoke_rendered: Option<std::cell::RefCell<Vec<usize>>>,
 }
@@ -440,6 +460,13 @@ impl NativeManagementPanel {
             sync_warning: None,
             last_sync_failure: None,
             follow: false,
+            find: None,
+            chat_focus: cx.focus_handle(),
+            detail_loading: false,
+            confirm_edit: None,
+            files: Default::default(),
+            completion_choice: Default::default(),
+            completion_scroll: Default::default(),
             #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
             smoke_rendered: None,
         }
@@ -551,6 +578,7 @@ impl NativeManagementPanel {
             {
                 panel.warm_start_due = Some(writing.clone());
             }
+            panel.look_up_files(cx);
             cx.notify()
         })
         .detach();
@@ -578,9 +606,12 @@ impl NativeManagementPanel {
             },
         );
     }
-    fn draft_text(&self, id: &str, cx: &gpui::App) -> Option<String> {
-        let text = self.local.get(id)?.draft.read(cx).query();
-        (!text.is_empty()).then(|| text.to_owned())
+    fn draft_prompt(&self, id: &str, cx: &gpui::App) -> Option<prompt_queue::Prompt> {
+        let local = self.local.get(id)?;
+        Some(prompt_queue::Prompt {
+            text: local.draft.read(cx).query().to_owned(),
+            files: local.chat.files.ready.clone(),
+        })
     }
     fn select(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         self.select_with_policy(id, false, cx);
@@ -597,6 +628,8 @@ impl NativeManagementPanel {
         if self.selected != id || policy_changed {
             self.cancel_selected_outgoing(cx);
             self.config_menu = false;
+            self.find = None;
+            self.confirm_edit = None;
             self.focus_new_draft = None;
             self.sync_warning = None;
             self.last_sync_failure = None;
@@ -635,10 +668,24 @@ impl NativeManagementPanel {
     }
     fn sync_markdown(&mut self, cx: &mut Context<Self>) {
         self.history_revision = self.history_revision.wrapping_add(1);
+        let open_thoughts = self
+            .selected_chat()
+            .map(|chat| &chat.open_thoughts)
+            .filter(|open| !open.is_empty());
+        // Consecutive thoughts open and close with the first of them.
+        let mut thinking = None;
         let texts: std::collections::HashSet<&str> = self
             .messages
             .iter()
-            .filter(|m| m.kind == "Agent")
+            .filter(|m| {
+                if m.kind != "Thought" {
+                    thinking = None;
+                    return m.kind == "Agent";
+                }
+                *thinking.get_or_insert_with(|| {
+                    open_thoughts.is_some_and(|open| open.contains(&m.key))
+                })
+            })
             .map(|m| m.text.as_str())
             .collect();
         self.markdown
@@ -957,6 +1004,8 @@ impl NativeManagementPanel {
                         if !poll.history_failed {
                             panel.advance_sending(!poll.more, cx);
                             panel.maybe_warm_start(cx);
+                            panel.load_tool_details(cx);
+                            panel.load_for_find(cx);
                         }
                     }
                     Err(_) => {
@@ -1692,8 +1741,14 @@ impl NativeManagementPanel {
                 .full_prompts
                 .contains(&message.key)
                 .hash(&mut state);
+            local
+                .chat
+                .open_thoughts
+                .contains(&message.key)
+                .hash(&mut state);
             if let Some(tool) = &message.tool {
                 local.expanded_tools.contains(&tool.key).hash(&mut state);
+                local.chat.details.revision(&tool.key).hash(&mut state);
                 local
                     .expanded_tool_groups
                     .contains(&tool.key)
@@ -1730,7 +1785,7 @@ impl NativeManagementPanel {
             self.busy,
             self.history_footer_content,
             busy_line,
-            local.chat.outgoing.as_ref().map(|outgoing| &outgoing.text),
+            local.chat.outgoing.as_ref().map(|outgoing| (&outgoing.prompt.text, outgoing.prompt.files.len())),
         ));
         let locale_changed = local
             .history_locale
@@ -1791,6 +1846,15 @@ impl NativeManagementPanel {
                     layout,
                 });
             }
+            local.chat.prompt_rows = rows
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| {
+                    row.kind == transcript_rows::RowKind::Message
+                        && self.messages[row.range.start].kind == "You"
+                })
+                .map(|(index, row)| (index + 1, self.messages[row.range.start].key.clone()))
+                .collect();
             local.chat.rows = rows;
             next.push(ManagementHistoryRow {
                 key: "footer".into(),

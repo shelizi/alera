@@ -1,6 +1,6 @@
 //! The composer: queued messages, one rounded box, and one round button.
 use super::{chat_sending::SubmitRoute, transcript_view::column, *};
-use gpui_kit::component::input::{MoveDown, MoveUp};
+use gpui_kit::component::input::{Escape, IndentInline, MoveDown, MoveUp, Paste};
 
 impl NativeManagementPanel {
     /// Shown only to someone who scrolled up to read.
@@ -65,13 +65,14 @@ impl NativeManagementPanel {
                 &queue.items().len().to_string(),
             )
         };
-        let editable = local.draft.read(cx).query().is_empty();
+        let editable = local.draft_is_empty(cx);
+        let steerable = local.chat.outgoing.is_none() && !local.unknown_prompt;
         let cards = queue
             .items()
             .enumerate()
-            .map(|(index, text)| {
-                // One line is enough to recognize it; Edit shows the rest.
-                let preview = text.trim().lines().next().unwrap_or_default().to_owned();
+            .map(|(index, prompt)| {
+                let preview = prompt.preview().to_owned();
+                let files = prompt.files.len();
                 div()
                     .flex()
                     .items_center()
@@ -82,6 +83,26 @@ impl NativeManagementPanel {
                     .border_color(rgb(BORDER_ACTIVE))
                     .bg(rgb(TOOLBAR))
                     .child(div().flex_1().min_w_0().truncate().child(preview))
+                    .when(files > 0, |card| {
+                        card.child(icon(UiIcon::Attach, 13., MUTED).flex_shrink_0())
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_xs()
+                                    .text_color(rgb(MUTED))
+                                    .child(files.to_string()),
+                            )
+                    })
+                    .child(
+                        icon_button(
+                            gpui::SharedString::from(format!("management-queue-now-{index}")),
+                            UiIcon::ArrowUp,
+                            chat_text(self.locale, "Send Now"),
+                            false,
+                        )
+                        .disabled(!steerable)
+                        .on_click(cx.listener(move |panel, _, _, cx| panel.send_now(index, cx))),
+                    )
                     .child(
                         icon_button(
                             gpui::SharedString::from(format!("management-queue-edit-{index}")),
@@ -150,7 +171,7 @@ impl NativeManagementPanel {
         cx: &mut Context<Self>,
     ) -> gpui_kit::component::button::Button {
         let route = self.submit_route(cx);
-        let empty = local.draft.read(cx).query().trim().is_empty();
+        let empty = local.draft.read(cx).query().trim().is_empty() && local.chat.files.is_empty();
         let stop = empty && self.stoppable();
         let enabled = stop || route.is_some();
         let label = if stop {
@@ -240,11 +261,14 @@ impl NativeManagementPanel {
             );
         }
         let (menus, controls) = self.config_selector(self.scope(), archived, cx);
-        content = content.children(self.queue_cards(local, cx)).child(menus);
+        content = content
+            .children(self.tasks_tray(local, cx))
+            .children(self.queue_cards(local, cx))
+            .child(menus);
         if archived {
             return column(content.child(controls)).into_any_element();
         }
-        if local.chat.queue.is_full() && !local.draft.read(cx).query().is_empty() {
+        if local.chat.queue.is_full() && !local.draft_is_empty(cx) {
             content = content.child(div().text_xs().text_color(rgb(MUTED)).child(chat_text(
                 self.locale,
                 "The queue is full. Wait for a turn to end or delete a queued message.",
@@ -252,7 +276,7 @@ impl NativeManagementPanel {
         }
         let input_id = id.to_owned();
         let focused = local.draft.clone();
-        content = content.child(
+        content = content.children(self.completion_list(cx)).child(
             div()
                 .on_key_down(
                     cx.listener(move |panel, event: &gpui::KeyDownEvent, window, cx| {
@@ -273,18 +297,35 @@ impl NativeManagementPanel {
                         {
                             return;
                         }
-                        panel.submit_draft(window, cx);
+                        if !panel.accept_completion(None, window, cx) {
+                            panel.submit_draft(window, cx);
+                        }
                         cx.stop_propagation();
                     }),
                 )
                 // Captured, because the field itself would consume the arrows.
                 .capture_action(cx.listener(|panel, _: &MoveUp, _, cx| {
-                    if panel.recall_prompt(true, cx) {
+                    if panel.move_completion(false, cx) || panel.recall_prompt(true, cx) {
                         cx.stop_propagation();
                     }
                 }))
                 .capture_action(cx.listener(|panel, _: &MoveDown, _, cx| {
-                    if panel.recall_prompt(false, cx) {
+                    if panel.move_completion(true, cx) || panel.recall_prompt(false, cx) {
+                        cx.stop_propagation();
+                    }
+                }))
+                .capture_action(cx.listener(|panel, _: &IndentInline, window, cx| {
+                    if panel.accept_completion(None, window, cx) {
+                        cx.stop_propagation();
+                    }
+                }))
+                .capture_action(cx.listener(|panel, _: &Escape, _, cx| {
+                    if panel.dismiss_completion(cx) {
+                        cx.stop_propagation();
+                    }
+                }))
+                .capture_action(cx.listener(|panel, _: &Paste, _, cx| {
+                    if panel.paste_files(cx) {
                         cx.stop_propagation();
                     }
                 }))
@@ -309,13 +350,32 @@ impl NativeManagementPanel {
                         panel.drop_path(drag, window, cx);
                     },
                 ))
+                .drag_over::<gpui::ExternalPaths>(|style, _, _, _| style.bg(rgb(BORDER_ACTIVE)))
+                .on_drop(
+                    cx.listener(|panel, paths: &gpui::ExternalPaths, window, cx| {
+                        panel.drop_paths(paths.paths(), window, cx);
+                    }),
+                )
+                .children(self.draft_files(local, cx))
                 .child(focused)
                 .child(
                     div()
                         .flex()
                         .items_end()
                         .gap_1()
+                        .when(self.chat_features(), |row| {
+                            row.child(
+                                icon_button(
+                                    "management-attach",
+                                    UiIcon::Attach,
+                                    chat_text(self.locale, "Attach Files"),
+                                    false,
+                                )
+                                .on_click(cx.listener(|panel, _, _, cx| panel.choose_files(cx))),
+                            )
+                        })
                         .child(div().flex_1().min_w_0().child(controls))
+                        .children(self.context_ring())
                         .child(self.primary_button(local, cx)),
                 ),
         );

@@ -1,6 +1,7 @@
 //! Transcript rows: one centered reading column without cards around messages.
 use super::{
     markdown_view::markdown_blocks,
+    prompt_queue::Prompt,
     transcript_rows::{duration_text, RowKind},
     *,
 };
@@ -41,7 +42,7 @@ fn folded_prompt(text: &str) -> Option<&str> {
 pub(super) fn line(
     id: String,
     label: String,
-    note: Option<(String, u32)>,
+    notes: Vec<(String, u32)>,
     open: Option<bool>,
 ) -> gpui::Stateful<gpui::Div> {
     div()
@@ -53,15 +54,13 @@ pub(super) fn line(
         .gap_1()
         .text_color(rgb(MUTED))
         .child(div().min_w_0().truncate().child(label))
-        .when_some(note, |line, (note, color)| {
-            line.child(
-                div()
-                    .flex_shrink_0()
-                    .text_xs()
-                    .text_color(rgb(color))
-                    .child(note),
-            )
-        })
+        .children(notes.into_iter().map(|(note, color)| {
+            div()
+                .flex_shrink_0()
+                .text_xs()
+                .text_color(rgb(color))
+                .child(note)
+        }))
         .when_some(open, |line, open| {
             let chevron = if open {
                 UiIcon::ChevronDown
@@ -117,7 +116,15 @@ impl NativeManagementPanel {
             ),
             RowKind::Tools => {
                 let live = row.range.end == self.messages.len() && self.turn_live();
-                return column(self.tool_run(id, messages, live, cx))
+                return self
+                    .marked(column(self.tool_run(id, messages, live, cx)), messages)
+                    .pb_2()
+                    .into_any_element();
+            }
+            RowKind::Thought => {
+                let live = row.range.end == self.messages.len() && self.turn_live();
+                return self
+                    .marked(column(self.thought(messages, local, live, cx)), messages)
                     .pb_2()
                     .into_any_element();
             }
@@ -136,9 +143,69 @@ impl NativeManagementPanel {
                 }
             }
         };
-        column(content)
+        self.marked(column(content), messages)
             .map(|row| if spaced { row.pb_4() } else { row.pb_1() })
             .into_any_element()
+    }
+
+    /// Shows which row Find stopped at.
+    fn marked(&self, row: gpui::Div, messages: &[ManagementMessage]) -> gpui::Div {
+        row.when(self.is_found(messages), |row| {
+            row.border_l_2()
+                .border_color(rgb(AGENT_WAITING))
+                .bg(rgb(TOOLBAR))
+        })
+    }
+
+    fn thought(
+        &self,
+        thoughts: &[ManagementMessage],
+        local: &LocalSession,
+        live: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let key = thoughts[0].key.clone();
+        let open = local.chat.open_thoughts.contains(&key);
+        let label = chat_text(self.locale, if live { "Thinking" } else { "Thought" });
+        let target = key.clone();
+        let row = line(
+            format!("management-thought-{key}"),
+            label,
+            Vec::new(),
+            Some(open),
+        )
+        .on_click(cx.listener(move |panel, _, _, cx| {
+            let id = panel.selected.clone();
+            if let Some(local) = id.and_then(|id| panel.local.get_mut(&id)) {
+                if !local.chat.open_thoughts.remove(&target) {
+                    local.chat.open_thoughts.insert(target.clone());
+                }
+                local.history_list.pause_following_tail();
+            }
+            panel.sync_markdown(cx);
+            cx.notify();
+        }));
+        div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(row)
+            .when(open, |body| {
+                body.child(
+                    div().pl_4().text_sm().text_color(rgb(MUTED)).children(
+                        thoughts
+                            .iter()
+                            .map(|thought| match self.markdown.get(&thought.text) {
+                                Some((blocks, _)) => {
+                                    markdown_blocks(self.locale, blocks, &thought.key, cx)
+                                }
+                                None => div().child(thought.text.clone()).into_any_element(),
+                            })
+                            .collect::<Vec<_>>(),
+                    ),
+                )
+            })
     }
 
     fn history_header(&self, id: &str, cx: &mut Context<Self>) -> gpui::Div {
@@ -177,41 +244,6 @@ impl NativeManagementPanel {
             )
     }
 
-    /// Copy appears under the pointer. Its space is reserved, so nothing moves,
-    /// and it stays visible on the newest answer for keyboard and touch.
-    fn copy_button(
-        &self,
-        key: &str,
-        text: &str,
-        always: bool,
-        cx: &mut Context<Self>,
-    ) -> gpui::Div {
-        let text = text.to_owned();
-        div()
-            .h(px(24.))
-            .when(!always, |slot| {
-                slot.opacity(0.)
-                    .group_hover(gpui::SharedString::from(key.to_owned()), |style| {
-                        style.opacity(1.)
-                    })
-            })
-            .child(
-                gpui_kit::component::button::Button::new(gpui::SharedString::from(format!(
-                    "{key}-copy"
-                )))
-                .tooltip(chat_text(self.locale, "Copy Message"))
-                .ghost()
-                .compact()
-                .w(px(24.))
-                .h(px(24.))
-                .p_0()
-                .child(icon(UiIcon::Copy, 13., MUTED))
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
-                })),
-            )
-    }
-
     fn bubble() -> gpui::Div {
         div()
             .min_w_0()
@@ -237,10 +269,18 @@ impl NativeManagementPanel {
             .local
             .get(id)
             .is_some_and(|local| local.chat.full_prompts.contains(&message.key));
-        let mut bubble = Self::bubble().child(match folded {
-            Some(start) if !full => format!("{start} …"),
-            _ => message.text.clone(),
-        });
+        let files = self.sent_files(id, &key, &message.attachments);
+        let mut bubble = Self::bubble()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .children(files)
+            .when(!message.text.is_empty(), |bubble| {
+                bubble.child(match folded {
+                    Some(start) if !full => format!("{start} …"),
+                    _ => message.text.clone(),
+                })
+            });
         if folded.is_some() {
             let (chat, target) = (id.to_owned(), message.key.clone());
             bubble = bubble.child(
@@ -279,7 +319,7 @@ impl NativeManagementPanel {
             .flex_col()
             .items_end()
             .child(bubble)
-            .child(self.copy_button(&key, &message.text, false, cx))
+            .child(self.message_actions(&key, message, false, cx))
             .into_any_element()
     }
 
@@ -314,7 +354,7 @@ impl NativeManagementPanel {
             .flex()
             .flex_col()
             .child(body)
-            .child(self.copy_button(&key, &message.text, newest && !self.turn_live(), cx))
+            .child(self.message_actions(&key, message, newest && !self.turn_live(), cx))
             .into_any_element()
     }
 
@@ -335,7 +375,7 @@ impl NativeManagementPanel {
             ),
             None => chat_text(self.locale, "Show work"),
         };
-        let row = line(format!("management-{key}"), label, None, open);
+        let row = line(format!("management-{key}"), label, Vec::new(), open);
         if open.is_none() {
             return row.into_any_element();
         }
@@ -355,7 +395,9 @@ impl NativeManagementPanel {
     }
 
     /// The message that just left the composer.
-    pub(super) fn sending_bubble(&self, text: &str) -> gpui::Div {
+    pub(super) fn sending_bubble(&self, id: &str, prompt: &Prompt) -> gpui::Div {
+        let text = prompt.text.as_str();
+        let files = self.sent_files(id, "management-sending", &prompt.files);
         let shown =
             folded_prompt(text).map_or_else(|| text.to_owned(), |start| format!("{start} …"));
         div()
@@ -363,7 +405,14 @@ impl NativeManagementPanel {
             .flex()
             .flex_col()
             .items_end()
-            .child(Self::bubble().child(shown))
+            .child(
+                Self::bubble()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .children(files)
+                    .when(!text.is_empty(), |bubble| bubble.child(shown)),
+            )
             .child(
                 div()
                     .h(px(24.))

@@ -3,8 +3,8 @@ use super::*;
 use gpui::{size, Bounds, WindowBounds, WindowOptions};
 use std::{cell::RefCell, rc::Rc};
 
-const CHAT: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-const GENERATION: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+pub(super) const CHAT: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+pub(super) const GENERATION: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 struct Root {
     page: Entity<NativeManagementPanel>,
@@ -15,17 +15,18 @@ impl Render for Root {
     }
 }
 
-fn message(cursor: u64, kind: &'static str, text: &str) -> ManagementMessage {
+pub(super) fn message(cursor: u64, kind: &'static str, text: &str) -> ManagementMessage {
     ManagementMessage {
         key: format!("{GENERATION}:{cursor}"),
         kind,
         text: text.into(),
         tool: None,
         elapsed_ms: (text == "Turn: end_turn").then_some(32_000),
+        ..Default::default()
     }
 }
 
-fn tool(cursor: u64, kind: &str, title: &str, status: &str) -> ManagementMessage {
+pub(super) fn tool(cursor: u64, kind: &str, title: &str, status: &str) -> ManagementMessage {
     let mut row = message(cursor, "Tool", title);
     row.tool = Some(management_center::ManagementToolCall {
         key: row.key.clone(),
@@ -34,12 +35,12 @@ fn tool(cursor: u64, kind: &str, title: &str, status: &str) -> ManagementMessage
         updates: 1,
         tool_kind: Some(kind.into()),
         result_summary: None,
-        raw_output_reported: false,
+        ..Default::default()
     });
     row
 }
 
-fn transcript() -> Vec<ManagementMessage> {
+pub(super) fn transcript() -> Vec<ManagementMessage> {
     let long = "Please keep the public interface unchanged.\n".repeat(20);
     vec![
         message(1, "You", &long),
@@ -60,7 +61,7 @@ fn transcript() -> Vec<ManagementMessage> {
     ]
 }
 
-fn view(phase: &str) -> Value {
+pub(super) fn view(phase: &str) -> Value {
     json!({
         "record":{"id":CHAT,"title":"Fix the scroll position","provider":"codex","archived":false,"mcpEnabled":true},
         "live":{"phase":phase,"generation":GENERATION,"managementSessionId":CHAT,
@@ -248,6 +249,20 @@ fn check_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_bot_chat_hidden_window() {
+    run_steps("chat", 9, view("running"), transcript(), check_step);
+}
+
+pub(super) type Check =
+    fn(usize, &Entity<NativeManagementPanel>, &mut Window, &mut gpui::App) -> Vec<&'static str>;
+
+/// Shows one chat in a hidden window and looks at it step by step.
+pub(super) fn run_steps(
+    name: &'static str,
+    steps: usize,
+    view: Value,
+    messages: Vec<ManagementMessage>,
+    check: Check,
+) {
     let runtime = tempfile::tempdir().unwrap();
     let bridge = RuntimeCliBridge::new(
         runtime.path().join("intentionally-missing-cli.exe"),
@@ -260,6 +275,7 @@ fn native_bot_chat_hidden_window() {
         .run(move |cx| {
             gpui_kit::init(cx);
             crate::native_ui_theme::install_alera_dark_theme(cx);
+            bind_chat_keys(cx);
             let bounds = Bounds::centered(None, size(px(960.), px(760.)), cx);
             let (handle, root) = gpui_kit::open_window(
                 WindowOptions {
@@ -269,7 +285,7 @@ fn native_bot_chat_hidden_window() {
                     ..Default::default()
                 },
                 cx,
-                |_, cx| {
+                move |_, cx| {
                     let relay = bridge.management_relay();
                     let page = cx.new(|cx| {
                         let mut page =
@@ -278,8 +294,8 @@ fn native_bot_chat_hidden_window() {
                         page.select_with_policy(Some(CHAT.into()), true, cx);
                         page.open = true;
                         page.fresh = true;
-                        page.messages = std::sync::Arc::new(transcript());
-                        page.set_view(view("running"));
+                        page.messages = std::sync::Arc::new(messages);
+                        page.set_view(view);
                         page.sync_markdown(cx);
                         page
                     });
@@ -292,7 +308,7 @@ fn native_bot_chat_hidden_window() {
                 .expect("resize hidden Bot chat window");
             cx.spawn(async move |cx| {
                 let mut result = Vec::new();
-                for step in 0..9 {
+                for step in 0..steps {
                     // Long enough for a whole reveal between two steps.
                     cx.background_executor()
                         .timer(Duration::from_millis(700))
@@ -300,8 +316,8 @@ fn native_bot_chat_hidden_window() {
                     let found = handle.update(cx, |_, window, cx| {
                         let page = root.read(cx).page.clone();
                         window.draw(cx).clear(cx);
-                        capture(window, &format!("chat-{step}"));
-                        check_step(step, &page, window, cx)
+                        capture(window, &format!("{name}-{step}"));
+                        check(step, &page, window, cx)
                     });
                     result.extend(found.expect("check hidden Bot chat"));
                 }

@@ -1,6 +1,9 @@
 //! Management dock shell and chat layout; Host dispatch stays in the controller.
 
-use super::*;
+use super::{
+    chat_find::{HideChatFind, NextChatMatch, PreviousChatMatch, ShowChatFind},
+    *,
+};
 
 impl NativeManagementPanel {
     /// `picker` puts the session picker where the title is.
@@ -188,6 +191,7 @@ impl NativeManagementPanel {
         .min_h_0()
         .w_full();
         let mut chat = div()
+            .relative()
             .flex_1()
             .min_w_0()
             .min_h_0()
@@ -268,17 +272,22 @@ impl NativeManagementPanel {
                 })),
             );
         }
-        chat.child(
+        chat.children(self.find_bar(cx)).child(
             div()
+                .id("management-transcript")
+                // Clicking the transcript lets Find open from the keyboard.
+                .track_focus(&self.chat_focus)
                 .relative()
                 .flex_1()
                 .min_h_0()
                 .flex()
                 .flex_col()
                 .child(messages)
+                .children(self.message_rail(id, cx))
                 .children(self.jump_button(id, cx)),
         )
         .child(self.composer(id, archived, cx))
+        .children(self.edit_question(cx))
         .into_any_element()
     }
 
@@ -314,6 +323,14 @@ impl Render for NativeManagementPanel {
         let mut panel = div()
             .id("native-management-panel")
             .key_context("AleraManagementAgent")
+            .on_action(cx.listener(|panel, _: &ShowChatFind, window, cx| {
+                panel.show_find(window, cx)
+            }))
+            .on_action(cx.listener(|panel, _: &NextChatMatch, _, cx| panel.step_find(true, cx)))
+            .on_action(cx.listener(|panel, _: &PreviousChatMatch, _, cx| {
+                panel.step_find(false, cx)
+            }))
+            .on_action(cx.listener(|panel, _: &HideChatFind, _, cx| panel.hide_find(cx)))
             .map(|panel| {
                 if self.center {
                     return panel.size_full();
@@ -443,7 +460,7 @@ impl Render for NativeManagementPanel {
                     .text_xs()
                     .px_2()
                     .text_color(rgb(0xe38383))
-                    .child(self.t(error)),
+                    .child(chat_text(self.locale, error)),
             );
         }
         if self.mode == Mode::Receipts {
@@ -514,7 +531,9 @@ impl Render for NativeManagementPanel {
                         .update(cx, |input, cx| input.set_placeholder(hint, cx));
                 }
             }
+            self.prepare_find(cx);
             self.sync_history_rows();
+            self.reveal_find();
             if self.follow {
                 self.follow = false;
                 if let Some(local) = self.selected.as_deref().and_then(|id| self.local.get(id)) {

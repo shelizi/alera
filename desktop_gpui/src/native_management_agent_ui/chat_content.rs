@@ -9,12 +9,12 @@ impl NativeManagementPanel {
         let mut messages = div().w_full().min_w_0().flex().flex_col().gap_2().pb_2();
         let scope = self.scope();
         let live = &self.view["live"];
-        if let Some(outgoing) = self
+        if let Some((id, outgoing)) = self
             .selected
             .as_ref()
-            .and_then(|id| self.local.get(id)?.chat.outgoing.as_ref())
+            .and_then(|id| Some((id, self.local.get(id)?.chat.outgoing.as_ref()?)))
         {
-            messages = messages.child(self.sending_bubble(&outgoing.text));
+            messages = messages.child(self.sending_bubble(id, &outgoing.prompt));
         }
         if let Some(scope) = scope.as_ref() {
             messages = messages.children(self.reviews(scope, cx));

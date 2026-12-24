@@ -43,7 +43,7 @@ resolver = "2"
 
 [features]
 default = ["native-ui"]
-native-ui = ["dep:gpui-kit", "dep:tree-sitter-c-sharp", "dep:tree-sitter-dart"]
+native-ui = ["dep:gpui-kit", "dep:image", "dep:tree-sitter-c-sharp", "dep:tree-sitter-dart"]
 # Explicit fixture-only access to native input states; no runtime dependencies.
 kit-interaction-smoke = ["native-ui"]
 # Test-only DirectX texture readback; never enabled in shipping builds.
@@ -89,6 +89,8 @@ uuid = { version = "1", features = ["v4"] }
 url = "=2.5.8"
 base64 = "0.22.1"
 unicode-segmentation = "1.12"
+# Pasted Windows bitmaps become PNG. Already part of the tree through GPUI.
+image = { version = "=0.25.10", optional = true, default-features = false, features = ["bmp", "png"] }
 rust-i18n = "=4.2.4"
 keepawake = "0.6.1"
 tempfile = "3.27.0"

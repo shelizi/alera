@@ -8,6 +8,8 @@ const MAX_TOOL_RUN: usize = 24;
 pub(super) enum RowKind {
     Message,
     Tools,
+    /// What the Agent considered, as one quiet line.
+    Thought,
     /// The work of a finished turn, behind one line.
     Turn {
         elapsed_ms: Option<u64>,
@@ -62,8 +64,13 @@ impl Rows<'_> {
             {
                 next += 1;
             }
+            while first.kind == "Thought" && next < end && self.messages[next].kind == "Thought" {
+                next += 1;
+            }
             let kind = if first.tool.is_some() {
                 RowKind::Tools
+            } else if first.kind == "Thought" {
+                RowKind::Thought
             } else {
                 RowKind::Message
             };
@@ -79,7 +86,7 @@ impl Rows<'_> {
         }
         // Host notes may follow the answer; they do not make it part of the work.
         let mut tail = finish;
-        while tail > start && self.messages[tail - 1].kind == "Status" {
+        while tail > start && matches!(self.messages[tail - 1].kind, "Status" | "Thought") {
             tail -= 1;
         }
         let mut answer = tail;
@@ -255,7 +262,7 @@ mod tests {
             kind,
             text: text.into(),
             tool: None,
-            elapsed_ms: None,
+            ..Default::default()
         }
     }
     fn tool(key: &str, kind: &str, status: &str) -> ManagementMessage {
@@ -267,7 +274,7 @@ mod tests {
             updates: 1,
             tool_kind: Some(kind.into()),
             result_summary: None,
-            raw_output_reported: false,
+            ..Default::default()
         });
         row
     }
@@ -327,6 +334,32 @@ mod tests {
             assert_eq!(rows.last().unwrap().range, 6..7, "{reason} stays visible");
             assert_eq!(rows.len(), 6, "{reason} hides nothing");
         }
+    }
+
+    #[test]
+    fn management_bot_chat_groups_thoughts_and_folds_them_with_the_work() {
+        let mut messages = vec![
+            message("1", "You", "go"),
+            message("2", "Thought", "a"),
+            message("3", "Thought", "b"),
+            tool("4", "read", "completed"),
+            message("5", "Thought", "c"),
+        ];
+        const H: RowKind = RowKind::Thought;
+        let rows = transcript_rows(&messages, &|_| false);
+        assert_eq!(shape(&rows), [(M, 0..1), (H, 1..3), (T, 3..4), (H, 4..5)]);
+        assert_eq!(rows[1].key, "message:g:2");
+        messages.push(message("6", "Agent", "Done."));
+        messages.push(message("7", "Thought", "d"));
+        messages.push(end("8", "end_turn", None));
+        let fold = RowKind::Turn {
+            elapsed_ms: None,
+            open: false,
+        };
+        assert_eq!(
+            shape(&transcript_rows(&messages, &|_| false)),
+            [(M, 0..1), (fold, 1..5), (M, 5..6), (H, 6..7)]
+        );
     }
 
     #[test]

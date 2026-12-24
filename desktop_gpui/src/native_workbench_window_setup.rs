@@ -24,6 +24,7 @@ pub(super) fn initialize_application(cx: &mut App, startup_started: Instant) {
     }
     trace_native_startup(startup_started, "fonts_and_theme_loaded");
     bind_editor_keys(cx);
+    native_management_agent_ui::bind_chat_keys(cx);
     #[cfg(windows)]
     native_document_preview_ui::bind_document_find_keys(cx);
     cx.bind_keys(native_workbench_shortcuts::classic_workbench_key_bindings());

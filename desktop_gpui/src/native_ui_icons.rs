@@ -86,6 +86,12 @@ pub enum UiIcon {
     Save,
     SaveAs,
     Check,
+    Attach,
+    Quote,
+    Tasks,
+    TaskOpen,
+    TaskCurrent,
+    Fork,
 }
 
 impl UiIcon {
@@ -101,7 +107,13 @@ impl UiIcon {
             | Self::Code
             | Self::Keyboard
             | Self::Smartphone
-            | Self::Server => '\u{eb52}',
+            | Self::Server
+            | Self::Attach
+            | Self::Quote
+            | Self::Tasks
+            | Self::TaskOpen
+            | Self::TaskCurrent
+            | Self::Fork => '\u{eb52}',
             Self::Add | Self::GitStage => '\u{ea60}',
             Self::NewFile => '\u{ea7f}',
             Self::NewFolder => '\u{ea80}',
@@ -256,7 +268,13 @@ fn lucide_name(kind: UiIcon) -> Option<LucideIcon> {
         | UiIcon::GitFetch
         | UiIcon::GitPull
         | UiIcon::GitPush
-        | UiIcon::SaveAs => return None,
+        | UiIcon::SaveAs
+        | UiIcon::Attach
+        | UiIcon::Quote
+        | UiIcon::Tasks
+        | UiIcon::TaskOpen
+        | UiIcon::TaskCurrent
+        | UiIcon::Fork => return None,
     })
 }
 
@@ -285,6 +303,38 @@ const CLASSIC_MAXIMIZE_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" 
 <path d="M16 21h3a2 2 0 0 0 2-2v-3"/>
 </svg>"#;
 
+/// Lucide icons (ISC) that GPUI Kit does not name.
+const PAPERCLIP_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>
+</svg>"#;
+const QUOTE_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<path d="M17 5H3"/>
+<path d="M21 12H8"/>
+<path d="M21 19H8"/>
+<path d="M3 12v7"/>
+</svg>"#;
+const TASKS_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<path d="M13 5h8"/>
+<path d="M13 12h8"/>
+<path d="M13 19h8"/>
+<path d="m3 17 2 2 4-4"/>
+<path d="m3 7 2 2 4-4"/>
+</svg>"#;
+const TASK_OPEN_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<circle cx="12" cy="12" r="10"/>
+</svg>"#;
+const TASK_CURRENT_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<circle cx="12" cy="12" r="2"/>
+<circle cx="12" cy="12" r="10"/>
+</svg>"#;
+const FORK_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<circle cx="12" cy="18" r="3"/>
+<circle cx="6" cy="6" r="3"/>
+<circle cx="18" cy="6" r="3"/>
+<path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/>
+<path d="M12 12v3"/>
+</svg>"#;
+
 pub fn icon(icon: UiIcon, size_px: f32, color: u32) -> Div {
     let frame = div()
         .w(px(size_px))
@@ -303,6 +353,12 @@ pub fn icon(icon: UiIcon, size_px: f32, color: u32) -> Div {
     if let Some(svg) = match icon {
         UiIcon::History => Some(CLASSIC_HISTORY_SVG),
         UiIcon::PinOff => Some(CLASSIC_PIN_OFF_SVG),
+        UiIcon::Attach => Some(PAPERCLIP_SVG),
+        UiIcon::Quote => Some(QUOTE_SVG),
+        UiIcon::Tasks => Some(TASKS_SVG),
+        UiIcon::TaskOpen => Some(TASK_OPEN_SVG),
+        UiIcon::TaskCurrent => Some(TASK_CURRENT_SVG),
+        UiIcon::Fork => Some(FORK_SVG),
         _ => None,
     } {
         return frame.child(

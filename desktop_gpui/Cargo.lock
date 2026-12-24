@@ -196,6 +196,7 @@ dependencies = [
  "gpui-kit",
  "gpui-pre-platform",
  "ignore",
+ "image",
  "keepawake",
  "libc",
  "markdown",

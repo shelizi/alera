@@ -453,6 +453,55 @@ impl QuickOpenInput {
         true
     }
 
+    /// The caret of a multiline form with nothing selected, as a byte offset.
+    pub(super) fn caret(&self, cx: &App) -> Option<usize> {
+        let Some(NativeFormInput::Multiline(state)) = &self.native_form else {
+            return None;
+        };
+        let state = state.read(cx);
+        let range = state.selected_range();
+        (!self.composing()
+            && !self.native_value_dirty
+            && range.is_empty()
+            && self.text.is_char_boundary(range.start)
+            && state.value().as_ref() == self.text.as_str())
+        .then_some(range.start)
+    }
+
+    /// Replaces the `length` bytes before the caret.
+    pub(super) fn replace_before_caret(
+        &mut self,
+        length: usize,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(caret) = self.caret(cx) else {
+            return false;
+        };
+        let Some(start) = caret
+            .checked_sub(length)
+            .filter(|at| self.text.is_char_boundary(*at))
+        else {
+            return false;
+        };
+        if self.text.len() - length + text.len() > self.max_input_bytes {
+            return false;
+        }
+        let Some(NativeFormInput::Multiline(state)) = &self.native_form else {
+            return false;
+        };
+        let state = state.clone();
+        let range = byte_to_utf16(&self.text, start)..byte_to_utf16(&self.text, caret);
+        state.update(cx, |state, cx| {
+            EntityInputHandler::replace_text_in_range(state, Some(range), text, window, cx);
+        });
+        let value = state.read(cx).value().to_string();
+        self.publish_committed_native_value(value, cx);
+        window.focus(&self.focus_handle(cx), cx);
+        true
+    }
+
     fn publish_committed_native_value(&mut self, value: String, cx: &mut Context<Self>) {
         let was_composing = std::mem::take(&mut self.native_composing);
         if value.len() > self.max_input_bytes
