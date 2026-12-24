@@ -117,6 +117,8 @@ pub enum ServerCommand {
         generation: u64,
     },
     ManagementAgentFinished,
+    /// Continues scheduled Bot runs and starts the ones that are due.
+    BotScheduleTick,
     RequestedShutdown,
     RequestedRestart,
     AgentHookEvent {

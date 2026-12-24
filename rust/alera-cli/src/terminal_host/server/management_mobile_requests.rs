@@ -18,7 +18,15 @@ fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bool, bool)> 
     // (exact accepted fields, named session required, live generation required)
     Some(match method {
         "access" => (&[], false, false),
-        "attention" => (&[], false, false),
+        "attention" | "bots" => (&[], false, false),
+        "saveBots" => (&["expectedRevision", "bots"], false, false),
+        "createBotSession" => (&["botId", "managementSessionId"], true, false),
+        "saveBotSchedule" => (
+            &["id", "botId", "name", "prompt", "schedule", "enabled"],
+            false,
+            false,
+        ),
+        "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
         "sessions" => (&["includeArchived"], false, false),
         "sessionStatus" | "startSession" | "flushHistory" => {
             (&["managementSessionId"], true, false)
@@ -116,10 +124,12 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     match method {
         "access" => true,
         "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
+        | "bots"
         | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
         "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stop"
-        | "flushHistory" | "setConfigOption" => matches!(mode, Control | Review),
+        | "flushHistory" | "setConfigOption" | "saveBots" | "createBotSession"
+        | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" => matches!(mode, Control | Review),
         _ => false,
     }
 }
@@ -265,7 +275,7 @@ impl ServerActor {
                     }
                 }
             }
-            "sessionStatus" | "createSession" | "updateSession" => {
+            "sessionStatus" | "createSession" | "updateSession" | "createBotSession" => {
                 project_status(&mut result, review)
             }
             "events" | "sessionHistory" => project_events(&mut result),

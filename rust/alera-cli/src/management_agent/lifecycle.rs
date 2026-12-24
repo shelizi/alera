@@ -210,6 +210,52 @@ pub(super) async fn restore_choices<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>
 }
 
 #[cfg(test)]
+impl ManagementAgent {
+    /// An idle conversation whose adapter is the returned receiver.
+    pub(crate) fn test_idle(&mut self, id: &str) -> TestAdapter {
+        let mut initial = State::new(ManagementProvider::Claude);
+        initial.management_session_id = Some(id.into());
+        initial.phase = Phase::Ready;
+        let (commands, receiver) = mpsc::channel(4);
+        let shared = Arc::new(Mutex::new(initial));
+        self.named.insert(
+            id.into(),
+            Run {
+                shared: shared.clone(),
+                commands,
+                task: tokio::spawn(std::future::pending()),
+                persistence: None,
+            },
+        );
+        TestAdapter { shared, receiver }
+    }
+}
+
+#[cfg(test)]
+pub(crate) struct TestAdapter {
+    shared: Shared,
+    receiver: mpsc::Receiver<Command>,
+}
+
+#[cfg(test)]
+impl TestAdapter {
+    pub(crate) fn prompt(&mut self) -> Option<String> {
+        match self.receiver.try_recv() {
+            Ok(Command::Prompt { text, .. }) => Some(text),
+            _ => None,
+        }
+    }
+    pub(crate) fn finish(&self) {
+        let mut s = state(&self.shared);
+        s.turn = None;
+        s.phase = Phase::Ready;
+    }
+    pub(crate) fn stop(&self) {
+        state(&self.shared).phase = Phase::Stopped;
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

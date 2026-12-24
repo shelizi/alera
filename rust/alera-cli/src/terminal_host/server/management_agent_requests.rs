@@ -70,6 +70,11 @@ impl ServerActor {
                 .handle_management_session_request(request_type, payload)
                 .await;
         }
+        if super::management_bot_requests::is_bot_request(request_type) {
+            return self
+                .handle_management_bot_request(request_type, payload)
+                .await;
+        }
         // The interim unscoped panel can never act on a named session.
         if matches!(
             request_type,

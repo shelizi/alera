@@ -100,6 +100,8 @@ class _ProjectWorkbenchSidebarState
           _clearSection(context, controller, workspace),
       setCollapsed: controller.setCollapsed,
       activateProject: controller.activateProject,
+      moveProject: controller.moveProjectInSidebar,
+      moveWorkspace: controller.moveWorkspaceInSidebar,
     );
     final workspaceFolderOpener = ref.read(workspaceFolderOpenerProvider);
     if (state.collapsed) {

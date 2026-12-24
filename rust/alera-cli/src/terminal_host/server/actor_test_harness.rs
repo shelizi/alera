@@ -111,6 +111,7 @@ pub(super) async fn test_actor(
         agent_presence: AgentPresenceRegistry::default(),
         mcp_ui: Default::default(),
         management_agent: Default::default(),
+        bot_schedules: Default::default(),
         orchestration_waiters: MessageWaiterRegistry::default(),
         orchestration_delivery_in_flight: HashSet::new(),
         orchestration_delivery_backpressured: HashSet::new(),

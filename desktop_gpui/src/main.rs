@@ -574,8 +574,14 @@ mod gpui_git_toolbar_menu_tests {
             "Fetch", "Pull", "Push", "Sync", "Publish Branch",
             "Stash", "Stash Pop",
         ] {
-            let classic_label = format!("label: '{label}'");
-            let native_label = format!("(\"{label}\", GitSourceControlMenuAction::");
+            // The first entry is renamed while a merge is waiting for its commit.
+            let (classic_label, native_label) = if label == "Commit" {
+                ("? 'Complete Merge' : 'Commit'".to_owned(),
+                 "{ \"Complete Merge\" } else { \"Commit\" }, GitSourceControlMenuAction::Commit".to_owned())
+            } else {
+                (format!("label: '{label}'"),
+                 format!("(\"{label}\", GitSourceControlMenuAction::"))
+            };
             let classic_offset = classic_actions.find(&classic_label)
                 .unwrap_or_else(|| panic!("Classic Git menu lacks '{label}'"));
             let native_offset = native_actions.find(&native_label)

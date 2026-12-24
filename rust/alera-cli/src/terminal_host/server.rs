@@ -153,6 +153,7 @@ mod management_agent_requests;
 mod management_mobile_requests;
 mod management_history_requests;
 mod management_session_requests;
+mod management_bot_requests;
 mod management_action_requests;
 mod management_mcp_requests;
 #[cfg(test)]
@@ -376,6 +377,7 @@ struct ServerActor {
     agent_presence: AgentPresenceRegistry,
     mcp_ui: mcp_ui_requests::McpUiControlState,
     management_agent: crate::management_agent::ManagementAgent,
+    bot_schedules: management_bot_requests::BotScheduler,
     orchestration_waiters: MessageWaiterRegistry,
     orchestration_delivery_in_flight: HashSet<String>,
     orchestration_delivery_backpressured: HashSet<String>,
@@ -425,6 +427,7 @@ impl ServerActor {
                 );
             }
             ServerCommand::ClientLine { id, line } => self.handle_line(id, line).await,
+            ServerCommand::BotScheduleTick => self.handle_bot_schedule_tick().await,
             ServerCommand::ManagementAgentFinished => self.schedule_shutdown_if_idle(),
             ServerCommand::AdmittedClientLine {
                 id,
