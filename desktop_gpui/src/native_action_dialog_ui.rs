@@ -272,7 +272,7 @@ impl Workbench {
             && self.quick_open_matches(query).iter().any(|candidate| candidate == path)
         {
             if beside {
-                if self.open_file_beside(path, window, cx) {
+                if self.open_file_preview_beside(path, window, cx) {
                     self.quick_open = None;
                     self.persist_session();
                     window.close_dialog(cx);

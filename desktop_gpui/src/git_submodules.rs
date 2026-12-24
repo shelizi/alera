@@ -196,6 +196,42 @@ mod tests {
         assert!(untracked.text.contains("new"));
     }
 
+    /// Classic lists a submodule inside a submodule as one plain row whose
+    /// click opens the change of its recorded commit.
+    #[test]
+    fn nested_submodule_is_one_row_with_a_readable_diff() {
+        let (_dir, root, _) = fixture();
+        let child = Repository::open(root.join("libs/dep")).unwrap();
+        let inner = Repository::init(root.join("libs/dep/inner")).unwrap();
+        inner.config().unwrap().set_bool("core.autocrlf", false).unwrap();
+        fs::write(root.join("libs/dep/inner/deep.txt"), "one\n").unwrap();
+        commit_all(&inner, "inner base");
+        fs::write(root.join("libs/dep/.gitmodules"), "[submodule \"inner\"]\n\tpath = inner\n\turl = ./inner\n").unwrap();
+        let mut index = child.index().unwrap();
+        index.add_path(Path::new(".gitmodules")).unwrap();
+        index.add_path(Path::new("inner")).unwrap();
+        index.write().unwrap();
+        let tree = child.find_tree(index.write_tree().unwrap()).unwrap();
+        let signature = git2::Signature::now("Test", "test@example.invalid").unwrap();
+        let head = child.head().unwrap().peel_to_commit().unwrap();
+        child.commit(Some("HEAD"), &signature, &signature, "add inner", &tree, &[&head]).unwrap();
+        let writer = GitActions::open(&root).unwrap();
+        writer.stage_files(&[PathBuf::from("libs/dep")]).unwrap();
+        let nested = |rows: Vec<GitChangeRow>| rows.into_iter()
+            .find(|row| row.area == GitChangeArea::Changes && row.relative == Path::new("libs/dep").join("inner")).unwrap();
+        let open = |row: &GitChangeRow| read_file_diff_page_for_area(&root, &row.relative, row.area, 0);
+
+        fs::write(root.join("libs/dep/inner/deep.txt"), "two\n").unwrap();
+        let dirty = nested(load_submodule_changes(&root, Path::new("libs/dep"), GitChangeArea::Changes).unwrap());
+        assert!(dirty.submodule.is_none());
+        let page = open(&dirty).unwrap();
+        assert!(page.text.contains("-dirty"), "{}", page.text);
+
+        commit_all(&inner, "inner next");
+        let moved = nested(load_submodule_changes(&root, Path::new("libs/dep"), GitChangeArea::Changes).unwrap());
+        assert!(open(&moved).unwrap().text.contains("Subproject commit"));
+    }
+
     #[test]
     fn new_submodule_commit_stages_lists_and_discards() {
         let (_dir, root, base) = fixture();

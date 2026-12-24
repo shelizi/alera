@@ -36,6 +36,11 @@ pub(super) struct WorkingDiffView {
 }
 
 impl WorkingDiffView {
+    /// The page on screen, or None before it was read from Git.
+    pub(super) fn mcp_text(&self) -> Option<&str> {
+        self.text.as_deref().filter(|text| self.error.is_none() && text.len() <= alera_core::mcp_editor::MAX_EDITOR_CHARS)
+    }
+
     /// One page as the AI reading tools take it.
     pub(super) fn reading_patch(&self, all_changes: bool) -> Option<Vec<u8>> {
         alera_gpui_desktop::reading_diff::file_patch(
@@ -244,6 +249,7 @@ impl Workbench {
             WorkbenchTabIdentity::GitWorkingDiff(id) => self.working_diffs.is_preview(*id),
             WorkbenchTabIdentity::GitBranchCompare(id) =>
                 self.git_branch_range_tabs.iter().any(|tab| tab.instance == *id && tab.preview),
+            WorkbenchTabIdentity::Editor { instance, .. } => self.preview_editors.contains(instance),
             _ => false,
         }
     }
@@ -257,12 +263,28 @@ impl Workbench {
             WorkbenchTabIdentity::GitWorkingDiff(id) => self.working_diffs.keep(*id),
             WorkbenchTabIdentity::GitBranchCompare(id) => self.git_branch_range_tabs.iter_mut()
                 .find(|tab| tab.instance == *id).is_some_and(|tab| std::mem::take(&mut tab.preview)),
+            WorkbenchTabIdentity::Editor { instance, .. } => self.preview_editors.remove(instance),
             _ => false,
         };
         if kept {
             self.save_mixed_pane_layout(cx);
             cx.notify();
         }
+    }
+
+    /// Quick Open's Open Beside: the file takes the preview place of the other
+    /// pane, as in Classic. A file that was open to stay keeps its tab.
+    pub(super) fn open_file_preview_beside(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let before = self.editor_instance_for_path(path, cx).map(|(_, instance)| instance);
+        let preview = before.is_none_or(|instance| self.preview_editors.contains(&instance));
+        if !self.open_file_beside(path, window, cx) { return false; }
+        let Some((pane, instance)) = self.editor_instance_for_path(path, cx).filter(|_| preview) else { return true; };
+        self.sync_mixed_tabs(cx);
+        let previous = self.preview_tab_in(pane);
+        self.preview_editors.insert(instance);
+        if let Some(previous) = previous { self.close_mixed_tab(&previous, cx); }
+        self.save_mixed_pane_layout(cx);
+        true
     }
 
     pub(super) fn close_working_diff(&mut self, instance: u64) {

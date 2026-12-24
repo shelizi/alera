@@ -1216,6 +1216,8 @@ struct Workbench {
     /// Explicitly selected view-only compare, independent of Editor/Host.
     active_git_compare_tab: Option<u64>,
     git_branch_range_tabs: Vec<native_branch_range_ui::NativeBranchRangeTab>,
+    /// Editor instances shown as their pane's replaceable preview.
+    preview_editors: std::collections::HashSet<u64>,
     active_branch_range_tab: Option<u64>,
     next_branch_range_id: u64,
     git_branch_range_draft: Option<native_branch_range_ui::BranchRangeDraft>,
@@ -1681,6 +1683,7 @@ impl Workbench {
         }
         if let Some((pane, instance)) = self.editor_instance_for_path(path, cx) {
             if !self.focus_editor_instance(pane, instance, cx) { return; }
+            self.preview_editors.remove(&instance);
             self.release_primary_center_overlays(pane);
             self.explorer_preview_active = false;
             if let Some(editor) = self.focused_editor() {
@@ -2109,6 +2112,7 @@ impl Workbench {
         if !self.focus_editor_instance(pane, instance, cx) {
             return Some(false);
         }
+        self.preview_editors.remove(&instance);
         self.release_primary_center_overlays(pane);
         self.git_graph_center_open = false;
         self.explorer_preview_active = false;
@@ -2250,6 +2254,7 @@ impl Workbench {
             return opened;
         }
         let existing = self.editor_instance_for_path(&path, cx);
+        if let Some((_, instance)) = existing { self.preview_editors.remove(&instance); }
         let plan = plan_open_beside(&self.mixed_panes, existing.map(|(pane, _)| pane));
         match plan {
             OpenBesidePlan::Focus { pane } => {
@@ -5915,6 +5920,7 @@ impl Workbench {
             }
         } else if let Some((pane, instance)) = self.editor_instance_for_path(&path, cx) {
             if !self.focus_editor_instance(pane, instance, cx) { return false; }
+            self.preview_editors.remove(&instance);
             self.release_primary_center_overlays(pane);
             self.explorer_preview_active = false;
         } else {
@@ -6691,6 +6697,7 @@ impl Workbench {
         for find in self.git_compare_find.values() { find.retire(); }
         self.git_compare_find.clear();
         self.git_branch_range_tabs.clear();
+        self.preview_editors.clear();
         self.git_branch_range_draft = None;
         // Keep a currently mounted picker dismissible during generation
         // changes. Its captured workspace/snapshot predicate rejects all
@@ -6734,7 +6741,7 @@ impl Workbench {
         self.editor_file_layout_snapshot.clear();
         self.editor_active_layout_snapshot = None;
         self.restore_scratch_tabs(cx);
-        self.load_mixed_pane_layout();
+        self.load_mixed_pane_layout(cx);
         self.restore_file_tabs_from_pane_layout(cx);
         self.quick_open = None;
         self.file_index = warm_index;
@@ -10168,7 +10175,7 @@ impl Workbench {
         keys
     }
 
-    fn load_mixed_pane_layout(&mut self) {
+    fn load_mixed_pane_layout(&mut self, cx: &mut Context<Self>) {
         self.mixed_layout_restore = None;
         self.mixed_layout_read_only = false;
         let Some(store) = self.session_store.as_ref() else {
@@ -10201,6 +10208,7 @@ impl Workbench {
                         saved.git_history_tab_merged_target_ref.clone();
                 }
                 self.load_saved_working_diffs(&saved.git_diff_tabs);
+                self.load_saved_commit_tabs(&saved.git_commit_tabs, cx);
                 self.mixed_layout_restore = Some(saved);
             }
             Ok(None) => {}
@@ -10298,6 +10306,8 @@ impl Workbench {
                 .active_in(PaneSlot::Secondary)
                 .and_then(&key_for),
             pinned_editors,
+            preview_editors: self.mixed_tabs.entries().iter().map(|tab| &tab.identity)
+                .filter(|id| self.is_preview_tab(id)).filter_map(&key_for).collect(),
             pinned_hosts: self
                 .mixed_tabs
                 .pinned()
@@ -10336,6 +10346,7 @@ impl Workbench {
                 .then(|| self.git_history_options.merged_visibility.key().to_owned()),
             git_history_tab_merged_target_ref: self.git_history_options.merged_target_ref.clone(),
             git_diff_tabs: self.saved_working_diffs(),
+            git_commit_tabs: self.saved_commit_tabs(),
         };
         if let Err(error) = saved.save_to_path(&path) {
             eprintln!("Alera GPUI: could not save mixed pane layout: {error}");
@@ -10615,6 +10626,9 @@ impl Workbench {
             if saved.pinned_editors.contains(key) {
                 self.mixed_tabs.set_pinned(id, true);
             }
+            if let (true, WorkbenchTabIdentity::Editor { instance, .. }) = (saved.preview_editors.contains(key), id) {
+                self.preview_editors.insert(*instance);
+            }
         }
         // A Host pin is only a display preference. Validate all three
         // identities against the currently authenticated and running Host
@@ -10664,6 +10678,7 @@ impl Workbench {
             }
         }
         self.place_saved_working_diffs(&saved, false, cx);
+        self.place_saved_commit_tabs(&saved, false, cx);
         for wanted in [
             saved.primary_active_editor.as_ref(),
             saved.secondary_active_editor.as_ref(),
@@ -10737,6 +10752,7 @@ impl Workbench {
             self.git_graph_center_open = true;
         }
         self.place_saved_working_diffs(&saved, true, cx);
+        self.place_saved_commit_tabs(&saved, true, cx);
         self.save_mixed_pane_layout(cx);
     }
 
@@ -11088,7 +11104,7 @@ impl Workbench {
             });
         }
         for tab in &self.git_branch_range_tabs {
-            observed.push(WorkbenchTab { identity: WorkbenchTabIdentity::GitBranchCompare(tab.instance), kind: WorkbenchTabKind::GitFileCompare, title: tab.title(), dirty: false, running: true, agent_state: None, interrupted: false });
+            observed.push(WorkbenchTab { identity: WorkbenchTabIdentity::GitBranchCompare(tab.instance), kind: WorkbenchTabKind::GitFileCompare, title: tab.title(self.settings_menu_locale), dirty: false, running: true, agent_state: None, interrupted: false });
         }
         for tab in self.pinned_conflict_tabs.entries() {
             observed.push(WorkbenchTab {
@@ -11129,6 +11145,9 @@ impl Workbench {
                 self.active_pinned_conflict = None;
             }
         }
+        // An edited preview is kept, and a closed or detached one is forgotten.
+        self.preview_editors.retain(|preview| observed.iter().any(|tab| !tab.dirty
+            && matches!(&tab.identity, WorkbenchTabIdentity::Editor { instance, .. } if instance == preview)));
         self.mixed_tabs
             .reconcile(self.workspace_generation, observed, preferred.clone());
         let live_tabs: Vec<_> = self
@@ -16499,6 +16518,7 @@ fn main() {
                             git_compare_find: HashMap::new(),
                             active_git_compare_tab: None,
                             git_branch_range_tabs: Vec::new(),
+                            preview_editors: Default::default(),
                             active_branch_range_tab: None,
                             next_branch_range_id: 0,
                             git_branch_range_draft: None,
@@ -16866,7 +16886,7 @@ fn main() {
                             workbench.localize_input_placeholders(cx);
                             workbench.restore_scratch_tabs(cx);
                             workbench.load_terminal_layout();
-                            workbench.load_mixed_pane_layout();
+                            workbench.load_mixed_pane_layout(cx);
                             workbench.restore_file_tabs_after_first_paint(cx);
                             workbench.defer_preview_session_restore(startup_started, cx);
                             workbench.restore_host_create_journal();

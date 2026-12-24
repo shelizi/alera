@@ -448,6 +448,11 @@ _version: 2
   zh-TW: "{name} 未追蹤"
   zh-CN: "{name} 未跟踪"
   ja: "{name} 未追跡"
+"Commit {hash}":
+  en: "Commit {hash}"
+  zh-TW: "提交 {hash}"
+  zh-CN: "提交 {hash}"
+  ja: "コミット {hash}"
 "Close a diff tab before opening another one":
   en: "Close a diff tab before opening another one"
   zh-TW: "請先關閉一個差異分頁，再開啟新的分頁"

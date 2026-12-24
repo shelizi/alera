@@ -7,6 +7,26 @@ use alera_core::mcp_editor::{
 };
 use serde_json::{json, Value};
 
+/// Worktree diffs are listed as file comparisons, a kind every running host
+/// knows. This bit keeps their numbers apart from those of the comparisons.
+const WORKING_DIFF_INSTANCE: u64 = 1 << 40;
+
+fn working_diff_instance(kind: NativeContentKind, instance: u64) -> Option<u64> {
+    (kind == NativeContentKind::FileDiff && instance > WORKING_DIFF_INSTANCE).then(|| instance - WORKING_DIFF_INSTANCE)
+}
+
+/// Add tabs while the list still fits its transport. Newer tabs go first, so
+/// a full list leaves the oldest out instead of failing as a whole.
+fn append_fitting(workspace: &str, items: &mut Vec<Value>, optional: impl Iterator<Item = Value>) {
+    for item in optional {
+        items.push(item);
+        if !alera_core::mcp_editor::validate_native_editor_catalog(&json!({"workspaceId":workspace,"items":items})) {
+            items.pop();
+            return;
+        }
+    }
+}
+
 impl Workbench {
     fn mcp_native_editor_workspace(&self) -> Option<String> {
         select_registered_host_workspace(self.model.root(), &self.mcp_host_workspaces).ok()
@@ -30,10 +50,9 @@ impl Workbench {
             items.push(json!({"instance":tab.instance,"kind":"gitFileCompare",
                 "title":native_editor_catalog_title(&tab.title()),"dirty":false}));
         }
-        for tab in &self.git_branch_range_tabs {
-            items.push(json!({"instance":tab.instance,"kind":"gitBranchCompare",
-                "title":native_editor_catalog_title(&tab.title()),"dirty":false}));
-        }
+        let comparison = |tab: &native_branch_range_ui::NativeBranchRangeTab| json!({"instance":tab.instance,"kind":"gitBranchCompare",
+            "title":native_editor_catalog_title(&tab.title(self.settings_menu_locale)),"dirty":false});
+        items.extend(self.git_branch_range_tabs.iter().filter(|tab| !tab.is_commit()).map(comparison));
         for tab in self.git_original_tabs.entries() {
             items.push(json!({"instance":tab.instance,"kind":"gitOriginal",
                 "title":native_editor_catalog_title(&tab.title()),"dirty":false}));
@@ -53,6 +72,11 @@ impl Workbench {
         if items.len() > MAX_NATIVE_EDITOR_TABS {
             return Err("ui_not_ready");
         }
+        append_fitting(&workspace, &mut items, self.working_diffs.entries().iter().rev().map(|tab|
+            json!({"instance":WORKING_DIFF_INSTANCE + tab.instance,"kind":"gitFileCompare",
+                "title":native_editor_catalog_title(&tab.key.title(self.settings_menu_locale)),"dirty":false})));
+        append_fitting(&workspace, &mut items,
+            self.git_branch_range_tabs.iter().rev().filter(|tab| tab.is_commit()).map(comparison));
         items.sort_by_key(|item| {
             (
                 item["kind"].as_str().unwrap_or("editor").to_owned(),
@@ -96,7 +120,9 @@ impl Workbench {
         instance: u64,
         cx: &mut Context<Self>,
     ) -> Result<(), &'static str> {
+        let working = working_diff_instance(kind, instance);
         let id = match kind {
+            NativeContentKind::FileDiff if working.is_some() => WorkbenchTabIdentity::GitWorkingDiff(instance - WORKING_DIFF_INSTANCE),
             NativeContentKind::FileDiff => WorkbenchTabIdentity::GitFileCompare(instance),
             NativeContentKind::BranchDiff => WorkbenchTabIdentity::GitBranchCompare(instance),
             NativeContentKind::ConflictDiff => {
@@ -146,8 +172,10 @@ impl Workbench {
         self.explorer_preview_active = false;
         self.git_original_active = false;
         self.mixed_tabs.select(&id);
-        self.active_git_compare_tab = (kind == NativeContentKind::FileDiff).then_some(instance);
+        self.active_git_compare_tab = (kind == NativeContentKind::FileDiff && working.is_none()).then_some(instance);
+        self.active_working_diff = working;
         self.active_branch_range_tab = (kind == NativeContentKind::BranchDiff).then_some(instance);
+        if let Some(working) = working { self.refresh_working_diff(working, cx); }
         self.clear_terminal_text_inputs(cx);
         self.save_mixed_pane_layout(cx);
         cx.notify();
@@ -271,6 +299,11 @@ impl Workbench {
                                 editor.dirty_content_for_instance(instance).is_some(),
                             )
                         }
+                        NativeContentKind::FileDiff if working_diff_instance(kind, instance).is_some() => {
+                            let tab = self.working_diffs.get(instance - WORKING_DIFF_INSTANCE).ok_or("tab_missing")?;
+                            diff_snapshot = tab.view.mcp_text().ok_or("ui_not_ready")?.to_owned();
+                            (diff_snapshot.as_str(), false)
+                        }
                         NativeContentKind::FileDiff => {
                             let tab = self.git_compare_tabs.get(instance).ok_or("tab_missing")?;
                             if tab.comparison.patch.len() > alera_core::mcp_editor::MAX_EDITOR_CHARS
@@ -353,5 +386,33 @@ impl Workbench {
             };
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(instance: u64, title: &str) -> Value {
+        json!({"instance":instance,"kind":"gitFileCompare","title":title,"dirty":false})
+    }
+
+    #[test]
+    fn worktree_diffs_share_a_kind_without_sharing_an_instance() {
+        let listed = WORKING_DIFF_INSTANCE + 3;
+        let id = native_content_id("native-1", NativeContentKind::FileDiff, listed).unwrap();
+        assert_eq!(parse_native_content_id(&id), Some(("native-1", NativeContentKind::FileDiff, listed)));
+        assert_eq!(working_diff_instance(NativeContentKind::FileDiff, listed), Some(3));
+        assert_eq!(working_diff_instance(NativeContentKind::FileDiff, 3), None);
+        assert_eq!(working_diff_instance(NativeContentKind::BranchDiff, listed), None);
+    }
+
+    #[test]
+    fn a_full_list_leaves_optional_tabs_out_and_stays_valid() {
+        let mut items = vec![item(1, "comparison")];
+        append_fitting("workspace", &mut items, (1..=300).map(|instance| item(WORKING_DIFF_INSTANCE + instance, &"x".repeat(64))));
+        assert!(items.len() > 32 && items.len() < 300, "{}", items.len());
+        assert_eq!(items[0]["title"], "comparison");
+        assert!(alera_core::mcp_editor::validate_native_editor_catalog(&json!({"workspaceId":"workspace","items":items})));
     }
 }
