@@ -94,6 +94,9 @@ struct SaveBots {
 struct CreateSession {
     bot_id: String,
     management_session_id: String,
+    /// The Agent the user sees for this chat, when the Bot has no choice.
+    provider: Option<ManagementProvider>,
+    title: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -212,15 +215,19 @@ impl ServerActor {
     }
 
     /// Creates a chat that belongs to the Bot from the start.
-    async fn create_bot_session(&mut self, bot_id: &str, session: &str) -> HostResult<Value> {
+    async fn create_bot_session(&mut self, request: &CreateSession) -> HostResult<Value> {
+        let (bot_id, session) = (&request.bot_id, &request.management_session_id);
         let all = self.bots().await?;
         let bot = all
             .bot(bot_id)
             .filter(|bot| !bot.archived)
             .cloned()
             .ok_or_else(|| HostError::state("Bot not found."))?;
-        let mut create = json!({"managementSessionId":session,"title":bot.name});
-        if let Some(provider) = &bot.provider {
+        let title = request.title.as_ref().unwrap_or(&bot.name);
+        let mut create = json!({"managementSessionId":session,"title":title});
+        if let Some(provider) = request.provider {
+            create["provider"] = json!(provider);
+        } else if let Some(provider) = &bot.provider {
             if serde_json::from_value::<ManagementProvider>(json!(provider)).is_ok() {
                 create["provider"] = json!(provider);
             }
@@ -271,10 +278,17 @@ impl ServerActor {
                     let same_text = known.is_some_and(|known| {
                         known.name == bot.name && known.shared_purpose() == bot.shared_purpose()
                     });
-                    for session in &bot.own_session_ids {
+                    for session in &bot.session_ids {
                         if same_text
-                            && known.is_some_and(|known| known.own_session_ids.contains(session))
+                            && known.is_some_and(|known| known.session_ids.contains(session))
                         {
+                            continue;
+                        }
+                        // A reserved chat gets them when it is created.
+                        if !matches!(
+                            self.runtime_store.management_session(session).await,
+                            Ok(Some(_))
+                        ) {
                             continue;
                         }
                         // One unavailable chat must not undo a saved edit.
@@ -288,8 +302,7 @@ impl ServerActor {
             }
             "managementAgent.createBotSession" => {
                 let request: CreateSession = parse(payload)?;
-                self.create_bot_session(&request.bot_id, &request.management_session_id)
-                    .await
+                self.create_bot_session(&request).await
             }
             "managementAgent.saveBotSchedule" => {
                 let mut request: SaveSchedule = parse(payload)?;
@@ -544,16 +557,15 @@ impl ServerActor {
             }
         }
         let id = uuid::Uuid::new_v4().to_string();
-        self.create_bot_session(&bot.id, &id)
-            .await
-            .map_err(|error| error.to_string())?;
-        // The chat list shows which schedule a chat belongs to.
-        if let Ok(Some(record)) = self.runtime_store.management_session(&id).await {
-            let _ = self
-                .runtime_store
-                .update_management_session(&id, record.revision, &item.name, false, false)
-                .await;
-        }
+        self.create_bot_session(&CreateSession {
+            bot_id: bot.id,
+            management_session_id: id.clone(),
+            provider: None,
+            // The chat list shows which schedule a chat belongs to.
+            title: Some(item.name.clone()),
+        })
+        .await
+        .map_err(|error| error.to_string())?;
         Ok(id)
     }
 

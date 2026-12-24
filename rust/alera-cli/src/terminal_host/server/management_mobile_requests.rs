@@ -20,7 +20,7 @@ fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bool, bool)> 
         "access" => (&[], false, false),
         "attention" | "bots" => (&[], false, false),
         "saveBots" => (&["expectedRevision", "bots"], false, false),
-        "createBotSession" => (&["botId", "managementSessionId"], true, false),
+        "createBotSession" => (&["botId", "managementSessionId", "provider", "title"], true, false),
         "saveBotSchedule" => (
             &["id", "botId", "name", "prompt", "schedule", "enabled"],
             false,
