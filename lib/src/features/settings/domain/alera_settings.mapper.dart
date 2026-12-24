@@ -2212,6 +2212,8 @@ class AgyQuotaProfileSettingsMapper
     #sshTargetId: _f$sshTargetId,
     #hostIdentityHash: _f$hostIdentityHash,
   };
+  @override
+  final bool ignoreNull = true;
 
   static AgyQuotaProfileSettings _instantiate(DecodingData data) {
     return AgyQuotaProfileSettings(
@@ -4235,3 +4237,4 @@ class _TerminalColorOverridesCopyWithImpl<$R, $Out>
   $chain<$R2, $Out2>(Then<$Out2, $R2> t) =>
       _TerminalColorOverridesCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
+

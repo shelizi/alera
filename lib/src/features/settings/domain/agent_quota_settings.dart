@@ -102,7 +102,7 @@ class const CodexQuotaProfileSettings({
 /// A pending AGY account registration, not an authenticated Google login.
 /// AGY's Windows credential key is shared within one OS user; storing a
 /// separate alias or Gemini config path cannot isolate that credential.
-@MappableClass()
+@MappableClass(ignoreNull: true)
 class const AgyQuotaProfileSettings({
   required this.alias,
   required this.accountId,
