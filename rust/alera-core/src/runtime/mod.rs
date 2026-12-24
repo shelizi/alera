@@ -31,6 +31,7 @@ mod desktop_shared_settings;
 mod management_bot_store;
 mod management_preferences;
 mod management_action_receipt_store;
+mod management_session_branch;
 mod management_session_store;
 mod git_favorites_store;
 #[cfg(test)]

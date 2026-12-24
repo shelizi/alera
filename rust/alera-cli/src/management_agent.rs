@@ -21,8 +21,10 @@ use tokio::{
 
 #[cfg(test)]
 mod bot_live_probe;
+pub(crate) mod attachments;
 pub(crate) mod handoff;
 mod lifecycle;
+mod updates;
 
 const COMMAND_CAPACITY: usize = 16;
 const MAX_EVENTS: usize = 2048;
@@ -120,6 +122,8 @@ struct State {
     pending: Vec<Permission>,
     tool_reviews: ToolReviewCache,
     actions: ActionBook,
+    reported: updates::Reported,
+    images: bool,
     events: VecDeque<RetainedEvent>,
     event_bytes: usize,
     cursor: u64,
@@ -153,6 +157,8 @@ impl State {
             pending: Vec::new(),
             tool_reviews: ToolReviewCache::default(),
             actions: ActionBook::default(),
+            reported: updates::Reported::default(),
+            images: false,
             events: VecDeque::new(),
             event_bytes: 0,
             cursor: 0,
@@ -183,7 +189,7 @@ impl State {
     }
 
     fn status(&self) -> Value {
-        json!({
+        let mut status = json!({
             "generation": self.generation, "provider": self.provider,
             "managementSessionId": self.management_session_id,
             "historySavedThroughCursor": self.saved_cursor,
@@ -203,7 +209,9 @@ impl State {
             "actions": self.actions.all(),
             "mcpEnabled": self.mcp_token.is_some(),
             "mcpConnected": self.phase.active() && self.phase != Phase::Stopping && self.mcp_discovered,
-        })
+        });
+        self.report(&mut status);
+        status
     }
 
     fn page(&self, after: u64, limit: usize) -> Result<Value, ManagerError> {
@@ -327,6 +335,7 @@ enum Command {
     Prompt {
         turn: String,
         text: String,
+        attached: Vec<attachments::Attachment>,
     },
     Cancel {
         turn: String,
@@ -956,7 +965,16 @@ impl ManagementAgent {
     }
 
     pub fn prompt(&self, generation: &str, text: String) -> Result<Value, ManagerError> {
-        if text.trim().is_empty() || text.len() > acp::MAX_PROMPT_BYTES {
+        self.prompt_with(generation, text, Vec::new())
+    }
+
+    pub(crate) fn prompt_with(
+        &self,
+        generation: &str,
+        text: String,
+        attached: Vec<attachments::Attachment>,
+    ) -> Result<Value, ManagerError> {
+        if text.trim().is_empty() && attached.is_empty() || text.len() > acp::MAX_PROMPT_BYTES {
             return Err(ManagerError::Input);
         }
         let run = self.exact(generation)?;
@@ -969,6 +987,7 @@ impl ManagementAgent {
             .try_send(Command::Prompt {
                 turn: turn.clone(),
                 text: text.clone(),
+                attached: attached.clone(),
             })
             .map_err(|_| ManagerError::Queue)?;
         s.turn = Some(turn.clone());
@@ -976,7 +995,11 @@ impl ManagementAgent {
         s.tool_reviews.clear();
         s.phase = Phase::Queued;
         s.actions.invalidate_pending();
-        s.push(json!({"kind":"userPrompt","turnId":turn,"text":text}));
+        let mut message = json!({"kind":"userPrompt","turnId":turn,"text":text});
+        if !attached.is_empty() {
+            message["attachments"] = attachments::listed(&attached);
+        }
+        s.push(message);
         Ok(json!({"accepted":true,"turnId":turn}))
     }
 
@@ -1293,8 +1316,11 @@ async fn run_process(
                     if acp::is_management_config_update(&update) {
                         continue;
                     }
-                    s.push(json!({"kind":"update","replay":true,"update":update}));
+                    if let Some(event) = s.digest(update, true) {
+                        s.push(event);
+                    }
                 }
+                s.images = process.session.capabilities.images;
                 s.stage = "conversation";
                 s.phase = Phase::Ready;
             }
@@ -1324,6 +1350,7 @@ async fn run_process(
     close_run_admission(&shared, &result);
     if let Some(p) = &persistence {
         let _ = flush_history(&shared, p).await;
+        updates::save_details(&shared, p).await;
     }
 }
 
@@ -1411,8 +1438,8 @@ fn management_mcp_servers(
     }])
 }
 
-/// Persist the conversation and display-safe tool summaries, not arbitrary
-/// ACP tool input/output or pending permission payloads. Native replay is
+/// Persist the conversation and tool summaries. What a tool received and
+/// produced is stored apart (`updates`), and nothing keeps pending permission payloads. Native replay is
 /// tagged and excluded from the historical log to avoid duplicate turns.
 pub(crate) fn history_event(value: &Value) -> Option<Value> {
     match value["kind"].as_str()? {
@@ -1430,7 +1457,8 @@ pub(crate) fn history_event(value: &Value) -> Option<Value> {
             }
             let update = &value["update"];
             match update["sessionUpdate"].as_str()? {
-                "agent_message_chunk" if update["content"]["type"] == "text" => Some(
+                "agent_message_chunk" | "agent_thought_chunk"
+                    if update["content"]["type"] == "text" => Some(
                     json!({"kind":"update","update":{"sessionUpdate":update["sessionUpdate"],"content":{"type":"text","text":update["content"]["text"].as_str()?}}}),
                 ),
                 "tool_call" | "tool_call_update" => Some(json!({"kind":"update","update":
@@ -1572,7 +1600,10 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         }
         tokio::select! {
             _=checkpoint.tick(), if persistence.is_some()=>{
-                if let Some(p)=persistence {let _=checkpoint_history(shared,p).await;}
+                if let Some(p)=persistence {
+                    let _=checkpoint_history(shared,p).await;
+                    updates::save_details(shared,p).await;
+                }
             }
             action=commands.recv()=>{
                 let Some(action)=action else{return Ok(())};
@@ -1599,16 +1630,17 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         s.config_change_error=if confirmed {None}else{Some("Agent did not confirm the configuration change.")};
                         for update in updates {
                             if !acp::is_management_config_update(&update) {
-                                s.push(json!({"kind":"update","update":update}));
+                                if let Some(event)=s.digest(update,false) {s.push(event);}
                             }
                         }
                     }
-                    Command::Prompt{turn,text}=>{
+                    Command::Prompt{turn,text,attached}=>{
                         if state(shared).turn.as_deref()!=Some(turn.as_str()){continue}
                         // Small local files, read once per message.
                         let introduced=persistence.and_then(|p|handoff::introduce(&p.folder,&p.id,&text));
                         let sent=introduced.as_deref().unwrap_or(&text);
-                        timeout(WRITE_TIMEOUT,session.start_prompt(sent)).await.map_err(|_|AcpError::Timeout)??;
+                        let extra=attachments::blocks(&attached,session.capabilities.images).await;
+                        timeout(WRITE_TIMEOUT,session.start_prompt_with(sent,extra)).await.map_err(|_|AcpError::Timeout)??;
                         if let (Some(p),true)=(persistence,introduced.is_some()){
                             handoff::introduced(&p.folder,&p.id);
                         }
@@ -1656,7 +1688,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                             continue;
                         }
                         s.observe_tool_review(&update);
-                        s.push(json!({"kind":"update","update":update}));
+                        if let Some(event)=s.digest(update,false) {s.push(event);}
                     }
                     AcpEvent::Permission{id,params}=>{
                         let bytes=serde_json::to_vec(&params).map_or(usize::MAX,|v|v.len());
@@ -2273,9 +2305,11 @@ mod tests {
         s.native_bound = true;
         s.push(json!({"kind":"update","replay":true,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"old replay"}}}));
         s.push(json!({"kind":"userPrompt","text":"new prompt"}));
-        s.push(json!({"kind":"update","update":{"sessionUpdate":"tool_call","title":"Inspect","kind":"read","status":"completed",
-            "content":[{"type":"content","content":{"type":"text","text":"private result"}},{"type":"diff","path":"private path"}],
-            "rawInput":{"secret":"private argument"},"rawOutput":{"secret":"private output"}}}));
+        let call = json!({"sessionUpdate":"tool_call","toolCallId":"inspect","title":"Inspect","kind":"read","status":"completed",
+            "content":[{"type":"content","content":{"type":"text","text":"private result"}},{"type":"diff","path":"a.txt","newText":"private line"}],
+            "rawInput":{"secret":"private argument"},"rawOutput":{"secret":"private output"}});
+        let call = s.digest(call, false).unwrap();
+        s.push(call);
         s.push(json!({"kind":"update","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"reply"}}}));
         let shared = Arc::new(Mutex::new(s));
         let persistence = SessionPersistence {
@@ -2294,6 +2328,16 @@ mod tests {
         assert!(!page.to_string().contains("old replay"));
         assert!(!page.to_string().contains("rawInput"));
         assert!(!page.to_string().contains("private "));
+        assert_eq!(items[1]["event"]["update"]["files"][0]["path"], "a.txt");
+        updates::save_details(&shared, &persistence).await;
+        let detail = store
+            .management_tool_detail(&id, &gen, "inspect")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(detail.output.as_deref(), Some("private result"));
+        assert!(detail.input.unwrap().contains("private argument"));
+        assert_eq!(detail.diffs[0].patch, "@@ -0,0 +1 @@\n+private line\n");
         assert_eq!(items[1]["event"]["update"]["toolKind"], "read");
         assert_eq!(
             items[1]["event"]["update"]["resultSummary"],

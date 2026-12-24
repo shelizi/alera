@@ -67,7 +67,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpWire<R, W> {
             return Err(AcpError::Failed);
         }
         let mut bytes = serde_json::to_vec(value).map_err(|_| acp::ProtocolError::InvalidJson)?;
-        if bytes.len() > acp::MAX_FRAME_BYTES {
+        if bytes.len() > acp::MAX_SENT_FRAME_BYTES {
             return Err(acp::ProtocolError::FrameTooLarge.into());
         }
         bytes.push(b'\n');
@@ -360,12 +360,20 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
     }
 
     pub async fn start_prompt(&mut self, text: &str) -> Result<(), AcpError> {
+        self.start_prompt_with(text, Vec::new()).await
+    }
+
+    pub async fn start_prompt_with(
+        &mut self,
+        text: &str,
+        extra: Vec<Value>,
+    ) -> Result<(), AcpError> {
         if self.failed || self.prompt_id.is_some() {
             return Err(AcpError::InvalidState);
         }
         let id = self.request_id()?;
         let session = self.session_id.as_deref().ok_or(AcpError::InvalidState)?;
-        let request = acp::prompt(id, session, text)?;
+        let request = acp::prompt(id, session, text, extra)?;
         self.failed = true;
         self.wire.send(&request).await?;
         self.prompt_id = Some(id);

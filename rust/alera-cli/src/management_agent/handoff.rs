@@ -1,5 +1,6 @@
-//! Changing the Agent of a conversation. Agents cannot read each other's
-//! sessions, so the next one starts fresh and reads what was said so far.
+//! Continuing a conversation in a new Agent session: with another Agent, from
+//! an earlier message, or in a new chat. A session cannot be edited or read by
+//! others, so the next one starts fresh and reads what was said so far.
 use super::*;
 use crate::management_bot_instructions::BOTS;
 
@@ -34,6 +35,11 @@ pub(crate) fn transcript(events: &[Value]) -> String {
             Some("userPrompt") => {
                 text.push_str("\n\n## User\n\n");
                 text.push_str(event["text"].as_str().unwrap_or_default());
+                for item in event["attachments"].as_array().into_iter().flatten() {
+                    if let Some(path) = item["path"].as_str() {
+                        text.push_str(&format!("\n\n(Attached: {path})"));
+                    }
+                }
                 agent = false;
             }
             Some("historyGap" | "omitted") => {
@@ -69,7 +75,13 @@ pub(crate) fn transcript(events: &[Value]) -> String {
     format!("# Earlier conversation{gap}{}\n", &text[from..])
 }
 
-pub(crate) fn prepare(folder: &Path, session: &str, transcript: &str) -> std::io::Result<()> {
+/// `choices` says whether the model and mode still fit the next session.
+pub(crate) fn prepare(
+    folder: &Path,
+    session: &str,
+    transcript: &str,
+    choices: bool,
+) -> std::io::Result<()> {
     let marker = marker(folder, session).ok_or(std::io::ErrorKind::NotFound)?;
     alera_core::runtime::prepare_private_runtime_directory(folder)?;
     if let Some(parent) = marker.parent() {
@@ -77,18 +89,27 @@ pub(crate) fn prepare(folder: &Path, session: &str, transcript: &str) -> std::io
     }
     let path = folder.join(format!("earlier-chat-{session}.md"));
     std::fs::write(&path, transcript)?;
-    // Model and mode choices belong to the previous Agent.
-    if let Some(choices) = lifecycle::choice_file(folder, session) {
+    if let (false, Some(choices)) = (choices, lifecycle::choice_file(folder, session)) {
         let _ = std::fs::remove_file(choices);
     }
     std::fs::write(marker, path.display().to_string())
 }
 
+/// Nothing was said before, so there is nothing to read.
+pub(crate) fn discard(folder: &Path, session: &str) {
+    introduced(folder, session);
+    let _ = std::fs::remove_file(folder.join(format!("earlier-chat-{session}.md")));
+}
+
 /// What the Agent receives; the chat keeps showing what the user wrote.
 pub(super) fn introduce(folder: &Path, session: &str, text: &str) -> Option<String> {
+    // A command has to come first in a message. The next one introduces it.
+    if text.starts_with('/') {
+        return None;
+    }
     let path = std::fs::read_to_string(marker(folder, session)?).ok()?;
     let full = format!(
-        "[This conversation started with another Agent. Read the file `{path}` first. It is our shared history, so continue from there without repeating it.]\n\n{text}"
+        "[This conversation started earlier, in another session. Read the file `{path}` first. It is our shared history, so continue from there without repeating it.]\n\n{text}"
     );
     (full.len() <= acp::MAX_PROMPT_BYTES).then_some(full)
 }
@@ -142,7 +163,8 @@ mod tests {
         let text = transcript(&events);
         assert!(text.contains("## User\n\nWhich branch?\n\n## Agent\n\nIt is main."));
         assert!(introduce(&folder, "chat", "Next").is_none());
-        prepare(&folder, "chat", &text).unwrap();
+        prepare(&folder, "chat", &text, false).unwrap();
+        assert!(introduce(&folder, "chat", "/review").is_none());
         let sent = introduce(&folder, "chat", "Next").unwrap();
         assert!(sent.ends_with("\n\nNext") && sent.contains("earlier-chat-chat.md"));
         assert!(introduce(&folder, "chat", &"x".repeat(acp::MAX_PROMPT_BYTES)).is_none());

@@ -31,6 +31,9 @@ pub struct ManagementSessionRecord {
     pub load_session: bool,
     pub launch_attempted: bool,
     pub last_generation: Option<String>,
+    /// Grows whenever saved messages were taken back.
+    #[serde(default)]
+    pub history_epoch: i64,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -76,12 +79,13 @@ fn decode(row: sqlx::sqlite::SqliteRow) -> Result<ManagementSessionRecord> {
         load_session: row.try_get("loadSession")?,
         launch_attempted: row.try_get("launchAttempted")?,
         last_generation: row.try_get("lastGeneration")?,
+        history_epoch: row.try_get("historyEpoch")?,
         created_at: row.try_get("createdAt")?,
         updated_at: row.try_get("updatedAt")?,
     })
 }
 
-async fn find(tx: &mut sqlx::Transaction<'_, Sqlite>, id: &str) -> Result<ManagementSessionRecord> {
+pub(super) async fn find(tx: &mut sqlx::Transaction<'_, Sqlite>, id: &str) -> Result<ManagementSessionRecord> {
     decode(
         sqlx::query("SELECT * FROM managementSessions WHERE id=?")
             .bind(id)

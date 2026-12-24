@@ -64,6 +64,7 @@ pub(super) fn is_bot_request(method: &str) -> bool {
         method,
         "managementAgent.bots"
             | "managementAgent.saveBots"
+            | "managementAgent.forkBotSession"
             | "managementAgent.createBotSession"
             | "managementAgent.saveBotSchedule"
             | "managementAgent.deleteBotSchedule"
@@ -150,7 +151,7 @@ fn local_zone(schedule: &mut AutomationSchedule) {
 }
 
 impl ServerActor {
-    async fn bots(&self) -> HostResult<ManagementBots> {
+    pub(super) async fn bots(&self) -> HostResult<ManagementBots> {
         let all = self
             .runtime_store
             .management_bots()
@@ -265,7 +266,7 @@ impl ServerActor {
         })
     }
 
-    async fn create_bot_session(&mut self, request: &CreateSession) -> HostResult<Value> {
+    pub(super) async fn create_bot_session(&mut self, request: &CreateSession) -> HostResult<Value> {
         let (bot_id, session) = (&request.bot_id, &request.management_session_id);
         let all = self.bots().await?;
         let bot = all
@@ -351,6 +352,7 @@ impl ServerActor {
                 let request: CreateSession = parse(payload)?;
                 self.create_bot_session(&request).await
             }
+            "managementAgent.forkBotSession" => self.fork_bot_session(payload).await,
             "managementAgent.saveBotSchedule" => {
                 let mut request: SaveSchedule = parse(payload)?;
                 local_zone(&mut request.schedule);

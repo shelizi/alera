@@ -76,6 +76,26 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
             true,
             false,
         ),
+        "rewindSession" => (
+            &["managementSessionId", "expectedRevision", "generation", "cursor"],
+            true,
+            true,
+        ),
+        "forkBotSession" => (
+            &["sourceSessionId", "managementSessionId", "title", "generation", "cursor"],
+            true,
+            false,
+        ),
+        "toolDetail" => (
+            &["managementSessionId", "generation", "toolCallId"],
+            true,
+            true,
+        ),
+        "uploadAttachment" => (
+            &["managementSessionId", "uploadId", "name", "offset", "data"],
+            true,
+            false,
+        ),
         "saveBotSchedule" => (
             &["id", "botId", "name", "prompt", "schedule", "enabled"],
             false,
@@ -107,7 +127,11 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
             true,
             true,
         ),
-        "prompt" => (&["managementSessionId", "generation", "text"], true, true),
+        "prompt" => (
+            &["managementSessionId", "generation", "text", "attachments"],
+            true,
+            true,
+        ),
         "cancel" => (&["managementSessionId", "generation", "turnId"], true, true),
         "permission" => (
             &[
@@ -284,6 +308,14 @@ mod tests {
             (
                 "switchAgent",
                 json!({"managementSessionId":session,"expectedRevision":1,"provider":"codex"}),
+            ),
+            (
+                "forkBotSession",
+                json!({"sourceSessionId":session,"managementSessionId":session,"title":"A"}),
+            ),
+            (
+                "rewindSession",
+                json!({"managementSessionId":session,"generation":session,"expectedRevision":1,"cursor":1}),
             ),
             (
                 "saveBotSchedule",

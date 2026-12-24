@@ -9,13 +9,13 @@ use alera_core::runtime::ManagementSessionRecord;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-fn input<'a>(payload: &'a Value, key: &str) -> HostResult<&'a str> {
+pub(super) fn input<'a>(payload: &'a Value, key: &str) -> HostResult<&'a str> {
     payload[key]
         .as_str()
         .filter(|v| !v.is_empty())
         .ok_or_else(|| HostError::format(format!("Invalid {key}.")))
 }
-fn id(payload: &Value) -> HostResult<&str> {
+pub(super) fn id(payload: &Value) -> HostResult<&str> {
     let value = input(payload, "managementSessionId")?;
     if !uuid::Uuid::parse_str(value).is_ok_and(|u| u.to_string() == value) {
         return Err(HostError::format("Invalid management session ID."));
@@ -30,7 +30,7 @@ fn flag(payload: &Value, key: &str, default: Option<bool>) -> HostResult<bool> {
             .ok_or_else(|| HostError::format(format!("Invalid {key}."))),
     }
 }
-fn fields(payload: &Value, allowed: &[&str]) -> HostResult<()> {
+pub(super) fn fields(payload: &Value, allowed: &[&str]) -> HostResult<()> {
     if payload
         .as_object()
         .is_none_or(|obj| obj.keys().any(|key| !allowed.contains(&key.as_str())))
@@ -44,7 +44,7 @@ fn fields(payload: &Value, allowed: &[&str]) -> HostResult<()> {
 fn manager_error(error: ManagerError) -> HostError {
     HostError::state(error.to_string())
 }
-fn view(record: &ManagementSessionRecord, live: Option<Value>, compact: bool) -> Value {
+pub(super) fn view(record: &ManagementSessionRecord, live: Option<Value>, compact: bool) -> Value {
     let live =
         live.unwrap_or_else(|| json!({"phase":"stopped","mcpConnected":false,"latestCursor":0}));
     let live = if compact {
@@ -79,6 +79,9 @@ pub(super) fn is_session_request(method: &str) -> bool {
             | "managementAgent.setSessionInstructions"
             | "managementAgent.flushHistory"
             | "managementAgent.switchAgent"
+            | "managementAgent.rewindSession"
+            | "managementAgent.toolDetail"
+            | "managementAgent.uploadAttachment"
     )
 }
 impl ServerActor {
@@ -434,35 +437,7 @@ impl ServerActor {
                         "Wait for the current response, or cancel it, before changing the Agent.",
                     ));
                 }
-                let mut events = Vec::new();
-                let mut after = 0;
-                loop {
-                    let page = self
-                        .runtime_store
-                        .management_history_page(id, after, 128)
-                        .await
-                        .map_err(unavailable)?;
-                    let next = page["nextSequence"].as_i64().unwrap_or(after);
-                    if let Some(items) = page["items"].as_array() {
-                        events.extend(items.iter().map(|item| item["event"].clone()));
-                    }
-                    if next <= after {
-                        break;
-                    }
-                    after = next;
-                }
-                if !events.is_empty() {
-                    let folder = conversation_folder(&self.runtime_dir, id);
-                    let session = id.to_owned();
-                    tokio::task::spawn_blocking(move || {
-                        use crate::management_agent::handoff;
-                        handoff::prepare(&folder, &session, &handoff::transcript(&events))
-                    })
-                    .await
-                    .ok()
-                    .and_then(Result::ok)
-                    .ok_or_else(|| HostError::state("The conversation could not be handed over."))?;
-                }
+                self.hand_over(id, false).await?;
                 let record = self
                     .runtime_store
                     .switch_management_provider(id, revision, provider)
@@ -470,6 +445,9 @@ impl ServerActor {
                     .map_err(|_| HostError::state("The Agent could not be changed."))?;
                 Ok(view(&record, None, false))
             }
+            "managementAgent.rewindSession" => self.rewind_session(payload).await,
+            "managementAgent.toolDetail" => self.tool_detail(payload).await,
+            "managementAgent.uploadAttachment" => self.upload_attachment(payload).await,
             "managementAgent.flushHistory" => {
                 fields(payload, &["managementSessionId"])?;
                 let id = id(payload)?;

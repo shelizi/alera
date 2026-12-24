@@ -1,0 +1,204 @@
+//! Sorts what an Agent reports: messages and tool summaries join the
+//! conversation, details wait to be opened, and the rest describes its state.
+use super::*;
+use alera_core::management_tool_detail::ManagementToolDetail;
+use alera_core::management_tool_summary::project_tool_update;
+
+const MAX_COMMANDS: usize = 200;
+const MAX_TASKS: usize = 100;
+const MAX_CALL_ID: usize = 512;
+
+#[derive(Default)]
+pub(super) struct Reported {
+    commands: Value,
+    plan: Value,
+    usage: Value,
+    details: BTreeMap<String, Detail>,
+}
+
+#[derive(Default)]
+struct Detail {
+    detail: ManagementToolDetail,
+    unsaved: bool,
+    finished: bool,
+}
+
+fn short(value: &Value, limit: usize) -> String {
+    let text = value.as_str().unwrap_or_default();
+    text.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(limit)
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+impl State {
+    /// Returns what belongs in the conversation, if anything does.
+    pub(super) fn digest(&mut self, update: Value, replay: bool) -> Option<Value> {
+        let update = match update["sessionUpdate"].as_str() {
+            Some("available_commands_update") => {
+                self.reported.commands = update["availableCommands"]
+                    .as_array()?
+                    .iter()
+                    .take(MAX_COMMANDS)
+                    .map(|item| {
+                        json!({"name":short(&item["name"], 128),
+                            "description":short(&item["description"], 300),
+                            "hint":short(&item["input"]["hint"], 128)})
+                    })
+                    .filter(|item| item["name"] != "")
+                    .collect();
+                return None;
+            }
+            Some("plan") => {
+                self.reported.plan = update["entries"]
+                    .as_array()?
+                    .iter()
+                    .take(MAX_TASKS)
+                    .map(|item| {
+                        json!({"content":short(&item["content"], 500),
+                            "status":short(&item["status"], 32)})
+                    })
+                    .collect();
+                return None;
+            }
+            Some("usage_update") => {
+                let (used, size) = (update["used"].as_u64()?, update["size"].as_u64()?);
+                self.reported.usage = json!({"used":used,"size":size});
+                if let (Some(amount), Some(currency)) = (
+                    update["cost"]["amount"].as_f64(),
+                    update["cost"]["currency"].as_str().filter(|c| c.len() <= 8),
+                ) {
+                    self.reported.usage["cost"] = json!({"amount":amount,"currency":currency});
+                }
+                return None;
+            }
+            Some("tool_call" | "tool_call_update") => {
+                if !replay {
+                    self.observe_detail(&update);
+                }
+                project_tool_update(&update)
+            }
+            _ => update,
+        };
+        Some(if replay {
+            json!({"kind":"update","replay":true,"update":update})
+        } else {
+            json!({"kind":"update","update":update})
+        })
+    }
+
+    fn observe_detail(&mut self, update: &Value) {
+        let Some(call) = update["toolCallId"]
+            .as_str()
+            .filter(|call| !call.is_empty() && call.len() <= MAX_CALL_ID)
+        else {
+            return;
+        };
+        let known = self.reported.details.entry(call.to_owned()).or_default();
+        known.unsaved |= known.detail.observe(update) && !known.detail.is_empty();
+        known.finished |= matches!(update["status"].as_str(), Some("completed" | "failed"));
+    }
+
+    pub(super) fn report(&self, status: &mut Value) {
+        status["commands"] = self.reported.commands.clone();
+        status["plan"] = self.reported.plan.clone();
+        status["usage"] = self.reported.usage.clone();
+        status["imagesSupported"] = json!(self.images);
+    }
+}
+
+/// Runs with the message checkpoints. Finished calls then live on disk only.
+pub(super) async fn save_details(shared: &Shared, p: &SessionPersistence) {
+    let (generation, details) = {
+        let mut s = state(shared);
+        if !s.native_bound {
+            return;
+        }
+        let mut details = Vec::new();
+        for (call, known) in &mut s.reported.details {
+            if std::mem::take(&mut known.unsaved) {
+                details.push((call.clone(), known.detail.clone()));
+            }
+        }
+        (s.generation.clone(), details)
+    };
+    let saved = timeout(
+        Duration::from_secs(5),
+        p.store
+            .save_management_tool_details(&p.id, &generation, &details),
+    )
+    .await;
+    let failed = !matches!(saved, Ok(Ok(())));
+    let mut s = state(shared);
+    if failed {
+        // Details are a convenience; losing them must not stop a conversation.
+        for (call, _) in &details {
+            if let Some(known) = s.reported.details.get_mut(call) {
+                known.unsaved = true;
+            }
+        }
+        tracing::warn!("management tool details were not saved");
+        while s.reported.details.len() > 64 {
+            s.reported.details.pop_first();
+        }
+    } else {
+        s.reported
+            .details
+            .retain(|_, known| known.unsaved || !known.finished);
+    }
+}
+
+impl ManagementAgent {
+    /// Newer than what is saved, while the call still runs.
+    pub(crate) fn live_tool_detail(
+        &self,
+        id: &str,
+        generation: &str,
+        call: &str,
+    ) -> Option<ManagementToolDetail> {
+        let s = state(&self.named.get(id)?.shared);
+        (s.generation == generation)
+            .then(|| s.reported.details.get(call).map(|d| d.detail.clone()))
+            .flatten()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reports_are_sorted_into_conversation_details_and_state() {
+        let mut s = State::new(ManagementProvider::Claude);
+        assert!(s
+            .digest(json!({"sessionUpdate":"available_commands_update","availableCommands":[
+                {"name":"review","description":"Review\nchanges","input":{"hint":"scope"}},{"name":""}]}), true)
+            .is_none());
+        s.digest(json!({"sessionUpdate":"plan","entries":[{"content":"Build","status":"in_progress","priority":"high"}]}), false);
+        s.digest(json!({"sessionUpdate":"usage_update","used":5,"size":10,"cost":{"amount":0.5,"currency":"USD"}}), false);
+        let status = s.status();
+        assert_eq!(
+            status["commands"],
+            json!([{"name":"review","description":"Review changes","hint":"scope"}])
+        );
+        assert_eq!(status["plan"][0]["status"], "in_progress");
+        assert_eq!(status["usage"]["cost"]["amount"], 0.5);
+        let event = s
+            .digest(json!({"sessionUpdate":"tool_call","toolCallId":"a","title":"Run","kind":"execute","status":"completed",
+                "rawInput":{"command":"ls"},"content":[{"type":"content","content":{"type":"text","text":"long output"}}]}), false)
+            .unwrap();
+        assert!(!event.to_string().contains("long output"));
+        assert_eq!(event["update"]["toolKind"], "execute");
+        assert_eq!(
+            s.reported.details["a"].detail.output.as_deref(),
+            Some("long output")
+        );
+        s.digest(
+            json!({"sessionUpdate":"tool_call","toolCallId":"old","rawInput":{"command":"x"}}),
+            true,
+        );
+        assert!(!s.reported.details.contains_key("old"));
+    }
+}

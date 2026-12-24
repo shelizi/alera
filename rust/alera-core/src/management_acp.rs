@@ -8,6 +8,8 @@ use std::path::Path;
 pub const ACP_VERSION: u64 = 1;
 pub const MAX_FRAME_BYTES: usize = 1024 * 1024;
 pub const MAX_PROMPT_BYTES: usize = 64 * 1024;
+/// Prompts can carry pictures; nothing an Agent sends may be this large.
+pub const MAX_SENT_FRAME_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -123,6 +125,7 @@ pub struct NegotiatedCapabilities {
     pub load_session: bool,
     pub mcp_http: bool,
     pub mcp_sse: bool,
+    pub images: bool,
 }
 
 impl NegotiatedCapabilities {
@@ -135,6 +138,7 @@ impl NegotiatedCapabilities {
             load_session: caps["loadSession"] == true,
             mcp_http: caps["mcpCapabilities"]["http"] == true,
             mcp_sse: caps["mcpCapabilities"]["sse"] == true,
+            images: caps["promptCapabilities"]["image"] == true,
         })
     }
 }
@@ -243,16 +247,26 @@ pub fn session_from_result(result: &Value) -> Result<String, ProtocolError> {
     session_id(&result["sessionId"])
 }
 
-pub fn prompt(id: u64, session: &str, text: &str) -> Result<Value, ProtocolError> {
-    if text.trim().is_empty() || text.len() > MAX_PROMPT_BYTES {
+/// `extra` holds further content blocks, such as pictures and file links.
+pub fn prompt(
+    id: u64,
+    session: &str,
+    text: &str,
+    extra: Vec<Value>,
+) -> Result<Value, ProtocolError> {
+    if text.trim().is_empty() && extra.is_empty() || text.len() > MAX_PROMPT_BYTES {
         return Err(ProtocolError::InvalidPrompt);
+    }
+    let mut blocks = extra;
+    if !text.trim().is_empty() {
+        blocks.insert(0, json!({"type":"text","text":text}));
     }
     Ok(request(
         id,
         "session/prompt",
         json!({
             "sessionId": session_id(&json!(session))?,
-            "prompt":[{"type":"text","text":text}]
+            "prompt":blocks
         }),
     ))
 }
@@ -735,6 +749,7 @@ mod tests {
             load_session: false,
             mcp_http: false,
             mcp_sse: false,
+            images: false,
         };
         assert_eq!(
             load_session(2, &caps, "session-123", &cwd, &[]),
@@ -752,11 +767,11 @@ mod tests {
 
     #[test]
     fn prompts_are_structured_and_bounded() {
-        let value = prompt(3, "s", "continue\n請繼續").unwrap();
+        let value = prompt(3, "s", "continue\n請繼續", vec![]).unwrap();
         assert_eq!(value["params"]["prompt"][0]["text"], "continue\n請繼續");
-        assert_eq!(prompt(3, "s", "  "), Err(ProtocolError::InvalidPrompt));
+        assert_eq!(prompt(3, "s", "  ", vec![]), Err(ProtocolError::InvalidPrompt));
         assert_eq!(
-            prompt(3, "s", &"a".repeat(MAX_PROMPT_BYTES + 1)),
+            prompt(3, "s", &"a".repeat(MAX_PROMPT_BYTES + 1), vec![]),
             Err(ProtocolError::InvalidPrompt)
         );
         assert!(cancel("s").unwrap().get("id").is_none());

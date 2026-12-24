@@ -208,6 +208,12 @@ impl RuntimeStore {
             super::orchestration_message_store::ORCHESTRATION_SCHEMA_VERSION,
         )
         .await?;
+        self.ensure_column(
+            "managementSessions",
+            "historyEpoch",
+            "INTEGER NOT NULL DEFAULT 0",
+        )
+        .await?;
         self.ensure_column("sshTargets", "installDir", "TEXT")
             .await?;
         self.ensure_column("sshTargets", "runtimeVersion", "TEXT")

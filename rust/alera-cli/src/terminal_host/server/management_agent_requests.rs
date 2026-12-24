@@ -315,10 +315,18 @@ impl ServerActor {
                     required(payload, "value")?,
                 )
             }
-            "managementAgent.prompt" => self.management_agent.prompt(
-                required(payload, "generation")?,
-                required(payload, "text")?.to_owned(),
-            ),
+            "managementAgent.prompt" => {
+                let attached = self.attachments_for(payload).await?;
+                let text = match attached.is_empty() {
+                    true => required(payload, "text")?,
+                    false => payload["text"].as_str().unwrap_or_default(),
+                };
+                self.management_agent.prompt_with(
+                    required(payload, "generation")?,
+                    text.to_owned(),
+                    attached,
+                )
+            }
             "managementAgent.cancel" => self.management_agent.cancel(
                 required(payload, "generation")?,
                 required(payload, "turnId")?,

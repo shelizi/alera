@@ -51,6 +51,26 @@ fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bool, bool)> 
             true,
             false,
         ),
+        "rewindSession" => (
+            &["managementSessionId", "expectedRevision", "generation", "cursor"],
+            true,
+            true,
+        ),
+        "forkBotSession" => (
+            &["sourceSessionId", "managementSessionId", "title", "generation", "cursor"],
+            true,
+            false,
+        ),
+        "toolDetail" => (
+            &["managementSessionId", "generation", "toolCallId"],
+            true,
+            true,
+        ),
+        "uploadAttachment" => (
+            &["managementSessionId", "uploadId", "name", "offset", "data"],
+            true,
+            false,
+        ),
         "createSession" => (
             &["managementSessionId", "provider", "title", "mcpEnabled"],
             true,
@@ -72,7 +92,11 @@ fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bool, bool)> 
             true,
             true,
         ),
-        "prompt" => (&["managementSessionId", "generation", "text"], true, true),
+        "prompt" => (
+            &["managementSessionId", "generation", "text", "attachments"],
+            true,
+            true,
+        ),
         "setConfigOption" => (
             &["managementSessionId", "generation", "configId", "value"],
             true,
@@ -130,11 +154,13 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
         "access" => true,
         "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
         | "bots"
+        | "toolDetail"
         | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
         "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stop"
         | "flushHistory" | "setConfigOption" | "saveBots" | "createBotSession"
-        | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "switchAgent" => matches!(mode, Control | Review),
+        | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "switchAgent"
+        | "rewindSession" | "forkBotSession" | "uploadAttachment" => matches!(mode, Control | Review),
         _ => false,
     }
 }
@@ -180,6 +206,12 @@ fn project_events(page: &mut Value) {
             // shared cache can validate contiguous incremental pages.
             row["event"] = crate::management_agent::history_event(&row["event"])
                 .unwrap_or_else(|| json!({"kind":"remoteOmitted"}));
+            // Where a file lies on the desktop is of no use to a phone.
+            if let Some(items) = row["event"]["attachments"].as_array_mut() {
+                for item in items.iter_mut().filter_map(Value::as_object_mut) {
+                    item.remove("path");
+                }
+            }
             if row["event"]["kind"] == "managementActionResult" {
                 // Full review payloads are only exposed in live Review-mode
                 // status, never the cached remote transcript. Apply this
@@ -262,6 +294,13 @@ impl ServerActor {
                 "Mobile cannot enable MCP beyond the Host's configured default.",
             ));
         }
+        if method == "prompt"
+            && payload["attachments"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|item| item.get("path").is_some()))
+        {
+            return Err(denied());
+        }
         if method == "actionDecision" {
             // Exact named generation and one-time turn/action receipt are
             // verified by the same desktop owner. No replacement payload.
@@ -280,7 +319,7 @@ impl ServerActor {
                     }
                 }
             }
-            "sessionStatus" | "createSession" | "updateSession" | "createBotSession" | "switchAgent" => {
+            "sessionStatus" | "createSession" | "updateSession" | "createBotSession" | "switchAgent" | "rewindSession" | "forkBotSession" => {
                 project_status(&mut result, review)
             }
             "events" | "sessionHistory" => project_events(&mut result),
