@@ -769,12 +769,14 @@ List<_DiffRow>? _buildFullFileSideBySideRows(
 
   void flushChanges() {
     if (pendingDeletions.isEmpty && pendingAdditions.isEmpty) return;
-    final count = math.max(pendingDeletions.length, pendingAdditions.length);
-    for (var i = 0; i < count; i++) {
+    for (final (oldLine, newLine) in _sideBySideDiffLines(
+      pendingDeletions.map((line) => line.text).toList(growable: false),
+      pendingAdditions.map((line) => line.text).toList(growable: false),
+    )) {
       rows.add(
         _SideBySideDiffRow(
-          left: i < pendingDeletions.length ? pendingDeletions[i] : null,
-          right: i < pendingAdditions.length ? pendingAdditions[i] : null,
+          left: oldLine == null ? null : pendingDeletions[oldLine],
+          right: newLine == null ? null : pendingAdditions[newLine],
         ),
       );
     }

@@ -142,9 +142,9 @@ void main() {
         baseline: unrelatedBefore,
         current: unrelatedAfter,
       );
-      expect(snapshot.oldSpacers, [(afterLine: 0, count: 1)]);
-      expect(snapshot.newSpacers, [(afterLine: -1, count: 1)]);
-      expect(snapshot.visualLineCount, 2);
+      expect(snapshot.oldSpacers, isEmpty);
+      expect(snapshot.newSpacers, isEmpty);
+      expect(snapshot.visualLineCount, 1);
       expect(snapshot.oldHighlights, [(start: 0, end: 3)]);
       expect(snapshot.newHighlights, [(start: 0, end: 3)]);
       final similar = workspaceEditableDiffSnapshotForTesting(
@@ -278,16 +278,25 @@ void main() {
     );
   });
 
-  test('unrelated replacements keep both real lines and blank partners', () {
+  test('unrelated replacements share a row and are marked as a whole', () {
     final result = workspaceEditableDiffSnapshotForTesting(
       baseline: 'abc\n',
       current: 'XYZ\n',
     );
-    expect(result.oldSpacers, [(afterLine: 0, count: 1)]);
-    expect(result.newSpacers, [(afterLine: -1, count: 1)]);
+    expect(result.oldSpacers, isEmpty);
+    expect(result.newSpacers, isEmpty);
     expect(result.oldHighlights, [(start: 0, end: 3)]);
     expect(result.newHighlights, [(start: 0, end: 3)]);
-    expect(result.visualLineCount, 3);
+    expect(result.visualLineCount, 2);
+  });
+
+  test('a rewritten block leaves one gap instead of steps', () {
+    final result = workspaceEditableDiffSnapshotForTesting(
+      baseline: 'show(\n    context,\nfirst unrelated\nsecond one\n',
+      current: '{{{\n|||\n~~~\n    context,\n@@@\n###\n',
+    );
+    expect(result.oldSpacers, [(afterLine: 0, count: 2)]);
+    expect(result.newSpacers, isEmpty);
   });
 
   test('large changed block keeps matching identifiers after insertions', () {
@@ -642,9 +651,9 @@ void main() {
     );
     expect(result.added, 600);
     expect(result.removed, 600);
-    expect(result.oldSpacers, [(afterLine: 599, count: 600)]);
-    expect(result.newSpacers, [(afterLine: -1, count: 600)]);
-    expect(result.visualLineCount, 1200);
+    expect(result.oldSpacers, isEmpty);
+    expect(result.newSpacers, isEmpty);
+    expect(result.visualLineCount, 600);
     expect(result.oldHighlights, isNotEmpty);
     expect(result.newHighlights, isNotEmpty);
   });

@@ -1,5 +1,6 @@
 use super::{GitDiffLine, GitDiffLineKind, GitDiffSideBySideRow, GitDiffSideBySideRowKind};
-pub(super) use alera_core::git_line_alignment::align_changed_lines;
+use alera_core::git_line_alignment::lines_are_similar;
+pub(super) use alera_core::git_line_alignment::side_by_side_lines;
 
 /// UTF-16 code-unit offsets, matching Flutter TextSpan indices.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,6 +31,15 @@ fn pair(left: &str, right: &str) -> (Vec<GitIntralineRange>, Vec<GitIntralineRan
     };
     (project(old), project(new))
 }
+
+fn row_pair(left: &str, right: &str) -> (Vec<GitIntralineRange>, Vec<GitIntralineRange>) {
+    // Unrelated lines can share a row; their common letters mean nothing.
+    if !lines_are_similar(left, right) {
+        return (full(left), full(right));
+    }
+    pair(left, right)
+}
+
 /// Project character changes from a side-by-side row plan that has already
 /// aligned +/- lines. This avoids repeating the expensive line similarity DP
 /// that side_by_side_projection performed for the same GitDiffFile.
@@ -65,7 +75,7 @@ pub(super) fn project_from_side_by_side(
             });
         match (deletion, addition) {
             (Some(left), Some(right)) => {
-                let (old, new) = pair(
+                let (old, new) = row_pair(
                     lines[left].text.get(1..).unwrap_or(""),
                     lines[right].text.get(1..).unwrap_or(""),
                 );
@@ -105,10 +115,10 @@ pub fn project(lines: &[GitDiffLine]) -> Vec<Vec<GitIntralineRange>> {
                 .iter()
                 .map(|line| line.text.get(1..).unwrap_or(""))
                 .collect();
-            for (left_index, right_index) in align_changed_lines(&deletions, &additions) {
-                match (left_index, right_index) {
+            for row in side_by_side_lines(&deletions, &additions) {
+                match (row.left, row.right) {
                     (Some(l), Some(r)) => {
-                        let (lr, rr) = pair(deletions[l], additions[r]);
+                        let (lr, rr) = row_pair(deletions[l], additions[r]);
                         result[deletion_start + l] = lr;
                         result[addition_start + r] = rr;
                     }
@@ -189,15 +199,13 @@ mod tests {
     #[test]
     fn one_sided_hunks_have_no_false_character_pairings() {
         let added = ["new", "😀 Unicode", "long line"];
-        assert_eq!(
-            align_changed_lines(&[], &added),
-            vec![(None, Some(0)), (None, Some(1)), (None, Some(2))]
-        );
-        assert_eq!(
-            align_changed_lines(&added, &[]),
-            vec![(Some(0), None), (Some(1), None), (Some(2), None)]
-        );
-        assert!(align_changed_lines(&[], &[]).is_empty());
+        let rows = side_by_side_lines(&[], &added);
+        assert_eq!(rows.len(), 3);
+        assert!(rows.iter().all(|row| row.left.is_none() && !row.similar));
+        let rows = side_by_side_lines(&added, &[]);
+        assert_eq!(rows.len(), 3);
+        assert!(rows.iter().all(|row| row.right.is_none() && !row.similar));
+        assert!(side_by_side_lines(&[], &[]).is_empty());
     }
 
     // Manual CPU profile of the pre-existing two-pass native projection path.

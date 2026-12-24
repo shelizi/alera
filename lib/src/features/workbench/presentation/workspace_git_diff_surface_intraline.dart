@@ -284,7 +284,7 @@ _IntralinePair _intralinePairForSides(
         right: right.nativeRanges!,
       );
     }
-    return _intralineDiff(left.text, right!.text);
+    return _pairedIntralineDiff(left.text, right!.text);
   }
   return _IntralinePair(
     left: isDeletion
@@ -295,6 +295,21 @@ _IntralinePair _intralinePairForSides(
         : const <_IntralineRange>[],
   );
 }
+
+/// Unrelated lines can share a row. Their common letters mean nothing, so both
+/// are marked as a whole.
+_IntralinePair _pairedIntralineDiff(String left, String right) =>
+    _diffLineMatchScore(
+          left,
+          right,
+          _DiffMyersBudget(_maxLongLineAlignmentWork),
+        ) ==
+        0
+    ? _IntralinePair(
+        left: _fullIntralineRange(left),
+        right: _fullIntralineRange(right),
+      )
+    : _intralineDiff(left, right);
 
 const int _maxDiffLineAlignmentCells = 4096;
 
@@ -403,6 +418,102 @@ List<(int?, int?)> _alignDiffChangedLines(
     }
   }
   return result;
+}
+
+/// Letters and digits a pair must share to be worth one more gap on screen.
+const int _sideBySideGapCost = 16;
+
+/// Earlier runs considered for each run of pairs, which bounds large blocks.
+const int _sideBySideLookback = 64;
+
+final RegExp _letterOrDigit = RegExp(r'[\p{L}\p{N}]', unicode: true);
+
+/// What a pair is worth: the letters and digits of its shorter line, weighted
+/// by similarity. A lone `},` or `context,` is worth next to nothing.
+int _diffPairValue(String left, String right) {
+  int count(String line) => _letterOrDigit.allMatches(line).length;
+  final shared = math.min(count(left), count(right));
+  final a = left.trim();
+  final b = right.trim();
+  if (a == b) return shared;
+  var prefix = 0;
+  while (prefix < a.length &&
+      prefix < b.length &&
+      a.codeUnitAt(prefix) == b.codeUnitAt(prefix)) {
+    prefix++;
+  }
+  return (shared + count(a.substring(0, prefix))) ~/ 2;
+}
+
+/// Mirrors `side_by_side_lines` of the shared Rust alignment. Pairs of similar
+/// lines are kept while they are worth the gaps they need. All other lines
+/// start at the same row on both sides.
+List<(int?, int?)> _sideBySideDiffLines(
+  List<String> oldLines,
+  List<String> newLines,
+) {
+  final runs = <({int shift, List<(int, int)> pairs})>[];
+  for (final (left, right) in _alignDiffChangedLines(oldLines, newLines)) {
+    if (left == null || right == null) continue;
+    final shift = right - left;
+    if (runs.isEmpty || runs.last.shift != shift) {
+      runs.add((shift: shift, pairs: []));
+    }
+    runs.last.pairs.add((left, right));
+  }
+  int gap(int a, int b) => a == b ? 0 : _sideBySideGapCost;
+  final totals = <int>[];
+  final previous = <int>[];
+  for (var index = 0; index < runs.length; index++) {
+    final run = runs[index];
+    var best = -gap(0, run.shift);
+    var from = -1;
+    for (
+      var earlier = math.max(0, index - _sideBySideLookback);
+      earlier < index;
+      earlier++
+    ) {
+      final total = totals[earlier] - gap(runs[earlier].shift, run.shift);
+      if (total >= best) (best, from) = (total, earlier);
+    }
+    for (final (left, right) in run.pairs) {
+      best += _diffPairValue(oldLines[left], newLines[right]);
+    }
+    totals.add(best);
+    previous.add(from);
+  }
+  final end = newLines.length - oldLines.length;
+  var best = -gap(0, end);
+  var last = -1;
+  for (var index = 0; index < runs.length; index++) {
+    final total = totals[index] - gap(runs[index].shift, end);
+    if (total >= best) (best, last) = (total, index);
+  }
+  final kept = <int>[];
+  for (; last >= 0; last = previous[last]) {
+    kept.add(last);
+  }
+
+  final rows = <(int?, int?)>[];
+  var old = 0;
+  var current = 0;
+  void fill(int oldEnd, int newEnd) {
+    while (old < oldEnd || current < newEnd) {
+      rows.add((
+        old < oldEnd ? old++ : null,
+        current < newEnd ? current++ : null,
+      ));
+    }
+  }
+
+  for (final index in kept.reversed) {
+    for (final (left, right) in runs[index].pairs) {
+      fill(left, right);
+      rows.add((old++, current++));
+    }
+  }
+  fill(oldLines.length, newLines.length);
+  return rows;
 }
 
 /// Sparse weighted monotone matching. Search near start/end/proportional
@@ -541,12 +652,9 @@ List<List<_IntralineRange>> _buildIntralineRangesForDiffLines(
         for (var i = additionStart; i < index; i++)
           _extractContent(lines[i].text),
       ];
-      for (final (left, right) in _alignDiffChangedLines(
-        deletions,
-        additions,
-      )) {
+      for (final (left, right) in _sideBySideDiffLines(deletions, additions)) {
         if (left != null && right != null) {
-          final pair = _intralineDiff(deletions[left], additions[right]);
+          final pair = _pairedIntralineDiff(deletions[left], additions[right]);
           result[deletionStart + left] = pair.left;
           result[additionStart + right] = pair.right;
         } else if (left != null) {

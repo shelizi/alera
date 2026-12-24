@@ -172,7 +172,7 @@ List<_EditableDiffChangeRun> _editableChangeRuns(
       _EditableDiffChangeRun(
         oldStart,
         newStart,
-        _alignDiffChangedLines(
+        _sideBySideDiffLines(
           oldLines.sublist(oldStart, oldCursor),
           newLines.sublist(newStart, newCursor),
         ),
@@ -720,7 +720,10 @@ _editableIntralineRangesFromInputs(_EditableDiffInputs inputs) {
       final oldIndex = oldRelative == null ? null : run.oldStart + oldRelative;
       final newIndex = newRelative == null ? null : run.newStart + newRelative;
       if (oldIndex != null && newIndex != null) {
-        final pair = _intralineDiff(oldLines[oldIndex], newLines[newIndex]);
+        final pair = _pairedIntralineDiff(
+          oldLines[oldIndex],
+          newLines[newIndex],
+        );
         for (final range in pair.left) {
           left.add(
             _IntralineRange(
