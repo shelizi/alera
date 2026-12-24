@@ -34,13 +34,27 @@ class ManagementScope {
 }
 
 class ManagementMessage {
-  const ManagementMessage(this.kind, this.text, {this.tool, this.key});
+  const ManagementMessage(
+    this.kind,
+    this.text, {
+    this.tool,
+    this.key,
+    this.turnEnd,
+    this.turnElapsed,
+  });
   final String kind;
   final String text;
   final ManagementToolCall? tool;
 
   /// First contributing event, independent of its current page position.
   final String? key;
+
+  /// Why a turn ended, on the row that ends it. `end_turn` is the only normal
+  /// end; `rejected` and `interrupted` come from the Host.
+  final String? turnEnd;
+
+  /// How long that turn ran. Older Hosts do not report it.
+  final Duration? turnElapsed;
 }
 
 /// A display-only tool summary. Never includes ACP raw input/output.
@@ -485,6 +499,22 @@ class ManagementSessionCache {
       }
     }
 
+    void addTurnEnd(_Event event, String text, String reason) {
+      flush();
+      final elapsed = event.event['elapsedMs'];
+      messages.add(
+        ManagementMessage(
+          'status',
+          text,
+          key: '${event.generation}:${event.cursor}',
+          turnEnd: reason,
+          turnElapsed: elapsed is int && elapsed >= 0
+              ? Duration(milliseconds: elapsed)
+              : null,
+        ),
+      );
+    }
+
     void add(_Event event, String kind, Object? value, {bool merge = false}) {
       if (value is! String || value.isEmpty) return;
       if (merge &&
@@ -529,14 +559,18 @@ class ManagementSessionCache {
               addTool(e, update);
           }
         case 'promptFinished':
-          add(e, 'status', 'Turn: ${event['stopReason']}');
-        case 'promptRejected':
-          add(e, 'status', 'Prompt rejected (${event['code']})');
-        case 'turnInterrupted':
-          add(
+          addTurnEnd(
             e,
-            'status',
+            'Turn: ${event['stopReason']}',
+            event['stopReason']?.toString() ?? 'unknown',
+          );
+        case 'promptRejected':
+          addTurnEnd(e, 'Prompt rejected (${event['code']})', 'rejected');
+        case 'turnInterrupted':
+          addTurnEnd(
+            e,
             'Turn interrupted; outcome unknown. Verify before retrying.',
+            'interrupted',
           );
         case 'managementActionResult':
           add(e, 'status', 'Management action: ${event['status']}');
@@ -562,6 +596,53 @@ class ManagementPendingPrompt {
   bool uncertain = false;
 }
 
+/// A message that left the composer but is not in the transcript yet.
+class ManagementOutgoing {
+  ManagementOutgoing(this.text, Iterable<ManagementMessage> before)
+    : _known = {
+        for (final message in before)
+          if (message.kind == 'user') ?message.key,
+      };
+  final String text;
+  final Set<String> _known;
+  DateTime? acceptedAt;
+
+  bool arrivedIn(List<ManagementMessage> messages) => messages.any(
+    (message) =>
+        message.kind == 'user' &&
+        message.text == text &&
+        !_known.contains(message.key),
+  );
+}
+
+/// Follow-ups written while a turn runs. They are sent one by one after normal
+/// turn ends, and wait for a person after any other end.
+class ManagementPromptQueue {
+  static const limit = 20;
+  final _items = <String>[];
+  bool paused = false;
+
+  List<String> get items => List.unmodifiable(_items);
+  bool get isEmpty => _items.isEmpty;
+  bool get isFull => _items.length >= limit;
+
+  void add(String text) {
+    if (!isFull) _items.add(text);
+  }
+
+  /// Puts a message that could not be sent back where it came from.
+  void restore(String text) {
+    _items.insert(0, text);
+    paused = true;
+  }
+
+  String removeAt(int index) {
+    final text = _items.removeAt(index);
+    if (_items.isEmpty) paused = false;
+    return text;
+  }
+}
+
 /// View-local data is retained while the panel is collapsed, but belongs
 /// to one Host connection. No selection is persisted back to the Host.
 class ManagementSessionMemory {
@@ -573,6 +654,9 @@ class ManagementSessionMemory {
   final _scrolls = <String, double>{};
   final _historyOrigins = <String, String>{};
   final _prompts = <String, ManagementPendingPrompt>{};
+  final _outgoing = <String, ManagementOutgoing>{};
+  final _queues = <String, ManagementPromptQueue>{};
+  final _readingBack = <String>{};
   String? selectedId;
   List<ManagementJson> sessionSummaries = const [];
   bool includeArchived = false;
@@ -621,6 +705,25 @@ class ManagementSessionMemory {
     }
   }
 
+  /// The message being handed to the Agent, shown before the Host confirms it.
+  ManagementOutgoing? outgoing(String id) => _outgoing[id];
+  void setOutgoing(String id, ManagementOutgoing? value) {
+    if (value == null) {
+      _outgoing.remove(id);
+    } else {
+      _outgoing[id] = value;
+    }
+  }
+
+  ManagementPromptQueue queue(String id) =>
+      _queues[id] ??= ManagementPromptQueue();
+
+  /// Whether the transcript stays at its newest message. A reader who scrolled
+  /// up keeps their place instead.
+  bool followsEnd(String id) => !_readingBack.contains(id);
+  void saveFollowsEnd(String id, bool follows) =>
+      follows ? _readingBack.remove(id) : _readingBack.add(id);
+
   double? scroll(String id) => _scrolls[id];
   void saveScroll(String id, double offset) {
     if (offset.isFinite) _scrolls[id] = offset;
@@ -635,6 +738,9 @@ class ManagementSessionMemory {
     _scrolls.clear();
     _historyOrigins.clear();
     _prompts.clear();
+    _outgoing.clear();
+    _queues.clear();
+    _readingBack.clear();
     selectedId = null;
     sessionSummaries = const [];
     includeArchived = false;

@@ -30,6 +30,18 @@ Dragging a worktree or a file from the sidebars onto the chat composer inserts i
 
 **Choose Worktree** saves an optional destination for a chat, and **Go to Worktree** opens exactly that worktree without creating a Terminal. A removed, archived or replaced worktree is never substituted. The bookmark does not change where the Agent runs.
 
+## Reading and writing in a chat
+
+The conversation is one centered column. Messages of the user are bubbles at the right, answers are plain text, and consecutive tool calls are one sentence such as "Ran 3 commands". Failed calls are always counted in that sentence. When a turn ends normally, the steps before its final answer fold into **Worked for ...**, which opens them again. A turn that was stopped or failed is never folded.
+
+* A message appears at once, also while its Agent is still being opened. A message that was not handed over returns to the composer. When it is unknown whether it arrived, that is stated and nothing is sent again by itself.
+* While a turn runs, further messages wait in a queue of up to 20. They are sent one at a time after a turn that ended normally. After a stop or an error the queue is paused until **Resume** or the next direct message. The queue is kept in memory only, so closing the app discards it.
+* The view follows the newest text until the reader scrolls up. A round button then leads back to the latest message.
+* Up and Down in an empty composer recall earlier messages of the chat.
+* Agents deliver answers in large pieces. The app reveals them at an even pace on a timer, not once per display frame. Reduced motion shows them at once.
+
+Classic, the GPUI desktop and the paired phone follow the same rules. Reasoning text, attachments, diffs and raw tool output are not shown, because the Host does not retain them.
+
 ## Changing the Agent of a chat
 
 **Change Agent** in the chat menu continues the same chat with another Agent. The visible history stays. The Host writes the earlier conversation to a file in the folder of the Bot, and the new Agent is pointed to it with the first message, so it reads what was said but does not take over the native session, model or mode of the previous Agent. A running reply has to finish or be stopped first.

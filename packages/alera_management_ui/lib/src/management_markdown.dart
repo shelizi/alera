@@ -127,6 +127,7 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
       );
     }
     return Container(
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: colors.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(8),

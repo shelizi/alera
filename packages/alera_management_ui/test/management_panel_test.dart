@@ -349,6 +349,12 @@ Future<void> settle(WidgetTester tester) async {
   }
 }
 
+/// The button is offered only to a reader who left the newest message.
+Future<void> toLatest(WidgetTester tester) async {
+  final button = find.byTooltip('Jump to latest message');
+  if (button.evaluate().isNotEmpty) await tester.tap(button);
+}
+
 Future<void> disposePanel(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pump();
@@ -379,7 +385,7 @@ void main() {
         };
       await tester.pumpWidget(panel(f, policy: null));
       await settle(tester);
-      await tester.tap(find.byTooltip('Jump to latest message'));
+      await toLatest(tester);
       await settle(tester);
       expect(find.text('Review Terminal input'), findsOneWidget);
       expect(find.text('Submit with Enter'), findsOneWidget);
@@ -515,7 +521,7 @@ void main() {
         expect(find.byType(ErrorWidget), findsNothing);
         expect(find.text('Keep this draft'), findsOneWidget);
         expect(input, findsOneWidget);
-        await tester.tap(find.byTooltip('Jump to latest message'));
+        await toLatest(tester);
         await settle(tester);
         expect(find.text('Open Terminal'), findsOneWidget);
         expect(find.text('Fixture · fixture'), findsOneWidget);
@@ -533,7 +539,7 @@ void main() {
       };
       await tester.tap(find.byTooltip('Refresh'));
       await settle(tester);
-      await tester.tap(find.byTooltip('Jump to latest message'));
+      await toLatest(tester);
       await settle(tester);
       expect(tester.takeException(), isNull);
       expect(find.byType(ErrorWidget), findsNothing);
@@ -550,7 +556,11 @@ void main() {
       final f = Fixture()
         ..toolEvents.addAll([
           {'kind': 'userPrompt', 'text': 'Switch to another tab'},
-          {'kind': 'promptFinished', 'stopReason': 'end_turn'},
+          {
+            'kind': 'promptFinished',
+            'stopReason': 'end_turn',
+            'elapsedMs': 65000,
+          },
         ]);
       await tester.pumpWidget(panel(f, policy: null));
       await settle(tester);
@@ -563,20 +573,12 @@ void main() {
         lessThan(8),
       );
       expect(find.byTooltip('New session (default Agent)'), findsOneWidget);
-      expect(find.byTooltip('Jump to latest message'), findsOneWidget);
+      expect(find.byTooltip('Jump to latest message'), findsNothing);
       expect(find.widgetWithText(TextButton, 'Stop'), findsNothing);
       expect(find.text('Switch to another tab'), findsOneWidget);
-      final status = find.textContaining('Turn:');
+      final status = find.text('Worked for 1m 05s');
       expect(status, findsOneWidget);
-      final statusRow = find
-          .ancestor(
-            of: status,
-            matching: find.byWidgetPredicate(
-              (w) => w is Container && w.key.toString().contains('history-'),
-            ),
-          )
-          .first;
-      expect(tester.getSize(statusRow).height, lessThan(40));
+      expect(find.textContaining('Turn:'), findsNothing);
       await tester.tap(selector);
       await settle(tester);
       expect(find.text('Daily management · 1 pending'), findsOneWidget);
@@ -865,7 +867,9 @@ void main() {
       // intentionally automatic first-open jump to the latest message.
       f.memory.selectedId = session;
       f.memory.cache(session).appendTail(f.historyOverride!({}));
-      f.memory.saveScroll(session, -10000);
+      f.memory
+        ..saveScroll(session, -10000)
+        ..saveFollowsEnd(session, false);
       await tester.pumpWidget(panel(f, policy: access));
       await settle(tester);
       final list = find.byKey(const ValueKey('management-history-$session'));
@@ -966,9 +970,9 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(panel(f, policy: access, scale: 1.25));
       await settle(tester);
-      expect(find.text('2 completed tool calls'), findsOneWidget);
+      expect(find.text('Used 2 tools'), findsOneWidget);
       expect(find.text('Read config'), findsNothing);
-      await tester.tap(find.text('2 completed tool calls'));
+      await tester.tap(find.text('Used 2 tools'));
       await tester.pumpAndSettle();
       expect(find.text('Read config'), findsOneWidget);
       expect(find.text('Read source'), findsOneWidget);
@@ -979,7 +983,7 @@ void main() {
         panel(f, policy: access, scale: 1.25, locale: const Locale('zh', 'TW')),
       );
       await settle(tester);
-      final group = find.text('3 個已完成的工具呼叫');
+      final group = find.text('使用 3 個工具');
       await tester.ensureVisible(group);
       expect(group, findsOneWidget);
       expect(find.text('Read docs'), findsOneWidget);
@@ -992,6 +996,12 @@ void main() {
       ]);
       await tester.tap(find.byTooltip('重新整理'));
       await settle(tester);
+      // One quiet row for the whole run, but never a hidden failure.
+      expect(find.text('使用 5 個工具'), findsOneWidget);
+      expect(find.text('1 個失敗'), findsOneWidget);
+      expect(find.text('Failed command'), findsNothing);
+      await tester.tap(find.text('使用 5 個工具'));
+      await tester.pumpAndSettle();
       expect(find.text('Failed command'), findsOneWidget);
       expect(find.text('Running command'), findsOneWidget);
       expect(find.text('never show private output'), findsNothing);
@@ -1212,7 +1222,7 @@ void main() {
           panel(f, policy: access, locale: locale, scale: 1.25),
         );
         await settle(tester);
-        final card = find.byType(ExpansionTile).first;
+        final card = find.text('Inspect configuration').first;
         await tester.ensureVisible(card);
         if (find.text(history).evaluate().isEmpty) {
           await tester.tap(find.text('Inspect configuration').first);
@@ -1266,20 +1276,14 @@ void main() {
       await tester.enterText(input, 'Draft {count} 中文');
       await settle(tester);
       for (final (locale, title, hint, tool, copy) in [
-        (const Locale('zh', 'TW'), '管理代理', '詢問管理代理…', '執行中 · 1 個事件', '複製訊息'),
-        (const Locale('zh', 'CN'), '管理代理', '询问管理代理…', '运行中 · 1 个事件', '复制消息'),
-        (
-          const Locale('ja'),
-          '管理エージェント',
-          '管理エージェントに質問…',
-          '実行中 · 1 件のイベント',
-          'メッセージをコピー',
-        ),
+        (const Locale('zh', 'TW'), '管理代理', '詢問管理代理…', '執行中', '複製訊息'),
+        (const Locale('zh', 'CN'), '管理代理', '询问管理代理…', '运行中', '复制消息'),
+        (const Locale('ja'), '管理エージェント', '管理エージェントに質問…', '実行中', 'メッセージをコピー'),
         (
           const Locale('en'),
           'Management Agent',
           'Ask Management Agent…',
-          'Running · 1 event',
+          'Running',
           'Copy message',
         ),
       ]) {
@@ -1340,6 +1344,7 @@ void main() {
     expect(find.text('Result'), findsOneWidget);
     expect(find.text('sh'), findsOneWidget);
     await tester.ensureVisible(find.byTooltip('Copy code'));
+    await tester.pump();
     await tester.tap(find.byTooltip('Copy code'));
     await settle(tester);
     expect(copied.single.trimRight(), 'printf test');
@@ -1348,6 +1353,8 @@ void main() {
     );
     history.controller!.jumpTo(0);
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('Copy message'));
+    await tester.pump();
     await tester.tap(find.byTooltip('Copy message'));
     await settle(tester);
     expect(copied.last, source);
@@ -1450,11 +1457,12 @@ void main() {
       await tester.pumpWidget(panel(f, policy: access, scale: 1.25));
       await settle(tester);
       expect(find.text('Read project files'), findsOneWidget);
-      expect(find.text('Running · 2 events'), findsOneWidget);
+      expect(find.text('Running'), findsOneWidget);
       expect(find.text('Reported status history'), findsNothing);
       await tester.tap(find.text('Read project files'));
       await tester.pumpAndSettle();
       expect(find.text('Reported status history'), findsOneWidget);
+      expect(find.text('Running · 2 events'), findsOneWidget);
       expect(find.text('• Queued'), findsOneWidget);
       expect(find.text('• Running'), findsOneWidget);
       f.toolEvents.add(tool('tool_call_update', 'completed'));
@@ -1617,6 +1625,7 @@ void main() {
         const ValueKey('management-agent-input-$secondSession'),
       );
       await tester.enterText(input, 'Second draft');
+      await tester.pump();
       final send = find.byWidgetPredicate(
         (widget) => widget is IconButton && widget.tooltip == 'Send',
       );
@@ -2512,6 +2521,7 @@ void main() {
         find.byKey(const ValueKey('management-agent-input-$session')),
         'Check settings',
       );
+      await tester.pump();
       await tester.tap(find.byTooltip('Send'));
       await settle(tester);
       final prompts = f.requests
@@ -2549,6 +2559,7 @@ void main() {
       find.byKey(const ValueKey('management-agent-input-$session')),
       'Start automatically',
     );
+    await tester.pump();
     // The simulated Host returns the exact start generation; its subsequent
     // status is not ready until the Agent finishes starting.
     await tester.tap(find.byTooltip('Send'));

@@ -112,6 +112,7 @@ struct State {
     mcp_token: Option<zeroize::Zeroizing<String>>,
     mcp_discovered: bool,
     turn: Option<String>,
+    turn_started: Option<tokio::time::Instant>,
     error: Option<String>,
     stage: &'static str,
     remote_error_code: Option<i64>,
@@ -144,6 +145,7 @@ impl State {
             mcp_token: None,
             mcp_discovered: false,
             turn: None,
+            turn_started: None,
             error: None,
             stage: "adapterInitialize",
             remote_error_code: None,
@@ -191,6 +193,7 @@ impl State {
             "configChangePending": self.config_change_pending,
             "configChangeError": self.config_change_error,
             "loadSession": self.load_session, "turnId": self.turn,
+            "turnElapsedMs": self.turn_elapsed_ms(),
             "error": self.error, "failureStage": if self.phase == Phase::Failed { Some(self.stage) } else { None },
             "remoteErrorCode": self.remote_error_code, "shutdownOutcome": self.shutdown_outcome, "latestCursor": self.cursor,
             "firstCursor": self.events.front().map_or(self.cursor+1, |e| e.cursor),
@@ -226,6 +229,14 @@ impl State {
             "firstCursor":first,"nextCursor":next,"latestCursor":self.cursor,
             "hasMore":next < self.cursor}),
         )
+    }
+
+    /// Milliseconds the current turn has run. A duration, so clients on other
+    /// machines need no clock agreement.
+    fn turn_elapsed_ms(&self) -> Option<u64> {
+        self.turn.as_ref()?;
+        let started = self.turn_started?;
+        Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64)
     }
 
     fn finish_turn(&mut self) {
@@ -961,6 +972,7 @@ impl ManagementAgent {
             })
             .map_err(|_| ManagerError::Queue)?;
         s.turn = Some(turn.clone());
+        s.turn_started = Some(tokio::time::Instant::now());
         s.tool_reviews.clear();
         s.phase = Phase::Queued;
         s.actions.invalidate_pending();
@@ -1694,7 +1706,9 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         let mut s=state(shared);
                         let turn=s.turn.clone();
                         if stop_reason != "end_turn" { s.actions.invalidate_pending(); }
-                        s.push(json!({"kind":"promptFinished","turnId":turn,"stopReason":stop_reason}));
+                        let mut finished=json!({"kind":"promptFinished","turnId":turn,"stopReason":stop_reason});
+                        if let Some(elapsed)=s.turn_elapsed_ms() { finished["elapsedMs"]=json!(elapsed); }
+                        s.push(finished);
                         s.finish_turn();
                     }
                     AcpEvent::PromptRejected{code}=>{
@@ -2355,6 +2369,15 @@ mod tests {
         );
         let reply = manager.prompt(&generation, "hi".into()).unwrap();
         let turn = reply["turnId"].as_str().unwrap();
+        {
+            let run = manager.exact(&generation).unwrap();
+            let mut s = state(&run.shared);
+            assert!(s.status()["turnElapsedMs"].is_u64());
+            // Without a turn there is nothing to time, whatever ran before.
+            let turn = s.turn.take();
+            assert!(s.status()["turnElapsedMs"].is_null());
+            s.turn = turn;
+        }
         assert_eq!(
             manager.prompt(&generation, "duplicate".into()),
             Err(ManagerError::State)
