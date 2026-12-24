@@ -3,6 +3,7 @@ use super::*;
 use alera_gpui_desktop::management_bots::{
     exact_bot_workspace, list_bots, BotEdit, BotPresence, BotProfile, BotSession, BotSort,
 };
+use alera_gpui_desktop::management_bot_schedules::BotSchedule;
 use alera_gpui_desktop::management_runtime_bridge::ManagementRelay;
 
 pub(super) struct BotWorktreeNavigation(pub(super) PathBuf);
@@ -16,6 +17,12 @@ mod index;
 mod profile;
 #[path = "bots_menu.rs"]
 mod menu;
+#[path = "bots_agent_change.rs"]
+mod agent_change;
+#[path = "bots_schedule_editor.rs"]
+mod schedule_editor;
+#[path = "bots_schedules.rs"]
+mod schedules;
 #[path = "bots_sidebar.rs"]
 mod sidebar;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
@@ -41,12 +48,18 @@ pub(super) struct NativeBots {
     presence_polling: bool,
     last_presence: Option<Instant>,
     catalog: Option<RuntimeCatalog>,
-    can_import: bool,
+    schedules: Vec<BotSchedule>,
+    /// Counts jobs, so an answer from before one is not used after it.
+    jobs: u64,
     error: Option<&'static str>,
     editor: Option<BotEditor>,
     /// Bot and chat that get a worktree bookmark.
     picker: Option<(String, String)>,
     confirm: Option<BotQuestion>,
+    agent_change: Option<agent_change::AgentChange>,
+    /// The Bot whose schedules are listed.
+    schedules_of: Option<String>,
+    schedule_editor: Option<schedule_editor::ScheduleEditor>,
 }
 
 struct BotEditor {
@@ -62,6 +75,7 @@ struct BotEditor {
 enum BotQuestion {
     Delete(String),
     RemoveChat(String, String),
+    DeleteSchedule(String),
     /// Asked once for a Bot of an earlier version, before this command runs.
     SharePurpose(String, Box<BotCommand>),
 }
@@ -164,6 +178,12 @@ impl NativeManagementPanel {
             content = content.child(self.render_bot_editor(editor, locked, cx));
         } else if self.bots.picker.is_some() {
             content = content.child(self.render_worktree_picker(cx));
+        } else if let Some(change) = &self.bots.agent_change {
+            content = content.child(self.render_agent_change(change, locked, cx));
+        } else if let Some(editor) = &self.bots.schedule_editor {
+            content = content.child(self.render_schedule_editor(editor, locked, cx));
+        } else if let Some(bot) = &self.bots.schedules_of {
+            content = content.child(self.render_bot_schedules(bot, locked, cx));
         } else if let Some(bot) = selected {
             content = content.child(self.render_bot_profile(bot, cx));
         } else if self.bots.ready {
@@ -206,13 +226,6 @@ impl NativeManagementPanel {
                 );
             }
         }
-        if self.bots.can_import && self.bots.ready && self.bots.profiles.is_empty() {
-            content = content.child(
-                bot_button("bots-import", t("Import Classic Bots"), locked).on_click(
-                    cx.listener(|view, _, _, cx| view.edit_bot(BotEdit::ImportClassic, cx)),
-                ),
-            );
-        }
         div()
             .id("native-bots-pane")
             .flex_1()
@@ -232,8 +245,9 @@ impl NativeManagementPanel {
     ) -> impl IntoElement {
         let t = |source| bot_text(self.locale, source);
         let (title, text, yes, no) = match question {
-            BotQuestion::Delete(_) => ("Delete Bot", "The Bot is removed and the chats made for it are archived. Chats linked by an earlier version stay in Management Agent. No project files are deleted.", "Delete Bot", "Cancel"),
+            BotQuestion::Delete(_) => ("Delete Bot", "The Bot and its schedules are removed and the chats made for it are archived. Chats linked by an earlier version stay in Management Agent. No project files are deleted.", "Delete Bot", "Cancel"),
             BotQuestion::RemoveChat(..) => ("Remove Chat", "The chat is no longer shown under this Bot. It is archived if it was made for this Bot.", "Remove Chat", "Cancel"),
+            BotQuestion::DeleteSchedule(_) => ("Delete Schedule", "The task no longer runs on its own. Its chat stays.", "Delete Schedule", "Cancel"),
             BotQuestion::SharePurpose(..) => (
                 "Share the Purpose With Its Agent?",
                 "This Bot was saved when its purpose was only a local note. Bots now use it as their instructions.",
@@ -248,6 +262,12 @@ impl NativeManagementPanel {
         let name = match question {
             BotQuestion::Delete(id) => bot_field(id, |bot| &bot.name),
             BotQuestion::RemoveChat(_, chat) => self.bot_chat_title(chat),
+            BotQuestion::DeleteSchedule(id) => self
+                .bots
+                .schedules
+                .iter()
+                .find(|item| &item.id == id)
+                .map(|item| item.name.clone()),
             BotQuestion::SharePurpose(id, _) => bot_field(id, |bot| &bot.purpose),
         };
         let (accept, decline) = (question.clone(), question.clone());

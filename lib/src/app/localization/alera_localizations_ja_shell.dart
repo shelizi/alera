@@ -4,6 +4,15 @@ const Map<String, String> _japaneseShell = <String, String>{
   'Bots': 'Bots',
   'Loading Bots…': 'Bot を読み込み中…',
   'New Bot': 'Bot を追加',
+  'Schedules': 'スケジュール',
+  'Change Agent': 'エージェントを変更',
+  'The new Agent reads the earlier conversation before it answers. Its model and mode start from their defaults.': '新しいエージェントは以前の会話を読んでから返信します。モデルとモードは既定値から始まります。',
+  'Could not load Bots. Nothing was changed.': 'Bot を読み込めません。データは変更されていません。',
+  'The running Alera Host is older than this app. Restart Alera to use Bots.': '実行中の Alera Host がアプリより古いため、Bot を使うには Alera を再起動してください。',
+  'Could not change the Agent. Wait for its current reply, then try again.': 'エージェントを変更できません。現在の返信が終わってからやり直してください。',
+  'Could not save the schedule. Choose a valid time in the future.': 'スケジュールを保存できません。将来の有効な時刻を選んでください。',
+  'Could not delete the schedule.': 'スケジュールを削除できません。',
+  'Could not start the schedule. It may already be running.': '開始できません。すでに実行中の可能性があります。',
   'Edit Bot': 'Bot を編集',
   'Save Bot': 'Bot を保存',
   'Create Bot': 'Bot を作成',
@@ -34,8 +43,6 @@ const Map<String, String> _japaneseShell = <String, String>{
       'Bot は保存されましたが、チャットの準備ができていません。Bot を選択して再試行してください。',
   'Could not open the chat. Select the Bot to try again.':
       'チャットを開けませんでした。Bot を選択して再試行してください。',
-  'The purpose of this Bot could not be shared with its Agent. Restart Alera and open the Bot again.':
-      'この Bot の役割をエージェントに渡せませんでした。Alera を再起動して Bot を開き直してください。',
   'This Bot was removed.': 'この Bot は削除されました。',
   'This chat was removed.': 'このチャットは削除されました。',
   'Could not rename the chat.': 'チャットの名前を変更できませんでした。',
@@ -83,8 +90,6 @@ const Map<String, String> _japaneseShell = <String, String>{
   'Restore Bot': 'Bot を復元',
   'Bot Options': 'Bot オプション',
   'Show Archived': 'アーカイブ済みを表示',
-  'Could not load local Bots. No saved data was replaced.':
-      'ローカル Bot を読み込めませんでした。保存済みデータは変更されていません。',
   'Could not save the Bot.': 'Bot を保存できませんでした。',
   'Could not change the Bot archive state.': 'Bot のアーカイブ状態を変更できませんでした。',
   'Enable Word Wrap': '折り返しを有効にする',

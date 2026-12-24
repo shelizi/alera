@@ -11,7 +11,6 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
     onChatsRemoved: (ids) =>
         ref.read(managementBotTabsProvider.notifier).closeAll(ids),
   )..addListener(_openBotChat);
-  final _botsStore = ManagementBotsStore.localHost();
   final String _mcpWindowId = const Uuid().v4();
   StreamSubscription<RuntimeHostEvent>? _mcpUiSubscription;
   Timer? _mcpUiRegistrationRetry;
@@ -292,7 +291,6 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
                       crossAxisAlignment: .stretch,
                       children: <Widget>[
                         ProjectWorkbenchSidebar(
-                          botsStore: _botsStore,
                           botNavigation: _botNavigation,
                         ),
                         Expanded(

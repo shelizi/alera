@@ -7,12 +7,11 @@ import 'package:alera/src/design_system/forms/alera_text_field.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
-import 'package:alera/src/features/management_agent/application/management_bot_listing.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_navigation.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
-import 'package:alera/src/features/management_agent/application/management_bots_controller.dart';
-import 'package:alera/src/features/management_agent/application/management_bots_store.dart';
+import 'package:alera_management_ui/management_bots.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bot_avatar.dart';
+import 'package:alera/src/features/management_agent/presentation/management_bot_dialogs.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bot_editor_dialog.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bot_row.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bot_worktree_picker.dart';
@@ -26,14 +25,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 class ManagementBotsPane extends ConsumerWidget {
   const ManagementBotsPane({
     super.key,
-    required this.store,
     required this.navigation,
     required this.maxListHeight,
     this.worktrees = const [],
     this.isCurrentWorktree,
     this.onOpenWorktree,
   });
-  final ManagementBotsRepository store;
   final ManagementBotNavigation navigation;
   final double maxListHeight;
   final List<ManagementBotWorktreeChoice> worktrees;
@@ -46,7 +43,6 @@ class ManagementBotsPane extends ConsumerWidget {
     bool current() => identical(ref.read(runtimeHostClientProvider), host);
     return _ManagementBotsSection(
       key: ObjectKey(host),
-      store: store,
       client: ManagementAgentClient(host.runtimeRequest),
       maxListHeight: maxListHeight,
       worktrees: worktrees,
@@ -67,14 +63,22 @@ class ManagementBotsPane extends ConsumerWidget {
   }
 }
 
-enum _BotAction { newChat, edit, pin, unpin, archive, restore, delete }
+enum _BotAction {
+  newChat,
+  schedules,
+  edit,
+  pin,
+  unpin,
+  archive,
+  restore,
+  delete,
+}
 
-enum _ChatAction { rename, chooseWorktree, openWorktree, remove }
+enum _ChatAction { rename, changeAgent, chooseWorktree, openWorktree, remove }
 
 class _ManagementBotsSection extends StatefulWidget {
   const _ManagementBotsSection({
     super.key,
-    required this.store,
     required this.client,
     required this.maxListHeight,
     required this.worktrees,
@@ -85,7 +89,6 @@ class _ManagementBotsSection extends StatefulWidget {
     required this.onRemoved,
   });
 
-  final ManagementBotsRepository store;
   final ManagementAgentClient client;
   final double maxListHeight;
   final List<ManagementBotWorktreeChoice> worktrees;
@@ -103,7 +106,7 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
     with WidgetsBindingObserver {
   static const _presenceInterval = Duration(seconds: 4);
 
-  late final _controller = ManagementBotsController(widget.store, widget.client)
+  late final _controller = ManagementBotsController(widget.client)
     ..addListener(_changed);
   Timer? _presence;
   bool _expanded = true;
@@ -282,6 +285,16 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
       case _BotAction.newChat:
         if (!await _settlePurpose(bot)) return;
         _show(bot.id, await _controller.newChat(bot.id));
+      case _BotAction.schedules:
+        if (!await _settlePurpose(bot)) return;
+        _controller.clearError();
+        if (!mounted) return;
+        final chat = await showManagementBotSchedules(
+          context,
+          _controller,
+          bot,
+        );
+        if (chat != null) await _openChat(bot, chat);
       case _BotAction.edit:
         await _editBot(original: bot);
       case _BotAction.pin || _BotAction.unpin:
@@ -317,6 +330,13 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
               _RenameChatDialog(title: _controller.chats[chat]?.title ?? ''),
         );
         if (title != null) await _controller.renameChat(chat, title);
+      case _ChatAction.changeAgent:
+        final agent = await showManagementAgentChoice(
+          context,
+          current: _controller.chats[chat]?.provider,
+          load: _controller.availableProviders,
+        );
+        if (agent != null) await _controller.switchAgent(chat, agent);
       case _ChatAction.chooseWorktree:
         final choice = await showDialog<ManagementBotWorktreeSelection>(
           context: context,
@@ -387,6 +407,12 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
             enabled: true,
           ),
           (
+            value: _BotAction.schedules,
+            label: 'Schedules',
+            icon: Icons.schedule,
+            enabled: true,
+          ),
+          (
             value: _BotAction.edit,
             label: 'Edit Bot',
             icon: AleraIcons.edit,
@@ -445,7 +471,8 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
   /// more than one, or when the user may need the actions of Home.
   Iterable<Widget> _chatRows(ManagementBot bot) sync* {
     if (bot.id != _selectedBot || bot.archived) return;
-    for (final (index, id) in bot.sessionIds.indexed) {
+    for (final id in bot.sessionIds) {
+      final home = id == bot.homeSessionId;
       final chat = _controller.chats[id];
       final target = bot.worktreesBySession[id];
       final place = target == null
@@ -456,11 +483,11 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
         key: ValueKey('management-bot-session-$id'),
         indent: AleraTokens.space20,
         leading: Icon(
-          index == 0 ? Icons.home_outlined : Icons.chat_bubble_outline,
+          home ? Icons.home_outlined : Icons.chat_bubble_outline,
           size: AleraTokens.iconMd,
           color: AleraTokens.foregroundMuted,
         ),
-        title: index == 0
+        title: home
             ? context.tr('Home Chat')
             : title.isEmpty || title == 'New session'
             ? context.tr('New Chat')
@@ -479,7 +506,13 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
             value: _ChatAction.rename,
             label: 'Rename Chat',
             icon: AleraIcons.edit,
-            enabled: chat != null && index != 0,
+            enabled: chat != null && !home,
+          ),
+          (
+            value: _ChatAction.changeAgent,
+            label: 'Change Agent',
+            icon: AleraIcons.agent,
+            enabled: chat != null,
           ),
           (
             value: _ChatAction.chooseWorktree,

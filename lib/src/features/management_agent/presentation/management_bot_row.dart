@@ -3,7 +3,7 @@ import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/buttons/alera_icon_button.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/design_system/menus/alera_dropdown_entry.dart';
-import 'package:alera/src/features/management_agent/application/management_bot_listing.dart';
+import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:flutter/material.dart';
 
 typedef ManagementBotAction<T> = ({

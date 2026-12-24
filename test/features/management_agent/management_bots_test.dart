@@ -1,10 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:alera/src/features/management_agent/application/management_bot_listing.dart';
+import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_navigation.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
-import 'package:alera/src/features/management_agent/application/management_bots_store.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bots_pane.dart';
 import 'package:alera/src/features/projects/domain/project.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
@@ -31,14 +29,15 @@ const bot = ManagementBot(
   sharesPurpose: true,
 );
 
-final class _MemoryStore implements ManagementBotsRepository {
+final class _MemoryStore {
   List<ManagementBot> bots = [bot];
-  @override
-  Future<List<ManagementBot>> load() async => bots;
-  @override
-  Future<void> save(List<ManagementBot> bots) async {
-    this.bots = List.of(bots);
-  }
+  List<Map<String, Object?>> schedules = [];
+  int revision = 1;
+  Map<String, Object?> get document => {
+    'revision': revision,
+    'bots': [for (final bot in bots) jsonDecode(jsonEncode(bot.toJson()))],
+    'schedules': schedules,
+  };
 }
 
 final class _Host implements RuntimeHostClient {
@@ -56,7 +55,9 @@ final class _Host implements RuntimeHostClient {
   final live = <String, Map<String, Object?>>{};
   List<String> providers = ['codex', 'claude'];
   bool failNextCreate = false;
-  bool knowsInstructions = true;
+  _MemoryStore store = _MemoryStore();
+  bool olderThanApp = false;
+  void Function()? beforeSave;
   String? defaultProvider;
 
   Iterable<Map<String, Object?>> calls(String method) => requests
@@ -94,10 +95,41 @@ final class _Host implements RuntimeHostClient {
             'defaultProvider': defaultProvider,
           },
         };
-      case 'managementAgent.setSessionInstructions':
-        if (!knowsInstructions) throw StateError('Unknown request');
-        return {'saved': true};
-      case 'managementAgent.createSession':
+      case 'managementAgent.bots':
+        if (olderThanApp) {
+          throw StateError('Unknown management agent request.');
+        }
+        return store.document;
+      case 'managementAgent.saveBots':
+        beforeSave?.call();
+        beforeSave = null;
+        if (payload['expectedRevision'] != store.revision) {
+          throw StateError('Bots changed elsewhere. Refresh before retrying.');
+        }
+        store
+          ..revision += 1
+          ..bots = [
+            for (final row in payload['bots']! as List)
+              ManagementBot.fromJson(row),
+          ];
+        return store.document;
+      case 'managementAgent.saveBotSchedule':
+        store.schedules
+          ..removeWhere((row) => row['id'] == payload['id'])
+          ..add({...payload, 'nextRunAt': '2027-01-01T01:00:00Z'});
+        return store.document;
+      case 'managementAgent.deleteBotSchedule':
+        store.schedules.removeWhere((row) => row['id'] == payload['id']);
+        return store.document;
+      case 'managementAgent.switchAgent':
+        final record = records.firstWhere(
+          (row) => row['id'] == payload['managementSessionId'],
+        );
+        record
+          ..['provider'] = payload['provider']
+          ..['revision'] = (record['revision']! as int) + 1;
+        return _row(record);
+      case 'managementAgent.createBotSession':
         if (failNextCreate) {
           failNextCreate = false;
           throw StateError('Simulated create timeout');
@@ -105,7 +137,9 @@ final class _Host implements RuntimeHostClient {
         records.add({
           'id': payload['managementSessionId'],
           'provider': payload['provider'],
-          'title': payload['title'],
+          'title':
+              payload['title'] ??
+              store.bots.firstWhere((bot) => bot.id == payload['botId']).name,
           'revision': 0,
         });
         return _row(records.last);
@@ -177,6 +211,7 @@ Future<void> _pumpSection(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   addTearDown(navigation.dispose);
+  host.store = store;
   final available = worktrees ?? () => const [];
   await tester.pumpWidget(
     ProviderScope(
@@ -188,7 +223,6 @@ Future<void> _pumpSection(
             child: SizedBox(
               width: 300,
               child: ManagementBotsPane(
-                store: store,
                 navigation: navigation,
                 maxListHeight: 500,
                 worktrees: available(),
@@ -242,10 +276,7 @@ void main() {
           home: Scaffold(
             body: Align(
               alignment: Alignment.topLeft,
-              child: ProjectWorkbenchSidebar(
-                botsStore: _MemoryStore(),
-                botNavigation: navigation,
-              ),
+              child: ProjectWorkbenchSidebar(botNavigation: navigation),
             ),
           ),
         ),
@@ -305,17 +336,10 @@ void main() {
     final chat = created.sessionIds.single;
     expect([oldId, otherId], isNot(contains(chat)));
     expect(navigation.value?.sessionId, chat);
-    expect(host.calls('createSession').single, {
+    expect(host.calls('createBotSession').single, {
+      'botId': created.id,
       'managementSessionId': chat,
       'provider': 'claude',
-      'title': 'Scout',
-      'mcpEnabled': true,
-    });
-    expect(host.calls('setSessionInstructions').single, {
-      'managementSessionId': chat,
-      'botId': created.id,
-      'name': 'Scout',
-      'purpose': 'Watch CI',
     });
     expect(host.calls('startSession'), isEmpty);
     expect(find.text('Home Chat'), findsOneWidget);
@@ -348,7 +372,7 @@ void main() {
     expect(navigation.value?.sessionId, saved.sessionIds.single);
     expect(store.bots.single.sessionIds, saved.sessionIds);
     expect(
-      host.calls('createSession').map((call) => call['managementSessionId']),
+      host.calls('createBotSession').map((call) => call['managementSessionId']),
       [saved.sessionIds.single, saved.sessionIds.single],
     );
     expect(find.textContaining('its chat is not ready yet'), findsNothing);
@@ -405,16 +429,15 @@ void main() {
     await tester.tap(_botRow);
     await tester.pumpAndSettle();
     expect(find.text('My private note'), findsOneWidget);
-    expect(host.calls('setSessionInstructions'), isEmpty);
+    expect(host.calls('saveBots'), isEmpty);
     await tester.tap(find.text('Keep Private'));
     await tester.pumpAndSettle();
     expect(navigation.value?.sessionId, otherId);
-    expect(host.calls('setSessionInstructions').single['purpose'], '');
     expect(store.bots.single.sharesPurpose, isFalse);
 
     // The default Agent wins over the alphabetical first one.
     await _menu(tester, _botRow, 'New Chat');
-    expect(host.calls('createSession').single['provider'], 'codex');
+    expect(host.calls('createBotSession').single['provider'], 'codex');
     final chat = store.bots.single.ownSessionIds.single;
 
     await _menu(tester, _botRow, 'Delete Bot');
@@ -453,16 +476,88 @@ void main() {
     expect(store.bots.single.sessionIds, [oldId]);
   });
 
-  testWidgets('an older Host still opens the chat and explains the limit', (
+  testWidgets('an older Host is explained instead of losing Bots', (
     tester,
   ) async {
-    final host = _Host()..knowsInstructions = false;
+    final host = _Host()..olderThanApp = true;
+    await _pumpSection(tester, host, _MemoryStore(), ManagementBotNavigation());
+    expect(find.textContaining('older than this app'), findsOneWidget);
+    expect(host.calls('saveBots'), isEmpty);
+  });
+
+  testWidgets('a change made elsewhere is kept when both save', (tester) async {
+    final host = _Host();
+    final store = _MemoryStore();
+    await _pumpSection(tester, host, store, ManagementBotNavigation());
+    host.beforeSave = () => store
+      ..revision += 1
+      ..bots = [store.bots.single.copyWith(name: 'Renamed on the phone')];
+    await _menu(tester, _botRow, 'Archive Bot');
+    expect(store.bots.single.name, 'Renamed on the phone');
+    expect(store.bots.single.archived, isTrue);
+    expect(host.calls('saveBots'), hasLength(2));
+  });
+
+  testWidgets('a schedule can be added and deleted from the Bot menu', (
+    tester,
+  ) async {
+    final host = _Host();
+    final store = _MemoryStore();
+    await _pumpSection(tester, host, store, ManagementBotNavigation());
+    await _menu(tester, _botRow, 'Schedules');
+    if (find.text('Keep Private').evaluate().isNotEmpty) {
+      await tester.tap(find.text('Keep Private'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byKey(const Key('management-bot-schedule-new')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('management-bot-schedule-name')),
+      'Morning check',
+    );
+    await tester.enterText(
+      find.byKey(const Key('management-bot-schedule-task')),
+      'Summarize open work.',
+    );
+    await tester.pump();
+    final save = find.byKey(const Key('management-bot-schedule-save'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    final sent = host.calls('saveBotSchedule').single;
+    expect(sent['botId'], bot.id);
+    expect(sent['schedule'], {
+      'recurring': {'cron': '0 9 * * *', 'timezone': ''},
+    });
+    expect(find.text('Morning check'), findsOneWidget);
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(host.calls('deleteBotSchedule'), isEmpty);
+    await tester.tap(find.text('Delete Schedule'));
+    await tester.pumpAndSettle();
+    expect(store.schedules, isEmpty);
+  });
+
+  testWidgets('a chat continues with another Agent', (tester) async {
+    final host = _Host();
+    final store = _MemoryStore();
     final navigation = ManagementBotNavigation();
-    await _pumpSection(tester, host, _MemoryStore(), navigation);
+    await _pumpSection(tester, host, store, navigation);
     await tester.tap(_botRow);
     await tester.pumpAndSettle();
-    expect(navigation.value?.sessionId, oldId);
-    expect(find.textContaining('could not be shared'), findsOneWidget);
+    final current = host.records.firstWhere((row) => row['id'] == oldId);
+    final next = current['provider'] == 'codex' ? 'claude' : 'codex';
+    await _menu(
+      tester,
+      find.byKey(const ValueKey('management-bot-session-$oldId')),
+      'Change Agent',
+    );
+    await tester.tap(find.byKey(ValueKey('management-agent-choice-$next')));
+    await tester.pumpAndSettle();
+    final call = host.calls('switchAgent').single;
+    expect(call['managementSessionId'], oldId);
+    expect(call['provider'], next);
+    expect(navigation.value?.sessionId, oldId, reason: 'The chat is kept.');
   });
 
   testWidgets('a worktree bookmark opens the exact worktree or stops', (
@@ -549,7 +644,7 @@ void main() {
     () {
       final a = _first;
       final b = _second;
-      final target = ManagementBotWorktree.fromWorkspace(b.workspace);
+      final target = managementBotWorktreeOf(b.workspace);
       final state = WorkbenchState(
         bootstrapped: true,
         projects: [a.project, b.project],
@@ -613,7 +708,7 @@ void main() {
   test(
     'existing v1 profiles load without bookmarks and reject unattached targets',
     () {
-      final target = ManagementBotWorktree.fromWorkspace(_second.workspace);
+      final target = managementBotWorktreeOf(_second.workspace);
       expect(ManagementBot.fromJson(bot.toJson()).worktreesBySession, isEmpty);
       final raw = {
         ...bot.toJson(),
@@ -632,48 +727,28 @@ void main() {
     },
   );
 
-  test(
-    'local metadata survives reopen and archive, isolated per Host',
-    () async {
-      final temp = await Directory.systemTemp.createTemp('alera-bots-test');
-      addTearDown(() => temp.delete(recursive: true));
-      final hostA = Directory('${temp.path}/a');
-      final hostB = Directory('${temp.path}/b');
-      final store = ManagementBotsStore(() async => hostA);
-      expect(await store.load(), isEmpty);
-      final target = ManagementBotWorktree.fromWorkspace(_second.workspace);
-      final saved = bot.copyWith(worktreesBySession: {oldId: target});
-      await store.save([saved]);
-      final reopened = ManagementBotsStore(() async => hostA);
-      expect((await reopened.load()).single.toJson(), saved.toJson());
-      expect(
-        (await reopened.load()).single.worktreesBySession[oldId]!.matches(
-          _second.workspace,
-        ),
-        isTrue,
-      );
-      final archived = saved.copyWith(archived: true, purpose: 'Changed');
-      await reopened.save([archived]);
-      expect((await store.load()).single.toJson(), archived.toJson());
-      expect(await ManagementBotsStore(() async => hostB).load(), isEmpty);
-    },
-  );
-
-  test('the same Host conversation cannot be linked to two Bots', () {
-    const duplicate = ManagementBot(
-      id: '00000000-0000-4000-8000-000000000002',
-      name: 'Other Bot',
-      purpose: '',
-      sessionIds: [oldId],
-    );
-    expect(
-      () => ManagementBotsStore.decode(
-        jsonEncode({
-          'version': 1,
-          'bots': [bot.toJson(), duplicate.toJson()],
-        }),
-      ),
-      throwsFormatException,
-    );
+  test('timings round trip and unknown ones keep their cron text', () {
+    for (final (cron, frequency) in [
+      ('5 * * * *', ManagementBotFrequency.hourly),
+      ('30 8 * * *', ManagementBotFrequency.daily),
+      ('30 8 * * 1-5', ManagementBotFrequency.weekdays),
+      ('30 8 * * 0', ManagementBotFrequency.weekly),
+      ('30 8 * * 3', ManagementBotFrequency.weekly),
+      ('*/10 8 1 * *', ManagementBotFrequency.custom),
+      ('0 * * * 1-5', ManagementBotFrequency.custom),
+    ]) {
+      final json = {
+        'recurring': {'cron': cron, 'timezone': 'Asia/Taipei'},
+      };
+      final timing = ManagementBotTiming.fromJson(json);
+      expect(timing.frequency, frequency, reason: cron);
+      expect(timing.toJson(), json);
+    }
+    final once = ManagementBotTiming.fromJson({
+      'oneTime': {'at': '2027-01-02T03:04:00.000Z', 'timezone': ''},
+    });
+    expect(once.toJson(), {
+      'oneTime': {'at': '2027-01-02T03:04:00.000Z', 'timezone': ''},
+    });
   });
 }

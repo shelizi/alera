@@ -1,9 +1,6 @@
 import 'dart:async';
 
-import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
-import 'package:alera/src/features/management_agent/application/management_bot_listing.dart';
-import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
-import 'package:alera/src/features/management_agent/application/management_bots_store.dart';
+import 'package:alera_management/alera_management.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
@@ -14,18 +11,17 @@ typedef ManagementBotDraft = ({
   String? provider,
 });
 
-/// Owns local Bot profiles and the conversations that belong to them. Agent
+/// Edits the Bots on the Host and the conversations that belong to them. Agent
 /// processes are never managed here: the Host opens them for a message and
 /// closes them again when idle.
 class ManagementBotsController extends ChangeNotifier {
-  ManagementBotsController(this._store, this._client);
+  ManagementBotsController(this._client);
 
   static const maxBots = 100;
 
-  final ManagementBotsRepository _store;
   final ManagementAgentClient _client;
 
-  List<ManagementBot> _bots = const [];
+  ManagementBots _saved = const ManagementBots();
   Map<String, ManagementBotChat> _chats = const {};
   bool _loaded = false;
   bool _verified = false;
@@ -35,7 +31,12 @@ class ManagementBotsController extends ChangeNotifier {
   String? _error;
   Future<void> _tail = Future.value();
 
+  List<ManagementBot> get _bots => _saved.bots;
   List<ManagementBot> get bots => _bots;
+  List<ManagementBotSchedule> schedulesOf(String bot) => [
+    for (final item in _saved.schedules)
+      if (item.botId == bot) item,
+  ];
   Map<String, ManagementBotChat> get chats => _chats;
   bool get loaded => _loaded;
   String? get error => _error;
@@ -89,21 +90,36 @@ class ManagementBotsController extends ChangeNotifier {
 
   Future<void> load() => _serial(() async {
     if (!_loaded) {
-      _bots = await _store.load();
+      try {
+        _saved = await _client.bots();
+      } catch (error) {
+        if ('$error'.contains('Unknown management')) {
+          throw const ManagementBotProblem(
+            'The running Alera Host is older than this app. Restart Alera to use Bots.',
+          );
+        }
+        rethrow;
+      }
       _loaded = true;
       _notify();
     }
     await refresh();
-  }, 'Could not load local Bots. No saved data was replaced.');
+  }, 'Could not load Bots. Nothing was changed.');
 
   /// Updates presence only. A Host that is briefly unreachable leaves the
   /// last known rows in place instead of raising an error on a timer.
   Future<void> refresh() async {
     if (_refreshing || !_loaded || _disposed) return;
-    if (_bots.every((bot) => bot.sessionIds.isEmpty)) return;
     _refreshing = true;
     try {
-      await _readChats();
+      final tail = _tail;
+      final latest = await _client.bots();
+      // An edit that started meanwhile already has something newer.
+      if (identical(tail, _tail) && latest.revision >= _saved.revision) {
+        _saved = latest;
+        _notify();
+      }
+      if (_bots.any((bot) => bot.sessionIds.isNotEmpty)) await _readChats();
     } catch (_) {
       _verified = false;
     } finally {
@@ -130,15 +146,34 @@ class ManagementBotsController extends ChangeNotifier {
     orElse: () => throw const ManagementBotProblem('This Bot was removed.'),
   );
 
-  Future<void> _save(List<ManagementBot> next) async {
-    await _store.save(next);
-    _bots = List.unmodifiable(next);
+  /// Applies one change. When another app saved first, the change is applied
+  /// once more to its result instead of overwriting it.
+  Future<void> _save(
+    List<ManagementBot> Function(List<ManagementBot> bots) change,
+  ) async {
+    try {
+      _saved = await _client.saveBots(_saved.revision, change(_bots));
+    } catch (error) {
+      final text = '$error';
+      if (!text.contains('Bots changed elsewhere') &&
+          !text.contains('management_bots_revision_conflict')) {
+        rethrow;
+      }
+      _saved = await _client.bots();
+      _saved = await _client.saveBots(_saved.revision, change(_bots));
+    }
     _notify();
   }
 
-  Future<ManagementBot> _update(ManagementBot bot) async {
-    await _save([for (final item in _bots) item.id == bot.id ? bot : item]);
-    return bot;
+  Future<ManagementBot> _update(
+    String id,
+    ManagementBot Function(ManagementBot bot) change,
+  ) async {
+    await _save((bots) {
+      _find(id);
+      return [for (final bot in bots) bot.id == id ? change(bot) : bot];
+    });
+    return _find(id);
   }
 
   /// The default Agent of the user comes first when it can be used.
@@ -170,7 +205,7 @@ class ManagementBotsController extends ChangeNotifier {
         ownSessionIds: [home],
         sharesPurpose: true,
       );
-      await _save([bot, ..._bots]);
+      await _save((bots) => [bot, ...bots]);
       return _prepareChat(bot, bot.sessionIds.first);
     },
     'The Bot was saved, but its chat is not ready yet. Select the Bot to try again.',
@@ -178,8 +213,9 @@ class ManagementBotsController extends ChangeNotifier {
 
   Future<bool> edit(String id, ManagementBotDraft draft) async =>
       await _serial(() async {
-        final bot = await _update(
-          _find(id).copyWith(
+        await _update(
+          id,
+          (bot) => bot.copyWith(
             name: draft.name.trim(),
             purpose: draft.purpose.trim(),
             avatar: draft.avatar,
@@ -187,9 +223,6 @@ class ManagementBotsController extends ChangeNotifier {
             sharesPurpose: true,
           ),
         );
-        for (final chat in bot.sessionIds) {
-          if (_chats.containsKey(chat)) await _instruct(bot, chat);
-        }
         return true;
       }, 'Could not save the Bot.') ??
       false;
@@ -200,11 +233,9 @@ class ManagementBotsController extends ChangeNotifier {
       var bot = _find(id);
       if (bot.sessionIds.isEmpty) {
         final home = const Uuid().v4();
-        bot = await _update(
-          bot.copyWith(sessionIds: [home], ownSessionIds: [home]),
-        );
+        bot = await _update(id, (bot) => _withChat(bot, home));
       }
-      return _prepareChat(bot, bot.sessionIds.first);
+      return _prepareChat(bot, bot.homeSessionId!);
     },
     'Could not open the chat. Select the Bot to try again.',
     botId: id,
@@ -218,19 +249,19 @@ class ManagementBotsController extends ChangeNotifier {
 
   Future<String?> newChat(String id) => _serial(
     () async {
-      final bot = _find(id);
       final chat = const Uuid().v4();
-      final next = await _update(
-        bot.copyWith(
-          sessionIds: [...bot.sessionIds, chat],
-          ownSessionIds: [...bot.ownSessionIds, chat],
-        ),
-      );
+      final next = await _update(id, (bot) => _withChat(bot, chat));
       return _prepareChat(next, chat, title: 'New session');
     },
     'Could not open the chat. Select the Bot to try again.',
     botId: id,
   );
+
+  static ManagementBot _withChat(ManagementBot bot, String chat) =>
+      bot.copyWith(
+        sessionIds: [...bot.sessionIds, chat],
+        ownSessionIds: [...bot.ownSessionIds, chat],
+      );
 
   /// Returns the exact conversation, never a substitute. A reserved ID that
   /// the Host has not seen is created under that same ID.
@@ -246,12 +277,11 @@ class ManagementBotsController extends ChangeNotifier {
     final known = _chats[id];
     if (known == null) {
       final provider = await _providerFor(bot);
-      final values = await _preferences();
-      final result = await _client.createSession(
+      final result = await _client.createBotSession(
         id: id,
+        botId: bot.id,
         provider: provider,
-        title: title ?? bot.name,
-        mcpEnabled: values['mcpEnabled'] != false,
+        title: title,
       );
       final created = ManagementBotChat.fromRow(result);
       if (created?.id != id) {
@@ -262,7 +292,6 @@ class ManagementBotsController extends ChangeNotifier {
     } else if (known.archived && !bot.archived) {
       await _setChat(known, archived: false);
     }
-    await _instruct(bot, id);
     return id;
   }
 
@@ -288,20 +317,6 @@ class ManagementBotsController extends ChangeNotifier {
       );
     }
     return available.first;
-  }
-
-  /// A Host older than this app has no instructions. The chat still works.
-  Future<void> _instruct(ManagementBot bot, String id) async {
-    try {
-      await _client.setInstructions(
-        id: id,
-        botId: bot.id,
-        name: bot.name,
-        purpose: bot.sharedPurpose,
-      );
-    } catch (_) {
-      _error = 'The purpose of this Bot could not be shared with its Agent. Restart Alera and open the Bot again.';
-    }
   }
 
   Future<void> _setChat(
@@ -339,7 +354,8 @@ class ManagementBotsController extends ChangeNotifier {
     await _readChats();
     await _archiveOnHost(bot, [chat]);
     await _update(
-      bot.copyWith(
+      id,
+      (bot) => bot.copyWith(
         sessionIds: [...bot.sessionIds]..remove(chat),
         ownSessionIds: [...bot.ownSessionIds]..remove(chat),
         worktreesBySession: {...bot.worktreesBySession}..remove(chat),
@@ -362,10 +378,12 @@ class ManagementBotsController extends ChangeNotifier {
       final bot = _find(id);
       if (bot.sessionIds.isNotEmpty) await _readChats();
       await _archiveOnHost(bot, bot.sessionIds);
-      await _save([
-        for (final item in _bots)
-          if (item.id != id) item,
-      ]);
+      await _save(
+        (bots) => [
+          for (final item in bots)
+            if (item.id != id) item,
+        ],
+      );
     },
     'Could not delete the Bot. Wait for its current reply, then try again.',
     botId: id,
@@ -373,32 +391,34 @@ class ManagementBotsController extends ChangeNotifier {
 
   Future<void> setArchived(String id, {required bool archived}) =>
       _serial(() async {
-        await _update(_find(id).copyWith(archived: archived));
+        await _update(id, (bot) => bot.copyWith(archived: archived));
       }, 'Could not change the Bot archive state.');
 
   /// Answers the one-time question for a Bot saved by an earlier version.
   Future<void> setSharesPurpose(String id, {required bool shares}) =>
       _serial(() async {
-        await _update(_find(id).copyWith(sharesPurpose: shares));
+        await _update(id, (bot) => bot.copyWith(sharesPurpose: shares));
       }, 'Could not save the Bot.');
 
   Future<void> setPinned(String id, {required bool pinned}) =>
       _serial(() async {
-        await _update(_find(id).copyWith(pinned: pinned));
+        await _update(id, (bot) => bot.copyWith(pinned: pinned));
       }, 'Could not save the Bot.');
 
   /// Moves a Bot directly before [target], or last when it is null.
   Future<void> reorder(String id, String? target) => _serial(() async {
     if (id == target) return;
     final moved = _find(id);
-    final next = [
-      for (final bot in _bots)
-        if (bot.id != id) bot,
-    ];
-    final index = target == null
-        ? next.length
-        : next.indexWhere((bot) => bot.id == target);
-    await _save(next..insert(index < 0 ? next.length : index, moved));
+    await _save((bots) {
+      final next = [
+        for (final bot in bots)
+          if (bot.id != id) bot,
+      ];
+      final index = target == null
+          ? next.length
+          : next.indexWhere((bot) => bot.id == target);
+      return next..insert(index < 0 ? next.length : index, moved);
+    });
   }, 'Could not save the Bot.');
 
   Future<void> setWorktree(
@@ -406,15 +426,70 @@ class ManagementBotsController extends ChangeNotifier {
     String chat,
     ManagementBotWorktree? target,
   ) => _serial(() async {
-    final bot = _find(id);
-    final targets = {...bot.worktreesBySession};
-    if (target == null) {
-      targets.remove(chat);
-    } else {
-      targets[chat] = target;
-    }
-    await _update(bot.copyWith(worktreesBySession: targets));
+    await _update(id, (bot) {
+      final targets = {...bot.worktreesBySession};
+      if (target == null) {
+        targets.remove(chat);
+      } else {
+        targets[chat] = target;
+      }
+      return bot.copyWith(worktreesBySession: targets);
+    });
   }, 'Could not save the worktree destination.');
+
+  /// Continues the chat with another Agent, which reads what was said so far.
+  Future<bool> switchAgent(String chat, String provider) async =>
+      await _serial(
+        () async {
+          await _readChats();
+          final known = _chats[chat];
+          if (known == null) {
+            throw const ManagementBotProblem('This chat was removed.');
+          }
+          final updated = ManagementBotChat.fromRow(
+            await _client.switchAgent(
+              id: chat,
+              revision: known.revision,
+              provider: provider,
+            ),
+          );
+          if (updated?.id != chat) {
+            throw const FormatException(
+              'Management session identity mismatch.',
+            );
+          }
+          _chats = {..._chats, chat: updated!};
+          return true;
+        },
+        'Could not change the Agent. Wait for its current reply, then try again.',
+      ) ??
+      false;
+
+  Future<bool> _schedule(
+    Future<ManagementBots> Function() action,
+    String failure,
+  ) async =>
+      await _serial(() async {
+        _saved = await action();
+        return true;
+      }, failure) ??
+      false;
+
+  Future<bool> saveSchedule(ManagementBotSchedule item, {bool? enabled}) =>
+      _schedule(
+        () => _client.saveBotSchedule(item, enabled: enabled),
+        'Could not save the schedule. Choose a valid time in the future.',
+      );
+
+  Future<bool> deleteSchedule(String id) => _schedule(
+    () => _client.deleteBotSchedule(id),
+    'Could not delete the schedule.',
+  );
+
+  Future<bool> runSchedule(String id) => _schedule(
+    () => _client.runBotSchedule(id),
+    'Could not start the schedule. It may already be running.',
+  );
 
   void report(String message) {
     _error = message;

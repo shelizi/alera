@@ -1,15 +1,15 @@
-//! Local Bot groupings. The Runtime Host remains the sole session owner.
+//! Bots as this app edits them. The Runtime Host owns the list and the chats.
+use crate::management_bot_chats::Request;
+use crate::management_bot_schedules::BotSchedule;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::collections::{BTreeMap, HashSet};
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, ErrorKind, Read, Write};
-use std::path::{Path, PathBuf};
+use std::io::{self, ErrorKind};
 use uuid::Uuid;
 
-const MAX_BYTES: usize = 262_144;
-const MAX_BOTS: usize = 100;
-const GPUI_FILE: &str = "management-bots-gpui-v1.json";
-const CLASSIC_FILE: &str = "management-bots-v1.json";
+const MAX_BOTS: usize = 200;
+/// How often one edit is repeated on a list that changed elsewhere.
+const MAX_ATTEMPTS: usize = 4;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,16 +50,17 @@ pub struct BotProfile {
     pub shares_purpose: Option<bool>,
 }
 
-#[derive(Clone)]
-pub struct BotStore {
-    directory: PathBuf,
+/// Everything the Host keeps about Bots.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotDocument {
+    pub revision: u64,
+    pub bots: Vec<BotProfile>,
+    #[serde(default)]
+    pub schedules: Vec<BotSchedule>,
 }
 
-#[derive(Serialize, Deserialize)]
-struct Document {
-    version: u32,
-    bots: Vec<BotProfile>,
-}
+pub struct BotStore<'a>(pub Request<'a>);
 
 #[derive(Clone)]
 pub enum BotEdit {
@@ -98,7 +99,6 @@ pub enum BotEdit {
         session: String,
         target: Option<BotWorktree>,
     },
-    ImportClassic,
 }
 
 pub fn valid_session_id(id: &str) -> bool {
@@ -106,7 +106,7 @@ pub fn valid_session_id(id: &str) -> bool {
 }
 
 fn invalid() -> io::Error {
-    io::Error::new(ErrorKind::InvalidData, "Invalid local Bot metadata")
+    io::Error::new(ErrorKind::InvalidData, "Invalid Bots")
 }
 
 fn validate(profiles: &[BotProfile]) -> io::Result<()> {
@@ -149,56 +149,56 @@ fn validate(profiles: &[BotProfile]) -> io::Result<()> {
     Ok(())
 }
 
-fn read(path: &Path) -> io::Result<Vec<BotProfile>> {
-    let file = match File::open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(error),
-    };
-    let mut data = Vec::new();
-    file.take((MAX_BYTES + 1) as u64).read_to_end(&mut data)?;
-    if data.len() > MAX_BYTES {
-        return Err(invalid());
+impl BotDocument {
+    pub fn read(value: serde_json::Value) -> io::Result<Self> {
+        let document: Self = serde_json::from_value(value).map_err(|_| invalid())?;
+        validate(&document.bots)?;
+        Ok(document)
     }
-    let document: Document = serde_json::from_slice(&data).map_err(|_| invalid())?;
-    if document.version != 1 {
-        return Err(invalid());
-    }
-    validate(&document.bots)?;
-    Ok(document.bots)
 }
 
-impl BotStore {
-    pub fn new(directory: PathBuf) -> Self {
-        Self { directory }
+impl BotStore<'_> {
+    pub fn load(&self) -> io::Result<BotDocument> {
+        BotDocument::read((self.0)("bots", json!({}))?)
     }
 
-    pub fn load(&self) -> io::Result<Vec<BotProfile>> {
-        read(&self.directory.join(GPUI_FILE))
+    /// Repeats the edit on the latest list when another app was faster. A
+    /// reply that got lost is recognized by its result, never sent twice.
+    pub fn apply(&self, edit: BotEdit) -> io::Result<BotDocument> {
+        let fresh = Uuid::new_v4().to_string();
+        let mut document = self.load()?;
+        for _ in 0..MAX_ATTEMPTS {
+            let bots = edited(document.bots.clone(), &edit, &fresh)?;
+            if bots == document.bots {
+                return Ok(document);
+            }
+            let request = json!({"expectedRevision":document.revision,"bots":bots});
+            let error = match (self.0)("saveBots", request) {
+                Ok(saved) => return BotDocument::read(saved),
+                Err(error) => error,
+            };
+            let latest = self.load()?;
+            if latest.bots == bots {
+                return Ok(latest);
+            }
+            if latest.revision == document.revision {
+                return Err(error);
+            }
+            document = latest;
+        }
+        Err(io::Error::other("Bots keep changing elsewhere"))
     }
+}
 
-    pub fn classic_available(&self) -> bool {
-        self.directory.join(CLASSIC_FILE).is_file()
-    }
-
-    pub fn apply(&self, edit: BotEdit) -> io::Result<Vec<BotProfile>> {
-        fs::create_dir_all(&self.directory)?;
-        // GPUI windows/processes can edit in parallel. Classic has no
-        // common lock, so import a snapshot instead of sharing its writer.
-        let serialized_edit = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(self.directory.join("management-bots-gpui.lock"))?;
-        serialized_edit.lock()?;
-        let mut bots = self.load()?;
+/// The list after one edit. `fresh` is the ID of a Bot that is being added.
+fn edited(mut bots: Vec<BotProfile>, edit: &BotEdit, fresh: &str) -> io::Result<Vec<BotProfile>> {
+    {
         let find = |bots: &[BotProfile], id: &str| {
             bots.iter()
                 .position(|candidate| candidate.id == id && !candidate.archived)
                 .ok_or_else(invalid)
         };
-        match edit {
+        match edit.clone() {
             BotEdit::Upsert {
                 id,
                 name,
@@ -217,7 +217,7 @@ impl BotStore {
                     bots[index].shares_purpose = Some(true);
                 } else {
                     bots.push(BotProfile {
-                        id: Uuid::new_v4().to_string(),
+                        id: fresh.to_owned(),
                         name,
                         purpose,
                         avatar,
@@ -312,31 +312,10 @@ impl BotStore {
                     profile.worktrees_by_session.remove(&session);
                 }
             }
-            BotEdit::ImportClassic => {
-                if !bots.is_empty() || !self.classic_available() {
-                    return Err(invalid());
-                }
-                bots = read(&self.directory.join(CLASSIC_FILE))?;
-                // Classic keeps using these, so they are not this copy's to archive.
-                for bot in &mut bots {
-                    bot.own_session_ids.clear();
-                }
-            }
         }
-        validate(&bots)?;
-        let mut temporary = tempfile::NamedTempFile::new_in(&self.directory)?;
-        let document = Document { version: 1, bots };
-        let data = serde_json::to_vec(&document).map_err(|_| invalid())?;
-        if data.len() > MAX_BYTES {
-            return Err(invalid());
-        }
-        temporary.write_all(&data)?;
-        temporary.as_file().sync_all()?;
-        temporary
-            .persist(self.directory.join(GPUI_FILE))
-            .map_err(|error| error.error)?;
-        Ok(document.bots)
     }
+    validate(&bots)?;
+    Ok(bots)
 }
 
 /// A Host conversation as the Bots section shows it.
@@ -344,6 +323,7 @@ impl BotStore {
 pub struct BotSession {
     pub id: String,
     pub title: String,
+    pub provider: String,
     pub revision: u64,
     pub pinned: bool,
     pub archived: bool,
@@ -371,14 +351,6 @@ impl BotProfile {
 
     pub fn needs_purpose_choice(&self) -> bool {
         self.shares_purpose.is_none() && !self.purpose.trim().is_empty()
-    }
-
-    pub fn shared_purpose(&self) -> &str {
-        if self.shares_purpose == Some(true) {
-            &self.purpose
-        } else {
-            ""
-        }
     }
 
     pub fn presence(&self, sessions: &[BotSession]) -> BotPresence {
@@ -450,6 +422,7 @@ pub fn bot_chats(value: &serde_json::Value) -> io::Result<Vec<BotSession>> {
         sessions.push(BotSession {
             id: id.to_owned(),
             title: title.to_owned(),
+            provider: record["provider"].as_str().unwrap_or_default().to_owned(),
             revision: record["revision"].as_u64().unwrap_or_default(),
             pinned: record["pinned"] == true,
             archived: record["archived"] == true,
@@ -496,6 +469,51 @@ pub fn exact_bot_workspace<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
+    use std::cell::RefCell;
+
+    /// Keeps the list as the Host does.
+    #[derive(Default)]
+    struct TestStore {
+        document: RefCell<BotDocument>,
+        /// Lists that another app saves right before the next edits arrive.
+        rivals: RefCell<Vec<Vec<BotProfile>>>,
+        refuse: bool,
+        lose_reply: bool,
+        saves: RefCell<usize>,
+    }
+
+    impl TestStore {
+        fn request(&self, method: &str, payload: Value) -> io::Result<Value> {
+            let mut document = self.document.borrow_mut();
+            if method == "saveBots" {
+                *self.saves.borrow_mut() += 1;
+                if let Some(bots) = self.rivals.borrow_mut().pop() {
+                    document.bots = bots;
+                    document.revision += 1;
+                }
+                if self.refuse || payload["expectedRevision"] != document.revision {
+                    return Err(io::Error::other("rejected or outcome unknown"));
+                }
+                document.bots = serde_json::from_value(payload["bots"].clone())?;
+                document.revision += 1;
+                if self.lose_reply {
+                    return Err(io::Error::other("rejected or outcome unknown"));
+                }
+            }
+            Ok(serde_json::to_value(&*document)?)
+        }
+        fn load(&self) -> io::Result<Vec<BotProfile>> {
+            BotStore(&|method, payload| self.request(method, payload))
+                .load()
+                .map(|document| document.bots)
+        }
+        fn apply(&self, edit: BotEdit) -> io::Result<Vec<BotProfile>> {
+            BotStore(&|method, payload| self.request(method, payload))
+                .apply(edit)
+                .map(|document| document.bots)
+        }
+    }
 
     fn new(name: &str) -> BotEdit {
         BotEdit::Upsert {
@@ -509,8 +527,7 @@ mod tests {
 
     #[test]
     fn profiles_reopen_and_session_identity_is_unique() {
-        let temp = tempfile::tempdir().unwrap();
-        let store = BotStore::new(temp.path().into());
+        let store = TestStore::default();
         store.apply(new("First")).unwrap();
         let profiles = store.apply(new("Second")).unwrap();
         let first = profiles[0].id.clone();
@@ -541,7 +558,7 @@ mod tests {
                 target: Some(target.clone()),
             })
             .unwrap();
-        let reopened = BotStore::new(temp.path().into());
+        let reopened = store;
         assert_eq!(
             reopened.load().unwrap()[0].worktrees_by_session[&session],
             target
@@ -554,22 +571,6 @@ mod tests {
             .unwrap();
         assert!(unlinked[0].session_ids.is_empty() && unlinked[0].worktrees_by_session.is_empty());
         assert!(reopened.apply(BotEdit::Archive(first)).unwrap()[0].archived);
-    }
-
-    #[test]
-    fn classic_snapshot_is_compatible_and_never_overwritten() {
-        let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join(CLASSIC_FILE);
-        let input = br#"{"version":1,"bots":[{"id":"10000000-0000-0000-0000-000000000001","name":"Classic","purpose":"","archived":false,"sessionIds":["20000000-0000-0000-0000-000000000002"],"worktreesBySession":{"20000000-0000-0000-0000-000000000002":{"projectId":"p","workspaceId":"w","hostId":"local","instanceId":"v1"}}}]}"#;
-        fs::write(&file, input).unwrap();
-        let store = BotStore::new(temp.path().into());
-        assert!(store.load().unwrap().is_empty());
-        let imported = store.apply(BotEdit::ImportClassic).unwrap();
-        assert_eq!(imported[0].name, "Classic");
-        assert_eq!(store.load().unwrap(), imported);
-        assert!(store.apply(BotEdit::ImportClassic).is_err());
-        store.apply(new("GPUI")).unwrap();
-        assert_eq!(fs::read(file).unwrap(), input);
     }
 
     #[test]
@@ -593,10 +594,9 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(a.as_str(), false), (b.as_str(), false), (c.as_str(), true)]
         );
-        assert!(bot_chats(
-            &serde_json::json!({"items":[item(&a, false), item(&a, false)]})
-        )
-        .is_err());
+        assert!(
+            bot_chats(&serde_json::json!({"items":[item(&a, false), item(&a, false)]})).is_err()
+        );
     }
 
     #[test]
@@ -646,8 +646,7 @@ mod tests {
 
     #[test]
     fn explicit_home_survives_reload_and_never_uses_a_neighbor() {
-        let directory = tempfile::tempdir().unwrap();
-        let store = BotStore::new(directory.path().to_owned());
+        let store = TestStore::default();
         let bot = store.apply(new("Bot")).unwrap()[0].id.clone();
         let first = Uuid::new_v4().to_string();
         let second = Uuid::new_v4().to_string();
@@ -688,44 +687,50 @@ mod tests {
     }
 
     #[test]
-    fn concurrent_writers_reload_under_the_same_lock() {
-        let temp = tempfile::tempdir().unwrap();
-        let store = BotStore::new(temp.path().into());
-        std::thread::scope(|scope| {
-            let first = scope.spawn(|| store.apply(new("First")).unwrap());
-            let second = scope.spawn(|| store.apply(new("Second")).unwrap());
-            first.join().unwrap();
-            second.join().unwrap();
-        });
-        let mut names = store
-            .load()
-            .unwrap()
-            .into_iter()
-            .map(|bot| bot.name)
-            .collect::<Vec<_>>();
-        names.sort();
-        assert_eq!(names, ["First", "Second"]);
+    fn an_edit_is_repeated_on_newer_lists_but_never_forced() {
+        let store = TestStore::default();
+        store.apply(new("First")).unwrap();
+        let mut rival = store.load().unwrap();
+        rival[0].name = "Renamed elsewhere".into();
+        store.rivals.borrow_mut().push(rival);
+        let names =
+            |bots: Vec<BotProfile>| bots.into_iter().map(|bot| bot.name).collect::<Vec<_>>();
+        assert_eq!(
+            names(store.apply(new("Second")).unwrap()),
+            ["Renamed elsewhere", "Second"]
+        );
+        // Every attempt loses: give up instead of overwriting.
+        let base = store.load().unwrap();
+        *store.rivals.borrow_mut() = (0..9)
+            .map(|n| {
+                let mut bots = base.clone();
+                bots[0].name = format!("Rival {n}");
+                bots
+            })
+            .collect();
+        assert!(store.apply(new("Third")).is_err());
+        assert_eq!(store.load().unwrap().len(), 2);
     }
 
     #[test]
-    fn invalid_or_oversized_database_is_not_clobbered() {
-        let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join(GPUI_FILE);
-        let store = BotStore::new(temp.path().into());
-        for bytes in [
-            br#"{"version":2,"bots":[]}"#.to_vec(),
-            vec![b' '; MAX_BYTES + 1],
-        ] {
-            fs::write(&path, &bytes).unwrap();
-            assert!(store.apply(new("Must not overwrite")).is_err());
-            assert_eq!(fs::read(&path).unwrap(), bytes);
-        }
+    fn a_refused_edit_is_sent_once_and_a_lost_reply_counts_as_saved() {
+        let refused = TestStore {
+            refuse: true,
+            ..Default::default()
+        };
+        assert!(refused.apply(new("Bot")).is_err());
+        assert_eq!(*refused.saves.borrow(), 1);
+        let lost = TestStore {
+            lose_reply: true,
+            ..Default::default()
+        };
+        assert_eq!(lost.apply(new("Bot")).unwrap().len(), 1);
+        assert_eq!(*lost.saves.borrow(), 1);
     }
 
     #[test]
     fn archived_bot_can_be_restored_and_its_session_unlinked() {
-        let directory = tempfile::tempdir().unwrap();
-        let store = BotStore::new(directory.path().to_owned());
+        let store = TestStore::default();
         let first = store.apply(new("First")).unwrap()[0].id.clone();
         let second = store.apply(new("Second")).unwrap()[1].id.clone();
         let session = Uuid::new_v4().to_string();
@@ -761,8 +766,7 @@ mod tests {
 
     #[test]
     fn order_pins_search_and_deletion_keep_every_other_bot() {
-        let directory = tempfile::tempdir().unwrap();
-        let store = BotStore::new(directory.path().to_owned());
+        let store = TestStore::default();
         for name in ["Zed", "Amy", "Max"] {
             store.apply(new(name)).unwrap();
         }

@@ -1613,5 +1613,285 @@
     "這個聊天建立時未啟用 Alera 工具。要使用工具，請為這個 Bot 開新聊天。",
     "此聊天创建时未启用 Alera 工具。要使用工具，请为这个 Bot 新建聊天。",
     "このチャットは Alera ツールなしで作成されました。ツールを使うには、この Bot の新しいチャットを開始してください。"
+  ],
+  "Every hour at minute {minute}": [
+    "每小時的第 {minute} 分",
+    "每小时的第 {minute} 分",
+    "毎時 {minute} 分"
+  ],
+  "Every day at {time}": [
+    "每天 {time}",
+    "每天 {time}",
+    "毎日 {time}"
+  ],
+  "Weekdays at {time}": [
+    "平日 {time}",
+    "工作日 {time}",
+    "平日 {time}"
+  ],
+  "{day} at {time}": [
+    "{day} {time}",
+    "{day} {time}",
+    "{day} {time}"
+  ],
+  "Monday": [
+    "星期一",
+    "星期一",
+    "月曜日"
+  ],
+  "Tuesday": [
+    "星期二",
+    "星期二",
+    "火曜日"
+  ],
+  "Wednesday": [
+    "星期三",
+    "星期三",
+    "水曜日"
+  ],
+  "Thursday": [
+    "星期四",
+    "星期四",
+    "木曜日"
+  ],
+  "Friday": [
+    "星期五",
+    "星期五",
+    "金曜日"
+  ],
+  "Saturday": [
+    "星期六",
+    "星期六",
+    "土曜日"
+  ],
+  "Sunday": [
+    "星期日",
+    "星期日",
+    "日曜日"
+  ],
+  "Runs start while Alera or its background Host is running on the computer. All runs of a schedule continue in one chat.": [
+    "電腦上的 Alera 或背景 Host 執行時才會開始。同一個排程的每次執行都會接續同一個聊天。",
+    "电脑上的 Alera 或后台 Host 运行时才会开始。同一个计划的每次运行都会接续同一个聊天。",
+    "PC で Alera またはバックグラウンドの Host が動作している間に開始します。同じスケジュールの実行は 1 つのチャットで続きます。"
+  ],
+  "No schedules yet. Give this Bot a task to do on its own.": [
+    "還沒有排程。交代一件事讓這個 Bot 定時去做。",
+    "还没有计划。交代一件事让这个 Bot 定时去做。",
+    "スケジュールはまだありません。この Bot に定期的な作業を任せましょう。"
+  ],
+  "New Schedule": [
+    "新增排程",
+    "新建计划",
+    "新しいスケジュール"
+  ],
+  "Schedule On": [
+    "啟用排程",
+    "启用计划",
+    "スケジュールを有効化"
+  ],
+  "Next: {time}": [
+    "下次：{time}",
+    "下次：{time}",
+    "次回: {time}"
+  ],
+  "Running now": [
+    "執行中",
+    "运行中",
+    "実行中"
+  ],
+  "Waiting for your answer in the chat": [
+    "正在聊天中等你回覆",
+    "正在聊天中等你回复",
+    "チャットで回答を待っています"
+  ],
+  "Last run finished": [
+    "上次已完成",
+    "上次已完成",
+    "前回は完了"
+  ],
+  "Last run failed": [
+    "上次失敗",
+    "上次失败",
+    "前回は失敗"
+  ],
+  "Last run was missed because the Host was not running": [
+    "Host 沒有執行，所以錯過上次排程",
+    "Host 没有运行，因此错过上次计划",
+    "Host が動作していなかったため前回は実行されませんでした"
+  ],
+  "Keep Schedule": [
+    "保留排程",
+    "保留计划",
+    "残す"
+  ],
+  "Delete Schedule": [
+    "刪除排程",
+    "删除计划",
+    "スケジュールを削除"
+  ],
+  "Open Chat": [
+    "開啟聊天",
+    "打开聊天",
+    "チャットを開く"
+  ],
+  "Run Now": [
+    "立即執行",
+    "立即运行",
+    "今すぐ実行"
+  ],
+  "Schedule Name": [
+    "排程名稱",
+    "计划名称",
+    "スケジュール名"
+  ],
+  "What the Bot Should Do": [
+    "要 Bot 做什麼",
+    "要 Bot 做什么",
+    "Bot に任せること"
+  ],
+  "Repeat": [
+    "重複",
+    "重复",
+    "繰り返し"
+  ],
+  "Every Hour": [
+    "每小時",
+    "每小时",
+    "毎時"
+  ],
+  "Every Day": [
+    "每天",
+    "每天",
+    "毎日"
+  ],
+  "Weekdays": [
+    "平日",
+    "工作日",
+    "平日"
+  ],
+  "Every Week": [
+    "每週",
+    "每周",
+    "毎週"
+  ],
+  "Once": [
+    "一次",
+    "一次",
+    "1 回"
+  ],
+  "Custom": [
+    "自訂",
+    "自定义",
+    "カスタム"
+  ],
+  "Day": [
+    "星期",
+    "星期",
+    "曜日"
+  ],
+  "Minute": [
+    "分鐘",
+    "分钟",
+    "分"
+  ],
+  "Cron": [
+    "Cron",
+    "Cron",
+    "Cron"
+  ],
+  "Minute, hour, day of month, month and day of week.": [
+    "依序為分、時、日、月、星期。",
+    "依次为分、时、日、月、星期。",
+    "分、時、日、月、曜日の順です。"
+  ],
+  "Uses the time zone of the computer that runs Alera.": [
+    "使用執行 Alera 的電腦的時區。",
+    "使用运行 Alera 的电脑的时区。",
+    "Alera を実行する PC のタイムゾーンを使います。"
+  ],
+  "Time zone: {zone}": [
+    "時區：{zone}",
+    "时区：{zone}",
+    "タイムゾーン: {zone}"
+  ],
+  "Save Schedule": [
+    "儲存排程",
+    "保存计划",
+    "スケジュールを保存"
+  ],
+  "Could not save the schedule. Choose a valid time in the future.": [
+    "無法儲存排程。請選擇未來的有效時間。",
+    "无法保存计划。请选择未来的有效时间。",
+    "スケジュールを保存できません。将来の有効な時刻を選んでください。"
+  ],
+  "Could not delete the schedule.": [
+    "無法刪除排程。",
+    "无法删除计划。",
+    "スケジュールを削除できません。"
+  ],
+  "Could not start the schedule. It may already be running.": [
+    "無法開始執行，可能已經在執行中。",
+    "无法开始运行，可能已在运行中。",
+    "開始できません。すでに実行中の可能性があります。"
+  ],
+  "The Agent stopped before it finished.": [
+    "Agent 在完成前停止了。",
+    "Agent 在完成前停止了。",
+    "エージェントが完了前に停止しました。"
+  ],
+  "The chat stayed busy.": [
+    "聊天一直在忙。",
+    "聊天一直在忙。",
+    "チャットが使用中のままでした。"
+  ],
+  "The Agent could not start.": [
+    "Agent 無法啟動。",
+    "Agent 无法启动。",
+    "エージェントを開始できませんでした。"
+  ],
+  "The Bot or its chat was removed.": [
+    "Bot 或它的聊天已移除。",
+    "Bot 或其聊天已移除。",
+    "Bot またはチャットが削除されました。"
+  ],
+  "The Bot is archived.": [
+    "Bot 已封存。",
+    "Bot 已归档。",
+    "Bot はアーカイブされています。"
+  ],
+  "Alera closed before the run finished.": [
+    "Alera 在執行完成前關閉了。",
+    "Alera 在运行完成前关闭了。",
+    "実行が終わる前に Alera が終了しました。"
+  ],
+  "The running Alera Host is older than this app. Restart Alera to use Bots.": [
+    "執行中的 Alera Host 版本比 App 舊。請重新啟動 Alera 才能使用 Bot。",
+    "运行中的 Alera Host 版本比 App 旧。请重启 Alera 才能使用 Bot。",
+    "実行中の Alera Host がアプリより古いため、Bot を使うには Alera を再起動してください。"
+  ],
+  "Could not load Bots. Nothing was changed.": [
+    "無法載入 Bot，資料沒有變動。",
+    "无法加载 Bot，数据没有变动。",
+    "Bot を読み込めません。データは変更されていません。"
+  ],
+  "Could not change the Agent. Wait for its current reply, then try again.": [
+    "無法更換 Agent。請等目前的回覆結束再試。",
+    "无法更换 Agent。请等当前回复结束后再试。",
+    "エージェントを変更できません。現在の返信が終わってからやり直してください。"
+  ],
+  "Start an Agent for a task": [
+    "開一個 Agent 執行任務",
+    "启动一个 Agent 执行任务",
+    "作業用のエージェントを開始"
+  ],
+  "Task (sent once):": [
+    "任務（只送出一次）：",
+    "任务（只发送一次）：",
+    "作業 (1 回だけ送信):"
+  ],
+  "startWorker": [
+    "開始 Agent 任務",
+    "启动 Agent 任务",
+    "エージェント作業を開始"
   ]
 }

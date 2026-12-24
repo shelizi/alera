@@ -4,6 +4,15 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'Bots': 'Bots',
   'Loading Bots…': '正在加载 Bots…',
   'New Bot': '新建 Bot',
+  'Schedules': '计划',
+  'Change Agent': '更换 Agent',
+  'The new Agent reads the earlier conversation before it answers. Its model and mode start from their defaults.': '新 Agent 会先读完之前的对话再回复，模型和模式会从默认值开始。',
+  'Could not load Bots. Nothing was changed.': '无法加载 Bot，数据没有变动。',
+  'The running Alera Host is older than this app. Restart Alera to use Bots.': '运行中的 Alera Host 版本比 App 旧。请重启 Alera 才能使用 Bot。',
+  'Could not change the Agent. Wait for its current reply, then try again.': '无法更换 Agent。请等当前回复结束后再试。',
+  'Could not save the schedule. Choose a valid time in the future.': '无法保存计划。请选择未来的有效时间。',
+  'Could not delete the schedule.': '无法删除计划。',
+  'Could not start the schedule. It may already be running.': '无法开始运行，可能已在运行中。',
   'Edit Bot': '编辑 Bot',
   'Save Bot': '保存 Bot',
   'Create Bot': '创建 Bot',
@@ -32,8 +41,6 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'The Bot was saved, but its chat is not ready yet. Select the Bot to try again.':
       'Bot 已保存，但对话尚未就绪。请点击 Bot 重试。',
   'Could not open the chat. Select the Bot to try again.': '无法打开对话，请点击 Bot 重试。',
-  'The purpose of this Bot could not be shared with its Agent. Restart Alera and open the Bot again.':
-      '无法将此 Bot 的用途提供给 Agent。请重新启动 Alera 后再打开此 Bot。',
   'This Bot was removed.': '此 Bot 已移除。',
   'This chat was removed.': '此对话已移除。',
   'Could not rename the chat.': '无法重命名对话。',
@@ -82,8 +89,6 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'Restore Bot': '恢复 Bot',
   'Bot Options': 'Bot 选项',
   'Show Archived': '显示已归档',
-  'Could not load local Bots. No saved data was replaced.':
-      '无法加载本地 Bots，已保存数据未被替换。',
   'Could not save the Bot.': '无法保存 Bot。',
   'Could not change the Bot archive state.': '无法更改 Bot 归档状态。',
   'Enable Word Wrap': '启用自动换行',

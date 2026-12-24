@@ -2073,6 +2073,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     final target =
         kind == 'resumeSession' ||
             kind == 'agentMessage' ||
+            kind == 'startWorker' ||
             kind == 'terminalInput'
         ? targetDetails
         : action;
@@ -2097,6 +2098,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             targetDetails['conversationId'] is String &&
             targetDetails['stateStartedAt'] is String &&
             targetDetails['provider'] is String);
+    final completeWorker =
+        kind != 'startWorker' ||
+        (action['text'] is String &&
+            (action['text'] as String).trim().isNotEmpty &&
+            targetDetails['provider'] is String &&
+            targetDetails['profileName'] is String);
     final mode = action['mode'];
     final terminalText = action['text'];
     final completeTerminal =
@@ -2118,9 +2125,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           'openTerminal',
           'resumeSession',
           'agentMessage',
+          'startWorker',
           'terminalInput',
         ].contains(kind) &&
         completeMessage &&
+        completeWorker &&
         completeTerminal &&
         (kind == 'settings' ? completeSettings : completeTarget);
     final children = <Widget>[
@@ -2129,6 +2138,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         'openTerminal' => 'Open Terminal',
         'resumeSession' => 'Resume Agent session',
         'agentMessage' => 'Review Agent instruction',
+        'startWorker' => 'Start an Agent for a task',
         'terminalInput' => 'Review Terminal input',
         _ => 'Management action',
       }, style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -2177,6 +2187,18 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         ),
       ]);
     }
+    if (known && kind == 'startWorker') {
+      children.addAll([
+        SelectableText(
+          '${targetDetails['profileName']} · ${targetDetails['provider']}',
+        ),
+        const ManagementText('Task (sent once):'),
+        SelectableText(action['text'] as String),
+        const ManagementText(
+          'A delivered receipt does not confirm Agent task completion.',
+        ),
+      ]);
+    }
     if (known && kind == 'terminalInput') {
       children.addAll([
         SelectableText(
@@ -2188,7 +2210,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           _ => 'Interrupt Terminal',
         }, style: const TextStyle(fontWeight: FontWeight.w600)),
         if ((terminalText as String).isNotEmpty)
-          SelectableText(terminalText as String),
+          SelectableText(terminalText),
         const ManagementText(
           'A delivered receipt does not confirm Agent task completion.',
         ),

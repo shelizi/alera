@@ -1,3 +1,4 @@
+import 'management_bot.dart';
 import 'management_session_cache.dart';
 
 export 'management_session_cache.dart';
@@ -76,19 +77,54 @@ class ManagementAgentClient {
     'archived': archived,
   });
 
-  /// Writes the Bot's purpose and shared memory location into the working
-  /// folder its Agent reads. Takes effect the next time the chat loads.
-  Future<ManagementJson> setInstructions({
+  /// The Host owns Bots, so every app and phone sees the same list.
+  Future<ManagementBots> bots() async =>
+      ManagementBots.fromJson(await request('bots'));
+
+  Future<ManagementBots> saveBots(
+    int revision,
+    List<ManagementBot> bots,
+  ) async => ManagementBots.fromJson(
+    await request('saveBots', {
+      'expectedRevision': revision,
+      'bots': [for (final bot in bots) bot.toJson()],
+    }),
+  );
+
+  /// Creates a chat reserved for the Bot, with its instructions in place.
+  Future<ManagementJson> createBotSession({
     required String id,
     required String botId,
-    required String name,
-    required String purpose,
-  }) => request('setSessionInstructions', {
-    'managementSessionId': id,
+    String? provider,
+    String? title,
+  }) => request('createBotSession', {
     'botId': botId,
-    'name': name,
-    'purpose': purpose,
+    'managementSessionId': id,
+    if (provider != null) 'provider': provider,
+    if (title != null) 'title': title,
   });
+
+  Future<ManagementBots> saveBotSchedule(
+    ManagementBotSchedule schedule, {
+    bool? enabled,
+  }) async => ManagementBots.fromJson(
+    await request('saveBotSchedule', schedule.toRequest(enabled: enabled)),
+  );
+  Future<ManagementBots> deleteBotSchedule(String id) async =>
+      ManagementBots.fromJson(await request('deleteBotSchedule', {'id': id}));
+  Future<ManagementBots> runBotSchedule(String id) async =>
+      ManagementBots.fromJson(await request('runBotSchedule', {'id': id}));
+
+  /// The next Agent starts fresh and reads the conversation so far.
+  Future<ManagementJson> switchAgent({
+    required String id,
+    required int revision,
+    required String provider,
+  }) => request('switchAgent', {
+    'managementSessionId': id,
+    'expectedRevision': revision,
+    'provider': provider,
+  }, const Duration(seconds: 30));
 
   Future<ManagementJson> status(String id) =>
       request('sessionStatus', {'managementSessionId': id});

@@ -1,11 +1,26 @@
 use super::*;
 use alera_gpui_desktop::management_bot_chats::{
-    archive_chats, available_agents, prepare_chat, read_chats, share_purpose, CHAT_NOT_READY,
+    archive_chats, available_agents, prepare_chat, read_chats, CHAT_NOT_READY,
 };
-use alera_gpui_desktop::management_bots::{BotStore, BotWorktree};
+use alera_gpui_desktop::management_bots::{BotDocument, BotStore, BotWorktree};
 
 const SAVE_FAILED: &str = "Bot changes could not be saved.";
+const NOT_LOADED: &str = "Could not load Bots. Refresh to try again.";
+const OLDER_HOST: &str =
+    "The running Alera Host is older than this app and does not know Bots. Restart Alera.";
 const PRESENCE_INTERVAL: Duration = Duration::from_secs(4);
+/// Without an active Bot, or while the Host has not answered yet.
+const QUIET_INTERVAL: Duration = Duration::from_secs(20);
+
+pub(super) fn load_bots(relay: &ManagementRelay) -> std::io::Result<BotDocument> {
+    BotStore(&|method, payload| relay.request(method, payload)).load()
+}
+
+fn save_bots(relay: &ManagementRelay, edit: BotEdit) -> Result<BotDocument, &'static str> {
+    BotStore(&|method, payload| relay.request(method, payload))
+        .apply(edit)
+        .map_err(|_| SAVE_FAILED)
+}
 
 enum ChatTarget {
     Home,
@@ -14,14 +29,6 @@ enum ChatTarget {
 }
 
 impl NativeManagementPanel {
-    fn bots_context(&self) -> Option<(BotStore, ManagementRelay)> {
-        let bridge = self.bots.bridge.as_ref()?;
-        Some((
-            BotStore::new(bridge.management_metadata_directory().to_owned()),
-            bridge.management_relay(),
-        ))
-    }
-
     pub(super) fn current_bots_owner(&self) -> bool {
         self.bots
             .owner
@@ -48,7 +55,7 @@ impl NativeManagementPanel {
         cx.notify();
     }
 
-    fn show_bots(&mut self) {
+    pub(super) fn show_bots(&mut self) {
         if !self.open || self.mode != Mode::Bots {
             self.open = true;
             self.epoch = self.epoch.wrapping_add(1);
@@ -92,9 +99,8 @@ impl NativeManagementPanel {
         if let BotCommand::Open(id) | BotCommand::OpenChat(id, _) | BotCommand::NewChat(id) =
             &command
         {
-            let asks = |bot: &BotProfile| {
-                &bot.id == id && !bot.archived && bot.needs_purpose_choice()
-            };
+            let asks =
+                |bot: &BotProfile| &bot.id == id && !bot.archived && bot.needs_purpose_choice();
             if self.bots.profiles.iter().any(asks) {
                 let id = id.clone();
                 self.bots.selected_bot = Some(id.clone());
@@ -116,16 +122,12 @@ impl NativeManagementPanel {
                     self.open_bot_chat(bot, ChatTarget::Home, cx);
                 }
             }
-            BotCommand::OpenChat(bot, chat) => {
-                self.open_bot_chat(bot, ChatTarget::Exact(chat), cx)
-            }
+            BotCommand::OpenChat(bot, chat) => self.open_bot_chat(bot, ChatTarget::Exact(chat), cx),
             BotCommand::NewChat(bot) => self.open_bot_chat(bot, ChatTarget::New, cx),
             BotCommand::Browse => {
-                self.bots.editor = None;
                 self.show_bot_details(None, cx);
             }
             BotCommand::Details(bot) => {
-                self.bots.editor = None;
                 self.show_bot_details(Some(bot), cx);
             }
             BotCommand::Create(template) => self.begin_bot_edit(None, template, cx),
@@ -157,6 +159,8 @@ impl NativeManagementPanel {
             BotCommand::RemoveChat(bot, chat) => {
                 self.ask_about_bot(BotQuestion::RemoveChat(bot, chat), cx)
             }
+            BotCommand::Schedules(bot) => self.show_bot_schedules(bot, cx),
+            BotCommand::ChangeAgent(chat) => self.begin_agent_change(chat, cx),
             BotCommand::ChooseWorktree(bot, chat) => self.begin_worktree_picker(bot, chat, cx),
             BotCommand::GoToWorktree(bot, chat) => {
                 let target = self
@@ -174,14 +178,23 @@ impl NativeManagementPanel {
     }
 
     fn show_bot_details(&mut self, bot: Option<String>, cx: &mut Context<Self>) {
-        self.bots.picker = None;
-        self.bots.confirm = None;
+        self.close_bot_forms();
         self.bots.selected_bot = bot;
         self.show_bots();
         cx.notify();
     }
 
-    fn ask_about_bot(&mut self, question: BotQuestion, cx: &mut Context<Self>) {
+    /// Everything that covers the details of a Bot.
+    pub(super) fn close_bot_forms(&mut self) {
+        self.bots.confirm = None;
+        self.bots.editor = None;
+        self.bots.picker = None;
+        self.bots.agent_change = None;
+        self.bots.schedule_editor = None;
+        self.bots.schedules_of = None;
+    }
+
+    pub(super) fn ask_about_bot(&mut self, question: BotQuestion, cx: &mut Context<Self>) {
         self.bots.confirm = Some(question);
         self.show_bots();
         cx.notify();
@@ -189,23 +202,27 @@ impl NativeManagementPanel {
 
     /// Runs one Bot job off the UI thread. Its result is dropped when the
     /// Runtime Host was replaced in the meantime.
-    fn bots_task<T: Send + 'static>(
+    pub(super) fn bots_task<T: Send + 'static>(
         &mut self,
-        work: impl FnOnce(&BotStore, &ManagementRelay) -> T + Send + 'static,
+        work: impl FnOnce(&ManagementRelay) -> T + Send + 'static,
         done: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
-        let Some((store, relay)) = self.bots_context() else {
+        let Some(relay) = self
+            .bots
+            .bridge
+            .as_ref()
+            .map(RuntimeCliBridge::management_relay)
+        else {
             self.bots.error = Some("A running Runtime Host is required.");
             cx.notify();
             return;
         };
         self.bots.busy = true;
+        self.bots.jobs = self.bots.jobs.wrapping_add(1);
         let owner_relay = relay.clone();
         cx.spawn(async move |owner, cx| {
-            let result = cx
-                .background_spawn(async move { work(&store, &relay) })
-                .await;
+            let result = cx.background_spawn(async move { work(&relay) }).await;
             let _ = owner.update(cx, |view, cx| {
                 view.bots.busy = false;
                 if view.same_bots_host(&owner_relay) {
@@ -233,20 +250,24 @@ impl NativeManagementPanel {
         }
         self.bots.error = None;
         self.bots_task(
-            |store, relay| {
+            |relay| {
                 let chats = read_chats(&|method, payload| relay.request(method, payload));
-                (store.load(), chats, store.classic_available())
+                (load_bots(relay), chats)
             },
-            |view, (profiles, chats, can_import), _| {
-                view.bots.can_import = can_import;
-                view.bots.ready = profiles.is_ok();
-                match profiles {
-                    Ok(profiles) => view.bots.profiles = profiles,
-                    Err(_) => {
+            |view, (document, chats), cx| {
+                view.bots.ready = document.is_ok();
+                match document {
+                    Ok(document) => view.use_bots(document, cx),
+                    Err(error) => {
                         view.bots.profiles.clear();
-                        view.bots.error = Some("Cannot read local Bot profiles.");
+                        view.bots.schedules.clear();
+                        // Only a Host that answers everything else is older.
+                        let older =
+                            chats.is_ok() && error.kind() != std::io::ErrorKind::InvalidData;
+                        view.bots.error = Some(if older { OLDER_HOST } else { NOT_LOADED });
                     }
                 }
+                view.bots.last_presence = Some(Instant::now());
                 // A Host that is briefly away keeps the last known chats. Opening
                 // a Bot checks again and explains what is wrong.
                 if let Ok(chats) = chats {
@@ -257,7 +278,7 @@ impl NativeManagementPanel {
         );
     }
 
-    fn set_bot_chats(&mut self, mut chats: Vec<BotSession>) -> bool {
+    pub(super) fn set_bot_chats(&mut self, mut chats: Vec<BotSession>) -> bool {
         self.bots.last_presence = Some(Instant::now());
         chats.retain(|chat| {
             self.bots
@@ -270,44 +291,71 @@ impl NativeManagementPanel {
         changed
     }
 
-    /// Keeps the status dots current without touching anything else.
+    /// Keeps the status dots, schedules and Bots edited elsewhere current.
     pub(in crate::native_management_agent_ui) fn refresh_bot_presence(
         &mut self,
         cx: &mut Context<Self>,
     ) {
+        let active = self.bots.ready && self.bots.profiles.iter().any(|bot| !bot.archived);
+        let interval = if active {
+            PRESENCE_INTERVAL
+        } else {
+            QUIET_INTERVAL
+        };
         if self.bots.busy
             || self.bots.presence_polling
             || !self.current_bots_owner()
             || self
                 .bots
-                .profiles
-                .iter()
-                .all(|bot| bot.archived || bot.session_ids.is_empty())
-            || self
-                .bots
                 .last_presence
-                .is_some_and(|at| at.elapsed() < PRESENCE_INTERVAL)
+                .is_some_and(|at| at.elapsed() < interval)
         {
             return;
         }
-        let Some((_, relay)) = self.bots_context() else {
+        let Some(relay) = self
+            .bots
+            .bridge
+            .as_ref()
+            .map(RuntimeCliBridge::management_relay)
+        else {
             return;
         };
         self.bots.presence_polling = true;
+        let jobs = self.bots.jobs;
         let query = relay.clone();
         cx.spawn(async move |owner, cx| {
-            let chats = cx
+            let (document, chats) = cx
                 .background_spawn(async move {
-                    read_chats(&|method, payload| query.request(method, payload))
+                    let document = load_bots(&query);
+                    let chats = document
+                        .is_ok()
+                        .then(|| read_chats(&|method, payload| query.request(method, payload)));
+                    (document, chats)
                 })
                 .await;
             let _ = owner.update(cx, |view, cx| {
                 view.bots.presence_polling = false;
                 view.bots.last_presence = Some(Instant::now());
-                if let (true, Ok(chats)) = (view.same_bots_host(&relay), chats) {
-                    if view.set_bot_chats(chats) {
-                        cx.notify();
-                    }
+                // An edit that started meanwhile knows better than this answer.
+                if view.bots.jobs != jobs || !view.same_bots_host(&relay) {
+                    return;
+                }
+                let Ok(document) = document else {
+                    return;
+                };
+                let mut changed = !view.bots.ready
+                    || view.bots.profiles != document.bots
+                    || view.bots.schedules != document.schedules;
+                if !view.bots.ready {
+                    view.bots.ready = true;
+                    view.bots.error = None;
+                }
+                view.use_bots(document, cx);
+                if let Some(Ok(chats)) = chats {
+                    changed |= view.set_bot_chats(chats);
+                }
+                if changed {
+                    cx.notify();
                 }
             });
         })
@@ -323,16 +371,16 @@ impl NativeManagementPanel {
             _ => None,
         };
         self.bots_task(
-            move |store, _| store.apply(edit),
+            move |relay| save_bots(relay, edit),
             move |view, result, cx| match result {
-                Ok(profiles) => {
-                    view.use_edited_profiles(profiles, cx);
+                Ok(document) => {
+                    view.use_bots(document, cx);
                     view.bots.picker = None;
                     if archived.is_some() && view.bots.selected_bot == archived {
                         view.bots.selected_bot = None;
                     }
                 }
-                Err(_) => view.bots.error = Some(SAVE_FAILED),
+                Err(error) => view.bots.error = Some(error),
             },
             cx,
         );
@@ -341,64 +389,61 @@ impl NativeManagementPanel {
     /// Opens a chat that belongs to the Bot, creating it when needed. The ID
     /// is saved first, so an interrupted creation continues with the same chat.
     fn open_bot_chat(&mut self, bot: String, target: ChatTarget, cx: &mut Context<Self>) {
+        self.close_bot_forms();
         self.bots.selected_bot = Some(bot.clone());
-        self.bots.confirm = None;
-        self.bots.picker = None;
         self.bots_task(
-            move |store, relay| {
+            move |relay| {
                 let request = |method: &str, payload| relay.request(method, payload);
-                let mut profiles = store.load().map_err(|_| SAVE_FAILED)?;
-                let position = profiles
+                let mut document = load_bots(relay).map_err(|_| NOT_LOADED)?;
+                let known = document
+                    .bots
                     .iter()
-                    .position(|profile| profile.id == bot && !profile.archived)
+                    .find(|profile| profile.id == bot && !profile.archived)
                     .ok_or("This Bot was removed.")?;
                 let is_new = matches!(target, ChatTarget::New);
-                let known = match target {
-                    ChatTarget::Home => profiles[position].home().map(str::to_owned),
+                let chat = match target {
+                    ChatTarget::Home => known.home().map(str::to_owned),
                     ChatTarget::New => None,
                     ChatTarget::Exact(chat) => {
-                        if !profiles[position].session_ids.contains(&chat) {
+                        if !known.session_ids.contains(&chat) {
                             return Err("This chat was removed.");
                         }
                         Some(chat)
                     }
                 };
-                let chat = match known {
+                let chat = match chat {
                     Some(chat) => chat,
                     None => {
                         let chat = uuid::Uuid::new_v4().to_string();
-                        profiles = store
-                            .apply(BotEdit::Link {
-                                bot: bot.clone(),
-                                session: chat.clone(),
-                            })
-                            .map_err(|_| SAVE_FAILED)?;
+                        let edit = BotEdit::Link {
+                            bot: bot.clone(),
+                            session: chat.clone(),
+                        };
+                        document = save_bots(relay, edit)?;
                         chat
                     }
                 };
-                let profile = profiles
+                let profile = document
+                    .bots
                     .iter()
                     .find(|profile| profile.id == bot)
                     .ok_or(CHAT_NOT_READY)?;
                 let title = if is_new { "New session" } else { &profile.name };
                 let opened = prepare_chat(&request, profile, &chat, title);
-                Ok((profiles, chat, opened))
+                Ok((document, chat, opened))
             },
             |view, result, cx| {
-                let (profiles, chat, opened) = match result {
+                let (document, chat, opened) = match result {
                     Ok(result) => result,
                     Err(error) => {
                         view.bots.error = Some(error);
                         return;
                     }
                 };
-                view.bots.profiles = profiles;
+                view.use_bots(document, cx);
                 view.bots.last_presence = None;
                 match opened {
-                    Ok(warning) => {
-                        view.bots.error = warning;
-                        view.show_bot_chat(chat, cx);
-                    }
+                    Ok(()) => view.show_bot_chat(chat, cx),
                     Err(error) => view.bots.error = Some(error),
                 }
             },
@@ -417,9 +462,9 @@ impl NativeManagementPanel {
         cx.emit(BotChatEvent::Open { chat, focus: true });
     }
 
-    /// Replaces the profiles after an edit and closes the pages of chats that
+    /// Takes over what the Host has now and closes the pages of chats that
     /// no active Bot has any more.
-    fn use_edited_profiles(&mut self, profiles: Vec<BotProfile>, cx: &mut Context<Self>) {
+    pub(super) fn use_bots(&mut self, document: BotDocument, cx: &mut Context<Self>) {
         fn chats(profiles: &[BotProfile]) -> impl Iterator<Item = &String> {
             profiles
                 .iter()
@@ -427,16 +472,20 @@ impl NativeManagementPanel {
                 .flat_map(|bot| &bot.session_ids)
         }
         let gone: Vec<String> = chats(&self.bots.profiles)
-            .filter(|chat| !chats(&profiles).any(|kept| kept == *chat))
+            .filter(|chat| !chats(&document.bots).any(|kept| kept == *chat))
             .cloned()
             .collect();
-        self.bots.profiles = profiles;
+        self.bots.profiles = document.bots;
+        self.bots.schedules = document.schedules;
         if !gone.is_empty() {
             cx.emit(BotChatEvent::Closed(gone));
         }
     }
 
-    pub(in crate::native_management_agent_ui) fn bot_tab_label(&self, chat: &str) -> Option<String> {
+    pub(in crate::native_management_agent_ui) fn bot_tab_label(
+        &self,
+        chat: &str,
+    ) -> Option<String> {
         let bot = self
             .bots
             .profiles
@@ -489,8 +538,7 @@ impl NativeManagementPanel {
             "Optional. You can also tell it in its first chat.",
             initial_purpose,
         );
-        self.bots.picker = None;
-        self.bots.confirm = None;
+        self.close_bot_forms();
         self.bots.editor = Some(BotEditor {
             id,
             name,
@@ -501,7 +549,7 @@ impl NativeManagementPanel {
         });
         self.show_bots();
         self.bots_task(
-            |_, relay| available_agents(&|method, payload| relay.request(method, payload)),
+            |relay| available_agents(&|method, payload| relay.request(method, payload)),
             |view, agents, _| {
                 let agents = agents.unwrap_or_default();
                 if let Some(editor) = view.bots.editor.as_mut() {
@@ -531,33 +579,17 @@ impl NativeManagementPanel {
             provider: editor.provider.clone(),
         };
         self.bots.error = None;
-        let edited = id.clone();
         self.bots_task(
-            move |store, relay| {
-                let request = |method: &str, payload| relay.request(method, payload);
-                let profiles = store.apply(edit).map_err(|_| SAVE_FAILED)?;
-                let mut warning = None;
-                if let Some(bot) = profiles.iter().find(|bot| Some(&bot.id) == edited.as_ref()) {
-                    // Chats that were reserved but never opened learn it then.
-                    for chat in read_chats(&request).unwrap_or_default() {
-                        if bot.session_ids.contains(&chat.id) {
-                            warning = warning.or(share_purpose(&request, bot, &chat.id));
-                        }
-                    }
-                }
-                Ok::<_, &'static str>((profiles, warning))
-            },
+            move |relay| save_bots(relay, edit),
             move |view, result, cx| match result {
-                Ok((profiles, warning)) => {
-                    let created = profiles.last().map(|bot| bot.id.clone());
-                    view.bots.profiles = profiles;
+                Ok(document) => {
+                    // A new Bot is added at the end.
+                    let created = document.bots.last().map(|bot| bot.id.clone());
+                    view.use_bots(document, cx);
                     view.bots.editor = None;
-                    view.bots.error = warning;
                     match (id, created) {
                         (Some(id), _) => view.bots.selected_bot = Some(id),
-                        (None, Some(created)) => {
-                            view.open_bot_chat(created, ChatTarget::Home, cx)
-                        }
+                        (None, Some(created)) => view.open_bot_chat(created, ChatTarget::Home, cx),
                         _ => {}
                     }
                 }
@@ -579,14 +611,14 @@ impl NativeManagementPanel {
         self.bots.error = None;
         match question {
             BotQuestion::SharePurpose(id, then) => self.bots_task(
-                move |store, _| store.apply(BotEdit::SharePurpose(id, yes)),
+                move |relay| save_bots(relay, BotEdit::SharePurpose(id, yes)),
                 move |view, result, cx| match result {
-                    Ok(profiles) => {
+                    Ok(document) => {
                         view.bots.confirm = None;
-                        view.bots.profiles = profiles;
+                        view.use_bots(document, cx);
                         view.run_bot_command(*then, cx);
                     }
-                    Err(_) => view.bots.error = Some(SAVE_FAILED),
+                    Err(error) => view.bots.error = Some(error),
                 },
                 cx,
             ),
@@ -596,17 +628,18 @@ impl NativeManagementPanel {
             }
             BotQuestion::Delete(bot) => self.remove_bot(bot, None, cx),
             BotQuestion::RemoveChat(bot, chat) => self.remove_bot(bot, Some(chat), cx),
+            BotQuestion::DeleteSchedule(id) => self.delete_bot_schedule(id, cx),
         }
     }
 
     /// Removes one chat of the Bot, or the whole Bot.
     fn remove_bot(&mut self, id: String, chat: Option<String>, cx: &mut Context<Self>) {
         self.bots_task(
-            move |store, relay| {
+            move |relay| {
                 let request = |method: &str, payload| relay.request(method, payload);
-                let bot = store
-                    .load()
-                    .map_err(|_| SAVE_FAILED)?
+                let bot = load_bots(relay)
+                    .map_err(|_| NOT_LOADED)?
+                    .bots
                     .into_iter()
                     .find(|bot| bot.id == id)
                     .ok_or("This Bot was removed.")?;
@@ -617,14 +650,14 @@ impl NativeManagementPanel {
                     Some(session) => BotEdit::Unlink { bot: id, session },
                     None => BotEdit::Delete(id),
                 };
-                store.apply(edit).map_err(|_| SAVE_FAILED)
+                save_bots(relay, edit)
             },
             |view, result: Result<_, &'static str>, cx| {
                 view.bots.confirm = None;
                 match result {
-                    Ok(profiles) => {
+                    Ok(document) => {
                         view.bots.last_presence = None;
-                        view.use_edited_profiles(profiles, cx);
+                        view.use_bots(document, cx);
                         view.list_due = true;
                     }
                     Err(error) => view.bots.error = Some(error),
@@ -638,13 +671,12 @@ impl NativeManagementPanel {
         let Some(bridge) = self.bots.bridge.clone() else {
             return;
         };
-        self.bots.confirm = None;
-        self.bots.editor = None;
+        self.close_bot_forms();
         self.bots.picker = Some((bot, chat));
         self.bots.catalog = None;
         self.show_bots();
         self.bots_task(
-            move |_, _| bridge.list_runtime_catalog().ok(),
+            move |_| bridge.list_runtime_catalog().ok(),
             |view, catalog, _| {
                 if catalog.is_none() {
                     view.bots.error = Some("Host worktrees could not be verified.");
@@ -660,7 +692,7 @@ impl NativeManagementPanel {
             return;
         };
         self.bots_task(
-            move |_, _| {
+            move |_| {
                 let catalog = bridge.list_runtime_catalog().ok()?;
                 exact_bot_workspace(&catalog, &target).map(|row| row.path.clone())
             },

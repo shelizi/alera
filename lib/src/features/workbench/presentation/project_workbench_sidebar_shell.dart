@@ -2,7 +2,6 @@ part of 'project_workbench_sidebar.dart';
 
 class const ProjectWorkbenchSidebar({
   super.key,
-  final ManagementBotsRepository? botsStore,
   final ManagementBotNavigation? botNavigation,
 }) extends ConsumerStatefulWidget {
   @override
@@ -116,7 +115,7 @@ class _ProjectWorkbenchSidebarState
       );
     }
     final sidebarWidth = _transientSidebarWidth ?? state.viewPrefs.sidebarWidth;
-    final hasBots = widget.botsStore != null && widget.botNavigation != null;
+    final hasBots = widget.botNavigation != null;
     final projectsToolbar = WorkbenchSidebarToolbar(
       key: hasBots ? const Key('sidebar-projects-section') : null,
       sectionTitle: hasBots ? context.tr('Projects') : null,
@@ -145,7 +144,6 @@ class _ProjectWorkbenchSidebarState
                   const Divider(height: 1, color: AleraTokens.borderSubtle),
                   if (hasBots) ...[
                     ManagementBotsPane(
-                      store: widget.botsStore!,
                       navigation: widget.botNavigation!,
                       worktrees: managementBotWorktreeChoices(state),
                       isCurrentWorktree: (target) =>

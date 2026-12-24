@@ -1,5 +1,6 @@
 import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
+import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
 import 'package:flutter/material.dart';
 
@@ -36,12 +37,10 @@ class ManagementBotWorktreePicker extends StatelessWidget {
                   ),
                   subtitle: Text(choice.workspace.path),
                   selected: saved?.matches(choice.workspace) ?? false,
-                  onTap: () =>
-                      Navigator.pop<ManagementBotWorktreeSelection>(context, (
-                        target: ManagementBotWorktree.fromWorkspace(
-                          choice.workspace,
-                        ),
-                      )),
+                  onTap: () => Navigator.pop<ManagementBotWorktreeSelection>(
+                    context,
+                    (target: managementBotWorktreeOf(choice.workspace)),
+                  ),
                 );
               },
             ),

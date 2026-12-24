@@ -266,6 +266,29 @@ fn terminal_input_review_complete(action: &Value) -> bool {
         && target["workspace"]["name"].is_string() && target["workspace"]["path"].is_string()
 }
 
+/// What starts, where and for which task must all be on the card.
+fn start_worker_review_complete(action: &Value) -> bool {
+    let target = &action["target"];
+    let shown = |value: &Value| value.as_str().is_some_and(|text| !text.trim().is_empty());
+    shown(&action["text"])
+        && ["provider", "profileId", "profileName"].iter().all(|key| shown(&target[*key]))
+        && ["name", "path"].iter().all(|key| shown(&target["workspace"][*key]))
+}
+
+#[cfg(test)]
+#[test]
+fn management_bot_worker_cards_need_every_detail() {
+    let action = json!({"kind":"startWorker","text":"Fix CI","target":{
+        "workspace":{"name":"App","path":"C:/app"},
+        "provider":"codex","profileId":"p","profileName":"Default"}});
+    assert!(start_worker_review_complete(&action));
+    for path in ["/text", "/target/provider", "/target/profileName", "/target/workspace/path"] {
+        let mut missing = action.clone();
+        *missing.pointer_mut(path).unwrap() = Value::Null;
+        assert!(!start_worker_review_complete(&missing), "{path}");
+    }
+}
+
 impl NativeManagementPanel {
     fn new(relay: ManagementRelay, locale: UiLocale, cx: &mut Context<Self>) -> Self {
         Self::new_inner(relay, locale, true, cx)
@@ -1601,11 +1624,15 @@ impl NativeManagementPanel {
                 let status = field(item, "status");
                 let known = matches!(
                     item["action"]["kind"].as_str(),
-                    Some("settings" | "openTerminal" | "resumeSession" | "agentMessage" | "terminalInput")
+                    Some("settings" | "openTerminal" | "resumeSession" | "agentMessage" | "terminalInput" | "startWorker")
                 );
                 let details = review_text(&item["action"]);
                 let can_approve = known && details.is_some()
-                    && (item["action"]["kind"] != "terminalInput" || terminal_input_review_complete(&item["action"]));
+                    && match item["action"]["kind"].as_str() {
+                        Some("terminalInput") => terminal_input_review_complete(&item["action"]),
+                        Some("startWorker") => start_worker_review_complete(&item["action"]),
+                        _ => true,
+                    };
                 let mut card = div()
                     .rounded_md()
                     .bg(rgb(ELEVATED))

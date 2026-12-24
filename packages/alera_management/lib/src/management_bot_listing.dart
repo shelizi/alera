@@ -1,5 +1,5 @@
-import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
-import 'package:alera/src/features/management_agent/application/management_bots_store.dart';
+import 'management_bot.dart';
+import 'management_session_cache.dart';
 
 enum ManagementBotSort { smart, manual, name }
 

@@ -1,23 +1,21 @@
 import 'package:alera/src/app/theme/alera_tokens.dart';
-import 'package:alera/src/features/management_agent/application/management_bot_listing.dart';
+import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
+import 'package:alera_management_ui/management_bots.dart';
 import 'package:flutter/material.dart';
 
-typedef ManagementBotPicture = ({IconData icon, Color color});
-
-/// Stored by ID, so pictures can be redrawn without touching saved Bots.
-const managementBotPictures = <String, ManagementBotPicture>{
-  'bot': (icon: Icons.smart_toy_outlined, color: AleraTokens.info),
-  'rocket': (icon: Icons.rocket_launch_outlined, color: AleraTokens.warning),
-  'review': (icon: Icons.rate_review_outlined, color: AleraTokens.done),
-  'bug': (icon: Icons.bug_report_outlined, color: AleraTokens.error),
-  'test': (icon: Icons.science_outlined, color: AleraTokens.success),
-  'docs': (icon: Icons.menu_book_outlined, color: AleraTokens.syntaxFunction),
-  'search': (icon: Icons.travel_explore, color: AleraTokens.syntaxOperator),
-  'shield': (icon: Icons.shield_outlined, color: AleraTokens.syntaxLiteral),
-  'chart': (icon: Icons.insights, color: AleraTokens.syntaxKeyword),
-  'idea': (icon: Icons.lightbulb_outline, color: AleraTokens.syntaxVariable),
-  'owl': (icon: Icons.nights_stay_outlined, color: AleraTokens.info),
-  'pet': (icon: Icons.pets_outlined, color: AleraTokens.success),
+const _colors = <String, Color>{
+  'bot': AleraTokens.info,
+  'rocket': AleraTokens.warning,
+  'review': AleraTokens.done,
+  'bug': AleraTokens.error,
+  'test': AleraTokens.success,
+  'docs': AleraTokens.syntaxFunction,
+  'search': AleraTokens.syntaxOperator,
+  'shield': AleraTokens.syntaxLiteral,
+  'chart': AleraTokens.syntaxKeyword,
+  'idea': AleraTokens.syntaxVariable,
+  'owl': AleraTokens.info,
+  'pet': AleraTokens.success,
 };
 
 class ManagementBotAvatar extends StatelessWidget {
@@ -36,9 +34,10 @@ class ManagementBotAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final choice =
-        managementBotPictures[picture] ?? managementBotPictures['bot']!;
-    final color = muted ? AleraTokens.foregroundFaint : choice.color;
+    final icon = managementBotIcons[picture] ?? managementBotIcons['bot']!;
+    final color = muted
+        ? AleraTokens.foregroundFaint
+        : _colors[picture] ?? AleraTokens.info;
     // Still dots on purpose: an animated one would redraw the window for as
     // long as any Bot works.
     final dot = switch (presence) {
@@ -57,7 +56,7 @@ class ManagementBotAvatar extends StatelessWidget {
               color: color.withValues(alpha: 0.16),
               borderRadius: BorderRadius.circular(AleraTokens.radiusMd),
             ),
-            child: Icon(choice.icon, size: size * 0.66, color: color),
+            child: Icon(icon, size: size * 0.66, color: color),
           ),
           if (dot != null)
             Positioned(

@@ -5,21 +5,10 @@ import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/forms/alera_dropdown_field.dart';
 import 'package:alera/src/design_system/layout/alera_dialog.dart';
 import 'package:alera/src/design_system/layout/alera_dialog_header.dart';
-import 'package:alera/src/features/management_agent/application/management_bots_controller.dart';
-import 'package:alera/src/features/management_agent/application/management_bots_store.dart';
+import 'package:alera_management_ui/management_bots.dart';
+import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bot_avatar.dart';
-import 'package:alera/src/features/management_agent/presentation/management_bot_templates.dart';
 import 'package:flutter/material.dart';
-
-String managementBotProviderName(String? id) => switch (id) {
-  'claude' => 'Claude Code',
-  'codex' => 'Codex',
-  'agy' => 'Antigravity',
-  'devin' => 'Devin',
-  'grok' => 'Grok',
-  'pi' => 'Pi Agent',
-  _ => id ?? '',
-};
 
 /// Creates or edits a Bot. Nothing is created until the primary action.
 class ManagementBotEditorDialog extends StatefulWidget {
@@ -206,7 +195,7 @@ class _ManagementBotEditorDialogState extends State<ManagementBotEditorDialog> {
         spacing: AleraTokens.space6,
         runSpacing: AleraTokens.space6,
         children: [
-          for (final id in managementBotPictures.keys)
+          for (final id in managementBotIcons.keys)
             Semantics(
               button: true,
               selected: id == _avatar,

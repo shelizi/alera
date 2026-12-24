@@ -1,55 +1,17 @@
+import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/projects/domain/project.dart';
 import 'package:alera/src/features/workbench/application/workbench_state.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 
-/// A local navigation bookmark, not an execution capability or cwd.
-final class ManagementBotWorktree {
-  const ManagementBotWorktree({
-    required this.projectId,
-    required this.workspaceId,
-    required this.hostId,
-    this.instanceId,
-  });
-
-  factory ManagementBotWorktree.fromWorkspace(Workspace workspace) =>
-      ManagementBotWorktree(
-        projectId: workspace.projectId,
-        workspaceId: workspace.id,
-        hostId: workspace.hostId,
-        instanceId: workspace.instanceId,
-      );
-
-  final String projectId;
-  final String workspaceId;
-  final String hostId;
-  final String? instanceId;
-
-  static bool _validKey(Object? value) =>
-      value is String && value.isNotEmpty && value.length <= 256;
-
-  factory ManagementBotWorktree.fromJson(Object? input) {
-    if (input is! Map ||
-        !_validKey(input['projectId']) ||
-        !_validKey(input['workspaceId']) ||
-        !_validKey(input['hostId']) ||
-        (input['instanceId'] != null && !_validKey(input['instanceId']))) {
-      throw const FormatException('Invalid Bot worktree destination.');
-    }
-    return ManagementBotWorktree(
-      projectId: input['projectId'] as String,
-      workspaceId: input['workspaceId'] as String,
-      hostId: input['hostId'] as String,
-      instanceId: input['instanceId'] as String?,
+ManagementBotWorktree managementBotWorktreeOf(Workspace workspace) =>
+    ManagementBotWorktree(
+      projectId: workspace.projectId,
+      workspaceId: workspace.id,
+      hostId: workspace.hostId,
+      instanceId: workspace.instanceId,
     );
-  }
 
-  Map<String, Object> toJson() => {
-    'projectId': projectId,
-    'workspaceId': workspaceId,
-    'hostId': hostId,
-    'instanceId': ?instanceId,
-  };
-
+extension ManagementBotWorktreeMatch on ManagementBotWorktree {
   bool matches(Workspace workspace) =>
       workspace.projectId == projectId &&
       workspace.id == workspaceId &&

@@ -7,10 +7,11 @@ pub const AGENT_UNAVAILABLE: &str =
     "The Agent of this Bot is not available on this computer. Edit the Bot to choose another.";
 pub const NO_AGENT: &str = "No Agent is ready to use. Install and sign in to one first.";
 pub const CHAT_NOT_READY: &str = "Could not open the chat. Select the Bot to try again.";
-pub const PURPOSE_NOT_SHARED: &str =
-    "The purpose of this Bot could not be shared with its Agent. Restart Alera and open the Bot again.";
 pub const CHAT_BUSY: &str =
     "Could not remove the chat. Wait for its current reply, then try again.";
+
+pub const AGENT_NOT_CHANGED: &str =
+    "Could not change the Agent. Wait for the current reply, then try again.";
 
 pub type Request<'a> = &'a dyn Fn(&str, Value) -> io::Result<Value>;
 
@@ -54,32 +55,19 @@ fn update(request: Request, chat: &BotSession, archived: bool) -> Result<(), &'s
     .map_err(|_| if archived { CHAT_BUSY } else { CHAT_NOT_READY })
 }
 
-/// A Host older than this app has no instructions. The chat still works.
-pub fn share_purpose(request: Request, bot: &BotProfile, chat: &str) -> Option<&'static str> {
-    request(
-        "setSessionInstructions",
-        json!({
-            "managementSessionId":chat, "botId":bot.id,
-            "name":bot.name, "purpose":bot.shared_purpose()
-        }),
-    )
-    .err()
-    .map(|_| PURPOSE_NOT_SHARED)
-}
-
 /// Opens the exact conversation, never a substitute. A reserved ID that the
 /// Host has not seen is created under that same ID, so retries never duplicate.
-/// Success may still carry a warning.
+/// The Host gives the chat its instructions.
 pub fn prepare_chat(
     request: Request,
     bot: &BotProfile,
     chat: &str,
     title: &str,
-) -> Result<Option<&'static str>, &'static str> {
+) -> Result<(), &'static str> {
     let known = read_chats(request).map_err(|_| CHAT_NOT_READY)?;
     match known.iter().find(|row| row.id == chat) {
-        Some(row) if row.archived => update(request, row, false)?,
-        Some(_) => {}
+        Some(row) if row.archived => update(request, row, false),
+        Some(_) => Ok(()),
         None => {
             let agents = available_agents(request).map_err(|_| CHAT_NOT_READY)?;
             let provider = match &bot.provider {
@@ -87,21 +75,45 @@ pub fn prepare_chat(
                 Some(_) => return Err(AGENT_UNAVAILABLE),
                 None => agents.first().ok_or(NO_AGENT)?,
             };
-            let preferences = request("preferences", json!({})).map_err(|_| CHAT_NOT_READY)?;
             let created = request(
-                "createSession",
+                "createBotSession",
                 json!({
-                    "managementSessionId":chat, "provider":provider, "title":title,
-                    "mcpEnabled":preferences["preferences"]["mcpEnabled"] != false
+                    "botId":bot.id, "managementSessionId":chat,
+                    "provider":provider, "title":title
                 }),
             )
             .map_err(|_| CHAT_NOT_READY)?;
-            if created["record"]["id"].as_str() != Some(chat) {
-                return Err(CHAT_NOT_READY);
+            if created["record"]["id"].as_str() == Some(chat) {
+                Ok(())
+            } else {
+                Err(CHAT_NOT_READY)
             }
         }
     }
-    Ok(share_purpose(request, bot, chat))
+}
+
+/// The new Agent reads the earlier conversation before its first answer. The
+/// revision is read again, because the reply of a failed attempt can be lost.
+pub fn change_agent(request: Request, chat: &str, provider: &str) -> Result<(), &'static str> {
+    let current = || {
+        read_chats(request)
+            .ok()
+            .and_then(|rows| rows.into_iter().find(|row| row.id == chat))
+            .ok_or(AGENT_NOT_CHANGED)
+    };
+    let known = current()?;
+    if known.provider == provider {
+        return Ok(());
+    }
+    let changed = request(
+        "switchAgent",
+        json!({"managementSessionId":chat,"expectedRevision":known.revision,"provider":provider}),
+    );
+    if changed.is_ok() || current()?.provider == provider {
+        Ok(())
+    } else {
+        Err(AGENT_NOT_CHANGED)
+    }
 }
 
 /// Archives on the Host before anything local changes, so a failure never
@@ -153,11 +165,17 @@ mod tests {
                     {"provider":"claude","available":true},
                     {"provider":"pi","available":false}
                 ]}),
-                "preferences" => json!({"preferences":{"mcpEnabled":true,"defaultProvider":"codex"}}),
-                "createSession" => {
+                "preferences" => {
+                    json!({"preferences":{"mcpEnabled":true,"defaultProvider":"codex"}})
+                }
+                "createBotSession" => {
                     let row = row(payload["managementSessionId"].as_str().unwrap(), false);
                     self.rows.borrow_mut().push(row.clone());
                     row
+                }
+                "switchAgent" => {
+                    self.rows.borrow_mut()[0]["record"]["provider"] = payload["provider"].clone();
+                    json!({})
                 }
                 _ => json!({}),
             })
@@ -194,39 +212,55 @@ mod tests {
         let host = Host::new(vec![row(OTHER, false)], "");
         let request = |method: &str, payload| host.request(method, payload);
         for _ in 0..2 {
-            assert_eq!(prepare_chat(&request, &bot(None), CHAT, "Scout"), Ok(None));
+            assert_eq!(prepare_chat(&request, &bot(None), CHAT, "Scout"), Ok(()));
         }
         assert_eq!(
-            host.payloads("createSession"),
-            [json!({"managementSessionId":CHAT,"provider":"codex","title":"Scout","mcpEnabled":true})]
+            host.payloads("createBotSession"),
+            [
+                json!({"botId":bot(None).id,"managementSessionId":CHAT,"provider":"codex","title":"Scout"})
+            ]
         );
-        let shared = host.payloads("setSessionInstructions");
-        assert_eq!(shared.len(), 2);
-        assert_eq!(shared[0]["purpose"], "Watch CI");
-        // A Bot from an earlier version keeps its note until the user agrees.
-        let mut earlier = bot(None);
-        earlier.shares_purpose = None;
-        assert!(earlier.needs_purpose_choice());
-        prepare_chat(&request, &earlier, CHAT, "Scout").unwrap();
-        assert_eq!(host.payloads("setSessionInstructions")[2]["purpose"], "");
         assert!(host.payloads("startSession").is_empty());
         assert!(host.payloads("updateSession").is_empty());
     }
 
     #[test]
-    fn a_missing_agent_or_an_older_host_is_explained() {
+    fn a_missing_agent_or_a_refusal_is_explained() {
         let host = Host::new(vec![], "");
         let request = |method: &str, payload| host.request(method, payload);
         assert_eq!(
             prepare_chat(&request, &bot(Some("pi")), CHAT, "Scout"),
             Err(AGENT_UNAVAILABLE)
         );
-        assert!(host.payloads("createSession").is_empty());
-        let older = Host::new(vec![row(CHAT, false)], "setSessionInstructions");
-        let request = |method: &str, payload| older.request(method, payload);
+        assert!(host.payloads("createBotSession").is_empty());
+        let refused = Host::new(vec![], "createBotSession");
+        let request = |method: &str, payload| refused.request(method, payload);
         assert_eq!(
             prepare_chat(&request, &bot(None), CHAT, "Scout"),
-            Ok(Some(PURPOSE_NOT_SHARED))
+            Err(CHAT_NOT_READY)
+        );
+    }
+
+    #[test]
+    fn another_agent_takes_over_the_same_chat_only_when_the_host_agrees() {
+        let host = Host::new(vec![row(CHAT, false)], "");
+        let request = |method: &str, payload| host.request(method, payload);
+        for _ in 0..2 {
+            change_agent(&request, CHAT, "claude").unwrap();
+        }
+        assert_eq!(
+            host.payloads("switchAgent"),
+            [json!({"managementSessionId":CHAT,"expectedRevision":3,"provider":"claude"})]
+        );
+        let busy = Host::new(vec![row(CHAT, false)], "switchAgent");
+        let request = |method: &str, payload| busy.request(method, payload);
+        assert_eq!(
+            change_agent(&request, CHAT, "claude"),
+            Err(AGENT_NOT_CHANGED)
+        );
+        assert_eq!(
+            change_agent(&request, OTHER, "claude"),
+            Err(AGENT_NOT_CHANGED)
         );
     }
 
@@ -237,7 +271,9 @@ mod tests {
         archive_chats(&request, &[CHAT.into()]).unwrap();
         assert_eq!(
             host.payloads("updateSession"),
-            [json!({"managementSessionId":CHAT,"expectedRevision":3,"title":"Scout","pinned":true,"archived":true})]
+            [
+                json!({"managementSessionId":CHAT,"expectedRevision":3,"title":"Scout","pinned":true,"archived":true})
+            ]
         );
         let busy = Host::new(vec![row(CHAT, false)], "updateSession");
         let request = |method: &str, payload| busy.request(method, payload);

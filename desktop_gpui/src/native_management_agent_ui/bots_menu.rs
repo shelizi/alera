@@ -22,6 +22,8 @@ pub(super) enum BotCommand {
     ChooseWorktree(String, String),
     GoToWorktree(String, String),
     ClearWorktree(String, String),
+    Schedules(String),
+    ChangeAgent(String),
     Sort(BotSort),
     ToggleArchived,
     Refresh,
@@ -43,6 +45,7 @@ pub(super) fn bot_menu_items(bot: &BotProfile) -> Vec<BotMenuItem> {
         Some(("New Chat", BotCommand::NewChat(id()))),
         Some(("Bot Details", BotCommand::Details(id()))),
         Some(("Edit Bot", BotCommand::Edit(id()))),
+        Some(("Schedules", BotCommand::Schedules(id()))),
         None,
         Some((
             if bot.pinned { "Unpin Bot" } else { "Pin Bot" },
@@ -66,6 +69,10 @@ pub(super) fn chat_menu_items(bot: &BotProfile, chat: &str) -> Vec<BotMenuItem> 
     if bot.home() != Some(chat) {
         items.push(Some(("Set Home Chat", command(BotCommand::SetHome))));
     }
+    items.push(Some((
+        "Change Agent",
+        BotCommand::ChangeAgent(chat.to_owned()),
+    )));
     items.push(Some((
         "Choose Worktree",
         command(BotCommand::ChooseWorktree),

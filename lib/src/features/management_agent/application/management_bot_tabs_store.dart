@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:alera/src/features/management_agent/application/management_bots_store.dart';
+import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/shared/infra/storage/alera_support_directory.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';

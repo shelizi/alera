@@ -1,4 +1,4 @@
-//! Hidden-window test for the real Dock Bots mode using only temporary profiles.
+//! Hidden-window test for the real Dock Bots mode using Bots that no Host provides.
 use super::*;
 use gpui::{size, Bounds, WindowBounds, WindowOptions};
 use std::{cell::RefCell, rc::Rc};
@@ -19,40 +19,25 @@ impl Render for Root {
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_bots_mode_hidden_dock() {
-    use alera_gpui_desktop::management_bots::BotStore;
-
     let runtime = tempfile::tempdir().unwrap();
     let bridge = RuntimeCliBridge::new(
         runtime.path().join("intentionally-missing-cli.exe"),
         runtime.path().to_owned(),
     );
-    let store = BotStore::new(runtime.path().to_owned());
-    let saved = store
-        .apply(BotEdit::Upsert {
-            id: None,
-            name: "Local fixture".into(),
-            purpose: "A local-only note".into(),
-            avatar: None,
-            provider: None,
-        })
-        .unwrap();
-    let bot_id = saved[0].id.clone();
+    let bot_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb".to_owned();
     let neighbor = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     let home = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-    for session in [neighbor, home] {
-        store
-            .apply(BotEdit::Link {
-                bot: bot_id.clone(),
-                session: session.into(),
-            })
-            .unwrap();
-    }
-    store
-        .apply(BotEdit::SetHome {
-            bot: bot_id.clone(),
-            session: Some(home.into()),
-        })
-        .unwrap();
+    let document = alera_gpui_desktop::management_bots::BotDocument::read(json!({
+        "revision":1,
+        "bots":[{"id":bot_id,"name":"Local fixture","purpose":"A test","archived":false,
+            "sessionIds":[neighbor,home],"homeSessionId":home,"sharesPurpose":true}],
+        "schedules":[{"id":"dddddddd-dddd-4ddd-8ddd-dddddddddddd","botId":bot_id,
+            "name":"Morning check","prompt":"Check CI","enabled":true,"sessionId":neighbor,
+            "schedule":{"recurring":{"cron":"0 9 * * 1-5","timezone":"UTC"}},
+            "nextRunAt":"2026-12-25T09:00:00Z","lastRunAt":"2026-12-24T09:00:00Z",
+            "lastResult":"failed","lastError":"The Agent stopped."}]
+    }))
+    .unwrap();
 
     let result = Rc::new(RefCell::new(None));
     let done = result.clone();
@@ -90,6 +75,7 @@ fn native_bots_mode_hidden_dock() {
                 .update(cx, |_, window, _| window.resize(size(px(720.), px(680.))))
                 .expect("resize hidden Bots dock window");
             cx.spawn(async move |cx| {
+                let mut document = Some(document);
                 let mut asked = false;
                 let deadline = Instant::now() + Duration::from_secs(15);
                 while Instant::now() < deadline {
@@ -108,19 +94,38 @@ fn native_bots_mode_hidden_dock() {
                                     // The missing Host is explained; no other chat opens.
                                     return Some(
                                         panel.bots.error
-                                            == Some("Could not open the chat. Select the Bot to try again.")
+                                            == Some("Could not load Bots. Refresh to try again.")
                                             && panel.selected.is_none()
                                             && panel.mode == Mode::Bots
                                             && panel.pending_send.is_none(),
                                     );
                                 }
-                                let initial = !panel.open
-                                    && panel.bots.ready
-                                    && panel.bots.profiles.len() == 1
-                                    && panel.bots.profiles[0].home() == Some(home)
-                                    && panel.selected.is_none();
+                                if let Some(document) = document.take() {
+                                    // Without a Host nothing is shown as saved.
+                                    let refused = !panel.open
+                                        && !panel.bots.ready
+                                        && panel.bots.profiles.is_empty()
+                                        && panel.bots.error
+                                            == Some("Could not load Bots. Refresh to try again.");
+                                    panel.bots.ready = true;
+                                    panel.use_bots(document, cx);
+                                    panel
+                                        .run_bot_command(BotCommand::Schedules(bot_id.clone()), cx);
+                                    let listed = panel.open
+                                        && panel.mode == Mode::Bots
+                                        && panel.bots.schedules_of.as_ref() == Some(&bot_id);
+                                    return (!refused || !listed).then_some(false);
+                                }
+                                if panel.bots.schedule_editor.is_none() {
+                                    let item = panel.bots.schedules[0].clone();
+                                    panel.begin_schedule_edit(bot_id.clone(), Some(item), cx);
+                                    return None;
+                                }
                                 panel.run_bot_command(BotCommand::Details(bot_id.clone()), cx);
-                                if !initial || !panel.open || panel.mode != Mode::Bots {
+                                if panel.bots.schedule_editor.is_some()
+                                    || panel.bots.schedules_of.is_some()
+                                    || panel.selected.is_some()
+                                {
                                     return Some(false);
                                 }
                                 asked = true;
