@@ -3,6 +3,7 @@ import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/layout/workspace_panel_scope.dart';
 
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
@@ -875,9 +876,19 @@ class _WorkspaceContentSearchScreenState
     final result = _result;
     final rows = _rowIndex;
     final colors = Theme.of(context).colorScheme;
+    const chipLabelPadding = EdgeInsets.symmetric(
+      horizontal: AleraTokens.space4,
+    );
+    final embedded = WorkspacePanelScope.maybeOf(context) != null;
     return Scaffold(
       appBar: AppBar(
-        automaticallyImplyLeading: WorkspacePanelScope.maybeOf(context) == null,
+        automaticallyImplyLeading: !embedded,
+        centerTitle: embedded ? false : null,
+        toolbarHeight: embedded ? AleraTokens.minTapTarget : null,
+        titleSpacing: embedded ? AleraTokens.space12 : null,
+        titleTextStyle: embedded
+            ? Theme.of(context).textTheme.titleSmall
+            : null,
         title: const MobileText('Search in workspace'),
         actions: [
           if (widget.historyRepository != null)
@@ -959,7 +970,12 @@ class _WorkspaceContentSearchScreenState
             slivers: [
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.fromLTRB(
+                    AleraTokens.space12,
+                    AleraTokens.space8,
+                    AleraTokens.space4,
+                    AleraTokens.space4,
+                  ),
                   child: Row(
                     children: [
                       Expanded(
@@ -1030,38 +1046,43 @@ class _WorkspaceContentSearchScreenState
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          children: [
-                            FilterChip(
-                              label: const MobileText('Regex (.*)'),
-                              selected: _regex,
-                              onSelected: (value) {
-                                _regex = value;
-                                _invalidate();
-                              },
-                            ),
-                            FilterChip(
-                              label: const MobileText('Whole word'),
-                              selected: _wholeWord,
-                              onSelected: (value) {
-                                _wholeWord = value;
-                                _invalidate();
-                              },
-                            ),
-                            FilterChip(
-                              label: MobileText(
-                                _include.text.isNotEmpty ||
-                                        _exclude.text.isNotEmpty
-                                    ? 'Path filters (active)'
-                                    : 'Path filters',
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            spacing: AleraTokens.space8,
+                            children: [
+                              FilterChip(
+                                labelPadding: chipLabelPadding,
+                                label: const MobileText('Regex (.*)'),
+                                selected: _regex,
+                                onSelected: (value) {
+                                  _regex = value;
+                                  _invalidate();
+                                },
                               ),
-                              selected: _showPaths,
-                              onSelected: (value) =>
-                                  setState(() => _showPaths = value),
-                            ),
-                          ],
+                              FilterChip(
+                                labelPadding: chipLabelPadding,
+                                label: const MobileText('Whole word'),
+                                selected: _wholeWord,
+                                onSelected: (value) {
+                                  _wholeWord = value;
+                                  _invalidate();
+                                },
+                              ),
+                              FilterChip(
+                                labelPadding: chipLabelPadding,
+                                label: MobileText(
+                                  _include.text.isNotEmpty ||
+                                          _exclude.text.isNotEmpty
+                                      ? 'Path filters (active)'
+                                      : 'Path filters',
+                                ),
+                                selected: _showPaths,
+                                onSelected: (value) =>
+                                    setState(() => _showPaths = value),
+                              ),
+                            ],
+                          ),
                         ),
                         if (_showPaths) ...[
                           TextField(
@@ -1127,8 +1148,8 @@ class _WorkspaceContentSearchScreenState
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
+                    horizontal: AleraTokens.space12,
+                    vertical: AleraTokens.space4,
                   ),
                   child: Text(
                     _resultStale && !_stopped && _error == null
@@ -1179,6 +1200,11 @@ class _WorkspaceContentSearchScreenState
                                             ? '. ${mobileText(context, "Search limit reached; refine your query.")}'
                                             : '')),
                     key: const ValueKey('workspace-content-search-status'),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: _error == null
+                          ? AleraTokens.foregroundMuted
+                          : colors.error,
+                    ),
                   ),
                 ),
               ),

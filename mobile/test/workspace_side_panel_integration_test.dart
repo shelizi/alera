@@ -332,7 +332,7 @@ void main() {
       final directoryReads = host.directories.length;
       await _page(tester, 'git');
       expect(find.byType(WorkspaceGitStatusScreen), findsOneWidget);
-      expect(find.text('src/main.dart'), findsWidgets);
+      expect(find.text('main.dart'), findsWidgets);
       final gitReads = host.gitReads;
       await _page(tester, 'search');
       expect(find.byType(WorkspaceContentSearchScreen), findsOneWidget);
@@ -422,7 +422,7 @@ void main() {
       await _tap(tester, find.text('src'));
       await _tap(tester, find.text('nested'));
       await _page(tester, 'git');
-      expect(find.text('src/main.dart'), findsWidgets);
+      expect(find.text('main.dart'), findsWidgets);
       await _page(tester, 'search');
       await tester.enterText(
         find.widgetWithText(TextField, 'Find text across files'),
@@ -457,7 +457,7 @@ void main() {
       expect(host.directories, hasLength(dirsBefore + 1));
       expect(host.directories.last, 'src/nested');
       await _page(tester, 'git');
-      expect(find.text('src/nested/leaf.dart'), findsWidgets);
+      expect(find.text('leaf.dart'), findsWidgets);
       expect(host.gitReads, gitBefore + 1);
       await _page(tester, 'files');
       expect(host.directories, hasLength(dirsBefore + 1));
