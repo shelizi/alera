@@ -332,9 +332,20 @@ pub struct TerminalSession {
     pub agent_context: Option<AgentContextOverview>,
     /// Confirmed by the current Host inventory; missing on older Hosts.
     pub builtin_mcp_status: Option<String>,
+    /// Host launch or process identity, for icons only. It can precede the
+    /// first Hook, so it never authorizes navigation, input or notifications.
+    pub display_agent_type: Option<String>,
 }
 
 impl TerminalSession {
+    /// The Agent to draw for this live PTY. Older Hosts only send agentType.
+    pub fn display_agent(&self) -> Option<&str> {
+        self.display_agent_type
+            .as_deref()
+            .or(self.agent_type.as_deref())
+            .filter(|agent| self.running && !agent.trim().is_empty())
+    }
+
     pub fn label(&self) -> String {
         let name = self.agent_type.as_deref().unwrap_or("Terminal");
         let state = if self.running { "●" } else { "○" };
@@ -1677,6 +1688,11 @@ pub fn parse_terminal_list(value: &Value) -> io::Result<Vec<TerminalSession>> {
             agent_state_started_at,
             agent_updated_at,
             agent_context,
+            display_agent_type: running
+                .then(|| item.get("displayAgentType").and_then(Value::as_str))
+                .flatten()
+                .filter(|agent| !agent.trim().is_empty() && agent.len() <= 64)
+                .map(str::to_owned),
             builtin_mcp_status: running
                 .then(|| item.get("builtinMcpStatus").and_then(Value::as_str))
                 .flatten()
@@ -4072,6 +4088,7 @@ mod tests {
             agent_updated_at: None,
             agent_context: None,
             builtin_mcp_status: None,
+            display_agent_type: None,
         };
         assert!(expected.matches_running_identity(&expected));
         let mut current = expected.clone();
@@ -5725,6 +5742,7 @@ mod tests {
             agent_updated_at: None,
             agent_context: None,
             builtin_mcp_status: None,
+            display_agent_type: None,
         }
     }
 
@@ -6202,6 +6220,26 @@ mod tests {
         .unwrap();
         assert!(parsed.iter().all(|s| s.agent_state.is_none()));
         assert!(parsed.iter().all(|s| !s.label().contains("working")));
+    }
+
+    #[test]
+    fn display_identity_is_read_without_becoming_a_verified_agent() {
+        let parsed = parse_terminal_list(&json!({"items":[
+            {"handle":"p1","workspaceId":"w","tabId":"t1","running":true,
+             "agentType":null,"displayAgentType":"claude"},
+            {"handle":"p2","workspaceId":"w","tabId":"t2","running":true,
+             "agentType":"codex"},
+            {"handle":"p3","workspaceId":"w","tabId":"t3","running":false,
+             "displayAgentType":"claude"},
+            {"handle":"p4","workspaceId":"w","tabId":"t4","running":true,
+             "displayAgentType":" "}
+        ]}))
+        .unwrap();
+        assert_eq!(
+            parsed.iter().map(TerminalSession::display_agent).collect::<Vec<_>>(),
+            [Some("claude"), Some("codex"), None, None]
+        );
+        assert_eq!(parsed[0].agent_type, None);
     }
 
     #[test]

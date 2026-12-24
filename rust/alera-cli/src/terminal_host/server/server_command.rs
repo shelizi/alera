@@ -309,6 +309,11 @@ pub enum ServerCommand {
     ResourceSampleReady {
         snapshot: Value,
     },
+    /// Look for Agent processes below the live terminal shells.
+    AgentIdentityProbeTick,
+    AgentIdentityProbeReady {
+        observed: Vec<crate::terminal_host::resources::ObservedSessionAgent>,
+    },
     /// Wakes the durable automation scheduler to evaluate due occurrences.
     AutomationTick {
         completed: tokio::sync::oneshot::Sender<()>,

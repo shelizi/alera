@@ -673,6 +673,7 @@ mod tests {
                 agent_updated_at: None,
                 agent_context: None,
                 builtin_mcp_status: None,
+                display_agent_type: None,
             },
             TerminalSession {
                 handle: "plain_terminal".into(),
@@ -686,6 +687,7 @@ mod tests {
                 agent_updated_at: None,
                 agent_context: None,
                 builtin_mcp_status: None,
+                display_agent_type: None,
             },
             TerminalSession {
                 handle: "correct_agent".into(),
@@ -699,6 +701,7 @@ mod tests {
                 agent_updated_at: None,
                 agent_context: None,
                 builtin_mcp_status: None,
+                display_agent_type: None,
             },
         ];
         assert_eq!(
@@ -730,6 +733,7 @@ mod tests {
             agent_updated_at: None,
             agent_context: None,
             builtin_mcp_status: None,
+            display_agent_type: None,
         };
         assert_eq!(
             matching_agent_handle(&pending, &[session.clone()], "codex"),

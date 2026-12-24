@@ -66,6 +66,7 @@ async fn mobile_gateway_rebinds_same_port_after_releasing_old_listener() {
         pending_drift_probes: HashSet::new(),
         pending_dispatch_installs: HashMap::new(),
         resources: ResourceMonitorState::default(),
+        agent_identity_probe: Default::default(),
         terminal_pulses: Default::default(),
         codex: None,
         codex_starting: None,

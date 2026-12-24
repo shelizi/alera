@@ -139,6 +139,15 @@ pub struct DurableOutputBatch {
     pub end_cursor: u64,
 }
 
+/// Which Agent a Tab should be drawn as, known before any Hook reports.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct SessionAgentIdentity {
+    /// The Agent this Tab was created to run.
+    pub(crate) declared: Option<String>,
+    /// The Agent process last observed below this session's shell.
+    pub(crate) detected: Option<&'static str>,
+}
+
 /// A hosted terminal session. The PTY is read on a dedicated OS thread; other
 /// state transitions run in its owning server actor. On Unix, a reaper lease
 /// preserves the shell's OS identity while workspace shutdown tracks its jobs.
@@ -154,6 +163,8 @@ pub struct Session {
     /// Provider verified against an exact, registered native history source
     /// before THIS PTY was launched. This is a Tab identity, NOT a Hook state.
     pub(crate) verified_history_provider: Option<String>,
+    /// Display-only Agent identity. Never authorizes input, steering or MCP.
+    pub(crate) agent_identity: SessionAgentIdentity,
     pub working_directory: String,
     pub clients: HashSet<u64>,
     /// Multiple UI windows can share one Host client connection. Keep their
@@ -405,6 +416,7 @@ impl Session {
             workspace_id,
             tab_id,
             verified_history_provider: None,
+            agent_identity: Default::default(),
             working_directory: recovered_working_directory.unwrap_or(working_directory),
             clients: HashSet::new(),
             view_leases: HashMap::new(),

@@ -10692,7 +10692,7 @@ impl Workbench {
                 tab.verified_agent_session(host_sessions).and_then(|session| session.agent_context.as_ref())
             } else { None },
         );
-        let agent_tooltip = if inventory_current && tab.kind == WorkbenchTabKind::Agent && tab.running {
+        let agent_tooltip = if inventory_current {
             tab.verified_agent_brand(host_sessions).map(|agent_type| {
                 let state = tab.agent_state.map(|state| {
                     AgentVisualState::from_hook(state, tab.interrupted).tooltip(agent_type, locale)

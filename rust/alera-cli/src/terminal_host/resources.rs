@@ -5,6 +5,7 @@ use chrono::Utc;
 use serde_json::{json, Value};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
+mod agent_processes;
 #[cfg(test)]
 mod cache_release_tests;
 mod history;
@@ -26,6 +27,7 @@ use snapshot_payload::{
     HOST_HISTORY_KEY,
 };
 
+pub use agent_processes::{observe_session_agents, ObservedSessionAgent, SessionShellRoot};
 pub use process_tree::{ProcessIndex, ShellProcess};
 pub use sampling_cadence::{
     clamp_resource_interval, resource_idle_stop_for, RESOURCE_IDLE_STOP, RESOURCE_SAMPLE_INTERVAL,

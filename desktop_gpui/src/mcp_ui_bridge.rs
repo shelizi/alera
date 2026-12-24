@@ -396,6 +396,7 @@ mod tests {
             agent_updated_at: None,
             agent_context: None,
             builtin_mcp_status: None,
+            display_agent_type: None,
         };
         use NativeMcpTerminalFocusReadiness::*;
         assert_eq!(pending.readiness(7, now, false, &[]), Wait);
@@ -504,6 +505,7 @@ mod tests {
             agent_updated_at: None,
             agent_context: None,
             builtin_mcp_status: None,
+            display_agent_type: None,
         };
         let terminal = TerminalSession {
             handle: "plain-terminal".into(),
@@ -517,6 +519,7 @@ mod tests {
             agent_updated_at: None,
             agent_context: None,
             builtin_mcp_status: None,
+            display_agent_type: None,
         };
         let command = NativeMcpUiCommand {
             request_id: "req1".into(),

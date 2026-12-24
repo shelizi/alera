@@ -133,10 +133,8 @@ impl Workbench {
             *active_handle == handle && *workspace == workspace_id && *tab == tab_id
         });
         let tooltip = self.sidebar_agent_icon_tooltip(agent);
-        let has_title_menu = agent_type != "terminal"
-            && self
-                .agent_title_snapshot(&handle, &workspace_id, &tab_id)
-                .is_some_and(|tab| tab.title_generation.is_some());
+        let has_title_menu =
+            self.agent_title_snapshot(&handle, &workspace_id, &tab_id).is_some();
         let menu = (handle.clone(), workspace_id.clone(), tab_id.clone());
         let icon = div()
             .id(gpui::SharedString::from(format!(
@@ -189,7 +187,6 @@ impl Workbench {
                     handle.clone(),
                     workspace_id.clone(),
                     tab_id.clone(),
-                    agent_type.clone(),
                     cx,
                 );
             }));

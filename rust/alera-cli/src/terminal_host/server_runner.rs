@@ -158,6 +158,7 @@ pub async fn run_terminal_host_server(
         pending_drift_probes: HashSet::new(),
         coordinators: HashMap::new(),
         resources: ResourceMonitorState::default(),
+        agent_identity_probe: Default::default(),
         terminal_pulses: Default::default(),
         codex: None,
         codex_starting: None,

@@ -57,6 +57,7 @@ async fn stale_ssh_bootstrap_progress_is_not_broadcast() {
         pending_drift_probes: HashSet::new(),
         pending_dispatch_installs: HashMap::new(),
         resources: ResourceMonitorState::default(),
+        agent_identity_probe: Default::default(),
         terminal_pulses: Default::default(),
         codex: None,
         codex_starting: None,

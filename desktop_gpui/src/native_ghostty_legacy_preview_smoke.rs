@@ -51,7 +51,7 @@ fn advance_ghostty_legacy_preview(
     match step{
         0=>{
             require(view.runtime_bridge.is_none()&&view.session_store.is_none()&&view.native_settings_store.is_none(),"legacy preview fixture not isolated")?;
-            let session=|handle:&str|TerminalSession{handle:handle.into(),workspace_id:"legacy-ghostty-fixture".into(),tab_id:format!("tab-{handle}"),running:true,agent_type:None,agent_state:None,interrupted:false,agent_state_started_at:None,agent_updated_at:None,agent_context:None,builtin_mcp_status:None};
+            let session=|handle:&str|TerminalSession{handle:handle.into(),workspace_id:"legacy-ghostty-fixture".into(),tab_id:format!("tab-{handle}"),running:true,agent_type:None,agent_state:None,interrupted:false,agent_state_started_at:None,agent_updated_at:None,agent_context:None,builtin_mcp_status:None,display_agent_type:None};
             entity.update(cx,|view,cx|{
                 view.terminals.set_ghostty_visible_experiment(true);
                 view.settings_extra_values.insert("terminal.clipboardOnSelect".into(),serde_json::Value::Bool(false));
