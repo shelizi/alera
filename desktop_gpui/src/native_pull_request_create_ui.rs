@@ -13,7 +13,7 @@ impl Workbench {
             return;
         }
         let Some(_head) = self.current_git_branch() else {
-            self.model.set_status(tr(
+            self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Switch to a branch before creating a pull request.",
             ));
@@ -166,7 +166,7 @@ impl Workbench {
                         view.pull_request_ui.create_base_input = None;
                         view.pull_request_ui.create_body_input = None;
                         view.model
-                            .set_status(tr(view.settings_menu_locale, "Pull request created."));
+                            .set_success_status(tr(view.settings_menu_locale, "Pull request created."));
                         view.refresh_pull_request_list(true, cx);
                         if let Some(number) = created_number {
                             view.open_pull_request_detail(number, cx);

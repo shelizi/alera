@@ -1,4 +1,5 @@
 //! Read-only file explorer model. No GPUI types or UI concerns in this module.
+use crate::workbench_toast::{status_tone, ToastTone};
 use crate::workbench_panes::PaneSlot;
 use std::fs;
 use std::io;
@@ -48,6 +49,8 @@ pub struct WorkbenchModel {
     active_tab: Option<usize>,
     preview_revision: u64,
     status: String,
+    /// Statuses waiting to be shown as toasts, oldest first.
+    notices: Vec<(ToastTone, String)>,
 }
 
 pub struct ExplorerListingRequest {
@@ -96,6 +99,7 @@ impl WorkbenchModel {
             active_tab: None,
             preview_revision: 0,
             status: "Ready · open a file or Terminal tab".into(),
+            notices: Vec::new(),
         };
         model.refresh()?;
         Ok(model)
@@ -121,6 +125,7 @@ impl WorkbenchModel {
             active_tab: None,
             preview_revision: 0,
             status: "Ready · open a file or Terminal tab".into(),
+            notices: Vec::new(),
         })
     }
 
@@ -205,8 +210,34 @@ impl WorkbenchModel {
     pub fn status(&self) -> &str {
         &self.status
     }
+    /// Record an English status. Its toast tone, or silence, follows from the text.
     pub fn set_status(&mut self, status: impl Into<String>) {
+        let status = status.into();
+        if let Some(tone) = status_tone(&status) {
+            self.notices.push((tone, status.clone()));
+        }
+        self.status = status;
+    }
+    /// Already translated statuses state their tone, since the text cannot be inspected.
+    pub fn set_success_status(&mut self, status: impl Into<String>) {
+        self.set_toned_status(ToastTone::Success, status.into());
+    }
+    pub fn set_info_status(&mut self, status: impl Into<String>) {
+        self.set_toned_status(ToastTone::Info, status.into());
+    }
+    pub fn set_error_status(&mut self, status: impl Into<String>) {
+        self.set_toned_status(ToastTone::Error, status.into());
+    }
+    /// Record a status nobody asked for, such as a background refresh, without a toast.
+    pub fn set_quiet_status(&mut self, status: impl Into<String>) {
         self.status = status.into();
+    }
+    fn set_toned_status(&mut self, tone: ToastTone, status: String) {
+        self.notices.push((tone, status.clone()));
+        self.status = status;
+    }
+    pub fn take_notices(&mut self) -> Vec<(ToastTone, String)> {
+        std::mem::take(&mut self.notices)
     }
     pub fn can_go_up(&self) -> bool {
         self.directory.as_path() != self.root()
@@ -270,10 +301,11 @@ impl WorkbenchModel {
     }
 
     pub fn refresh_directory(&mut self) {
-        self.status = match self.refresh() {
+        let status = match self.refresh() {
             Ok(()) => "Explorer refreshed".into(),
             Err(error) => format!("Cannot refresh Explorer: {error}"),
         };
+        self.set_status(status);
     }
 
     pub fn open_entry(&mut self, index: usize) {
@@ -290,11 +322,11 @@ impl WorkbenchModel {
         let path = match dunce::canonicalize(candidate) {
             Ok(path) if path.starts_with(&self.root) && path.is_file() => path,
             Ok(_) => {
-                self.status = "Preview must be a workspace file".into();
+                self.set_status("Preview must be a workspace file");
                 return false;
             }
             Err(error) => {
-                self.status = format!("Cannot preview: {error}");
+                self.set_status(format!("Cannot preview: {error}"));
                 return false;
             }
         };
@@ -309,7 +341,7 @@ impl WorkbenchModel {
         let content = match read_preview(&path) {
             Ok(content) => content,
             Err(error) => {
-                self.status = format!("Cannot preview {title}: {error}");
+                self.set_status(format!("Cannot preview {title}: {error}"));
                 return false;
             }
         };
@@ -328,10 +360,10 @@ impl WorkbenchModel {
             self.tabs.push(tab);
             self.active_tab = Some(self.tabs.len() - 1);
         } else {
-            self.status = format!("Preview limit reached ({MAX_TABS}). Close a tab first");
+            self.set_status(format!("Preview limit reached ({MAX_TABS}). Close a tab first"));
             return false;
         }
-        self.status = format!("Previewing {title} (read-only; double-click to edit)");
+        self.set_status(format!("Previewing {title} (read-only; double-click to edit)"));
         true
     }
 
@@ -376,19 +408,19 @@ impl WorkbenchModel {
         let path = match dunce::canonicalize(candidate) {
             Ok(path) if path.starts_with(&self.root) => path,
             Ok(_) => {
-                self.status = "Blocked path outside workspace".into();
+                self.set_status("Blocked path outside workspace");
                 return false;
             }
             Err(error) => {
-                self.status = format!("Unable to open: {error}");
+                self.set_status(format!("Unable to open: {error}"));
                 return false;
             }
         };
         if path.is_dir() {
             self.directory = path;
             match self.refresh() {
-                Ok(()) => self.status = "Folder opened".into(),
-                Err(error) => self.status = format!("Cannot browse folder: {error}"),
+                Ok(()) => self.set_status("Folder opened"),
+                Err(error) => self.set_status(format!("Cannot browse folder: {error}")),
             }
             true
         } else if path.is_file() {
@@ -400,7 +432,7 @@ impl WorkbenchModel {
             self.open_file(path, title);
             self.tabs.iter().any(|tab| tab.path == target && !tab.native_document)
         } else {
-            self.status = "Only regular files and folders can be opened".into();
+            self.set_status("Only regular files and folders can be opened");
             false
         }
     }
@@ -413,7 +445,7 @@ impl WorkbenchModel {
             return;
         }
         if self.tabs.len() >= MAX_TABS {
-            self.status = format!("Preview limit reached ({MAX_TABS}). Close a tab first");
+            self.set_status(format!("Preview limit reached ({MAX_TABS}). Close a tab first"));
             return;
         }
         match read_preview(&path) {
@@ -428,9 +460,9 @@ impl WorkbenchModel {
                     transient: false,
                 });
                 self.active_tab = Some(self.tabs.len() - 1);
-                self.status = format!("Opened {title} (read-only)");
+                self.set_status(format!("Opened {title} (read-only)"));
             }
-            Err(error) => self.status = format!("Cannot preview {title}: {error}"),
+            Err(error) => self.set_status(format!("Cannot preview {title}: {error}")),
         }
     }
 
@@ -457,7 +489,7 @@ impl WorkbenchModel {
             transient: false,
         });
         self.active_tab = Some(self.tabs.len() - 1);
-        self.status = format!("Previewing {title} (read-only)");
+        self.set_status(format!("Previewing {title} (read-only)"));
         true
     }
 
@@ -513,7 +545,7 @@ impl WorkbenchModel {
     pub fn activate_tab(&mut self, index: usize) {
         if let Some(tab) = self.tabs.get(index) {
             self.active_tab = Some(index);
-            self.status = format!("Viewing {} (read-only)", tab.title);
+            self.set_status(format!("Viewing {} (read-only)", tab.title));
         }
     }
 
@@ -529,7 +561,7 @@ impl WorkbenchModel {
             Some(active) if active > index => Some(active - 1),
             Some(active) => Some(active),
         };
-        self.status = format!("Closed {}", closed.title);
+        self.set_status(format!("Closed {}", closed.title));
     }
 
     /// Drop the preview tab for `path` once the editable workbench owns the
@@ -578,11 +610,11 @@ impl WorkbenchModel {
 
     pub fn reload_active(&mut self) {
         let Some(index) = self.active_tab else {
-            self.status = "No preview to reload".into();
+            self.set_status("No preview to reload");
             return;
         };
         if self.tabs[index].native_document {
-            self.status = "Native document preview is reloaded by its viewer".into();
+            self.set_status("Native document preview is reloaded by its viewer");
             return;
         }
         let path = self.tabs[index].path.clone();
@@ -592,13 +624,13 @@ impl WorkbenchModel {
                 match read_preview(&canonical) {
                     Ok(content) => {
                         self.tabs[index].content = content;
-                        self.status = format!("Reloaded {}", self.tabs[index].title);
+                        self.set_status(format!("Reloaded {}", self.tabs[index].title));
                     }
-                    Err(error) => self.status = format!("Cannot reload preview: {error}"),
+                    Err(error) => self.set_status(format!("Cannot reload preview: {error}")),
                 }
             }
-            Ok(_) => self.status = "Preview no longer belongs to this workspace".into(),
-            Err(error) => self.status = format!("Cannot reload preview: {error}"),
+            Ok(_) => self.set_status("Preview no longer belongs to this workspace"),
+            Err(error) => self.set_status(format!("Cannot reload preview: {error}")),
         }
     }
 
@@ -615,7 +647,7 @@ impl WorkbenchModel {
         }
         self.directory = parent.to_path_buf();
         if let Err(error) = self.refresh() {
-            self.status = format!("Cannot browse folder: {error}");
+            self.set_status(format!("Cannot browse folder: {error}"));
         }
     }
 }

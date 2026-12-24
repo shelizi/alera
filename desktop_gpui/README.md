@@ -81,11 +81,21 @@ may cache the prior icon; restart the application and refresh the relevant
 shortcut/taskbar pin before attributing a stale graphic to the binary.
 macOS app-bundle icon packaging remains a separate distribution concern.
 
+## Status bar
+
+The status bar follows the Classic order: Local, the quota overview, pinned agent quotas and Refresh on the left, then Branch, Resource Manager, Keep Alive, Runtime and Management Agent on the right. It switches to Classic's roomier quota metrics at 1400 px and collapses the quotas into one summary below 500 px. Agent state counts are not shown there; each agent row in Projects carries its own state.
+
+Hover Runtime or Resource Manager to peek at its panel, or click to pin it. The Runtime panel shows the Host and bundled versions, sessions and agents, with Refresh, Start, Stop and Update Runtime. Showing status never starts a Host. Stop and Update first ask the Host for a soft stop, and only offer Force Stop after it refuses because work is still running. Classic's language-server chip is not available in GPUI yet.
+
+Click Branch to filter, favorite or create branches. Right-click the Branch chip or any branch in that list to switch to it, pull, push, copy its name, rename it, compare its files with the current branch, or merge it into the current branch. A branch checked out elsewhere offers **Switch to Worktree** instead. Merge always opens a review first.
+
+Action results appear as toasts in the bottom-right corner, as in Classic: at most three at once with later ones queued, each for four seconds, and clicks pass through them. Progress text and results the window already shows, such as a tab that opened, stay silent. Results from detached windows appear in the main window. Messages without a translation are shown in English.
+
 ## GPUI Bots
 
 The expanded left sidebar shows **Bots** above **Projects**. Click a Bot to open its exact Home Chat, or use **+** to create a Bot profile in the Management dock. The Projects tree, search, and worktree actions remain just below the Bot list.
 
-You can also open the full **Bots** dock from the status bar, the Management Agent header, or **Projects → View Options**.
+You can also open the full **Bots** dock from the Management Agent header or **Projects → View Options**.
 
 The dock shows a compact **Bots** index with a **+** button and a separate detail area. In the expanded dock the index sits beside the details. Choose **Set Home Chat** on an explicitly linked session: clicking the Bot name then opens only that exact Home Chat. Use the details button to manage the Bot without opening a conversation. If Home Chat is unset, archived or otherwise unavailable, the row opens details instead of substituting a different session.
 
@@ -94,6 +104,10 @@ Bots group existing Management Agent sessions using a local name and purpose. Ar
 Use **Choose Worktree** to bookmark an exact registered local Project/Worktree for a linked session. **Go to Worktree** switches the view without creating a Terminal or changing where the Agent runs. An archived, removed, or replaced worktree is never substituted.
 
 **Import Classic Bots** copies a compatible snapshot to an empty GPUI profile when it finds Classic metadata for the same Runtime Host directory. GPUI and Classic write separate Bot metadata files to prevent one app overwriting the other. Their Host sessions are shared, not their copies of Bot notes or bookmarks.
+
+## Sidebar agent icons
+
+Each running session shows as one icon below its worktree, with no limit: icons wrap onto further lines as the sidebar narrows. A badge marks working, waiting, blocked, interrupted and unread completed agents. Click an icon to open that session, hover it for the title and state, and use the chevron to open the detailed rows. **Projects → View Options → Show Agents As List** keeps one row per agent instead; that choice is saved with the GPUI sidebar layout.
 
 ## Host-backed Project Settings editing (S07/S08)
 
@@ -478,7 +492,7 @@ Measure 10k/100k file entries using virtualized rows, 100k-line text (scroll/pai
 
 ### Local Execution Plans overview
 
-Select **Execution Plans** in the status bar while a registered workspace is open. The read-only panel shows draft, approved, and rejected counts. Select **Review stage details** to step through the 24 most recent policies for that workspace, showing policy status, stall handling, stage order, and fallback counts. It omits run IDs, plan titles, profile names, commands, and execution history. Older compatible Hosts show draft, approved, and rejected counts instead. Refresh to read the current local snapshot. An unregistered workspace, an unavailable Host, and a registered workspace without plans are distinct. The existing local App bridge cannot approve, reject, or run a plan through this view.
+Select **Projects → View Options → Execution Plans** while a registered workspace is open. The read-only panel shows draft, approved, and rejected counts. Select **Review stage details** to step through the 24 most recent policies for that workspace, showing policy status, stall handling, stage order, and fallback counts. It omits run IDs, plan titles, profile names, commands, and execution history. Older compatible Hosts show draft, approved, and rejected counts instead. Refresh to read the current local snapshot. An unregistered workspace, an unavailable Host, and a registered workspace without plans are distinct. The existing local App bridge cannot approve, reject, or run a plan through this view.
 
 ### Local Agent Usage Profiles
 In Agent Usage, select **Load Usage Profiles** for the selected period. The running same-user local Runtime Host supplies bounded profile totals via the app-authenticated bridge; an older or unavailable Host falls back to the existing provider summary without displaying guessed profile totals. Default and numbered profile names do not disclose identity. Numbers describe the local profile order for that result, not an account ID. Missing, partial, empty and unpriced data are distinguished. Profile estimates use already-cached prices or provider records; this action does not download pricing, start a Host, call an agent, persist the response, or send usage elsewhere.

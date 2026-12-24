@@ -275,7 +275,7 @@ class _ProjectHeaderTileState extends State<_ProjectHeaderTile> {
 }
 
 /// Per-state agent counts summed across a project's workspaces, rendered
-/// before the workspace count. Reuses the compact tray's glyph and count so a
+/// before the workspace count. Reuses the icon strip's status glyph so a
 /// number beside a glyph means the same thing in both places.
 class const _ProjectAgentCountBadge({
   required final Map<WorkspaceAgentGroupKind, int> agentCounts,

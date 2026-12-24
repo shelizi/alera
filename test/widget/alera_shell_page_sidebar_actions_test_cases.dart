@@ -338,15 +338,11 @@ void _registerAleraShellSidebarActionTests() {
       },
     );
 
-    expect(find.byType(WorkspaceAgentCompactSummary), findsOneWidget);
-    expect(find.byKey(const Key('workspace-tray-agents')), findsOneWidget);
-    expect(
-      tester.getSize(find.byType(WorkspaceAgentCompactSummary)).width,
-      lessThan(180),
-    );
+    expect(find.byType(WorkspaceAgentIconStrip), findsOneWidget);
+    expect(_stripIcons(), findsNWidgets(2));
   });
 
-  testWidgets('workspace rows group duplicate collapsed agents by state', (
+  testWidgets('workspace rows show duplicate agents as separate icons', (
     tester,
   ) async {
     await _pumpShell(
@@ -368,14 +364,56 @@ void _registerAleraShellSidebarActionTests() {
       },
     );
 
-    expect(find.byType(WorkspaceAgentCompactSummary), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byType(WorkspaceAgentCompactSummary),
-        matching: find.text('2'),
-      ),
-      findsOneWidget,
+    expect(_stripIcons(), findsNWidgets(2));
+  });
+
+  testWidgets('an agent icon opens its own terminal tab', (tester) async {
+    final harness = await _pumpShell(
+      tester,
+      state: _stackedWorkbenchState(),
+      agentStatuses: <String, AgentStatusEntry>{
+        for (final tabId in <String>['tab-1', 'tab-2'])
+          tabId: _agentStatusEntry(
+            terminalSessionId: tabId,
+            workspaceId: 'workspace-1',
+            tabId: tabId,
+            state: .working,
+          ),
+      },
     );
+
+    for (final (index, tabId) in <String>['tab-2', 'tab-1'].indexed) {
+      await tester.tap(_stripIcons().at(1 - index));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        harness.controller.state.activeTabIdByWorkspace['workspace-1'],
+        tabId,
+      );
+    }
+  });
+
+  testWidgets('list mode replaces the icons with one row per agent', (
+    tester,
+  ) async {
+    final seeded = _stackedWorkbenchState();
+    await _pumpShell(
+      tester,
+      state: seeded.copyWith(
+        viewPrefs: seeded.viewPrefs.copyWith(showAgentsAsList: true),
+      ),
+      agentStatuses: <String, AgentStatusEntry>{
+        'tab-1': _agentStatusEntry(
+          terminalSessionId: 'tab-1',
+          workspaceId: 'workspace-1',
+          tabId: 'tab-1',
+          state: .waiting,
+          lastAssistantMessage: 'Needs input',
+        ),
+      },
+    );
+
+    expect(find.byType(WorkspaceAgentIconStrip), findsNothing);
+    expect(find.text('Needs input'), findsOneWidget);
   });
 
   testWidgets('closing a sidebar agent row closes the runtime tab', (

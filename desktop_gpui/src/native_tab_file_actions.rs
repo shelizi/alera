@@ -63,7 +63,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let Some(path) = self.mixed_editor_file(id, cx) else {
-            self.model.set_status(tr(
+            self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Tab changed; action cancelled",
             ));
@@ -105,11 +105,11 @@ impl Workbench {
                     }).await;
                     let _ = view.update(cx, |view, cx| {
                         if view.workspace_generation != generation { return; }
-                        view.model.set_status(match result {
-                            Ok(()) if action == MixedContextAction::OpenDefaultApplication => "Opened file with system default application".into(),
-                            Ok(()) => tr(view.settings_menu_locale, "Opened system file manager"),
-                            Err(error) => format!("File action refused: {error}"),
-                        });
+                        match result {
+                            Ok(()) if action == MixedContextAction::OpenDefaultApplication => view.model.set_status("Opened file with system default application"),
+                            Ok(()) => view.model.set_quiet_status(tr(view.settings_menu_locale, "Opened system file manager")),
+                            Err(error) => view.model.set_status(format!("File action refused: {error}")),
+                        }
                         cx.notify();
                     });
                 }).detach();
@@ -152,7 +152,7 @@ impl Workbench {
         let relative = match self.legacy_preview_git_relative(generation, ticket) {
             Ok(relative) => relative,
             Err(error) => {
-                self.model.set_status(
+                self.model.set_error_status(
                     tr(self.settings_menu_locale, "File action refused: {error}").replace("{error}", &error),
                 );
                 cx.notify();
@@ -177,7 +177,7 @@ impl Workbench {
     }
 
     pub(super) fn legacy_preview_action_cancelled(&mut self, cx: &mut Context<Self>) {
-        self.model.set_status(tr(
+        self.model.set_info_status(tr(
             self.settings_menu_locale,
             "Tab changed; action cancelled",
         ));
@@ -219,11 +219,11 @@ impl Workbench {
                     return;
                 }
                 let locale = view.settings_menu_locale;
-                view.model.set_status(match result {
-                    Ok(()) if open => tr(locale, "Opened file with system default application"),
-                    Ok(()) => tr(locale, "Opened system file manager"),
-                    Err(error) => tr(locale, "File action refused: {error}").replace("{error}", &error),
-                });
+                match result {
+                    Ok(()) if open => view.model.set_quiet_status(tr(locale, "Opened file with system default application")),
+                    Ok(()) => view.model.set_quiet_status(tr(locale, "Opened system file manager")),
+                    Err(error) => view.model.set_error_status(tr(locale, "File action refused: {error}").replace("{error}", &error)),
+                }
                 cx.notify();
             });
         }).detach();
@@ -295,7 +295,7 @@ impl Workbench {
             return;
         };
         if self.mixed_editor_file(id, cx).as_deref() != Some(path) {
-            self.model.set_status(tr(
+            self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Tab changed; action cancelled",
             ));
@@ -308,10 +308,10 @@ impl Workbench {
         let result = editor.update(cx, |editor, cx| {
             editor.reload_file_instance(*instance, path, confirmed_content, cx)
         });
-        self.model.set_status(match result {
-            Ok(()) => tr(self.settings_menu_locale, "Document reloaded from disk"),
-            Err(error) => format!("Reload refused: {error}"),
-        });
+        match result {
+            Ok(()) => self.model.set_success_status(tr(self.settings_menu_locale, "Document reloaded from disk")),
+            Err(error) => self.model.set_status(format!("Reload refused: {error}")),
+        }
         self.sync_mixed_tabs(cx);
         cx.notify();
     }

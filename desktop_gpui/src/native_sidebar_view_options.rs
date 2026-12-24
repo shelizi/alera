@@ -10,9 +10,26 @@ pub(super) struct SidebarViewOptions {
     tag_ids: HashSet<String>,
     primary_only: Option<bool>,
     active_only: bool,
+    /// List one detailed row per agent instead of the icon lines.
+    pub agents_as_list: bool,
+    /// Workspaces whose detailed agent rows are open below the icon lines.
+    pub expanded_agents: HashSet<PathBuf>,
 }
 
 impl SidebarViewOptions {
+    pub(super) fn new(agents_as_list: bool) -> Self {
+        Self { agents_as_list, ..Default::default() }
+    }
+
+    /// Agent presentation is not a filter, so clearing filters keeps it.
+    fn clear_filters(&mut self) {
+        *self = Self {
+            agents_as_list: self.agents_as_list,
+            expanded_agents: std::mem::take(&mut self.expanded_agents),
+            ..Default::default()
+        };
+    }
+
     pub(super) fn is_filtered(&self) -> bool {
         !self.project_roots.is_empty()
             || !self.tag_ids.is_empty()
@@ -83,9 +100,10 @@ mod projects_filter_characterization {
             tag_ids: HashSet::from(["review".into()]),
             primary_only: Some(true),
             active_only: true,
+            ..Default::default()
         };
         assert!(options.is_filtered());
-        options = SidebarViewOptions::default();
+        options.clear_filters();
         assert!(!options.is_filtered());
         assert!(options.includes_worktree(&primary, &catalog, false));
         assert!(options.includes_worktree(&linked, &catalog, false));
@@ -94,6 +112,18 @@ mod projects_filter_characterization {
         options.project_roots.insert(primary.path.clone());
         assert!(options.is_filtered());
         assert!(options.includes_worktree(&linked, &catalog, false));
+    }
+
+    #[test]
+    fn agent_presentation_is_not_a_filter_and_survives_clearing_filters() {
+        let mut options = SidebarViewOptions::new(true);
+        options.expanded_agents.insert("fixtures/linked".into());
+        assert!(!options.is_filtered());
+        options.active_only = true;
+        options.clear_filters();
+        assert!(!options.is_filtered());
+        assert!(options.agents_as_list);
+        assert!(options.expanded_agents.contains(&PathBuf::from("fixtures/linked")));
     }
 
     #[test]
@@ -357,6 +387,13 @@ impl Workbench {
                         view.open_management_bots(cx);
                     })),
             )
+            .child(
+                action_button("projects-open-execution-plans", tr(self.settings_menu_locale, "Execution Plans"), false, false)
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        window.close_dialog(cx);
+                        view.open_execution_plans(cx);
+                    })),
+            )
             // Match Classic's grouped project layout: compact, independent
             // dropdown rows with the selected value at the trailing edge.
             .child(self.render_sidebar_sort_row("project", "Sort Projects By", cx))
@@ -425,6 +462,19 @@ impl Workbench {
                 cx.notify();
             })),
         );
+        body = body.child(
+            action_button(
+                "sidebar-agents-as-list",
+                tr(self.settings_menu_locale, "Show Agents As List"),
+                prefs.agents_as_list,
+                false,
+            )
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.sidebar_view_options.agents_as_list = !view.sidebar_view_options.agents_as_list;
+                view.save_sidebar_layout(cx);
+                cx.notify();
+            })),
+        );
         if let Some(catalog) = &self.runtime_catalog {
             body = body
                 .child("Projects")
@@ -466,7 +516,7 @@ impl Workbench {
         body.child(
             action_button("sidebar-clear-filters", "Clear Filters", false, false).on_click(
                 cx.listener(|view, _, _, cx| {
-                    view.sidebar_view_options = SidebarViewOptions::default();
+                    view.sidebar_view_options.clear_filters();
                     cx.notify();
                 }),
             ),

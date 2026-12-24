@@ -1,0 +1,563 @@
+# Workbench toasts and the status bar branch menu. A key that ends before a
+# colon is the fixed prefix of a message whose detail stays as reported.
+_version: 2
+"Switch to Branch":
+  en: "Switch to Branch"
+  zh-TW: "切換到分支"
+  zh-CN: "切换到分支"
+  ja: "ブランチに切り替え"
+"Switch to Worktree":
+  en: "Switch to Worktree"
+  zh-TW: "切換到 Worktree"
+  zh-CN: "切换到 Worktree"
+  ja: "Worktree に切り替え"
+"Rename Branch...":
+  en: "Rename Branch..."
+  zh-TW: "重新命名分支..."
+  zh-CN: "重命名分支..."
+  ja: "ブランチ名を変更..."
+"Rename Branch":
+  en: "Rename Branch"
+  zh-TW: "重新命名分支"
+  zh-CN: "重命名分支"
+  ja: "ブランチ名を変更"
+"Branch Name":
+  en: "Branch Name"
+  zh-TW: "分支名稱"
+  zh-CN: "分支名称"
+  ja: "ブランチ名"
+"Compare Files with Current Branch":
+  en: "Compare Files with Current Branch"
+  zh-TW: "與目前分支比較檔案"
+  zh-CN: "与当前分支比较文件"
+  ja: "現在のブランチとファイルを比較"
+"Merge into Current Branch":
+  en: "Merge into Current Branch"
+  zh-TW: "合併到目前分支"
+  zh-CN: "合并到当前分支"
+  ja: "現在のブランチにマージ"
+"Copied branch name: {branch}":
+  en: "Copied branch name: {branch}"
+  zh-TW: "已複製分支名稱：{branch}"
+  zh-CN: "已复制分支名称：{branch}"
+  ja: "ブランチ名をコピーしました: {branch}"
+"Could not keep this computer awake.":
+  en: "Could not keep this computer awake."
+  zh-TW: "無法讓這台電腦保持喚醒。"
+  zh-CN: "无法让这台电脑保持唤醒。"
+  ja: "このコンピューターをスリープ解除状態に保てませんでした。"
+"Git operation refused":
+  en: "Git operation refused"
+  zh-TW: "Git 操作遭拒"
+  zh-CN: "Git 操作被拒绝"
+  ja: "Git 操作が拒否されました"
+"Merge refused":
+  en: "Merge refused"
+  zh-TW: "合併遭拒"
+  zh-CN: "合并被拒绝"
+  ja: "マージが拒否されました"
+"Abort failed":
+  en: "Abort failed"
+  zh-TW: "中止失敗"
+  zh-CN: "中止失败"
+  ja: "中止に失敗しました"
+"Cannot preview merge conflicts":
+  en: "Cannot preview merge conflicts"
+  zh-TW: "無法預覽合併衝突"
+  zh-CN: "无法预览合并冲突"
+  ja: "マージの競合をプレビューできません"
+"Branch comparison refused":
+  en: "Branch comparison refused"
+  zh-TW: "分支比較遭拒"
+  zh-CN: "分支比较被拒绝"
+  ja: "ブランチの比較が拒否されました"
+"Default application refused":
+  en: "Default application refused"
+  zh-TW: "預設應用程式無法開啟"
+  zh-CN: "默认应用无法打开"
+  ja: "既定のアプリで開けません"
+"External application refused":
+  en: "External application refused"
+  zh-TW: "外部應用程式無法開啟"
+  zh-CN: "外部应用无法打开"
+  ja: "外部アプリで開けません"
+"Git Paste refused":
+  en: "Git Paste refused"
+  zh-TW: "Git 貼上遭拒"
+  zh-CN: "Git 粘贴被拒绝"
+  ja: "Git の貼り付けが拒否されました"
+"Tree refresh failed":
+  en: "Tree refresh failed"
+  zh-TW: "樹狀檢視重新整理失敗"
+  zh-CN: "树视图刷新失败"
+  ja: "ツリーの更新に失敗しました"
+"Git history unavailable":
+  en: "Git history unavailable"
+  zh-TW: "無法取得 Git 歷史"
+  zh-CN: "无法获取 Git 历史"
+  ja: "Git 履歴を取得できません"
+"Cannot refresh Explorer":
+  en: "Cannot refresh Explorer"
+  zh-TW: "無法重新整理檔案總管"
+  zh-CN: "无法刷新资源管理器"
+  ja: "エクスプローラーを更新できません"
+"Cannot browse folder":
+  en: "Cannot browse folder"
+  zh-TW: "無法瀏覽資料夾"
+  zh-CN: "无法浏览文件夹"
+  ja: "フォルダーを参照できません"
+"Cannot preview":
+  en: "Cannot preview"
+  zh-TW: "無法預覽"
+  zh-CN: "无法预览"
+  ja: "プレビューできません"
+"Unable to open":
+  en: "Unable to open"
+  zh-TW: "無法開啟"
+  zh-CN: "无法打开"
+  ja: "開けません"
+"Cannot reload preview":
+  en: "Cannot reload preview"
+  zh-TW: "無法重新載入預覽"
+  zh-CN: "无法重新加载预览"
+  ja: "プレビューを再読み込みできません"
+"Cannot open folder":
+  en: "Cannot open folder"
+  zh-TW: "無法開啟資料夾"
+  zh-CN: "无法打开文件夹"
+  ja: "フォルダーを開けません"
+"Cannot expand folder":
+  en: "Cannot expand folder"
+  zh-TW: "無法展開資料夾"
+  zh-CN: "无法展开文件夹"
+  ja: "フォルダーを展開できません"
+"Cannot reveal folder":
+  en: "Cannot reveal folder"
+  zh-TW: "無法顯示資料夾"
+  zh-CN: "无法显示文件夹"
+  ja: "フォルダーを表示できません"
+"Cannot reveal worktree folder":
+  en: "Cannot reveal worktree folder"
+  zh-TW: "無法顯示 Worktree 資料夾"
+  zh-CN: "无法显示 Worktree 文件夹"
+  ja: "Worktree フォルダーを表示できません"
+"Cannot reveal worktree file":
+  en: "Cannot reveal worktree file"
+  zh-TW: "無法顯示 Worktree 檔案"
+  zh-CN: "无法显示 Worktree 文件"
+  ja: "Worktree ファイルを表示できません"
+"Cannot reveal item in Explorer":
+  en: "Cannot reveal item in Explorer"
+  zh-TW: "無法在檔案總管中顯示項目"
+  zh-CN: "无法在资源管理器中显示项目"
+  ja: "エクスプローラーに項目を表示できません"
+"Cannot open Explorer item":
+  en: "Cannot open Explorer item"
+  zh-TW: "無法開啟檔案總管項目"
+  zh-CN: "无法打开资源管理器项目"
+  ja: "エクスプローラーの項目を開けません"
+"Cannot preview Explorer item":
+  en: "Cannot preview Explorer item"
+  zh-TW: "無法預覽檔案總管項目"
+  zh-CN: "无法预览资源管理器项目"
+  ja: "エクスプローラーの項目をプレビューできません"
+"Cannot open Pull Requests":
+  en: "Cannot open Pull Requests"
+  zh-TW: "無法開啟 Pull Requests"
+  zh-CN: "无法打开 Pull Requests"
+  ja: "Pull Requests を開けません"
+"Cannot open Git original":
+  en: "Cannot open Git original"
+  zh-TW: "無法開啟 Git 原始版本"
+  zh-CN: "无法打开 Git 原始版本"
+  ja: "Git の元のバージョンを開けません"
+"Quick Open scan failed":
+  en: "Quick Open scan failed"
+  zh-TW: "快速開啟掃描失敗"
+  zh-CN: "快速打开扫描失败"
+  ja: "クイックオープンのスキャンに失敗しました"
+"Search result is unavailable":
+  en: "Search result is unavailable"
+  zh-TW: "搜尋結果無法使用"
+  zh-CN: "搜索结果不可用"
+  ja: "検索結果を利用できません"
+"Cannot create an editor":
+  en: "Cannot create an editor"
+  zh-TW: "無法建立編輯器"
+  zh-CN: "无法创建编辑器"
+  ja: "エディターを作成できません"
+"Cannot save project":
+  en: "Cannot save project"
+  zh-TW: "無法儲存專案"
+  zh-CN: "无法保存项目"
+  ja: "プロジェクトを保存できません"
+"Cannot pin project":
+  en: "Cannot pin project"
+  zh-TW: "無法釘選專案"
+  zh-CN: "无法固定项目"
+  ja: "プロジェクトをピン留めできません"
+"Cannot unpin project":
+  en: "Cannot unpin project"
+  zh-TW: "無法取消釘選專案"
+  zh-CN: "无法取消固定项目"
+  ja: "プロジェクトのピン留めを解除できません"
+"Cannot create Worktree":
+  en: "Cannot create Worktree"
+  zh-TW: "無法建立 Worktree"
+  zh-CN: "无法创建 Worktree"
+  ja: "Worktree を作成できません"
+"Cannot inspect Worktree":
+  en: "Cannot inspect Worktree"
+  zh-TW: "無法檢查 Worktree"
+  zh-CN: "无法检查 Worktree"
+  ja: "Worktree を確認できません"
+"Cannot start Worktree removal":
+  en: "Cannot start Worktree removal"
+  zh-TW: "無法開始移除 Worktree"
+  zh-CN: "无法开始移除 Worktree"
+  ja: "Worktree の削除を開始できません"
+"Worktree removal refused":
+  en: "Worktree removal refused"
+  zh-TW: "移除 Worktree 遭拒"
+  zh-CN: "移除 Worktree 被拒绝"
+  ja: "Worktree の削除が拒否されました"
+"Workspace switch failed":
+  en: "Workspace switch failed"
+  zh-TW: "切換工作區失敗"
+  zh-CN: "切换工作区失败"
+  ja: "ワークスペースの切り替えに失敗しました"
+"Workspace picker failed":
+  en: "Workspace picker failed"
+  zh-TW: "選擇工作區失敗"
+  zh-CN: "选择工作区失败"
+  ja: "ワークスペースの選択に失敗しました"
+"Recent workspace list":
+  en: "Recent workspace list"
+  zh-TW: "最近的工作區清單"
+  zh-CN: "最近的工作区列表"
+  ja: "最近のワークスペース一覧"
+"Project removal refused":
+  en: "Project removal refused"
+  zh-TW: "移除專案遭拒"
+  zh-CN: "移除项目被拒绝"
+  ja: "プロジェクトの削除が拒否されました"
+"File action refused":
+  en: "File action refused"
+  zh-TW: "檔案操作遭拒"
+  zh-CN: "文件操作被拒绝"
+  ja: "ファイル操作が拒否されました"
+"Reload refused":
+  en: "Reload refused"
+  zh-TW: "重新載入遭拒"
+  zh-CN: "重新加载被拒绝"
+  ja: "再読み込みが拒否されました"
+"Sidebar order not saved":
+  en: "Sidebar order not saved"
+  zh-TW: "側邊欄順序未儲存"
+  zh-CN: "侧边栏顺序未保存"
+  ja: "サイドバーの順序は保存されませんでした"
+"Sidebar sort not saved":
+  en: "Sidebar sort not saved"
+  zh-TW: "側邊欄排序未儲存"
+  zh-CN: "侧边栏排序未保存"
+  ja: "サイドバーの並べ替えは保存されませんでした"
+"Branch search refused":
+  en: "Branch search refused"
+  zh-TW: "分支搜尋遭拒"
+  zh-CN: "分支搜索被拒绝"
+  ja: "ブランチの検索が拒否されました"
+"File revision comparison refused":
+  en: "File revision comparison refused"
+  zh-TW: "檔案版本比較遭拒"
+  zh-CN: "文件版本比较被拒绝"
+  ja: "ファイルのリビジョン比較が拒否されました"
+"Source Control root refused":
+  en: "Source Control root refused"
+  zh-TW: "原始檔控制根目錄遭拒"
+  zh-CN: "源代码管理根目录被拒绝"
+  ja: "ソース管理のルートが拒否されました"
+"Native settings unavailable":
+  en: "Native settings unavailable"
+  zh-TW: "無法取得設定"
+  zh-CN: "无法获取设置"
+  ja: "設定を利用できません"
+"Terminal tab layout not saved":
+  en: "Terminal tab layout not saved"
+  zh-TW: "終端機分頁配置未儲存"
+  zh-CN: "终端标签布局未保存"
+  ja: "ターミナルタブのレイアウトは保存されませんでした"
+"Cannot open this file; refresh the workspace index":
+  en: "Cannot open this file; refresh the workspace index"
+  zh-TW: "無法開啟此檔案；請重新整理工作區索引"
+  zh-CN: "无法打开此文件；请刷新工作区索引"
+  ja: "このファイルを開けません。ワークスペースのインデックスを更新してください"
+"Worktree file is missing or cannot be opened; no Git original was modified":
+  en: "Worktree file is missing or cannot be opened; no Git original was modified"
+  zh-TW: "Worktree 檔案不存在或無法開啟；Git 原始版本未變更"
+  zh-CN: "Worktree 文件不存在或无法打开；Git 原始版本未更改"
+  ja: "Worktree ファイルが見つからないか開けません。Git の元のバージョンは変更されていません"
+"Branch is checked out in an unavailable worktree; refresh worktrees":
+  en: "Branch is checked out in an unavailable worktree; refresh worktrees"
+  zh-TW: "此分支已在無法使用的 Worktree 中簽出；請重新整理 Worktree"
+  zh-CN: "此分支已在不可用的 Worktree 中检出；请刷新 Worktree"
+  ja: "このブランチは利用できない Worktree でチェックアウトされています。Worktree を更新してください"
+"Branch worktree changed; refresh worktrees before opening":
+  en: "Branch worktree changed; refresh worktrees before opening"
+  zh-TW: "分支的 Worktree 已變更；開啟前請重新整理"
+  zh-CN: "分支的 Worktree 已更改；打开前请刷新"
+  ja: "ブランチの Worktree が変更されました。開く前に更新してください"
+"Branch inventory changed; refresh and select again":
+  en: "Branch inventory changed; refresh and select again"
+  zh-TW: "分支清單已變更；請重新整理後再選擇"
+  zh-CN: "分支列表已更改；请刷新后重新选择"
+  ja: "ブランチ一覧が変更されました。更新して選び直してください"
+"Branch list changed; refresh before selecting":
+  en: "Branch list changed; refresh before selecting"
+  zh-TW: "分支清單已變更；選擇前請重新整理"
+  zh-CN: "分支列表已更改；选择前请刷新"
+  ja: "ブランチ一覧が変更されました。選択前に更新してください"
+"Finish current Git operation first":
+  en: "Finish current Git operation first"
+  zh-TW: "請先完成目前的 Git 操作"
+  zh-CN: "请先完成当前的 Git 操作"
+  ja: "先に現在の Git 操作を完了してください"
+"Refresh Git metadata before this action":
+  en: "Refresh Git metadata before this action"
+  zh-TW: "執行前請先重新整理 Git 資訊"
+  zh-CN: "执行前请先刷新 Git 信息"
+  ja: "この操作の前に Git 情報を更新してください"
+"Save unsaved editor buffers before changing Git":
+  en: "Save unsaved editor buffers before changing Git"
+  zh-TW: "變更 Git 前請先儲存未儲存的編輯內容"
+  zh-CN: "更改 Git 前请先保存未保存的编辑内容"
+  ja: "Git を変更する前に未保存の編集内容を保存してください"
+"Save unsaved editor buffers before merging":
+  en: "Save unsaved editor buffers before merging"
+  zh-TW: "合併前請先儲存未儲存的編輯內容"
+  zh-CN: "合并前请先保存未保存的编辑内容"
+  ja: "マージする前に未保存の編集内容を保存してください"
+"Save unsaved editor buffers before reviewing a commit operation":
+  en: "Save unsaved editor buffers before reviewing a commit operation"
+  zh-TW: "檢視提交操作前請先儲存未儲存的編輯內容"
+  zh-CN: "查看提交操作前请先保存未保存的编辑内容"
+  ja: "コミット操作を確認する前に未保存の編集内容を保存してください"
+"Wait for the current favorites synchronization before renaming":
+  en: "Wait for the current favorites synchronization before renaming"
+  zh-TW: "重新命名前請等待我的最愛同步完成"
+  zh-CN: "重命名前请等待收藏同步完成"
+  ja: "名前を変更する前にお気に入りの同期完了をお待ちください"
+"Close an older branch comparison tab first (limit 8)":
+  en: "Close an older branch comparison tab first (limit 8)"
+  zh-TW: "請先關閉較舊的分支比較分頁（上限 8 個）"
+  zh-CN: "请先关闭较旧的分支比较标签（上限 8 个）"
+  ja: "先に古いブランチ比較タブを閉じてください (上限 8)"
+"Finish editor composition before switching tabs":
+  en: "Finish editor composition before switching tabs"
+  zh-TW: "切換分頁前請先完成輸入"
+  zh-CN: "切换标签前请先完成输入"
+  ja: "タブを切り替える前に入力を確定してください"
+"Finish editor composition before switching files":
+  en: "Finish editor composition before switching files"
+  zh-TW: "切換檔案前請先完成輸入"
+  zh-CN: "切换文件前请先完成输入"
+  ja: "ファイルを切り替える前に入力を確定してください"
+"Finish editor composition before reloading":
+  en: "Finish editor composition before reloading"
+  zh-TW: "重新載入前請先完成輸入"
+  zh-CN: "重新加载前请先完成输入"
+  ja: "再読み込みの前に入力を確定してください"
+"Open or create a file before saving":
+  en: "Open or create a file before saving"
+  zh-TW: "儲存前請先開啟或建立檔案"
+  zh-CN: "保存前请先打开或创建文件"
+  ja: "保存する前にファイルを開くか作成してください"
+"Choose a workspace path to save the untitled file":
+  en: "Choose a workspace path to save the untitled file"
+  zh-TW: "請選擇工作區路徑以儲存未命名檔案"
+  zh-CN: "请选择工作区路径以保存未命名文件"
+  ja: "無題ファイルの保存先をワークスペース内で選択してください"
+"Search result changed; rerun search":
+  en: "Search result changed; rerun search"
+  zh-TW: "搜尋結果已變更；請重新搜尋"
+  zh-CN: "搜索结果已更改；请重新搜索"
+  ja: "検索結果が変更されました。再検索してください"
+"Select an existing file to open externally":
+  en: "Select an existing file to open externally"
+  zh-TW: "請選擇要在外部開啟的現有檔案"
+  zh-CN: "请选择要在外部打开的现有文件"
+  ja: "外部で開く既存のファイルを選択してください"
+"Select a visible Git file or folder first":
+  en: "Select a visible Git file or folder first"
+  zh-TW: "請先選擇可見的 Git 檔案或資料夾"
+  zh-CN: "请先选择可见的 Git 文件或文件夹"
+  ja: "先に表示中の Git ファイルまたはフォルダーを選択してください"
+"Item is no longer visible in Explorer":
+  en: "Item is no longer visible in Explorer"
+  zh-TW: "項目已不在檔案總管中"
+  zh-CN: "项目已不在资源管理器中"
+  ja: "項目はエクスプローラーに表示されなくなりました"
+"Only Git projects can create a Worktree":
+  en: "Only Git projects can create a Worktree"
+  zh-TW: "只有 Git 專案可以建立 Worktree"
+  zh-CN: "只有 Git 项目可以创建 Worktree"
+  ja: "Worktree を作成できるのは Git プロジェクトのみです"
+"Cannot remove the active Worktree; switch Workspace first":
+  en: "Cannot remove the active Worktree; switch Workspace first"
+  zh-TW: "無法移除使用中的 Worktree；請先切換工作區"
+  zh-CN: "无法移除使用中的 Worktree；请先切换工作区"
+  ja: "使用中の Worktree は削除できません。先にワークスペースを切り替えてください"
+"Clean managed Worktree removed (Git branch kept)":
+  en: "Clean managed Worktree removed (Git branch kept)"
+  zh-TW: "已移除 Worktree（保留 Git 分支）"
+  zh-CN: "已移除 Worktree（保留 Git 分支）"
+  ja: "Worktree を削除しました (Git ブランチは保持)"
+"This Worktree is being removed":
+  en: "This Worktree is being removed"
+  zh-TW: "正在移除此 Worktree"
+  zh-CN: "正在移除此 Worktree"
+  ja: "この Worktree を削除中です"
+"Project added to saved projects":
+  en: "Project added to saved projects"
+  zh-TW: "已加入專案"
+  zh-CN: "已添加项目"
+  ja: "プロジェクトを追加しました"
+"Project removed from saved list (files kept)":
+  en: "Project removed from saved list (files kept)"
+  zh-TW: "已從清單移除專案（保留檔案）"
+  zh-CN: "已从列表移除项目（保留文件）"
+  ja: "プロジェクトを一覧から削除しました (ファイルは保持)"
+"Project workspaces slept":
+  en: "Project workspaces slept"
+  zh-TW: "專案的工作區已休眠"
+  zh-CN: "项目的工作区已休眠"
+  ja: "プロジェクトのワークスペースをスリープしました"
+"Copied project path":
+  en: "Copied project path"
+  zh-TW: "已複製專案路徑"
+  zh-CN: "已复制项目路径"
+  ja: "プロジェクトのパスをコピーしました"
+"Added file to .gitignore":
+  en: "Added file to .gitignore"
+  zh-TW: "已將檔案加入 .gitignore"
+  zh-CN: "已将文件添加到 .gitignore"
+  ja: "ファイルを .gitignore に追加しました"
+"Already in .gitignore":
+  en: "Already in .gitignore"
+  zh-TW: "已在 .gitignore 中"
+  zh-CN: "已在 .gitignore 中"
+  ja: "すでに .gitignore に含まれています"
+"Staged selected file":
+  en: "Staged selected file"
+  zh-TW: "已暫存選取的檔案"
+  zh-CN: "已暂存选中的文件"
+  ja: "選択したファイルをステージしました"
+"Unstaged selected file":
+  en: "Unstaged selected file"
+  zh-TW: "已取消暫存選取的檔案"
+  zh-CN: "已取消暂存选中的文件"
+  ja: "選択したファイルのステージを解除しました"
+"Fetched remote refs; working tree unchanged":
+  en: "Fetched remote refs; working tree unchanged"
+  zh-TW: "已擷取遠端參照；工作目錄未變更"
+  zh-CN: "已获取远程引用；工作目录未更改"
+  ja: "リモート参照を取得しました。作業ツリーは変更されていません"
+"Git favorites saved in Rust Runtime Host":
+  en: "Git favorites saved in Rust Runtime Host"
+  zh-TW: "已儲存我的最愛分支"
+  zh-CN: "已保存收藏分支"
+  ja: "お気に入りのブランチを保存しました"
+"Shared sidebar sort saved":
+  en: "Shared sidebar sort saved"
+  zh-TW: "已儲存側邊欄排序"
+  zh-CN: "已保存侧边栏排序"
+  ja: "サイドバーの並べ替えを保存しました"
+"Project / Worktree manual order saved to shared Host":
+  en: "Project / Worktree manual order saved to shared Host"
+  zh-TW: "已儲存專案與 Worktree 的手動順序"
+  zh-CN: "已保存项目与 Worktree 的手动顺序"
+  ja: "プロジェクトと Worktree の手動順序を保存しました"
+"Alera CLI not found":
+  en: "Alera CLI not found"
+  zh-TW: "找不到 Alera CLI"
+  zh-CN: "找不到 Alera CLI"
+  ja: "Alera CLI が見つかりません"
+"New Terminal unavailable: Alera CLI not found":
+  en: "New Terminal unavailable: Alera CLI not found"
+  zh-TW: "無法新增終端機：找不到 Alera CLI"
+  zh-CN: "无法新建终端：找不到 Alera CLI"
+  ja: "新しいターミナルを利用できません: Alera CLI が見つかりません"
+"New Agent unavailable: Alera CLI not found":
+  en: "New Agent unavailable: Alera CLI not found"
+  zh-TW: "無法新增代理程式：找不到 Alera CLI"
+  zh-CN: "无法新建代理：找不到 Alera CLI"
+  ja: "新しいエージェントを利用できません: Alera CLI が見つかりません"
+"Agent session is no longer available":
+  en: "Agent session is no longer available"
+  zh-TW: "代理程式工作階段已不存在"
+  zh-CN: "代理会话已不存在"
+  ja: "エージェントセッションは利用できなくなりました"
+"Preview limit reached (24). Close a tab first":
+  en: "Preview limit reached (24). Close a tab first"
+  zh-TW: "已達預覽上限（24）。請先關閉一個分頁"
+  zh-CN: "已达预览上限（24）。请先关闭一个标签"
+  ja: "プレビューの上限 (24) に達しました。先にタブを閉じてください"
+"Renamed local branch {0} to {1}; upstream and remote branches unchanged":
+  en: "Renamed local branch {0} to {1}; upstream and remote branches unchanged"
+  zh-TW: "已將本機分支 {0} 重新命名為 {1}；上游與遠端分支未變更"
+  zh-CN: "已将本地分支 {0} 重命名为 {1}；上游与远程分支未更改"
+  ja: "ローカルブランチ {0} を {1} に変更しました。上流とリモートのブランチは変更していません"
+"Renamed checked-out branch {0} to {1} in its owning worktree; no checkout or worktree file changes":
+  en: "Renamed checked-out branch {0} to {1} in its owning worktree; no checkout or worktree file changes"
+  zh-TW: "已在所屬 Worktree 將分支 {0} 重新命名為 {1}；檔案未變更"
+  zh-CN: "已在所属 Worktree 将分支 {0} 重命名为 {1}；文件未更改"
+  ja: "所有する Worktree のブランチ {0} を {1} に変更しました。ファイルは変更していません"
+"Merged {0} into {1} (fast-forward) at {2}; recovery: {3}":
+  en: "Merged {0} into {1} (fast-forward) at {2}; recovery: {3}"
+  zh-TW: "已將 {0} 快轉合併到 {1}，目前位於 {2}；復原點：{3}"
+  zh-CN: "已将 {0} 快进合并到 {1}，当前位于 {2}；恢复点：{3}"
+  ja: "{0} を {1} に早送りマージしました（現在 {2}）。復元用: {3}"
+"Merged {0} into {1} (two-parent merge) at {2}; recovery: {3}":
+  en: "Merged {0} into {1} (two-parent merge) at {2}; recovery: {3}"
+  zh-TW: "已將 {0} 合併到 {1}，合併提交為 {2}；復原點：{3}"
+  zh-CN: "已将 {0} 合并到 {1}，合并提交为 {2}；恢复点：{3}"
+  ja: "{0} を {1} にマージしました（マージコミット {2}）。復元用: {3}"
+"Pulled {0} into {1} (fast-forward only)":
+  en: "Pulled {0} into {1} (fast-forward only)"
+  zh-TW: "已將 {0} 拉取到 {1}（僅快轉）"
+  zh-CN: "已将 {0} 拉取到 {1}（仅快进）"
+  ja: "{0} を {1} にプルしました（早送りのみ）"
+"Fast-forwarded {0} from {1} without switching":
+  en: "Fast-forwarded {0} from {1} without switching"
+  zh-TW: "已從 {1} 快轉 {0}，未切換分支"
+  zh-CN: "已从 {1} 快进 {0}，未切换分支"
+  ja: "ブランチを切り替えずに {0} を {1} から早送りしました"
+"{0} is already up to date with {1}":
+  en: "{0} is already up to date with {1}"
+  zh-TW: "{0} 已與 {1} 同步"
+  zh-CN: "{0} 已与 {1} 同步"
+  ja: "{0} は {1} と同じ最新の状態です"
+"Pushed {0} to {1} without switching":
+  en: "Pushed {0} to {1} without switching"
+  zh-TW: "已將 {0} 推送到 {1}，未切換分支"
+  zh-CN: "已将 {0} 推送到 {1}，未切换分支"
+  ja: "ブランチを切り替えずに {0} を {1} にプッシュしました"
+"Pushed {0} to {1} without force":
+  en: "Pushed {0} to {1} without force"
+  zh-TW: "已將 {0} 推送到 {1}（未強制推送）"
+  zh-CN: "已将 {0} 推送到 {1}（未强制推送）"
+  ja: "{0} を {1} にプッシュしました（強制なし）"
+"Published {0} to {1} without force; upstream configured":
+  en: "Published {0} to {1} without force; upstream configured"
+  zh-TW: "已將 {0} 發佈到 {1}，並設定上游"
+  zh-CN: "已将 {0} 发布到 {1}，并设置上游"
+  ja: "{0} を {1} に公開し、上流を設定しました"
+"Switched to branch {0}":
+  en: "Switched to branch {0}"
+  zh-TW: "已切換到分支 {0}"
+  zh-CN: "已切换到分支 {0}"
+  ja: "ブランチ {0} に切り替えました"
+"Current branch has no configured upstream; publish/configure it in Git first":
+  en: "Current branch has no configured upstream; publish/configure it in Git first"
+  zh-TW: "目前分支尚未設定上游，請先發佈或在 Git 中設定"
+  zh-CN: "当前分支尚未设置上游，请先发布或在 Git 中设置"
+  ja: "現在のブランチに上流がありません。先に公開するか Git で設定してください"

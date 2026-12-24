@@ -314,6 +314,15 @@ class _WorkbenchViewOptionsPanelState
                       label: 'Repeat Pinned Workspaces',
                     ),
                   ),
+                  const SizedBox(height: AleraTokens.space6),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: AleraCheckbox(
+                      value: prefs.showAgentsAsList,
+                      onChanged: controller.setShowAgentsAsList,
+                      label: 'Show Agents As List',
+                    ),
+                  ),
                   const SizedBox(height: AleraTokens.space16),
                   const Divider(height: 1, color: AleraTokens.borderSubtle),
                   const SizedBox(height: AleraTokens.space12),

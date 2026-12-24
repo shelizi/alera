@@ -153,8 +153,13 @@ _version: 2
   zh-TW: "移動 {count} 個檔案總管項目"
   zh-CN: "移动 {count} 个文件管理器项目"
   ja: "エクスプローラーの {count} 件を移動"
-"No Host terminal selected. Choose an existing session in Projects on the left.":
-  en: "No Host terminal selected. Choose an existing session in Projects on the left."
-  zh-TW: "尚未選取 Host 終端機，請從左側專案選擇現有工作階段。"
-  zh-CN: "尚未选择 Host 终端，请从左侧项目中选择现有会话。"
-  ja: "Host 端末が選択されていません。左のプロジェクトから既存のセッションを選択してください。"
+"No tab selected":
+  en: "No tab selected"
+  zh-TW: "尚未選取分頁"
+  zh-CN: "尚未选择标签页"
+  ja: "タブが選択されていません"
+"Current Branch":
+  en: "Current Branch"
+  zh-TW: "目前 Branch"
+  zh-CN: "当前分支"
+  ja: "現在のブランチ"

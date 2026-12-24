@@ -48,7 +48,7 @@ import 'package:alera/src/features/workbench/presentation/widgets/agent_run_spin
 import 'package:alera/src/features/workbench/presentation/project_workbench_sidebar.dart';
 import 'package:alera/src/features/workbench/presentation/create_workspace_dialog.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_context_sidebar.dart';
-import 'package:alera/src/features/workbench/presentation/widgets/workspace_agent_compact_summary.dart';
+import 'package:alera/src/features/workbench/presentation/widgets/workspace_agent_icon_strip.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_workbench_view.dart';
 import 'package:alera/src/features/workbench/presentation/workbench_tab_drag_data.dart';
 import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
@@ -470,6 +470,11 @@ WorkbenchState _linkedWorkbenchState({
     bootstrapped: true,
   );
 }
+
+Finder _stripIcons() => find.descendant(
+  of: find.byType(WorkspaceAgentIconStrip),
+  matching: find.byType(AgentIdentityIcon),
+);
 
 AgentStatusEntry _agentStatusEntry({
   required String terminalSessionId,

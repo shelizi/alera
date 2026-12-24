@@ -98,6 +98,7 @@ pub mod management_center;
 pub mod management_bots;
 pub mod management_markdown;
 pub mod runtime_catalog;
+pub mod runtime_host_status;
 pub mod session;
 pub mod settings_menu_catalog;
 pub mod sidebar_manual_order;
@@ -129,6 +130,7 @@ pub mod workspace_sidebar_order;
 pub mod workspace_tree;
 pub mod workspace_warm_cache;
 pub mod worktree_content_search;
+pub mod workbench_toast;
 pub mod worktree_manager;
 
 #[cfg(test)]

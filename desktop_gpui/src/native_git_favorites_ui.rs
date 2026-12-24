@@ -143,10 +143,10 @@ impl Workbench {
                         Some(Ok(snapshot))=>view.install_favorite_reply(directory.as_deref(),snapshot),
                         Some(Err(error))=>{
                             view.invalidate_favorite_reply(directory.as_deref());
-                            view.model.set_status(format!("Scoped Git favorites unavailable: {error}"));
+                            view.model.set_quiet_status(format!("Scoped Git favorites unavailable: {error}"));
                         }
                         None=>if let Some(error)=root_error{
-                            view.model.set_status(format!("Git favorites not synchronized: {error}"));
+                            view.model.set_quiet_status(format!("Git favorites not synchronized: {error}"));
                         }
                     }
                 }

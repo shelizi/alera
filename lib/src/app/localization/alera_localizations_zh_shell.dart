@@ -174,6 +174,7 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'Done (Unread)': '完成（未讀）',
   'Show Agent Runs': '顯示 Agent 執行',
   'Hide Agent Runs': '隱藏 Agent 執行',
+  'Show Agents As List': '以列表顯示 Agent',
   'Copy Commit Hash': '複製 Commit Hash',
   'Copy Commit Subject': '複製 Commit 主旨',
   'Add Tag…': '新增 Tag…',

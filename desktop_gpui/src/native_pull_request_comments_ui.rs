@@ -342,7 +342,7 @@ impl Workbench {
                         view.pull_request_ui.comment_composing = false;
                         view.pull_request_ui.action_error = None;
                         view.model
-                            .set_status(tr(view.settings_menu_locale, "Comment posted."));
+                            .set_success_status(tr(view.settings_menu_locale, "Comment posted."));
                         view.refresh_pull_request_comments(number, cx);
                     }
                     Err(error) => {
