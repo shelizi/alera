@@ -7,6 +7,7 @@ import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_rename_dialog.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera_mobile/src/design_system/layout/directional_tab_transition.dart';
+import 'package:alera_mobile/src/features/quotas/presentation/agent_quotas_panel.dart';
 import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
@@ -779,6 +780,10 @@ class _CrossProjectTabsScreenState extends ConsumerState<CrossProjectTabsScreen>
                         ),
                       );
                     },
+                  ),
+                  WorkspacePanelPage.quotas => AgentQuotasPanel(
+                    key: ValueKey(hostId),
+                    hostId: hostId,
                   ),
                 };
               },
