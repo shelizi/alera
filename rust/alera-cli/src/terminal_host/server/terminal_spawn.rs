@@ -324,6 +324,13 @@ impl ServerActor {
         Ok(saved)
     }
 
+    #[cfg(any(windows, unix))]
+    fn worker_outlives_host(&self, session_id: &str, tab_id: &str) -> bool {
+        crate::terminal_host::session::pty_worker::has_recoverable_worker(
+            &self.runtime_dir, session_id, tab_id,
+        )
+    }
+
     /// Spawns the PTY a `spawnOnCreate` tab asks for. Returns the tab record
     /// when spawning rewrote it, which happens for a one-shot initial command.
     pub(super) async fn ensure_spawn_on_create_terminal(
@@ -342,21 +349,24 @@ impl ServerActor {
                 "Transferred Terminal has no original live PTY. Automatic spawn-on-create recovery is disabled.",
             ));
         }
+        #[cfg(any(windows, unix))]
+        if self.worker_outlives_host(&session_id, &tab.id) {
+            // The original PTY can outlive its Host. Restore only that Worker,
+            // for every kind of tab: a startup command typed now would land in
+            // the live TUI and be submitted as a prompt.
+            match self.recover_only_existing_worker_for_observation(&session_id, &tab.workspace_id, &tab.id).await {
+                Ok(()) => return Ok(None),
+                Err(error) if self.worker_outlives_host(&session_id, &tab.id) => return Err(error),
+                // It exited while being reached, so a normal launch is safe.
+                Err(_) => {}
+            }
+        }
         // Refuse a saved Codex UUID that no longer points to the exact
         // verified native rollout. Reconciliation preserves the original tab.
         validate_codex_resume_checkpoint(tab)?;
         let pi_resume_id = saved_pi_resume_id(tab);
         let local_hook_resume = saved_local_hook_resume(tab);
         let exact_recovery = pi_resume_id.is_some() || local_hook_resume.is_some();
-        #[cfg(any(windows, unix))]
-        if exact_recovery && crate::terminal_host::session::pty_worker::has_recoverable_worker(
-            &self.runtime_dir, &session_id, &tab.id,
-        ) {
-            // A Host crash need not stop the original PTY. Restore only that
-            // Worker: never type a provider command into its still-live TUI.
-            self.recover_only_existing_worker_for_observation(&session_id, &tab.workspace_id, &tab.id).await?;
-            return Ok(None);
-        }
         let rearmed = if exact_recovery {
             None
         } else {
