@@ -1143,6 +1143,7 @@ mod tests {
             agent_updated_at: Some("2026-11-24T11:59:00Z".into()),
             agent_context: None,
             builtin_mcp_status: None,
+            display_agent_type: None,
         };
         let sessions = [
             session("main", AgentActivityState::Working),

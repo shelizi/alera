@@ -19,7 +19,7 @@ fn advance_terminal_search_ui(
                 tab_id: format!("tab-{handle}"), running: true,
                 agent_type: None, agent_state: None, interrupted: false,
                 agent_state_started_at: None, agent_updated_at: None,
-                agent_context: None, builtin_mcp_status: None,
+                agent_context: None, builtin_mcp_status: None, display_agent_type: None,
             };
             entity.update(cx, |view, cx| {
                 view.terminals.update_sessions(vec![session(FIRST), session(SECOND)]);

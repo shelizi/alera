@@ -5,6 +5,7 @@ use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::decode_bytes;
 use crate::terminal_host::session::PtyWriteCompletion;
 
+use super::agent_identity_probe::agent_identity_may_change;
 use super::ClientKind;
 use super::ServerActor;
 
@@ -350,6 +351,9 @@ impl ServerActor {
             )?;
         } else {
             session.queue_write(completion, &bytes)?;
+        }
+        if deferred_enter || agent_identity_may_change(&bytes) {
+            self.watch_agent_identity();
         }
         // Typing from the phone claims the driver seat (most recent actor
         // wins) without changing the current viewport.

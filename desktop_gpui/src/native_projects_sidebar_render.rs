@@ -145,7 +145,7 @@ impl Workbench {
         > = HashMap::new();
         if !self.terminals.session_list_is_stale() {
             for session in &self.terminals.sessions {
-                let agent_type = session.agent_type.as_deref().unwrap_or("terminal");
+                let agent_type = session.display_agent().unwrap_or("terminal");
                 if !session.running {
                     continue;
                 }
@@ -726,7 +726,7 @@ impl Workbench {
                                                     agent_tooltip.push_str(&format!("\n{}", tr(agent_ui_locale, status)));
                                                 }
                                                 let agent_title_menu = (handle.clone(), workspace_id.clone(), tab_id.clone());
-                                                let has_title_menu = agent_type != "terminal" && host_title.is_some_and(|snapshot| snapshot.title_generation.is_some());
+                                                let has_title_menu = this.agent_title_snapshot(&handle, &workspace_id, &tab_id).is_some();
                                                 let selected = active_sidebar_session.as_ref().is_some_and(|(h, w, t)|
                                                     h == &handle && w == &workspace_id && t == &tab_id);
                                                 let closing = this.host_tab_closing.contains(&(handle.clone(), workspace_id.clone(), tab_id.clone()));
@@ -764,7 +764,7 @@ impl Workbench {
                                                     .on_click(cx.listener(move |view, _, _, cx| {
                                                         view.open_sidebar_agent_tab(
                                                             handle.clone(), workspace_id.clone(),
-                                                            tab_id.clone(), agent_type.clone(), cx,
+                                                            tab_id.clone(), cx,
                                                         );
                                                     }));
                                                 let row = if has_title_menu {

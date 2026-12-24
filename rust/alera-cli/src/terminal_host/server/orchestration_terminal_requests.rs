@@ -19,6 +19,19 @@ fn reported_agent_type<'a>(
     hook_provider.or(verified_history_provider)
 }
 
+/// The Agent to draw for a live Tab. The process running right now outranks a
+/// Hook that may describe the previous Agent in the same shell.
+fn display_agent_type<'a>(session: &'a Session, reported: Option<&'a str>) -> Option<&'a str> {
+    if !session.running() {
+        return None;
+    }
+    session
+        .agent_identity
+        .detected
+        .or(reported)
+        .or(session.agent_identity.declared.as_deref())
+}
+
 #[cfg(test)]
 mod verified_history_agent_type_tests {
     use super::reported_agent_type;
@@ -126,6 +139,7 @@ impl ServerActor {
             "running": session.running(),
             "builtinMcpStatus": self.mcp_ui.connection_status(session_id, session.running()),
             "agentType": agent_type,
+            "displayAgentType": display_agent_type(session, agent_type),
             "agentState": presence.map(|entry| entry.state.as_str()),
             "stateStartedAt": presence.map(|entry| entry.state_started_at),
             "updatedAt": presence.map(|entry| entry.updated_at),
@@ -237,6 +251,7 @@ impl ServerActor {
             "running": session.running(),
             "builtinMcpStatus": self.mcp_ui.connection_status(&handle, session.running()),
             "agentType": agent_type,
+            "displayAgentType": display_agent_type(session, agent_type),
             "agentState": presence.map(|entry| entry.state.as_str()),
             "startupState": startup_state,
             "startupError": dispatch

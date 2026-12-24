@@ -111,6 +111,8 @@ Use **Choose Worktree** to bookmark an exact registered local Project/Worktree f
 
 Each running session shows as one icon below its worktree, with no limit: icons wrap onto further lines as the sidebar narrows. A badge marks working, waiting, blocked, interrupted and unread completed agents. Click an icon to open that session, hover it for the title and state, and use the chevron to open the detailed rows. **Projects → View Options → Show Agents As List** keeps one row per agent instead; that choice is saved with the GPUI sidebar layout.
 
+The sidebar and the tab strip draw the agent as soon as it is known, before its first Hook. A tab created for an agent shows that agent from the start. An agent command typed into a plain terminal, such as `claude` or `codex`, is recognized from the processes running below the shell, usually within a few seconds, and the terminal icon returns when it exits unless a Hook still reports the agent. This identity is for icons only: state badges, notifications and agent controls still wait for the Hook. It needs a Runtime Host that sends `displayAgentType`; an older running Host keeps the previous behavior until it is restarted. An agent started inside an SSH session is not visible to the local process table.
+
 ## Host-backed Project Settings editing (S07/S08)
 
 **Settings → Projects → Project Settings** reads the selected registered

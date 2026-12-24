@@ -843,6 +843,11 @@ impl ServerActor {
             .as_ref()
             .and_then(tab_agent_type)
             .or(forced_agent_hook);
+        let declared_agent = selected_agent.map(|agent| {
+            alera_core::agent_descriptor::canonical_agent_id(agent)
+                .unwrap_or(agent)
+                .to_owned()
+        });
         let pinned_account = tab_for_launch
             .as_ref()
             .and_then(|tab| tab.payload.get("agyAccountId").and_then(Value::as_str));
@@ -992,7 +997,9 @@ impl ServerActor {
             }
         };
         session.verified_history_provider = verified_history_provider;
+        session.agent_identity.declared = declared_agent;
         self.sessions.insert(session_id, session);
+        self.watch_agent_identity();
         Ok(())
     }
 

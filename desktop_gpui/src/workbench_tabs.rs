@@ -51,10 +51,11 @@ impl WorkbenchTab {
     /// Brand the Tab only from a current authenticated Host session matching
     /// the full stable identity. A recycled handle, stale Workspace/Tab ID,
     /// closed PTY or generic Terminal must never inherit another Agent logo.
-    /// This is a display-only lookup and does not alter any Host ownership.
+    /// This is a display-only lookup and does not alter any Host ownership,
+    /// so an Agent that has not reported a Hook yet is branded as well.
     pub fn verified_agent_brand<'a>(&self, sessions: &'a [TerminalSession]) -> Option<&'a str> {
-        self.verified_agent_session(sessions)
-            .and_then(|session| session.agent_type.as_deref())
+        self.verified_live_session(sessions)
+            .and_then(TerminalSession::display_agent)
     }
 
     /// Shared exact live owner lookup for branding and task context.
@@ -85,21 +86,26 @@ impl WorkbenchTab {
         &self,
         sessions: &'a [TerminalSession],
     ) -> Option<&'a str> {
+        self.verified_live_session(sessions)
+            .and_then(|session| session.builtin_mcp_status.as_deref())
+    }
+
+    fn verified_live_session<'a>(
+        &self,
+        sessions: &'a [TerminalSession],
+    ) -> Option<&'a TerminalSession> {
         if !self.running {
             return None;
         }
         let WorkbenchTabIdentity::Host(target) = &self.identity else {
             return None;
         };
-        sessions
-            .iter()
-            .find(|session| {
-                session.running
-                    && session.handle == target.handle
-                    && session.workspace_id == target.workspace_id()
-                    && session.tab_id == target.tab_id()
-            })
-            .and_then(|session| session.builtin_mcp_status.as_deref())
+        sessions.iter().find(|session| {
+            session.running
+                && session.handle == target.handle
+                && session.workspace_id == target.workspace_id()
+                && session.tab_id == target.tab_id()
+        })
     }
 
     /// Human-readable status anchored to the verified Host identity. The
@@ -357,6 +363,7 @@ mod tests {
             agent_updated_at: None,
             agent_context: None,
             builtin_mcp_status: None,
+            display_agent_type: None,
         }]);
         dock.open(handle);
         (
@@ -442,9 +449,26 @@ mod tests {
         let mut stopped_tab = tab.clone();
         stopped_tab.running = false;
         assert_eq!(stopped_tab.verified_agent_brand(&dock.sessions), None);
-        let (terminal, _) = host("pty-agent", false);
-        assert_eq!(terminal.verified_agent_brand(&dock.sessions), None);
+        // The tab's own kind lags behind the inventory, so it cannot veto a
+        // brand the exact live session already carries.
+        let (terminal, plain) = host("pty-agent", false);
+        assert_eq!(terminal.verified_agent_brand(&dock.sessions), Some("Codex"));
+        assert_eq!(terminal.verified_agent_brand(&plain.sessions), None);
         assert_eq!(editor(7, 1).verified_agent_brand(&dock.sessions), None);
+    }
+
+    #[test]
+    fn brand_icon_precedes_the_first_hook_without_claiming_agent_state() {
+        let (tab, dock) = host("pty-typed", false);
+        let mut live = dock.sessions[0].clone();
+        live.display_agent_type = Some("claude".into());
+        assert_eq!(tab.verified_agent_brand(&[live.clone()]), Some("claude"));
+        assert!(tab.verified_agent_session(&[live.clone()]).is_none());
+        // The Agent running now outranks a Hook left by the previous one.
+        live.agent_type = Some("codex".into());
+        assert_eq!(tab.verified_agent_brand(&[live.clone()]), Some("claude"));
+        live.running = false;
+        assert_eq!(tab.verified_agent_brand(&[live]), None);
     }
 
     #[test]
