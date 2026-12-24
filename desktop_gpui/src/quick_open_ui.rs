@@ -286,6 +286,8 @@ pub struct QuickOpenInput {
     native_subscriptions: Vec<Subscription>,
     native_value_dirty: bool,
     native_placeholder_dirty: bool,
+    /// Typing replaces the initial value, like in Classic's rename dialogs.
+    select_initial: bool,
     native_composing: bool,
 }
 
@@ -311,6 +313,7 @@ impl QuickOpenInput {
             native_subscriptions: Vec::new(),
             native_value_dirty: false,
             native_placeholder_dirty: false,
+            select_initial: false,
             native_composing: false,
         }
     }
@@ -524,6 +527,13 @@ impl QuickOpenInput {
         }
     }
 
+    /// Offer a value to edit in a field that is not on screen yet. It starts
+    /// out selected, so typing a new name needs no deleting first.
+    pub fn set_initial_selected(&mut self, value: &str, cx: &mut Context<Self>) -> bool {
+        self.select_initial = true;
+        self.set_query(value, cx)
+    }
+
     /// Select a known local branch from the Git Graph without synthesizing
     /// keyboard/IME events. A user edit still follows the ordinary handler.
     pub fn set_query(&mut self, value: &str, cx: &mut Context<Self>) -> bool {
@@ -616,6 +626,10 @@ impl QuickOpenInput {
                         .default_value(initial)
                         .validate(move |value, _| value.len() <= limit && !value.contains('\0'))
                 });
+                // The Kit leaves the caret before a default value.
+                let end = self.text.len();
+                let start = if self.select_initial { 0 } else { end };
+                state.update(cx, |state, cx| state.set_selected_range(start..end, cx));
                 watch_native_form!(self, state, window, cx);
                 NativeFormInput::Single(state)
             };

@@ -171,7 +171,7 @@ impl Workbench {
         let locale = self.settings_menu_locale;
         let label = tr(locale, prompt.label);
         let name = cx.new(|cx| QuickOpenInput::with_placeholder(label.clone(), cx));
-        name.update(cx, |input, cx| input.set_query(&prompt.initial, cx));
+        name.update(cx, |input, cx| input.set_initial_selected(&prompt.initial, cx));
         cx.observe(&name, |_: &mut Workbench, _, cx| cx.notify()).detach();
         let message = prompt.message.then(|| {
             let input = cx.new(|cx| QuickOpenInput::with_placeholder(tr(locale, "Message (Optional)"), cx));

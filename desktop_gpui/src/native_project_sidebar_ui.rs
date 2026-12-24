@@ -575,7 +575,7 @@ impl Workbench {
         let input = cx.new(|cx| QuickOpenInput::with_placeholder("New display name", cx));
         if !current_name.is_empty() {
             input.update(cx, |input, cx| {
-                input.set_query(&current_name, cx);
+                input.set_initial_selected(&current_name, cx);
             });
         }
         self.sidebar_rename_input = Some(input);

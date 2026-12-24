@@ -321,6 +321,7 @@ impl Workbench {
                     .hover(|style| style.bg(rgb(PANEL)))
                     .child(icon(UiIcon::External, 13., MUTED))
                     .child(label_small(MUTED).child(tr(self.settings_menu_locale, "Open All Changes")))
+                    .children(native_git_graph_rows_ui::smoke_probe(|| format!("sidebar-open-all:{oid}")))
                     .on_click(cx.listener(move |view, event: &gpui::ClickEvent, _, cx| {
                         view.open_commit_tab(oid.clone(), subject.clone(), view.git_scope(), None, false, Self::is_open_beside_modifier(&event.modifiers()), cx);
                     }))
@@ -332,6 +333,8 @@ impl Workbench {
     fn render_sidebar_commit(
         &mut self, index: usize, row: &PreparedGitGraphRow, width: f32, pitch: f32, request: u64, cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+        crate::native_git_graph_workbench_smoke::record_sidebar_commit(index);
         let locale = self.settings_menu_locale;
         let oid = row.commit.oid.clone();
         let expanded = self.git_sidebar_commit_inspector.expanded(&oid);
@@ -359,13 +362,14 @@ impl Workbench {
                 .when_some(overflow, |line, menu| line.child(
                     Button::new(("git-sidebar-ref-overflow", index)).ghost().compact().w(px(24.)).h(px(20.)).p_0().flex_shrink_0()
                         .child(label_small(FAINT).child(format!("+{hidden}"))).dropdown_menu(menu)))
-                .child(div().id(("git-sidebar-commit-subject", index)).flex_1().min_w_0().truncate()
+                .child(div().id(("git-sidebar-commit-subject", index)).relative().flex_1().min_w_0().truncate()
                     .text_size(px(12.)).line_height(px(16.)).text_color(rgb(TEXT))
                     .tooltip({
                         let detail = native_git_graph_rows_ui::commit_metadata_tooltip(&row.commit);
                         move |window, cx| gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window, cx)
                     })
-                    .child(row.commit.subject.clone())))
+                    .child(row.commit.subject.clone())
+                    .children(native_git_graph_rows_ui::smoke_probe(|| format!("sidebar-subject:{oid}")))))
             .child(div().flex_shrink_0().on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(Button::new(("git-sidebar-commit-actions", index)).ghost().compact().w(px(30.)).h(px(26.)).p_0()
                     .tooltip(tr(locale, "Commit Actions")).child(icon(UiIcon::More, 16., MUTED)).dropdown_menu(button_menu)))
@@ -418,6 +422,7 @@ impl Workbench {
             .children(stats.and_then(|stats| count(stats.additions, '+', AGENT_DONE)))
             .children(stats.and_then(|stats| count(stats.deletions, '-', AGENT_BLOCKED)))
             .child(label_small(color).w(px(12.)).flex_shrink_0().text_center().child(letter))
+            .children(native_git_graph_rows_ui::smoke_probe(|| format!("sidebar-file:{oid}:{index}")))
             .on_click(cx.listener(move |view, event: &gpui::ClickEvent, _, cx| {
                 let beside = Self::is_open_beside_modifier(&event.modifiers());
                 view.open_commit_tab(oid.clone(), subject.clone(), view.git_scope(), Some(path.clone()), beside || event.click_count() < 2, beside, cx);
@@ -497,7 +502,7 @@ impl SidebarRow {
 
 /// Rows below an expanded commit share Classic's indent and darker surface.
 fn details_row(id: impl Into<gpui::ElementId>) -> gpui::Stateful<gpui::Div> {
-    div().id(id).w_full().min_w_0().pl(px(40.)).pr(px(8.)).flex().items_center().gap(px(6.)).bg(rgb(TOOLBAR))
+    div().id(id).relative().w_full().min_w_0().pl(px(40.)).pr(px(8.)).flex().items_center().gap(px(6.)).bg(rgb(TOOLBAR))
 }
 
 fn label_small(color: u32) -> gpui::Div {

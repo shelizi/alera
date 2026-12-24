@@ -208,7 +208,7 @@ impl Workbench {
         let operation = GitGraphNamedOperation::Rename { owned };
         let name_label = tr(locale, "Branch Name");
         let input = cx.new(|cx| QuickOpenInput::with_placeholder(name_label.clone(), cx));
-        input.update(cx, |input, cx| input.set_query(&branch, cx));
+        input.update(cx, |input, cx| input.set_initial_selected(&branch, cx));
         cx.observe(&input, |_: &mut Workbench, _, cx| cx.notify()).detach();
         let owner = cx.entity().downgrade();
         let armed = Rc::new(Cell::new(true));

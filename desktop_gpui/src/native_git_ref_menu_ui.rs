@@ -274,18 +274,6 @@ impl Workbench {
 
 
 impl Workbench {
-    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-    pub(super) fn sidebar_git_ref_projection(&mut self, tab: GitGraphRefTab, filter: &str) -> Option<Arc<GitRefProjection>> {
-        let Some(history) = self.git_history.as_ref().filter(|_| self.git_history_sidebar_open) else {
-            self.git_sidebar_ref_projection = None;
-            return None;
-        };
-        if self.git_sidebar_ref_projection.as_ref().is_none_or(|cache| !cache.matches(history, tab, filter)) {
-            self.git_sidebar_ref_projection = Some(Arc::new(GitRefProjection::new(history, tab, filter)));
-        }
-        self.git_sidebar_ref_projection.clone()
-    }
-
     /// Only range headers are allocated when the overflow opens. The Kit
     /// eagerly invokes submenu builders, so their real contents are supplied
     /// by a one-shot render callback when the submenu becomes visible.

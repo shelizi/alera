@@ -37,6 +37,10 @@ thread_local! {
 pub(super) fn clear_sidebar_badges(){SIDEBAR_BADGES.with(|badges|badges.borrow_mut().clear());SIDEBAR_COMMITS.with(|rows|rows.borrow_mut().clear());FAVORITE_STARS.with(|stars|stars.borrow_mut().clear());GRAPH_SUBJECTS.with(|rows|rows.borrow_mut().clear());GRAPH_OVERFLOW.with(|rows|rows.borrow_mut().clear());HEAD_STRIPES.with(|rows|rows.borrow_mut().clear());GRAPH_DATES.with(|rows|rows.borrow_mut().clear());}
 pub(super) fn record_sidebar_commit(index:usize){SIDEBAR_COMMITS.with(|rows|{rows.borrow_mut().insert(index);});}
 fn sidebar_constructed_rows()->usize{SIDEBAR_COMMITS.with(|rows|rows.borrow().len())}
+/// Commit rows of the center Graph painted in the last frame.
+fn center_constructed_rows()->usize{
+    GRAPH_SUBJECTS.with(|rows|rows.borrow().keys().filter(|key|key.len()==40 && key.bytes().all(|byte|byte.is_ascii_hexdigit())).count())
+}
 pub(super) fn record_sidebar_badge(oid:String,label:String,bounds:gpui::Bounds<gpui::Pixels>){
     SIDEBAR_BADGES.with(|badges|badges.borrow_mut().insert((oid,label),bounds));
 }
@@ -690,24 +694,23 @@ fn current_range_head(view: &Workbench) -> Option<String> {
 /// Derive the actual row height from the measured total list content, and
 /// reject an old measurement from the previous history page. GPUI's
 /// ItemSize::item is the viewport, not a row.
-fn measured_graph_row_height(view:&Workbench,sidebar:bool)->Option<f32>{
+fn measured_graph_row_height(view:&Workbench)->Option<f32>{
     let cache=view.git_graph_render_cache.as_ref()?;
-    let more=!sidebar && (view.git_graph_more_available() || view.git_graph_loading_older());
+    let more=view.git_graph_more_available() || view.git_graph_loading_older();
     let count=cache.projection.len()+usize::from(more);
     if count==0{return None;}
-    let state=if sidebar{view.git_sidebar_commit_scroll.0.borrow()}else{view.git_center_graph_scroll.0.borrow()};
+    let state=view.git_center_graph_scroll.0.borrow();
     let height=f32::from(state.last_item_size?.contents.height)/count as f32;
-    let expected=if sidebar{44.}else{28.};
-    ((height-expected).abs()<0.1 && state.base_handle.bounds().size.height>px(0.)).then_some(height)
+    ((height-28.).abs()<0.1 && state.base_handle.bounds().size.height>px(0.)).then_some(height)
 }
 
 /// Read the actual virtual-list's logical top commit and fractional offset,
 /// never the selected commit or the last requested scroll ordinal.
-fn graph_reading_probe(view:&Workbench,sidebar:bool)->Option<(String,f32,usize)>{
+fn graph_reading_probe(view:&Workbench)->Option<(String,f32,usize)>{
     let cache=view.git_graph_render_cache.as_ref()?;
-    let height=measured_graph_row_height(view,sidebar)?;
-    let state=if sidebar{view.git_sidebar_commit_scroll.0.borrow()}else{view.git_center_graph_scroll.0.borrow()};
-    if height<=0. || state.base_handle.bounds().size.height<=px(0.) || state.deferred_scroll_to_item.is_some(){return None;}
+    let height=measured_graph_row_height(view)?;
+    let state=view.git_center_graph_scroll.0.borrow();
+    if state.deferred_scroll_to_item.is_some(){return None;}
     let top=-f32::from(state.base_handle.offset().y);
     if top<0.{return None;}
     let position=(top/height).floor() as usize;
@@ -715,31 +718,33 @@ fn graph_reading_probe(view:&Workbench,sidebar:bool)->Option<(String,f32,usize)>
     Some((cache.prepared.rows.get(index)?.commit.oid.clone(),top-position as f32*height,position))
 }
 
-fn set_graph_reading_offset(view:&Workbench,sidebar:bool,position:usize,fraction:f32)->bool{
-    let Some(height)=measured_graph_row_height(view,sidebar)else{return false;};
-    let mut state=if sidebar{view.git_sidebar_commit_scroll.0.borrow_mut()}else{view.git_center_graph_scroll.0.borrow_mut()};
+fn set_graph_reading_offset(view:&Workbench,position:usize,fraction:f32)->bool{
+    let Some(height)=measured_graph_row_height(view)else{return false;};
+    let mut state=view.git_center_graph_scroll.0.borrow_mut();
     let top=position as f32*height+fraction;
-    if height<=0. || state.base_handle.max_offset().y<px(top){return false;}
+    if state.base_handle.max_offset().y<px(top){return false;}
     state.deferred_scroll_to_item=None;
     state.base_handle.set_offset(gpui::point(px(0.),px(-top)));
     true
 }
 
+/// Pixels the Commits panel is scrolled down. It has its own short history,
+/// so nothing the center Graph does may move it.
+fn sidebar_reading_offset(view:&Workbench)->f32{-f32::from(view.git_sidebar_history.scroll.offset().y)}
+
 struct GraphScrollFixture {
     center:(String,f32,usize),
-    sidebar:(String,f32,usize),
+    sidebar:f32,
     head:git2::Oid,
     index:Vec<u8>,
 }
 
 impl GraphScrollFixture {
     fn verify_reading(&self,view:&Workbench,shift:usize)->Result<(),String>{
-        let center=graph_reading_probe(view,false).ok_or("center reading position absent")?;
-        let sidebar=graph_reading_probe(view,true).ok_or("sidebar reading position absent")?;
-        let matches=|actual:&(String,f32,usize),expected:&(String,f32,usize)|
-            actual.0==expected.0 && (actual.1-expected.1).abs()<0.5 && actual.2==expected.2+shift;
-        require(matches(&center,&self.center) && matches(&sidebar,&self.sidebar),
-            &format!("reading anchor mismatch: center={center:?} sidebar={sidebar:?} expected center={:?} sidebar={:?} shift={shift}",self.center,self.sidebar))
+        let center=graph_reading_probe(view).ok_or("center reading position absent")?;
+        let sidebar=sidebar_reading_offset(view);
+        require(center.0==self.center.0 && (center.1-self.center.1).abs()<0.5 && center.2==self.center.2+shift && (sidebar-self.sidebar).abs()<0.5,
+            &format!("reading position moved: center={center:?} sidebar={sidebar} expected center={:?} sidebar={} shift={shift}",self.center,self.sidebar))
     }
 
     fn verify_untouched(&self,root:&Path)->Result<(),String>{
@@ -1780,16 +1785,15 @@ pub(super) struct Scenario {
     step: usize,
     waited: usize,
     burst_dispatched: usize,
-    sidebar_graph:Option<Arc<PreparedGitGraph>>,
-    sidebar_indices:Option<Arc<Vec<usize>>>,
-    sidebar_projection:Option<Arc<GraphViewportProjection>>,
-    sidebar_filter_verified:bool,
+    paged_graph:Option<Arc<PreparedGitGraph>>,
+    paged_indices:Option<Arc<Vec<usize>>>,
+    paged_projection:Option<Arc<GraphViewportProjection>>,
+    paged_filter_verified:bool,
     auto_page_request:Option<u64>,
     overflow_probe_stage:usize,
     continuous_pages:Vec<usize>,
-    continuous_page_probe:Option<(u64,(String,f32,usize),(String,f32,usize))>,
-    auto_page_sidebar_anchor:Option<(String,f32,usize)>,
-    sidebar_refs:Option<Arc<GitRefProjection>>,
+    continuous_page_probe:Option<(u64,(String,f32,usize))>,
+    auto_page_anchor:Option<(String,f32,usize)>,
     scroll_fixture:Option<GraphScrollFixture>,
     rail_navigation_probe:Option<(Arc<PreparedGitGraph>,u64,gpui::Bounds<gpui::Pixels>,gpui::Pixels,native_git_graph_ui::GraphRailViewport)>,
     retained_refresh:Option<(Arc<PreparedGitGraph>,Arc<GraphViewportProjection>,native_git_commit_ops_ui::GraphCommitTarget,native_git_ref_menu_ui::GraphRefTarget)>,
@@ -1818,16 +1822,15 @@ impl Scenario {
             step: 0,
             waited: 0,
             burst_dispatched: 0,
-            sidebar_graph:None,
-            sidebar_indices:None,
-            sidebar_projection:None,
-            sidebar_filter_verified:false,
+            paged_graph:None,
+            paged_indices:None,
+            paged_projection:None,
+            paged_filter_verified:false,
             auto_page_request:None,
             overflow_probe_stage:0,
             continuous_pages:vec![],
             continuous_page_probe:None,
-            auto_page_sidebar_anchor:None,
-            sidebar_refs:None,
+            auto_page_anchor:None,
             scroll_fixture:None,
             rail_navigation_probe:None,
             retained_refresh:None,
@@ -2108,12 +2111,13 @@ impl Scenario {
             self.waited += 1;
             if self.waited > 140 {
                 let view = entity.read(cx);
-                return Err(format!("step {} timed out: selected={:?} page={:?} history={:?} history_loaded={} history_loading={} graph_cache={} graph_open={} tab_open={} pane={:?} viewport={:?} graph_bounds={:?} preview_loading={} branch_loading={} diff={:?}",
+                return Err(format!("step {} timed out: selected={:?} page={:?} history={:?} history_loaded={} history_loading={} graph_cache={} graph_open={} tab_open={} pane={:?} viewport={:?} graph_bounds={:?} preview_loading={} branch_loading={} front_tab={:?} diff={:?}",
                     self.step, view.git_graph_compare_selected, page(view), view.git_history_error,
                     view.git_history.is_some(), view.git_history_loading, view.git_graph_render_cache.is_some(),
                     view.git_graph_center_open, view.git_history_tab_open, view.mixed_panes.active_in(PaneSlot::Primary),
                     window.viewport_size(), view.git_center_graph_scroll.0.borrow().base_handle.bounds(),
                     view.git_diff_loading, view.git_branch_compare_loading,
+                    view.active_branch_range_tab.and_then(|id| view.git_branch_range_tabs.iter().find(|tab| tab.instance == id)).map(|tab| tab.smoke_status()),
                     view.git_diff.as_deref().map(|s| s.chars().take(160).collect::<String>())));
             }
         }

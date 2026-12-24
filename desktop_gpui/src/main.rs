@@ -163,9 +163,7 @@ use alera_gpui_desktop::git_working_diff_tabs::WorkingDiffTabs;
 use alera_gpui_desktop::git_comparison_discovery::{ComparisonIntent, DiscoveryQueue, DiscoveryRequest};
 use alera_gpui_desktop::git_file_interop::{preferred_visible_selection, selected_worktree_paths};
 use alera_gpui_desktop::git_graph_render::{GraphViewportProjection, GraphViewportEntry, PreparedGitGraph, PreparedGitGraphRow};
-use alera_gpui_desktop::git_graph_search::{GitGraphRefTab, GitGraphSearch, GitRefLookup};
-#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-use alera_gpui_desktop::git_graph_search::GitRefProjection;
+use alera_gpui_desktop::git_graph_search::{GitGraphSearch, GitRefLookup};
 use alera_gpui_desktop::git_history::{
     GitBranchRow, GitHistoryOptions, GitGraphBoundary, GitGraphBoundaryKind,
     GitHistorySnapshot, GitMergedBranchVisibility, HISTORY_PAGE_STEP,
@@ -1083,8 +1081,6 @@ struct Workbench {
     git_graph_render_cache: Option<native_git_graph_rows_ui::GitGraphViewCache>,
     git_center_graph_scroll: UniformListScrollHandle,
     git_graph_rail_navigation: native_git_graph_ui::DenseRailNavigation,
-    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-    git_sidebar_commit_scroll: UniformListScrollHandle,
     git_sidebar_history: native_git_history_sidebar::SidebarGitHistory,
     git_sidebar_commit_inspector: native_git_graph_sidebar_ui::SidebarCommitInspector,
     git_center_graph_filter: String,
@@ -1100,7 +1096,6 @@ struct Workbench {
     mcp_git_history_instance: alera_core::mcp_editor::NativeOpenInstance,
     /// Whether the Git History tab currently has foreground focus.
     git_graph_center_open: bool,
-    git_graph_ref_tab: GitGraphRefTab,
     git_history_options: GitHistoryOptions,
     git_favorites_busy: bool,
     git_favorites_scope: Option<String>,
@@ -1177,8 +1172,6 @@ struct Workbench {
     git_graph_compare_scroll: UniformListScrollHandle,
     git_graph_compare_files_scroll: UniformListScrollHandle,
     git_sidebar_compare_files_scroll: UniformListScrollHandle,
-    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-    git_sidebar_ref_projection: Option<Arc<GitRefProjection>>,
     git_ref_lookup: std::cell::RefCell<Option<GitRefLookup>>,
     git_diff_loading: bool,
     git_diff_request: u64,
@@ -6809,7 +6802,6 @@ impl Workbench {
         self.git_history_watch_pending = false;
         self.git_history_error = None;
         self.git_history_options = GitHistoryOptions::default();
-        self.git_graph_ref_tab = GitGraphRefTab::Local;
         if let Some(store) = &self.session_store {
             match store.load_git_favorites(&canonical) {
                 Ok(favorites) => self.git_history_options.favorites = favorites,
@@ -16405,8 +16397,6 @@ fn main() {
                             git_center_graph_scroll: UniformListScrollHandle::new(),
                             git_graph_rail_navigation: Default::default(),
                             git_sidebar_history: Default::default(),
-                            #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-                            git_sidebar_commit_scroll: UniformListScrollHandle::new(),
                             git_sidebar_commit_inspector: Default::default(),
                             git_center_graph_filter: String::new(),
                             git_history_open: false,
@@ -16416,7 +16406,6 @@ fn main() {
                             git_history_tab_open: false,
                             mcp_git_history_instance: Default::default(),
                             git_graph_center_open: false,
-                            git_graph_ref_tab: GitGraphRefTab::Local,
                             git_history_options: GitHistoryOptions {
                                 ..Default::default()
                             },
@@ -16490,8 +16479,6 @@ fn main() {
                             git_graph_compare_scroll: UniformListScrollHandle::new(),
                             git_graph_compare_files_scroll: UniformListScrollHandle::new(),
                             git_sidebar_compare_files_scroll: UniformListScrollHandle::new(),
-                            #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-                            git_sidebar_ref_projection: None,
                             git_ref_lookup: std::cell::RefCell::new(None),
                             git_diff_loading: false,
                             git_diff_request: 0,

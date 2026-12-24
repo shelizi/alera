@@ -117,6 +117,21 @@ impl NativeBranchRangeTab {
         Some((self.snapshot.clone()?, self.text.clone()?))
     }
 
+    /// Compared tips and files, also when no file differs.
+    pub(super) fn smoke_inventory(&self) -> Option<Arc<BranchFileComparison>> {
+        if self.loading || self.file_loading { None } else { self.snapshot.clone() }
+    }
+
+    /// Why this tab shows nothing yet, for the timeout report.
+    pub(super) fn smoke_status(&self) -> String {
+        let source = match &self.source {
+            ComparisonSource::Refs { base, head } => format!("{base}..{head}"),
+            ComparisonSource::Commit { oid, file, .. } => format!("{oid} {file:?}"),
+        };
+        format!("{source} scope={:?} files={:?} selected={:?} loading={}/{} error={:?}/{:?}", self.scope,
+            self.snapshot.as_ref().map(|snapshot| snapshot.files.len()), self.selected, self.loading, self.file_loading, self.error, self.file_error)
+    }
+
     pub(super) fn smoke_state(&self) -> Option<BranchRangeSmokeState> {
         if self.loading || self.file_loading { return None; }
         Some(BranchRangeSmokeState {

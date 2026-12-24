@@ -300,6 +300,15 @@ fn probe_commit_column(_key: String) -> impl IntoElement {
     }).absolute().inset_0()
 }
 
+/// The same probe for a row that is not measured otherwise; None outside the native QA run.
+pub(super) fn smoke_probe(_key: impl FnOnce() -> String) -> Option<gpui::AnyElement> {
+    #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+    if std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref()==Ok("1"){
+        return Some(probe_commit_column(_key()).into_any_element());
+    }
+    None
+}
+
 /// Shared width budget for the header, commit rows and boundary rails.
 /// Inputs are logical pane widths after sidebar/split chrome is accounted for.
 #[derive(Clone,Copy,Debug)]

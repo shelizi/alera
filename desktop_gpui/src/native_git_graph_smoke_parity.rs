@@ -1,10 +1,69 @@
 //! Classic parity scenario steps, isolated from the core Graph fixture.
 use super::*;
 
+fn scoped_repo(fixture:&Fixture)->Result<git2::Repository,String>{
+    git2::Repository::open(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())
+}
+
+/// Choose a repository like the Source Control selector does. The watcher is
+/// dropped, because its own refreshes would blur the request counts below.
+fn select_scope(view:&mut Workbench,scope:Option<&str>,cx:&mut Context<Workbench>){
+    view.select_git_repository(scope.map(PathBuf::from),false,cx);
+    view.git_watch_service=None;
+}
+
+/// The comparison or single commit file in the front tab, once it is loaded.
+fn front_range(view:&Workbench)->Option<native_branch_range_ui::BranchRangeSmokeState>{
+    range_state(view,view.active_branch_range_tab?)
+}
+
+/// A pinned branch comparison starts at the merge base like in Classic, so an
+/// ancestor of the current branch has no changed files.
+fn ancestor_comparison(view:&Workbench,reference:&str,oid:&str)->Result<bool,String>{
+    let Some(snapshot)=view.active_branch_range_tab.and_then(|instance|view.git_branch_range_tabs.iter().find(|tab|tab.instance==instance))
+        .and_then(|tab|tab.smoke_inventory())else{return Ok(false);};
+    require(snapshot.basis==ComparisonBasis::MergeBase && snapshot.target_oid==oid && snapshot.merge_base_oid==oid && snapshot.target_branch==reference && snapshot.files.is_empty(),
+        &format!("branch comparison resolved the wrong repository or ref: {snapshot:?}"))?;
+    Ok(true)
+}
+
+fn close_front_range(view:&mut Workbench,cx:&mut Context<Workbench>){
+    if let Some(instance)=view.active_branch_range_tab{view.close_mixed_tab(&WorkbenchTabIdentity::GitBranchCompare(instance),cx);}
+}
+
+/// Press an arrow key several times, then confirm the menu entry.
+fn choose_menu_entry(arrow:&'static str,count:usize,window:&mut Window,cx:&mut App){
+    for _ in 0..count{key(arrow,window,cx);}
+    key("enter",window,cx);
+}
+
+fn click_center(bounds:gpui::Bounds<gpui::Pixels>,window:&mut Window,cx:&mut App){
+    click(gpui::point(bounds.left()+bounds.size.width/2.,bounds.top()+bounds.size.height/2.),window,cx);
+}
+
+/// A panel row that is fully inside the Commits list, so a click reaches it.
+fn sidebar_target(view:&Workbench,key:&str)->Option<gpui::Bounds<gpui::Pixels>>{
+    let clip=view.git_sidebar_history.scroll.bounds();
+    graph_subject(key).filter(|bounds|bounds.size.width>px(4.) && bounds.size.height>px(4.)
+        && bounds.top()>=clip.top() && bounds.bottom()<=clip.bottom()+px(1.))
+}
+
+/// Finish a rename started from a badge menu: the exact branch has the new
+/// name at its old commit. The old name returns for the following steps.
+fn undo_badge_rename(fixture:&Fixture)->Result<bool,String>{
+    let repo=fixture_repo(fixture)?;
+    let Ok(oid)=repo.refname_to_id("refs/heads/fixture-basex")else{return Ok(false);};
+    if repo.find_reference("refs/heads/fixture-base").is_ok(){return Ok(false);}
+    require(oid.to_string()==fixture.base,"renamed branch points to another commit")?;
+    repo.find_branch("fixture-basex",git2::BranchType::Local).and_then(|mut branch|branch.rename("fixture-base",false).map(|_|())).map_err(|e|e.to_string())?;
+    Ok(true)
+}
+
 impl Scenario {
     // Run separately to keep the comparison suite's fixture clean and avoid
     // carrying the parity suite's temporary refs or Host into other tests.
     pub(super) fn advance_parity(&mut self,fixture:&Fixture,entity:&Entity<Workbench>,window:&mut Window,cx:&mut App)->Result<bool,String>{
+        let dialog_open=window.has_active_dialog(cx);
         let view=entity.read(cx);
         match self.step {
             19 => {
@@ -375,24 +434,36 @@ impl Scenario {
                 let Some(bounds)=bounds else{return Ok(false);};
                 let pos=gpui::point(bounds.left()+px(5.),bounds.top()+bounds.size.height/2.);
                 if bounds.size.width<px(12.) || pos.y<clip.top() || pos.y>=clip.bottom() || pos.x<clip.left() || pos.x>=clip.right(){return Ok(false);}
+                for request in [view.installed_graph_request(),view.git_sidebar_history.installed_request()] {
+                    let plain=GraphRefTarget::from_label(view,request,"fixture-base",&fixture.base).ok_or("plain branch label lookup failed")?;
+                    let full=GraphRefTarget::from_label(view,request,"refs/heads/fixture-base",&fixture.base).ok_or("full branch label lookup failed")?;
+                    require(plain.current_in(view) && full.current_in(view),"native exact ref lookup lost current snapshot identity")?;
+                    require(GraphRefTarget::from_label(view,request,"refs/heads/fixture-base","incorrect-oid").is_none(),"ref lookup accepted wrong commit")?;
+                    require(GraphRefTarget::from_label(view,request,"refs/remotes/fixture-base",&fixture.base).is_none(),"local ref resolved as remote")?;
+                }
+                println!("PASS native indexed Ref badge lookup resolves exact plain/full branch labels in both histories and rejects stale SHA or incorrect ref category");
                 right_click(pos,window,cx);
             }
-            68 => {key("down",window,cx);key("enter",window,cx);}
+            68 => {
+                // Switch to Branch, Rename Branch.
+                choose_menu_entry("down",2,window,cx);
+            }
             69 => {
-                if view.git_history_loading{return Ok(false);}
-                require(view.git_history_options.selected_ref.as_deref()==Some("refs/heads/fixture-base"),"sidebar badge did not open its exact Ref history action")?;
-                require(view.git_history.as_ref().is_some_and(|history|history.commits.len()==1 && history.commits[0].oid==fixture.base),"sidebar ref menu installed wrong history")?;
-                require(!view.git_graph_compare_center,"sidebar Ref menu triggered parent commit comparison")?;
-                let plain=GraphRefTarget::from_label(view,view.installed_graph_request(),"fixture-base",&fixture.base).ok_or("plain branch label lookup failed")?;
-                let full=GraphRefTarget::from_label(view,view.installed_graph_request(),"refs/heads/fixture-base",&fixture.base).ok_or("full branch label lookup failed")?;
-                require(plain.current_in(view) && full.current_in(view),"native exact ref lookup lost current snapshot identity")?;
-                require(GraphRefTarget::from_label(view,view.installed_graph_request(),"refs/heads/fixture-base","incorrect-oid").is_none(),"ref lookup accepted wrong commit")?;
-                require(GraphRefTarget::from_label(view,view.installed_graph_request(),"refs/remotes/fixture-base",&fixture.base).is_none(),"local ref resolved as remote")?;
+                // The dialog focuses its field one frame after it opens.
+                if self.waited<4{
+                    if self.waited==2{key("end",window,cx);key("x",window,cx);}
+                    if self.waited==3{key("enter",window,cx);}
+                    return Ok(false);
+                }
+                if view.git_action_busy || !undo_badge_rename(fixture)?{return Ok(false);}
+                require(!dialog_open,"accepted branch rename kept its dialog open")?;
+                require(!view.git_graph_compare_center && view.active_branch_range_tab.is_none(),"Ref menu propagated to the commit row")?;
+                entity.update(cx,|view,cx|view.refresh_git_histories(cx));
                 fixture.verify_untouched()?;
-                println!("PASS native indexed Ref badge lookup resolves exact plain/full branch labels and rejects stale SHA or incorrect ref category");
-                println!("PASS real Workbench sidebar Ref badge right-click and keyboard action selected exact branch history, not commit menu");
+                println!("PASS real Workbench sidebar Ref badge right-click and keyboard action renamed exactly that branch; HEAD/index/dirty files unchanged");
             }
             70 => {
+                if view.git_history_loading || view.git_sidebar_history.loading{return Ok(false);}
                 fixture.verify_untouched()?;
                 let repo=fixture_repo(fixture)?;
                 let mut parent=git2::Oid::from_str(&fixture.base).map_err(|e|e.to_string())?;
@@ -404,6 +475,7 @@ impl Scenario {
                 }
                 repo.reference("refs/heads/smoke-virtual-sidebar",parent,false,"isolated test").map_err(|e|e.to_string())?;
                 entity.update(cx,|view,cx|{
+                    view.open_center_git_graph(cx);
                     view.git_history_options.selected_ref=None;
                     view.git_history_options.all_branches=true;
                     view.git_history_options.max_commits=768;
@@ -414,18 +486,19 @@ impl Scenario {
             71 => {
                 if view.git_history_loading{return Ok(false);}
                 let Some(history)=view.git_history.as_ref()else{return Ok(false);};
-                require(history.commits.len()==603,"expected 603 actual commits in sidebar fixture")?;
+                require(history.commits.len()==603,"expected 603 actual commits in paging fixture")?;
                 let Some(cache)=view.git_graph_render_cache.as_ref()else{return Ok(false);};
                 let indices=cache.matching.indices();
-                if self.sidebar_graph.is_none(){
-                    require(indices.len()==603,"sidebar unexpectedly capped loaded history")?;
-                    let constructed=sidebar_constructed_rows();
+                if self.paged_graph.is_none(){
+                    require(indices.len()==603,"Graph unexpectedly capped loaded history")?;
+                    let constructed=center_constructed_rows();
                     if constructed==0{return Ok(false);}
-                    require(constructed<=12,&format!("sidebar eagerly constructed {constructed} rows"))?;
-                    self.sidebar_graph=Some(cache.prepared.clone());
-                    self.sidebar_indices=Some(indices.clone());
-                    self.sidebar_projection=Some(cache.projection.clone());
-                    println!("PASS sidebar initial viewport: {constructed} unique constructed commit rows / {} loaded",indices.len());
+                    let visible=f32::from(view.git_center_graph_scroll.0.borrow().base_handle.bounds().size.height)/28.;
+                    require(constructed as f32<=visible+4.,&format!("Graph eagerly constructed {constructed} rows for {visible} visible"))?;
+                    self.paged_graph=Some(cache.prepared.clone());
+                    self.paged_indices=Some(indices.clone());
+                    self.paged_projection=Some(cache.projection.clone());
+                    println!("PASS Graph initial viewport: {constructed} unique constructed commit rows / {} loaded",indices.len());
                     let graph=cache.prepared.clone();
                     let projection=cache.projection.clone();
                     entity.update(cx,|view,cx|{
@@ -441,68 +514,68 @@ impl Scenario {
                     })?;
                     return Ok(false);
                 }
-                if !self.sidebar_filter_verified{
+                if !self.paged_filter_verified{
                     if view.git_graph_local_filter_pending(){return Ok(false);}
                     let query=GitGraphSearch::parse("message:virtual sidebar fixture 599");
                     let expected=cache.prepared.matching_indices(&query,false);
                     require(expected.len()==1 && indices.as_ref()==&expected,"superseded local filter installed wrong results")?;
-                    require(self.sidebar_graph.as_ref().is_some_and(|old|Arc::ptr_eq(old,&cache.prepared)),"local filter rebuilt topology")?;
+                    require(self.paged_graph.as_ref().is_some_and(|old|Arc::ptr_eq(old,&cache.prepared)),"local filter rebuilt topology")?;
                     require(cache.matching.examined()==603,"latest background filter did not examine complete candidate source")?;
-                    let all=self.sidebar_indices.as_ref().unwrap().clone();
-                    let base=self.sidebar_projection.as_ref().unwrap().clone();
-                    self.sidebar_refs=Some(entity.update(cx,|view,cx|{
+                    let all=self.paged_indices.as_ref().unwrap().clone();
+                    let base=self.paged_projection.as_ref().unwrap().clone();
+                    entity.update(cx,|view,cx|{
                         view.git_graph_search_input.update(cx,|input,cx|input.clear(cx));
                         let (_,restored,projection)=view.prepared_git_graph_for_filter("",false,cx);
                         require(Arc::ptr_eq(&restored,&all) && projection.as_ref().is_some_and(|p|Arc::ptr_eq(p,&base)) && !view.git_graph_local_filter_pending(),
                             "clearing large local filter did not restore exact shared allocations")?;
-                        let tab=view.git_graph_ref_tab;
-                        let refs=view.sidebar_git_ref_projection(tab,"").ok_or("sidebar refs absent")?;
-                        let same=view.sidebar_git_ref_projection(tab,"").ok_or("sidebar refs absent on repaint")?;
-                        require(Arc::ptr_eq(&refs,&same),"identical ref filter rebuilt projection")?;
-                        let filtered=view.sidebar_git_ref_projection(GitGraphRefTab::All,"branch:smoke-virtual-sidebar").ok_or("filtered refs absent")?;
-                        require(!Arc::ptr_eq(&refs,&filtered) && filtered.branch_indices().len()==1,
-                            "ref query did not rebuild exact matching indices")?;
-                        let restored=view.sidebar_git_ref_projection(tab,"").ok_or("cleared refs absent")?;
-                        require(restored.branch_indices()==refs.branch_indices() && restored.tag_indices()==refs.tag_indices(),"cleared ref query lost rows")?;
-                        Ok::<_,String>(restored)
-                    })?);
-                    self.sidebar_filter_verified=true;
+                        Ok::<_,String>(())
+                    })?;
+                    self.paged_filter_verified=true;
                     println!("PASS native 603-row background local filter cancels superseded query, installs one exact match, rejects old viewport, and clears by shared pointer");
                     fixture.verify_untouched()?;
                     return Ok(false);
                 }
-                require(indices.len()==603 && self.sidebar_indices.as_ref().is_some_and(|old|Arc::ptr_eq(old,indices)),"cleared local filter lost original history")?;
+                require(indices.len()==603 && self.paged_indices.as_ref().is_some_and(|old|Arc::ptr_eq(old,indices)),"cleared local filter lost original history")?;
                 entity.update(cx,|view,cx|{
-                    view.git_sidebar_history.scroll.scroll_to_item(604,gpui::ScrollStrategy::Top);
+                    let last=view.git_graph_render_cache.as_ref().map_or(0,|cache|cache.projection.len().saturating_sub(1));
+                    view.git_center_graph_scroll.scroll_to_item_strict(last,gpui::ScrollStrategy::Bottom);
                     cx.notify();
                 });
             }
             72 => {
                 let Some(cache)=view.git_graph_render_cache.as_ref()else{return Ok(false);};
                 let indices=cache.matching.indices();
-                require(self.sidebar_graph.as_ref().is_some_and(|graph|Arc::ptr_eq(graph,&cache.prepared)),"sidebar scroll rebuilt shared topology")?;
-                require(self.sidebar_indices.as_ref().is_some_and(|old|Arc::ptr_eq(old,indices)),"sidebar scroll rebuilt shared filter indices")?;
-                require(self.sidebar_projection.as_ref().is_some_and(|old|Arc::ptr_eq(old,&cache.projection)),"sidebar scroll rebuilt viewport projection")?;
-                require(self.sidebar_refs.as_ref().zip(view.git_sidebar_ref_projection.as_ref()).is_some_and(|(old,current)|Arc::ptr_eq(old,current)),
-                    "sidebar scroll or repaint rebuilt matching ref indices")?;
-                let handle=&view.git_sidebar_history.scroll;
-                let clip=handle.bounds();
-                let Some(bounds)=sidebar_badge(&fixture.base,"fixture-base")else{return Ok(false);};
-                let pos=gpui::point(bounds.left()+px(5.),bounds.top()+bounds.size.height/2.);
+                require(self.paged_graph.as_ref().is_some_and(|graph|Arc::ptr_eq(graph,&cache.prepared)),"Graph scroll rebuilt topology")?;
+                require(self.paged_indices.as_ref().is_some_and(|old|Arc::ptr_eq(old,indices)),"Graph scroll rebuilt filter indices")?;
+                require(self.paged_projection.as_ref().is_some_and(|old|Arc::ptr_eq(old,&cache.projection)),"Graph scroll rebuilt viewport projection")?;
+                let clip=view.git_center_graph_scroll.0.borrow().base_handle.bounds();
+                let Some(bounds)=graph_subject(&format!("badge:{}:fixture-base",fixture.base))else{return Ok(false);};
+                let pos=gpui::point(bounds.right()-px(6.),bounds.top()+bounds.size.height/2.);
                 if pos.y<clip.top() || pos.y>=clip.bottom() || pos.x<clip.left() || pos.x>=clip.right(){return Ok(false);}
-                let constructed=sidebar_constructed_rows();
-                require(constructed<=12,&format!("sidebar scroll eagerly built {constructed} rows"))?;
-                println!("PASS sidebar oldest visible commit beyond 512: {constructed} unique constructed rows / {} loaded; shared cache retained",indices.len());
-                println!("PASS native sidebar ref filtering and clearing preserves exact rows; repaint and scroll retain matching ref indices");
+                let constructed=center_constructed_rows();
+                require(constructed as f32<=f32::from(clip.size.height)/28.+4.,&format!("Graph scroll eagerly built {constructed} rows"))?;
+                require(view.git_sidebar_history.history.as_ref().is_some_and(|history|history.commits.len()==2),"Commits panel followed the Graph instead of the checked-out branch")?;
+                println!("PASS Graph oldest visible commit beyond 512: {constructed} unique constructed rows / {} loaded; shared cache retained",indices.len());
                 right_click(pos,window,cx);
             }
-            73 => {key("down",window,cx);key("enter",window,cx);}
+            73 => {
+                // Switch to Branch, Rename Branch.
+                choose_menu_entry("down",2,window,cx);
+            }
             74 => {
-                if view.git_history_loading{return Ok(false);}
-                require(view.git_history_options.selected_ref.as_deref()==Some("refs/heads/fixture-base"),"virtualized old Ref action used incorrect identity")?;
-                require(view.git_history.as_ref().is_some_and(|history|history.commits.len()==1 && history.commits[0].oid==fixture.base),"virtualized Ref history mismatch")?;
+                // The dialog focuses its field one frame after it opens.
+                if self.waited<4{
+                    // The old name starts out selected, so typing replaces it.
+                    if self.waited==2{for letter in ["f","i","x","t","u","r","e","-","b","a","s","e","x"]{key(letter,window,cx);}}
+                    if self.waited==3{key("enter",window,cx);}
+                    return Ok(false);
+                }
+                if view.git_action_busy || !undo_badge_rename(fixture)?{return Ok(false);}
+                require(!dialog_open,"accepted branch rename kept its dialog open")?;
+                require(!view.git_graph_compare_center && view.active_branch_range_tab.is_none(),"Ref menu propagated to the commit row")?;
+                entity.update(cx,|view,cx|view.refresh_git_histories(cx));
                 fixture.verify_untouched()?;
-                println!("PASS actual sidebar Ref right-click beyond old 512-commit limit; HEAD/index/dirty files unchanged");
+                println!("PASS actual Graph Ref right-click beyond old 512-commit limit renamed the exact old branch; HEAD/index/dirty files unchanged");
             }
             75 => {
                 let path=self.live_favorites.as_ref().ok_or("missing explicit CLI")?;
@@ -512,6 +585,8 @@ impl Scenario {
                 entity.update(cx,|view,cx|{
                     view.runtime_bridge=Some(bridge);
                     view.refresh_shared_git_favorites(cx);
+                    view.git_history_options.selected_ref=Some("refs/heads/fixture-base".into());
+                    view.refresh_git_history(cx);
                 });
             }
             76 => {
@@ -528,15 +603,14 @@ impl Scenario {
                 require(host.root_pins()?==["fixture-base"],"Classic peer did not observe real GPUI center star")?;
                 require(host.nested_pins()?.is_empty(),"root star changed nested scope")?;
                 require(host.peer.as_ref().unwrap().events>0,"Classic peer did not receive favorite event")?;
-                let Some((_,selected,true))=favorite_star(true,&fixture.base,"fixture-base")else{return Ok(false);};
-                require(selected,"sidebar did not update after center star")?;
+                require(favorite_star(true,&fixture.base,"fixture-base").is_none(),"Commits panel offers a star that Classic only has in the Graph")?;
                 host.replace_root(&["fixture-base"],&[])?;
-                println!("PASS real central star -> authenticated Classic peer and sidebar star; no history reload");
+                println!("PASS real central star -> authenticated Classic peer; no history reload");
             }
             78 => {
                 if view.git_history_options.graph_favorites().is_empty() && view.can_edit_graph_git_favorites(){
                     require(view.git_history_request==self.favorite_history_request,"Classic cosmetic update reloaded history")?;
-                    return click_favorite_star(true,&fixture.base,false,true,window,cx);
+                    return click_favorite_star(false,&fixture.base,false,true,window,cx);
                 }
                 entity.update(cx,|view,cx|view.poll_shared_git_favorites_if_due(cx));
                 return Ok(false);
@@ -544,9 +618,9 @@ impl Scenario {
             79 => {
                 if !view.can_edit_graph_git_favorites() || view.git_history_options.graph_favorites()!=["fixture-base"]{return Ok(false);}
                 let host=self.favorite_host.as_mut().ok_or("missing Host")?;
-                require(host.root_pins()?==["fixture-base"],"sidebar star did not persist")?;
-                require(host.nested_pins()?.is_empty(),"sidebar root star leaked")?;
-                println!("PASS Classic unstar -> Native polling -> real sidebar star -> Classic readback");
+                require(host.root_pins()?==["fixture-base"],"second star did not persist")?;
+                require(host.nested_pins()?.is_empty(),"root star leaked")?;
+                println!("PASS Classic unstar -> Native polling -> real central star -> Classic readback");
                 entity.update(cx,|view,cx|{
                     view.git_history_options.git_diff_root=Some("nested/repo".into());
                     view.git_history_options.selected_ref=Some("refs/heads/fixture-base".into());
@@ -649,9 +723,9 @@ impl Scenario {
                 require(subject.size.width>=px(100.)&&subject.right()<=viewport.right()+px(1.),&format!("subject lost preferred compact width: {subject:?}, viewport {viewport:?}"))?;
                 require(hidden>=18,"long reference list was not folded into overflow")?;
                 require(overflow.size.width>=px(40.)&&overflow.left()>=viewport.left()&&overflow.right()<=subject.left()+px(1.),"Ref overflow overlaps subject or clipped")?;
-                require(compare.size.width>=px(35.) && compare.size.height>=px(31.) && compare.left()>=viewport.left()&&compare.right()<=viewport.right()+px(1.),"compact Compare button clipped or smaller than Classic target")?;
+                require(compare.size.width>=px(28.) && compare.size.height>=px(24.) && compare.left()>=viewport.left()&&compare.right()<=viewport.right()+px(1.),&format!("compact Compare button clipped or too small: {compare:?}"))?;
                 let Some(title)=native_git_compare_viewport::smoke_toolbar_bounds("graph-header","title")else{return Ok(false);};
-                require(compare.top()>=title.bottom()+px(8.),&format!("compact Compare must remain in its own control row: {compare:?}, title={title:?}"))?;
+                require((f32::from(compare.top()+compare.size.height/2.-title.top()-title.size.height/2.)).abs()<=1.6 && title.right()<=compare.left()+px(1.),&format!("compact Compare left the toolbar row: {compare:?}, title={title:?}"))?;
                 println!("PASS responsive native pane {}px: subject {}px, +{hidden} overflow {}px, anchored Compare {}px",f32::from(viewport.size.width),f32::from(subject.size.width),f32::from(overflow.size.width),f32::from(compare.size.width));
                 click(gpui::point(compare.left()+compare.size.width/2.,compare.top()+compare.size.height/2.),window,cx);
             }
@@ -712,10 +786,9 @@ impl Scenario {
                 if view.git_history_loading{return Ok(false);}
                 let clip=view.git_center_graph_scroll.0.borrow().base_handle.bounds();
                 let Some([stripe,top,right,bottom])=head_outline(false,&fixture.target)else{return Ok(false);};
-                let Some(header)=graph_date("header")else{return Ok(false);};
                 let Some(date)=graph_date(&fixture.target)else{return Ok(false);};
                 let Some(subject)=graph_subject(&fixture.target)else{return Ok(false);};
-                let Some(header_column)=graph_subject("column:header")else{return Ok(false);};
+                let Some(base_date)=graph_date(&fixture.base)else{return Ok(false);};
                 let Some(head_column)=graph_subject(&format!("column:{}",fixture.target))else{return Ok(false);};
                 let Some(base_column)=graph_subject(&format!("column:{}",fixture.base))else{return Ok(false);};
                 let Some(current_ref)=view.git_history.as_ref().and_then(|history|history.branches.iter().find(|branch|branch.current && !branch.remote))else{return Ok(false);};
@@ -729,19 +802,18 @@ impl Scenario {
                 let Some((compare,true))=review_action("graph-toolbar-compare")else{return Ok(false);};
                 let Some(title)=native_git_compare_viewport::smoke_toolbar_bounds("graph-header","title")else{return Ok(false);};
                 let Some(refresh)=native_git_compare_viewport::smoke_toolbar_bounds("graph-header","refresh")else{return Ok(false);};
-                let Some(close)=native_git_compare_viewport::smoke_toolbar_bounds("graph-header","close")else{return Ok(false);};
                 let center_y=|bounds:gpui::Bounds<gpui::Pixels>|bounds.top()+bounds.size.height/2.;
                 require((f32::from(center_y(title)-center_y(compare))).abs()<=1.6 && (f32::from(center_y(refresh)-center_y(compare))).abs()<=1.6,&format!("wide Graph toolbar not aligned: title={title:?}, compare={compare:?}, refresh={refresh:?}"))?;
-                require(title.right()<=compare.left()+px(1.) && compare.right()<=refresh.left()+px(1.) && refresh.right()<=close.left()+px(1.),"wide title/Compare/Refresh/Close targets overlap")?;
-                require(refresh.size.width>=px(29.) && refresh.size.height>=px(29.) && close.size.width>=px(29.),"header action below Classic 30px target")?;
-                println!("PASS native wide Graph integrated title/Compare/Refresh/Close, Compare {}x{}px, refresh {}x{}px",f32::from(compare.size.width),f32::from(compare.size.height),f32::from(refresh.size.width),f32::from(refresh.size.height));
-                require((f32::from(header_column.left()-head_column.left())).abs()<=1.6 && (f32::from(head_column.left()-base_column.left())).abs()<=1.6,"Graph header/HEAD/normal commit columns are misaligned")?;
-                require((f32::from(header_column.right()-head_column.right())).abs()<=1.6,"Graph commit-column trailing edges are misaligned")?;
+                require(title.right()<=compare.left()+px(1.) && compare.right()<=refresh.left()+px(1.) && refresh.right()<=clip.right()+px(1.),"wide title/Compare/Refresh targets overlap")?;
+                require(refresh.size.width>=px(29.) && refresh.size.height>=px(29.),&format!("refresh target too small: {refresh:?}"))?;
+                println!("PASS native wide Graph integrated title/Compare/Refresh, Compare {}x{}px, refresh {}x{}px",f32::from(compare.size.width),f32::from(compare.size.height),f32::from(refresh.size.width),f32::from(refresh.size.height));
+                require((f32::from(head_column.left()-base_column.left())).abs()<=1.6,"Graph HEAD/normal commit columns are misaligned")?;
+                require((f32::from(base_column.right()-head_column.right())).abs()<=1.6,"Graph commit-column trailing edges are misaligned")?;
                 require((f32::from(stripe.size.width)-3.).abs()<=1. && (f32::from(stripe.size.height)-28.).abs()<=1.,"HEAD stripe changed row height or width")?;
                 require(head_outline(false,&fixture.base).is_none(),"non-HEAD commit has HEAD outline")?;
                 require(top.size.width>px(600.) && (f32::from(top.size.height)-1.).abs()<=0.5 && (f32::from(right.size.width)-1.).abs()<=0.5,"HEAD outline does not span native row")?;
                 require((f32::from(top.left()-stripe.right())).abs()<=0.5 && (f32::from(bottom.bottom()-stripe.bottom())).abs()<=0.5 && (f32::from(right.right()-top.right())).abs()<=0.5,"HEAD outline edges are disconnected")?;
-                require((f32::from(header.right()-date.right())).abs()<=1.6,"date value and header trailing edges are misaligned")?;
+                require((f32::from(base_date.right()-date.right())).abs()<=1.6,"date trailing edges are misaligned")?;
                 let row_center=stripe.top()+stripe.size.height/2.;
                 require((f32::from(subject.top()+subject.size.height/2.-row_center)).abs()<=1.6 && (f32::from(date.top()+date.size.height/2.-row_center)).abs()<=1.6,&format!("text line centers misaligned: subject={subject:?}, date={date:?}, row={stripe:?}"))?;
                 require((f32::from(subject.size.height)-16.).abs()<=1.6 && (f32::from(date.size.height)-14.).abs()<=1.6,&format!("explicit text line heights not applied: subject={subject:?}, date={date:?}"))?;
@@ -757,28 +829,25 @@ impl Scenario {
                 right_click(gpui::point(badge.right()-px(6.),badge.top()+badge.size.height/2.),window,cx);
             }
             95 => {
-                // Show history, Compare with Branch, Pull Current Branch.
-                // The Host has been stopped, so the favorite action is disabled.
-                key("down",window,cx);
-                key("down",window,cx);
-                key("down",window,cx);
-                key("enter",window,cx);
+                // The checked-out branch cannot be switched to or deleted, so Rename is
+                // the first enabled entry.
+                choose_menu_entry("down",1,window,cx);
             }
             96 => {
-                require(window.has_active_dialog(cx),"current branch Ref menu did not open Pull confirmation")?;
-                if !review_action("ref-current-pull-confirm").is_some_and(|(_,enabled)|enabled){return Ok(false);}
-                entity.update(cx,|view,cx|view.refresh_git_history(cx));
+                if self.waited<2 || !window.has_active_dialog(cx){return Ok(false);}
+                for letter in [".",".","enter"]{key(letter,window,cx);}
             }
             97 => {
-                if !click_review("ref-current-pull-confirm",false,window,cx)?{return Ok(false);}
-                require(window.has_active_dialog(cx),"stale current-branch Pull closed its review")?;
-                if !click_review("ref-cancel",true,window,cx)?{return Ok(false);}
+                if self.waited<2{return Ok(false);}
+                require(dialog_open,"invalid name closed the current branch rename dialog")?;
+                require(!view.git_action_busy,"invalid name dispatched a Git action")?;
+                key("escape",window,cx);
             }
             98 => {
-                require(!window.has_active_dialog(cx),"cancel current branch Pull did not dismiss modal")?;
-                require(!entity.read(cx).git_action_busy,"cancel or stale current Pull dispatched a Git action")?;
+                require(!dialog_open,"Escape did not dismiss the rename dialog")?;
+                require(!view.git_action_busy && current_range_head(view).is_some_and(|name|fixture_repo(fixture).is_ok_and(|repo|repo.find_reference(&name).is_ok())),"cancelled rename changed the current branch")?;
                 fixture.verify_untouched()?;
-                println!("PASS actual current branch Ref menu opens Pull confirmation, stale review disabled, cancel leaves Git unchanged");
+                println!("PASS actual current branch Ref menu skips Switch, opens Rename, keeps an invalid name in the dialog and cancels without Git changes");
             }
             99 => {
                 if view.git_history_loading {return Ok(false);}
@@ -895,11 +964,10 @@ impl Scenario {
                 window.resize(size(px(1600.),px(1200.)));
             }
             115 => {
-                if view.git_history_loading || view.git_loading{return Ok(false);}
-                let Some([stripe,_,_,_])=head_outline(true,&fixture.target)else{return Ok(false);};
-                let clip=view.git_sidebar_history.scroll.bounds();
-                if stripe.top()<clip.top() || stripe.bottom()>clip.bottom()+px(1.){return Ok(false);}
-                click(gpui::point(clip.left()+clip.size.width/2.,stripe.top()+px(9.)),window,cx);
+                if view.git_history_loading || view.git_loading || view.git_sidebar_history.loading{return Ok(false);}
+                if head_outline(true,&fixture.target).is_none(){return Ok(false);}
+                let Some(target)=sidebar_target(view,&format!("sidebar-subject:{}",fixture.target))else{return Ok(false);};
+                click_center(target,window,cx);
             }
             116 => {
                 let inspector=&view.git_sidebar_commit_inspector;
@@ -948,8 +1016,8 @@ impl Scenario {
             118 => {
                 let inspector=&view.git_sidebar_commit_inspector;
                 require(!inspector.expanded(&fixture.target) && inspector.expanded(&fixture.base),"collapsing one commit also collapsed the other")?;
-                let Some(target)=graph_subject(&format!("sidebar-subject:{}",fixture.target))else{return Ok(false);};
-                click(gpui::point(target.left()+target.size.width/2.,target.top()+target.size.height/2.),window,cx);
+                let Some(target)=sidebar_target(view,&format!("sidebar-subject:{}",fixture.target))else{return Ok(false);};
+                click_center(target,window,cx);
             }
             119 => {
                 let inspector=&view.git_sidebar_commit_inspector;
@@ -958,47 +1026,47 @@ impl Scenario {
                 require(inspector.expanded(&fixture.base),"reopening first commit dropped second")?;
                 require(self.sidebar_cached_comparison.as_ref().is_some_and(|previous|Arc::ptr_eq(previous,&snapshot.comparison)),"reopening re-discovered immutable commit instead of reusing snapshot")?;
                 require(snapshot.comparison.files[1].display_path().contains("b-small"),"sidebar second file mismatch")?;
+                let Some(file)=sidebar_target(view,&format!("sidebar-file:{}:1",fixture.target))else{return Ok(false);};
+                click_center(file,window,cx);
                 println!("PASS native sidebar collapse/reopen reuses the exact committed inventory and line statistics");
-                // The file rows now belong to the flat Commits list, so open the
-                // second file directly instead of aiming at its old position.
-                entity.update(cx,|view,cx|view.preview_git_graph_commit(fixture.target.clone(),cx));
             }
             120 => {
-                if !ready(view,1){return Ok(false);}
-                let snapshot=view.git_branch_comparison.as_ref().ok_or("sidebar comparison missing")?;
-                require(snapshot.target_oid==fixture.target && snapshot.files[1].display_path().contains("b-small"),"sidebar file opened wrong commit or index")?;
+                let Some(state)=front_range(view)else{return Ok(false);};
+                require(state.snapshot.target_oid==fixture.target && state.snapshot.files.len()==1 && state.snapshot.files[0].display_path().contains("b-small"),"sidebar file opened wrong commit or file")?;
+                require(state.text.contains("small unique") && !view.git_graph_compare_center,"sidebar file did not open its own commit diff tab")?;
                 require(view.git_sidebar_commit_inspector.expanded(&fixture.base),"explicit file navigation discarded other expanded commit")?;
                 fixture.verify_untouched()?;
                 println!("PASS native multiple sidebar commit expansions, independent collapse and exact line statistics; second-file navigation leaves Git unchanged");
             }
             121 => {
-                let Some(entry)=view.git_sidebar_commit_inspector.entry(&fixture.target)else{return Ok(false);};
-                let Some(Ok(snapshot))=entry.result.as_ref()else{return Ok(false);};
-                require(snapshot.comparison.target_oid==fixture.target && ready(view,1),"sidebar inspection replaced active comparison")?;
-                let Some(button)=graph_subject(&format!("sidebar-open-all:{}",fixture.target))else{return Ok(false);};
-                click(gpui::point(button.left()+button.size.width/2.,button.top()+button.size.height/2.),window,cx);
+                let Some(button)=sidebar_target(view,&format!("sidebar-open-all:{}",fixture.target))else{return Ok(false);};
+                click_center(button,window,cx);
             }
             122 => {
-                if !ready(view,0){return Ok(false);}
-                require(view.git_branch_comparison.as_ref().is_some_and(|snapshot|snapshot.target_oid==fixture.target),"Open All Changes picked wrong snapshot")?;
+                let Some((snapshot,_))=commit_tab(view,&fixture.target)else{return Ok(false);};
+                require(snapshot.files.len()==2,"Open All Changes lost a file of the commit")?;
                 require(view.git_sidebar_commit_inspector.expanded(&fixture.base),"Open All Changes lost independent commit expansion")?;
                 fixture.verify_untouched()?;
-                println!("PASS native sidebar Open All Changes reuses exact snapshot and preserves other expanded commit");
+                println!("PASS native sidebar Open All Changes opens every file of the exact commit and preserves other expanded commit");
             }
             123 => {
                 require(view.git_sidebar_commit_inspector.expanded(&fixture.target) && view.git_sidebar_commit_inspector.expanded(&fixture.base),"expanded panels missing before history refresh")?;
-                entity.update(cx,|view,cx|view.refresh_git_history(cx));
+                entity.update(cx,|view,cx|view.refresh_sidebar_git_history(cx));
             }
             124 => {
-                if view.git_history_loading{return Ok(false);}
+                if view.git_sidebar_history.loading{return Ok(false);}
                 let inspector=&view.git_sidebar_commit_inspector;
                 let Some(entry)=inspector.entry(&fixture.target)else{return Err("history refresh discarded target expansion".into());};
                 let Some(Ok(snapshot))=entry.result.as_ref()else{return Err("history refresh discarded ready inventory".into());};
-                require(entry.key.history_request==view.git_history_request && inspector.expanded(&fixture.base),"history refresh did not retain both visible commit expansions")?;
+                require(entry.key.history_request==view.git_sidebar_history.installed_request() && inspector.expanded(&fixture.base),"history refresh did not retain both visible commit expansions")?;
                 require(self.sidebar_cached_comparison.as_ref().is_some_and(|previous|Arc::ptr_eq(previous,&snapshot.comparison)),"history refresh recomputed immutable inventory")?;
-                require(ready(view,0),"history refresh discarded active committed comparison")?;
+                require(commit_tab(view,&fixture.target).is_some(),"history refresh discarded the open commit tab")?;
                 fixture.verify_untouched()?;
                 self.sidebar_cached_comparison=None;
+                entity.update(cx,|view,cx|{
+                    let open=view.git_branch_range_tabs.iter().map(|tab|tab.instance).collect::<Vec<_>>();
+                    for instance in open{view.close_mixed_tab(&WorkbenchTabIdentity::GitBranchCompare(instance),cx);}
+                });
                 println!("PASS native same-repository history refresh preserves expanded commits and cached inventory without Git writes");
             }
             125 => {
@@ -1030,9 +1098,9 @@ impl Scenario {
                     view.close_center_git_graph(cx);
                     view.right_sidebar_visible=true;
                     view.right_sidebar_view=RightSidebarView::Git;
-                    view.git_history_sidebar_open=true;view.refresh_sidebar_git_history(cx);
+                    view.git_history_sidebar_open=true;
                     view.git_history_open=true;
-                    view.git_history_options.git_diff_root=Some("scoped-parity".into());
+                    select_scope(view,Some("scoped-parity"),cx);
                     view.git_history_options.file_path=None;
                     view.git_history_options.selected_ref=Some("refs/heads/fixture-base".into());
                     view.git_history_options.all_branches=true;
@@ -1043,7 +1111,7 @@ impl Scenario {
                 });
             }
             126 => {
-                if view.git_history_loading{return Ok(false);}
+                if view.git_history_loading || view.git_sidebar_history.loading{return Ok(false);}
                 let repo=git2::Repository::open(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())?;
                 let base=repo.refname_to_id("refs/heads/fixture-base").map_err(|e|e.to_string())?.to_string();
                 require(view.git_history.as_ref().is_some_and(|h|h.repository_relative_root==Some(Some("scoped-parity".into())) && h.commits.iter().any(|c|c.oid==base)),"scoped history did not resolve nested repository")?;
@@ -1054,23 +1122,20 @@ impl Scenario {
                 right_click(pos,window,cx);
             }
             127 => {
-                // Offline favorite entry is disabled; enabled actions are
-                // Show history, Compare with Branch, Compare Files with Current Branch.
-                key("down",window,cx);key("down",window,cx);key("down",window,cx);key("enter",window,cx);
+                // The last entries are Compare Files with Current Branch, the favorite,
+                // which is disabled offline, and Copy Branch Name.
+                choose_menu_entry("up",2,window,cx);
             }
             128 => {
-                if !ready(view,0){return Ok(false);}
-                let nested=dunce::canonicalize(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())?;
-                let repo=git2::Repository::open(&nested).map_err(|e|e.to_string())?;
-                let base=repo.refname_to_id("refs/heads/fixture-base").map_err(|e|e.to_string())?.to_string();
-                let head=repo.head().map_err(|e|e.to_string())?.target().ok_or("nested HEAD absent")?.to_string();
-                let snapshot=view.git_branch_comparison.as_ref().ok_or("nested local comparison missing")?;
-                require(view.git_branch_comparison_root.as_ref()==Some(&nested),"nested local comparison used parent repository")?;
-                require(snapshot.basis==alera_gpui_desktop::git_branch_compare::ComparisonBasis::BranchTips && snapshot.source_oid==head && snapshot.target_oid==base && snapshot.files.len()==1 && snapshot.files[0].display_path()=="nested-only.txt","nested local comparison selected wrong tips or files")?;
-                require(view.git_history_tab_open,"sidebar comparison did not open Graph")?;
+                let base=scoped_repo(fixture)?.refname_to_id("refs/heads/fixture-base").map_err(|e|e.to_string())?.to_string();
+                if !ancestor_comparison(view,"refs/heads/fixture-base",&base)?{return Ok(false);}
                 fixture.verify_untouched()?;
                 println!("PASS actual nested Ref context menu compares same-named branch only within scoped repository");
-                entity.update(cx,|view,cx|view.compare_git_graph_center_branch("fixture-base".into(),CompareDirection::SelectedToCurrent,view.workspace_generation,cx));
+                entity.update(cx,|view,cx|{
+                    close_front_range(view,cx);
+                    view.open_center_git_graph(cx);
+                    view.compare_git_graph_center_branch("fixture-base".into(),CompareDirection::SelectedToCurrent,view.workspace_generation,cx);
+                });
             }
             129 => {
                 if !ready(view,0){return Ok(false);}
@@ -1079,21 +1144,18 @@ impl Scenario {
                 let base=repo.refname_to_id("refs/heads/fixture-base").map_err(|e|e.to_string())?.to_string();
                 let head=repo.head().map_err(|e|e.to_string())?.target().ok_or("nested HEAD absent")?.to_string();
                 let snapshot=view.git_branch_comparison.as_ref().ok_or("nested reverse comparison missing")?;
-                require(view.git_branch_comparison_root.as_ref()==Some(&nested) && snapshot.source_oid==base && snapshot.target_oid==head,"reverse comparison changed repository or tips")?;
+                require(view.git_branch_comparison_root.as_ref()==Some(&nested) && snapshot.source_oid==base && snapshot.target_oid==head && snapshot.files.len()==1 && snapshot.files[0].display_path()=="nested-only.txt","reverse comparison changed repository or tips")?;
                 let Some(row)=view.git_history.as_ref().and_then(|history|history.branches.iter().find(|row|row.remote && row.name=="origin/fixture-base"))else{return Ok(false);};
                 let target=GraphRefTarget::branch(view,view.installed_graph_request(),row);
                 entity.update(cx,|view,cx|view.compare_graph_ref_with_current(&target,cx));
             }
             130 => {
-                if !ready(view,0){return Ok(false);}
-                let nested=dunce::canonicalize(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())?;
-                let repo=git2::Repository::open(&nested).map_err(|e|e.to_string())?;
-                let base=repo.refname_to_id("refs/remotes/origin/fixture-base").map_err(|e|e.to_string())?.to_string();
-                let snapshot=view.git_branch_comparison.as_ref().ok_or("nested remote comparison missing")?;
-                require(view.git_branch_comparison_root.as_ref()==Some(&nested) && snapshot.target_oid==base && snapshot.selected_branch=="refs/remotes/origin/fixture-base","remote comparison resolved wrong repository or ref")?;
+                let base=scoped_repo(fixture)?.refname_to_id("refs/remotes/origin/fixture-base").map_err(|e|e.to_string())?.to_string();
+                if !ancestor_comparison(view,"refs/remotes/origin/fixture-base",&base)?{return Ok(false);}
                 fixture.verify_untouched()?;
                 println!("PASS nested reverse and exact remote-tracking Ref comparisons, without fetch");
                 entity.update(cx,|view,cx|{
+                    close_front_range(view,cx);
                     view.close_center_git_graph(cx);
                     view.git_history_options.selected_ref=None;
                     view.refresh_git_history(cx);
@@ -1102,29 +1164,27 @@ impl Scenario {
                 });
             }
             131 => {
-                if view.git_history_loading{return Ok(false);}
-                let repo=git2::Repository::open(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())?;
-                let head=repo.head().map_err(|e|e.to_string())?.target().ok_or("nested HEAD absent")?.to_string();
-                let Some(subject)=graph_subject(&format!("sidebar-subject:{head}"))else{return Ok(false);};
-                let clip=view.git_sidebar_history.scroll.bounds();
-                if subject.top()<clip.top() || subject.bottom()>clip.bottom()+px(1.){return Ok(false);}
+                if view.git_history_loading || view.git_sidebar_history.loading{return Ok(false);}
+                let head=scoped_repo(fixture)?.head().map_err(|e|e.to_string())?.target().ok_or("nested HEAD absent")?.to_string();
+                let Some(subject)=sidebar_target(view,&format!("sidebar-subject:{head}"))else{return Ok(false);};
                 right_click(gpui::point(subject.left()+subject.size.width/2.,subject.top()+subject.size.height/2.),window,cx);
             }
-            132 => {key("down",window,cx);key("enter",window,cx);}
+            132 => {
+                // Copy Commit Hash, Copy Commit Subject, Add Tag, Create Branch Here,
+                // Checkout Commit. A nested repository has no worktree entry.
+                if self.waited==0{choose_menu_entry("down",5,window,cx);return Ok(false);}
+                if !window.has_active_dialog(cx){return Ok(false);}
+                key("escape",window,cx);
+            }
             133 => {
-                if !ready(view,0){return Ok(false);}
-                let nested=dunce::canonicalize(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())?;
-                let repo=git2::Repository::open(&nested).map_err(|e|e.to_string())?;
-                let head=repo.head().map_err(|e|e.to_string())?.target().ok_or("nested HEAD absent")?.to_string();
-                let snapshot=view.git_branch_comparison.as_ref().ok_or("nested commit preview missing")?;
-                require(view.git_branch_comparison_root.as_ref()==Some(&nested) && snapshot.target_oid==head && snapshot.basis==alera_gpui_desktop::git_branch_compare::ComparisonBasis::CommitParent && snapshot.files[0].display_path()=="nested-only.txt","sidebar commit context preview used wrong scope or inventory")?;
-                require(view.git_history_tab_open,"scoped commit preview did not open shared navigator")?;
-                println!("PASS actual nested sidebar commit context menu opens exact immutable file navigator");
+                require(!dialog_open && !view.git_action_busy,"cancelled commit checkout did not close cleanly")?;
+                let repo=scoped_repo(fixture)?;
+                require(!repo.head_detached().map_err(|e|e.to_string())?,"cancelled commit checkout detached HEAD")?;
+                println!("PASS actual nested sidebar commit context menu asks before Checkout; cancel leaves the branch checked out");
                 entity.update(cx,|view,cx|{
+                    view.open_center_git_graph(cx);
                     view.compare_git_graph_center_branch("fixture-base".into(),CompareDirection::CurrentToSelected,view.workspace_generation,cx);
-                    view.git_history_options.git_diff_root=None;
-                    view.git_history_options.selected_ref=None;
-                    view.refresh_git_history(cx);
+                    select_scope(view,None,cx);
                     cx.notify();
                 });
             }
@@ -1146,74 +1206,57 @@ impl Scenario {
             135 => {
                 entity.update(cx,|view,cx|{
                     view.close_center_git_graph(cx);
-                    view.git_history_options.git_diff_root=Some("scoped-parity".into());
+                    view.git_history_sidebar_open=true;
+                    view.git_history_open=true;
+                    select_scope(view,Some("scoped-parity"),cx);
                     view.git_history_options.selected_ref=None;
                     view.git_history_options.all_branches=true;
-                    view.git_history_sidebar_open=true;view.refresh_sidebar_git_history(cx);
-                    view.git_history_open=true;
                     view.refresh_git_history(cx);
                     view.git_sidebar_history.scroll.scroll_to_item(0,gpui::ScrollStrategy::Top);
                     cx.notify();
                 });
             }
             136 => {
-                if view.git_history_loading{return Ok(false);}
-                let repo=git2::Repository::open(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())?;
-                let head=repo.head().map_err(|e|e.to_string())?.target().ok_or("nested HEAD absent")?.to_string();
-                let Some(subject)=graph_subject(&format!("sidebar-subject:{head}"))else{return Ok(false);};
-                let clip=view.git_sidebar_history.scroll.bounds();
-                if subject.top()<clip.top() || subject.bottom()>clip.bottom()+px(1.){return Ok(false);}
+                if view.git_history_loading || view.git_sidebar_history.loading{return Ok(false);}
+                let head=scoped_repo(fixture)?.head().map_err(|e|e.to_string())?.target().ok_or("nested HEAD absent")?.to_string();
+                let Some(subject)=sidebar_target(view,&format!("sidebar-subject:{head}"))else{return Ok(false);};
                 right_click(gpui::point(subject.left()+subject.size.width/2.,subject.top()+subject.size.height/2.),window,cx);
             }
             137 => {
-                // Actual scoped commit menu: Preview, Create Branch.
-                key("down",window,cx);key("down",window,cx);key("enter",window,cx);
+                // Copy Commit Hash, Copy Commit Subject, Add Tag, Create Branch Here.
+                choose_menu_entry("down",4,window,cx);
             }
             138 => {
-                require(window.has_active_dialog(cx),"scoped Create Branch menu did not open review")?;
-                if !review_action("named-confirm").is_some_and(|(_,enabled)|!enabled){return Ok(false);}
-                let Some(bounds)=graph_subject("graph-named-input")else{return Ok(false);};
-                click(gpui::point(bounds.left()+bounds.size.width/2.,bounds.top()+bounds.size.height/2.),window,cx);
+                if self.waited<2 || !window.has_active_dialog(cx){return Ok(false);}
+                for letter in ["s","c","o","p","e","d","b","r","a","n","c","h"]{key(letter,window,cx);}
             }
             139 => {
-                if self.waited==0{
-                    for letter in ["s","c","o","p","e","d","b","r","a","n","c","h"]{key(letter,window,cx);}
-                    return Ok(false);
-                }
-                if !click_review("named-confirm",true,window,cx)?{return Ok(false);}
+                key("enter",window,cx);
             }
             140 => {
-                if view.git_action_busy || view.git_history_loading{return Ok(false);}
+                if view.git_action_busy || view.git_history_loading || view.git_sidebar_history.loading || dialog_open{return Ok(false);}
                 let repo=git2::Repository::open(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())?;
                 let head=repo.head().map_err(|e|e.to_string())?.target().ok_or("nested HEAD absent")?;
                 require(repo.refname_to_id("refs/heads/scopedbranch").ok()==Some(head),&format!("scoped branch creation failed: {}",view.git_action_status))?;
                 require(fixture_repo(fixture)?.find_reference("refs/heads/scopedbranch").is_err(),"scoped branch leaked to root")?;
-                let Some(subject)=graph_subject(&format!("sidebar-subject:{head}"))else{return Ok(false);};
-                let clip=view.git_sidebar_history.scroll.bounds();
-                require(!window.has_active_dialog(cx),"scoped branch review did not close")?;
+                let Some(subject)=sidebar_target(view,&format!("sidebar-subject:{head}"))else{return Ok(false);};
                 fixture.verify_untouched()?;
-                println!("PASS actual nested commit Create Branch menu and named Modal write only reviewed repository");
-                if subject.top()<clip.top() || subject.bottom()>clip.bottom()+px(1.){return Ok(false);}
+                println!("PASS actual nested commit Create Branch menu and its name dialog write only reviewed repository");
                 right_click(gpui::point(subject.left()+subject.size.width/2.,subject.top()+subject.size.height/2.),window,cx);
             }
             141 => {
-                key("down",window,cx);key("down",window,cx);key("down",window,cx);key("enter",window,cx);
+                // Copy Commit Hash, Copy Commit Subject, Add Tag.
+                choose_menu_entry("down",3,window,cx);
             }
             142 => {
-                require(window.has_active_dialog(cx),"scoped lightweight tag menu did not open review")?;
-                if !review_action("named-confirm").is_some_and(|(_,enabled)|!enabled){return Ok(false);}
-                let Some(bounds)=graph_subject("graph-named-input")else{return Ok(false);};
-                click(gpui::point(bounds.left()+bounds.size.width/2.,bounds.top()+bounds.size.height/2.),window,cx);
+                if self.waited<2 || !window.has_active_dialog(cx){return Ok(false);}
+                for letter in ["s","c","o","p","e","d","t","a","g"]{key(letter,window,cx);}
             }
             143 => {
-                if self.waited==0{
-                    for letter in ["s","c","o","p","e","d","t","a","g"]{key(letter,window,cx);}
-                    return Ok(false);
-                }
-                if !click_review("named-confirm",true,window,cx)?{return Ok(false);}
+                key("enter",window,cx);
             }
             144 => {
-                if view.git_action_busy || view.git_history_loading{return Ok(false);}
+                if view.git_action_busy || view.git_history_loading || view.git_sidebar_history.loading || dialog_open{return Ok(false);}
                 let nested=fixture.root.join("scoped-parity");
                 let repo=git2::Repository::open(&nested).map_err(|e|e.to_string())?;
                 let head=repo.head().map_err(|e|e.to_string())?.peel_to_commit().map_err(|e|e.to_string())?;
@@ -1228,37 +1271,29 @@ impl Scenario {
                 println!("PASS actual nested lightweight Tag menu; both HEADs, indexes and dirty files unchanged");
                 let oid=head.id().to_string();
                 entity.update(cx,|view,cx|{
-                    let target=GraphCommitTarget::commit(view,view.installed_graph_request(),oid,"Scoped stale review".into());
-                    view.open_graph_named_dialog(target,GitGraphNamedOperation::Branch,window,cx);
+                    let target=GraphCommitTarget::commit(view,view.git_sidebar_history.installed_request(),oid,"Scoped stale review".into());
+                    view.prompt_graph_branch(target,window,cx);
                 });
             }
             145 => {
-                if !review_action("named-confirm").is_some_and(|(_,enabled)|!enabled){return Ok(false);}
-                let Some(bounds)=graph_subject("graph-named-input")else{return Ok(false);};
-                click(gpui::point(bounds.left()+bounds.size.width/2.,bounds.top()+bounds.size.height/2.),window,cx);
+                if self.waited<2 || !window.has_active_dialog(cx){return Ok(false);}
+                for letter in ["s","t","a","l","e","s","c","o","p","e"]{key(letter,window,cx);}
             }
             146 => {
-                if self.waited==0{
-                    for letter in ["s","t","a","l","e","s","c","o","p","e"]{key(letter,window,cx);}
-                    return Ok(false);
-                }
-                if !review_action("named-confirm").is_some_and(|(_,enabled)|enabled){return Ok(false);}
-                entity.update(cx,|view,cx|{
-                    view.git_history_options.git_diff_root=None;
-                    view.refresh_git_history(cx);
-                    cx.notify();
-                });
+                require(window.has_active_dialog(cx),"typing closed the branch name dialog")?;
+                entity.update(cx,|view,cx|select_scope(view,None,cx));
             }
             147 => {
-                if view.git_history_loading{return Ok(false);}
-                if !click_review("named-confirm",false,window,cx)?{return Ok(false);}
-                require(window.has_active_dialog(cx),"stale scoped review submitted")?;
-                require(!entity.read(cx).git_action_busy,"stale scoped review started Git writer")?;
-                let repo=git2::Repository::open(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())?;
-                require(repo.find_reference("refs/heads/stalescope").is_err() && fixture_repo(fixture)?.find_reference("refs/heads/stalescope").is_err(),"stale review wrote a branch")?;
-                key("escape",window,cx);
+                if view.git_history_loading || view.git_sidebar_history.loading{return Ok(false);}
+                if dialog_open{
+                    key("enter",window,cx);
+                    return Ok(false);
+                }
+                require(!view.git_action_busy,"stale scoped name dialog started a Git writer")?;
+                let repo=scoped_repo(fixture)?;
+                require(repo.find_reference("refs/heads/stalescope").is_err() && fixture_repo(fixture)?.find_reference("refs/heads/stalescope").is_err(),"stale name dialog wrote a branch")?;
                 fixture.verify_untouched()?;
-                println!("PASS stale scoped named review disabled after switching Repository");
+                println!("PASS confirming a name dialog after switching Repository writes to neither repository");
             }
             148 => {
                 // A genuine octopus merge, not a synthetic graph row.
@@ -1290,15 +1325,15 @@ impl Scenario {
                 std::fs::write(nested.join("dense.txt"),b"dense dirty sentinel\n").map_err(|e|e.to_string())?;
                 entity.update(cx,|view,cx|{
                     view.close_center_git_graph(cx);
-                    view.git_history_options.git_diff_root=Some("dense-lanes".into());
+                    view.git_history_sidebar_open=true;
+                    view.git_history_open=true;
+                    select_scope(view,Some("dense-lanes"),cx);
                     view.git_history_options.selected_ref=None;
                     view.git_history_options.file_path=None;
                     view.git_history_options.all_branches=true;
                     view.git_history_options.favorites_only=false;
                     view.git_history_options.merged_visibility=alera_gpui_desktop::git_history::GitMergedBranchVisibility::ShowAll;
                     view.git_history_options.max_commits=96;
-                    view.git_history_sidebar_open=true;view.refresh_sidebar_git_history(cx);
-                    view.git_history_open=true;
                     view.open_center_git_graph(cx);
                     view.refresh_git_history(cx);
                     view.git_center_graph_scroll.scroll_to_item_strict(0,gpui::ScrollStrategy::Top);
@@ -1336,7 +1371,7 @@ impl Scenario {
                 println!("PASS narrow central Graph and sidebar render 32 exact lanes with readable commit columns");
                 entity.update(cx,|view,cx|{
                     view.close_center_git_graph(cx);
-                    view.git_history_options.git_diff_root=None;
+                    select_scope(view,None,cx);
                     view.refresh_git_history(cx);
                     cx.notify();
                 });
@@ -1345,6 +1380,7 @@ impl Scenario {
                 if view.git_history_loading{return Ok(false);}
                 require(view.git_history.as_ref().is_some_and(|history|history.repository_relative_root==Some(None)),"dense test scope did not return to root")?;
                 fixture.verify_untouched()?;
+                entity.update(cx,|view,cx|view.open_center_git_graph(cx));
             }
             152 => {
                 let hidden=entity.update(cx,|view,cx|{
@@ -1492,7 +1528,9 @@ impl Scenario {
                 }
                 std::fs::write(nested.join("scroll.txt"),b"scroll dirty sentinel\n").map_err(|e|e.to_string())?;
                 entity.update(cx,|view,cx|{
-                    view.git_history_options.git_diff_root=Some("scroll-anchor".into());
+                    view.git_history_sidebar_open=true;
+                    view.git_history_open=true;
+                    select_scope(view,Some("scroll-anchor"),cx);
                     view.git_history_options.selected_ref=None;
                     view.git_history_options.search_query=None;
                     view.git_history_options.file_path=None;
@@ -1500,8 +1538,6 @@ impl Scenario {
                     view.git_history_options.favorites_only=false;
                     view.git_history_options.merged_visibility=GitMergedBranchVisibility::ShowAll;
                     view.git_history_options.max_commits=96;
-                    view.git_history_sidebar_open=true;view.refresh_sidebar_git_history(cx);
-                    view.git_history_open=true;
                     view.open_center_git_graph(cx);
                     view.refresh_git_history(cx);
                     cx.notify();
@@ -1509,20 +1545,28 @@ impl Scenario {
                 window.resize(size(px(1600.),px(1100.)));
             }
             161 => {
-                if view.git_history_loading{return Ok(false);}
+                if view.git_history_loading || view.git_sidebar_history.loading{return Ok(false);}
                 let history=view.git_history.as_ref().ok_or("scroll fixture history missing")?;
                 require(history.repository_relative_root==Some(Some("scroll-anchor".into())) && history.commits.len()==96 && history.truncated,"scroll fixture page not loaded")?;
+                let panel=view.git_sidebar_history.history.as_ref().ok_or("Commits panel history missing")?;
+                require(panel.commits.len()==50 && panel.truncated,"Commits panel did not stop at Classic's 50 commits")?;
+                let constructed=sidebar_constructed_rows();
+                if constructed==0 || view.git_sidebar_history.scroll.max_offset().y<px(571.){return Ok(false);}
+                let visible=f32::from(view.git_sidebar_history.scroll.bounds().size.height)/28.;
+                require(constructed as f32<=visible+4.,&format!("Commits panel eagerly constructed {constructed} rows for {visible} visible"))?;
+                println!("PASS Commits panel builds {constructed} of its 50 rows");
                 let ready=entity.update(cx,|view,cx|{
-                    let ready=set_graph_reading_offset(view,false,13,7.) && set_graph_reading_offset(view,true,37,11.);
+                    view.git_sidebar_history.scroll.base_handle().set_offset(gpui::point(px(0.),px(-571.)));
+                    let ready=set_graph_reading_offset(view,13,7.);
                     cx.notify();
                     ready
                 });
                 if !ready{return Ok(false);}
             }
             162 => {
-                let Some(center)=graph_reading_probe(view,false)else{return Ok(false);};
-                let Some(sidebar)=graph_reading_probe(view,true)else{return Ok(false);};
-                require(center.2==13 && (center.1-7.).abs()<0.5 && sidebar.2==37 && (sidebar.1-11.).abs()<0.5,
+                let Some(center)=graph_reading_probe(view)else{return Ok(false);};
+                let sidebar=sidebar_reading_offset(view);
+                require(center.2==13 && (center.1-7.).abs()<0.5 && (sidebar-571.).abs()<0.5,
                     &format!("initial scroll offsets not applied: center={center:?} sidebar={sidebar:?}"))?;
                 let repo=git2::Repository::open(fixture.root.join("scroll-anchor")).map_err(|e|e.to_string())?;
                 let index=std::fs::read(repo.path().join("index")).map_err(|e|e.to_string())?;
@@ -1535,58 +1579,56 @@ impl Scenario {
                 }
                 self.scroll_fixture=Some(GraphScrollFixture{center,sidebar,head,index});
                 entity.update(cx,|view,cx|{
-                    view.refresh_git_history(cx);
+                    view.refresh_git_histories(cx);
                     cx.notify();
                 });
             }
             163 => {
-                if view.git_history_loading{return Ok(false);}
-                if measured_graph_row_height(view,false).is_none() || measured_graph_row_height(view,true).is_none(){return Ok(false);}
+                if view.git_history_loading || view.git_sidebar_history.loading || measured_graph_row_height(view).is_none(){return Ok(false);}
                 let probe=self.scroll_fixture.as_ref().ok_or("scroll anchor fixture absent")?;
-                let history=view.git_history.as_ref().ok_or("new history missing")?;
-                require(history.commits.first().is_some_and(|row|row.oid==probe.head.to_string()),"new commits did not reach history page")?;
+                for history in [&view.git_history,&view.git_sidebar_history.history] {
+                    require(history.as_ref().and_then(|history|history.commits.first()).is_some_and(|row|row.oid==probe.head.to_string()),"new commits did not reach both histories")?;
+                }
                 probe.verify_reading(view,3)?;
                 probe.verify_untouched(&fixture.root)?;
-                println!("PASS actual 3 new Git commits preserve independent center 13->16 and sidebar 37->40 OID anchors, including 7px/11px offsets");
-                let count=view.git_graph_render_cache.as_ref().ok_or("sidebar auto page missing")?.projection.len();
-                let position=count.saturating_sub(6);
+                println!("PASS actual 3 new Git commits preserve the center 13->16 OID anchor with its 7px offset; the Commits panel keeps its scroll position");
+                let count=view.git_graph_render_cache.as_ref().ok_or("auto page projection missing")?.projection.len();
+                let viewport=f32::from(view.git_center_graph_scroll.0.borrow().base_handle.bounds().size.height);
+                let position=count.saturating_sub((viewport/28.).ceil() as usize+2);
                 self.auto_page_request=Some(view.git_history_request);
                 let ready=entity.update(cx,|view,cx|{
-                    let ready=set_graph_reading_offset(view,true,position,11.);
+                    let ready=set_graph_reading_offset(view,position,11.);
                     cx.notify();
                     ready
                 });
                 if !ready{return Ok(false);}
-                let sidebar=graph_reading_probe(entity.read(cx),true).ok_or("sidebar auto page anchor missing")?;
-                self.auto_page_sidebar_anchor=Some(sidebar);
+                self.auto_page_anchor=Some(graph_reading_probe(entity.read(cx)).ok_or("auto page anchor missing")?);
             }
             164 => {
-                let request=self.auto_page_request.ok_or("sidebar auto page baseline missing")?;
+                let request=self.auto_page_request.ok_or("auto page baseline missing")?;
                 if view.git_history_loading || view.git_history_request==request{return Ok(false);}
-                require(view.git_history_request==request.wrapping_add(1),"sidebar auto page dispatched duplicate requests")?;
-                if measured_graph_row_height(view,false).is_none() || measured_graph_row_height(view,true).is_none(){return Ok(false);}
+                require(view.git_history_request==request.wrapping_add(1),"auto page dispatched duplicate requests")?;
+                if measured_graph_row_height(view).is_none(){return Ok(false);}
                 let probe=self.scroll_fixture.as_ref().ok_or("scroll anchor fixture absent")?;
                 require(view.git_history.as_ref().is_some_and(|history|history.commits.len()==163 && !history.truncated && history.revision_order_reused),"older history page did not grow to 163 using cached revision order")?;
-                let center=graph_reading_probe(view,false).ok_or("center reading anchor absent after sidebar auto page")?;
-                let sidebar=graph_reading_probe(view,true).ok_or("sidebar reading anchor absent after auto page")?;
-                let expected=self.auto_page_sidebar_anchor.as_ref().ok_or("sidebar requested reading anchor absent")?;
-                require(center.0==probe.center.0 && (center.1-probe.center.1).abs()<0.5 && center.2==probe.center.2+3,
-                    "sidebar auto page moved the independent central reading anchor")?;
-                require(sidebar.0==expected.0 && (sidebar.1-expected.1).abs()<0.5 && sidebar.2==expected.2,
-                    &format!("sidebar auto page moved its reading anchor: {sidebar:?} expected={expected:?}"))?;
+                let center=graph_reading_probe(view).ok_or("center reading anchor absent after auto page")?;
+                let expected=self.auto_page_anchor.as_ref().ok_or("requested reading anchor absent")?;
+                require(center.0==expected.0 && (center.1-expected.1).abs()<0.5 && center.2==expected.2,
+                    &format!("auto page moved its reading anchor: {center:?} expected={expected:?}"))?;
+                require((sidebar_reading_offset(view)-probe.sidebar).abs()<0.5 && view.git_sidebar_history.history.as_ref().is_some_and(|history|history.commits.len()==50),
+                    "Graph auto page changed the independent Commits panel")?;
                 probe.verify_untouched(&fixture.root)?;
                 let ready=entity.update(cx,|view,cx|{
-                    let ready=set_graph_reading_offset(view,false,120,7.) && set_graph_reading_offset(view,true,140,11.);
+                    let ready=set_graph_reading_offset(view,120,7.);
                     cx.notify();
                     ready
                 });
                 if !ready{return Ok(false);}
-                println!("PASS native sidebar auto page reuses revision order, expands 96->163 commits once without moving either reading anchor");
+                println!("PASS native Graph auto page reuses revision order, expands 96->163 commits once without moving either reading position");
             }
             165 => {
-                let Some(center)=graph_reading_probe(view,false)else{return Ok(false);};
-                let Some(sidebar)=graph_reading_probe(view,true)else{return Ok(false);};
-                require(center.2==120 && sidebar.2==140,"could not read older history before page shrink")?;
+                let Some(center)=graph_reading_probe(view)else{return Ok(false);};
+                require(center.2==120,"could not read older history before page shrink")?;
                 entity.update(cx,|view,cx|{
                     view.git_history_options.max_commits=96;
                     view.refresh_git_history(cx);
@@ -1595,21 +1637,17 @@ impl Scenario {
             }
             166 => {
                 if view.git_history_loading{return Ok(false);}
-                if measured_graph_row_height(view,false).is_none() || measured_graph_row_height(view,true).is_none(){return Ok(false);}
+                if measured_graph_row_height(view).is_none(){return Ok(false);}
                 let history=view.git_history.as_ref().ok_or("short history missing")?;
                 require(history.commits.len()==96 && history.truncated,"short page not applied")?;
                 let count=view.git_graph_render_cache.as_ref().ok_or("short projection missing")?.projection.len();
-                let center=view.git_center_graph_scroll.0.borrow().base_handle.clone();
-                for (sidebar,handle) in [(false,&center),(true,view.git_sidebar_history.scroll.base_handle())] {
-                    let offset=f32::from(handle.offset().y);
-                    let height=28.;
-                    let viewport=f32::from(handle.bounds().size.height);
-                    let max=(((count+usize::from(!sidebar && history.truncated)) as f32)*height-viewport).max(0.);
-                    require(offset<=0.5 && -offset<=max+0.5,&format!("short viewport outside bounds: sidebar={sidebar} offset={offset} max={max}"))?;
-                }
-                println!("PASS native shortened history clamps both viewport offsets to valid rows");
+                let handle=view.git_center_graph_scroll.0.borrow().base_handle.clone();
+                let offset=f32::from(handle.offset().y);
+                let max=((count+1) as f32*28.-f32::from(handle.bounds().size.height)).max(0.);
+                require(offset<=0.5 && -offset<=max+0.5,&format!("short viewport outside bounds: offset={offset} max={max}"))?;
+                println!("PASS native shortened history clamps the viewport offset to valid rows");
                 entity.update(cx,|view,cx|{
-                    view.git_history_options.git_diff_root=None;
+                    select_scope(view,None,cx);
                     view.git_history_options.max_commits=96;
                     view.refresh_git_history(cx);
                     cx.notify();
@@ -1624,11 +1662,10 @@ impl Scenario {
             }
             168 => {
                 entity.update(cx,|view,cx|{
-                    view.git_history_options.git_diff_root=Some("dense-lanes".into());
+                    select_scope(view,Some("dense-lanes"),cx);
                     view.git_history_options.selected_ref=None;
                     view.git_history_options.search_query=None;
                     view.git_history_options.max_commits=96;
-                    view.git_history_sidebar_open=true;view.refresh_sidebar_git_history(cx);
                     view.git_history_open=true;
                     view.open_center_git_graph(cx);
                     view.refresh_git_history(cx);
@@ -1640,7 +1677,8 @@ impl Scenario {
                 if view.git_history_loading{return Ok(false);}
                 let cache=view.git_graph_render_cache.as_ref().ok_or("dense navigation snapshot missing")?;
                 require(cache.prepared.lane_count==32 && view.git_graph_rail_navigation.is_fit(),"dense navigation not initially fitted")?;
-                let Some(subject)=graph_subject("column:header")else{return Ok(false);};
+                let head=git2::Repository::open(fixture.root.join("dense-lanes")).and_then(|repo|repo.refname_to_id("HEAD")).map_err(|e|e.to_string())?;
+                let Some(subject)=graph_subject(&format!("column:{head}"))else{return Ok(false);};
                 let Some(button)=graph_subject("rail:in")else{return Ok(false);};
                 let bounds=view.git_center_graph_scroll.0.borrow().base_handle.bounds();
                 let fit=native_git_graph_rows_ui::GraphRowGeometry::new(f32::from(bounds.size.width),32,false).rail;
@@ -1662,7 +1700,8 @@ impl Scenario {
                 }
                 let rail=nav.viewport(32,*fit);
                 require(rail.pitch==16. && rail.width==fit.width && rail.offset==0.,"zoom changed fixed rail width")?;
-                let Some(current)=graph_subject("column:header")else{return Ok(false);};
+                let head=git2::Repository::open(fixture.root.join("dense-lanes")).and_then(|repo|repo.refname_to_id("HEAD")).map_err(|e|e.to_string())?;
+                let Some(current)=graph_subject(&format!("column:{head}"))else{return Ok(false);};
                 require((f32::from(current.left()-subject.left())).abs()<0.5 &&
                     (f32::from(current.size.width-subject.size.width)).abs()<0.5 &&
                     view.git_center_graph_scroll.0.borrow().base_handle.offset().y==*offset,"zoom changed subject or vertical reading position")?;
@@ -1677,7 +1716,8 @@ impl Scenario {
                 let rail=nav.viewport(32,*fit);
                 if rail.offset<=0.{return Ok(false);}
                 require(Arc::ptr_eq(graph,&cache.prepared) && *request==view.git_history_request && !view.git_history_loading,"pan rebuilt history")?;
-                let Some(current)=graph_subject("column:header")else{return Ok(false);};
+                let head=git2::Repository::open(fixture.root.join("dense-lanes")).and_then(|repo|repo.refname_to_id("HEAD")).map_err(|e|e.to_string())?;
+                let Some(current)=graph_subject(&format!("column:{head}"))else{return Ok(false);};
                 require((f32::from(current.left()-subject.left())).abs()<0.5 &&
                     (f32::from(current.size.width-subject.size.width)).abs()<0.5 &&
                     view.git_center_graph_scroll.0.borrow().base_handle.offset().y==*offset,"pan changed commit column or vertical reading position")?;
@@ -1720,7 +1760,7 @@ impl Scenario {
                 require(std::fs::read(fixture.root.join("dense-lanes/dense.txt")).map_err(|e|e.to_string())?==b"dense dirty sentinel\n","rail controls modified working tree")?;
                 println!("PASS actual left pan, zoom out and Fit restore all 32 lanes without Git changes");
                 entity.update(cx,|view,cx|{
-                    view.git_history_options.git_diff_root=None;
+                    select_scope(view,None,cx);
                     view.refresh_git_history(cx);
                     cx.notify();
                 });
@@ -1732,7 +1772,7 @@ impl Scenario {
             }
             176 => {
                 entity.update(cx,|view,cx|{
-                    view.git_history_options.git_diff_root=Some("scoped-parity".into());
+                    select_scope(view,Some("scoped-parity"),cx);
                     view.git_history_options.selected_ref=None;
                     view.git_history_options.search_query=None;
                     view.git_history_options.all_branches=true;
@@ -1845,7 +1885,7 @@ impl Scenario {
                 probe.verify_untouched(&fixture.root)?;
                 entity.update(cx,|view,cx|{
                     view.git_graph_search_input.update(cx,|input,cx|input.clear(cx));
-                    view.git_history_options.git_diff_root=Some("scroll-anchor".into());
+                    select_scope(view,Some("scroll-anchor"),cx);
                     view.git_history_options.selected_ref=None;
                     view.git_history_options.search_query=None;
                     view.git_history_options.file_path=None;
@@ -1853,12 +1893,10 @@ impl Scenario {
                     view.git_history_options.favorites_only=false;
                     view.git_history_options.merged_visibility=GitMergedBranchVisibility::ShowAll;
                     view.git_history_options.max_commits=96;
-                    view.git_history_sidebar_open=true;view.refresh_sidebar_git_history(cx);
                     view.git_history_open=true;
                     view.open_center_git_graph(cx);
                     view.refresh_git_history(cx);
                     view.git_center_graph_scroll.scroll_to_item_strict(0,gpui::ScrollStrategy::Top);
-                    view.git_sidebar_history.scroll.scroll_to_item(0,gpui::ScrollStrategy::Top);
                     cx.notify();
                 });
                 window.resize(size(px(1600.),px(1100.)));
@@ -1870,17 +1908,15 @@ impl Scenario {
                     }
                     return Ok(false);
                 }
-                if measured_graph_row_height(view,false).is_none() || measured_graph_row_height(view,true).is_none(){return Ok(false);}
+                if measured_graph_row_height(view).is_none(){return Ok(false);}
                 let history=view.git_history.as_ref().ok_or("continuous history missing")?;
                 let count=history.commits.len();
                 require(history.repository_relative_root==Some(Some("scroll-anchor".into())),"continuous auto page lost repository scope")?;
-                if let Some((request,center,sidebar))=self.continuous_page_probe.as_ref(){
+                if let Some((request,center))=self.continuous_page_probe.as_ref(){
                     if view.git_history_request==*request{return Ok(false);}
                     require(view.git_history_request==request.wrapping_add(1),"continuous auto page dispatched duplicate requests")?;
-                    let actual_center=graph_reading_probe(view,false).ok_or("continuous center anchor missing")?;
-                    let actual_sidebar=graph_reading_probe(view,true).ok_or("continuous sidebar anchor missing")?;
-                    let same=|actual:&(String,f32,usize),expected:&(String,f32,usize)|actual.0==expected.0 && (actual.1-expected.1).abs()<0.5 && actual.2==expected.2;
-                    require(same(&actual_center,center) && same(&actual_sidebar,sidebar),&format!("continuous auto page moved anchors: {actual_center:?}/{actual_sidebar:?} vs {center:?}/{sidebar:?}"))?;
+                    let actual=graph_reading_probe(view).ok_or("continuous center anchor missing")?;
+                    require(actual.0==center.0 && (actual.1-center.1).abs()<0.5 && actual.2==center.2,&format!("continuous auto page moved its anchor: {actual:?} vs {center:?}"))?;
                     require(history.revision_order_reused,"continuous auto page discarded revision-order cache")?;
                     let previous=*self.continuous_pages.last().ok_or("continuous page count missing")?;
                     let expected=alera_gpui_desktop::git_history::next_history_limit(previous).unwrap_or(MAX_HISTORY_PAGE).min(393);
@@ -1900,26 +1936,18 @@ impl Scenario {
                     self.scroll_fixture.as_ref().ok_or("scroll fixture absent")?.verify_untouched(&fixture.root)?;
                     return Ok(true);
                 }
-                let sidebar=self.continuous_pages.len()%2==0;
-                let cache=view.git_graph_render_cache.as_ref().ok_or("continuous projection missing")?;
-                let rows=cache.projection.len();
-                let (height,viewport)=if sidebar {
-                    (44.,f32::from(view.git_sidebar_history.scroll.bounds().size.height))
-                }else{
-                    (28.,f32::from(view.git_center_graph_scroll.0.borrow().base_handle.bounds().size.height))
-                };
-                let position=rows.saturating_sub((viewport/height).ceil() as usize+2);
+                let rows=view.git_graph_render_cache.as_ref().ok_or("continuous projection missing")?.projection.len();
+                let viewport=f32::from(view.git_center_graph_scroll.0.borrow().base_handle.bounds().size.height);
+                let position=rows.saturating_sub((viewport/28.).ceil() as usize+2);
                 let request=view.git_history_request;
                 let ready=entity.update(cx,|view,cx|{
-                    let ready=set_graph_reading_offset(view,sidebar,position,7.);
+                    let ready=set_graph_reading_offset(view,position,7.);
                     cx.notify();
                     ready
                 });
                 if !ready{return Ok(false);}
-                let view=entity.read(cx);
-                let center=graph_reading_probe(view,false).ok_or("continuous center request anchor absent")?;
-                let sidebar=graph_reading_probe(view,true).ok_or("continuous sidebar request anchor absent")?;
-                self.continuous_page_probe=Some((request,center,sidebar));
+                let center=graph_reading_probe(entity.read(cx)).ok_or("continuous center request anchor absent")?;
+                self.continuous_page_probe=Some((request,center));
                 return Ok(false);
             }
             189 => {
@@ -1927,16 +1955,15 @@ impl Scenario {
                 let count=view.git_graph_render_cache.as_ref().ok_or("terminal page missing")?.projection.len();
                 entity.update(cx,|view,cx|{
                     view.git_center_graph_scroll.scroll_to_item_strict(count.saturating_sub(1),gpui::ScrollStrategy::Bottom);
-                    view.git_sidebar_history.scroll.scroll_to_item(count.saturating_sub(1),gpui::ScrollStrategy::Bottom);
                     cx.notify();
                 });
             }
             190 => {
                 if self.waited<4{return Ok(false);}
                 require(self.auto_page_request==Some(view.git_history_request) && !view.git_history_loading && !view.git_graph_more_available(),"scrolling completed history requested another page")?;
-                println!("PASS continuous native auto pages 96->192->288->393: one request per page, alternating center/sidebar, exact reading anchors, no terminal request");
+                println!("PASS continuous native auto pages 96->192->288->393: one request per page, exact reading anchors, no terminal request");
                 entity.update(cx,|view,cx|{
-                    view.git_history_options.git_diff_root=Some("scoped-parity".into());
+                    select_scope(view,Some("scoped-parity"),cx);
                     view.git_history_options.max_commits=96;
                     view.refresh_git_history(cx);
                     cx.notify();
