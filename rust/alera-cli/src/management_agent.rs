@@ -993,6 +993,7 @@ impl ManagementAgent {
         s.turn = Some(turn.clone());
         s.turn_started = Some(tokio::time::Instant::now());
         s.tool_reviews.clear();
+        s.prompted();
         s.phase = Phase::Queued;
         s.actions.invalidate_pending();
         let mut message = json!({"kind":"userPrompt","turnId":turn,"text":text});
@@ -1398,8 +1399,7 @@ fn management_mcp_servers(
     let Some(token) = s.mcp_token.as_ref() else {
         return Ok(Vec::new());
     };
-    let runtime = cwd
-        .parent()
+    let runtime = crate::management_bot_instructions::runtime_of(cwd)
         .and_then(Path::to_str)
         .ok_or(AcpError::InvalidLaunch)?;
     let exe = std::env::current_exe()?;
@@ -2308,6 +2308,7 @@ mod tests {
         let call = json!({"sessionUpdate":"tool_call","toolCallId":"inspect","title":"Inspect","kind":"read","status":"completed",
             "content":[{"type":"content","content":{"type":"text","text":"private result"}},{"type":"diff","path":"a.txt","newText":"private line"}],
             "rawInput":{"secret":"private argument"},"rawOutput":{"secret":"private output"}});
+        s.prompted();
         let call = s.digest(call, false).unwrap();
         s.push(call);
         s.push(json!({"kind":"update","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"reply"}}}));
@@ -2467,6 +2468,20 @@ mod tests {
             s.queued_permission_choice("turn", "key", &json!("request"), Some("once")),
             None
         );
+    }
+
+    #[test]
+    fn management_tools_reach_the_host_from_every_chat_folder() {
+        let runtime = Path::new("runtime");
+        for folder in ["management-agent-x", "bots/some-bot"] {
+            let mut s = State::new(ManagementProvider::Devin);
+            s.mcp_token = Some(zeroize::Zeroizing::new("a".repeat(64)));
+            let shared = Arc::new(Mutex::new(s));
+            let servers =
+                management_mcp_servers(&shared, &runtime.join(folder), ManagementProvider::Devin)
+                    .unwrap();
+            assert_eq!(servers[0].args[2], "runtime", "{folder}");
+        }
     }
 
     #[tokio::test]

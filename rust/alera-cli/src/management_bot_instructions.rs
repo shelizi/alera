@@ -11,6 +11,17 @@ const MAX_NAME: usize = 80;
 const MAX_PURPOSE: usize = 2000;
 const MEMORY_SEED: &str = "# Memory\n";
 pub(crate) const BOTS: &str = "bots";
+
+/// The runtime directory of a chat folder. The folder of a Bot is one level
+/// deeper than the folder of any other chat.
+pub(crate) fn runtime_of(folder: &Path) -> Option<&Path> {
+    let parent = folder.parent()?;
+    if parent.ends_with(BOTS) {
+        parent.parent()
+    } else {
+        Some(parent)
+    }
+}
 /// Kept outside every Agent folder, so an Agent cannot move itself elsewhere.
 const FOLDERS: &str = "management-agent-bots";
 

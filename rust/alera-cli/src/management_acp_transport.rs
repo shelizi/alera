@@ -259,14 +259,14 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                 if result.get("sessionId").is_some()
                     && result["sessionId"].as_str() != Some(session)
                 {
-                    return Err(AcpError::UnexpectedResponse);
+                    return Err(unexpected("open answered for another session"));
                 }
                 session.to_owned()
             }
             None => acp::session_from_result(&result)?,
         };
         if updates.iter().any(|(sid, _)| sid != &session_id) {
-            return Err(AcpError::UnexpectedResponse);
+            return Err(unexpected("setup update for another session"));
         }
         for (_, update) in &updates {
             self.observe_config_update(update);
@@ -307,7 +307,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         .await
         .map_err(|_| AcpError::Timeout)??;
         if updates.iter().any(|(sid, _)| sid != &session) {
-            return Err(AcpError::UnexpectedResponse);
+            return Err(unexpected("option update for another session"));
         }
         for (_, update) in &updates {
             self.observe_config_update(update);
@@ -461,7 +461,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             Incoming::SessionUpdate { session_id, update } => {
                 if self.session_id.as_deref() != Some(session_id.as_str()) {
                     self.failed = true;
-                    return Err(AcpError::UnexpectedResponse);
+                    return Err(unexpected("live update for another session"));
                 }
                 self.observe_config_update(&update);
                 return Ok(Some(AcpEvent::Update(update)));
@@ -477,7 +477,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                     .any(|(pending, _)| pending == &id)
                 {
                     self.failed = true;
-                    return Err(AcpError::UnexpectedResponse);
+                    return Err(unexpected("permission asked twice"));
                 }
                 if self.session_id.as_deref() != Some(session_id.as_str())
                     || self.prompt_id.is_none()
@@ -501,7 +501,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                     || !self.pending_permissions.is_empty()
                 {
                     self.failed = true;
-                    return Err(AcpError::UnexpectedResponse);
+                    return Err(unexpected("response without a request"));
                 }
                 self.prompt_id = None;
                 self.cancelling = false;
@@ -513,7 +513,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                             }));
                         }
                         self.failed = true;
-                        return Err(AcpError::UnexpectedResponse);
+                        return Err(unexpected("turn without a stop reason"));
                     }
                     Err(error) => {
                         return Ok(Some(AcpEvent::PromptRejected {
@@ -536,6 +536,13 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             }
         }
     }
+}
+
+/// The person only reads that the reply was unexpected; the log says which rule
+/// it broke, never what the Agent sent.
+fn unexpected(reason: &'static str) -> AcpError {
+    tracing::warn!(reason, "ACP adapter broke the protocol");
+    AcpError::UnexpectedResponse
 }
 
 async fn await_setup_response<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
@@ -578,7 +585,8 @@ async fn await_bounded_response<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     .await?
             }
             Incoming::Notification { .. } => {}
-            _ => return Err(AcpError::UnexpectedResponse),
+            Incoming::Response { .. } => return Err(unexpected("setup response without a request")),
+            Incoming::SessionUpdate { .. } => return Err(unexpected("update before a session")),
         }
     }
 }

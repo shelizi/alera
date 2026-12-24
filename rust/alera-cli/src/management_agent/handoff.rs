@@ -2,18 +2,9 @@
 //! an earlier message, or in a new chat. A session cannot be edited or read by
 //! others, so the next one starts fresh and reads what was said so far.
 use super::*;
-use crate::management_bot_instructions::BOTS;
+use crate::management_bot_instructions::runtime_of;
 
 const MAX_TRANSCRIPT: usize = 2 * 1024 * 1024;
-
-fn runtime_of(folder: &Path) -> Option<&Path> {
-    let parent = folder.parent()?;
-    if parent.ends_with(BOTS) {
-        parent.parent()
-    } else {
-        Some(parent)
-    }
-}
 
 /// Kept outside the Agent folder. Its presence means the next message still
 /// has to point at the transcript.

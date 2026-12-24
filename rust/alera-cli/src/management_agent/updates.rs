@@ -3,10 +3,12 @@
 use super::*;
 use alera_core::management_tool_detail::ManagementToolDetail;
 use alera_core::management_tool_summary::project_tool_update;
+use std::collections::BTreeSet;
 
 const MAX_COMMANDS: usize = 200;
 const MAX_TASKS: usize = 100;
 const MAX_CALL_ID: usize = 512;
+const MAX_STARTUP_CALLS: usize = 64;
 
 #[derive(Default)]
 pub(super) struct Reported {
@@ -14,6 +16,10 @@ pub(super) struct Reported {
     plan: Value,
     usage: Value,
     details: BTreeMap<String, Detail>,
+    /// Whether the person has written since this Agent process started.
+    prompted: bool,
+    /// Calls the Agent made for itself while starting, such as its own hooks.
+    startup_calls: BTreeSet<String>,
 }
 
 #[derive(Default)]
@@ -76,6 +82,9 @@ impl State {
             }
             Some("tool_call" | "tool_call_update") => {
                 if !replay {
+                    if self.is_startup_call(&update) {
+                        return None;
+                    }
                     self.observe_detail(&update);
                 }
                 project_tool_update(&update)
@@ -87,6 +96,25 @@ impl State {
         } else {
             json!({"kind":"update","update":update})
         })
+    }
+
+    pub(super) fn prompted(&mut self) {
+        self.reported.prompted = true;
+    }
+
+    /// Nobody asked for these, so they are no part of the conversation. One
+    /// may still end after the first message.
+    fn is_startup_call(&mut self, update: &Value) -> bool {
+        let Some(call) = update["toolCallId"].as_str() else {
+            return !self.reported.prompted;
+        };
+        if !self.reported.prompted
+            && self.reported.startup_calls.len() < MAX_STARTUP_CALLS
+            && call.len() <= MAX_CALL_ID
+        {
+            self.reported.startup_calls.insert(call.to_owned());
+        }
+        !self.reported.prompted || self.reported.startup_calls.contains(call)
     }
 
     fn observe_detail(&mut self, update: &Value) {
@@ -185,6 +213,10 @@ mod tests {
         );
         assert_eq!(status["plan"][0]["status"], "in_progress");
         assert_eq!(status["usage"]["cost"]["amount"], 0.5);
+        let hook = json!({"sessionUpdate":"tool_call_update","toolCallId":"hook","title":"Ran hook","status":"completed"});
+        assert!(s.digest(hook.clone(), false).is_none());
+        s.prompted();
+        assert!(s.digest(hook, false).is_none(), "ends after the message");
         let event = s
             .digest(json!({"sessionUpdate":"tool_call","toolCallId":"a","title":"Run","kind":"execute","status":"completed",
                 "rawInput":{"command":"ls"},"content":[{"type":"content","content":{"type":"text","text":"long output"}}]}), false)

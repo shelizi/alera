@@ -140,12 +140,8 @@ fn reclaim_after(shared: &Shared, commands: &mpsc::Sender<Command>, idle: Durati
 /// Explicit model and mode choices live beside, not inside, the conversation
 /// folder: the Agent works in that folder and must not pick its own mode.
 pub(super) fn choice_file(folder: &Path, session: &str) -> Option<PathBuf> {
-    let mut runtime = folder.parent()?;
-    if runtime.ends_with(crate::management_bot_instructions::BOTS) {
-        runtime = runtime.parent()?;
-    }
     Some(
-        runtime
+        crate::management_bot_instructions::runtime_of(folder)?
             .join("management-agent-choices")
             .join(format!("management-agent-{session}.json")),
     )
