@@ -277,6 +277,8 @@ pub struct QuickOpenInput {
     terminal_mode: bool,
     multiline_mode: bool,
     composer_mode: bool,
+    /// Grows with its text and leaves the frame to its owner.
+    frameless: bool,
     max_input_bytes: usize,
     selection: Range<usize>,
     marked: Option<Range<usize>>,
@@ -302,6 +304,7 @@ impl QuickOpenInput {
             terminal_mode: false,
             multiline_mode: false,
             composer_mode: false,
+            frameless: false,
             max_input_bytes: 512,
             selection: 0..0,
             marked: None,
@@ -384,6 +387,7 @@ impl QuickOpenInput {
     pub fn management_composer(cx: &mut Context<Self>) -> Self {
         let mut input = Self::terminal_composer("Ask Management Agent...", cx);
         input.max_input_bytes = 64 * 1024;
+        input.frameless = true;
         input
     }
 
@@ -640,13 +644,18 @@ impl QuickOpenInput {
             let placeholder = self.placeholder.clone();
             let limit = self.max_input_bytes;
             let submit_on_enter = self.composer_mode;
+            let frameless = self.frameless;
             let form = if self.multiline_mode {
                 let state = cx.new(|cx| {
-                    TextareaState::new(window, cx)
+                    let state = TextareaState::new(window, cx)
                         .placeholder(placeholder)
                         .default_value(initial)
-                        .rows(4)
-                        .submit_on_enter(submit_on_enter)
+                        .submit_on_enter(submit_on_enter);
+                    if frameless {
+                        state.auto_grow(2, 9)
+                    } else {
+                        state.rows(4)
+                    }
                 });
                 watch_native_form!(self, state, window, cx);
                 NativeFormInput::Multiline(state)
@@ -719,13 +728,23 @@ impl QuickOpenInput {
                     state.update(cx, |state, cx| {
                         if value_dirty {
                             state.set_value(self.text.clone(), window, cx);
+                            if self.frameless {
+                                // Recalled text is continued at its end.
+                                let end = self.text.len();
+                                state.set_selected_range(end..end, cx);
+                            }
                         }
                         if placeholder_dirty {
                             state.set_placeholder(self.placeholder.clone(), window, cx);
                         }
                     });
                 }
-                Textarea::new(state).w_full().h(px(108.0)).into_any_element()
+                let area = Textarea::new(state).w_full();
+                if self.frameless {
+                    area.appearance(false).into_any_element()
+                } else {
+                    area.h(px(108.0)).into_any_element()
+                }
             }
         };
         div()

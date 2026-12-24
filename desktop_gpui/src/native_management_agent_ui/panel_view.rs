@@ -3,7 +3,8 @@
 use super::*;
 
 impl NativeManagementPanel {
-    fn chat(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    /// `picker` puts the session picker where the title is.
+    fn chat(&self, picker: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
         let Some(id) = self.selected.as_ref() else {
             return div()
                 .flex_1()
@@ -35,51 +36,35 @@ impl NativeManagementPanel {
         let phase = live["phase"].as_str().unwrap_or("loading");
         let enabled = self.fresh && !self.busy;
         let archived = record["archived"] == true;
-        let scope = self.scope();
-        // Keep live status visible even when the localized session title is long.
-        let mut header = div().flex().items_center().gap_1().child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child(self.display_title(&record)),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .child(format!(
-                            "{} · {}",
-                            provider_label(&field(&record, "provider")),
-                            self.t(if self.fresh {
-                                phase_label(phase)
-                            } else {
-                                "Reconnecting"
-                            })
-                        )),
-                ),
-        );
-        if !self.messages.is_empty() {
-            let target = id.clone();
-            header = header.child(
-                localized_action(self.locale, "management-latest", "Latest", true).on_click(
-                    cx.listener(move |panel, _, _, cx| {
-                        if panel.selected.as_deref() == Some(target.as_str()) {
-                            panel.follow = true;
-                            cx.notify();
-                        }
-                    }),
-                ),
+        let title = self.display_title(&record);
+        let mut header = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .min_h(px(30.))
+            .child(if picker {
+                self.session_picker(title, cx)
+            } else {
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(title)
+                    .into_any_element()
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .flex_shrink_0()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    // A request of our own is not a lost connection.
+                    .child(self.t(if self.fresh || self.busy {
+                        phase_label(phase)
+                    } else {
+                        "Reconnecting"
+                    })),
             );
-        }
         if phase == "failed" {
             let target = id.clone();
             header = header.child(
@@ -202,123 +187,6 @@ impl NativeManagementPanel {
         .flex_1()
         .min_h_0()
         .w_full();
-        let mut composer = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .p_2()
-            .border_t_1()
-            .border_color(rgb(BORDER));
-        if local.unknown_prompt {
-            let target = id.clone();
-            composer = composer
-                .child(self.t("Previous prompt outcome unknown. Inspect before retrying."))
-                .child(
-                    localized_action(
-                        self.locale,
-                        "management-dismiss-unknown",
-                        "Dismiss warning",
-                        enabled,
-                    )
-                    .on_click(cx.listener(move |panel, _, _, cx| {
-                        if let Some(local) = panel.local.get_mut(&target) {
-                            local.unknown_prompt = false;
-                        }
-                        cx.notify();
-                    })),
-                );
-        }
-        if !archived {
-            let input_id = id.clone();
-            composer = composer
-                .child(
-                    div()
-                        .on_key_down(cx.listener(
-                            move |panel, event: &gpui::KeyDownEvent, window, cx| {
-                                let Some(local) = panel.local.get(&input_id) else {
-                                    return;
-                                };
-                                let input = local.draft.read(cx);
-                                let key = &event.keystroke;
-                                if panel.selected.as_deref() != Some(input_id.as_str())
-                                    || !input.focus_handle(cx).is_focused(window)
-                                    || input.composing()
-                                    || key.modifiers.shift
-                                    || key.modifiers.control
-                                    || key.modifiers.alt
-                                    || key.modifiers.platform
-                                    || key.modifiers.function
-                                    || (key.key != "enter" && key.key != "return")
-                                {
-                                    return;
-                                }
-                                panel.submit_draft(window, cx);
-                                cx.stop_propagation();
-                            },
-                        ))
-                        .rounded_md()
-                        .drag_over::<crate::native_project_sidebar_ui::SidebarPathDrag>(
-                            |style, _, _, _| style.bg(rgb(BORDER_ACTIVE)),
-                        )
-                        .on_drop(cx.listener(
-                            |panel, drag: &crate::native_project_sidebar_ui::SidebarPathDrag, window, cx| {
-                                panel.drop_path(drag, window, cx);
-                            },
-                        ))
-                        .child(local.draft.clone()),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .child(self.t("Enter to send · Shift+Enter for newline")),
-                );
-            if self.pending_send.is_some() {
-                composer = composer.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .child(div().flex_1().child(self.t("Starting Agent…")))
-                        .child(
-                            localized_action(
-                                self.locale,
-                                "management-cancel-pending-send",
-                                "Cancel send",
-                                true,
-                            )
-                            .on_click(cx.listener(
-                                |panel, _, _, cx| {
-                                    panel.pending_send = None;
-                                    cx.notify();
-                                },
-                            )),
-                        ),
-                );
-            } else if matches!(phase, "running" | "queued") {
-                if let Some(scope) = scope {
-                    let turn = field(live, "turnId");
-                    composer = composer.child(
-                        localized_action(
-                            self.locale,
-                            "management-cancel",
-                            "Cancel turn",
-                            enabled && !turn.is_empty(),
-                        )
-                        .on_click(cx.listener(move |panel, _, _, cx| {
-                            panel.scoped(scope.clone(), "cancel", json!({"turnId":turn}), cx)
-                        })),
-                    );
-                }
-            } else {
-                composer = composer.child(
-                    localized_action(self.locale, "management-send", "Send", self.can_submit(cx))
-                        .on_click(
-                            cx.listener(|panel, _, window, cx| panel.submit_draft(window, cx)),
-                        ),
-                );
-            }
-        }
         let mut chat = div()
             .flex_1()
             .min_w_0()
@@ -326,17 +194,22 @@ impl NativeManagementPanel {
             .flex()
             .flex_col()
             .gap_1()
-            .p_2()
-            .child(header)
-            .child(toolbar);
+            .child(
+                div()
+                    .px_2()
+                    .border_b_1()
+                    .border_color(rgb(BORDER))
+                    .child(header)
+                    .child(toolbar),
+            );
         if self.center && record["mcpEnabled"] == false {
-            chat = chat.child(div().text_xs().text_color(rgb(MUTED)).child(self.t(
+            chat = chat.child(div().px_3().text_xs().text_color(rgb(MUTED)).child(self.t(
                 "This chat was created without Alera tools. Start a new chat of this Bot to use them.",
             )));
         }
         if self.view["recoveryRequired"] == true {
             chat =
-                chat.child(div().text_xs().child(
+                chat.child(div().px_3().text_xs().child(
                     self.t("Original creation outcome is unknown. Create a separate session."),
                 ));
         }
@@ -347,6 +220,7 @@ impl NativeManagementPanel {
         {
             chat = chat.child(
                 div()
+                    .px_3()
                     .text_xs()
                     .child(self.t("Adapter cannot resume the original conversation.")),
             );
@@ -355,7 +229,7 @@ impl NativeManagementPanel {
             && live["shutdownOutcome"].is_string()
             && live["shutdownOutcome"] != "graceful"
         {
-            chat = chat.child(div().text_xs().child(self.tf(
+            chat = chat.child(div().px_3().text_xs().child(self.tf(
                 "Adapter exit was not confirmed graceful: {outcome}. Native history may be incomplete; Your next message uses the original session only.",
                 &[("outcome", &self.t(adapter_exit_label(&live["shutdownOutcome"])))]
             )));
@@ -364,7 +238,7 @@ impl NativeManagementPanel {
             && record["nativeSessionId"].is_string()
             && self.view["canResume"] == true
         {
-            chat = chat.child(div().text_xs().child(self.t(
+            chat = chat.child(div().px_3().text_xs().child(self.t(
                 if live["failureStage"] == "sessionLoad" {
                     "Original session could not be loaded. Saved history is retained; Try Again retries only that conversation."
                 } else {
@@ -373,7 +247,7 @@ impl NativeManagementPanel {
             )));
         }
         if let Some(error) = live["error"].as_str() {
-            chat = chat.child(div().text_xs().child(error.to_owned()));
+            chat = chat.child(div().px_3().text_xs().child(error.to_owned()));
         }
         if live["historyError"] == true {
             let target = id.clone();
@@ -394,9 +268,35 @@ impl NativeManagementPanel {
                 })),
             );
         }
-        chat.child(messages)
-            .child(composer)
-            .child(self.config_selector(self.scope(), archived, cx))
+        chat.child(
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(messages)
+                .children(self.jump_button(id, cx)),
+        )
+        .child(self.composer(id, archived, cx))
+        .into_any_element()
+    }
+
+    fn session_picker(&self, title: String, cx: &mut Context<Self>) -> gpui::AnyElement {
+        div()
+            .id("management-picker")
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap_1()
+            .cursor_pointer()
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .child(div().min_w_0().truncate().child(title))
+            .child(icon(UiIcon::ChevronDown, 14., MUTED).flex_shrink_0())
+            .on_click(cx.listener(|panel, _, _, cx| {
+                panel.mode = Mode::Sessions;
+                cx.notify();
+            }))
             .into_any_element()
     }
 }
@@ -525,7 +425,8 @@ impl Render for NativeManagementPanel {
         if bots_mode {
             return panel.child(self.render_bots_mode(w >= 680.0, cx)).into_any_element();
         }
-        if self.busy {
+        // A chat shows its own progress; a line that comes and goes would move it.
+        if self.busy && self.mode != Mode::Chat {
             panel = panel.child(
                 div()
                     .text_xs()
@@ -599,6 +500,20 @@ impl Render for NativeManagementPanel {
                     }
                 });
             }
+            if let Some(local) = self.selected.as_ref().and_then(|id| self.local.get(id)) {
+                let provider = field(&self.view["record"], "provider");
+                if !provider.is_empty() {
+                    let hint = chat_template(
+                        self.locale,
+                        "Message {agent}…",
+                        "agent",
+                        provider_label(&provider),
+                    );
+                    local
+                        .draft
+                        .update(cx, |input, cx| input.set_placeholder(hint, cx));
+                }
+            }
             self.sync_history_rows();
             if self.follow {
                 self.follow = false;
@@ -624,36 +539,32 @@ impl Render for NativeManagementPanel {
                             .flex_col()
                             .child(self.session_list(cx)),
                     )
-                    .child(self.chat(cx)),
+                    .child(self.chat(false, cx)),
             );
         } else {
-            let label = if self.mode == Mode::Sessions {
-                self.t("Back to conversation")
-            } else {
-                self.sessions
-                    .iter()
-                    .find(|row| row["record"]["id"].as_str() == self.selected.as_deref())
-                    .map(|row| format!("{} v", self.display_title(&row["record"])))
-                    .unwrap_or_else(|| self.t("Choose session"))
-            };
-            panel = panel
-                .when(!self.center, |panel| panel.child(
-                    action("management-picker", label, true).on_click(cx.listener(
-                        |panel, _, _, cx| {
-                            panel.mode = if panel.mode == Mode::Sessions {
-                                Mode::Chat
-                            } else {
-                                Mode::Sessions
-                            };
-                            cx.notify();
-                        },
-                    )),
-                ))
-                .child(if self.mode == Mode::Sessions {
-                    self.session_list(cx)
+            let sessions = self.mode == Mode::Sessions;
+            if !self.center && (sessions || self.selected.is_none()) {
+                let label = self.t(if sessions {
+                    "Back to conversation"
                 } else {
-                    self.chat(cx)
+                    "Choose session"
                 });
+                panel = panel.child(action("management-picker", label, true).on_click(
+                    cx.listener(|panel, _, _, cx| {
+                        panel.mode = if panel.mode == Mode::Sessions {
+                            Mode::Chat
+                        } else {
+                            Mode::Sessions
+                        };
+                        cx.notify();
+                    }),
+                ));
+            }
+            panel = panel.child(if sessions {
+                self.session_list(cx)
+            } else {
+                self.chat(!self.center, cx)
+            });
         }
         panel.into_any_element()
     }

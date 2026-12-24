@@ -221,6 +221,7 @@ fn message(cursor: u64) -> ManagementMessage {
             result_summary: Some([1, 0, 0, 0]),
             raw_output_reported: false,
         }),
+        elapsed_ms: None,
     }
 }
 
@@ -386,7 +387,7 @@ fn native_management_transcript_hidden_window() {
                                 require(!unique.contains(&row_index(local, 4001)?), "incoming row forced tail jump")?;
                                 // Older fixture uses distinct generation and cursor identity.
                                 let older = (1..=64).map(|i| ManagementMessage {
-                                    key: format!("older:{i}"), kind: "You", text: format!("Older message {i}"), tool: None,
+                                    key: format!("older:{i}"), kind: "You", text: format!("Older message {i}"), tool: None, elapsed_ms: None,
                                 });
                                 std::sync::Arc::make_mut(&mut p.messages).splice(0..0, older);
                                 p.sync_markdown(cx);

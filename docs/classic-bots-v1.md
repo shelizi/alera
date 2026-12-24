@@ -35,7 +35,7 @@ Dragging a worktree or a file from the sidebars onto the chat composer inserts i
 The conversation is one centered column. Messages of the user are bubbles at the right, answers are plain text, and consecutive tool calls are one sentence such as "Ran 3 commands". Failed calls are always counted in that sentence. When a turn ends normally, the steps before its final answer fold into **Worked for ...**, which opens them again. A turn that was stopped or failed is never folded.
 
 * A message appears at once, also while its Agent is still being opened. A message that was not handed over returns to the composer. When it is unknown whether it arrived, that is stated and nothing is sent again by itself.
-* While a turn runs, further messages wait in a queue of up to 20. They are sent one at a time after a turn that ended normally. After a stop or an error the queue is paused until **Resume** or the next direct message. The queue is kept in memory only, so closing the app discards it.
+* While a turn runs, further messages wait in a queue of up to 20. They are sent one at a time after a turn that ended normally. After a stop or an error the queue is paused until **Resume** or the next direct message. The queue is kept in memory only, so closing the app discards it. It advances only while its chat is open in a tab or in the visible dock.
 * The view follows the newest text until the reader scrolls up. A round button then leads back to the latest message.
 * Up and Down in an empty composer recall earlier messages of the chat.
 * Agents deliver answers in large pieces. The app reveals them at an even pace on a timer, not once per display frame. Reduced motion shows them at once.

@@ -190,6 +190,9 @@ pub struct ManagementMessage {
     pub kind: &'static str,
     pub text: String,
     pub tool: Option<ManagementToolCall>,
+    /// How long the turn ran, on the message that ends it. Older Hosts do not
+    /// report it.
+    pub elapsed_ms: Option<u64>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ManagementToolCall {
@@ -205,41 +208,6 @@ impl ManagementToolCall {
     pub fn status(&self) -> Option<&str> {
         self.statuses.last().map(String::as_str)
     }
-}
-
-fn completed_tool_generation(message: &ManagementMessage) -> Option<&str> {
-    let tool = message.tool.as_ref()?;
-    if tool.status() != Some("completed")
-        || tool
-            .statuses
-            .iter()
-            .any(|s| !matches!(s.as_str(), "pending" | "in_progress" | "completed"))
-    {
-        return None;
-    }
-    let (generation, _) = tool.key.split_once(':')?;
-    (!generation.is_empty()).then_some(generation)
-}
-
-/// Display ranges only; keep every original message and tool identity.
-/// Match Classic/mobile, including hard boundaries and expanded group limit.
-pub fn management_history_rows(messages: &[ManagementMessage]) -> Vec<std::ops::Range<usize>> {
-    let mut rows = Vec::new();
-    let mut start = 0;
-    while start < messages.len() {
-        let mut end = start + 1;
-        if let Some(generation) = completed_tool_generation(&messages[start]) {
-            while end < messages.len()
-                && end - start < 24
-                && completed_tool_generation(&messages[end]) == Some(generation)
-            {
-                end += 1;
-            }
-        }
-        rows.push(start..end);
-        start = end;
-    }
-    rows
 }
 
 /// Lightweight virtual-list identity. No widget, provider payload or source
@@ -646,6 +614,7 @@ impl ManagementCache {
                                         result_summary: None,
                                         raw_output_reported: false,
                                     }),
+                                    elapsed_ms: None,
                                 });
                                 index
                             };
@@ -728,6 +697,9 @@ impl ManagementCache {
                     kind,
                     text,
                     tool: None,
+                    elapsed_ms: value["elapsedMs"]
+                        .as_u64()
+                        .filter(|_| value["kind"] == "promptFinished"),
                 });
             }
             prior_generation = Some(&event.generation);
@@ -1418,65 +1390,6 @@ mod tests {
         assert_eq!(result.new_count, 64);
         assert_eq!(result.anchor, Some((1564, true)));
         assert!(result.remeasure.is_empty());
-    }
-    #[test]
-    fn management_completed_tool_groups_preserve_boundaries_and_all_rows() {
-        let tool = |key: &str, statuses: &[&str]| ManagementMessage {
-            key: key.into(),
-            kind: "Tool",
-            text: key.into(),
-            tool: Some(ManagementToolCall {
-                key: key.into(),
-                id: Some(key.into()),
-                statuses: statuses.iter().map(|s| (*s).to_owned()).collect(),
-                updates: statuses.len(),
-                tool_kind: None,
-                result_summary: None,
-                raw_output_reported: false,
-            }),
-        };
-        let messages = vec![
-            tool("g:1", &["completed"]),
-            tool("g:2", &["pending", "in_progress", "completed"]),
-            tool("g:3", &["failed"]),
-            tool("g:4", &["completed"]),
-            tool("g:5", &["failed", "completed"]),
-            tool("g:6", &["pending"]),
-            tool("g:7", &["cancelled"]),
-            tool("g:8", &["unknown", "completed"]),
-            tool("g:9", &["completed"]),
-            tool("h:1", &["completed"]),
-            tool("h:2", &["completed"]),
-            ManagementMessage {
-                key: "user:1".into(),
-                kind: "You",
-                text: "next turn".into(),
-                tool: None,
-            },
-            tool("h:3", &["completed"]),
-            tool("h:4", &["completed"]),
-        ];
-        let rows = management_history_rows(&messages);
-        assert_eq!(
-            rows.iter().map(|range| range.len()).collect::<Vec<_>>(),
-            [2, 1, 1, 1, 1, 1, 1, 1, 2, 1, 2]
-        );
-        assert_eq!(
-            rows.into_iter().flatten().collect::<Vec<_>>(),
-            (0..messages.len()).collect::<Vec<_>>()
-        );
-        let mut large = (0..70)
-            .map(|i| tool(&format!("g:{i}"), &["completed"]))
-            .collect::<Vec<_>>();
-        large.extend([tool("bad", &["completed"]), tool("bad2", &["completed"])]);
-        assert_eq!(
-            management_history_rows(&large)
-                .iter()
-                .map(|range| range.len())
-                .collect::<Vec<_>>(),
-            [24, 24, 22, 1, 1]
-        );
-        assert!(management_history_rows(&[]).is_empty());
     }
     #[test]
     fn management_verified_status_updates_only_newer_selected_record() {

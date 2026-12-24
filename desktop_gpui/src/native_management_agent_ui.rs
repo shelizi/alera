@@ -21,10 +21,23 @@ pub(crate) use center_tabs::CenterBotTabs;
 use center_tabs::BotChatEvent;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod center_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod chat_smoke;
+mod chat_activity;
 mod chat_content;
+mod chat_queue;
+mod chat_sending;
+mod chat_strings;
+mod composer_view;
 mod markdown_view;
 mod panel_view;
+mod prompt_queue;
 mod session_views;
+mod text_reveal;
+mod tool_lines;
+mod transcript_rows;
+mod transcript_view;
+use chat_strings::{chat_template, chat_text};
 
 
 pub(super) fn bots_label(locale: UiLocale) -> String {
@@ -60,12 +73,20 @@ struct LocalSession {
     unknown_prompt: bool,
     expanded_tools: std::collections::HashSet<String>,
     expanded_tool_groups: std::collections::HashSet<String>,
+    chat: chat_sending::ChatState,
 }
 impl LocalSession {
     fn dirty_tool(&mut self, key: &str) {
         if let Some(&row) = self.history_tool_rows.get(key) {
             self.history_dirty.insert(row);
         }
+    }
+    fn expand_group(&mut self, group: &str) {
+        if self.expanded_tool_groups.len() >= 256 && !self.expanded_tool_groups.contains(group) {
+            self.dirty_all_tools();
+            self.expanded_tool_groups.clear();
+        }
+        self.expanded_tool_groups.insert(group.to_owned());
     }
     fn dirty_all_tools(&mut self) {
         self.history_dirty
@@ -102,7 +123,6 @@ struct Creation {
 struct PendingSend {
     session: String,
     generation: String,
-    text: String,
     started: Instant,
 }
 pub(super) struct NativeManagementPanel {
@@ -142,6 +162,13 @@ pub(super) struct NativeManagementPanel {
     markdown: HashMap<String, (Vec<MarkdownBlock>, bool)>,
     markdown_highlighting: bool,
     markdown_pending: bool,
+    /// Layout of the part of the growing answer that is shown so far.
+    partial_answer: Option<(String, Vec<MarkdownBlock>)>,
+    revealing: bool,
+    /// When the Host reported the running turn's duration, and for which turn.
+    turn_clock: Option<(Instant, u64, String)>,
+    /// Paces the busy dots while no turn duration is known.
+    pulse: Instant,
     focus_new_draft: Option<String>,
     /// The selected chat whose Agent should get ready before a message is sent.
     warm_start_due: Option<String>,
@@ -316,19 +343,30 @@ impl NativeManagementPanel {
             cx.observe(input, |_, _, cx| cx.notify()).detach();
         }
         if poll_enabled {
-            cx.spawn(async move |owner, cx| loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(650))
-                    .await;
-                if owner
-                    .update(cx, |panel, cx| {
-                        panel.refresh_attention(cx);
-                        panel.refresh(cx);
-                        panel.refresh_bot_presence(cx);
-                    })
-                    .is_err()
-                {
-                    break;
+            cx.spawn(async move |owner, cx| {
+                let mut last = Instant::now();
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(175))
+                        .await;
+                    let due = last.elapsed() >= Duration::from_millis(650);
+                    if due {
+                        last = Instant::now();
+                    }
+                    if owner
+                        .update(cx, |panel, cx| {
+                            if due {
+                                panel.refresh_attention(cx);
+                                panel.refresh(cx);
+                                panel.refresh_bot_presence(cx);
+                            } else if panel.turn_live() {
+                                panel.refresh(cx);
+                            }
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
                 }
             })
             .detach();
@@ -367,6 +405,10 @@ impl NativeManagementPanel {
             markdown: HashMap::new(),
             markdown_highlighting: false,
             markdown_pending: false,
+            partial_answer: None,
+            revealing: false,
+            turn_clock: None,
+            pulse: Instant::now(),
             focus_new_draft: None,
             warm_start_due: None,
             warm_started: None,
@@ -408,7 +450,7 @@ impl NativeManagementPanel {
     fn toggle(&mut self, cx: &mut Context<Self>) {
         self.open = !self.open;
         if !self.open {
-            self.pending_send = None;
+            self.cancel_selected_outgoing(cx);
             self.focus_new_draft = None;
         }
         self.last_sync_failure = None;
@@ -532,6 +574,7 @@ impl NativeManagementPanel {
                 unknown_prompt: false,
                 expanded_tools: Default::default(),
                 expanded_tool_groups: Default::default(),
+                chat: Default::default(),
             },
         );
     }
@@ -552,7 +595,7 @@ impl NativeManagementPanel {
         let policy_changed = self.exact_bot_selection != exact;
         self.exact_bot_selection = exact;
         if self.selected != id || policy_changed {
-            self.pending_send = None;
+            self.cancel_selected_outgoing(cx);
             self.config_menu = false;
             self.focus_new_draft = None;
             self.sync_warning = None;
@@ -560,6 +603,9 @@ impl NativeManagementPanel {
             self.search.update(cx, |input, cx| input.set_query("", cx));
             if let Some(id) = &id {
                 self.ensure_local(id, cx);
+                if let Some(local) = self.local.get_mut(id) {
+                    local.chat.reveal.reset();
+                }
             }
             self.selected = id;
             self.warm_start_due = None;
@@ -605,6 +651,7 @@ impl NativeManagementPanel {
             }
         }
         self.markdown_pending = self.markdown.values().any(|(_, complete)| !complete);
+        self.observe_reveal(cx);
         self.schedule_markdown_highlighting(cx);
     }
 
@@ -621,10 +668,24 @@ impl NativeManagementPanel {
         let mut batch = Vec::new();
         let mut bytes = 0usize;
         let mut unique = std::collections::HashSet::new();
+        // Colors of code that is still being written would flash on every
+        // chunk, so they wait for the end of the turn.
+        let live = self.turn_live();
+        let growing = self
+            .selected
+            .as_ref()
+            .and_then(|id| self.local.get(id))
+            .filter(|_| live)
+            .map(|local| &local.chat.reveal);
+        let mut waits = false;
         for message in self.messages.iter().rev().filter(|m| m.kind == "Agent") {
             let Some((blocks, false)) = self.markdown.get(&message.text) else {
                 continue;
             };
+            if growing.is_some_and(|reveal| reveal.is_growing(&message.key)) {
+                waits = true;
+                continue;
+            }
             if !unique.insert(message.text.as_str()) {
                 continue;
             }
@@ -635,7 +696,7 @@ impl NativeManagementPanel {
             batch.push((message.text.clone(), blocks.clone()));
         }
         if batch.is_empty() {
-            self.markdown_pending = false;
+            self.markdown_pending = waits;
             return;
         }
         self.markdown_highlighting = true;
@@ -773,15 +834,7 @@ impl NativeManagementPanel {
         if !self.open || self.mode == Mode::Bots || self.busy || self.polling || self.attention_polling {
             return;
         }
-        if self
-            .pending_send
-            .as_ref()
-            .is_some_and(|p| p.started.elapsed() >= Duration::from_secs(60))
-        {
-            self.pending_send = None;
-            self.error = Some("Automatic send timed out; draft retained.".into());
-            cx.notify();
-        }
+        self.expire_outgoing(cx);
         if self
             .last_sync_failure
             .is_some_and(|t| t.elapsed() < Duration::from_millis(1800))
@@ -854,7 +907,7 @@ impl NativeManagementPanel {
                                 panel.receipt_page = Value::Null;
                                 panel.receipt_back.clear();
                             }
-                            panel.pending_send = None;
+                            panel.cancel_selected_outgoing(cx);
                             panel.focus_new_draft = None;
                             panel.selected = poll.session_id.clone();
                             if let Some(id) = panel.selected.clone() {
@@ -902,7 +955,7 @@ impl NativeManagementPanel {
                             panel.error = None;
                         }
                         if !poll.history_failed {
-                            panel.maybe_send_pending(cx);
+                            panel.advance_sending(!poll.more, cx);
                             panel.maybe_warm_start(cx);
                         }
                     }
@@ -937,6 +990,7 @@ impl NativeManagementPanel {
             )
         ));
         self.view = view;
+        self.set_turn_clock();
     }
     fn scope(&self) -> Option<ManagementScope> {
         if !self.fresh {
@@ -1273,44 +1327,21 @@ impl NativeManagementPanel {
             cx,
         );
     }
-    fn can_submit(&self, cx: &Context<Self>) -> bool {
-        let Some(id) = self.selected.as_ref() else {
-            return false;
-        };
-        let Some(local) = self.local.get(id) else {
-            return false;
-        };
-        let record = &self.view["record"];
-        let phase = self.view["live"]["phase"].as_str().unwrap_or("loading");
-        self.open
-            && (self.mode == Mode::Chat || self.expanded)
-            && self.fresh
-            && !self.busy
-            && self.view["live"]["configChangePending"] != true
-            && self.pending_send.is_none()
-            && record["id"].as_str() == Some(id.as_str())
-            && record["archived"] != true
-            && !local.unknown_prompt
-            && !local.draft.read(cx).composing()
-            && !local.draft.read(cx).query().trim().is_empty()
-            && local.draft.read(cx).query().len() <= 65536
-            && (phase == "ready"
-                || (phase == "starting" && self.scope().is_some())
-                || self.can_start())
-    }
     /// The Host closes idle Agents on its own; the original conversation can
     /// continue unless its adapter is unable to load it.
     fn can_start(&self) -> bool {
+        self.fresh && !self.busy && self.startable()
+    }
+    /// The same, even while a request of our own is still out.
+    fn startable(&self) -> bool {
         let record = &self.view["record"];
-        self.fresh
-            && !self.busy
-            && record["archived"] != true
+        record["archived"] != true
             && matches!(self.view["live"]["phase"].as_str(), Some("stopped" | "failed"))
             && self.view["recoveryRequired"] != true
             && (record["launchAttempted"] != true || self.view["canResume"] == true)
     }
     fn maybe_warm_start(&mut self, cx: &mut Context<Self>) {
-        if self.warm_start_due.is_none() || self.pending_send.is_some() || !self.fresh || self.busy
+        if self.warm_start_due.is_none() || self.has_unsent_messages() || !self.fresh || self.busy
         {
             return;
         }
@@ -1324,143 +1355,6 @@ impl NativeManagementPanel {
             "startSession",
             json!({"managementSessionId":due}),
             |_, _, _| {},
-            cx,
-        );
-    }
-    fn submit_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.can_submit(cx) {
-            return;
-        }
-        let id = self.selected.clone().unwrap();
-        let draft = self.local[&id].draft.clone();
-        if !draft.update(cx, |input, cx| input.form_action_ready(window, cx)) {
-            return;
-        }
-        let prompt = draft.read(cx).query().to_owned();
-        if self.view["live"]["phase"] == "ready" {
-            if let Some(scope) = self.scope() {
-                self.send_prompt(scope, cx);
-            }
-            return;
-        }
-        if self.view["live"]["phase"] == "starting" {
-            if let Some(scope) = self.scope() {
-                self.pending_send = Some(PendingSend {
-                    session: id,
-                    generation: scope.generation,
-                    text: prompt,
-                    started: Instant::now(),
-                });
-                cx.notify();
-            }
-            return;
-        }
-        let epoch = self.epoch.wrapping_add(1);
-        self.request(
-            "startSession",
-            json!({"managementSessionId":id}),
-            move |panel, result, cx| {
-                if !panel.open
-                    || panel.epoch != epoch
-                    || panel.selected.as_deref() != Some(id.as_str())
-                {
-                    return;
-                }
-                if let Ok(status) = result {
-                    if status["managementSessionId"].as_str() == Some(id.as_str()) {
-                        if let Some(generation) = status["generation"].as_str() {
-                            if uuid::Uuid::parse_str(generation)
-                                .is_ok_and(|u| u.to_string() == generation)
-                            {
-                                panel.pending_send = Some(PendingSend {
-                                    session: id.clone(),
-                                    generation: generation.to_owned(),
-                                    text: prompt,
-                                    started: Instant::now(),
-                                });
-                                panel.history_due = true;
-                                cx.notify();
-                                return;
-                            }
-                        }
-                    }
-                    panel.error = Some("Agent startup identity changed; draft retained.".into());
-                }
-            },
-            cx,
-        );
-    }
-    fn maybe_send_pending(&mut self, cx: &mut Context<Self>) {
-        let Some(pending) = self.pending_send.take() else {
-            return;
-        };
-        let valid = self.open
-            && self.selected.as_deref() == Some(pending.session.as_str())
-            && self
-                .scope()
-                .is_some_and(|s| s.generation == pending.generation)
-            && self.view["record"]["archived"] != true
-            && self.local.get(&pending.session).is_some_and(|l| {
-                !l.unknown_prompt
-                    && l.draft.read(cx).query() == pending.text
-                    && !l.draft.read(cx).composing()
-            });
-        if !valid || pending.started.elapsed() >= Duration::from_secs(60) {
-            self.error = Some("Automatic send cancelled; draft retained.".into());
-            return;
-        }
-        match self.view["live"]["phase"].as_str() {
-            Some("ready") => {
-                self.send_prompt(
-                    ManagementScope {
-                        session_id: pending.session,
-                        generation: pending.generation,
-                    },
-                    cx,
-                );
-            }
-            Some("starting") => self.pending_send = Some(pending),
-            _ => self.error = Some("Agent did not become ready; draft retained.".into()),
-        }
-    }
-    fn send_prompt(&mut self, scope: ManagementScope, cx: &mut Context<Self>) {
-        if self.busy
-            || self.scope().as_ref() != Some(&scope)
-            || self.view["live"]["phase"] != "ready"
-            || self.view["live"]["configChangePending"] == true
-        {
-            return;
-        }
-        let Some(local) = self.local.get(&scope.session_id) else {
-            return;
-        };
-        let draft = local.draft.clone();
-        let prompt = draft.read(cx).query().to_owned();
-        if local.unknown_prompt
-            || draft.read(cx).composing()
-            || prompt.trim().is_empty()
-            || prompt.len() > 65536
-        {
-            return;
-        }
-        let id = scope.session_id.clone();
-        self.request(
-            "prompt",
-            scope.payload(json!({"text":prompt})),
-            move |panel, result, cx| {
-                if result.as_ref().is_ok_and(|r| r["accepted"] == true) {
-                    if draft.read(cx).query() == prompt && !draft.read(cx).composing() {
-                        draft.update(cx, |input, cx| {
-                            input.set_query("", cx);
-                        });
-                    }
-                    if panel.selected.as_deref() == Some(id.as_str()) {
-                        panel.follow = true;
-                    }
-                } else if let Some(local) = panel.local.get_mut(&id) {
-                    local.unknown_prompt = true;
-                }
-            },
             cx,
         );
     }
@@ -1792,6 +1686,12 @@ impl NativeManagementPanel {
         let mut state = std::collections::hash_map::DefaultHasher::new();
         items.hash(&mut state);
         for message in items {
+            local.chat.reveal.partial(&message.key).hash(&mut state);
+            local
+                .chat
+                .full_prompts
+                .contains(&message.key)
+                .hash(&mut state);
             if let Some(tool) = &message.tool {
                 local.expanded_tools.contains(&tool.key).hash(&mut state);
                 local
@@ -1812,6 +1712,7 @@ impl NativeManagementPanel {
     /// chrome fingerprints and the current locale. Body projection and content
     /// hashing happen once per changed message source, not once per frame.
     fn sync_history_rows(&mut self) {
+        let busy_line = self.activity().is_some();
         let Some(id) = self.selected.as_ref() else {
             return;
         };
@@ -1824,7 +1725,13 @@ impl NativeManagementPanel {
             self.busy,
             cache.map(|c| (c.has_older, c.local_limit, c.gap, c.pruned)),
         ));
-        let footer = history_hash(&(self.fresh, self.busy, self.history_footer_content));
+        let footer = history_hash(&(
+            self.fresh,
+            self.busy,
+            self.history_footer_content,
+            busy_line,
+            local.chat.outgoing.as_ref().map(|outgoing| &outgoing.text),
+        ));
         let locale_changed = local
             .history_locale
             .is_some_and(|locale| locale != self.locale);
@@ -1843,10 +1750,27 @@ impl NativeManagementPanel {
             });
             local.history_tool_rows.clear();
             local.history_code_rows.clear();
-            for range in management_center::management_history_rows(&self.messages) {
-                let items = &self.messages[range.clone()];
-                let layout = Self::history_message_layout(items, local, &self.markdown);
+            let rows = transcript_rows::transcript_rows(&self.messages, &|key| {
+                local.chat.open_turns.contains(key)
+            });
+            for row in &rows {
+                let items = &self.messages[row.range.clone()];
                 let index = next.len();
+                if let transcript_rows::RowKind::Turn { elapsed_ms, open } = row.kind {
+                    next.push(ManagementHistoryRow {
+                        key: row.key.clone(),
+                        // An open turn shows its members in rows of their own.
+                        members: if open {
+                            Vec::new()
+                        } else {
+                            items.iter().map(|m| m.key.clone()).collect()
+                        },
+                        range: row.range.start..row.range.start,
+                        layout: history_hash(&elapsed_ms),
+                    });
+                    continue;
+                }
+                let layout = Self::history_message_layout(items, local, &self.markdown);
                 for message in items {
                     if let Some(tool) = &message.tool {
                         local.history_tool_rows.insert(tool.key.clone(), index);
@@ -1861,12 +1785,13 @@ impl NativeManagementPanel {
                     }
                 }
                 next.push(ManagementHistoryRow {
-                    key: format!("message:{}", items[0].key),
+                    key: row.key.clone(),
                     members: items.iter().map(|m| m.key.clone()).collect(),
-                    range,
+                    range: row.range.clone(),
                     layout,
                 });
             }
+            local.chat.rows = rows;
             next.push(ManagementHistoryRow {
                 key: "footer".into(),
                 members: Vec::new(),

@@ -76,7 +76,7 @@ impl NativeManagementPanel {
         }
         // A message waiting for its Agent keeps waiting: unlike closing the
         // dock, looking at another tab does not cancel it.
-        self.open = open || self.pending_send.is_some();
+        self.open = open || self.has_unsent_messages();
         if open {
             self.last_sync_failure = None;
             self.list_due = true;
