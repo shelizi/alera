@@ -304,6 +304,8 @@ impl ExplorerVisibility {
         }
     }
 
+    /// Links are visited as leaves, like Classic lists them. Callers must not
+    /// follow them.
     fn visit_visible_directory_entries_with_workers(
         &self,
         directory: std::fs::ReadDir,
@@ -314,7 +316,7 @@ impl ExplorerVisibility {
             for entry in directory {
                 let entry = entry?;
                 let kind = entry.file_type()?;
-                if kind.is_symlink() || (!kind.is_file() && !kind.is_dir()) {
+                if !kind.is_symlink() && !kind.is_file() && !kind.is_dir() {
                     continue;
                 }
                 if self.includes_entry(&entry, kind.is_dir()) {
@@ -336,7 +338,7 @@ impl ExplorerVisibility {
         for entry in directory {
             let entry = entry?;
             let kind = entry.file_type()?;
-            if kind.is_symlink() || (!kind.is_file() && !kind.is_dir()) {
+            if !kind.is_symlink() && !kind.is_file() && !kind.is_dir() {
                 continue;
             }
             batch.push(DirectoryVisibilityEntry {

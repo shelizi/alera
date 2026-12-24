@@ -665,7 +665,7 @@ mod tests {
             .expect("dedicated multiline input section")
             .0;
         assert!(commit_input.contains("input.multiline_mode = true;"));
-        assert!(commit_input.contains("input.max_input_bytes = 4096;"));
+        assert!(commit_input.contains("input.max_input_bytes = alera_gpui_desktop::git_actions::MAX_COMMIT_MESSAGE_BYTES;"));
         assert!(source.contains("self.git_commit_input.read(cx).query()"));
     }
     #[test]
@@ -806,19 +806,16 @@ mod tests {
             let guard = format!("when(self.right_sidebar_view == RightSidebarView::{view}, |sidebar| sidebar.child(");
             assert!(source.contains(&guard), "missing exclusive view construction: {view}");
         }
-        // References and Git each have mutually exclusive specialized panels.
-        // Both branches must still be gated by the selected sidebar view.
-        for (view, predicate, renderer, ordinary_id) in [
-            ("References", "self.semantic_navigation.visible()", "self.render_semantic_navigation(cx)", "right-references-panel"),
-            ("Git", "self.scoped_git.active()", "self.render_scoped_git_sidebar(cx)", "right-git-panel"),
+        // References has a specialized panel; Git keeps one panel for every
+        // selected repository.
+        assert!(source.contains(".when(self.right_sidebar_view == RightSidebarView::References && self.semantic_navigation.visible(), |sidebar| sidebar.child(self.render_semantic_navigation(cx)))"));
+        for (guard, panel) in [
+            ("RightSidebarView::References && !self.semantic_navigation.visible()", "right-references-panel"),
+            ("RightSidebarView::Git", "right-git-panel"),
         ] {
-            let specialized = format!(".when(self.right_sidebar_view == RightSidebarView::{view} && {predicate}, |sidebar| sidebar.child({renderer}))");
-            let ordinary = format!(".when(self.right_sidebar_view == RightSidebarView::{view} && !{predicate}, |sidebar| sidebar.child(");
-            assert!(source.contains(&specialized), "missing specialized view guard: {view}");
-            let body = source.split_once(&ordinary).expect("missing ordinary view guard").1;
+            let body = source.split_once(&format!(".when(self.right_sidebar_view == {guard}, |sidebar| sidebar.child(")).expect("missing view guard").1;
             assert!(body.trim_start().starts_with("div()"));
-            let first_id = body.split_once(".id(").expect("ordinary panel id").1;
-            assert!(first_id.starts_with(&format!("\"{ordinary_id}\")")));
+            assert!(body.split_once(".id(").expect("panel id").1.starts_with(&format!("\"{panel}\")")));
         }
         let explorer = source.split(".id(\"right-explorer-panel\")").nth(1).unwrap()
             .split("RightSidebarView::Search, |sidebar| sidebar.child(").next().unwrap();
@@ -826,7 +823,7 @@ mod tests {
         let search = source.split_once(".when(self.right_sidebar_view == RightSidebarView::Search, |sidebar| sidebar.child(").unwrap().1;
         assert!(search.trim_start().starts_with("self.render_content_search_panel(search_generation, cx)"));
         assert!(include_str!("native_workbench_search_render.rs").contains(".id(\"right-search-panel\")"));
-        assert!(source.contains("self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Git && !self.scoped_git.active())"));
+        assert!(source.contains("let sidebar_history = (git_visible && git_active)"));
         assert!(source.contains(".children(sidebar_history)"));
         assert!(include_str!("native_git_history_sidebar.rs").contains(".id(\"git-graph-panel\")"));
         assert!(!source.contains(".id(\"git-graph-controls\")"));

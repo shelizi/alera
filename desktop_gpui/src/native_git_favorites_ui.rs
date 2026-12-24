@@ -106,6 +106,7 @@ impl Workbench {
         };
         let store=self.session_store.clone();
         let root=self.model.root().to_path_buf();
+        let selected=self.git_scope();
         let generation=self.workspace_generation;
         self.git_favorites_busy=true;
         self.git_favorites_request=self.git_favorites_request.wrapping_add(1);
@@ -115,6 +116,7 @@ impl Workbench {
             let query_directory=directory.clone();
             let (root_result,scoped_result)=cx.background_spawn(async move{
                 let root_result=(||{
+                    if let Some(directory)=&selected{return bridge.git_favorites_for_directory(&query_root,directory);}
                     let snapshot=match store{
                         Some(store) if store.has_legacy_git_favorites(&query_root)?=>{
                             let legacy=store.load_git_favorites(&query_root)?;
@@ -204,6 +206,7 @@ impl Workbench {
             cx.notify();return;
         }
         let root=self.model.root().to_path_buf();
+        let selected=self.git_scope();
         let generation=self.workspace_generation;
         self.git_favorites_busy=true;
         self.git_favorites_last_refresh=Instant::now();
@@ -211,7 +214,7 @@ impl Workbench {
         let request=self.git_favorites_request;
         cx.spawn(async move |view,cx|{
             let query_root=root.clone();
-            let query_directory=directory.clone();
+            let query_directory=directory.clone().or(selected);
             let result=cx.background_spawn(async move{
                 let saved=if let Some(dir)=query_directory.as_deref(){
                     let current=bridge.git_favorites_for_directory(&query_root,dir)?;

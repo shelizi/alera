@@ -100,7 +100,7 @@ impl Workbench {
     /// The checked-out local branch, or `None` for a detached HEAD.
     fn current_status_branch(&self) -> Option<String> {
         self.git_snapshot.as_ref()
-            .filter(|snapshot| snapshot.repository_root.as_path() == self.model.root())
+            .filter(|snapshot| snapshot.repository_root.as_path() == self.git_root())
             .map(|snapshot| snapshot.branch.clone())
             .filter(|branch| self.git_local_branches.contains(branch))
     }
@@ -194,7 +194,7 @@ impl Workbench {
     ) {
         if window.has_active_dialog(cx) || self.git_action_busy { return; }
         // Pin the exact commit now, so a branch that moves is not renamed.
-        let source = match GitActions::open(self.model.root()).and_then(|git| git.graph_local_branch_source(&branch)) {
+        let source = match GitActions::open(self.git_root()).and_then(|git| git.graph_local_branch_source(&branch)) {
             Ok(source) => source,
             Err(error) => {
                 self.git_action_status = format!("Git operation refused: {error}");
@@ -267,7 +267,7 @@ impl Workbench {
                                     let _ = submit_owner.update(cx, |view, cx| {
                                         if view.workspace_generation == generation && view.git_action_request == request {
                                             view.run_git_action(GitUiAction::GraphNamed {
-                                                repository: None, source: submit_source.clone(),
+                                                repository: view.git_scope(), source: submit_source.clone(),
                                                 operation: submit_operation.clone(), name: value.clone(),
                                             }, cx);
                                         }

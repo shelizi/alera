@@ -12,10 +12,6 @@ mod upstream_pull;
 pub use upstream_pull::PULL_CONFLICTS;
 mod tracked_discard;
 pub use tracked_discard::{GitTrackedDiscardFile, GitTrackedDiscardPlan};
-mod scoped_trash;
-pub use scoped_trash::ScopedUntrackedTrashPlan;
-mod scoped_conflict;
-pub use scoped_conflict::{ScopedConflictReview, ScopedConflictResolution};
 #[cfg(windows)]
 mod windows_recycle;
 #[path = "git_actions_commit_draft.rs"]
@@ -354,18 +350,12 @@ pub fn move_to_os_trash(path: &Path) -> Result<(), String> {
     }
 }
 
+/// Far above any real message; Classic has no limit of its own.
+pub const MAX_COMMIT_MESSAGE_BYTES: usize = 64 * 1024;
+
 pub struct GitActions {
     repo: Repository,
     root: PathBuf,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ScopedRemoteAction {
-    Fetch,
-    Pull,
-    Push,
-    Sync,
-    Publish,
 }
 
 impl GitActions {
@@ -382,56 +372,6 @@ impl GitActions {
         let mut exact = vec!["--git-dir", metadata, "--work-tree", root];
         exact.extend_from_slice(args);
         git_in_dir(&self.root, &exact).map_err(|_| "Git remote command failed".into())
-    }
-
-    pub fn run_scoped_remote(&self, action: ScopedRemoteAction, expected_branch: &str, expected_upstream: Option<&str>) -> Result<String, String> {
-        let live = crate::git_inspect::GitSnapshot::load_scoped(&crate::git_inspect::GitSourceControlScope::new(&self.root, None)?)?;
-        if live.branch != expected_branch || live.upstream.as_ref().map(|state| state.name.as_str()) != expected_upstream {
-            return Err("Branch or upstream changed; refresh Source Control".into());
-        }
-        if action == ScopedRemoteAction::Fetch {
-            let config = self.repo.config().map_err(|_| "Cannot read Git configuration")?;
-            let configured = config.get_string(&format!("branch.{}.remote", live.branch)).ok();
-            let remote = if let Some(remote) = configured {
-                if !valid_graph_remote_name(&remote) || self.repo.find_remote(&remote).is_err() {
-                    return Err("Configured upstream remote is unavailable or unsupported".into());
-                }
-                remote
-            } else {
-                let names = self.repo.remotes().map_err(|_| "Cannot enumerate Git remotes")?;
-                let names = names.iter().flatten().flatten().collect::<Vec<_>>();
-                if names.contains(&"origin") { "origin".to_owned() }
-                else if names.len() == 1 && valid_graph_remote_name(names[0]) { names[0].to_owned() }
-                else { return Err("Configure an unambiguous Git remote before Fetch".into()); }
-            };
-            self.fetch_named_remote(&remote)?;
-            return Ok(format!("Fetched {remote}; working tree unchanged"));
-        }
-        if matches!(action, ScopedRemoteAction::Pull | ScopedRemoteAction::Sync) && self.repo.state() != git2::RepositoryState::Clean {
-            return Err("Finish the current Git operation before Pull or Sync".into());
-        }
-        if action == ScopedRemoteAction::Publish {
-            if live.upstream_configured || !live.has_head_commit { return Err("Branch is already tracked or has no commit".into()); }
-            return self.publish_current_branch();
-        }
-        let (branch, remote, upstream) = self.current_tracking()?;
-        let tracking = format!("{remote}/{upstream}");
-        if branch != expected_branch || expected_upstream != Some(tracking.as_str()) {
-            return Err("Configured upstream changed; refresh Source Control".into());
-        }
-        match action {
-            ScopedRemoteAction::Pull => self.pull_ff_only(),
-            ScopedRemoteAction::Push => self.push_current_upstream(),
-            ScopedRemoteAction::Sync => {
-                self.pull_ff_only()?;
-                if self.current_tracking().ok() != Some((branch, remote, upstream)) {
-                    return Err("Pull succeeded, but upstream changed; Push not attempted".into());
-                }
-                self.push_current_upstream().map_err(|error| format!("Pull succeeded, but Push failed: {error}"))?;
-                Ok("Synced upstream with fast-forward Pull and non-force Push".into())
-            }
-            _ => unreachable!(),
-        }
     }
 
     fn exact_graph_ref(&self, reference: &str, expected: &str) -> Result<Oid, String> {
@@ -1847,6 +1787,29 @@ impl GitActions {
         Ok(path.to_path_buf())
     }
 
+    /// Paths for index-only changes. Git records a link as itself and a
+    /// submodule as a commit, so neither has to be a regular file here.
+    fn index_relative(&self, path: &Path, index: &git2::Index) -> Result<PathBuf, String> {
+        let link = fs::symlink_metadata(self.root.join(path)).is_ok_and(|entry| entry.file_type().is_symlink());
+        // libgit2 panics on a path that leaves the repository.
+        let submodule = path.components().all(|part| matches!(part, Component::Normal(_)))
+            && index.get_path(path, 0).is_some_and(|entry| entry.mode & 0o170000 == 0o160000);
+        if !link && !submodule { return self.relative(path, true); }
+        let name = path.file_name().ok_or("Git path must be a nonempty relative file path")?;
+        let parent = path.parent().unwrap_or(Path::new(""));
+        if path.is_absolute() || name == ".git" || name == ".worktrees" {
+            return Err("Git path must be a nonempty relative file path".into());
+        }
+        if !parent.as_os_str().is_empty() {
+            let inside = parent.components().all(|part| matches!(part, Component::Normal(name) if name != ".git" && name != ".worktrees"));
+            let parent = self.root.join(parent);
+            if !inside || dunce::canonicalize(&parent).map_err(|error| error.to_string())? != parent {
+                return Err("Git path escapes active workspace".into());
+            }
+        }
+        Ok(path.to_path_buf())
+    }
+
     fn validate_untracked_trash_paths(
         &self,
         paths: &[PathBuf],
@@ -2028,14 +1991,14 @@ impl GitActions {
         if paths.is_empty() || paths.len() > MAX_CHANGES {
             return Err("Select at least one file to stage".into());
         }
+        let mut index = self.repo.index().map_err(|error| error.to_string())?;
         let mut selected = std::collections::BTreeSet::new();
         for path in paths {
-            selected.insert(self.relative(path, true)?);
+            selected.insert(self.index_relative(path, &index)?);
         }
-        let mut index = self.repo.index().map_err(|error| error.to_string())?;
         for path in &selected {
             let file = self.root.join(path);
-            if file.exists() {
+            if fs::symlink_metadata(&file).is_ok() {
                 index.add_path(path).map_err(|error| error.to_string())?;
             } else if index.get_path(path, 0).is_some() {
                 index.remove_path(path).map_err(|error| error.to_string())?;
@@ -2052,12 +2015,12 @@ impl GitActions {
         if paths.is_empty() || paths.len() > MAX_CHANGES {
             return Err("Select at least one file to unstage".into());
         }
-        let mut selected = std::collections::BTreeSet::new();
-        for path in paths {
-            selected.insert(self.relative(path, true)?);
-        }
         use git2::Status;
         let index = self.repo.index().map_err(|error| error.to_string())?;
+        let mut selected = std::collections::BTreeSet::new();
+        for path in paths {
+            selected.insert(self.index_relative(path, &index)?);
+        }
         if index.has_conflicts() {
             return Err("Resolve index conflicts before unstaging files".into());
         }
@@ -2143,7 +2106,7 @@ impl GitActions {
             return Err("A Git operation is in progress; use its explicit continue/abort command".into());
         }
         let message = message.trim();
-        if message.is_empty() || message.len() > 4096 || message.contains('\0') {
+        if message.is_empty() || message.len() > MAX_COMMIT_MESSAGE_BYTES || message.contains('\0') {
             return Err("Commit message must be nonempty, NUL-free and bounded".into());
         }
         // A fresh repository has a symbolic local branch HEAD without any
@@ -2207,8 +2170,8 @@ impl GitActions {
 
     pub fn preview_amend_commit(&self, replacement: &str) -> Result<GitAmendPreview, String> {
         let replacement = replacement.trim();
-        if replacement.is_empty() || replacement.len() > 4096 || replacement.contains('\0') {
-            return Err("Amend message must be nonempty, NUL-free and at most 4096 bytes".into());
+        if replacement.is_empty() || replacement.len() > MAX_COMMIT_MESSAGE_BYTES || replacement.contains('\0') {
+            return Err("Amend message must be nonempty, NUL-free and at most 64 KiB".into());
         }
         let head = self.repo.head().map_err(|e| e.to_string())?;
         if !head.is_branch() {

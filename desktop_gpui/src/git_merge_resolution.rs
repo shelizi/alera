@@ -480,7 +480,7 @@ pub fn abort_merge(root: &Path) -> Result<(), String> {
 /// Current for every conflict) so both merge parents are recorded.
 pub fn complete_merge_commit(root: &Path, message: &str) -> Result<String, String> {
     let message = message.trim();
-    if message.is_empty() || message.len() > 4096 || message.contains('\0') {
+    if message.is_empty() || message.len() > crate::git_actions::MAX_COMMIT_MESSAGE_BYTES || message.contains('\0') {
         return Err("Commit message is required to complete the merge.".into());
     }
     let repo = Repository::discover(root).map_err(|error| error.to_string())?;

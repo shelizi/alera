@@ -25,10 +25,11 @@ const PALETTE: [u32; 5] = [
 ];
 
 fn lane_color(color_id: u32) -> u32 {
-    use alera_gpui_desktop::git_graph_layout::{CURRENT_LANE_COLOR, UPSTREAM_LANE_COLOR};
+    use alera_gpui_desktop::git_graph_layout::{CURRENT_LANE_COLOR, SELECTED_LANE_COLOR, UPSTREAM_LANE_COLOR};
     match color_id {
         CURRENT_LANE_COLOR => REF_LOCAL_COLOR,
         UPSTREAM_LANE_COLOR => REF_REMOTE_COLOR,
+        SELECTED_LANE_COLOR => REF_TAG_COLOR,
         id => PALETTE[id as usize % PALETTE.len()],
     }
 }

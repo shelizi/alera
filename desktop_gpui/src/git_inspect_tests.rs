@@ -1,90 +1,6 @@
 use super::*;
 
 #[test]
-fn scoped_selection_ranges_and_exact_batch_validation() {
-    let row = |path: &str, area| GitChangeRow { relative: path.into(), area, label: "M" };
-    let rows = vec![
-        row("same.txt", GitChangeArea::Staged),
-        row("a.txt", GitChangeArea::Changes),
-        row("same.txt", GitChangeArea::Changes),
-        row("c.txt", GitChangeArea::Changes),
-        row("new.txt", GitChangeArea::Untracked),
-    ];
-    let mut selection = ScopedChangeSelection::default();
-    assert!(selection.select(rows[1].clone(), &rows, false, false));
-    assert!(selection.select(rows[3].clone(), &rows, false, true));
-    assert_eq!(selection.eligible(&rows, true), rows[1..4]);
-    assert!(selection.select(rows[0].clone(), &rows, true, false));
-    assert_eq!(selection.eligible(&rows, false), vec![rows[0].clone()]);
-    assert!(selection.select(rows[2].clone(), &rows, true, false));
-    let staged = selection.eligible(&rows, true);
-    assert_eq!(staged, vec![rows[1].clone(), rows[3].clone()]);
-    assert_eq!(reviewed_scoped_batch_paths(&rows, &rows, &staged, true).unwrap(), vec![PathBuf::from("a.txt"), PathBuf::from("c.txt")]);
-    assert!(reviewed_scoped_batch_paths(&rows, &rows[..3], &staged, true).is_err());
-    assert!(reviewed_scoped_batch_paths(&rows, &rows, &staged, false).is_err());
-    assert!(reviewed_scoped_batch_paths(&rows, &rows, &[rows[1].clone(), rows[1].clone()], true).is_err());
-    let stale = row("not-visible.txt", GitChangeArea::Changes);
-    assert!(!selection.select(stale, &rows, false, false));
-    selection.clear();
-    assert!(selection.eligible(&rows, true).is_empty());
-}
-
-#[test]
-fn scoped_filter_preserves_full_status_and_invalidates_old_selection_and_actions() {
-    use git2::Status;
-    let change = |path: &str, status| GitChange { relative: path.into(), label: "M", status };
-    let snapshot = GitSnapshot {
-        branch: "main".into(), upstream: None, upstream_configured: false,
-        has_stashes: false, has_head_commit: true,
-        merge_in_progress: false, merge_message: None,
-        changed_files: vec![
-            change("Src/Alpha.rs", Status::WT_MODIFIED),
-            change("Src/文件.rs", Status::WT_MODIFIED | Status::INDEX_MODIFIED),
-            change("test/other.rs", Status::WT_MODIFIED),
-            change("notes.txt", Status::WT_NEW),
-            change("hidden-conflict.txt", Status::CONFLICTED),
-        ],
-        truncated: false, repository_root: PathBuf::from("child"),
-    };
-    let mut filter = ScopedChangeFilter::default();
-    let mut selection = ScopedChangeSelection::default();
-    let all = filter.rows(&snapshot);
-    let revision = filter.revision();
-    let other = all.iter().find(|r| r.relative == Path::new("test/other.rs")).unwrap().clone();
-    assert!(selection.select(other.clone(), &all, false, false));
-    assert!(!filter.update(String::new(), &mut selection));
-    assert!(selection.contains(&other));
-    assert!(filter.update(" sRc/ ".into(), &mut selection));
-    let filtered = filter.rows(&snapshot);
-    assert_eq!(filtered.len(), 3);
-    assert!(filtered.iter().all(|row| row.relative.starts_with("Src")));
-    assert!(!selection.contains(&other));
-    assert!(!filter.contains(&snapshot, &other, filter.revision()));
-    let matching: Vec<_> = filtered.iter().filter(|row| row.area == GitChangeArea::Changes).cloned().collect();
-    assert!(filter.group_is_current(&snapshot, GitChangeArea::Changes, &matching, filter.revision()));
-    assert!(!filter.group_is_current(&snapshot, GitChangeArea::Changes, &matching, revision));
-    assert!(selection.select(matching[0].clone(), &filtered, false, false));
-    assert!(selection.select(matching[1].clone(), &filtered, false, true));
-    assert_eq!(selection.eligible(&filtered, true), matching);
-    let prior = filter.revision();
-    assert!(filter.update("文件".into(), &mut selection));
-    assert_eq!(filter.rows(&snapshot).len(), 2);
-    assert!(!filter.group_is_current(&snapshot, GitChangeArea::Changes, &matching, prior));
-    assert!(selection.eligible(&filter.rows(&snapshot), true).is_empty());
-    assert!(filter.update("nothing matches".into(), &mut selection));
-    assert!(filter.rows(&snapshot).is_empty());
-    assert_eq!(snapshot.visible_rows(""), all);
-    assert!(all.iter().any(|row| row.area == GitChangeArea::Conflicts));
-    assert!(all.iter().any(|row| row.area == GitChangeArea::Staged));
-    assert!(filter.update(String::new(), &mut selection));
-    assert_eq!(filter.rows(&snapshot), all);
-    let mut truncated = snapshot.clone();
-    truncated.truncated = true;
-    let group: Vec<_> = all.iter().filter(|r| r.area == GitChangeArea::Changes).cloned().collect();
-    assert!(!filter.group_is_current(&truncated, GitChangeArea::Changes, &group, filter.revision()));
-}
-
-#[test]
 fn source_control_scope_reads_and_stages_only_the_selected_repository() {
     let temp = tempfile::tempdir().unwrap();
     let parent = git2::Repository::init(temp.path()).unwrap();
@@ -117,14 +33,14 @@ fn source_control_scope_reads_and_stages_only_the_selected_repository() {
     assert!(scope.to_workspace_relative(Path::new("../same.txt")).is_none());
     assert!(scope.to_source_relative(Path::new("packages/child/../same.txt")).is_none());
     let writer = crate::git_actions::GitActions::open_scoped(&scope).unwrap();
-    let patch = read_scoped_file_diff(&scope, Path::new("same.txt"), GitChangeArea::Changes).unwrap();
+    let patch = read_file_diff_for_area(&nested, Path::new("same.txt"), GitChangeArea::Changes).unwrap();
     assert!(patch.contains("child-only"));
     assert!(!patch.contains("parent-only"));
     writer.stage_file(Path::new("same.txt")).unwrap();
     assert!(child.status_file(Path::new("same.txt")).unwrap().contains(git2::Status::INDEX_MODIFIED));
     assert!(!parent.status_file(Path::new("same.txt")).unwrap().contains(git2::Status::INDEX_MODIFIED));
     assert!(parent.status_file(Path::new("same.txt")).unwrap().contains(git2::Status::WT_MODIFIED));
-    let staged = read_scoped_file_diff(&scope, Path::new("same.txt"), GitChangeArea::Staged).unwrap();
+    let staged = read_file_diff_for_area(&nested, Path::new("same.txt"), GitChangeArea::Staged).unwrap();
     assert!(staged.contains("child-only"));
     writer.unstage_file(Path::new("same.txt")).unwrap();
     assert!(!child.status_file(Path::new("same.txt")).unwrap().contains(git2::Status::INDEX_MODIFIED));
@@ -166,10 +82,10 @@ fn scoped_paged_diff_and_originals_use_exact_area_and_child_repository() {
     let parent_index = fs::read(parent.path().join("index")).unwrap();
     let child_index = fs::read(child.path().join("index")).unwrap();
     let path = Path::new("same.txt");
-    let original = read_scoped_git_original_snapshot(&scope, path, GitChangeArea::Staged).unwrap();
-    assert_eq!(original.relative, Path::new("nested/same.txt"));
+    let original = read_git_original_snapshot(&child_root, path, GitChangeArea::Staged).unwrap();
+    assert_eq!(original.relative, path);
     assert_eq!(original.content, base);
-    let indexed = read_scoped_git_original_snapshot(&scope, path, GitChangeArea::Changes).unwrap();
+    let indexed = read_git_original_snapshot(&child_root, path, GitChangeArea::Changes).unwrap();
     assert_eq!(indexed.relative, original.relative);
     assert_eq!(indexed.content, staged);
     assert_ne!(indexed.blob_oid, original.blob_oid);
@@ -181,7 +97,7 @@ fn scoped_paged_diff_and_originals_use_exact_area_and_child_repository() {
         let mut pages = 0;
         let mut saw_expected = false;
         loop {
-            let page = read_scoped_file_diff_page(&scope, path, area, start).unwrap();
+            let page = read_file_diff_page_for_area(&child_root, path, area, start).unwrap();
             assert_eq!(page.start_line, start);
             assert!(page.text.len() <= MAX_PATCH_BYTES + 128);
             assert!(!page.text.contains("parent dirty"));
@@ -197,11 +113,11 @@ fn scoped_paged_diff_and_originals_use_exact_area_and_child_repository() {
     }
     fs::write(child_root.join("new.txt"), "new child file\n").unwrap();
     let new_file = Path::new("new.txt");
-    let page = read_scoped_file_diff_page(&scope, new_file, GitChangeArea::Untracked, 0).unwrap();
+    let page = read_file_diff_page_for_area(&child_root, new_file, GitChangeArea::Untracked, 0).unwrap();
     assert!(page.text.contains("new child file") && page.next_line.is_none());
     let parent_head = parent.head().unwrap().target();
     let child_head = child.head().unwrap().target();
-    let all = read_scoped_all_changes_diff(&scope).unwrap();
+    let all = read_all_changes_diff(&child_root).unwrap();
     assert!(all.text.contains("# STAGED CHANGES · same.txt"));
     assert!(all.text.contains("# CHANGES · same.txt"));
     assert!(all.text.contains("# UNTRACKED · new.txt"));
@@ -217,19 +133,19 @@ fn scoped_paged_diff_and_originals_use_exact_area_and_child_repository() {
     assert!(all.next_line.is_none());
     assert_eq!(parent.head().unwrap().target(), parent_head);
     assert_eq!(child.head().unwrap().target(), child_head);
-    assert!(read_scoped_git_original_snapshot(&scope, new_file, GitChangeArea::Untracked).is_err());
-    assert!(read_scoped_file_diff_page(&scope, new_file, GitChangeArea::Untracked, 1).is_err());
-    assert!(read_scoped_file_diff_page(&scope, path, GitChangeArea::Conflicts, 0).is_err());
-    assert!(read_scoped_file_diff_page(&scope, Path::new("../same.txt"), GitChangeArea::Changes, 0).is_err());
+    assert!(read_git_original_snapshot(&child_root, new_file, GitChangeArea::Untracked).is_err());
+    assert!(read_file_diff_page_for_area(&child_root, new_file, GitChangeArea::Untracked, 1).is_err());
+    assert!(read_file_diff_page_for_area(&child_root, path, GitChangeArea::Conflicts, 0).is_err());
+    assert!(read_file_diff_page_for_area(&child_root, Path::new("../same.txt"), GitChangeArea::Changes, 0).is_err());
     assert_eq!(fs::read(parent.path().join("index")).unwrap(), parent_index);
     assert_eq!(fs::read(child.path().join("index")).unwrap(), child_index);
     assert_eq!(fs::read_to_string(child_root.join("same.txt")).unwrap(), working);
     drop(child);
     fs::rename(child_root.join(".git"), child_root.join(".retired-git")).unwrap();
-    assert!(read_scoped_all_changes_diff(&scope).is_err(),
+    assert!(read_all_changes_diff(&child_root).is_err(),
         "a missing nested repository must never show the enclosing repository's patches");
-    assert!(read_scoped_file_diff_page(&scope, path, GitChangeArea::Changes, 0).is_err());
-    assert!(read_scoped_git_original_snapshot(&scope, path, GitChangeArea::Staged).is_err());
+    assert!(read_file_diff_page_for_area(&child_root, path, GitChangeArea::Changes, 0).is_err());
+    assert!(read_git_original_snapshot(&child_root, path, GitChangeArea::Staged).is_err());
 }
 
 #[test]
@@ -261,16 +177,14 @@ fn scoped_batch_stage_unstage_preserves_parent_index_and_worktree() {
     let reviewed = GitSnapshot::load_scoped(&scope).unwrap().visible_rows("");
     let selected = reviewed.iter().filter(|row| row.area.can_stage() && row.relative != Path::new("untouched.txt")).cloned().collect::<Vec<_>>();
     assert_eq!(selected.len(), 3);
-    let live = GitSnapshot::load_scoped(&scope).unwrap().visible_rows("");
     let writer = crate::git_actions::GitActions::open_scoped(&scope).unwrap();
-    let paths = reviewed_scoped_batch_paths(&reviewed, &live, &selected, true).unwrap();
+    let paths = selected.iter().map(|row| row.relative.clone()).collect::<Vec<_>>();
     assert_eq!(writer.stage_files(&paths).unwrap(), 3);
     let staged = GitSnapshot::load_scoped(&scope).unwrap().visible_rows("");
     assert_eq!(staged.iter().filter(|r| r.area.can_unstage()).count(), 3);
     assert!(staged.iter().any(|r| r.relative == Path::new("untouched.txt") && r.area == GitChangeArea::Changes));
-    assert!(reviewed_scoped_batch_paths(&reviewed, &staged, &selected, true).is_err());
-    let unstage = staged.iter().filter(|r| r.area.can_unstage()).cloned().collect::<Vec<_>>();
-    assert_eq!(writer.unstage_files(&reviewed_scoped_batch_paths(&staged, &staged, &unstage, false).unwrap()).unwrap(), 3);
+    let unstage = staged.iter().filter(|r| r.area.can_unstage()).map(|row| row.relative.clone()).collect::<Vec<_>>();
+    assert_eq!(writer.unstage_files(&unstage).unwrap(), 3);
     let after = GitSnapshot::load_scoped(&scope).unwrap().visible_rows("");
     assert!(!after.iter().any(|r| r.area.can_unstage()));
     assert_eq!(after, reviewed);
@@ -344,7 +258,7 @@ fn source_control_scope_rejects_parent_fallback_and_stale_nested_root() {
     fs::rename(nested.join(".git"), nested.join(".git-saved")).unwrap();
     assert!(GitSnapshot::load_scoped(&scope).is_err());
     assert!(scope.local_branch_names().is_err());
-    assert!(read_scoped_file_diff(&scope, Path::new("same.txt"), GitChangeArea::Changes).is_err());
+    assert!(read_file_diff_for_area(&nested, Path::new("same.txt"), GitChangeArea::Changes).is_err());
     assert!(crate::git_actions::GitActions::open_scoped(&scope).is_err());
 }
 
@@ -947,4 +861,48 @@ fn paged_preview_clips_oversized_single_line_with_explicit_warning() {
     );
     assert!(found_end, "Later complete lines must remain accessible");
     assert_eq!(fs::read_to_string(file).unwrap(), changed);
+}
+
+#[test]
+fn renames_are_one_row_that_stages_unstages_diffs_and_discards_both_paths() {
+    use crate::git_sidebar_layout::change_actions;
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap();
+    let repo = git2::Repository::init(&root).unwrap();
+    repo.config().unwrap().set_bool("core.autocrlf", false).unwrap();
+    let text = (0..40).map(|line| format!("line {line}\n")).collect::<String>();
+    fs::write(root.join("old.txt"), &text).unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(Path::new("old.txt")).unwrap();
+    index.write().unwrap();
+    let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+    let sig = git2::Signature::now("Test", "test@example.invalid").unwrap();
+    repo.commit(Some("HEAD"), &sig, &sig, "base", &tree, &[]).unwrap();
+    fs::remove_file(root.join("old.txt")).unwrap();
+    fs::write(root.join("new.txt"), text.replace("line 5\n", "changed\n")).unwrap();
+    let only = || {
+        let rows = GitSnapshot::load(&root).unwrap().visible_rows("");
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        rows[0].clone()
+    };
+    let row = only();
+    assert_eq!((row.label, row.area, row.previous.as_deref()), ("R", GitChangeArea::Changes, Some(Path::new("old.txt"))));
+    let patch = |row: &GitChangeRow| read_file_diff_page_for_area(&root, &row.relative, row.area, 0).unwrap().text;
+    assert!(patch(&row).contains("rename from old.txt") && patch(&row).contains("+changed") && !patch(&row).contains("+line 6"));
+    let original = read_git_original_snapshot(&root, &row.relative, row.area).unwrap();
+    assert_eq!(original.content, text);
+    let stats = crate::git_line_stats::load_line_stats(&root).unwrap();
+    let count = stats[&(GitChangeArea::Changes, PathBuf::from("new.txt"))];
+    assert_eq!((count.added, count.removed), (1, 1));
+    let discard = change_actions([&row]).discard;
+    assert_eq!(discard.len(), 1);
+    assert_eq!((discard.tracked, discard.untracked), (vec![PathBuf::from("old.txt")], vec![PathBuf::from("new.txt")]));
+    let writer = crate::git_actions::GitActions::open(&root).unwrap();
+    writer.stage_files(&change_actions([&row]).stage).unwrap();
+    let staged = only();
+    assert_eq!((staged.label, staged.area, staged.previous.as_deref()), ("R", GitChangeArea::Staged, Some(Path::new("old.txt"))));
+    assert!(patch(&staged).contains("rename from old.txt"));
+    assert!(GitSnapshot::load(&root).unwrap().visible_rows("old").len() == 1);
+    writer.unstage_files(&change_actions([&staged]).unstage).unwrap();
+    assert_eq!(only(), row);
 }

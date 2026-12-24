@@ -30,7 +30,7 @@ impl GraphCommitTarget {
     }
 
     fn source_control(view: &Workbench, branch: String) -> Self {
-        Self {source:GitGraphArchiveSource{commit_oid:String::new(),reference:None},scope:None,repository:Some(None),generation:view.workspace_generation,request:view.git_action_request,subject:format!("refs/heads/{branch}"),source_control_branch:Some(branch)}
+        Self {source:GitGraphArchiveSource{commit_oid:String::new(),reference:None},scope:view.git_scope(),repository:Some(view.git_scope()),generation:view.workspace_generation,request:view.git_action_request,subject:format!("refs/heads/{branch}"),source_control_branch:Some(branch)}
     }
 
     pub(super) fn request(&self) -> u64 { self.request }
@@ -95,7 +95,7 @@ impl Workbench {
         let title = operation.label();
         let locale = self.settings_menu_locale;
         let current_branch = self.git_snapshot.as_ref().map(|snapshot| snapshot.branch.clone());
-        let root = self.model.root().to_path_buf();
+        let root = self.graph_repository_base(repository.as_deref()).to_path_buf();
         let source = target.source.clone();
         let branch = target.source_control_branch.clone();
         let preview_repository=repository.clone();

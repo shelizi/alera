@@ -44,7 +44,7 @@ fn shows_working_boundary(options:&GitHistoryOptions,branch:&str,filter:&str)->b
 impl Workbench {
     fn boundary_menu(&self,request:u64,cx:&mut Context<Self>)->impl Fn(gpui_kit::component::menu::PopupMenu,&mut Window,&mut Context<gpui_kit::component::menu::PopupMenu>)->gpui_kit::component::menu::PopupMenu+Clone+'static {
         let counts=self.git_snapshot.as_ref().map(WorkingCounts::from_snapshot).unwrap_or_default();
-        let free=!self.git_action_busy && self.graph_scope(request).is_none();
+        let free=!self.git_action_busy && self.graph_scope(request)==self.git_scope();
         let target=GraphCommitTarget::commit(self,request,String::new(),String::new());
         Self::kit_git_graph_boundary_menu(cx.entity().downgrade(),target,free && counts.can_discard(),free && counts.can_stash(),self.settings_menu_locale)
     }
@@ -117,7 +117,7 @@ impl Workbench {
         let generation=self.workspace_generation;
         let request=self.git_action_request;
         let history_request=self.git_history_request;
-        let root=self.model.root().to_path_buf();
+        let root=self.git_root().to_path_buf();
         let input=if operation==GitGraphWorkingOperation::Commit {
             let input=cx.new(|cx|QuickOpenInput::git_commit_message(cx));
             let initial=self.git_commit_input.read(cx).query().to_owned();

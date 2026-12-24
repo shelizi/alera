@@ -6,7 +6,7 @@ use alera_core::workspace_files::desktop_listing::sort_desktop_directory_entries
 #[cfg(test)]
 use alera_core::workspace_files::desktop_listing::sort_desktop_directory_prefix;
 use alera_core::workspace_files::desktop_listing::DesktopDirectoryPrefix;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -22,6 +22,10 @@ pub struct TreeRow {
     pub depth: usize,
     pub is_directory: bool,
     pub expanded: bool,
+    /// Shown, never followed: a link to a folder is a leaf as well.
+    pub is_symlink: bool,
+    /// False only for a folder known to be empty, which gets no chevron.
+    pub has_children: bool,
 }
 
 #[derive(Debug)]
@@ -33,6 +37,9 @@ pub struct WorkspaceTree {
     rows: Vec<TreeRow>,
     truncated: bool,
     revision: u64,
+    /// Known `has_children` answers while a folder is opened or closed, so a
+    /// click does not read every visible folder again.
+    known_children: HashMap<PathBuf, bool>,
 }
 
 /// Detached request for visible-row reconciliation. No session store or
@@ -77,6 +84,7 @@ impl WorkspaceTreeWarmSnapshot {
             rows: self.rows,
             truncated: self.truncated,
             revision: 0,
+            known_children: HashMap::new(),
         }
     }
 }
@@ -91,6 +99,7 @@ impl WorkspaceTreeRefresh {
             rows: Vec::new(),
             truncated: false,
             revision: self.revision,
+            known_children: HashMap::new(),
         };
         tree.expanded = tree.expanded.iter()
             .filter(|path| tree.checked_relative(path).is_ok_and(|meta| meta.is_dir()))
@@ -121,6 +130,7 @@ impl WorkspaceTree {
             rows: Vec::new(),
             truncated: false,
             revision: 0,
+            known_children: HashMap::new(),
         };
         tree.refresh()?;
         Ok(tree)
@@ -151,7 +161,11 @@ impl WorkspaceTree {
     }
 
     fn refresh_and_save_expansion(&mut self) -> io::Result<()> {
-        self.refresh()?;
+        self.known_children = self.rows.iter().filter(|row| row.is_directory && !row.expanded)
+            .map(|row| (row.relative_path.clone(), row.has_children)).collect();
+        let refreshed = self.refresh();
+        self.known_children.clear();
+        refreshed?;
         if let Some(store) = self.expansion_store.as_ref() {
             store.save_explorer_expansion(&self.root, self.expanded.iter().cloned().collect())
                 .map_err(|error| io::Error::new(error.kind(), format!("Explorer expansion not saved: {error}")))?;
@@ -355,6 +369,14 @@ impl WorkspaceTree {
         fs::metadata(candidate)
     }
 
+    /// Git and worktree metadata are never listed, so they do not count.
+    fn has_children(&self, relative: &Path) -> bool {
+        if let Some(known) = self.known_children.get(relative) { return *known; }
+        fs::read_dir(self.root.join(relative)).is_ok_and(|entries| {
+            entries.flatten().any(|entry| !matches!(entry.file_name().to_str(), Some(".git" | ".worktrees")))
+        })
+    }
+
     fn load_children(
         &self,
         relative: &Path,
@@ -386,7 +408,8 @@ impl WorkspaceTree {
                                 (original.to_string_lossy().into_owned(), Some(original))
                             }
                         };
-                        (name, is_directory, original)
+                        let is_symlink = !is_directory && entry.file_type().is_ok_and(|kind| kind.is_symlink());
+                        (name, is_directory, original, is_symlink)
                     },
                     |entry| (entry.0.as_str(), entry.1),
                 );
@@ -396,7 +419,7 @@ impl WorkspaceTree {
         // no row beyond this stable sorted prefix can ever be displayed.
         let (entries, omitted) = entries.finish(|entry| (entry.0.as_str(), entry.1));
         *truncated |= omitted;
-        for (name, is_directory, original) in entries {
+        for (name, is_directory, original, is_symlink) in entries {
             if rows.len() >= MAX_TREE_ROWS {
                 *truncated = true;
                 break;
@@ -408,12 +431,15 @@ impl WorkspaceTree {
             );
             let expanded = is_directory && self.expanded.contains(&path);
             let recurse = expanded.then(|| path.clone());
+            let has_children = is_directory && self.has_children(&path);
             rows.push(TreeRow {
                 relative_path: path,
                 name,
                 depth,
                 is_directory,
                 expanded,
+                is_symlink,
+                has_children,
             });
             if let Some(path) = recurse {
                 self.load_children(&path, depth + 1, rows, truncated)?;
@@ -503,6 +529,8 @@ mod tests {
                     depth,
                     is_directory,
                     expanded,
+                    is_symlink: false,
+                    has_children: is_directory && self.has_children(&path),
                 });
                 if expanded {
                     self.load_children_before_deferred_paths(&path, depth + 1, rows, truncated)?;
@@ -561,12 +589,15 @@ mod tests {
                 );
                 let expanded = is_directory && self.expanded.contains(&path);
                 let recurse = expanded.then(|| path.clone());
+                let has_children = is_directory && self.has_children(&path);
                 rows.push(TreeRow {
                     relative_path: path,
                     name,
                     depth,
                     is_directory,
                     expanded,
+                    is_symlink: false,
+                    has_children,
                 });
                 if let Some(path) = recurse {
                     self.load_children_before_prefix_selection(&path, depth + 1, rows, truncated)?;
@@ -633,12 +664,15 @@ mod tests {
                 );
                 let expanded = is_directory && self.expanded.contains(&path);
                 let recurse = expanded.then(|| path.clone());
+                let has_children = is_directory && self.has_children(&path);
                 rows.push(TreeRow {
                     relative_path: path,
                     name,
                     depth,
                     is_directory,
                     expanded,
+                    is_symlink: false,
+                    has_children,
                 });
                 if let Some(path) = recurse {
                     self.load_children_before_bounded_collection(
@@ -714,12 +748,15 @@ mod tests {
                 );
                 let expanded = is_directory && self.expanded.contains(&path);
                 let recurse = expanded.then(|| path.clone());
+                let has_children = is_directory && self.has_children(&path);
                 rows.push(TreeRow {
                     relative_path: path,
                     name,
                     depth,
                     is_directory,
                     expanded,
+                    is_symlink: false,
+                    has_children,
                 });
                 if let Some(path) = recurse {
                     self.load_children_before_parallel_visibility(
@@ -854,6 +891,8 @@ mod tests {
                     depth: 0,
                     is_directory: false,
                     expanded: false,
+                    is_symlink: false,
+                    has_children: false,
                 };
                 let mut expected_rows = vec![dummy.clone(); used];
                 let mut actual_rows = expected_rows.clone();
@@ -1263,5 +1302,33 @@ mod tests {
             fs::read_to_string(dir.path().join("src/nested/data.rs")).unwrap(),
             "safe"
         );
+    }
+
+    #[test]
+    fn empty_folders_have_no_children_and_links_are_leaf_rows() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(temp.path().join("full/inner")).unwrap();
+        fs::create_dir_all(temp.path().join("empty")).unwrap();
+        fs::create_dir_all(temp.path().join("repo/.git")).unwrap();
+        fs::write(temp.path().join("target.txt"), "x").unwrap();
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(temp.path().join("full"), temp.path().join("alias")).is_ok();
+        // Creating a link needs a privilege on Windows that a developer may lack.
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_dir(temp.path().join("full"), temp.path().join("alias")).is_ok();
+        let mut tree = WorkspaceTree::new_with_options(temp.path(), ExplorerVisibilityOptions { show_ignored: true, show_hidden: true }).unwrap();
+        let children = |tree: &WorkspaceTree, name: &str| tree.rows().iter().find(|row| row.name == name).unwrap().has_children;
+        assert!(children(&tree, "full"));
+        assert!(!children(&tree, "empty") && !children(&tree, "repo"));
+        if linked {
+            let row = tree.rows().iter().find(|row| row.name == "alias").unwrap();
+            assert!(row.is_symlink && !row.is_directory);
+            assert!(tree.toggle(Path::new("alias")).is_err());
+        }
+        fs::write(temp.path().join("empty/new.txt"), "x").unwrap();
+        tree.toggle(Path::new("full")).unwrap();
+        assert!(!children(&tree, "inner"));
+        tree.refresh().unwrap();
+        assert!(children(&tree, "empty"));
     }
 }

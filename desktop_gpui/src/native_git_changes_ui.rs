@@ -207,6 +207,10 @@ impl Workbench {
                             this.render_git_folder_row(index, key, depth, matching, expanded, &list, cx),
                         GitSidebarEntry::File { change, depth } =>
                             this.render_git_file_row(index, change, depth, &list, cx),
+                        GitSidebarEntry::SubmoduleFile { change, depth } =>
+                            this.render_git_submodule_file(index, change, depth, &list, cx),
+                        GitSidebarEntry::SubmoduleNote { message, detail, depth } =>
+                            this.render_git_submodule_note(index, message, detail, depth),
                     })
                 }).collect::<Vec<_>>()
             }),
@@ -261,7 +265,7 @@ impl Workbench {
         let locale = self.settings_menu_locale;
         let generation = self.workspace_generation;
         let name = key.1.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let path = self.model.root().join(&key.1);
+        let path = self.git_root().join(&key.1);
         let item = GitSidebarSelectionItem::Folder(key.clone());
         let selected = self.git_selected_folders.contains(&key);
         let actions = folder_actions(&list.all, &key);
@@ -310,8 +314,8 @@ impl Workbench {
         } else {
             path_label.clone()
         };
-        let path = self.model.root().join(&change.relative);
-        let folder = path.parent().unwrap_or(self.model.root()).to_path_buf();
+        let path = self.git_root().join(&change.relative);
+        let folder = path.parent().unwrap_or(self.git_root()).to_path_buf();
         let (letter, color) = status_letter(change.label);
         let stats = self.git_line_stats.get(&(change.area, change.relative.clone())).copied().unwrap_or_default();
         let selected = self.git_selected_changes.contains(&change);
@@ -319,7 +323,12 @@ impl Workbench {
         let visible = Arc::clone(&list.visible);
         let clicked = change.clone();
         let open_path = path.clone();
-        let tooltip = path_label.clone();
+        let tooltip = match &change.previous {
+            Some(previous) => format!("{} → {path_label}", previous.to_string_lossy().replace('\\', "/")),
+            None => path_label.clone(),
+        };
+        let expandable = change.submodule.is_some_and(|state| state.expandable())
+            .then(|| (self.submodule_expanded(&change), change.clone()));
         let marker = match change.area {
             GitChangeArea::Staged => ("S", AGENT_DONE, "Staged"),
             GitChangeArea::Untracked => ("·", FAINT, "Untracked"),
@@ -329,8 +338,18 @@ impl Workbench {
             .id(("git-change-file", index))
             .aria_label(path_label.clone())
             .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx))
-            .child(div().w(px(16.0)).flex_shrink_0())
-            .child(explorer_file_icon_element(&name, false, false, 15.0, MUTED))
+            .map(|row| match expandable {
+                Some((expanded, change)) => row.child(sidebar_icon_button(("git-submodule-toggle", index),
+                    if expanded { UiIcon::ChevronDown } else { UiIcon::ChevronRight },
+                    tr(locale, if expanded { "Collapse" } else { "Expand" }), false)
+                    .w(px(16.0)).h(px(24.0))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        if this.workspace_generation == generation { this.toggle_git_submodule(&change, cx); }
+                    }))),
+                None => row.child(div().w(px(16.0)).flex_shrink_0()),
+            })
+            .child(explorer_file_icon_element(&name, change.submodule.is_some(), false, 15.0, MUTED))
             .child(div().flex_1().min_w_0().truncate().child(highlighted_name(name.clone(), &list.filter)))
             .child(div().w(px(12.0)).flex_shrink_0().flex().justify_center().text_color(rgb(color)).child(letter))
             .when(unified, |row| row.child(
@@ -351,12 +370,50 @@ impl Workbench {
                 window.focus(&this.git_keyboard_focus, cx);
                 if open_beside {
                     if this.open_file_beside(&open_path, window, cx) { this.persist_session(); }
+                } else if !multi && !modifiers.shift && clicked.submodule_worktree_only() {
+                    this.toggle_git_submodule(&clicked, cx);
                 } else if !multi && !modifiers.shift {
                     this.open_git_sidebar_file_diff(clicked.relative.clone(), clicked.area, cx);
                 }
                 cx.notify();
             }));
         self.git_row_interactions(row, item, name, path, folder, depth, selected, list, cx)
+            .into_any_element()
+    }
+
+    /// Files of an expanded submodule open their diff and nothing else: the
+    /// parent repository cannot stage or discard them.
+    fn render_git_submodule_file(
+        &self, index: usize, change: GitChangeRow, depth: usize, list: &GitChangesList, cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let generation = self.workspace_generation;
+        let path_label = change.relative.to_string_lossy().replace('\\', "/");
+        let name = change.relative.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let (letter, color) = status_letter(change.label);
+        let tooltip = path_label.clone();
+        div().id(("git-submodule-file", index)).aria_label(path_label.clone())
+            .w_full().min_w_0().h(px(ROW_HEIGHT)).pr_2().pl(px(8.0 + depth as f32 * INDENT))
+            .flex().items_center().gap(px(6.0)).rounded_sm().text_xs().text_color(rgb(MUTED)).cursor_pointer()
+            .hover(|style| style.bg(rgb(ELEVATED)))
+            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx))
+            .child(div().w(px(16.0)).flex_shrink_0())
+            .child(explorer_file_icon_element(&name, false, false, 15.0, MUTED))
+            .child(div().flex_1().min_w_0().truncate().child(highlighted_name(path_label, &list.filter)))
+            .child(div().w(px(12.0)).flex_shrink_0().flex().justify_center().text_color(rgb(color)).child(letter))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if this.workspace_generation == generation && change.area != GitChangeArea::Conflicts {
+                    this.open_git_sidebar_file_diff(change.relative.clone(), change.area, cx);
+                }
+            }))
+            .into_any_element()
+    }
+
+    fn render_git_submodule_note(&self, index: usize, message: &'static str, detail: Option<String>, depth: usize) -> gpui::AnyElement {
+        div().id(("git-submodule-note", index)).w_full().min_w_0().h(px(ROW_HEIGHT)).pr_2()
+            .pl(px(8.0 + depth as f32 * INDENT + 22.0)).flex().items_center().text_xs().text_color(rgb(FAINT))
+            .when_some(detail, |row, detail| row.tooltip(move |window, cx|
+                gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window, cx)))
+            .child(div().min_w_0().truncate().child(tr(self.settings_menu_locale, message)))
             .into_any_element()
     }
 
@@ -483,15 +540,15 @@ impl Workbench {
                 .item(menu_entry(locale, "Cut", UiIcon::Cut, idle, with_view(|view, folder, _, cx|
                     view.set_git_file_clipboard(Some(GitSidebarSelectionItem::Folder(folder)), ExplorerClipboardMode::Cut, cx))))
                 .item(menu_entry(locale, "Paste into Selected Folder", UiIcon::Paste, idle, with_view(|view, folder, _, cx| {
-                    let target = view.model.root().join(folder.1);
+                    let target = view.git_root().join(folder.1);
                     view.paste_files_at(Some(target), cx);
                 })))
-                .item(menu_entry(locale, "Copy Relative Path", UiIcon::Link, true, with_view(|_, folder, _, cx|
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(folder.1.to_string_lossy().into_owned())))))
+                .item(menu_entry(locale, "Copy Relative Path", UiIcon::Link, true, with_view(|view, folder, _, cx|
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(view.git_workspace_path(&folder.1).to_string_lossy().into_owned())))))
                 .separator()
                 .item(menu_entry(locale, "Reveal in Explorer", UiIcon::Files, true, with_view(|view, folder, window, cx| {
                     let generation = view.workspace_generation;
-                    view.reveal_git_item_in_explorer(folder.1, true, generation, window, cx);
+                    view.reveal_git_item_in_explorer(view.git_workspace_path(&folder.1), true, generation, window, cx);
                 })))
                 .item(menu_entry(locale, "Add to .gitignore", UiIcon::File, idle, with_view(|view, folder, _, cx|
                     view.add_git_path_to_gitignore(folder.1, true, cx))));
@@ -537,13 +594,14 @@ impl Workbench {
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         move |mut menu, window, cx| {
             let Some(entity) = owner.upgrade() else { return menu; };
-            let (locale, idle, shared_editor, rows) = {
+            let (locale, idle, shared_editor, rows, workspace_path) = {
                 let view = entity.read(cx);
                 (
                     view.settings_menu_locale,
                     !view.git_action_busy,
                     view.settings_extra_values.contains_key("editor.externalEditor"),
                     view.git_rows_for_action(&row, cx),
+                    view.git_workspace_path(&row.relative),
                 )
             };
             let actions = change_actions(&rows);
@@ -580,7 +638,7 @@ impl Workbench {
             if exists {
                 menu = menu.item(entry("Open with Default Application", UiIcon::External, true, GitChangeMenuAction::OpenDefault));
                 menu = Self::append_selected_external_editor_items(
-                    menu, &owner, SelectedExternalEditorTarget::GitChange(row.clone()), generation, locale, window, cx,
+                    menu, &owner, SelectedExternalEditorTarget::GitChange { relative: workspace_path, row: row.clone() }, generation, locale, window, cx,
                 );
                 if !shared_editor {
                     // Older Hosts have no named editor; keep their own opener.
@@ -630,7 +688,7 @@ impl Workbench {
     }
 
     pub(super) fn add_git_path_to_gitignore(&mut self, relative: PathBuf, is_directory: bool, cx: &mut Context<Self>) {
-        let root = self.model.root().to_path_buf();
+        let root = self.git_root().to_path_buf();
         let generation = self.workspace_generation;
         cx.spawn(async move |view, cx| {
             let result = cx.background_spawn(async move {

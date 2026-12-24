@@ -126,6 +126,7 @@ fn snapshot(
                 relative: PathBuf::from(format!("file-{index}.txt")),
                 label: "M",
                 status: *status,
+                ..GitChange::new(PathBuf::new(), git2::Status::CURRENT)
             })
             .collect(),
         truncated,

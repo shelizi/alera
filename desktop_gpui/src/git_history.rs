@@ -213,6 +213,9 @@ pub struct GitHistorySnapshot {
     /// target was deleted or this history perspective is not all branches.
     pub merged_target_oid: Option<String>,
     pub tracking: Option<GitGraphTracking>,
+    /// Tip of the branch or tag this graph was narrowed to, unless it is the
+    /// checked-out branch or its upstream.
+    pub selected_tip: Option<String>,
     pub(crate) revision_order: Option<Arc<HistoryRevisionOrder>>,
     /// True when the background page expansion reused an exact validated walk order.
     pub revision_order_reused: bool,
@@ -249,6 +252,9 @@ pub struct GitHistoryOptions {
     /// by Native. Paths never become shell arguments or Git revspecs.
     pub file_path: Option<String>,
     pub git_diff_root: Option<String>,
+    /// Repository Source Control works on. A graph of the same repository also
+    /// shows its working tree and tracking rows.
+    pub selected_repository: Option<String>,
     /// Explicit background search across reachable history; ordinary typing
     /// in the Graph box continues to filter only loaded rows.
     pub search_query: Option<String>,
@@ -291,7 +297,7 @@ impl GitHistoryOptions {
     /// Working-tree and tracking decorations belong only to the current
     /// branch's unfiltered history, never a tag, foreign or nested scope.
     pub fn shows_current_worktree(&self, branch:&str, filter:&str) -> bool {
-        self.git_diff_root.is_none() && self.file_path.is_none() && self.search_query.is_none()
+        self.git_diff_root == self.selected_repository && self.file_path.is_none() && self.search_query.is_none()
             && filter.trim().is_empty()
             && (!self.favorites_only || self.favorites.iter().any(|name|name==branch))
             && self.selected_ref.as_deref().is_none_or(|name|name==branch || name.strip_prefix("refs/heads/")==Some(branch))
@@ -696,8 +702,10 @@ impl GitHistorySnapshot {
         let (repo, filter) = history_repo_and_path_filter(workspace, options)?;
         let repository_relative_root=dunce::canonicalize(workspace).ok().and_then(|root|{
             let workdir=dunce::canonicalize(repo.workdir()?).ok()?;
+            // A workspace in a subfolder belongs to the checkout around it.
+            if root.starts_with(&workdir){return Some(None);}
             let relative=workdir.strip_prefix(root).ok()?;
-            if relative.as_os_str().is_empty(){Some(None)}else{Some(Some(relative.to_str()?.replace('\\',"/")))}
+            Some(Some(relative.to_str()?.replace('\\',"/")))
         });
         let favorites=options.favorites_for_repository(&repository_relative_root);
         check_cancelled(&cancelled)?;
@@ -1104,7 +1112,17 @@ impl GitHistorySnapshot {
         remotes.sort();
         let tracking=if options.shows_current_worktree(&current,""){local_graph_tracking(&repo)}else{None};
         check_cancelled(&cancelled)?;
+        let selected_tip = options.selected_ref.as_deref().and_then(|selected| {
+            if let Some(name) = selected.strip_prefix("refs/tags/") {
+                return tags.iter().find(|tag| tag.name == name).map(|tag| tag.oid.clone());
+            }
+            branches.iter().find(|branch| {
+                let full = format!("refs/{}/{}", if branch.remote { "remotes" } else { "heads" }, branch.name);
+                full == selected || branch.name == selected
+            }).filter(|branch| !branch.current).map(|branch| branch.oid.clone())
+        });
         Ok((Self {
+            selected_tip,
             current,
             repository_relative_root,
             branches,

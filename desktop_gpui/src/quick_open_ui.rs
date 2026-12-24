@@ -331,11 +331,11 @@ impl QuickOpenInput {
     }
 
     /// Classic Source Control edits multiline commit messages directly.
-    /// The Git service rejects messages over 4096 bytes, so cap at entry.
+    /// The Git service rejects messages over 64 KiB, so cap at entry.
     pub fn git_commit_message(cx: &mut Context<Self>) -> Self {
         let mut input = Self::with_placeholder("Message", cx);
         input.multiline_mode = true;
-        input.max_input_bytes = 4096;
+        input.max_input_bytes = alera_gpui_desktop::git_actions::MAX_COMMIT_MESSAGE_BYTES;
         input
     }
 

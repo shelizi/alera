@@ -22,11 +22,15 @@ pub fn load_line_stats(workspace: &Path) -> Result<GitLineStatsMap, String> {
     let head = repo.head().ok().and_then(|head| head.peel_to_tree().ok());
     let mut options = git2::DiffOptions::new();
     options.context_lines(0).max_size(MAX_FILE_BYTES);
-    let staged = repo.diff_tree_to_index(head.as_ref(), None, Some(&mut options))
+    let mut staged = repo.diff_tree_to_index(head.as_ref(), None, Some(&mut options))
         .map_err(|error| error.to_string())?;
+    staged.find_similar(None).map_err(|error| error.to_string())?;
     collect(&staged, |_| GitChangeArea::Staged, &mut stats)?;
     options.include_untracked(true).recurse_untracked_dirs(true).show_untracked_content(true);
-    let working = repo.diff_index_to_workdir(None, Some(&mut options)).map_err(|error| error.to_string())?;
+    let mut working = repo.diff_index_to_workdir(None, Some(&mut options)).map_err(|error| error.to_string())?;
+    let mut similar = git2::DiffFindOptions::new();
+    similar.renames(true).for_untracked(true);
+    working.find_similar(Some(&mut similar)).map_err(|error| error.to_string())?;
     collect(&working, |status| match status {
         git2::Delta::Untracked => GitChangeArea::Untracked,
         _ => GitChangeArea::Changes,

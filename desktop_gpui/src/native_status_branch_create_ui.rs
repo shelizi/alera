@@ -11,15 +11,14 @@ impl Workbench {
     fn status_create_branch_snapshot(
         &self,
     ) -> Option<&alera_gpui_desktop::git_inspect::GitSnapshot> {
-        if self.scoped_git.active()
-            || self.git_action_busy
+        if self.git_action_busy
             || self.git_loading
             || !self.git_metadata_queue.ready()
         {
             return None;
         }
         self.git_snapshot.as_ref().filter(|snapshot| {
-            snapshot.has_head_commit && snapshot.repository_root.as_path() == self.model.root()
+            snapshot.has_head_commit && snapshot.repository_root.as_path() == self.git_root()
         })
     }
 

@@ -241,7 +241,6 @@ impl Workbench {
                                 return None;
                             }
                             let paging = view.git_file_diff_paging.as_ref()?;
-                            if !view.git_file_diff_route_is_current(paging) { return None; }
                             let page = paging.previous_starts.len() + 1;
                             let can_previous =
                                 !view.git_diff_loading && !paging.previous_starts.is_empty();
@@ -1039,8 +1038,6 @@ mod git_preview_tests {
             area: Some(GitChangeArea::Changes),
         };
         let mut paging = GitFileDiffPaging {
-            scoped: None,
-            scoped_all_changes: None,
             relative: "src/dirty.rs".into(),
             area: Some(GitChangeArea::Changes),
             source_ticket: 7,
@@ -1088,8 +1085,6 @@ mod git_preview_tests {
             area: Some(GitChangeArea::Staged),
         };
         let mut paging = GitFileDiffPaging {
-            scoped: None,
-            scoped_all_changes: None,
             relative: "same.txt".into(),
             area: Some(GitChangeArea::Staged),
             source_ticket: 9,

@@ -937,7 +937,8 @@ fn range_scope_selects_nested_repo_and_refuses_ancestor_or_escape() {
     let _nested_repo = Repository::init(&nested).unwrap();
     assert_eq!(range_comparison_root(dir.path(), None).unwrap(), dunce::canonicalize(dir.path()).unwrap());
     assert_eq!(range_comparison_root(dir.path(), Some("nested/src")).unwrap(), dunce::canonicalize(&nested).unwrap());
-    assert!(range_comparison_root(&nested.join("src"), None).is_err());
+    assert_eq!(range_comparison_root(&nested.join("src"), None).unwrap(), dunce::canonicalize(&nested).unwrap());
+    assert!(range_comparison_root(&nested.join("src"), Some("../")).is_err());
     assert!(range_comparison_root(dir.path(), Some("../")).is_err());
 }
 

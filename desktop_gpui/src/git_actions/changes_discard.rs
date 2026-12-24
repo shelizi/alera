@@ -19,8 +19,16 @@ impl GitActions {
         }
         let untracked = self.discardable_untracked(untracked)?;
         let mut count = 0;
-        if !tracked.is_empty() {
-            count += self.discard_unstaged_tracked(tracked)?;
+        let index = self.repo.index().map_err(|error| error.to_string())?;
+        let (submodules, files): (Vec<_>, Vec<_>) = tracked.iter().cloned()
+            .partition(|path| path.components().all(|part| matches!(part, std::path::Component::Normal(_)))
+                && index.get_path(path, 0).is_some_and(|entry| entry.mode & 0o170000 == 0o160000));
+        for path in &submodules {
+            crate::git_submodules::reset_submodule_to_index(&self.repo, path)?;
+            count += 1;
+        }
+        if !files.is_empty() {
+            count += self.discard_unstaged_tracked(&files)?;
         }
         for path in &untracked {
             send_file_to_os_trash(&self.root.join(path)).map_err(|error| {

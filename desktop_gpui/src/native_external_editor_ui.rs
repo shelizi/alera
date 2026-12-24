@@ -13,14 +13,8 @@ use alera_gpui_desktop::git_external_open::{
 pub(super) enum SelectedExternalEditorTarget {
     File(PathBuf),
     Directory(PathBuf),
-    GitChange(alera_gpui_desktop::git_inspect::GitChangeRow),
-    ScopedGitChange {
-        scope: alera_gpui_desktop::git_inspect::GitSourceControlScope,
-        row: alera_gpui_desktop::git_inspect::GitChangeRow,
-        relative: PathBuf,
-        ticket: u64,
-        filter_revision: u64,
-    },
+    /// `relative` names the file in the workspace, `row` in its repository.
+    GitChange { row: alera_gpui_desktop::git_inspect::GitChangeRow, relative: PathBuf },
     EditorTab {
         identity: WorkbenchTabIdentity,
         pane: PaneSlot,
@@ -38,8 +32,7 @@ impl SelectedExternalEditorTarget {
     pub(super) fn relative(&self) -> &Path {
         match self {
             Self::File(path) | Self::Directory(path) => path,
-            Self::GitChange(row) => &row.relative,
-            Self::ScopedGitChange { relative, .. }
+            Self::GitChange { relative, .. }
             | Self::EditorTab { relative, .. }
             | Self::QuickOpen { relative, .. } => relative,
         }
@@ -54,8 +47,8 @@ impl SelectedExternalEditorTarget {
             return false;
         }
         match self {
-            Self::GitChange(row) => {
-                if view.scoped_git.active() {
+            Self::GitChange { row, relative } => {
+                if view.git_workspace_path(&row.relative) != *relative {
                     return false;
                 }
                 let mut options = view.git_sidebar_options.clone();
@@ -65,9 +58,6 @@ impl SelectedExternalEditorTarget {
                         .visible_files()
                         .contains(row)
                 })
-            }
-            Self::ScopedGitChange { scope, row, relative, ticket, filter_revision } => {
-                view.scoped_git.external_row_is_current(scope, row, relative, *ticket, *filter_revision)
             }
             Self::EditorTab { identity, pane, relative, generation } => {
                 view.mixed_tab_menu_target_is_current(identity, *pane, *generation, cx)
@@ -939,11 +929,6 @@ impl Workbench {
                             external::prepare_selected_local_external_directory(
                                 &launch_root, target.relative(), &selected, &local,
                             ).map(PreparedLocalExternalOpen::Directory)
-                        }
-                        LocalExternalOpenRequest::Selected(SelectedExternalEditorTarget::ScopedGitChange { scope, row, .. }) => {
-                            external::prepare_selected_scoped_external_file(
-                                &launch_root, &scope, &row.relative, &selected, &local,
-                            ).map(PreparedLocalExternalOpen::Files)
                         }
                         LocalExternalOpenRequest::Selected(target) => {
                             external::prepare_selected_local_external_file(

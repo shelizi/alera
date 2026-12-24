@@ -39,10 +39,12 @@ impl GraphCommitView for GraphCommit {
     fn parents(&self) -> &[String] { &self.parents }
 }
 
-/// Reserved palette IDs of the checked-out branch and its upstream. All other
+/// Reserved palette IDs of the checked-out branch, its upstream and a branch
+/// the graph was narrowed to. All other
 /// lanes rotate through the remaining colors.
 pub const CURRENT_LANE_COLOR: u32 = u32::MAX;
 pub const UPSTREAM_LANE_COLOR: u32 = u32::MAX - 1;
+pub const SELECTED_LANE_COLOR: u32 = u32::MAX - 2;
 /// Branch tips, by commit ID, whose line keeps a reserved color.
 pub type LaneTints = HashMap<String, u32>;
 

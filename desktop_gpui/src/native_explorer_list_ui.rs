@@ -22,6 +22,8 @@ struct ExplorerRowItem {
     is_directory: bool,
     expanded: bool,
     depth: usize,
+    is_symlink: bool,
+    has_children: bool,
 }
 
 /// Everything the lazy row renderer needs, captured once per frame.
@@ -73,13 +75,16 @@ impl Workbench {
         let item_at = move |list: &ExplorerListContext, index: usize| match &rows {
             ExplorerListRows::Filter(hits) => hits.get(index).map(|hit| ExplorerRowItem {
                 path: hit.path.clone(), is_directory: hit.is_directory, expanded: false, depth: 0,
+                is_symlink: false, has_children: true,
             }),
             ExplorerListRows::Tree(rows) => rows.get(index).map(|row| ExplorerRowItem {
                 path: list.root.join(&row.relative_path), is_directory: row.is_directory,
                 expanded: row.expanded, depth: row.depth,
+                is_symlink: row.is_symlink, has_children: row.has_children,
             }),
             ExplorerListRows::Flat(entries) => entries.get(index).map(|entry| ExplorerRowItem {
                 path: entry.path.clone(), is_directory: entry.is_directory, expanded: false, depth: 0,
+                is_symlink: false, has_children: true,
             }),
         };
         gpui::uniform_list(id, count, cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
@@ -97,7 +102,7 @@ impl Workbench {
     ) -> gpui::AnyElement {
         let locale = self.settings_menu_locale;
         let generation = list.generation;
-        let ExplorerRowItem { path, is_directory, expanded, depth } = item;
+        let ExplorerRowItem { path, is_directory, expanded, depth, is_symlink, has_children } = item;
         let filtering = !list.filter.is_empty();
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let relative = path.strip_prefix(&list.root).unwrap_or(&path).to_path_buf();
@@ -105,7 +110,7 @@ impl Workbench {
         let selected = list.selection.contains(&path);
         let color = if selected { TEXT } else { MUTED };
         let is_source_root = is_directory
-            && self.scoped_git.scope.as_ref().is_some_and(|scope| scope.repository_root() == path.as_path());
+            && self.is_source_control_root(&path);
 
         let drag = ExplorerDragBatch::for_row(&list.root, generation, &path, &list.drag_paths);
         let caption = if drag.len() > 1 {
@@ -124,7 +129,7 @@ impl Workbench {
             div().flex_1().min_w_0().truncate().child(name.clone())
         };
         let expander = div().w(px(EXPANDER)).h(px(EXPANDER)).flex_shrink_0().flex().items_center().justify_center()
-            .when(is_directory, |slot| slot.child(crate::native_ui_icons::icon(
+            .when(is_directory && has_children, |slot| slot.child(crate::native_ui_icons::icon(
                 if expanded { UiIcon::ChevronDown } else { UiIcon::ChevronRight }, 16.0, MUTED)));
 
         let tooltip_path = path.clone();
@@ -143,7 +148,11 @@ impl Workbench {
             .flex().items_center().text_xs().text_color(rgb(color)).cursor_pointer()
             .map(|row| if selected { row.bg(rgb(ELEVATED)) } else { row.hover(|row| row.bg(rgb(TOOLBAR))) })
             .when(!filtering, |row| row.child(expander))
-            .child(explorer_file_icon_element(&name, is_directory, expanded, 15.0, color))
+            .child(if is_symlink {
+                crate::native_ui_icons::icon(UiIcon::Link, 15.0, color).into_any_element()
+            } else {
+                explorer_file_icon_element(&name, is_directory, expanded, 15.0, color).into_any_element()
+            })
             .child(div().w(px(6.0)).flex_shrink_0())
             .child(label)
             .children(list.badges.get(&path).map(|badge| {
@@ -194,10 +203,15 @@ impl Workbench {
     ) {
         self.explorer_context_menu = None;
         let modifiers = event.modifiers();
+        // A link opens the file it points to, only while that is in the workspace.
+        let target = (!is_directory && std::fs::symlink_metadata(path).is_ok_and(|entry| entry.file_type().is_symlink()))
+            .then(|| dunce::canonicalize(path).ok().filter(|target| target.is_file() && target.starts_with(self.model.root())))
+            .flatten();
+        let file = target.as_deref().unwrap_or(path);
         if !is_directory && Self::is_open_beside_modifier(&modifiers) {
             self.explorer_multi_selection.context_target(path);
             self.explorer_selection = Some(path.to_path_buf());
-            self.open_explorer_file_beside(path, window, cx);
+            self.open_explorer_file_beside(file, window, cx);
             return;
         }
         if self.select_explorer_row(path, visible, modifiers.control || modifiers.platform, modifiers.shift, window, cx) {
@@ -206,7 +220,7 @@ impl Workbench {
         if is_directory {
             self.open_explorer_folder(path, cx);
         } else {
-            self.click_explorer_file(path, event.click_count() >= 2, window, cx);
+            self.click_explorer_file(file, event.click_count() >= 2, window, cx);
         }
         cx.notify();
     }

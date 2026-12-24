@@ -505,8 +505,7 @@ impl Workbench {
                     page.start_line,
                     page.previous_starts.len(),
                     page.next_line,
-                    page.scoped_all_changes.is_some()
-                        || page.relative == std::path::Path::new(ALL_CHANGES_PREVIEW_PATH),
+                    page.relative == std::path::Path::new(ALL_CHANGES_PREVIEW_PATH),
                 )?;
                 Some((AiSource::Inline(patch.as_bytes().to_vec()), false, 1))
             }

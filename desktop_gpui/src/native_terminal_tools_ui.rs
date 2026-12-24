@@ -922,7 +922,7 @@ impl Workbench {
                             )),
                         ),
                 );
-                if let Some(dictation)=self.render_local_dictation(ticket,cx){
+                if let Some(dictation)=self.render_local_dictation(native_local_dictation_ui::DictationOwner::Composer(ticket),cx){
                     panel=panel.child(dictation);
                 }
                 if draft.uncertain && draft.pending.is_none() {

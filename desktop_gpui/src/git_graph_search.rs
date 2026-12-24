@@ -404,7 +404,7 @@ mod tests {
             repository_relative_root: Some(None),
             branches, tags, remotes: vec![], commits: vec![],
             truncated: false, scanned_commits: 0, scan_limit_reached: false,
-            merged_branch_refs: vec![], merged_target_oid: None, tracking: None,
+            merged_branch_refs: vec![], merged_target_oid: None, selected_tip: None, tracking: None,
             revision_order: None, revision_order_reused: false,
         });
         for tab in [GitGraphRefTab::All, GitGraphRefTab::Local, GitGraphRefTab::Remote, GitGraphRefTab::Tags] {
@@ -478,7 +478,7 @@ mod tests {
             current: local.name.clone(), repository_relative_root: Some(None),
             branches: vec![remote.clone(), local.clone()], tags: vec![tagged.clone(), duplicate],
             remotes: vec![], commits: vec![], truncated: false, scanned_commits: 0,
-            scan_limit_reached: false, merged_branch_refs: vec![], merged_target_oid: None,
+            scan_limit_reached: false, merged_branch_refs: vec![], merged_target_oid: None, selected_tip: None,
             tracking: None, revision_order: None, revision_order_reused: false,
         });
         let lookup = GitRefLookup::new(&history);

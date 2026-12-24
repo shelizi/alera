@@ -79,6 +79,16 @@ pub enum GitSidebarEntry {
         change: GitChangeRow,
         depth: usize,
     },
+    /// A read-only file of an expanded submodule, named from the parent.
+    SubmoduleFile {
+        change: GitChangeRow,
+        depth: usize,
+    },
+    SubmoduleNote {
+        message: &'static str,
+        detail: Option<String>,
+        depth: usize,
+    },
 }
 
 impl GitSidebarEntry {
@@ -114,11 +124,13 @@ pub struct GitChangeActions {
 pub struct GitDiscardSelection {
     pub tracked: Vec<PathBuf>,
     pub untracked: Vec<PathBuf>,
+    /// Renamed files, which appear in both lists.
+    pub renamed: usize,
 }
 
 impl GitDiscardSelection {
     pub fn len(&self) -> usize {
-        self.tracked.len() + self.untracked.len()
+        self.tracked.len() + self.untracked.len() - self.renamed
     }
 
     pub fn is_empty(&self) -> bool {
@@ -129,11 +141,21 @@ impl GitDiscardSelection {
 pub fn change_actions<'a>(rows: impl IntoIterator<Item = &'a GitChangeRow>) -> GitChangeActions {
     let mut actions = GitChangeActions::default();
     for row in rows {
-        if row.area.can_stage() {
-            actions.stage.push(row.relative.clone());
+        if row.can_stage() {
+            actions.stage.extend(row.previous.iter().chain([&row.relative]).cloned());
         }
         if row.area.can_unstage() {
-            actions.unstage.push(row.relative.clone());
+            actions.unstage.extend(row.previous.iter().chain([&row.relative]).cloned());
+        }
+        if !row.can_discard() {
+            continue;
+        }
+        if let (GitChangeArea::Changes, Some(previous)) = (row.area, &row.previous) {
+            // The old file comes back and the new name goes away.
+            actions.discard.tracked.push(previous.clone());
+            actions.discard.untracked.push(row.relative.clone());
+            actions.discard.renamed += 1;
+            continue;
         }
         match row.area {
             GitChangeArea::Changes => actions.discard.tracked.push(row.relative.clone()),
@@ -212,7 +234,7 @@ impl GitSidebarLayout {
                 GitSidebarEntry::File { change, .. } => {
                     Some(GitSidebarSelectionItem::File(change.clone()))
                 }
-                GitSidebarEntry::Section { .. } => None,
+                _ => None,
             })
             .collect()
     }
@@ -256,7 +278,8 @@ fn belongs(change: &GitChangeRow, section: SectionKey) -> bool {
 }
 
 fn matches_filter(change: &GitChangeRow, filter: &str) -> bool {
-    filter.is_empty() || filter_match_ranges(&change.relative.to_string_lossy().replace('\\', "/"), filter).is_some()
+    filter.is_empty() || [Some(&change.relative), change.previous.as_ref()].into_iter().flatten()
+        .any(|path| filter_match_ranges(&path.to_string_lossy().replace('\\', "/"), filter).is_some())
 }
 
 fn ancestor_folders(path: &Path) -> Vec<PathBuf> {
@@ -374,6 +397,8 @@ mod tests {
             area,
             relative: PathBuf::from(path),
             label: "M",
+            previous: None,
+            submodule: None,
         }
     }
 

@@ -301,6 +301,7 @@ impl Workbench {
     fn current_git_branch(&self) -> Option<&str> {
         self.git_snapshot
             .as_ref()
+            .filter(|_| self.git_scope().is_none())
             .map(|snapshot| snapshot.branch.as_str())
             .filter(|name| !name.is_empty() && *name != "HEAD")
             .or_else(|| {

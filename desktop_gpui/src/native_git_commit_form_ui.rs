@@ -42,7 +42,7 @@ impl SourceControlMenuState {
             has_upstream: snapshot.upstream_configured,
             can_publish: !snapshot.upstream_configured && snapshot.has_head_commit
                 && !snapshot.branch.is_empty() && snapshot.branch != "HEAD" && !snapshot.branch.starts_with('('),
-            can_stage: rows.iter().any(|row| row.area.can_stage()),
+            can_stage: rows.iter().any(|row| row.can_stage()),
             can_discard: any(GitChangeArea::Changes) || any(GitChangeArea::Untracked),
             can_stash: any(GitChangeArea::Changes) || any(GitChangeArea::Staged),
             has_stashes: snapshot.has_stashes,
@@ -234,6 +234,7 @@ impl Workbench {
                             .child(gpui_kit::component::spinner::Spinner::new().small())
                             .child(tr(locale, "Generating with AI")))
                 )))
+            .children(self.render_local_dictation(native_local_dictation_ui::DictationOwner::CommitMessage, cx))
             .child(self.render_git_primary_button(rows, cx))
             .children(self.git_repository_summary().map(|summary| {
                 let detail = summary.clone();
@@ -362,7 +363,7 @@ impl Workbench {
         if self.git_action_busy || window.has_active_dialog(cx) {
             return;
         }
-        let message = match GitActions::open(self.model.root()).and_then(|git| git.head_message()) {
+        let message = match GitActions::open(self.git_root()).and_then(|git| git.head_message()) {
             Ok(message) => message,
             Err(error) => {
                 self.git_action_status = format!("Git operation refused: {error}");
@@ -396,7 +397,7 @@ impl Workbench {
     }
 
     fn amend_git_head(&mut self, message: String, cx: &mut Context<Self>) {
-        match GitActions::open(self.model.root()).and_then(|git| git.preview_amend_commit(&message)) {
+        match GitActions::open(self.git_root()).and_then(|git| git.preview_amend_commit(&message)) {
             Ok(plan) => self.run_git_action(GitUiAction::Amend(plan), cx),
             Err(error) => {
                 self.git_action_status = format!("Git operation refused: {error}");

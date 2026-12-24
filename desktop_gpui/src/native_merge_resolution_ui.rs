@@ -466,7 +466,7 @@ impl Workbench {
             cx.notify();
             return;
         }
-        let root = self.model.root().to_path_buf();
+        let root = self.git_root().to_path_buf();
         let generation = self.workspace_generation;
         self.git_action_request = self.git_action_request.wrapping_add(1);
         let ticket = self.git_action_request;
@@ -532,7 +532,7 @@ impl Workbench {
             cx.notify();
             return;
         }
-        let root = self.model.root().to_path_buf();
+        let root = self.git_root().to_path_buf();
         let generation = self.workspace_generation;
         self.git_action_request = self.git_action_request.wrapping_add(1);
         let ticket = self.git_action_request;
@@ -576,7 +576,7 @@ impl Workbench {
             return;
         }
         let locale = self.settings_menu_locale;
-        let root = self.model.root().to_path_buf();
+        let root = self.git_root().to_path_buf();
         let generation = self.workspace_generation;
         self.git_action_request = self.git_action_request.wrapping_add(1);
         let ticket = self.git_action_request;
@@ -620,7 +620,7 @@ impl Workbench {
             return;
         }
         let locale = self.settings_menu_locale;
-        let root = self.model.root().to_path_buf();
+        let root = self.git_root().to_path_buf();
         let generation = self.workspace_generation;
         let armed = Rc::new(Cell::new(true));
         let manual_editor = cx.new(|cx| {

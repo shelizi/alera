@@ -826,7 +826,7 @@ impl Workbench {
         self.git_file_compare_ticket = self.git_file_compare_ticket.wrapping_add(1);
         let ticket = self.git_file_compare_ticket;
         let generation = self.workspace_generation;
-        let root = self.model.root().to_path_buf();
+        let (root, relative) = self.git_file_owner(&relative);
         let label = branch.clone().unwrap_or_else(|| "HEAD".to_owned());
         self.git_file_compare_result = None;
         self.git_file_compare_split = true;
@@ -949,7 +949,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if window.has_active_dialog(cx) { return; }
-        let branches = match list_local_git_branches(self.model.root()) {
+        let branches = match list_local_git_branches(&self.git_file_owner(&relative).0) {
             Ok(branches) => branches,
             Err(error) => {
                 self.model

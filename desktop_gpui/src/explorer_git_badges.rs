@@ -157,6 +157,7 @@ mod tests {
                     )),
                     label: labels[(index / 6) % labels.len()],
                     status: git2::Status::WT_MODIFIED,
+                    ..GitChange::new(PathBuf::new(), git2::Status::CURRENT)
                 })
                 .collect(),
         }
@@ -186,6 +187,7 @@ mod tests {
                 relative: PathBuf::from(relative),
                 label,
                 status: git2::Status::WT_MODIFIED,
+                ..GitChange::new(PathBuf::new(), git2::Status::CURRENT)
             });
         }
         for reversed in [false, true] {
@@ -261,21 +263,25 @@ mod tests {
                     relative: PathBuf::from("src/new.rs"),
                     label: "?",
                     status: git2::Status::WT_NEW,
+                    ..GitChange::new(PathBuf::new(), git2::Status::CURRENT)
                 },
                 GitChange {
                     relative: PathBuf::from("src/modified.rs"),
                     label: "M",
                     status: git2::Status::WT_MODIFIED,
+                    ..GitChange::new(PathBuf::new(), git2::Status::CURRENT)
                 },
                 GitChange {
                     relative: PathBuf::from("src/deleted.rs"),
                     label: "D",
                     status: git2::Status::WT_DELETED,
+                    ..GitChange::new(PathBuf::new(), git2::Status::CURRENT)
                 },
                 GitChange {
                     relative: PathBuf::from("docs/readme.md"),
                     label: "A",
                     status: git2::Status::INDEX_NEW,
+                    ..GitChange::new(PathBuf::new(), git2::Status::CURRENT)
                 },
             ],
         };
@@ -320,16 +326,19 @@ mod tests {
                     relative: PathBuf::from("../outside"),
                     label: "M",
                     status: git2::Status::WT_MODIFIED,
+                    ..GitChange::new(PathBuf::new(), git2::Status::CURRENT)
                 },
                 GitChange {
                     relative: PathBuf::from("safe"),
                     label: "?",
                     status: git2::Status::WT_NEW,
+                    ..GitChange::new(PathBuf::new(), git2::Status::CURRENT)
                 },
                 GitChange {
                     relative: PathBuf::from("clean"),
                     label: "·",
                     status: git2::Status::CURRENT,
+                    ..GitChange::new(PathBuf::new(), git2::Status::CURRENT)
                 },
             ],
         };

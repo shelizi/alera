@@ -65,8 +65,8 @@ impl SidebarGitHistory {
     }
 }
 
-fn sidebar_history_options(favorites: Vec<String>) -> GitHistoryOptions {
-    GitHistoryOptions { max_commits: SIDEBAR_COMMITS, favorites, ..Default::default() }
+fn sidebar_history_options(favorites: Vec<String>, repository: Option<String>) -> GitHistoryOptions {
+    GitHistoryOptions { max_commits: SIDEBAR_COMMITS, favorites, git_diff_root: repository.clone(), selected_repository: repository, ..Default::default() }
 }
 
 impl Workbench {
@@ -76,7 +76,7 @@ impl Workbench {
     }
 
     pub(super) fn graph_scope(&self, request: u64) -> Option<String> {
-        if is_sidebar_request(request) { None } else { self.git_history_options.git_diff_root.clone() }
+        if is_sidebar_request(request) { self.git_scope() } else { self.git_history_options.git_diff_root.clone() }
     }
 
     /// Whether actions prepared for this request may still run. The panel
@@ -127,8 +127,9 @@ impl Workbench {
         if !self.git_history_sidebar_open { return; }
         let root = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
-        let options = sidebar_history_options(self.git_history_options.favorites.clone());
-        self.git_sidebar_commit_inspector.prepare_refresh(generation, None);
+        let scope = self.git_scope();
+        let options = sidebar_history_options(self.git_history_options.favorites.clone(), scope.clone());
+        self.git_sidebar_commit_inspector.prepare_refresh(generation, scope.as_deref());
         let state = &mut self.git_sidebar_history;
         state.cancel.store(true, Ordering::Release);
         state.cancel = Arc::new(AtomicBool::new(false));
@@ -158,7 +159,7 @@ impl Workbench {
                         let same_repository = history.repository_relative_root.is_some() && state.history.as_ref()
                             .is_none_or(|previous| previous.repository_relative_root == history.repository_relative_root);
                         view.git_sidebar_commit_inspector.reconcile_history(
-                            generation, request, None, history.commits.iter().map(|row| row.oid.as_str()), same_repository,
+                            generation, request, scope.as_deref(), history.commits.iter().map(|row| row.oid.as_str()), same_repository,
                         );
                         state.error = None;
                         state.graph = Some((graph, projection));
@@ -288,7 +289,7 @@ mod tests {
 
     #[test]
     fn panel_shows_the_checked_out_branch_only() {
-        let options = sidebar_history_options(vec!["main".into()]);
+        let options = sidebar_history_options(vec!["main".into()], None);
         assert!(!options.all_branches && !options.favorites_only);
         assert!(options.selected_ref.is_none() && options.file_path.is_none() && options.git_diff_root.is_none());
         assert_eq!(options.max_commits, 50);

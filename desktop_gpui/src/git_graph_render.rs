@@ -2,7 +2,7 @@
 //! Build topology once per history snapshot, then draw only visible rows.
 //! Searching retains full-history lane positions to avoid fabricated edges.
 
-use crate::git_graph_layout::{layout_git_graph_for_render_incremental, GraphCommitView, GraphLaneRow, GraphLayoutContinuation, GraphLayoutError, LaneTints, CURRENT_LANE_COLOR, UPSTREAM_LANE_COLOR};
+use crate::git_graph_layout::{layout_git_graph_for_render_incremental, GraphCommitView, GraphLaneRow, GraphLayoutContinuation, GraphLayoutError, LaneTints, CURRENT_LANE_COLOR, SELECTED_LANE_COLOR, UPSTREAM_LANE_COLOR};
 use crate::git_graph_search::{GitGraphSearch,NormalizedCommitSearch};
 use crate::git_history::{
     GitCommitRow, GitHistorySnapshot, GitMergedBranchVisibility, GitGraphBoundary, MAX_HISTORY_PAGE,
@@ -336,9 +336,11 @@ pub fn loaded_git_graph_text<'a>(
     Some(text)
 }
 
-/// Classic paints the checked-out branch green and its upstream blue.
+/// Classic paints the checked-out branch green, its upstream blue and a branch
+/// chosen in the graph amber.
 fn lane_tints(history: &GitHistorySnapshot) -> LaneTints {
     let mut tints = LaneTints::new();
+    if let Some(tip) = &history.selected_tip { tints.insert(tip.clone(), SELECTED_LANE_COLOR); }
     if let Some(tracking) = &history.tracking { tints.insert(tracking.upstream_oid.clone(), UPSTREAM_LANE_COLOR); }
     if let Some(head) = history.branches.iter().find(|branch| branch.current && !branch.remote) {
         tints.insert(head.oid.clone(), CURRENT_LANE_COLOR);
@@ -558,6 +560,7 @@ mod tests {
             scan_limit_reached: false,
             merged_branch_refs: vec![],
             merged_target_oid: None,
+            selected_tip: None,
             tracking: None,
             revision_order: None,
             revision_order_reused: false,

@@ -7,7 +7,8 @@ use native_action_dialog_ui::{
     git_dialog_file_source_matches, git_patch_line_color, parse_git_diff_rows, GitDialogFileSource,
 };
 
-const MAX_CENTER_DIFF_SOURCE_BYTES: usize = 32 * 1024 + 128;
+/// All Changes is the largest text this view shows.
+const MAX_CENTER_DIFF_SOURCE_BYTES: usize = alera_gpui_desktop::git_inspect::MAX_ALL_CHANGES_BYTES + 1024;
 const MAX_CENTER_DISPLAY_LINE_CHARS: usize = 4096;
 
 #[derive(Clone)]
@@ -158,23 +159,6 @@ fn center_hunk_target(
 }
 
 impl Workbench {
-    pub(super) fn git_file_diff_route_is_current(&self, paging: &GitFileDiffPaging) -> bool {
-        match (&paging.scoped, &paging.scoped_all_changes) {
-            (Some(route), None) => self.scoped_git.diff_route_is_current(route) && !self.git_action_busy,
-            (None, Some(route)) => paging.area.is_none()
-                && paging.relative == std::path::Path::new(ALL_CHANGES_PREVIEW_PATH)
-                && !self.git_action_busy && self.scoped_git.all_changes_route_is_current(route),
-            (None, None) => !self.scoped_git.active(),
-            (Some(_), Some(_)) => false,
-        }
-    }
-
-    pub(super) fn invalidate_scoped_file_diff(&mut self) {
-        if self.git_file_diff_paging.as_ref().is_some_and(|page| page.scoped.is_some() || page.scoped_all_changes.is_some()) {
-            self.invalidate_git_file_diff_projection();
-        }
-    }
-
     pub(super) fn invalidate_git_file_diff_projection(&mut self) {
         if self.git_file_diff_paging.is_some() {
             self.advance_git_diff_request();
@@ -189,9 +173,6 @@ impl Workbench {
 
     pub(super) fn center_git_diff_is_current(&self) -> bool {
         self.center_git_diff_source.as_ref().is_some_and(|source| {
-            if !self.git_file_diff_paging.as_ref().is_some_and(|page| self.git_file_diff_route_is_current(page)) {
-                return false;
-            }
             git_dialog_file_source_matches(
                 self.workspace_generation,
                 self.git_file_diff_paging.as_ref(),
@@ -209,7 +190,7 @@ impl Workbench {
             cx.notify();
             return;
         }
-        let Some(paging) = self.git_file_diff_paging.as_ref().filter(|page| self.git_file_diff_route_is_current(page)) else {
+        let Some(paging) = self.git_file_diff_paging.as_ref() else {
             self.model
                 .set_status("Center Diff is for a current selected Git file, not History/Compare");
             cx.notify();
@@ -285,21 +266,12 @@ impl Workbench {
             source.area.is_none()
                 && source.relative == std::path::Path::new(ALL_CHANGES_PREVIEW_PATH)
         });
-        let scoped = paging.and_then(|page| page.scoped.as_ref());
-        let scoped_all_changes = paging.and_then(|page| page.scoped_all_changes.as_ref());
-        let scoped_path = scoped.and_then(|route| route.scope.to_workspace_relative(&route.row.relative));
         let status = if !valid {
             "Git file or Workspace changed; close this preview and select a file again".to_owned()
         } else if self.git_diff_loading {
             "Reading next read-only Git page…".to_owned()
         } else if all_changes {
-            if let Some(route) = scoped_all_changes {
-                format!("All Changes · {} · bounded 24 KiB read-only preview", route.scope.repository_root().display())
-            } else {
-                "All Changes · current Git index/worktree · bounded 24 KiB read-only preview · no Stage/Commit writes".to_owned()
-            }
-        } else if let Some(route) = scoped {
-            format!("Page {page_index} · {} · 32 KiB/page · read-only", route.scope.repository_root().display())
+            "All Changes · current Git index/worktree · read-only preview · no Stage/Commit writes".to_owned()
         } else {
             format!("Page {page_index} · live Git · 32 KiB/page · no Stage/Commit writes")
         };
@@ -316,14 +288,10 @@ impl Workbench {
         let count = rows.len();
         let open_target = (!all_changes && valid)
             .then(|| {
-                scoped_path.clone().or_else(|| {
-                    self.center_git_diff_source
-                        .as_ref()
-                        .map(|source| source.relative.clone())
-                })
+                self.center_git_diff_source.as_ref().map(|source| source.relative.clone())
             })
             .flatten()
-            .filter(|relative| self.model.root().join(relative).is_file());
+            .filter(|relative| self.git_root().join(relative).is_file());
         let locale = self.settings_menu_locale;
         let (reading_bar, reading_body) = self.center_reading_ui(false,cx);
         let reading_visible = reading_body.is_some();
@@ -354,11 +322,7 @@ impl Workbench {
                             .text_color(rgb(TEXT))
                             .truncate()
                             .child(if all_changes {
-                                if let Some(route) = scoped_all_changes {
-                                    format!("{} · {}", tr(self.settings_menu_locale, "All Changes"), route.scope.repository_root().display())
-                                } else {
-                                    tr(self.settings_menu_locale, "All Changes").to_owned()
-                                }
+                                tr(self.settings_menu_locale, "All Changes")
                             } else {
                                 format!(
                                     "Git Diff · {} · {}",
@@ -366,15 +330,14 @@ impl Workbench {
                                         .as_ref()
                                         .map(|source| source.area.map_or("AUTO", GitChangeArea::title))
                                         .unwrap_or("UNKNOWN"),
-                                    scoped_path.as_ref().map(|path| path.display().to_string()).or_else(||
-                                        self.center_git_diff_source.as_ref()
-                                            .map(|source| source.relative.display().to_string()))
+                                    self.center_git_diff_source.as_ref()
+                                        .map(|source| self.git_workspace_path(&source.relative).display().to_string())
                                         .unwrap_or_default(),
                                 )
                             }),
                     )
                     .when_some(open_target, |header, relative| {
-                        let open_path = self.model.root().join(&relative);
+                        let open_path = self.git_root().join(&relative);
                         let beside_path = open_path.clone();
                         header
                             .child(

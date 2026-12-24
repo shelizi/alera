@@ -149,7 +149,7 @@ impl Workbench {
             cx.notify();
             return;
         };
-        if let (None, GraphOperation::Merge { reference, label }) = (&repository, &operation) {
+        if let (true, GraphOperation::Merge { reference, label }) = (repository == self.git_scope(), &operation) {
             self.start_merge_and_open_conflicts(reference.clone(), label.clone(), head, window, cx);
             return;
         }

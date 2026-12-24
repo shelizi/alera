@@ -93,7 +93,7 @@ impl Workbench {
             let is_file = path.as_ref().is_some_and(|path| path.is_file());
             let is_folder = path.as_ref().is_some_and(|path| path.is_dir());
             let is_source_root = is_folder
-                && view.scoped_git.scope.as_ref().map(|scope| scope.repository_root()) == path.as_deref();
+                && path.as_deref().is_some_and(|path| view.is_source_control_root(path));
             let item = |action: ExplorerMenuAction| {
                 let owner = owner.clone();
                 let path = path.clone();
@@ -147,12 +147,10 @@ impl Workbench {
                                 if view.workspace_generation != generation {
                                     return;
                                 }
-                                let current = view.scoped_git.scope.as_ref()
-                                    .is_some_and(|scope| scope.repository_root() == folder.as_path());
-                                match (is_source_root, current) {
-                                    (true, true) => view.clear_scoped_git_root(cx),
+                                match (is_source_root, view.is_source_control_root(&folder)) {
+                                    (true, true) => view.select_git_repository(None, true, cx),
                                     (true, false) => {}
-                                    (false, _) => view.choose_scoped_git_root(folder.clone(), generation, cx),
+                                    (false, _) => view.choose_git_repository_folder(&folder, cx),
                                 }
                             });
                         }),

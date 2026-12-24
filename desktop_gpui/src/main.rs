@@ -34,7 +34,7 @@ mod native_git_graph_operations_ui;
 mod native_git_ref_menu_ui;
 mod native_git_commit_ops_ui;
 mod native_git_stash_ui;
-mod native_git_scoped_ui;
+mod native_git_repository_ui;
 mod native_git_working_boundary_ui;
 use native_git_commit_ops_ui::GraphCommitTarget;
 use native_git_graph_operations_ui::WorkspaceBranch;
@@ -479,7 +479,7 @@ fn git_bulk_menu_paths(
         .visible_rows("")
         .into_iter()
         .filter(|row| match action {
-            GitSourceControlMenuAction::StageAll => row.area.can_stage(),
+            GitSourceControlMenuAction::StageAll => row.can_stage(),
             GitSourceControlMenuAction::UnstageAll => row.area.can_unstage(),
             _ => false,
         })
@@ -512,16 +512,19 @@ mod gpui_git_toolbar_menu_tests {
                     relative: PathBuf::from("staged-and-edited.rs"),
                     label: "M",
                     status: Status::INDEX_MODIFIED | Status::WT_MODIFIED,
+                    ..alera_gpui_desktop::git_inspect::GitChange::new(PathBuf::new(), git2::Status::CURRENT)
                 },
                 GitChange {
                     relative: PathBuf::from("new-file.rs"),
                     label: "U",
                     status: Status::WT_NEW,
+                    ..alera_gpui_desktop::git_inspect::GitChange::new(PathBuf::new(), git2::Status::CURRENT)
                 },
                 GitChange {
                     relative: PathBuf::from("conflict.rs"),
                     label: "C",
                     status: Status::CONFLICTED,
+                    ..alera_gpui_desktop::git_inspect::GitChange::new(PathBuf::new(), git2::Status::CURRENT)
                 },
             ],
             truncated,
@@ -605,7 +608,7 @@ fn g06_create_commit_worktree_may_proceed_with_unsaved_editor_but_merge_cannot()
 impl GitUiAction {
     fn deleted_graph_ref(&self) -> Option<String> {
         match self {
-            Self::Graph { repository: None, operation, .. } => operation.removed_reference(),
+            Self::Graph { operation, .. } => operation.removed_reference(),
             Self::GraphRefMutation { reference, mutation: GitGraphRefMutation::DeleteTag | GitGraphRefMutation::DeleteMergedBranch | GitGraphRefMutation::DeleteRemoteBranch { .. }, .. } => Some(reference.clone()),
             _ => None,
         }
@@ -889,8 +892,6 @@ struct SidebarResizeDrag {
 /// inherit a file's paging cursor, and pages are replaced, not concatenated.
 #[derive(Clone)]
 struct GitFileDiffPaging {
-    scoped: Option<native_git_scoped_ui::ScopedGitDiffRoute>,
-    scoped_all_changes: Option<native_git_scoped_ui::ScopedGitAllChangesRoute>,
     relative: PathBuf,
     area: Option<GitChangeArea>,
     /// Stable for this exact file AND status area, even as each request increments
@@ -1073,7 +1074,7 @@ struct Workbench {
     review_browser_url: Option<String>,
     review_browser_error: Option<String>,
     git_snapshot: Option<GitSnapshot>,
-    scoped_git: native_git_scoped_ui::ScopedGitUi,
+    git_repository: native_git_repository_ui::GitRepositorySelection,
     git_local_branches: Vec<String>,
     git_graph_selected_commit: Option<String>,
     git_graph_range_anchor: Option<native_git_graph_rows_ui::GraphRangeAnchor>,
@@ -1939,7 +1940,7 @@ impl Workbench {
                     .as_ref()
                     .filter(|path| path.is_file())
                 {
-                    if let Ok(relative) = path.strip_prefix(self.model.root()) {
+                    if let Ok(relative) = path.strip_prefix(self.git_root()) {
                         let relative = relative.to_path_buf();
                         self.right_sidebar_view = RightSidebarView::Git;
                         self.save_sidebar_layout(cx);
@@ -2738,7 +2739,7 @@ impl Workbench {
             return;
         };
         let paths = selected_worktree_paths(
-            self.model.root(),
+            self.git_root(),
             &row,
             &self.git_selected_changes,
             &self.git_selected_folders,
@@ -2764,13 +2765,12 @@ impl Workbench {
             &visible,
         )
             .map(|row| match row {
-                GitSidebarSelectionItem::Folder((_, path)) => self.model.root().join(path),
+                GitSidebarSelectionItem::Folder((_, path)) => self.git_root().join(path),
                 GitSidebarSelectionItem::File(file) => self
-                    .model
-                    .root()
+                    .git_root()
                     .join(&file.relative)
                     .parent()
-                    .unwrap_or(self.model.root())
+                    .unwrap_or(self.git_root())
                     .to_path_buf(),
             });
         self.paste_files_at(hovered, cx);
@@ -2783,7 +2783,6 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.scoped_git.active() { return; }
         // Recompute the current visible set at click time. A menu opened
         // before collapsing a folder or changing the filter cannot operate
         // on a now-hidden or stale row, even when it remains in selection.
@@ -2804,17 +2803,17 @@ impl Workbench {
         }
         match action {
             GitChangeMenuAction::History => {
-                self.open_git_change_file_history(&row.relative, cx);
+                self.open_git_change_file_history(&self.git_workspace_path(&row.relative), cx);
             }
             GitChangeMenuAction::CompareLatestRevision => {
-                self.open_git_file_revision_comparison(row.relative, None, window, cx);
+                self.open_git_file_revision_comparison(self.git_workspace_path(&row.relative), None, window, cx);
             }
             GitChangeMenuAction::CompareWithBranch => {
-                self.open_git_file_branch_picker(row.relative, window, cx);
+                self.open_git_file_branch_picker(self.git_workspace_path(&row.relative), window, cx);
             }
             GitChangeMenuAction::AddToGitIgnore => self.add_git_path_to_gitignore(row.relative, false, cx),
             GitChangeMenuAction::OpenDefault => {
-                let path = self.model.root().join(&row.relative);
+                let path = self.git_root().join(&row.relative);
                 self.open_default_workspace_file(&path, cx);
             }
             GitChangeMenuAction::Original
@@ -2823,7 +2822,7 @@ impl Workbench {
                 self.open_git_original_tab(row.relative, row.area, cx);
             }
             GitChangeMenuAction::OpenWorkingFile => {
-                let path = self.model.root().join(&row.relative);
+                let path = self.git_root().join(&row.relative);
                 let result = if let Some(focused) = self.focus_detached_editor_path(&path, None, cx) {
                     if focused { Ok(()) } else { Err("not_visible") }
                 } else {
@@ -2838,7 +2837,7 @@ impl Workbench {
                 cx.notify();
             }
             GitChangeMenuAction::OpenWorkingFileBeside => {
-                let path = self.model.root().join(&row.relative);
+                let path = self.git_root().join(&row.relative);
                 if self.open_file_beside(&path, window, cx) {
                     self.persist_session();
                 }
@@ -2846,7 +2845,7 @@ impl Workbench {
             }
             GitChangeMenuAction::OpenExternal => {
                 let root = self.model.root().to_path_buf();
-                let relative = row.relative;
+                let relative = self.git_workspace_path(&row.relative);
                 let generation = self.workspace_generation;
                 // Classic's external-editor selection wins when the Host
                 // supports it. Older Hosts retain the existing environment
@@ -2892,7 +2891,7 @@ impl Workbench {
             }
             GitChangeMenuAction::CopyPath => {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                    row.relative.to_string_lossy().into_owned(),
+                    self.git_workspace_path(&row.relative).to_string_lossy().into_owned(),
                 ));
             }
             GitChangeMenuAction::CopyFiles => {
@@ -2910,15 +2909,15 @@ impl Workbench {
                 );
             }
             GitChangeMenuAction::PasteFiles => {
-                let path = self.model.root().join(&row.relative);
+                let path = self.git_root().join(&row.relative);
                 // Deleted Git entries have no working file; their parent may
                 // still be a valid destination for a paste.
-                let folder = path.parent().unwrap_or(self.model.root()).to_path_buf();
+                let folder = path.parent().unwrap_or(self.git_root()).to_path_buf();
                 self.paste_files_at(Some(folder), cx);
             }
             GitChangeMenuAction::RevealFile => {
                 let generation = self.workspace_generation;
-                self.reveal_git_item_in_explorer(row.relative, false, generation, window, cx);
+                self.reveal_git_item_in_explorer(self.git_workspace_path(&row.relative), false, generation, window, cx);
             }
             GitChangeMenuAction::Stage | GitChangeMenuAction::Unstage | GitChangeMenuAction::Discard => {
                 self.run_git_row_action(&row, action, window, cx);
@@ -2934,7 +2933,7 @@ impl Workbench {
         // Drop the old watcher first: events from a different workspace must
         // never invalidate the new workspace's Git snapshot.
         self.git_watch_service = None;
-        match GitWatchService::start(self.model.root()) {
+        match GitWatchService::start(self.model.root(), self.git_root()) {
             Ok(service) => self.git_watch_service = Some(service),
             Err(error) => {
                 self.git_action_status = format!("{error}; manual Refresh remains available");
@@ -3024,26 +3023,32 @@ impl Workbench {
     }
 
     fn spawn_git_refresh(&mut self, cx: &mut Context<Self>) {
-        let root = self.model.root().to_path_buf();
+        let root = self.git_root().to_path_buf();
         let generation = self.workspace_generation;
         let action_ticket = self.git_action_request;
         self.git_loading = true;
         self.git_error = None;
         cx.spawn(async move |view, cx| {
+            let requested = root.clone();
             let result = cx.background_spawn(async move {
-                GitSnapshot::load_status(&root)
+                let read = GitSnapshot::load_status(&root)?;
+                // A repository that vanished must not turn into the one around it.
+                if read.snapshot.repository_root != root { return Err("The selected Git repository is no longer available".to_owned()); }
+                Ok((read, root))
             }).await;
             view.update(cx, |view, cx| {
-                if view.workspace_generation != generation { return; }
+                if view.workspace_generation != generation || view.git_root() != requested { return; }
                 let trailing = view.git_refresh_gate.complete();
                 // Never let a read preceding a mutation republish its old
                 // index. Repeated filesystem hints need one trailing scan.
                 if view.git_action_request == action_ticket && !view.git_action_busy {
                     match result {
-                        Ok(read) => {
+                        Ok((_, root)) if view.git_root() != root => {}
+                        Ok((mut read, _)) => {
+                            view.keep_workspace_changes(&mut read.snapshot);
                             let merge_in_progress = read.snapshot.merge_in_progress;
                             let merge_message = read.snapshot.merge_message.clone();
-                            view.accept_git_snapshot(read.snapshot);
+                            view.accept_git_snapshot(read.snapshot, cx);
                             view.git_error = None;
                             if merge_in_progress {
                                 if !view.git_merge_message_prefilled {
@@ -3087,7 +3092,7 @@ impl Workbench {
 
     /// Keep what the status read does not know until the metadata read answers,
     /// and drop selected rows that are gone.
-    fn accept_git_snapshot(&mut self, mut snapshot: GitSnapshot) {
+    fn accept_git_snapshot(&mut self, mut snapshot: GitSnapshot, cx: &mut Context<Self>) {
         if let Some(previous) = self.git_snapshot.as_ref().filter(|previous| previous.branch == snapshot.branch) {
             snapshot.upstream = previous.upstream.clone();
             snapshot.upstream_configured = previous.upstream_configured;
@@ -3096,6 +3101,22 @@ impl Workbench {
         let rows = snapshot.visible_rows("").into_iter().collect::<HashSet<_>>();
         self.git_selected_changes.retain(|row| rows.contains(row));
         self.git_snapshot = Some(snapshot);
+        self.refresh_submodule_rows(cx);
+    }
+
+    /// A workspace in a subfolder shows and changes only its own files.
+    fn keep_workspace_changes(&self, snapshot: &mut GitSnapshot) {
+        if self.model.root().starts_with(&snapshot.repository_root) && self.model.root() != snapshot.repository_root {
+            let workspace = self.model.root();
+            let repository = snapshot.repository_root.clone();
+            snapshot.changed_files.retain(|change| repository.join(&change.relative).starts_with(workspace));
+        }
+    }
+
+    /// Repository scope for the history of one workspace file.
+    fn git_history_scope_for(&self, relative: &Path) -> Option<String> {
+        let scope = self.git_scope()?;
+        relative.starts_with(&scope).then_some(scope)
     }
 
     fn spawn_git_line_stats(&mut self, cx: &mut Context<Self>) {
@@ -3103,7 +3124,7 @@ impl Workbench {
         self.git_line_stats_request = self.git_line_stats_request.wrapping_add(1);
         let request = self.git_line_stats_request;
         let generation = self.workspace_generation;
-        let root = self.model.root().to_path_buf();
+        let root = self.git_root().to_path_buf();
         cx.spawn(async move |view, cx| {
             let result = cx.background_spawn(async move {
                 alera_gpui_desktop::git_line_stats::load_line_stats(&root)
@@ -3119,7 +3140,7 @@ impl Workbench {
     fn spawn_git_metadata(&mut self, cx: &mut Context<Self>) {
         if self.git_action_busy || self.git_loading { return; }
         let Some(request) = self.git_metadata_queue.next() else { return; };
-        let root = self.model.root().to_path_buf();
+        let root = self.git_root().to_path_buf();
         let generation = self.workspace_generation;
         let action_ticket = self.git_action_request;
         cx.spawn(async move |view, cx| {
@@ -3175,6 +3196,7 @@ impl Workbench {
         page_anchor:Option<native_git_graph_rows_ui::GraphRangeAnchor>,
         cx:&mut Context<Self>,
     ){
+        self.git_history_options.selected_repository = self.git_scope();
         let root = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
         if self.git_history_options.active_scoped_favorites().is_none(){
@@ -3372,7 +3394,7 @@ impl Workbench {
                 .ok_or("Git history cannot use a non-Unicode Explorer path")?
                 .replace('\\', "/");
             if selected.is_file() {
-                Ok((Some(path), None))
+                Ok((Some(path), self.git_history_scope_for(relative)))
             } else if selected.is_dir() {
                 Ok((None, Some(path)))
             } else {
@@ -3402,7 +3424,8 @@ impl Workbench {
                 return;
             }
         };
-        self.open_scoped_git_history(Some(path), None, cx);
+        let scope = self.git_history_scope_for(relative);
+        self.open_scoped_git_history(Some(path), scope, cx);
     }
 
     /// Show one file or folder in the Git Graph tab. Opening the graph
@@ -3497,7 +3520,7 @@ impl Workbench {
         }
         let root = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
-        let scope = if center { self.git_history_options.git_diff_root.clone() } else { None };
+        let scope = if center { self.git_history_options.git_diff_root.clone() } else { self.git_scope() };
         let intent = ComparisonIntent::Branch { selected: selected.clone(), direction, center };
         if self.git_comparison_discovery.contains(generation, self.git_diff_request, &root, scope.as_deref(), &intent) {
             return;
@@ -3997,11 +4020,6 @@ impl Workbench {
                 return;
             }
         }
-        if self.scoped_git.active() {
-            self.model.set_status("Clear the nested Source Control root before running workspace-root Git actions");
-            cx.notify();
-            return;
-        }
         if self.git_loading || self.git_action_busy {
             self.git_action_status = "Finish refreshing or running Git before another action".into();
             cx.notify();
@@ -4141,7 +4159,7 @@ impl Workbench {
                     .visible_rows("")
                     .into_iter()
                     .filter(|row| row.area != GitChangeArea::Conflicts)
-                    .map(|row| row.relative)
+                    .map(|row| self.git_workspace_path(&row.relative))
                     .collect::<Vec<_>>();
                 paths.sort();
                 paths.dedup();
@@ -4193,14 +4211,7 @@ impl Workbench {
                     cx.notify();
                     return;
                 }
-                let mut paths = snapshot
-                    .visible_rows("")
-                    .into_iter()
-                    .filter(|row| row.area.can_stage())
-                    .map(|row| row.relative)
-                    .collect::<Vec<_>>();
-                paths.sort();
-                paths.dedup();
+                let paths = alera_gpui_desktop::git_sidebar_layout::change_actions(&snapshot.visible_rows("")).stage;
                 if !paths.is_empty() {
                     self.run_git_action(GitUiAction::StageMany(paths), cx);
                 }
@@ -4226,22 +4237,10 @@ impl Workbench {
     /// Reopen a fresh, bounded, read-only all-area patch in the virtual center
     /// Diff instead of silently staging or editing any Source Control file.
     fn open_git_all_changes_diff(&mut self, cx: &mut Context<Self>) {
-        self.open_git_all_changes_diff_for_scope(None, cx);
-    }
-
-    fn open_git_all_changes_diff_for_scope(
-        &mut self,
-        scoped: Option<native_git_scoped_ui::ScopedGitAllChangesRoute>,
-        cx: &mut Context<Self>,
-    ) {
         if self.git_action_busy {
             return;
         }
-        let current = match &scoped {
-            Some(route) => self.scoped_git.all_changes_route_is_current(route),
-            None => !self.scoped_git.active() && !self.git_loading && self.git_snapshot.is_some(),
-        };
-        if !current {
+        if self.git_loading || self.git_snapshot.is_none() {
             self.git_action_status = "Load Source Control before opening All Changes".into();
             cx.notify();
             return;
@@ -4249,13 +4248,11 @@ impl Workbench {
         self.advance_git_diff_request();
         let ticket = self.git_diff_request;
         let generation = self.workspace_generation;
-        let root = self.model.root().to_path_buf();
+        let root = self.git_root().to_path_buf();
         let relative = PathBuf::from(ALL_CHANGES_PREVIEW_PATH);
         self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
         self.center_git_conflict = None;
         self.git_file_diff_paging = Some(GitFileDiffPaging {
-            scoped: None,
-            scoped_all_changes: scoped.clone(),
             relative: relative.clone(),
             area: None,
             source_ticket: ticket,
@@ -4279,10 +4276,7 @@ impl Workbench {
         cx.spawn(async move |view, cx| {
             let result = cx
                 .background_spawn(async move {
-                    match scoped {
-                        Some(route) => alera_gpui_desktop::git_inspect::read_scoped_all_changes_diff(&route.scope),
-                        None => read_all_changes_diff(&root),
-                    }
+                    read_all_changes_diff(&root)
                 })
                 .await;
             view.update(cx, |view, cx| {
@@ -4315,11 +4309,6 @@ impl Workbench {
     }
 
     fn run_git_action(&mut self, action: GitUiAction, cx: &mut Context<Self>) {
-        if self.scoped_git.active() {
-            self.model.set_status("Clear the nested Source Control root before running workspace-root Git actions");
-            cx.notify();
-            return;
-        }
         if self.git_action_busy {
             self.git_action_status = "Finish the current Git operation first".into();
             cx.notify();
@@ -4339,7 +4328,7 @@ impl Workbench {
         // Classic routing: when another worktree already owns this branch,
         // opening that workspace replaces checkout in the current worktree.
         if let GitUiAction::SwitchBranch(branch) = &action {
-            if self
+            if self.git_scope().is_none() && self
                 .worktrees
                 .iter()
                 .any(|entry| entry.branch.as_deref() == Some(branch))
@@ -4352,7 +4341,7 @@ impl Workbench {
         let index_only = action.is_index_only();
         let worktree_independent = action.is_worktree_independent();
         let deleted_graph_ref = action.deleted_graph_ref();
-        let renamed_graph_ref = match &action { GitUiAction::Graph { repository: None, operation: alera_gpui_desktop::git_actions::GraphOperation::RenameBranch { from, to }, .. } => Some((format!("refs/heads/{from}"), to.clone())), GitUiAction::GraphNamed { repository: None, source, operation: GitGraphNamedOperation::Rename { .. }, name } => source.reference.as_ref().map(|(reference,_)|(reference.clone(),name.clone())), _ => None };
+        let renamed_graph_ref = match &action { GitUiAction::Graph { operation: alera_gpui_desktop::git_actions::GraphOperation::RenameBranch { from, to }, .. } => Some((format!("refs/heads/{from}"), to.clone())), GitUiAction::GraphNamed { source, operation: GitGraphNamedOperation::Rename { .. }, name, .. } => source.reference.as_ref().map(|(reference,_)|(reference.clone(),name.clone())), _ => None };
         if renamed_graph_ref.is_some() && self.git_favorites_busy {
             self.git_action_status = "Wait for the current favorites synchronization before renaming".into();
             cx.notify();return;
@@ -4371,8 +4360,20 @@ impl Workbench {
             return;
         }
         let graph_action = matches!(action, GitUiAction::Graph { .. });
-        let nested_action = matches!(action, GitUiAction::Graph { repository: Some(_), .. });
-        let root = self.model.root().to_path_buf();
+        // Favorites and the conflict resolver belong to the selected repository.
+        let foreign_repository = match &action {
+            GitUiAction::Graph { repository, .. } | GitUiAction::GraphNamed { repository, .. }
+            | GitUiAction::ApplyGraphCommit { repository, .. } => *repository != self.git_scope(),
+            _ => false,
+        };
+        let graph_base = match &action {
+            GitUiAction::Graph { repository, .. } | GitUiAction::GraphNamed { repository, .. }
+            | GitUiAction::ApplyGraphCommit { repository, .. } => self.graph_repository_base(repository.as_deref()).to_path_buf(),
+            _ => self.model.root().to_path_buf(),
+        };
+        let favorites_scope = self.git_scope();
+        let workspace = self.model.root().to_path_buf();
+        let root = self.git_root().to_path_buf();
         let generation = self.workspace_generation;
         self.git_action_request = self.git_action_request.wrapping_add(1);
         let ticket = self.git_action_request;
@@ -4386,7 +4387,7 @@ impl Workbench {
         self.git_metadata_queue.invalidate();
         self.git_metadata_error = None;
         self.git_action_busy = true;
-        let favorite_migration = renamed_graph_ref.as_ref().map(|(reference,name)| {
+        let favorite_migration = renamed_graph_ref.as_ref().filter(|_| !foreign_repository && favorites_scope.is_none()).map(|(reference,name)| {
             self.git_favorites_busy=true;
             self.git_favorites_request=self.git_favorites_request.wrapping_add(1);
             self.git_favorites_last_refresh=Instant::now();
@@ -4407,17 +4408,17 @@ impl Workbench {
                 .background_spawn(async move {
                     let result:Result<String,String>=(||{
                     let action_root = match &action {
-                        GitUiAction::GraphRefMutation { scope, .. } => alera_gpui_desktop::git_branch_compare::range_comparison_root(&root, scope.as_deref())?,
+                        GitUiAction::GraphRefMutation { scope, .. } => alera_gpui_desktop::git_branch_compare::range_comparison_root(&workspace, scope.as_deref())?,
                         _ => root.clone(),
                     };
                     let mut git = match &action {
                         GitUiAction::ApplyGraphCommit {repository,..} | GitUiAction::Graph {repository,..} =>
-                            GitActions::open_reviewed_graph_repository(&root,repository.as_deref())?,
+                            GitActions::open_reviewed_graph_repository(&graph_base,repository.as_deref())?,
                         GitUiAction::GraphNamed { repository, operation, .. } => {
-                            if repository.is_some() && !operation.allows_scoped_creation() {
+                            if repository.is_some() && matches!(operation, GitGraphNamedOperation::Worktree) {
                                 return Err("This Graph operation requires the root repository".into());
                             }
-                            GitActions::open_reviewed_graph_repository(&root, repository.as_deref())?
+                            GitActions::open_reviewed_graph_repository(&graph_base, repository.as_deref())?
                         }
                         _ => GitActions::open(&action_root)?,
                     };
@@ -4487,7 +4488,7 @@ impl Workbench {
                     // switched workspaces before the native callback returns.
                     let migrated=if result.is_ok() {
                         favorite_migration.map(|(old,new,bridge,store,_)|
-                            native_git_favorites_ui::migrate_renamed_git_favorite(&root,bridge,store,&old,&new))
+                            native_git_favorites_ui::migrate_renamed_git_favorite(&workspace,bridge,store,&old,&new))
                     }else{None};
                     (result,migrated)
                 })
@@ -4554,7 +4555,7 @@ impl Workbench {
                         // refuses. Always refresh instead of displaying stale
                         // staged files or inviting a duplicate Commit.
                         let conflicts = error == alera_gpui_desktop::git_actions::PULL_CONFLICTS;
-                        view.git_open_resolver_pending = conflicts && !nested_action;
+                        view.git_open_resolver_pending = conflicts && !foreign_repository;
                         if graph_action {
                             view.refresh_git_histories(cx);
                             match view.git_force_delete_pending.as_mut().filter(|_| error == alera_gpui_desktop::git_actions::BRANCH_NOT_MERGED) {
@@ -4674,7 +4675,7 @@ impl Workbench {
             cx.notify();
             return;
         }
-        let root = self.model.root().to_path_buf();
+        let root = self.git_root().to_path_buf();
         let generation = self.workspace_generation;
         self.git_ai_prompt_request = self.git_ai_prompt_request.wrapping_add(1);
         let request = self.git_ai_prompt_request;
@@ -4724,7 +4725,7 @@ impl Workbench {
         self.git_original_request = self.git_original_request.wrapping_add(1);
         let request = self.git_original_request;
         let generation = self.workspace_generation;
-        let root = self.model.root().to_path_buf();
+        let root = self.git_root().to_path_buf();
         cx.spawn(async move |view, cx| {
             let result = cx
                 .background_spawn(async move {
@@ -4737,7 +4738,10 @@ impl Workbench {
                 if view.workspace_generation != generation || view.git_original_request != request {
                     return;
                 }
-                match result.and_then(|snapshot| view.git_original_tabs.open(snapshot)) {
+                match result.and_then(|mut snapshot| {
+                    snapshot.relative = view.git_workspace_path(&snapshot.relative);
+                    view.git_original_tabs.open(snapshot)
+                }) {
                     Ok(_) => {
                         // Read-only Git versions do not enter NativeEditor at
                         // all and cannot become Save/Save As, draft or PTY tabs.
@@ -4852,7 +4856,7 @@ impl Workbench {
         self.advance_git_diff_request();
         let ticket = self.git_diff_request;
         let generation = self.workspace_generation;
-        let root = self.model.root().to_path_buf();
+        let root = self.git_root().to_path_buf();
         self.git_diff = None;
         self.git_diff_loading = true;
         cx.spawn(async move |view, cx| {
@@ -4895,7 +4899,7 @@ impl Workbench {
         self.center_git_diff_hunk = None;
         self.center_git_diff_rows = Arc::new(Vec::new());
         self.git_file_diff_paging = None;
-        self.load_git_file_diff_page(relative, area, 0, Vec::new(), None, cx);
+        self.load_git_file_diff_page(relative, area, 0, Vec::new(), cx);
     }
 
     /// Classic opens a selected Source Control file's diff in the workbench,
@@ -4942,8 +4946,7 @@ impl Workbench {
         };
         // All Changes has no file cursor and must never dispatch a page
         // request against its synthetic display path.
-        if state.scoped_all_changes.is_some()
-            || (state.area.is_none() && state.relative == Path::new(ALL_CHANGES_PREVIEW_PATH))
+        if state.area.is_none() && state.relative == Path::new(ALL_CHANGES_PREVIEW_PATH)
         {
             return;
         }
@@ -4961,11 +4964,9 @@ impl Workbench {
             };
             previous_start
         };
-        if !self.git_file_diff_route_is_current(state) { return; }
         let relative = state.relative.clone();
         let area = state.area;
-        let scoped = state.scoped.clone();
-        self.load_git_file_diff_page(relative, area, next_start, previous, scoped, cx);
+        self.load_git_file_diff_page(relative, area, next_start, previous, cx);
     }
 
     fn load_git_file_diff_page(
@@ -4974,17 +4975,12 @@ impl Workbench {
         area: Option<GitChangeArea>,
         start_line: usize,
         previous_starts: Vec<usize>,
-        scoped: Option<native_git_scoped_ui::ScopedGitDiffRoute>,
         cx: &mut Context<Self>,
     ) {
-        if let Some(route) = &scoped {
-            if !self.scoped_git.diff_route_is_current(route) || self.git_action_busy
-                || route.row.relative != relative || Some(route.row.area) != area { return; }
-        } else if self.scoped_git.active() { return; }
         self.advance_git_diff_request();
         let ticket = self.git_diff_request;
         let generation = self.workspace_generation;
-        let root = self.model.root().to_path_buf();
+        let root = self.git_root().to_path_buf();
         if self.center_git_diff_is_current() {
             self.center_git_diff_hunk = None;
             self.center_git_diff_scroll
@@ -4993,12 +4989,10 @@ impl Workbench {
         let source_ticket = self
             .git_file_diff_paging
             .as_ref()
-            .filter(|current| current.scoped_all_changes.is_none() && current.relative == relative && current.area == area && current.scoped == scoped)
+            .filter(|current| current.relative == relative && current.area == area)
             .map(|current| current.source_ticket)
             .unwrap_or(ticket);
         self.git_file_diff_paging = Some(GitFileDiffPaging {
-            scoped: scoped.clone(),
-            scoped_all_changes: None,
             relative: relative.clone(),
             area,
             source_ticket,
@@ -5011,32 +5005,16 @@ impl Workbench {
         cx.spawn(async move |view, cx| {
             let (result, preview_fallback) = cx
                 .background_spawn(async move {
-                    #[cfg(windows)]
-                    let workspace_relative = if let Some(route) = &scoped {
-                        route.scope.to_workspace_relative(&route.row.relative)
-                    } else {
-                        Some(relative.clone())
-                    };
-                    let result = if let Some(route) = scoped {
-                        alera_gpui_desktop::git_inspect::read_scoped_file_diff_page(
-                            &route.scope, &route.row.relative, route.row.area, start_line,
-                        )
-                    } else {
-                        match area {
-                            Some(area) => read_file_diff_page_for_area(&root, &relative, area, start_line),
-                            None => read_file_diff_page(&root, &relative, start_line),
-                        }
+                    let result = match area {
+                        Some(area) => read_file_diff_page_for_area(&root, &relative, area, start_line),
+                        None => read_file_diff_page(&root, &relative, start_line),
                     };
                     #[cfg(windows)]
                     let preview_fallback = if start_line == 0
                         && native_center_git_diff_ui::is_non_diffable_git_patch(&result, &relative)
                     {
-                        workspace_relative.and_then(|rel| {
-                            let candidate = root.join(rel);
-                            alera_native_preview::probe(&root, &candidate)
-                                .ok()
-                                .map(|()| candidate)
-                        })
+                        let candidate = root.join(&relative);
+                        alera_native_preview::probe(&root, &candidate).ok().map(|()| candidate)
                     } else {
                         None
                     };
@@ -5050,7 +5028,7 @@ impl Workbench {
                     return;
                 }
                 view.git_diff_loading = false;
-                if !view.git_file_diff_paging.as_ref().is_some_and(|page| view.git_file_diff_route_is_current(page)) {
+                if view.git_file_diff_paging.is_none() {
                     view.git_file_diff_paging = None;
                     view.center_git_diff_source = None;
                     view.center_git_diff_rows = Arc::new(Vec::new());
@@ -5079,15 +5057,8 @@ impl Workbench {
                     }
                     Err(error) => {
                         let message = format!("Diff unavailable: {error}");
-                        if view.git_file_diff_paging.as_ref().is_some_and(|page| page.scoped.is_some()) {
-                            // Keep the scoped overlay visible with the explicit error,
-                            // never fall through to an unrelated parent patch.
-                            view.center_git_diff_rows = Arc::new(native_center_git_diff_ui::center_git_diff_rows(&message));
-                            view.model.set_status(message.clone());
-                        } else {
-                            view.center_git_diff_rows = Arc::new(Vec::new());
-                            view.git_file_diff_paging = None;
-                        }
+                        view.center_git_diff_rows = Arc::new(Vec::new());
+                        view.git_file_diff_paging = None;
                         view.git_diff = Some(message);
                     }
                 }
@@ -5117,7 +5088,6 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if self.right_sidebar_view == RightSidebarView::Git
-            && !self.scoped_git.active()
             && self.git_keyboard_focus.is_focused(window)
         {
             self.set_git_file_clipboard(None, ExplorerClipboardMode::Copy, cx);
@@ -5131,7 +5101,6 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if self.right_sidebar_view == RightSidebarView::Git
-            && !self.scoped_git.active()
             && self.git_keyboard_focus.is_focused(window)
         {
             self.set_git_file_clipboard(None, ExplorerClipboardMode::Cut, cx);
@@ -5145,7 +5114,6 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if self.right_sidebar_view == RightSidebarView::Git
-            && !self.scoped_git.active()
             && self.git_keyboard_focus.is_focused(window)
         {
             self.paste_git_at_selection(cx);
@@ -7116,7 +7084,7 @@ impl Workbench {
         self.git_line_stats_request = self.git_line_stats_request.wrapping_add(1);
         self.git_open_resolver_pending = false;
         self.git_force_delete_pending = None;
-        self.scoped_git.reset();
+        self.git_repository = native_git_repository_ui::GitRepositorySelection::new(&canonical);
         self.git_local_branches.clear();
         self.git_graph_selected_commit = None;
         self.git_graph_range_anchor = None;
@@ -7304,7 +7272,7 @@ impl Workbench {
         self.refresh_mcp_host_workspaces(cx);
         self.refresh_project_tree(cx);
         self.refresh_worktrees(cx);
-        self.restore_scoped_git_root(cx);
+        self.restore_git_repository(cx);
         self.start_git_watch(cx);
         // Retained rows/index can be painted before the background workers
         // reconcile changes that happened while the workspace was inactive.
@@ -13986,7 +13954,7 @@ impl Render for Workbench {
             .collect::<Vec<_>>();
         let git_selected = self.git_selected_changes.clone();
         let git_selected_folders = self.git_selected_folders.clone();
-        let git_drag_root = workspace_root.clone();
+        let git_drag_root = self.git_root().to_path_buf();
         let git_drag_generation = self.workspace_generation;
         let git_drag_selection = Arc::new(
             git_visible_items
@@ -14009,7 +13977,7 @@ impl Render for Workbench {
                 .unwrap_or_default(),
         );
         let git_changes_list = native_git_changes_ui::GitChangesList {
-            entries: git_sidebar_entries,
+            entries: self.with_submodule_rows(git_sidebar_entries),
             visible: git_visible_items,
             all: git_all_changes.clone(),
             filter: git_filter,
@@ -14019,7 +13987,17 @@ impl Render for Workbench {
         // Classic-style commit history footer.
         let git_branch_compare = self.git_branch_comparison.clone().filter(|_| !self.git_graph_compare_center);
         let git_branch_compare_loading = self.git_branch_compare_loading && !self.git_graph_compare_center;
-        let sidebar_history = (self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Git && !self.scoped_git.active())
+        let git_visible = self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Git;
+        if git_visible { self.ensure_git_repositories(cx); }
+        // A restored graph tab is shown before the Host has confirmed the saved
+        // layout, or without a Host at all, and still needs its commits.
+        if !self.git_history_open && [PaneSlot::Primary, PaneSlot::Secondary].into_iter()
+            .any(|pane| self.mixed_panes.active_in(pane) == Some(&WorkbenchTabIdentity::GitHistory)) {
+            self.git_history_open = true;
+            self.refresh_git_history(cx);
+        }
+        let git_active = self.has_git_repository();
+        let sidebar_history = (git_visible && git_active)
             .then(|| self.render_sidebar_history_section((context_width - 16.).max(0.), window, cx));
 
         div()
@@ -14622,8 +14600,7 @@ impl Render for Workbench {
                             .when(self.right_sidebar_view == RightSidebarView::PullRequests, |sidebar| sidebar.child(
                                 self.render_pull_request_panel(cx),
                             ))
-                            .when(self.right_sidebar_view == RightSidebarView::Git && self.scoped_git.active(), |sidebar| sidebar.child(self.render_scoped_git_sidebar(cx)))
-                            .when(self.right_sidebar_view == RightSidebarView::Git && !self.scoped_git.active(), |sidebar| sidebar.child(
+                            .when(self.right_sidebar_view == RightSidebarView::Git, |sidebar| sidebar.child(
                                 div()
                                     .id("right-git-panel")
                                     .flex_1()
@@ -14632,10 +14609,13 @@ impl Render for Workbench {
                                     .flex_col()
                                     .overflow_hidden()
                                     .min_w_0()
+                                    .child(self.render_git_repository_selector(cx))
+                                    .children(self.render_git_unavailable())
                                     // Classic keeps its Commits strip visible at the bottom;
                                     // only the file/commit-control body scrolls.
                                     .child(
                                         div()
+                                            .when(!git_active, |body| body.hidden())
                                             .id("git-classic-scroll-body")
                                             .flex_1()
                                             .min_h_0()
@@ -14663,7 +14643,7 @@ impl Render for Workbench {
                                     .on_drop(cx.listener(move |this, drag: &ExplorerDragBatch, _, cx| {
                                         cx.stop_propagation();
                                         if this.workspace_generation != git_drag_generation { return; }
-                                        let root = this.model.root().to_path_buf();
+                                        let root = this.git_root().to_path_buf();
                                         this.drop_explorer_batch(drag, &root, cx);
                                     }))
                                     .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
@@ -15351,8 +15331,6 @@ impl Render for Workbench {
                             .child(
                                 if show_center_git_conflict {
                                     self.render_center_git_conflict(window, cx)
-                                } else if show_center_git_diff && self.scoped_git.active() {
-                                    self.render_center_git_diff(cx)
                                 } else if let Some(instance) = conflict_in_primary {
                                     self.render_pinned_git_conflict(instance, window, cx)
                                 } else if graph_in_primary {
@@ -16478,6 +16456,7 @@ fn main() {
                             explorer_action: None,
                             explorer_action_input: None,
                             explorer_action_modal_focus: cx.focus_handle(),
+                            git_repository: native_git_repository_ui::GitRepositorySelection::new(model.root()),
                             model,
                             agent_context_selection: None,
                             agent_context_expanded: HashSet::new(),
@@ -16626,7 +16605,6 @@ fn main() {
                             review_browser_url: initial_review_url,
                             review_browser_error: None,
                             git_snapshot: None,
-                            scoped_git: native_git_scoped_ui::ScopedGitUi::default(),
                             git_local_branches: Vec::new(),
                             git_graph_selected_commit: None,
                             git_graph_range_anchor: None,
@@ -17193,7 +17171,7 @@ fn main() {
                         // All visible form controls now own their composition
                         // cancellation through the standard Input / Textarea adapter.
                         if graph_smoke { return; }
-                        view.restore_scoped_git_root(cx);
+                        view.restore_git_repository(cx);
                         view.restore_keep_alive(cx);
                         view.start_terminal_polling(window.window_handle(), cx);
                         view.start_pull_request_monitor(cx);

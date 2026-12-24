@@ -48,8 +48,10 @@ impl Workbench {
         }
         let first_open = !self.git_history_open;
         // A file or folder history shares this tab; the graph shows everything.
+        let scope = self.git_scope();
         let options = &mut self.git_history_options;
-        let filtered = options.file_path.take().is_some() | options.git_diff_root.take().is_some();
+        let filtered = options.file_path.take().is_some() | (options.git_diff_root != scope);
+        options.git_diff_root = scope;
         if filtered { options.all_branches = true; }
         self.activate_center_git_graph_tab(cx);
         self.refresh_git(cx);
@@ -246,7 +248,7 @@ impl Workbench {
         // The workspace model's branch was captured at open. Use the fresh
         // Git snapshot so this footer reflects an in-place checkout.
         let label = self.git_snapshot.as_ref()
-            .filter(|snapshot| snapshot.repository_root.as_path() == self.model.root())
+            .filter(|snapshot| snapshot.repository_root.as_path() == self.git_root())
             .map(|snapshot| snapshot.branch.clone())
             .unwrap_or(label);
         // Classic's branch menu is 288 x 300.
