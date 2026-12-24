@@ -381,12 +381,12 @@ void main() {
       final filter = find.widgetWithText(TextField, 'Find a tab');
       await tester.enterText(filter, 'Beta');
       await tester.pumpAndSettle();
-      expect(find.text('1 of 2 tabs'), findsOneWidget);
+      expect(find.text('1 / 2'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('workspace-panel-git')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('workspace-panel-tabs')));
       await tester.pumpAndSettle();
-      expect(find.text('1 of 2 tabs'), findsOneWidget);
+      expect(find.text('1 / 2'), findsOneWidget);
       await edge(right: false);
       expect(panel, findsNothing);
       expect(
@@ -396,7 +396,7 @@ void main() {
       expect(client.attachments, hasLength(count));
       await edge(right: true);
       expect(navigation().selectedIndex, 3);
-      expect(find.text('1 of 2 tabs'), findsOneWidget);
+      expect(find.text('1 / 2'), findsOneWidget);
       await tester.tap(find.byTooltip('Close workspace panel'));
       await tester.pumpAndSettle();
       expect(client.attachments, hasLength(count));

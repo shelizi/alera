@@ -1168,7 +1168,7 @@ class _WorkspaceGitStatusScreenState
           automaticallyImplyLeading: !embedded,
           centerTitle: embedded ? false : null,
           toolbarHeight: embedded ? AleraTokens.minTapTarget : null,
-          titleSpacing: embedded ? AleraTokens.space16 : null,
+          titleSpacing: embedded ? AleraTokens.space12 : null,
           titleTextStyle: embedded
               ? Theme.of(context).textTheme.titleSmall
               : null,
@@ -1236,6 +1236,7 @@ class _WorkspaceGitStatusScreenState
               onPressed: _mutating || _refreshing ? null : _refresh,
               icon: const Icon(Icons.refresh),
             ),
+            const WorkspacePanelActions(),
           ],
         ),
         body: SafeArea(

@@ -197,7 +197,7 @@ void main() {
       await _mount(tester, client);
       final before = client.attachments.length;
       await _tap(tester, find.byTooltip('All workspace tabs'));
-      expect(find.text('5 of 5 tabs'), findsOneWidget);
+      expect(find.text('5'), findsOneWidget);
       expect(client.attachments, hasLength(before));
       await _tap(tester, find.widgetWithText(ChoiceChip, 'Pinned'));
       expect(
@@ -213,7 +213,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(_search, 'report.dart');
       await tester.pumpAndSettle();
-      expect(find.text('1 of 5 tabs'), findsOneWidget);
+      expect(find.text('1 / 5'), findsOneWidget);
       expect(find.byKey(const ValueKey('navigator-tab-file')), findsOneWidget);
       await tester.enterText(_search, 'desktop document');
       await tester.pumpAndSettle();
