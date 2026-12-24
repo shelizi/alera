@@ -1,6 +1,6 @@
 //! The end of the transcript and the Agent and model selectors.
 
-use super::*;
+use super::{chat_sending::turn_active, *};
 
 impl NativeManagementPanel {
     /// What follows the transcript: the message being sent, everything that
@@ -92,7 +92,11 @@ impl NativeManagementPanel {
             && live["phase"] == "ready"
             && scope.is_some();
         let mut rows = div().flex().flex_col().gap_1();
-        let agent_enabled = self.fresh && !self.busy && self.creation.is_none();
+        let in_place = self.keeps_chat_with_agent();
+        let agent_enabled = self.fresh
+            && !self.busy
+            && self.creation.is_none()
+            && !(in_place && turn_active(self.phase()));
         let provider = field(&self.view["record"], "provider");
         let mut controls = div().flex().flex_wrap().items_center().gap_1().child(
             action(
@@ -117,10 +121,14 @@ impl NativeManagementPanel {
                 menu = menu.child(
                     action(
                         gpui::SharedString::from(format!("management-quick-agent-{index}")),
-                        self.tf(
-                            "New session · {agent}",
-                            &[("agent", provider_label(&provider))],
-                        ),
+                        if in_place {
+                            provider_label(&provider).to_owned()
+                        } else {
+                            self.tf(
+                                "New session · {agent}",
+                                &[("agent", provider_label(&provider))],
+                            )
+                        },
                         agent_enabled,
                     )
                     .on_click(cx.listener(move |panel, _, _, cx| {
@@ -130,7 +138,11 @@ impl NativeManagementPanel {
                                 .as_ref()
                                 .is_some_and(|c| c.contains(&provider))
                         {
-                            panel.create_quick_for(Some(provider.clone()), cx);
+                            if in_place {
+                                panel.change_chat_agent(&provider, cx);
+                            } else {
+                                panel.create_quick_for(Some(provider.clone()), cx);
+                            }
                         }
                     })),
                 );

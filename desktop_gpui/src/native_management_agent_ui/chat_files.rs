@@ -220,7 +220,7 @@ impl NativeManagementPanel {
         true
     }
 
-    fn upload_picture(&mut self, picture: gpui::Image, cx: &mut Context<Self>) {
+    pub(super) fn upload_picture(&mut self, picture: gpui::Image, cx: &mut Context<Self>) {
         let Some(chat) = self.selected.clone() else {
             return;
         };

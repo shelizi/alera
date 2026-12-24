@@ -56,6 +56,7 @@ pub(super) fn chat_text(locale: UiLocale, source: &str) -> String {
             "读取 {count} 个文件",
             "{count} 件のファイルを読み取り",
         ],
+        "{title} (Fork)" => ["{title}（分支）", "{title}（分支）", "{title}（分岐）"],
         "Changed {count} file" | "Changed {count} files" => [
             "修改 {count} 個檔案",
             "修改 {count} 个文件",

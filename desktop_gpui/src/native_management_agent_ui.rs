@@ -25,6 +25,8 @@ mod center_smoke;
 mod chat_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod chat_features_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod chat_host_smoke;
 mod chat_activity;
 mod chat_branch;
 mod chat_completion;

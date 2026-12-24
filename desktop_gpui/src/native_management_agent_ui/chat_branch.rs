@@ -121,6 +121,7 @@ impl NativeManagementPanel {
         };
         let target = uuid::Uuid::new_v4().to_string();
         let title = field(&self.view["record"], "title");
+        let title = chat_template(self.locale, "{title} (Fork)", "title", &title);
         let mut payload =
             json!({"sourceSessionId":source,"managementSessionId":target,"title":title});
         if let Some(end) = end {
@@ -146,6 +147,43 @@ impl NativeManagementPanel {
                 } else if panel.selected.as_ref() == Some(&source) {
                     panel.select(Some(target.clone()), cx);
                     panel.continue_with(&target, prompt, cx);
+                }
+            },
+            cx,
+        );
+    }
+
+    /// The Agent of a Bot chat changes in place; the next one reads what was
+    /// said so far.
+    pub(super) fn keeps_chat_with_agent(&self) -> bool {
+        self.center
+            || self
+                .selected
+                .as_ref()
+                .is_some_and(|id| self.is_bot_chat(id))
+    }
+
+    pub(super) fn change_chat_agent(&mut self, provider: &str, cx: &mut Context<Self>) {
+        self.quick_agent_choices = None;
+        cx.notify();
+        let record = &self.view["record"];
+        let Some(id) = self.selected.clone().filter(|id| record["id"] == **id) else {
+            return;
+        };
+        if self.busy || !self.fresh || record["provider"] == provider {
+            return;
+        }
+        let payload = json!({"managementSessionId":id,"expectedRevision":record["revision"],
+            "provider":provider});
+        self.request(
+            "switchAgent",
+            payload,
+            move |panel, result, _| {
+                if result.is_ok_and(|view| view["record"]["id"] == id)
+                    && panel.selected.as_ref() == Some(&id)
+                {
+                    panel.warm_started = None;
+                    panel.focus_new_draft = Some(id);
                 }
             },
             cx,
