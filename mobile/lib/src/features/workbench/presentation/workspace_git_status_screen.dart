@@ -20,6 +20,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_h
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_hosted_reviews_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_checkout_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_commit_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_status_rows.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_sync_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_stash_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_branch_manager_screen.dart';
@@ -834,7 +835,7 @@ class _WorkspaceGitStatusScreenState
                 ),
                 subtitle: Text(
                   selectable
-                      ? _statusLabel(item.status)
+                      ? gitChangeStatusLabel(item.status)
                       : 'Review in desktop Git',
                 ),
                 onTap: _busy || !selectable
@@ -1165,6 +1166,12 @@ class _WorkspaceGitStatusScreenState
       child: Scaffold(
         appBar: AppBar(
           automaticallyImplyLeading: !embedded,
+          centerTitle: embedded ? false : null,
+          toolbarHeight: embedded ? AleraTokens.minTapTarget : null,
+          titleSpacing: embedded ? AleraTokens.space16 : null,
+          titleTextStyle: embedded
+              ? Theme.of(context).textTheme.titleSmall
+              : null,
           leading: _selecting
               ? IconButton(
                   tooltip: mobileText(context, 'Exit selection'),
@@ -1175,7 +1182,11 @@ class _WorkspaceGitStatusScreenState
           title: Text(
             _selecting
                 ? '${_selected.length} selected'
-                : 'Source Control: ${widget.workspaceName}',
+                : embedded
+                ? mobileText(context, 'Source Control')
+                : mobileText(context, 'Source Control: {name}', {
+                    'name': widget.workspaceName,
+                  }),
             overflow: TextOverflow.ellipsis,
           ),
           actions: <Widget>[
@@ -1321,78 +1332,61 @@ class _WorkspaceGitStatusScreenState
                                 )
                               : null,
                         ),
-                      if (!status.detachedHead && workspace?.branch != null)
-                        ListTile(
-                          leading: const Icon(Icons.account_tree_outlined),
-                          title: Text(workspace!.branch!),
-                          subtitle: const MobileText('Current branch'),
-                          trailing: canSwitch
-                              ? TextButton(
-                                  onPressed: _busy
-                                      ? null
-                                      : () => _switchBranch(workspace),
-                                  child: const MobileText('Switch'),
-                                )
-                              : null,
-                        ),
                       if (!status.detachedHead &&
-                          (canSync ||
+                          (workspace?.branch != null ||
+                              canSync ||
                               canStash ||
                               canManageBranches ||
                               canIntegrate))
-                        Padding(
-                          padding: AleraTokens.contentPadding,
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              if (canManageBranches)
-                                OutlinedButton.icon(
-                                  onPressed: _busy ? null : _openBranches,
-                                  icon: const Icon(Icons.account_tree_outlined),
-                                  label: const MobileText('Manage branches'),
-                                ),
-                              if (canCommitActions)
-                                OutlinedButton.icon(
-                                  onPressed: _busy ? null : _openGitTags,
-                                  icon: const Icon(Icons.sell_outlined),
-                                  label: const MobileText('Git tags'),
-                                ),
-                              if (canIntegrate)
-                                OutlinedButton.icon(
-                                  onPressed: _busy ? null : _openIntegration,
-                                  icon: const Icon(Icons.merge_type),
-                                  label: const MobileText('Merge / conflicts'),
-                                ),
-                              if (canSync)
-                                OutlinedButton.icon(
-                                  onPressed: _busy ? null : _openSync,
-                                  icon: const Icon(Icons.sync),
-                                  label: const MobileText('Remote Sync'),
-                                ),
-                              if (canStash)
-                                OutlinedButton.icon(
-                                  onPressed: _busy ? null : _openStash,
-                                  icon: const Icon(Icons.inventory_2_outlined),
-                                  label: const MobileText('Git Stash'),
-                                ),
-                            ],
-                          ),
+                        GitRepositoryBar(
+                          branch: workspace?.branch,
+                          busy: _busy,
+                          onSwitch: canSwitch
+                              ? () => _switchBranch(workspace)
+                              : null,
+                          onSync: canSync ? _openSync : null,
+                          actions: [
+                            if (canManageBranches)
+                              (
+                                icon: Icons.account_tree_outlined,
+                                label: 'Manage branches',
+                                onSelected: _openBranches,
+                              ),
+                            if (canCommitActions)
+                              (
+                                icon: Icons.sell_outlined,
+                                label: 'Git tags',
+                                onSelected: _openGitTags,
+                              ),
+                            if (canIntegrate)
+                              (
+                                icon: Icons.merge_type,
+                                label: 'Merge / conflicts',
+                                onSelected: _openIntegration,
+                              ),
+                            if (canStash)
+                              (
+                                icon: Icons.inventory_2_outlined,
+                                label: 'Git Stash',
+                                onSelected: _openStash,
+                              ),
+                          ],
                         ),
                       if (_mutating && !_confirmingIgnore)
                         const LinearProgressIndicator(),
-                      if (canCommit && !status.detachedHead)
+                      // A truncated list may hide staged files, so the
+                      // commit screen stays reachable to verify them.
+                      if (canCommit &&
+                          !status.detachedHead &&
+                          (status.truncated ||
+                              status.items.any((item) => item.staged)))
                         Padding(
-                          padding: AleraTokens.contentPadding,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AleraTokens.space16,
+                            vertical: AleraTokens.space4,
+                          ),
                           child: FilledButton.icon(
-                            onPressed:
-                                _busy ||
-                                    (!status.truncated &&
-                                        !status.items.any(
-                                          (item) => item.staged,
-                                        ))
-                                ? null
-                                : _openCommit,
+                            onPressed: _busy ? null : _openCommit,
                             icon: const Icon(Icons.check),
                             label: const MobileText('Review & Commit Staged'),
                           ),
@@ -1454,6 +1448,12 @@ class _WorkspaceGitStatusScreenState
                           for (final group in groups) {
                             if (offset == 0) {
                               return ListTile(
+                                visualDensity: VisualDensity.compact,
+                                minVerticalPadding: 0,
+                                contentPadding: const EdgeInsets.only(
+                                  left: AleraTokens.space16,
+                                  right: AleraTokens.space4,
+                                ),
                                 title: Text(
                                   mobileText(context, '{group} ({count})', {
                                     'group': mobileText(context, group.title),
@@ -1481,93 +1481,72 @@ class _WorkspaceGitStatusScreenState
                             offset--;
                             if (offset < group.items.length) {
                               final item = group.items[offset];
-                              return ListTile(
+                              return GitChangedFileTile(
                                 key: ValueKey((
                                   group.stage ? 'changes' : 'staged',
                                   item.relativePath,
                                 )),
-                                leading: Icon(_statusIcon(item.status)),
-                                title: Text(
-                                  item.relativePath,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                subtitle: Text(
-                                  '${mobileText(context, _statusLabel(item.status))} · ${mobileText(context, group.stage ? (item.untracked
-                                            ? 'untracked'
-                                            : item.unstaged
-                                            ? 'unstaged'
-                                            : 'changes') : 'staged')}',
-                                ),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (canStage &&
-                                        isSelectableGitChange(
-                                          item,
-                                          group.stage,
-                                        ))
-                                      IconButton(
-                                        key: ValueKey((
-                                          group.stage ? 'stage' : 'unstage',
-                                          item.relativePath,
-                                        )),
-                                        tooltip: mobileText(
-                                          context,
-                                          group.stage
-                                              ? 'Stage {path}'
-                                              : 'Unstage {path}',
-                                          {'path': item.relativePath},
-                                        ),
-                                        icon: Icon(
-                                          group.stage
-                                              ? Icons.add
-                                              : Icons.remove,
-                                        ),
-                                        onPressed: _busy
-                                            ? null
-                                            : () =>
-                                                  _setStaged(item, group.stage),
+                                item: item,
+                                actions: [
+                                  if (canStage &&
+                                      isSelectableGitChange(item, group.stage))
+                                    IconButton(
+                                      key: ValueKey((
+                                        group.stage ? 'stage' : 'unstage',
+                                        item.relativePath,
+                                      )),
+                                      tooltip: mobileText(
+                                        context,
+                                        group.stage
+                                            ? 'Stage {path}'
+                                            : 'Unstage {path}',
+                                        {'path': item.relativePath},
                                       ),
-                                    if (group.stage &&
-                                        ((canDiscard &&
-                                                item.unstaged &&
-                                                item.status == 'modified') ||
-                                            (canIgnore && _canIgnore(item))))
-                                      PopupMenuButton<String>(
-                                        tooltip: mobileText(
-                                          context,
-                                          'Git staging actions',
-                                        ),
-                                        enabled: !_busy,
-                                        onSelected: (action) {
-                                          if (action == 'ignore') {
-                                            _ignore(item);
-                                          } else if (action == 'discard') {
-                                            _discard(item);
-                                          }
-                                        },
-                                        itemBuilder: (_) => [
-                                          if (canDiscard &&
+                                      icon: Icon(
+                                        group.stage ? Icons.add : Icons.remove,
+                                      ),
+                                      onPressed: _busy
+                                          ? null
+                                          : () => _setStaged(item, group.stage),
+                                    ),
+                                  if (group.stage &&
+                                      ((canDiscard &&
                                               item.unstaged &&
-                                              item.status == 'modified')
-                                            const PopupMenuItem(
-                                              value: 'discard',
-                                              child: MobileText(
-                                                'Discard unstaged changes',
-                                              ),
-                                            ),
-                                          if (canIgnore && _canIgnore(item))
-                                            const PopupMenuItem(
-                                              value: 'ignore',
-                                              child: MobileText(
-                                                'Add to .gitignore',
-                                              ),
-                                            ),
-                                        ],
+                                              item.status == 'modified') ||
+                                          (canIgnore && _canIgnore(item))))
+                                    PopupMenuButton<String>(
+                                      tooltip: mobileText(
+                                        context,
+                                        'Git staging actions',
                                       ),
-                                  ],
-                                ),
+                                      enabled: !_busy,
+                                      onSelected: (action) {
+                                        if (action == 'ignore') {
+                                          _ignore(item);
+                                        } else if (action == 'discard') {
+                                          _discard(item);
+                                        }
+                                      },
+                                      itemBuilder: (_) => [
+                                        if (canDiscard &&
+                                            item.unstaged &&
+                                            item.status == 'modified')
+                                          const PopupMenuItem(
+                                            value: 'discard',
+                                            child: MobileText(
+                                              'Discard unstaged changes',
+                                            ),
+                                          ),
+                                        if (canIgnore && _canIgnore(item))
+                                          const PopupMenuItem(
+                                            value: 'ignore',
+                                            child: MobileText(
+                                              'Add to .gitignore',
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                ],
                                 onLongPress:
                                     canBatch &&
                                         !_busy &&
@@ -1641,19 +1620,3 @@ class _WorkspaceGitStatusScreenState
     );
   }
 }
-
-IconData _statusIcon(String status) => switch (status) {
-  'added' => Icons.add_circle_outline,
-  'deleted' => Icons.remove_circle_outline,
-  'conflict' => Icons.warning_amber_outlined,
-  'renamed' => Icons.drive_file_rename_outline,
-  _ => Icons.edit_note,
-};
-
-String _statusLabel(String status) => switch (status) {
-  'added' => 'Added or untracked',
-  'deleted' => 'Deleted',
-  'conflict' => 'Merge conflict',
-  'renamed' => 'Renamed',
-  _ => 'Modified',
-};
