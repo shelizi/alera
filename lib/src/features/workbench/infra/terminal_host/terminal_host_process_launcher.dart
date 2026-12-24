@@ -7,6 +7,8 @@ import 'package:alera/src/core/build_flavor.dart';
 import 'package:alera/src/shared/infra/runtime/alera_cli_sidecar.dart';
 import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
 import 'package:alera/src/shared/infra/logging/log_redaction.dart';
+import 'package:alera/src/shared/infra/process/process_runner.dart';
+import 'package:alera/src/shared/infra/process/rust_process_runner.dart';
 import 'package:path/path.dart' as p;
 import 'package:logging/logging.dart';
 import 'package:alera/src/shared/infra/storage/alera_support_directory.dart';
@@ -27,10 +29,22 @@ abstract interface class TerminalHostProcessLauncher {
 // coverage:ignore-start
 final class DefaultTerminalHostProcessLauncher._(
   final AleraCliResolver _cliResolver,
+  final ProcessRunner _processRunner,
+  final Future<Map<String, String>> Function() _environment,
+  final Duration? _timeout,
 ) implements TerminalHostProcessLauncher {
-  factory({AleraCliResolver? cliResolver}) {
+  factory({
+    AleraCliResolver? cliResolver,
+    ProcessRunner processRunner = const RustProcessRunner(),
+    Future<Map<String, String>> Function() environment =
+        _terminalHostEnvironment,
+    Duration? timeout,
+  }) {
     return DefaultTerminalHostProcessLauncher._(
       cliResolver ?? DefaultAleraCliResolver(),
+      processRunner,
+      environment,
+      timeout,
     );
   }
 
@@ -44,9 +58,9 @@ final class DefaultTerminalHostProcessLauncher._(
     registerLogSecret(token);
     final command = await _cliResolver.resolve(runtimeDir: runtimeDir);
     final logger = Logger('TerminalHostProcessLauncher');
-    final Process process;
+    final StartedProcess process;
     try {
-      process = await Process.start(
+      process = await _processRunner.start(
         command.executable,
         <String>[
           ...command.prefixArguments,
@@ -68,8 +82,7 @@ final class DefaultTerminalHostProcessLauncher._(
         workingDirectory: command.workingDirectory,
         // Only this short-lived bootstrap is attached. Its child supervisor
         // owns the Host pipes and survives desktop exit.
-        mode: ProcessStartMode.normal,
-        environment: await _terminalHostEnvironment(),
+        environment: await _environment(),
       );
     } on ProcessException catch (error) {
       // ProcessException includes the argument list (including the token).
@@ -80,6 +93,7 @@ final class DefaultTerminalHostProcessLauncher._(
         error.errorCode,
       );
     }
+    process.stdinClose();
     logger.info('spawned runtime host bootstrap pid=${process.pid}');
     final List<Object> outcome;
     try {
@@ -89,13 +103,14 @@ final class DefaultTerminalHostProcessLauncher._(
             captureRuntimeHostLaunchOutput(process.stdout),
             captureRuntimeHostLaunchOutput(process.stderr),
           ], eagerError: true).timeout(
-            command.prefixArguments.isEmpty
-                ? const Duration(seconds: 15)
-                : const Duration(minutes: 2),
+            _timeout ??
+                (command.prefixArguments.isEmpty
+                    ? const Duration(seconds: 15)
+                    : const Duration(minutes: 2)),
           );
     } on TimeoutException {
-      // Never kill an independently running Host or supervisor.
-      process.kill();
+      // Killing the bootstrap would take its whole process tree, and with it a
+      // Host that may already be running. It ends on its own.
       throw ProcessException(
         command.executable,
         const <String>[],
