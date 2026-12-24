@@ -2041,6 +2041,8 @@ const mobileStrings = <String, List<String>>{
   'Manage branches': ['管理分支', '管理分支', 'ブランチを管理'],
   'Git tags': ['Git 標籤', 'Git 标签', 'Git タグ'],
   'Merge / conflicts': ['合併／衝突', '合并／冲突', 'マージ・競合'],
+  'Staged Changes': ['已暫存異動', '已暂存变更', 'ステージ済みの変更'],
+  'More Git Actions': ['更多 Git 操作', '更多 Git 操作', 'その他の Git 操作'],
   'Remote Sync': ['遠端同步', '远程同步', 'リモート同期'],
   'Review & Commit Staged': ['檢視並提交暫存異動', '查看并提交暂存变更', 'ステージ済み変更を確認してコミット'],
   'This Host shows combined changes. Update it for separate staged and unstaged diffs.':

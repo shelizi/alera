@@ -4,6 +4,7 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_status_rows.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_status_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -502,9 +503,7 @@ void main() {
         widget.childrenDelegate.estimatedChildCount,
         greaterThanOrEqualTo(402),
       );
-      final rows = find.byWidgetPredicate(
-        (w) => w is ListTile && w.key is ValueKey<(String, String)>,
-      );
+      final rows = find.byWidgetPredicate((w) => w is GitChangedFileTile);
       final initial = rows.evaluate().length;
       expect(initial, greaterThan(0));
       expect(initial, lessThan(30));
