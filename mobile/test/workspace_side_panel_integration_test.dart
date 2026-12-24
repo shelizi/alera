@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:alera_mobile/src/app/app_navigation.dart';
 import 'package:alera_mobile/src/app/edge_back_navigation.dart';
 import 'package:alera_mobile/src/app/theme/alera_theme.dart';
+import 'package:alera_mobile/src/features/quotas/application/agent_quota_controller.dart';
+import 'package:alera_mobile/src/features/quotas/domain/quota_snapshot.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
@@ -24,17 +26,53 @@ import 'support/fake_terminal_client.dart';
 String _hash(String text) =>
     crypto.sha256.convert(utf8.encode(text)).toString();
 
-/// The same fake authenticated runtime owns all four panel surfaces and PTY.
+/// The same fake authenticated runtime owns all five panel surfaces and PTY.
 /// Unknown capabilities are not advertised; unexpected requests must fail.
 class _PanelHost extends FakeTerminalClient implements MobileRuntimeClient {
   final directories = <String>[];
   int gitReads = 0;
   int searchReads = 0;
   int saves = 0;
+  int quotaReads = 0;
+  int forcedQuotaReads = 0;
   String content = 'needle\n';
 
   @override
   bool get isConnectionUsable => true;
+
+  @override
+  bool get supportsAgentQuotas => true;
+
+  @override
+  Future<QuotaSnapshotState> fetchAgentQuotas({
+    bool forceRefresh = false,
+  }) async {
+    quotaReads++;
+    if (forceRefresh) forcedQuotaReads++;
+    return QuotaSnapshotState(
+      snapshots: [
+        QuotaSnapshot(
+          provider: 'codex',
+          accountId: 'default',
+          displayName: 'Codex',
+          status: 'ok',
+          updatedAt: DateTime.now().toUtc(),
+          error: null,
+          windows: const [
+            QuotaMeter(
+              label: '5h',
+              usedPercent: 40,
+              resetsAt: null,
+              resetDescription: null,
+            ),
+          ],
+          buckets: const [],
+        ),
+      ],
+      environment: const {},
+      fetchedAt: DateTime.now().toUtc(),
+    );
+  }
 
   @override
   bool get supportsCodexWorkspaceFiles => true;
@@ -333,6 +371,44 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Quotas page shows host quotas and stops polling while hidden', (
+    tester,
+  ) async {
+    final host = _PanelHost()..tabs = [fakeTab(id: 'a', title: 'Terminal')];
+    await _mount(tester, host);
+    await _open(tester);
+    expect(host.quotaReads, 0);
+
+    await _page(tester, 'quotas');
+    expect(find.text('60% Remaining'), findsOneWidget);
+    expect(host.quotaReads, 1);
+
+    await _tap(tester, find.byTooltip('Refresh Quotas'));
+    expect(host.forcedQuotaReads, 1);
+
+    var reads = host.quotaReads;
+    await tester.pump(mobileQuotaRefreshInterval);
+    await tester.pumpAndSettle();
+    expect(host.quotaReads, greaterThan(reads));
+
+    await _page(tester, 'files');
+    reads = host.quotaReads;
+    await tester.pump(mobileQuotaRefreshInterval * 3);
+    await tester.pumpAndSettle();
+    expect(host.quotaReads, reads);
+
+    await _page(tester, 'quotas');
+    expect(host.quotaReads, reads + 1);
+    expect(find.text('60% Remaining'), findsOneWidget);
+
+    await _tap(tester, find.byTooltip('Close workspace panel'));
+    reads = host.quotaReads;
+    await tester.pump(mobileQuotaRefreshInterval * 3);
+    await tester.pumpAndSettle();
+    expect(host.quotaReads, reads);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'reviewed search replacement refreshes retained Files and Git once',

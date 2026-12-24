@@ -4,6 +4,7 @@ import 'package:alera_mobile/src/app/navigation/last_opened_location_coordinator
 import 'dart:async';
 import 'dart:math';
 
+import 'package:alera_mobile/src/features/quotas/presentation/agent_quotas_panel.dart';
 import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
@@ -1870,6 +1871,10 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                     protectedIds: _protectedTabIds(),
                     onChoose: (selection) =>
                         unawaited(_choosePanelTab(selection)),
+                  ),
+                  WorkspacePanelPage.quotas => AgentQuotasPanel(
+                    key: ValueKey(widget.hostId),
+                    hostId: widget.hostId,
                   ),
                 };
               },
