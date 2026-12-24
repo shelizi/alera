@@ -72,15 +72,6 @@ fn parts(bytes: &[u8]) -> impl Iterator<Item = (usize, &[u8])> {
         .map(|(index, part)| (index * PART, part))
 }
 
-/// Windows hands screenshots over as bitmaps, which no Agent reads.
-fn as_png(picture: &gpui::Image) -> Option<Vec<u8>> {
-    let decoded =
-        image::load_from_memory_with_format(&picture.bytes, image::ImageFormat::Bmp).ok()?;
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    decoded.write_to(&mut bytes, image::ImageFormat::Png).ok()?;
-    Some(bytes.into_inner())
-}
-
 fn upload(
     relay: &ManagementRelay,
     chat: &str,
@@ -89,7 +80,7 @@ fn upload(
     picture: &gpui::Image,
 ) -> std::io::Result<ManagementAttachment> {
     let converted = (picture.format == gpui::ImageFormat::Bmp)
-        .then(|| as_png(picture).ok_or_else(|| std::io::Error::other("Unreadable picture")))
+        .then(|| crate::pasted_picture::as_png(picture).ok_or_else(|| std::io::Error::other("Unreadable picture")))
         .transpose()?;
     let bytes = converted.as_deref().unwrap_or(&picture.bytes);
     if bytes.is_empty() || bytes.len() > MAX_UPLOAD {
@@ -479,7 +470,7 @@ mod tests {
             .write_to(&mut bytes, image::ImageFormat::Bmp)
             .unwrap();
         let picture = gpui::Image::from_bytes(gpui::ImageFormat::Bmp, bytes.into_inner());
-        let png = as_png(&picture).unwrap();
+        let png = crate::pasted_picture::as_png(&picture).unwrap();
         assert!(png.starts_with(b"\x89PNG"));
     }
 }

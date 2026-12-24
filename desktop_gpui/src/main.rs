@@ -105,6 +105,7 @@ mod native_keyboard_settings_ui;
 mod native_command_palette_ui;
 mod native_terminal_tools_ui;
 mod native_microphone;
+mod pasted_picture;
 mod native_local_dictation_ui;
 mod native_remote_dictation_ui;
 mod native_workspace_replace_ui;
@@ -9556,27 +9557,6 @@ impl Workbench {
                     .and_then(|selection| selection.copyable_text(&target, tab.next_cursor, &tab.screen))
                     .is_some()
             })
-    }
-
-    fn paste_clipboard_into_terminal_pane(&mut self, pane: PaneSlot, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            let result = self.terminal_index_in_pane(pane).and_then(|index| {
-                Some(terminal_clipboard_payload_on_screen(
-                    &self.terminals.tabs.get(index)?.screen,
-                    &text,
-                ))
-            });
-            match result {
-                Some(Ok(payload)) => {
-                    self.enqueue_terminal_text_for_pane(pane, payload, cx);
-                }
-                Some(Err(message)) => {
-                    self.terminals.status = message.into();
-                    cx.notify();
-                }
-                None => {}
-            }
-        }
     }
 
     fn copy_terminal_text_for_pane(

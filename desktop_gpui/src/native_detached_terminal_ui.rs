@@ -863,17 +863,24 @@ impl DetachedTerminalView {
     }
 
     fn paste_clipboard(&mut self, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            let result = self.owner.upgrade().and_then(|owner| {
-                let view = owner.read(cx);
-                let index = view.detached_live_index(&self.placement)?;
-                Some(terminal_clipboard_payload_on_screen(&view.terminals.tabs[index].screen, &text))
-            });
-            match result {
-                Some(Ok(payload)) => { self.send(&payload, cx); }
-                Some(Err(message)) => { self.feedback = Some(message.into()); cx.notify(); }
-                None => {}
-            }
+        // This window keeps one terminal, so a saved picture cannot reach another.
+        let text = pasted_picture::paste_into_terminal(cx, |view, saved, cx| match saved {
+            Ok(path) => view.paste_text(&path, cx),
+            Err(message) => { view.feedback = Some(message.into()); cx.notify(); }
+        });
+        if let Some(text) = text { self.paste_text(&text, cx); }
+    }
+
+    fn paste_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        let result = self.owner.upgrade().and_then(|owner| {
+            let view = owner.read(cx);
+            let index = view.detached_live_index(&self.placement)?;
+            Some(terminal_clipboard_payload_on_screen(&view.terminals.tabs[index].screen, text))
+        });
+        match result {
+            Some(Ok(payload)) => { self.send(&payload, cx); }
+            Some(Err(message)) => { self.feedback = Some(message.into()); cx.notify(); }
+            None => {}
         }
     }
 
