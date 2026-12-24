@@ -87,7 +87,7 @@ With Alera MCP enabled, a Bot can propose to start an Agent for a task in a Work
 
 ## On the phone
 
-The robot button of a paired Host opens its Bots: chats, new Bots, editing, archiving, schedules and changing the Agent. Access follows the paired mobile management setting of the desktop Management Agent. Read-only access shows Bots and chats without changing them. Worktree bookmarks, search and manual order are desktop only.
+The chat button of a paired Host opens its Bots: chats, new Bots, editing, archiving, schedules and changing the Agent. Access follows the paired mobile management setting of the desktop Management Agent. Read-only access shows Bots and chats without changing them. Worktree bookmarks, search and manual order are desktop only. The menu of a chat holds everything for it, including Remove Chat. Sending hides the keyboard, and a chat keeps its edit, attachments and open details while another app is in front. Unsent text, attachments and queued messages stay until the app closes or the Host is removed, also after leaving the pages of the Host. Only Agents that are installed on the computer are offered.
 
 ## Storage
 

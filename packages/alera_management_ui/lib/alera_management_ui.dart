@@ -173,7 +173,12 @@ class _ManagementAttentionButtonState extends State<ManagementAttentionButton>
       isLabelVisible: count > 0,
       label: Text(count > 99 ? '99+' : '$count'),
       child: Icon(
-        widget.open ? Icons.smart_toy : Icons.smart_toy_outlined,
+        // On a phone this sits beside the Agents tab, which has the robot.
+        !widget.compact
+            ? Icons.support_agent
+            : widget.open
+            ? Icons.smart_toy
+            : Icons.smart_toy_outlined,
         size: widget.compact ? 16 : 24,
       ),
     );
@@ -687,6 +692,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _showReceiptArchive = false;
       _syncWarning = null;
       _selectionEpoch++;
+      // The Host may have closed an idle Agent in the meantime.
+      _preparedId = null;
+      _preparing = null;
       _status = {};
       _view = {};
       _listDirty = true;
@@ -1662,6 +1670,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         final page = await widget.client.history(id);
         if (!_isCurrent(id, epoch)) return;
         cache.appendTail(page);
+        await _readWholeTurns(id, epoch);
+        if (!_isCurrent(id, epoch)) return;
         _historyCaughtUp = true;
       } else if (!_historyCaughtUp ||
           cache.generation != gen ||
@@ -1782,6 +1792,19 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     }
   }
 
+  /// A page ends anywhere, often inside an answer whose start is then missing.
+  /// Reads on until the oldest row is a message that began a turn.
+  Future<void> _readWholeTurns(String id, int epoch) async {
+    final cache = _memory.cache(id);
+    for (var pages = 0; pages < 4 && cache.hasOlder; pages++) {
+      if (cache.messages.firstOrNull?.kind == 'user') return;
+      final before = cache.beforeSequence!;
+      final page = await widget.client.history(id, before: before, limit: 128);
+      if (!_isCurrent(id, epoch)) return;
+      cache.appendTail(page, before: before);
+    }
+  }
+
   Future<void> _loadOlder() async {
     final id = _sessionId;
     final cache = _cache;
@@ -1801,6 +1824,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       final page = await widget.client.history(id, before: before);
       if (!_isCurrent(id, epoch)) return;
       cache.appendTail(page, before: before);
+      await _readWholeTurns(id, epoch);
+      if (!_isCurrent(id, epoch)) return;
       // Earlier answers were written long ago; they are not news.
       _knownAnswers?.addAll([
         for (final message in cache.messages)
@@ -2137,7 +2162,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     final text = _draft.text;
     if (id == null ||
         (text.trim().isEmpty && _attached.isEmpty) ||
-        (_draft.value.composing.isValid &&
+        // A phone keyboard keeps the last word open until something else is
+        // tapped, so there Send itself means that the word is finished.
+        (!_mobile &&
+            _draft.value.composing.isValid &&
             !_draft.value.composing.isCollapsed)) {
       return;
     }
@@ -2160,6 +2188,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _recallIndex = null;
     _suggestions.clear();
     _setDraft(id, const ManagementDraftMessage(''));
+    // The keyboard would cover half of the answer.
+    if (_mobile) _draftFocus.unfocus();
     if (editing != null) {
       _submitEdit(id, message);
     } else if (now) {
@@ -3213,6 +3243,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             value: 'operationHistory',
             child: Text(label('Operation history')),
           ),
+        if (_single && widget.platform.removeChat != null)
+          PopupMenuItem(value: 'remove', child: Text(label('Remove Chat'))),
         if (!_single)
           CheckedPopupMenuItem(
             value: 'showArchived',
@@ -3230,6 +3262,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           unawaited(_run(() => _create(chooseAgent: true)));
         } else if (operation == 'find') {
           _openFind();
+        } else if (operation == 'remove') {
+          widget.platform.removeChat?.call();
         } else if (operation == 'operationHistory') {
           if (_fresh &&
               _canRead &&
@@ -3627,6 +3661,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         .toList();
     bool isModel(ManagementJson option) =>
         option['category'] == 'model' || option['id'] == 'model';
+    // A phone shows only the value where the value speaks for itself.
+    bool short(ManagementJson option) =>
+        _mobile && (isModel(option) || option['category'] == 'thought_level');
     final options = [
       ...validOptions.where(isModel),
       ...validOptions.where((o) => !isModel(o)),
@@ -3687,7 +3724,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Flexible(child: label(agentLabel)),
+                // A phone has room for the names, not for what they are.
+                Flexible(
+                  child: label(
+                    _mobile ? _providerName(_record?['provider']) : agentLabel,
+                  ),
+                ),
                 const Icon(Icons.arrow_drop_up, size: 16),
               ],
             ),
@@ -3752,7 +3794,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
               borderRadius: BorderRadius.circular(8),
             ),
             child: dropdownLabel(
-              "${option['name']}: ${managementItems(option['options']).where((c) => c['value'] == option['currentValue']).firstOrNull?['name'] ?? option['currentValue']}",
+              "${short(option) ? '' : '${option['name']}: '}${managementItems(option['options']).where((c) => c['value'] == option['currentValue']).firstOrNull?['name'] ?? option['currentValue']}",
             ),
           ),
         ),
@@ -4214,7 +4256,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                   'The original conversation creation is uncertain. Create a separate session instead of silently starting another.',
                 ),
               ),
-            if (native &&
+            // Known only from the Host, not while the connection is gone.
+            if (_fresh &&
+                native &&
                 attempted &&
                 !canResume &&
                 !_active &&
@@ -4390,6 +4434,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                           key: ValueKey('management-history-$id'),
                           controller: _scroll,
                           physics: ManagementFollowPhysics(() => _following),
+                          keyboardDismissBehavior: _mobile
+                              ? ScrollViewKeyboardDismissBehavior.onDrag
+                              : ScrollViewKeyboardDismissBehavior.manual,
                           center: centerKey,
                           slivers: [
                             SliverPadding(
@@ -4819,7 +4866,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
               padding: const EdgeInsets.only(left: 10, right: 2, top: 4),
               child: Row(
                 children: [
-                  const Icon(Icons.smart_toy_outlined, size: 18),
+                  Icon(
+                    _mobile ? Icons.support_agent : Icons.smart_toy_outlined,
+                    size: 18,
+                  ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Tooltip(

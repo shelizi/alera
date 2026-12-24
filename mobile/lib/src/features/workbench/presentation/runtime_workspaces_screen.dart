@@ -9,6 +9,7 @@ import 'dart:convert';
 
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
+import 'package:alera_mobile/src/features/management_agent/application/mobile_management_memories.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_bots_screen.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_agent_sheet.dart';
 
@@ -103,8 +104,6 @@ class _RuntimeWorkspacesScreenState
   late final Set<MobileHostSection> _visited;
   late final LastOpenedLocationCoordinator _locationCoordinator;
   ModalRoute<dynamic>? _route;
-  ManagementSessionMemory _managementMemory = ManagementSessionMemory();
-  MobileManagementHostIdentity? _managementIdentity;
 
   @override
   void initState() {
@@ -198,11 +197,10 @@ class _RuntimeWorkspacesScreenState
             .firstOrNull ??
         widget.host;
     final managementIdentity = mobileManagementIdentity(host);
-    if (_managementIdentity != managementIdentity) {
-      _managementMemory.clear();
-      _managementMemory = ManagementSessionMemory();
-      _managementIdentity = managementIdentity;
-    }
+    final managementMemory = ref
+        .watch(mobileManagementMemoriesProvider)
+        .of(host.id, managementIdentity)
+        .agent;
     final managementConnection = ref.watch(
       hostConnectionControllerProvider(host.id),
     );
@@ -275,10 +273,10 @@ class _RuntimeWorkspacesScreenState
               onTap: (target) {
                 if (ModalRoute.of(context)?.isCurrent != true) return;
                 if (target != null && attentionScopeMatches()) {
-                  _managementMemory.selectedId = target;
+                  managementMemory.selectedId = target;
                 }
                 unawaited(
-                  showMobileManagementAgent(context, host, _managementMemory),
+                  showMobileManagementAgent(context, host, managementMemory),
                 );
               },
             ),
@@ -364,21 +362,15 @@ class const _WorkspaceOverview({required final PairedHostProfile host})
 class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
   PairedHostProfile get host => widget.host;
 
-  /// Separate from Management Agent, whose selection must not follow a Bot.
-  ManagementSessionMemory _botsMemory = ManagementSessionMemory();
-  MobileManagementHostIdentity? _botsIdentity;
-
   void _openBots() {
-    final identity = mobileManagementIdentity(host);
-    if (_botsIdentity != identity) {
-      _botsMemory.clear();
-      _botsMemory = ManagementSessionMemory();
-      _botsIdentity = identity;
-    }
+    final memory = ref
+        .read(mobileManagementMemoriesProvider)
+        .of(host.id, mobileManagementIdentity(host))
+        .bots;
     unawaited(
       Navigator.of(context).push<void>(
         MaterialPageRoute(
-          builder: (_) => MobileBotsScreen(host: host, memory: _botsMemory),
+          builder: (_) => MobileBotsScreen(host: host, memory: memory),
         ),
       ),
     );
@@ -458,7 +450,7 @@ class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
             IconButton(
               key: const Key('open-mobile-bots'),
               tooltip: managementText(context, 'Bots'),
-              icon: const Icon(Icons.smart_toy_outlined),
+              icon: const Icon(Icons.forum_outlined),
               onPressed: _openBots,
             ),
           IconButton(

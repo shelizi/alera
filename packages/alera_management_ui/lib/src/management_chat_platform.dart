@@ -9,6 +9,7 @@ class ManagementChatPlatform {
     this.pastedFiles,
     this.findFiles,
     this.openChat,
+    this.removeChat,
   });
 
   final Future<List<ManagementAttachment>> Function()? pickFiles;
@@ -26,4 +27,7 @@ class ManagementChatPlatform {
 
   /// Shows another chat of the same Bot.
   final void Function(String sessionId, String title)? openChat;
+
+  /// Takes the only chat shown out of its Bot. Null leaves it out of the menu.
+  final void Function()? removeChat;
 }

@@ -634,13 +634,62 @@ void main() {
     await disposePanel(tester);
   });
 
+  testWidgets('a chat opens with whole turns, not inside an answer', (
+    tester,
+  ) async {
+    final f = Fixture();
+    ManagementJson row(int sequence) => {
+      'sequence': sequence,
+      'generation': generation,
+      'cursor': sequence,
+      'event': sequence == 1
+          ? {'kind': 'userPrompt', 'text': 'Explain it'}
+          : {
+              'kind': 'update',
+              'update': {
+                'sessionUpdate': 'agent_message_chunk',
+                'content': {'type': 'text', 'text': 'word$sequence '},
+              },
+            },
+    };
+    f.historyOverride = (payload) {
+      final before = payload['beforeSequence'] as int?;
+      final after = payload['afterSequence'] as int?;
+      final last = (before ?? 201) - 1;
+      final first = (last - ((payload['limit'] as int?) ?? 64) + 1).clamp(
+        1,
+        200,
+      );
+      final items = after != null
+          ? <ManagementJson>[]
+          : [for (var i = first; i <= last; i++) row(i)];
+      return {
+        'managementSessionId': session,
+        'items': items,
+        'nextBeforeSequence': items.firstOrNull?['sequence'],
+        'latestSequence': items.lastOrNull?['sequence'],
+        'hasOlder': after == null && first > 1,
+        'historyPruned': false,
+        'nextSequence': after ?? last,
+        'hasMore': false,
+      };
+    };
+    await tester.pumpWidget(panel(f, policy: access));
+    await settle(tester);
+    final messages = f.memory.cache(session).messages;
+    expect(messages.first.text, 'Explain it');
+    expect(messages[1].text, startsWith('word2 '));
+    expect(f.memory.cache(session).hasOlder, isFalse);
+    await disposePanel(tester);
+  });
+
   testWidgets('quick Agent choice and stopped model status remain visible', (
     tester,
   ) async {
     final f = Fixture()..stopped = true;
     await tester.pumpWidget(panel(f, policy: access));
     await settle(tester);
-    expect(find.text('Agent: Claude Code'), findsOneWidget);
+    expect(find.text('Claude Code'), findsWidgets);
     expect(find.text('Model: loads when you write'), findsOneWidget);
     final selector = find.byKey(const ValueKey('management-quick-agent'));
     final input = find.byKey(const ValueKey('management-agent-input-$session'));
@@ -781,7 +830,7 @@ void main() {
       'configId': 'model',
       'value': 'b',
     });
-    expect(find.text('Model: Model A'), findsOneWidget);
+    expect(find.text('Model A'), findsOneWidget);
     final send = find.byWidgetPredicate(
       (w) => w is IconButton && w.tooltip == 'Send',
     );
@@ -791,7 +840,7 @@ void main() {
     f.configChangePending = false;
     await tester.tap(find.byTooltip('Refresh'));
     await settle(tester);
-    expect(find.text('Model: Model B'), findsOneWidget);
+    expect(find.text('Model B'), findsOneWidget);
     expect(
       tester.widget<TextField>(input).controller!.text,
       'Continue our discussion',

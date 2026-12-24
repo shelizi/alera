@@ -12,6 +12,38 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 const mobileManagementCapability = 'mobileManagementAgentV1';
 
+/// What pages may ask for, by the access it needs. The Host decides the same
+/// again; a method missing here fails before it leaves the phone.
+const mobileManagementReads = {
+  'sessions',
+  'sessionStatus',
+  'sessionHistory',
+  'actionReceipts',
+  'events',
+  'bots',
+  'toolDetail',
+};
+const mobileManagementReviews = {'permission', 'actionDecision'};
+const mobileManagementControls = {
+  'createSession',
+  'updateSession',
+  'startSession',
+  'prompt',
+  'cancel',
+  'stop',
+  'flushHistory',
+  'setConfigOption',
+  'saveBots',
+  'createBotSession',
+  'saveBotSchedule',
+  'deleteBotSchedule',
+  'runBotSchedule',
+  'switchAgent',
+  'uploadAttachment',
+  'rewindSession',
+  'forkBotSession',
+};
+
 /// The identity is independent of a WebSocket object; direct reconnects retain
 /// cache, but re-pairing, account changes and different Hosts do not.
 typedef MobileManagementHostIdentity = (
@@ -230,36 +262,12 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
   bool _allowed(String method) {
     final access = _access;
     if (access == null || access['enabled'] != true) return false;
-    if (const {
-      'sessions',
-      'sessionStatus',
-      'sessionHistory',
-      'actionReceipts',
-      'events',
-      'bots',
-    }.contains(method)) {
-      return true;
-    }
-    if (const {'permission', 'actionDecision'}.contains(method)) {
+    if (mobileManagementReads.contains(method)) return true;
+    if (mobileManagementReviews.contains(method)) {
       return access['canReview'] == true;
     }
     return access['canControl'] == true &&
-        const {
-          'createSession',
-          'updateSession',
-          'startSession',
-          'prompt',
-          'cancel',
-          'stop',
-          'flushHistory',
-          'setConfigOption',
-          'saveBots',
-          'createBotSession',
-          'saveBotSchedule',
-          'deleteBotSchedule',
-          'runBotSchedule',
-          'switchAgent',
-        }.contains(method);
+        mobileManagementControls.contains(method);
   }
 
   Future<Object?> _request(

@@ -3003,10 +3003,10 @@ const mobileStrings = <String, List<String>>{
   'Regenerate report summary': ['重新產生報告摘要', '重新生成报告摘要', 'レポート要約を再生成'],
   'Goal': ['目標', '目标', '目標'],
   'Pair This Phone': ['配對此手機', '配对此手机', 'このスマートフォンをペアリング'],
-  'Paste the offer from the Alera mobile --json pairing create command.': [
-    '貼上 Alera mobile --json pairing create 指令產生的配對邀請。',
-    '粘贴 Alera mobile --json pairing create 命令生成的配对邀请。',
-    'Alera mobile --json pairing create コマンドで生成したペアリングオファーを貼り付けてください。',
+  'Paste the offer from the alera mobile --json pairing create command.': [
+    '貼上 alera mobile --json pairing create 指令產生的配對邀請。',
+    '粘贴 alera mobile --json pairing create 命令生成的配对邀请。',
+    'alera mobile --json pairing create コマンドで生成したペアリングオファーを貼り付けてください。',
   ],
   'Enter Code Manually': ['手動輸入配對碼', '手动输入配对码', 'コードを手動入力'],
   'Paired': ['已配對', '已配对', 'ペアリング済み'],
@@ -3052,10 +3052,10 @@ const mobileStrings = <String, List<String>>{
   'Pair': ['配對', '配对', 'ペアリング'],
   'Scan Again': ['重新掃描', '重新扫描', '再スキャン'],
   'Paste Pairing Offer': ['貼上配對邀請', '粘贴配对邀请', 'ペアリングオファーを貼り付け'],
-  'Copy the offer JSON from the Alera mobile --json pairing create command.': [
-    '複製 Alera mobile --json pairing create 指令產生的邀請 JSON。',
-    '复制 Alera mobile --json pairing create 命令生成的邀请 JSON。',
-    'Alera mobile --json pairing create コマンドのオファー JSON をコピーしてください。',
+  'Copy the offer JSON from the alera mobile --json pairing create command.': [
+    '複製 alera mobile --json pairing create 指令產生的邀請 JSON。',
+    '复制 alera mobile --json pairing create 命令生成的邀请 JSON。',
+    'alera mobile --json pairing create コマンドのオファー JSON をコピーしてください。',
   ],
   'Pairing Offer JSON': ['配對邀請 JSON', '配对邀请 JSON', 'ペアリングオファー JSON'],
   'Use This Offer': ['使用此邀請', '使用此邀请', 'このオファーを使用'],

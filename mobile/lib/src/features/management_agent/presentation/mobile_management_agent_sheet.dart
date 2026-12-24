@@ -51,7 +51,6 @@ class _MobileManagementAgentSheetState
         memory: widget.memory,
         builder: (context, scope) => scope.access != null
             ? ManagementAgentPanel(
-                key: ObjectKey(scope.connection),
                 client: scope.client,
                 memory: widget.memory,
                 mobileAccess: scope.access,
@@ -67,7 +66,7 @@ class _MobileManagementAgentSheetState
             : Column(
                 children: [
                   ListTile(
-                    leading: const Icon(Icons.smart_toy_outlined),
+                    leading: const Icon(Icons.support_agent),
                     title: const ManagementText('Management Agent'),
                     subtitle: Text(widget.host.effectiveName),
                     trailing: IconButton(

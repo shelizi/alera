@@ -94,7 +94,10 @@ class Host {
         return view;
       case 'preferences':
         return {
-          'preferences': {'mcpEnabled': true, 'adapterPaths': <String, Object?>{}},
+          'preferences': {
+            'mcpEnabled': true,
+            'adapterPaths': <String, Object?>{},
+          },
         };
       case 'providers':
         return {
@@ -421,6 +424,30 @@ void main() {
     await tester.pump();
     await press(LogicalKeyboardKey.arrowUp);
     expect(draft(tester), isNot('two'));
+    await close(tester);
+  });
+
+  testWidgets('Send on a phone takes the word being typed and hides the '
+      'keyboard', (tester) async {
+    final host = Host();
+    await tester.pumpWidget(chat(host, phone: true, width: 400));
+    await wait(tester);
+    await tester.showKeyboard(input);
+    // An Android keyboard leaves the last word open for correction.
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'Check it',
+        selection: TextSelection.collapsed(offset: 8),
+        composing: TextRange(start: 6, end: 8),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pump();
+    expect(draft(tester), isEmpty);
+    expect(find.text('Check it'), findsOneWidget);
+    expect(tester.testTextInput.isVisible, isFalse);
+    await wait(tester);
     await close(tester);
   });
 

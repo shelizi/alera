@@ -15,6 +15,7 @@ import 'support/memory_host_repository.dart';
 
 const _botId = '00000000-0000-4000-8000-000000000001';
 const _home = '00000000-0000-4000-8000-000000000011';
+const _second = '00000000-0000-4000-8000-000000000012';
 final _host = PairedHostProfile(
   id: 'host',
   displayName: 'Desk',
@@ -191,6 +192,17 @@ void main() {
     tester,
   ) async {
     final runtime = _Runtime();
+    runtime.sessions[_second] = {...runtime.sessions[_home]!, 'id': _second};
+    runtime.bots = [
+      const ManagementBot(
+        id: _botId,
+        name: 'Scout',
+        purpose: 'Watch CI',
+        sessionIds: [_home, _second],
+        ownSessionIds: [_home, _second],
+        sharesPurpose: true,
+      ).toJson(),
+    ];
     await _pump(tester, runtime);
     expect(find.text('Watch CI'), findsOneWidget);
     await tester.tap(_bot);
@@ -202,19 +214,58 @@ void main() {
     expect(runtime.sent('createBotSession'), isEmpty);
     expect(runtime.sent('startSession'), isEmpty);
 
-    await _choose(tester, find.byTooltip('Chat Actions'), 'Change Agent');
+    expect(find.byTooltip('Chat Actions'), findsNothing);
+    await tester.tap(find.byTooltip('Session options'));
+    await _settle(tester);
+    expect(find.text('Remove Chat'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await _settle(tester);
+    await tester.binding.handlePopRoute();
+    await _settle(tester);
+    await _choose(tester, find.byTooltip('Chat Actions').last, 'Change Agent');
     await tester.tap(find.byKey(const ValueKey('mobile-bot-agent-claude')));
     await _settle(tester);
     expect(runtime.sent('switchAgent').single, {
-      'managementSessionId': _home,
+      'managementSessionId': _second,
       'expectedRevision': 1,
       'provider': 'claude',
     });
-
-    await tester.binding.handlePopRoute();
-    await _settle(tester);
     expect(_bot, findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the chat stays in place while the page updates around it', (
+    tester,
+  ) async {
+    final runtime = _Runtime();
+    await _pump(tester, runtime);
+    await tester.tap(_bot);
+    await _settle(tester);
+    final chat = tester.state(find.byType(ManagementAgentPanel));
+    final field = find.byKey(const ValueKey('management-agent-input-$_home'));
+    await tester.tap(field);
+    await _settle(tester);
+    // The keyboard opens, and the page asks the computer for news.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await _settle(tester);
+    await tester.pump(const Duration(seconds: 5));
+    await _settle(tester);
+    expect(tester.state(find.byType(ManagementAgentPanel)), same(chat));
+    // Choosing a photo puts the app in the background.
+    for (final state in const [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await _settle(tester);
+    expect(tester.state(find.byType(ManagementAgentPanel)), same(chat));
+    expect(tester.testTextInput.isVisible, isTrue);
   });
 
   testWidgets('a new Bot leaves its Agent to the computer', (tester) async {

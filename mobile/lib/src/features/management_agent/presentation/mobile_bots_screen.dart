@@ -41,8 +41,8 @@ enum _ChatAction {
   final IconData icon;
 }
 
-/// The phone does not know which Agents are installed, so it offers the ones
-/// the Host supports and lets the Host refuse.
+/// The Host lists the Agents it can start. An older one lists all it supports
+/// and refuses the others when they are used.
 class _BotsClient extends ManagementAgentClient {
   const _BotsClient(super.rpc, this._access) : super.mobile();
   final ManagementJson? Function() _access;
@@ -299,14 +299,19 @@ class _MobileBotsScreenState extends State<MobileBotsScreen> {
         ]);
         if (agent != null) await _controller.switchAgent(chat, agent);
       case _ChatAction.remove:
-        if (await _confirm(
-          'Remove Chat',
-          'The chat is no longer shown under this Bot. It is archived if it was made for this Bot.',
-        )) {
-          await _controller.removeChat(bot.id, chat);
-          if (mounted && _chatId == chat) _back();
-        }
+        await _removeChat(bot, chat);
     }
+  }
+
+  Future<void> _removeChat(ManagementBot bot, String chat) async {
+    if (!await _confirm(
+      'Remove Chat',
+      'The chat is no longer shown under this Bot. It is archived if it was made for this Bot.',
+    )) {
+      return;
+    }
+    await _controller.removeChat(bot.id, chat);
+    if (mounted && _chatId == chat) _back();
   }
 
   @override
@@ -350,7 +355,11 @@ class _MobileBotsScreenState extends State<MobileBotsScreen> {
                   onPressed: () =>
                       setState(() => _showArchived = !_showArchived),
                 ),
-              if (bot != null && chat != null && canControl)
+              // A chat that is shown has these in its own menu.
+              if (bot != null &&
+                  chat != null &&
+                  canControl &&
+                  _controller.chats[chat] == null)
                 IconButton(
                   tooltip: managementText(context, 'Chat Actions'),
                   icon: const Icon(Icons.more_vert),
@@ -396,7 +405,8 @@ class _MobileBotsScreenState extends State<MobileBotsScreen> {
               ),
             ],
           ),
-        if (!scope.connected)
+        // A chat says so itself.
+        if (!scope.connected && chat == null)
           const Padding(
             padding: EdgeInsets.all(AleraTokens.spaceSm),
             child: ManagementText('Reconnecting to the computer…'),
@@ -411,7 +421,9 @@ class _MobileBotsScreenState extends State<MobileBotsScreen> {
         Expanded(
           child: bot != null && chat != null
               ? ManagementAgentPanel(
-                  key: ObjectKey((scope.connection, chat)),
+                  // Kept while the app is in the background or reconnects, or
+                  // a photo being chosen and an open edit would be lost.
+                  key: ValueKey(chat),
                   client: scope.client,
                   memory: widget.memory,
                   mobileAccess: access,
@@ -422,6 +434,9 @@ class _MobileBotsScreenState extends State<MobileBotsScreen> {
                   platform: ManagementChatPlatform(
                     pickFiles: () => pickMobileChatFiles(context),
                     openChat: (id, _) => unawaited(_showFork(bot, id)),
+                    removeChat: canControl
+                        ? () => unawaited(_removeChat(bot, chat))
+                        : null,
                   ),
                 )
               : bot != null

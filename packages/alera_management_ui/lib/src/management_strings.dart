@@ -848,6 +848,8 @@ const managementStrings = <String, List<String>>{
   'Keep Schedule': ['保留排程', '保留计划', '残す'],
   'Delete Schedule': ['刪除排程', '删除计划', 'スケジュールを削除'],
   'Open Chat': ['開啟聊天', '打开聊天', 'チャットを開く'],
+  'Edit': ['編輯', '编辑', '編集'],
+  'Delete': ['刪除', '删除', '削除'],
   'Run Now': ['立即執行', '立即运行', '今すぐ実行'],
   'Schedule Name': ['排程名稱', '计划名称', 'スケジュール名'],
   'What the Bot Should Do': ['要 Bot 做什麼', '要 Bot 做什么', 'Bot に任せること'],
