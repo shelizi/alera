@@ -47,4 +47,4 @@ RPC（`managementAgent.` 前綴，能力 `roomsV1`）：`rooms`、`roomMessages`
 - [x] R5 GPUI：相同的畫面
 - [x] R6 手機與工作區分頁入口
 - [x] R7 從群組啟動 agent、**Send Now**
-- [ ] R8 以真實 Claude 和 Codex 驗證，更新說明文件
+- [x] R8 以真實 Claude 和 Codex 驗證，更新說明文件
