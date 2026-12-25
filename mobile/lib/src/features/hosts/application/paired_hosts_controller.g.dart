@@ -35,7 +35,7 @@ final class PairedHostsControllerProvider
 }
 
 String _$pairedHostsControllerHash() =>
-    r'e9788d34b8f897d8790145f4d9ffe68b707156b3';
+    r'a2b60f0c74c31d5c116f199a9dab1c55e16b4953';
 
 abstract class _$PairedHostsController
     extends $AsyncNotifier<List<PairedHostProfile>> {

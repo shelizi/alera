@@ -31,6 +31,7 @@ fn hook_relay_preserves_unicode_nested_payload_and_identity_for_every_http_agent
         "amp",
         "opencode",
         "opencode2",
+        "vibe",
     ] {
         let mut env = environment();
         env.insert("ALERA_AGENT_TYPE".into(), agent.into());

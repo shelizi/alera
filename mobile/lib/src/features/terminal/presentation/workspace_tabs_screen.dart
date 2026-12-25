@@ -4,6 +4,7 @@ import 'package:alera_mobile/src/app/navigation/last_opened_location_coordinator
 import 'dart:async';
 import 'dart:math';
 
+import 'package:alera_mobile/src/design_system/layout/workspace_panel_scope.dart';
 import 'package:alera_mobile/src/features/quotas/presentation/agent_quotas_panel.dart';
 import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
@@ -1813,7 +1814,8 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                             workspaceName: widget.workspace.name,
                             refreshRevision: _panelFileRevision,
                           )
-                        : Center(
+                        : WorkspacePanelNotice(
+                            title: mobileText(context, 'Files'),
                             child:
                                 fileClient?.supportsCodexWorkspaceFiles == true
                                 ? FilledButton.icon(
@@ -1849,8 +1851,11 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                                   );
                             },
                           )
-                        : const Center(
-                            child: MobileText('Source control unavailable'),
+                        : WorkspacePanelNotice(
+                            title: mobileText(context, 'Source Control'),
+                            child: const MobileText(
+                              'Source control unavailable',
+                            ),
                           ),
                   WorkspacePanelPage.search => WorkspacePanelSearch(
                     hostId: widget.hostId,

@@ -18,11 +18,11 @@ pub(super) fn user_agent_recovery_allowed(tab: &WorkspaceTabRecord) -> bool {
 }
 
 /// A Host terminal handle is not a provider conversation. Only a provider
-/// UUID bound to a tab (via a Hook or a caller-selected Claude UUID) may
+/// UUID bound to a tab (via a Hook or a caller-selected UUID) may
 /// authorize resume. Never use --last across multiple Agent tabs.
 pub(super) fn provider_resume_id(tab: &WorkspaceTabRecord) -> Option<(&str, String)> {
     let agent = tab_agent_type(tab)?;
-    if !matches!(agent, "codex" | "claude") {
+    if !matches!(agent, "codex" | "claude" | "vibe") {
         return None;
     }
     let state = AgentTitleState::read(tab)?;
@@ -94,6 +94,10 @@ pub(super) fn configure_provider_resume(
             filename.as_str(),
             "claude" | "claude.exe" | "claude.cmd" | "claude.bat"
         ),
+        "vibe" => matches!(
+            filename.as_str(),
+            "vibe" | "vibe.exe" | "vibe.cmd" | "vibe.bat"
+        ),
         _ => false,
     };
     if !known_cli || uuid::Uuid::parse_str(native_id).is_err() {
@@ -106,6 +110,7 @@ pub(super) fn configure_provider_resume(
         ) || arg.starts_with("--resume=")
             || arg.starts_with("--session-id=")
             || (agent == "claude" && matches!(arg.as_str(), "-r" | "--continue" | "-c"))
+            || (agent == "vibe" && matches!(arg.as_str(), "--continue" | "-c"))
     }) {
         return false;
     }
@@ -123,7 +128,7 @@ pub(super) fn configure_provider_resume(
                 launch.arguments.insert(0, "--no-daemon".to_owned());
             }
         }
-        "claude" => {
+        "claude" | "vibe" => {
             launch.arguments.push("--resume".to_owned());
             launch.arguments.push(native_id.to_owned());
         }
@@ -156,6 +161,7 @@ pub(super) fn resume_bare_agent_command_with_settings(
     if !matches!(
         executable.to_ascii_lowercase().as_str(),
         "codex" | "codex.exe" | "codex.cmd" | "claude" | "claude.exe" | "claude.cmd"
+            | "vibe" | "vibe.exe" | "vibe.cmd"
     ) {
         return None;
     }
@@ -177,15 +183,19 @@ pub(super) fn resume_bare_agent_command_with_settings(
     })
 }
 
-/// Claude Code supports choosing a new native UUID before its first prompt.
-/// Persisting this UUID per Tab removes the first-Hook timing race. Only the
-/// genuine Claude CLI may receive this flag; custom wrappers stay untouched.
-pub(super) fn configure_claude_new_session(
+/// Claude Code and Vibe support choosing a new native UUID before the first
+/// prompt. Persisting this UUID per Tab removes the first-Hook timing race, and
+/// for Vibe it keeps resume working with the status hooks switched off. Only
+/// the genuine CLI may receive this flag; custom wrappers stay untouched.
+pub(super) fn configure_new_native_session(
     launch: &mut ManagedAgentLaunch,
+    agent: &str,
     native_id: &str,
 ) -> bool {
     let mut resume_probe = launch.clone();
-    if !configure_provider_resume(&mut resume_probe, "claude", native_id) {
+    if !matches!(agent, "claude" | "vibe")
+        || !configure_provider_resume(&mut resume_probe, agent, native_id)
+    {
         return false;
     }
     launch.arguments.push("--session-id".to_owned());
@@ -193,25 +203,28 @@ pub(super) fn configure_claude_new_session(
     true
 }
 
-pub(super) fn seed_claude_native_session(
+/// Returns the agent the new UUID was reserved for, and the UUID.
+pub(super) fn seed_native_session(
     tab: &mut WorkspaceTabRecord,
     launch: &ManagedAgentLaunch,
-) -> Option<String> {
-    if tab_agent_type(tab) != Some("claude") {
-        return None;
-    }
+) -> Option<(&'static str, String)> {
+    let agent = match tab_agent_type(tab)? {
+        "claude" => "claude",
+        "vibe" => "vibe",
+        _ => return None,
+    };
     let mut state = AgentTitleState::read(tab).unwrap_or_else(|| AgentTitleState::new(false));
     if state.native_id.is_some() || state.closed {
         return None;
     }
     let id = uuid::Uuid::new_v4().to_string();
     let mut probe = launch.clone();
-    if !configure_claude_new_session(&mut probe, &id) {
+    if !configure_new_native_session(&mut probe, agent, &id) {
         return None;
     }
-    state.observe("claude", Some(&id), "", 0);
+    state.observe(agent, Some(&id), "", 0);
     state.write(tab);
-    Some(id)
+    Some((agent, id))
 }
 
 pub(super) fn terminal_session_id(tab: &WorkspaceTabRecord) -> String {
@@ -480,8 +493,8 @@ mod tests {
             arguments: vec!["--model".into(), "sonnet".into()],
         };
 
-        let first_id = seed_claude_native_session(&mut first, &launch).unwrap();
-        let second_id = seed_claude_native_session(&mut second, &launch).unwrap();
+        let (_, first_id) = seed_native_session(&mut first, &launch).unwrap();
+        let (_, second_id) = seed_native_session(&mut second, &launch).unwrap();
         assert_ne!(first_id, second_id);
         assert!(uuid::Uuid::parse_str(&first_id).is_ok());
         assert_eq!(
@@ -489,10 +502,10 @@ mod tests {
             Some(("claude", first_id.clone()))
         );
         assert_eq!(provider_resume_id(&second), Some(("claude", second_id)));
-        assert_eq!(seed_claude_native_session(&mut first, &launch), None);
+        assert_eq!(seed_native_session(&mut first, &launch), None);
 
         let mut new_launch = launch.clone();
-        assert!(configure_claude_new_session(&mut new_launch, &first_id));
+        assert!(configure_new_native_session(&mut new_launch, "claude", &first_id));
         assert_eq!(
             new_launch.arguments,
             vec!["--model", "sonnet", "--session-id", first_id.as_str()]
@@ -510,6 +523,35 @@ mod tests {
     }
 
     #[test]
+    fn vibe_reserves_its_session_then_resumes_it() {
+        let mut tab = tab(json!({"agentType":"vibe"}));
+        let launch = ManagedAgentLaunch {
+            executable: "vibe".into(),
+            arguments: vec!["--trust".into()],
+        };
+        let (agent, id) = seed_native_session(&mut tab, &launch).unwrap();
+        assert_eq!(agent, "vibe");
+        let mut first = launch.clone();
+        assert!(configure_new_native_session(&mut first, agent, &id));
+        assert_eq!(first.arguments, vec!["--trust", "--session-id", &id]);
+
+        assert_eq!(seed_native_session(&mut tab, &launch), None);
+        assert_eq!(provider_resume_id(&tab), Some(("vibe", id.clone())));
+        let mut resumed = launch;
+        assert!(configure_provider_resume(&mut resumed, "vibe", &id));
+        assert_eq!(resumed.arguments, vec!["--trust", "--resume", &id]);
+        assert_eq!(
+            resume_bare_agent_command("vibe", "vibe", &id, "pwsh.exe"),
+            Some(format!("'vibe' '--resume' '{id}'"))
+        );
+        let mut continued = ManagedAgentLaunch {
+            executable: "vibe".into(),
+            arguments: vec!["-c".into()],
+        };
+        assert!(!configure_provider_resume(&mut continued, "vibe", &id));
+    }
+
+    #[test]
     fn claude_seeding_does_not_override_custom_commands_or_explicit_sessions() {
         for (exe, args) in [
             ("claude-wrapper", vec![]),
@@ -522,7 +564,7 @@ mod tests {
                 executable: exe.into(),
                 arguments: args,
             };
-            assert_eq!(seed_claude_native_session(&mut tab, &launch), None);
+            assert_eq!(seed_native_session(&mut tab, &launch), None);
             assert!(provider_resume_id(&tab).is_none());
         }
     }

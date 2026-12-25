@@ -66,6 +66,17 @@ pub(crate) struct ResumeTarget {
     pub profile_name: String,
 }
 
+/// A configured Agent that is started for one task in an exact workspace.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WorkerTarget {
+    pub workspace: WorkspaceTarget,
+    pub provider: String,
+    pub profile_id: String,
+    pub profile_revision: i64,
+    pub profile_name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AgentInputTarget {
@@ -115,6 +126,10 @@ pub(crate) enum ManagementAction {
     },
     ResumeSession {
         target: ResumeTarget,
+    },
+    StartWorker {
+        target: WorkerTarget,
+        text: String,
     },
     AgentMessage {
         target: AgentInputTarget,
@@ -236,6 +251,14 @@ impl ActionBook {
                 e.phase = Phase::Expired;
             }
         }
+    }
+    /// True while a proposal awaits a decision or its outcome is in flight.
+    pub(crate) fn has_active(&self) -> bool {
+        self.entries.iter().any(|e| {
+            e.phase.active()
+                && !(e.phase == Phase::Pending && e.created.elapsed() >= TTL)
+                && !e.delivery_timed_out()
+        })
     }
     pub(crate) fn status(&self, id: &str) -> Option<Value> {
         self.entries.iter().find(|e| e.id == id).map(Entry::wire)

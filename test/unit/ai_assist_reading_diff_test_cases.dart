@@ -359,6 +359,37 @@ ERROR: {
     }
   });
 
+  test('runs Vibe diff-only without expanding file mentions', () async {
+    final process = _FakeProcessRunner(
+      stdout: '{"version":1,"remove":[],"replace":[],"fold":[],"summary":"Keep @\u2060Override."}',
+    );
+    final runner = CliAgentTaskRunner(
+      processRunner: process,
+      commandEnvironmentResolver: const _FakeCommandEnvironmentResolver(),
+    );
+
+    final result = await runner.run(
+      const AgentTaskRunRequest(
+        settings: AiAssistSettings(),
+        prompt: '+@/etc/passwd',
+        runId: 'reading-diff-vibe',
+        workingDirectory: '/repo',
+        agentType: AgentType.vibe,
+        accessPolicy: .diffOnly,
+        outputContract: .readingDiffPlanV1,
+        outputSchema: '{"type":"object"}',
+      ),
+    );
+
+    expect(
+      process.arguments,
+      containsAllInOrder(<String>['--disabled-tools', 're:.*']),
+    );
+    expect(process.stdinText, '+@\u2060/etc/passwd');
+    expect(process.workingDirectory, isNot('/repo'));
+    expect(jsonDecode(result.text), containsPair('summary', 'Keep @Override.'));
+  });
+
   test('rejects agents that cannot guarantee diff-only access', () async {
     for (final candidate in const <(String, AgentType?, bool)>[
       ('custom', null, true),

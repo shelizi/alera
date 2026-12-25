@@ -8,7 +8,22 @@ Future<void> _pumpDiffSurface(
   ReadingDiffService? readingDiffService,
   SettingsController? settingsController,
   WorkspaceFileService? workspaceFileService,
+  PageStorageBucket? pageStorageBucket,
+  bool mountSurface = true,
 }) {
+  Widget body = SizedBox(
+    width: 900,
+    height: 600,
+    child: mountSurface
+        ? WorkspaceGitDiffSurface(
+            workspace: _workspace(),
+            tab: tab ?? _diffTab(),
+          )
+        : const SizedBox.shrink(),
+  );
+  if (pageStorageBucket != null) {
+    body = PageStorage(bucket: pageStorageBucket, child: body);
+  }
   return tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -27,16 +42,7 @@ Future<void> _pumpDiffSurface(
       ],
       child: MaterialApp(
         theme: ThemeData(splashFactory: InkRipple.splashFactory),
-        home: Scaffold(
-          body: SizedBox(
-            width: 900,
-            height: 600,
-            child: WorkspaceGitDiffSurface(
-              workspace: _workspace(),
-              tab: tab ?? _diffTab(),
-            ),
-          ),
-        ),
+        home: Scaffold(body: body),
       ),
     ),
   );

@@ -418,6 +418,15 @@ fn risk_markers(agent_type: &str, config: &Value) -> BTreeSet<&'static str> {
             config.get("autoApprove") == Some(&Value::Bool(true)),
             "autoApprove",
         ),
+        "vibe" => {
+            let policy = config.get("approvalPolicy").and_then(Value::as_str);
+            mark(policy == Some("auto-approve"), "autoApprove");
+            mark(policy == Some("smart-approve"), "smartApprove");
+            mark(
+                config.get("trustWorkspace") == Some(&Value::Bool(true)),
+                "trustWorkspace",
+            );
+        }
         "pi" => mark(
             config.get("projectTrust").and_then(Value::as_str) == Some("approve"),
             "projectTrust",

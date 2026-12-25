@@ -236,6 +236,33 @@ const DEVIN_RULES: &[AgentLaunchRule] = &[
 pub(super) const DEVIN_LAUNCH_SPEC: AgentLaunchSpec =
     AgentLaunchSpec::new(&["model", "permissionMode", "sandbox"], None, DEVIN_RULES);
 
+const VIBE_RULES: &[AgentLaunchRule] = &[
+    AgentLaunchRule::enumeration(
+        "thinking",
+        "--thinking",
+        &["off", "low", "medium", "high", "xhigh", "max"],
+    ),
+    AgentLaunchRule::string("agent", "--agent"),
+    AgentLaunchRule::enumeration(
+        "approvalPolicy",
+        "--approval-policy",
+        &["ask", "accept-edits", "smart-approve", "auto-approve"],
+    ),
+    AgentLaunchRule::boolean("trustWorkspace", "--trust"),
+];
+
+pub(super) const VIBE_LAUNCH_SPEC: AgentLaunchSpec = AgentLaunchSpec::new(
+    &[
+        "model",
+        "thinking",
+        "agent",
+        "approvalPolicy",
+        "trustWorkspace",
+    ],
+    None,
+    VIBE_RULES,
+);
+
 const FX_RULES: &[AgentLaunchRule] = &[
     AgentLaunchRule::boolean("resumeLast", "--continue"),
     AgentLaunchRule::boolean("noAdditionalDirs", "--no-additional-dirs"),

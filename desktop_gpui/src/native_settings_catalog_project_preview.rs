@@ -1,536 +1,458 @@
-//! Explicit Host Project Settings detail and edit presentation.
+//! Projects page: the registered projects on the left, one editor on the right.
 use super::*;
+use crate::native_settings_resource_layout::{
+    confirm_settings_action, detail_group, empty_state, master_detail, master_header, master_item,
+    stacked_field,
+};
+use crate::native_settings_row::{setting_dropdown, setting_note, setting_row, CONTROL_WIDTH};
+use gpui::SharedString;
+use gpui_kit::component::checkbox::Checkbox;
+
+/// Name order, ignoring case first, like Classic's project lists.
+fn project_order(left: &str, right: &str) -> std::cmp::Ordering {
+    left.to_lowercase()
+        .cmp(&right.to_lowercase())
+        .then_with(|| left.cmp(right))
+}
+
+fn source_label(origin: Option<HostProjectConfigOrigin>, repo_error: bool) -> &'static str {
+    match origin {
+        _ if repo_error => "Repo File Error",
+        Some(HostProjectConfigOrigin::UiOverride) => "UI Override",
+        Some(HostProjectConfigOrigin::RepoFile) => "Repo File",
+        _ => "None",
+    }
+}
 
 impl Workbench {
-    /// Worktree rules are shown only after the user explicitly chooses Edit.
-    /// The generic Settings search/summary never shows copied paths or setup
-    /// shell commands, which may contain project-local secrets.
-    fn render_host_project_worktree_editor(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let copies = self.project_settings_copy_inputs.len();
-        let setups = self.project_settings_setup_inputs.len();
-        div()
-            .id("host-project-worktree-editor")
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(TEXT))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(format!("Worktree Copy Rules ({copies})")),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child("Relative paths only. From is required; empty To uses From. Overwrite controls replacing an existing destination."),
-            )
-            .children(self.project_settings_copy_inputs.iter().enumerate().map(|(index, rule)| {
-                div()
-                    .id(("project-copy-rule-editor", index))
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .p_2()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(rgb(BORDER))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(TEXT))
-                            .child(format!("Copy rule {}", index + 1)),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(px(110.0))
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .child(div().text_xs().text_color(rgb(MUTED)).child("From"))
-                                    .child(
-                                        div()
-                                            .p_2()
-                                            .border_1()
-                                            .rounded_md()
-                                            .border_color(rgb(BORDER))
-                                            .bg(rgb(TOOLBAR))
-                                            .child(rule.from.clone()),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(px(110.0))
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .child(div().text_xs().text_color(rgb(MUTED)).child("To (optional)"))
-                                    .child(
-                                        div()
-                                            .p_2()
-                                            .border_1()
-                                            .rounded_md()
-                                            .border_color(rgb(BORDER))
-                                            .bg(rgb(TOOLBAR))
-                                            .child(rule.to.clone()),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                native_components::action_button(
-                                    format!("project-copy-overwrite-{index}"),
-                                    if rule.overwrite { "Overwrite: ON" } else { "Overwrite: OFF" },
-                                    rule.overwrite,
-                                    false,
-                                ).on_click(cx.listener(move |view, _, _, cx| {
-                                    view.toggle_host_project_copy_overwrite(index, cx);
-                                })),
-                            )
-                            .child(
-                                native_components::action_button(
-                                    format!("project-copy-remove-{index}"),
-                                    "Remove rule",
-                                    false,
-                                    true,
-                                ).on_click(cx.listener(move |view, _, _, cx| {
-                                    view.remove_host_project_copy_rule(index, cx);
-                                })),
-                            ),
-                    )
-            }))
-            .child(
-                native_components::action_button(
-                    "project-copy-rule-add", "+ Add Copy Rule", false, false,
-                ).on_click(cx.listener(|view, _, _, cx| {
-                    view.add_host_project_copy_rule(cx);
-                })),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(TEXT))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(format!("Worktree Setup Commands ({setups})")),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child("Commands run only during later worktree setup; editing these does not execute anything now. Empty commands are omitted when saving."),
-            )
-            .children(self.project_settings_setup_inputs.iter().enumerate().map(|(index, command)| {
-                div()
-                    .id(("project-setup-command-editor", index))
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .p_2()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(rgb(BORDER))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(TEXT))
-                            .child(format!("Setup command {}", index + 1)),
-                    )
-                    .child(
-                        div()
-                            .min_h(px(55.0))
-                            .p_2()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(rgb(BORDER))
-                            .bg(rgb(TOOLBAR))
-                            .child(command.clone()),
-                    )
-                    .child(
-                        native_components::action_button(
-                            format!("project-setup-remove-{index}"),
-                            "Remove command",
-                            false,
-                            true,
-                        ).on_click(cx.listener(move |view, _, _, cx| {
-                            view.remove_host_project_setup_command(index, cx);
-                        })),
-                    )
-            }))
-            .child(
-                native_components::action_button(
-                    "project-setup-command-add", "+ Add Setup Command", false, false,
-                ).on_click(cx.listener(|view, _, _, cx| {
-                    view.add_host_project_setup_command(cx);
-                })),
-            )
-            .into_any_element()
+    fn settings_project_id(&self) -> Option<&str> {
+        let catalog = self.runtime_catalog.as_ref()?;
+        alera_gpui_desktop::project_settings_preview::selected_project_for_settings(
+            catalog,
+            self.model.root(),
+            self.project_settings_selected_project_id.as_deref(),
+        )
     }
 
-    /// Only the effective, registered Host ProjectConfig is summarized here.
-    /// Worktree setup commands and prompt bodies are counted, not displayed,
-    /// because a search preview must not reveal potential secret values.
+    fn choose_settings_project(
+        &mut self,
+        id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.settings_project_id() == Some(id.as_str())
+            && self.project_settings_project_id.as_deref() == Some(id.as_str())
+        {
+            return;
+        }
+        if !self.project_settings_changed(cx) {
+            self.select_host_project_settings_project(&id, cx);
+            return;
+        }
+        let locale = self.settings_menu_locale;
+        confirm_settings_action(
+            tr(locale, "Discard Unsaved Changes?"),
+            tr(locale, "The changes to this project's settings have not been saved."),
+            tr(locale, "Discard"),
+            tr(locale, "Cancel"),
+            true,
+            move |view, _, cx| {
+                view.discard_project_settings_draft(cx);
+                view.select_host_project_settings_project(&id, cx);
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn confirm_use_repo_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let locale = self.settings_menu_locale;
+        let project = self.project_settings_project_id.clone();
+        confirm_settings_action(
+            tr(locale, "Use Repo File"),
+            tr(locale, "This removes the UI override, including unsaved changes here. The repository's alera.toml takes effect, or the defaults if there is none. No repository file is changed."),
+            tr(locale, "Use Repo File"),
+            tr(locale, "Cancel"),
+            true,
+            move |view, _, cx| {
+                if view.project_settings_project_id == project {
+                    view.use_repo_file_for_project_settings(cx);
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
     pub(super) fn render_host_project_settings(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let project_id = self.runtime_catalog.as_ref().and_then(|catalog| {
-            alera_gpui_desktop::project_settings_preview::selected_project_for_settings(
-                catalog,
-                self.model.root(),
-                self.project_settings_selected_project_id.as_deref(),
-            )
-        });
-        let project = self.runtime_catalog.as_ref().and_then(|catalog| {
-            catalog
-                .projects
-                .iter()
-                .find(|project| Some(project.id.as_str()) == project_id)
-        });
-        let project_name = project
-            .map(|project| project.name.clone())
-            .unwrap_or_else(|| "No registered Host projects".to_owned());
-        let project_choices = self
+        let locale = self.settings_menu_locale;
+        let mut projects = self
             .runtime_catalog
             .as_ref()
             .map(|catalog| {
                 catalog
                     .projects
                     .iter()
-                    .map(|p| (p.id.clone(), p.name.clone(), p.root.display().to_string()))
+                    .map(|project| {
+                        (project.id.clone(), project.name.clone(), project.root.display().to_string())
+                    })
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-        let loaded = project_id.is_some()
-            && self.project_settings_project_id.as_deref() == project_id
-            && !self.project_settings_loading
-            && self.project_settings_error.is_none();
-        let rows = if loaded {
-            self.project_settings_rows.clone()
-        } else {
-            Vec::new()
+        projects.sort_by(|left, right| project_order(&left.1, &right.1));
+        let selected = self.settings_project_id();
+        let current = projects
+            .iter()
+            .find(|(id, ..)| Some(id.as_str()) == selected)
+            .cloned();
+        let refresh = native_components::compact_action(
+            "native-settings-host-project-config-refresh",
+            tr(locale, "Refresh"),
+            !self.project_settings_loading && !self.project_settings_save_busy,
+        )
+        .on_click(cx.listener(|view, _, _, cx| {
+            if view.settings_project_id().is_none() {
+                view.refresh_project_tree(cx);
+            } else {
+                view.refresh_host_project_settings(cx);
+            }
+        }));
+        let Some((id, name, root)) = current else {
+            return div()
+                .px_4()
+                .pb_4()
+                .child(empty_state(
+                    tr(locale, "No projects"),
+                    tr(locale, "Add a project before configuring workspace setup."),
+                ))
+                .child(div().flex().child(refresh))
+                .into_any_element();
         };
-        let editing = self.project_settings_editing;
-        let busy = self.project_settings_save_busy;
-        let config_source = self.project_settings_source;
-        let repo_config_error = self.project_settings_repo_error;
-        let confirm_repo_fallback = self.project_settings_use_repo_confirmed;
-        let save_status = self.project_settings_save_status.clone();
-        let draft_provider = self.project_settings_draft_provider.clone();
-        let status = if self.project_settings_loading {
-            "Loading Host ProjectConfig…".to_owned()
-        } else if let Some(error) = self.project_settings_error.as_deref() {
-            error.to_owned()
-        } else if loaded {
-            "Runtime Host effective configuration · paths, setup commands and prompt text remain hidden until you choose Edit."
-                .to_owned()
-        } else {
-            "Refresh to inspect this registered project's actual configuration.".to_owned()
-        };
-        div()
-            .p_3()
-            .bg(rgb(PANEL))
+        let rows = projects.into_iter().enumerate().map(|(index, (project, name, root))| {
+            master_item(
+                ("host-project-settings-choice", index),
+                name,
+                root,
+                project == id,
+                !self.project_settings_save_busy,
+            )
+            .on_click(cx.listener(move |view, _, window, cx| {
+                view.choose_settings_project(project.clone(), window, cx)
+            }))
+        });
+        let master = div()
             .flex()
             .flex_col()
-            .gap_2()
+            .gap_1()
+            .child(master_header(tr(locale, "Projects"), refresh))
+            .child(
+                div()
+                    .id("host-project-settings-project-list")
+                    .max_h(px(420.0))
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .children(rows),
+            );
+        let loaded = self.project_settings_project_id.as_deref() == Some(id.as_str())
+            && !self.project_settings_loading
+            && self.project_settings_error.is_none();
+        let detail = div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(if loaded && self.project_settings_editing {
+                self.render_project_editor(name, root, cx)
+            } else {
+                let status = if self.project_settings_loading {
+                    tr(locale, "Loading...")
+                } else if let Some(error) = &self.project_settings_error {
+                    tr(locale, error)
+                } else {
+                    tr(locale, &self.project_settings_save_status)
+                };
+                setting_note(status).into_any_element()
+            })
+            .child(self.render_automation_policy_settings("project", &id, cx));
+        master_detail(master, detail)
+    }
+
+    fn render_project_editor(
+        &self,
+        name: String,
+        root: String,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        let ready = !self.project_settings_save_busy;
+        let repo_error = self.project_settings_repo_error;
+        let source = source_label(self.project_settings_source, repo_error);
+        let mut source_rows = vec![setting_row(
+            tr(locale, "Config Source"),
+            root,
+            150.0,
+            native_components::status_tag(tr(locale, source), BORDER, TEXT),
+        )
+        .into_any_element()];
+        if repo_error {
+            source_rows.push(
+                div()
+                    .p_4()
+                    .text_xs()
+                    .text_color(rgb(AGENT_WAITING))
+                    .child(tr(locale, "The repository's alera.toml is invalid, so the defaults apply. Fix that file, or save an override here."))
+                    .into_any_element(),
+            );
+        }
+        let providers = [
+            ("", tr(locale, "Auto-Detect")),
+            ("github", "GitHub".to_owned()),
+            ("gitlab", "GitLab".to_owned()),
+            ("azureDevops", "Azure DevOps".to_owned()),
+        ]
+        .map(|(value, label)| (value.to_owned(), SharedString::from(label)));
+        let provider = setting_dropdown(
+            "host-project-config-provider",
+            self.project_settings_draft_provider.as_deref().unwrap_or_default(),
+            providers,
+            ready,
+            cx.listener(|view, provider: &str, _, cx| {
+                view.project_settings_draft_provider =
+                    (!provider.is_empty()).then(|| provider.to_owned());
+                cx.notify();
+            }),
+        );
+        let status = &self.project_settings_save_status;
+        let is_override =
+            self.project_settings_source == Some(HostProjectConfigOrigin::UiOverride);
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(detail_group(
+                name,
+                tr(locale, "UI overrides take precedence over repo files."),
+                source_rows,
+            ))
+            .child(detail_group(
+                tr(locale, "New Workspace"),
+                tr(locale, "Project instructions appended to prompts that start an agent."),
+                vec![stacked_field(
+                    tr(locale, "Prompt Append"),
+                    SharedString::default(),
+                    self.project_settings_prompt_input.clone(),
+                )
+                .into_any_element()],
+            ))
+            .child(detail_group(
+                tr(locale, "Pull Requests"),
+                tr(locale, "Git hosting provider used for pull requests and checks."),
+                vec![setting_row(
+                    tr(locale, "Hosting Provider"),
+                    tr(locale, "Auto-detect uses public hosts. Select GitHub for GitHub Enterprise Server."),
+                    CONTROL_WIDTH,
+                    provider,
+                )
+                .into_any_element()],
+            ))
+            .child(self.render_project_copy_rules(ready, cx))
+            .child(self.render_project_setup_commands(ready, cx))
+            .when(!status.is_empty(), |editor| {
+                editor.child(setting_note(tr(locale, status)))
+            })
             .child(
                 div()
                     .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(rgb(TEXT))
-                                    .child("Project Settings"),
+                    .flex_wrap()
+                    .justify_end()
+                    .gap_2()
+                    .when(is_override, |actions| {
+                        actions.child(
+                            native_components::action_button(
+                                "host-project-config-use-repo",
+                                tr(locale, "Use Repo File"),
+                                false,
+                                false,
                             )
-                            .child(div().text_xs().text_color(rgb(MUTED)).child(project_name)),
-                    )
+                            .disabled(!ready)
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.confirm_use_repo_file(window, cx)
+                            })),
+                        )
+                    })
                     .child(
                         native_components::action_button(
-                            "native-settings-host-project-config-refresh",
-                            if self.project_settings_loading { "Loading…" } else if editing || busy {
-                                "Finish editing first"
-                            } else if project.is_none() {
-                                "Refresh Projects"
-                            } else {
-                                "Refresh Config"
-                            },
-                            false,
+                            "host-project-config-save",
+                            tr(locale, if ready { "Save Override" } else { "Saving" }),
+                            true,
                             false,
                         )
+                        .disabled(!ready)
                         .on_click(cx.listener(|view, _, _, cx| {
-                            if view.project_settings_loading || view.project_settings_save_busy || view.project_settings_editing {
-                                view.project_settings_save_status = "Save or Cancel the current draft before refreshing".into();
-                                cx.notify();
-                                return;
-                            }
-                            if view.runtime_catalog.as_ref().and_then(|catalog| {
-                                alera_gpui_desktop::project_settings_preview::selected_project_for_settings(
-                                    catalog,
-                                    view.model.root(),
-                                    view.project_settings_selected_project_id.as_deref(),
-                                )
-                            }).is_none() {
-                                view.refresh_project_tree(cx);
-                            } else {
-                                view.refresh_host_project_settings(cx);
-                            }
+                            view.save_host_project_settings_edit(cx)
                         })),
                     ),
             )
-            .child(div().text_xs().text_color(rgb(MUTED)).child(status))
-            .when(!project_choices.is_empty(), |panel| {
-                panel.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(rgb(TEXT))
-                                .child("Registered Projects"),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(MUTED))
-                                .child("Choose a project's settings without switching your active Workspace. Save or Cancel an open draft first."),
-                        )
-                        .child(
-                            div()
-                                .id("host-project-settings-project-list")
-                                .max_h(px(190.0))
-                                .overflow_y_scroll()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .children(
-                                    project_choices.into_iter().enumerate().map(|(index, (id, name, root))| {
-                                        let selected = Some(id.as_str()) == project_id;
-                                        gpui_kit::component::list::ListItem::new(("host-project-settings-choice", index))
-                                            .w_full().min_w_0().p_2()
-                                            .selected(selected)
-                                            .disabled(busy || editing)
-                                            .accessibility_label(format!("{name} · {root}"))
-                                            .child(div().w_full().min_w_0().flex().flex_col().gap_1()
-                                                .child(div().text_sm().truncate().child(name))
-                                                .child(div().text_xs().text_color(rgb(MUTED)).truncate().child(root)))
-                                            .on_click(cx.listener(move |view, _, _, cx| {
-                                                view.select_host_project_settings_project(&id, cx);
-                                            }))
-                                    })
-                                ),
-                        ),
-                )
-            })
-            .when(loaded, |panel| {
-                panel.child(
-                    div().flex().items_center().justify_between().gap_2()
-                        .p_2().rounded_md().border_1().border_color(rgb(BORDER))
-                        .child(div().text_xs().text_color(rgb(TEXT)).child("Effective config source"))
-                        .child(div().text_xs().text_color(rgb(MUTED))
-                            .child(config_source.map(HostProjectConfigOrigin::label).unwrap_or("Unknown"))),
-                )
-            })
-            .when(loaded && repo_config_error, |panel| {
-                panel.child(div().text_xs().text_color(rgb(MUTED))
-                    .child("Repository alera.toml is invalid; Host reported defaults. Fix that file before relying on repository setup."))
-            })
-            .children(rows.into_iter().enumerate().map(|(i, (name, value))| {
+            .into_any_element()
+    }
+
+    fn render_project_copy_rules(&self, ready: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        let labelled = |label: &str, input: &Entity<QuickOpenInput>| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(setting_note(tr(locale, label)))
+                .child(input.clone())
+        };
+        let mut rows = self
+            .project_settings_copy_inputs
+            .iter()
+            .enumerate()
+            .map(|(index, rule)| {
                 div()
-                    .id(("native-host-project-config-row", i))
+                    .p_4()
                     .flex()
-                    .justify_between()
-                    .gap_3()
-                    .p_2()
-                    .border_b_1()
-                    .border_color(rgb(BORDER))
-                    .child(div().text_xs().text_color(rgb(TEXT)).child(name))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(value))
-            }))
-            .when(loaded
-                && config_source == Some(HostProjectConfigOrigin::UiOverride)
-                && !editing && !busy, |panel| {
-                panel.child(
-                    div().flex().flex_col().gap_2()
-                        .child(div().text_xs().text_color(rgb(MUTED))
-                            .child("Use Repo File removes only the Host UI override. A valid alera.toml takes effect; without one, defaults apply."))
-                        .child(
-                            div().flex().flex_wrap().gap_2()
-                                .child(
-                                    native_components::action_button(
-                                        "host-project-config-use-repo",
-                                        if confirm_repo_fallback {
-                                            "Confirm Remove UI Override"
-                                        } else {
-                                            "Use Repo File"
-                                        },
-                                        false,
-                                        confirm_repo_fallback,
-                                    ).on_click(cx.listener(|view, _, _, cx| {
-                                        view.use_repo_file_for_project_settings(cx);
-                                    })),
-                                )
-                                .when(confirm_repo_fallback, |row| {
-                                    row.child(
-                                        native_components::action_button(
-                                            "host-project-config-use-repo-cancel",
-                                            "Keep UI Override",
-                                            false, false,
-                                        ).on_click(cx.listener(|view, _, _, cx| {
-                                            view.cancel_use_repo_file_confirmation(cx);
-                                        })),
-                                    )
-                                }),
-                        ),
-                )
+                    .items_end()
+                    .gap_2()
+                    .child(labelled("From", &rule.from))
+                    .child(labelled("To", &rule.to))
+                    .child(
+                        Checkbox::new(("project-copy-overwrite", index))
+                            .checked(rule.overwrite)
+                            .disabled(!ready)
+                            .tooltip(tr(locale, "Overwrite existing destination"))
+                            .on_change(cx.listener(move |view, _: &bool, _, cx| {
+                                view.toggle_host_project_copy_overwrite(index, cx)
+                            })),
+                    )
+                    .child(
+                        icon_button(
+                            ("project-copy-remove", index),
+                            UiIcon::Delete,
+                            tr(locale, "Remove Copy Rule"),
+                            false,
+                        )
+                        .disabled(!ready)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.remove_host_project_copy_rule(index, cx)
+                        })),
+                    )
+                    .into_any_element()
             })
-            .when(loaded && !editing && !busy, |panel| {
-                panel.child(
+            .collect::<Vec<_>>();
+        if rows.is_empty() {
+            rows.push(div().p_4().child(setting_note(tr(locale, "No copy rules"))).into_any_element());
+        }
+        rows.push(
+            div()
+                .p_4()
+                .flex()
+                .child(
                     native_components::action_button(
-                        "host-project-config-edit",
-                        "Edit Project Settings",
+                        "project-copy-rule-add",
+                        tr(locale, "Add Copy Rule"),
                         false,
                         false,
-                    ).on_click(cx.listener(|view, _, _, cx| {
-                        view.begin_host_project_settings_edit(cx);
+                    )
+                    .disabled(!ready)
+                    .on_click(cx.listener(|view, _, _, cx| view.add_host_project_copy_rule(cx))),
+                )
+                .into_any_element(),
+        );
+        detail_group(
+            tr(locale, "Copy Rules"),
+            tr(locale, "Files copied from the main worktree. Gitignored matches from .worktreeinclude are copied too."),
+            rows,
+        )
+    }
+
+    fn render_project_setup_commands(
+        &self,
+        ready: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        let mut rows = self
+            .project_settings_setup_inputs
+            .iter()
+            .enumerate()
+            .map(|(index, command)| {
+                div()
+                    .p_4()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(command.clone()))
+                    .child(
+                        icon_button(
+                            ("project-setup-remove", index),
+                            UiIcon::Delete,
+                            tr(locale, "Remove Setup Command"),
+                            false,
+                        )
+                        .disabled(!ready)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.remove_host_project_setup_command(index, cx)
+                        })),
+                    )
+                    .into_any_element()
+            })
+            .collect::<Vec<_>>();
+        if rows.is_empty() {
+            rows.push(
+                div()
+                    .p_4()
+                    .child(setting_note(tr(locale, "No setup commands")))
+                    .into_any_element(),
+            );
+        }
+        rows.push(
+            div()
+                .p_4()
+                .flex()
+                .child(
+                    native_components::action_button(
+                        "project-setup-command-add",
+                        tr(locale, "Add Setup Command"),
+                        false,
+                        false,
+                    )
+                    .disabled(!ready)
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.add_host_project_setup_command(cx)
                     })),
                 )
-            })
-            .when(loaded && editing && !busy, |panel| {
-                let choices: [(&'static str, Option<&'static str>); 4] = [
-                    ("Auto-detect", None),
-                    ("GitHub", Some("github")),
-                    ("GitLab", Some("gitlab")),
-                    ("Azure DevOps", Some("azureDevops")),
-                ];
-                panel.child(
-                    div()
-                        .id("host-project-config-edit-form")
-                        .flex()
-                        .flex_col()
-                        .gap_3()
-                        .p_2()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(rgb(BORDER))
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(rgb(TEXT))
-                                .child("Git Hosting Provider"),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .gap_2()
-                                .children(choices.into_iter().enumerate().map(|(index, (label, choice))| {
-                                    let selected = draft_provider.as_deref() == choice;
-                                    native_components::choice_button(
-                                        ("host-project-config-provider", index), label, selected, !busy && editing,
-                                    )
-                                        .on_click(cx.listener(move |view, _, _, cx| {
-                                            if !view.project_settings_save_busy && view.project_settings_editing {
-                                                view.project_settings_draft_provider = choice.map(str::to_owned);
-                                                cx.notify();
-                                            }
-                                        }))
-                                })),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(MUTED))
-                                .child(format!(
-                                    "Selected: {}",
-                                    draft_provider.as_deref().unwrap_or("Auto-detect"),
-                                )),
-                        )
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(rgb(TEXT))
-                                .child("New Workspace · Prompt Append"),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(MUTED))
-                                .child("Project instructions are revealed only in Edit mode. Worktree Copy Rules and Setup Commands can be edited below; Save updates the Host config only after a version check."),
-                        )
-                        .child(
-                            div()
-                                .id("host-project-config-prompt-input")
-                                .rounded_md()
-                                .min_h(px(110.0))
-                                .p_2()
-                                .border_1()
-                                .border_color(rgb(BORDER))
-                                .bg(rgb(TOOLBAR))
-                                .child(self.project_settings_prompt_input.clone()),
-                        )
-                        .child(self.render_host_project_worktree_editor(cx))
-                        .child(
-                            div()
-                                .flex()
-                                .gap_2()
-                                .child(
-                                    native_components::action_button(
-                                        "host-project-config-save",
-                                        if busy { "Saving…" } else { "Save to Host" },
-                                        busy,
-                                        false,
-                                    )
-                                    .on_click(cx.listener(|view, _, _, cx| {
-                                        view.save_host_project_settings_edit(cx);
-                                    })),
-                                )
-                                .child(
-                                    native_components::action_button(
-                                        "host-project-config-cancel",
-                                        "Cancel",
-                                        busy,
-                                        false,
-                                    )
-                                    .on_click(cx.listener(|view, _, _, cx| {
-                                        view.cancel_host_project_settings_edit(cx);
-                                    })),
-                                ),
-                        ),
-                )
-            })
-            .when(busy, |panel| {
-                panel.child(div().p_2().text_xs().text_color(rgb(MUTED))
-                    .child("Saving to Host; editing is locked until readback completes…"))
-            })
-            .children(project_id.map(|id|self.render_automation_policy_settings("project",id,cx)))
-            .when(!save_status.is_empty(), |panel| {
-                panel.child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .child(save_status),
-                )
-            })
-            .into_any_element()
+                .into_any_element(),
+        );
+        detail_group(
+            tr(locale, "Setup Commands"),
+            tr(locale, "Commands run from the new linked workspace."),
+            rows,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn projects_are_ordered_by_name_ignoring_case() {
+        let mut names = ["beta", "Alpha", "alpha", "Gamma"];
+        names.sort_by(|left, right| project_order(left, right));
+        assert_eq!(names, ["Alpha", "alpha", "beta", "Gamma"]);
+    }
+
+    #[test]
+    fn an_invalid_repo_file_is_named_as_the_source() {
+        let repo = Some(HostProjectConfigOrigin::RepoFile);
+        assert_eq!(source_label(repo, true), "Repo File Error");
+        assert_eq!(source_label(repo, false), "Repo File");
+        assert_eq!(source_label(None, false), "None");
     }
 }

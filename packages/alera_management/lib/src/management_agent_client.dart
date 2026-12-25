@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'management_bot.dart';
 import 'management_session_cache.dart';
 
 export 'management_session_cache.dart';
@@ -76,6 +80,55 @@ class ManagementAgentClient {
     'archived': archived,
   });
 
+  /// The Host owns Bots, so every app and phone sees the same list.
+  Future<ManagementBots> bots() async =>
+      ManagementBots.fromJson(await request('bots'));
+
+  Future<ManagementBots> saveBots(
+    int revision,
+    List<ManagementBot> bots,
+  ) async => ManagementBots.fromJson(
+    await request('saveBots', {
+      'expectedRevision': revision,
+      'bots': [for (final bot in bots) bot.toJson()],
+    }),
+  );
+
+  /// Creates a chat reserved for the Bot, with its instructions in place.
+  Future<ManagementJson> createBotSession({
+    required String id,
+    required String botId,
+    String? provider,
+    String? title,
+  }) => request('createBotSession', {
+    'botId': botId,
+    'managementSessionId': id,
+    if (provider != null) 'provider': provider,
+    if (title != null) 'title': title,
+  });
+
+  Future<ManagementBots> saveBotSchedule(
+    ManagementBotSchedule schedule, {
+    bool? enabled,
+  }) async => ManagementBots.fromJson(
+    await request('saveBotSchedule', schedule.toRequest(enabled: enabled)),
+  );
+  Future<ManagementBots> deleteBotSchedule(String id) async =>
+      ManagementBots.fromJson(await request('deleteBotSchedule', {'id': id}));
+  Future<ManagementBots> runBotSchedule(String id) async =>
+      ManagementBots.fromJson(await request('runBotSchedule', {'id': id}));
+
+  /// The next Agent starts fresh and reads the conversation so far.
+  Future<ManagementJson> switchAgent({
+    required String id,
+    required int revision,
+    required String provider,
+  }) => request('switchAgent', {
+    'managementSessionId': id,
+    'expectedRevision': revision,
+    'provider': provider,
+  }, const Duration(seconds: 30));
+
   Future<ManagementJson> status(String id) =>
       request('sessionStatus', {'managementSessionId': id});
   Future<ManagementJson> start(String id) =>
@@ -121,8 +174,86 @@ class ManagementAgentClient {
       request('stop', scope.fields);
   Future<ManagementJson> events(ManagementScope scope, int after) =>
       request('events', {...scope.fields, 'afterCursor': after, 'limit': 64});
-  Future<ManagementJson> prompt(ManagementScope scope, String text) =>
-      request('prompt', {...scope.fields, 'text': text});
+  Future<ManagementJson> prompt(
+    ManagementScope scope,
+    String text, [
+    List<ManagementAttachment> attachments = const [],
+  ]) => request('prompt', {
+    ...scope.fields,
+    'text': text,
+    if (attachments.isNotEmpty)
+      'attachments': [for (final item in attachments) item.toRequest()],
+  });
+
+  /// Null when nothing was saved about the call.
+  Future<ManagementToolDetail?> toolDetail(
+    String id,
+    String generation,
+    String call,
+  ) async => ManagementToolDetail.fromJson(
+    (await request('toolDetail', {
+      'managementSessionId': id,
+      'generation': generation,
+      'toolCallId': call,
+    }))['detail'],
+  );
+
+  static const maxUpload = 10 * 1024 * 1024;
+
+  /// In parts, because a relayed request may not be larger than 1 MB.
+  Future<ManagementAttachment> upload(
+    String id,
+    String uploadId,
+    ManagementAttachment file,
+  ) async {
+    final bytes = file.bytes!;
+    const part = 256 * 1024;
+    var saved = <String, Object?>{};
+    for (var offset = 0; offset < bytes.length; offset += part) {
+      final end = offset + part < bytes.length ? offset + part : bytes.length;
+      saved = await request('uploadAttachment', {
+        'managementSessionId': id,
+        'uploadId': uploadId,
+        'name': file.name,
+        'offset': offset,
+        'data': base64Encode(Uint8List.sublistView(bytes, offset, end)),
+      });
+    }
+    return ManagementAttachment(
+      name: saved['name'] as String? ?? file.name,
+      id: uploadId,
+      image: saved['image'] == true,
+      bytes: bytes,
+    );
+  }
+
+  /// Takes back one message of the user and everything after it.
+  Future<ManagementJson> rewind({
+    required String id,
+    required int revision,
+    required ({String generation, int cursor}) place,
+  }) => request('rewindSession', {
+    'managementSessionId': id,
+    'expectedRevision': revision,
+    'generation': place.generation,
+    'cursor': place.cursor,
+  }, const Duration(seconds: 30));
+
+  /// Continues a chat in a new one, with everything before [before] or all.
+  Future<ManagementJson> fork({
+    required String source,
+    required String id,
+    required String title,
+    ({String generation, int cursor})? before,
+  }) => request('forkBotSession', {
+    'sourceSessionId': source,
+    'managementSessionId': id,
+    'title': title,
+    if (before != null) ...{
+      'generation': before.generation,
+      'cursor': before.cursor,
+    },
+  }, const Duration(seconds: 30));
   Future<ManagementJson> setConfigOption(
     ManagementScope scope,
     String configId,

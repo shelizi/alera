@@ -3,7 +3,7 @@
 use super::{client_delivery::LocalClientRole, ClientKind, ServerActor};
 use crate::management_actions::{
     AgentInputTarget, Decision, ManagementAction, Outcome, ResumeTarget, TerminalInputMode,
-    TerminalInputTarget, WorkspaceTarget,
+    TerminalInputTarget, WorkerTarget, WorkspaceTarget,
 };
 use crate::management_mcp::ExtraRequest;
 use crate::management_settings::{self, ReviewedChange};
@@ -155,6 +155,25 @@ impl ServerActor {
                     "handle":handle,"sessionInstanceId":target.session_instance_id,"running":session.running(),
                     "text":String::from_utf8_lossy(&bytes),"baseCursor":base,"cursor":start,"nextCursor":next,
                     "truncated":requested < base,"untrustedOutput":true,"taskSuccessVerified":false})
+            }
+            ExtraRequest::StartWorker { workspace_id, profile_id, text } => {
+                let workspace = self.management_workspace_target(&workspace_id).await?;
+                let profile = self
+                    .runtime_store
+                    .find_agent_profile(&profile_id)
+                    .await
+                    .map_err(|_| HostError::state("Agent profile unavailable."))?
+                    .ok_or_else(|| HostError::state("Configured Agent profile not found."))?;
+                let target = WorkerTarget {
+                    workspace,
+                    provider: profile.agent_type,
+                    profile_id,
+                    profile_revision: profile.revision,
+                    profile_name: profile.name,
+                };
+                self.management_agent
+                    .propose_action(generation, ManagementAction::StartWorker { target, text })
+                    .map_err(action_error)?
             }
             ExtraRequest::ResumeSession {
                 provider,
@@ -455,6 +474,33 @@ impl ServerActor {
                 match result{
                     Ok(result)=>self.management_terminal_receipt(&workspace.workspace_id,&result,false),
                     Err(_)=>uncertain("Terminal creation did not return a verified receipt; inspect the workspace before retrying."),
+                }
+            }
+            ManagementAction::StartWorker { target, text } => {
+                let workspace = &target.workspace;
+                if !self.management_workspace_still_matches(workspace).await
+                    || !self.mutation_queue.permits_workspace_execution(&self.runtime_store, &workspace.workspace_id, None).await
+                {
+                    return failed("Workspace changed or is currently being mutated.");
+                }
+                let profile = self.runtime_store.find_agent_profile(&target.profile_id).await.ok().flatten();
+                if !profile.is_some_and(|p| p.revision == target.profile_revision) {
+                    return failed("Agent profile changed since review; request a new proposal.");
+                }
+                // The action ID makes the launch idempotent.
+                let request = json!({"workspaceId":workspace.workspace_id,"profileId":target.profile_id,
+                    "prompt":text,"clientMutationId":id});
+                match self.launch_agent_profile(Some(client_id), &request).await {
+                    Ok(result) => match self.management_terminal_receipt(&workspace.workspace_id, &result, false) {
+                        Outcome::Applied(mut receipt) => {
+                            receipt["kind"] = json!("workerStarted");
+                            receipt["initialPromptSent"] = json!(true);
+                            receipt["note"] = json!("The Agent is starting with the task. Follow its Terminal; this does not mean the task is complete.");
+                            Outcome::Applied(receipt)
+                        }
+                        other => other,
+                    },
+                    Err(_) => uncertain("Agent launch did not return a verified receipt; inspect the workspace before retrying."),
                 }
             }
             ManagementAction::ResumeSession { target } => {
@@ -1379,6 +1425,78 @@ mod tests {
             "uncertain"
         );
         assert!(replacement_writes().is_none());
+    }
+
+    #[tokio::test]
+    #[ignore = "opens a real Terminal, which refreshes the Agent hooks of the current user"]
+    async fn an_approved_worker_starts_once_with_the_reviewed_task() {
+        use alera_core::runtime::{
+            AgentProfile, Project, ProjectKind, Workspace, WorkspaceKind, WorkspaceStatus,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (app, _) = ClientHandle::test_channels();
+        let (cli, _) = ClientHandle::test_channels();
+        let mut actor = test_actor(&dir, HashMap::from([
+            (1, super::super::ClientState::local(app, true)),
+            (2, local_client(cli)),
+        ]), HashMap::new()).await;
+        let now = chrono::Utc::now();
+        let path = dir.path().to_string_lossy().into_owned();
+        actor.runtime_store.upsert_project(Project {
+            id: "project".into(), name: "Fixture".into(), repo_path: path.clone(),
+            created_at: now, updated_at: now, kind: ProjectKind::GitRepository,
+        }).await.unwrap();
+        actor.runtime_store.upsert_workspace(Workspace {
+            id: "workspace".into(), instance_id: "workspace-instance".into(),
+            host_id: "local".into(), project_id: "project".into(), name: "Main".into(),
+            branch: None, path, created_at: now, updated_at: now, kind: WorkspaceKind::Main,
+            status: WorkspaceStatus::Active, source_branch: None, reuses_existing_branch: false,
+            is_pinned: false, tag_ids: vec![], tag_names: vec![], section_id: None,
+            parent_workspace_id: None, child_count: 0, archived_at: None,
+        }).await.unwrap();
+        // Not a real Agent: the shell only prints what it would have received.
+        let profile: AgentProfile = serde_json::from_value(json!({"id":"worker","name":"Worker",
+            "agentType":"codex","command":"echo","createdAt":now,"updatedAt":now})).unwrap();
+        actor.runtime_store.upsert_agent_profile(profile, None).await.unwrap();
+        let mut prefs = actor.runtime_store.management_preferences().await.unwrap();
+        prefs.preferences.mcp_auto_approve = false;
+        actor.runtime_store.compare_and_set_management_preferences(prefs.revision, prefs.preferences).await.unwrap();
+        let (generation, token) = actor.management_agent.test_capability();
+        let turn = actor.management_agent.test_begin_action_turn(&generation);
+        let propose = |text: &str| call(&generation, &token, "alera.propose_worker",
+            json!({"workspaceId":"workspace","profileId":"worker","text":text}));
+        let decide = |proposal: &Value| json!({"generation":generation,"turnId":turn,
+            "actionId":proposal["actionId"],"approved":true});
+
+        let proposal = actor.handle_management_mcp_request(2, "managementMcp.call", &propose("Fix CI")).await.unwrap();
+        assert_eq!(proposal["status"], "pendingApproval");
+        assert_eq!(proposal["action"]["kind"], "startWorker");
+        assert_eq!(proposal["action"]["text"], "Fix CI");
+        assert_eq!(proposal["action"]["target"]["profileName"], "Worker");
+        assert!(actor.sessions.is_empty());
+        assert!(actor.handle_management_action_decision(2, &decide(&proposal)).await.is_err());
+        let receipt = actor.handle_management_action_decision(1, &decide(&proposal)).await.unwrap();
+        assert_eq!(receipt["status"], "applied", "{receipt}");
+        assert_eq!(receipt["result"]["kind"], "workerStarted");
+        let tab = actor.runtime_store
+            .find_workspace_tab(receipt["result"]["tabId"].as_str().unwrap()).await.unwrap().unwrap();
+        assert_eq!(tab.workspace_id, "workspace");
+        assert!(tab.payload.to_string().contains("Fix CI"), "{}", tab.payload);
+        let _ = actor.handle_management_action_decision(1, &decide(&proposal)).await;
+        assert_eq!(actor.sessions.len(), 1);
+
+        // A profile edited after the review never starts with the old approval.
+        let proposal = actor.handle_management_mcp_request(2, "managementMcp.call", &propose("Another task")).await.unwrap();
+        let mut edited = actor.runtime_store.find_agent_profile("worker").await.unwrap().unwrap();
+        edited.command = "echo changed".into();
+        let revision = edited.revision;
+        actor.runtime_store.upsert_agent_profile(edited, Some(revision)).await.unwrap();
+        let receipt = actor.handle_management_action_decision(1, &decide(&proposal)).await.unwrap();
+        assert_eq!(receipt["status"], "failed", "{receipt}");
+        assert_eq!(actor.sessions.len(), 1);
+        for (_, mut session) in actor.sessions.drain() {
+            let _ = session.terminate(true, &actor.history, 1024);
+        }
     }
 
     #[tokio::test]

@@ -16,7 +16,7 @@ use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM
 use windows::Win32::System::Ole::CF_HDROP;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 
-fn io_error(error: impl std::fmt::Display) -> io::Error {
+pub(crate) fn io_error(error: impl std::fmt::Display) -> io::Error {
     io::Error::other(error.to_string())
 }
 
@@ -64,10 +64,10 @@ fn drop_files_bytes(paths: &[PathBuf]) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-struct GlobalClipboardMemory(HGLOBAL);
+pub(crate) struct GlobalClipboardMemory(HGLOBAL);
 
 impl GlobalClipboardMemory {
-    fn from_bytes(bytes: &[u8]) -> io::Result<Self> {
+    pub(crate) fn from_bytes(bytes: &[u8]) -> io::Result<Self> {
         // The OS owns this movable block after successful SetClipboardData.
         let memory = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len()) }.map_err(io_error)?;
         let locked = unsafe { GlobalLock(memory) };
@@ -84,7 +84,7 @@ impl GlobalClipboardMemory {
         Ok(Self(memory))
     }
 
-    fn transfer(self, format: u32) -> io::Result<()> {
+    pub(crate) fn transfer(self, format: u32) -> io::Result<()> {
         unsafe { SetClipboardData(format, Some(HANDLE(self.0 .0))) }.map_err(io_error)?;
         std::mem::forget(self); // clipboard now owns the HGLOBAL
         Ok(())
@@ -99,7 +99,7 @@ impl Drop for GlobalClipboardMemory {
     }
 }
 
-struct OpenClipboardGuard;
+pub(crate) struct OpenClipboardGuard;
 
 impl Drop for OpenClipboardGuard {
     fn drop(&mut self) {
@@ -107,6 +107,20 @@ impl Drop for OpenClipboardGuard {
             let _ = CloseClipboard();
         }
     }
+}
+
+/// EmptyClipboard with a null owner prevents SetClipboardData from
+/// transferring ownership. A UI-triggered Copy/Cut has an active window.
+pub(crate) fn open_clipboard() -> io::Result<OpenClipboardGuard> {
+    let owner = unsafe { GetActiveWindow() };
+    if owner.0.is_null() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotConnected,
+            "No active Alera clipboard owner",
+        ));
+    }
+    unsafe { OpenClipboard(Some(owner)) }.map_err(io_error)?;
+    Ok(OpenClipboardGuard)
 }
 
 /// Windows Explorer can paste these files into any folder. Copy creates a
@@ -125,17 +139,7 @@ pub fn write_native_files(paths: &[PathBuf], mode: ExplorerClipboardMode) -> io:
     if format == 0 {
         return Err(io::Error::last_os_error());
     }
-    // EmptyClipboard with a null owner prevents SetClipboardData from
-    // transferring ownership. A UI-triggered Copy/Cut has an active window.
-    let owner = unsafe { GetActiveWindow() };
-    if owner.0.is_null() {
-        return Err(io::Error::new(
-            io::ErrorKind::NotConnected,
-            "No active Alera clipboard owner",
-        ));
-    }
-    unsafe { OpenClipboard(Some(owner)) }.map_err(io_error)?;
-    let _guard = OpenClipboardGuard;
+    let _guard = open_clipboard()?;
     unsafe { EmptyClipboard() }.map_err(io_error)?;
     payload.transfer(CF_HDROP.0 as u32)?;
     if let Err(error) = drop_effect.transfer(format) {

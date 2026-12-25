@@ -159,6 +159,7 @@ impl ServerActor {
             || !self.coordinators.is_empty()
             || self.account_push.active_subscriptions > 0
             || self.automations_active
+            || self.bot_schedules.keeps_host
             || self.management_agent.is_active()
         {
             self.cancel_shutdown_timer();

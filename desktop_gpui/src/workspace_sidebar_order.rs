@@ -2,6 +2,7 @@
 //! Classic RuntimeStore owns relationships; GPUI never duplicates persistence.
 use crate::runtime_catalog::{RuntimeCatalog, SidebarCatalogIndex};
 use crate::sidebar_manual_order::{SidebarActivityRank, SidebarSortContext, NO_ACTIVITY};
+use crate::workspace_sidebar_activity::SidebarFoldHeader;
 use crate::worktree_manager::WorktreeEntry;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
@@ -43,6 +44,8 @@ pub fn visible_worktree_rows(
 pub enum SidebarVirtualKind {
     Project { group: usize },
     Section { group: usize, workspace: usize },
+    /// The Not Active or Archived header at this position of the group.
+    Fold { group: usize, header: usize },
     Workspace { group: usize, workspace: usize },
     /// One wrapped line of agent icons: agents `start..end` of the workspace.
     AgentIcons { group: usize, workspace: usize, start: usize, end: usize },
@@ -92,12 +95,17 @@ pub fn append_sidebar_virtual_group(
     collapsed: bool,
     has_error: bool,
     workspaces: &[(SidebarWorktreeRow, bool)],
+    folds: &[SidebarFoldHeader],
     mut agent_layout: impl FnMut(&SidebarWorktreeRow) -> SidebarAgentLayout,
 ) {
     let mut push = |kind, height| output.push(SidebarVirtualRow { kind, height });
     push(SidebarVirtualKind::Project { group }, 36);
     if !collapsed {
+        let mut folds = folds.iter().enumerate().peekable();
         for (workspace, (row, _)) in workspaces.iter().enumerate() {
+            while let Some((header, _)) = folds.next_if(|(_, fold)| fold.before <= workspace) {
+                push(SidebarVirtualKind::Fold { group, header }, 28);
+            }
             if sidebar_section_title(row).is_some() {
                 push(SidebarVirtualKind::Section { group, workspace }, 22);
             }
@@ -115,6 +123,9 @@ pub fn append_sidebar_virtual_group(
                     push(SidebarVirtualKind::Agent { group, workspace, agent }, if summary { 44 } else { 28 });
                 }
             }
+        }
+        for (header, _) in folds {
+            push(SidebarVirtualKind::Fold { group, header }, 28);
         }
     }
     if has_error {
@@ -960,7 +971,7 @@ mod tests {
         let visible: Vec<_> = visible_worktree_rows(rows, &HashSet::new()).collect();
         let project = |detailed_rows| {
             let mut output = Vec::new();
-            append_sidebar_virtual_group(&mut output, 0, false, false, &visible, |_| SidebarAgentLayout {
+            append_sidebar_virtual_group(&mut output, 0, false, false, &visible, &[], |_| SidebarAgentLayout {
                 summaries: vec![false; 11], icons_per_line: Some(4), detailed_rows,
             });
             output.into_iter().skip(2).map(|row| row.kind).collect::<Vec<_>>()
@@ -991,7 +1002,7 @@ mod tests {
         ];
         let visible: Vec<_> = visible_worktree_rows(rows.clone(), &HashSet::new()).collect();
         let mut projection = Vec::new();
-        append_sidebar_virtual_group(&mut projection, 3, false, true, &visible, |_| detailed_agents());
+        append_sidebar_virtual_group(&mut projection, 3, false, true, &visible, &[], |_| detailed_agents());
         assert_eq!(projection.len(), 12);
         assert_eq!(projection[0], SidebarVirtualRow { kind: SidebarVirtualKind::Project { group: 3 }, height: 36 });
         assert_eq!(projection[1].kind, SidebarVirtualKind::Section { group: 3, workspace: 0 });
@@ -1003,10 +1014,10 @@ mod tests {
         assert_eq!(visible.iter().map(|(row, _)| row.entry.path.as_path()).collect::<Vec<_>>(),
             [std::path::Path::new("main"), std::path::Path::new("sibling")]);
         projection.clear();
-        append_sidebar_virtual_group(&mut projection, 3, false, false, &visible, |_| detailed_agents());
+        append_sidebar_virtual_group(&mut projection, 3, false, false, &visible, &[], |_| detailed_agents());
         assert_eq!(projection.len(), 8);
         projection.clear();
-        append_sidebar_virtual_group(&mut projection, 3, true, true, &visible, |_| -> SidebarAgentLayout { panic!("collapsed project must not traverse agents") });
+        append_sidebar_virtual_group(&mut projection, 3, true, true, &visible, &[], |_| -> SidebarAgentLayout { panic!("collapsed project must not traverse agents") });
         assert_eq!(projection.len(), 2);
     }
 

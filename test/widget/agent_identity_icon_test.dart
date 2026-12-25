@@ -21,13 +21,14 @@ void main() {
             AgentIdentityIcon(agentType: .amp),
             AgentIdentityIcon(agentType: .grok),
             AgentIdentityIcon(agentType: .fx),
+            AgentIdentityIcon(agentType: .vibe),
           ],
         ),
       ),
     );
     await tester.pump();
 
-    expect(find.byType(SvgPicture), findsNWidgets(6));
+    expect(find.byType(SvgPicture), findsNWidgets(7));
     expect(find.byType(Image), findsNWidgets(4));
     expect(find.byTooltip('Codex'), findsOneWidget);
     expect(find.byTooltip('Claude Code'), findsOneWidget);
@@ -39,6 +40,7 @@ void main() {
     expect(find.byTooltip('Amp'), findsOneWidget);
     expect(find.byTooltip('Grok Build'), findsOneWidget);
     expect(find.byTooltip('fx'), findsOneWidget);
+    expect(find.byTooltip('Mistral Vibe'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

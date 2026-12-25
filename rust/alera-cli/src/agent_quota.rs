@@ -306,6 +306,7 @@ pub(crate) async fn fetch_agent_quotas(payload: Value) -> Result<Value> {
             "zai".to_string(),
             "devin".to_string(),
             "opencode".to_string(),
+            "vibe".to_string(),
         ]
     } else {
         canonicalize_quota_provider_ids(request.providers)
@@ -412,6 +413,13 @@ pub(crate) async fn fetch_agent_quotas(payload: Value) -> Result<Value> {
             "devin" => {
                 tasks.spawn(fetch_devin());
             }
+            "vibe" => {
+                let permits = Arc::clone(&cli_permits);
+                tasks.spawn(async move {
+                    let _permit = permits.acquire_owned().await.ok();
+                    fetch_vibe().await
+                });
+            }
             "opencode" => {
                 for account in ["go", "zen"] {
                     if !quota_account_requested(&selected_account, account) {
@@ -464,6 +472,7 @@ include!("agent_quota/devin.rs");
 include!("agent_quota/plans.rs");
 include!("agent_quota/quota_snapshot.rs");
 include!("agent_quota/opencode.rs");
+include!("agent_quota/vibe.rs");
 mod usage;
 pub(crate) use usage::{fetch_agent_usage, fetch_native_usage_profiles};
 

@@ -170,7 +170,7 @@ impl Workbench {
                     view.pull_request_ui.notification_epoch = view.pull_request_ui.notification_epoch.wrapping_add(1);
                     view.pull_request_ui.observations.clear();
                     view.pull_request_ui.last_poll = None;
-                    view.pull_request_ui.status = "Saved.".into();
+                    view.pull_request_ui.status.clear();
                     view.refresh_pull_request_monitor(true,cx);
                 } else { view.pull_request_ui.status = "Could not save Pull Request setting.".into(); }
                 cx.notify();
@@ -181,20 +181,18 @@ impl Workbench {
     pub(super) fn render_pull_request_setting(&self, notifications: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
         let enabled = if notifications { self.native_settings.pull_request_failure_notifications } else { self.native_settings.show_pull_request_status };
         let ready = self.native_settings_store.is_some() && !self.pull_request_ui.saving && (!notifications || cfg!(windows));
-        let title = if notifications {"Notify When Checks Fail"} else {"Show Pull Request Status"};
-        let description = if notifications {
-            "Notify on a new failed GitHub PR check state, even while hidden. Windows only; off by default."
-        } else { "Show compact GitHub PR and CI status next to each workspace. Requires authenticated gh and a github.com origin." };
-        div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-            .child(div().flex().items_center().gap_2()
-                .child(div().flex_1().text_sm().child(tr(self.settings_menu_locale,title)))
-                .child(native_components::compact_action(if notifications {"pr-notify-toggle"} else {"pr-status-toggle"},if enabled {"On"} else {"Off"},ready)
-                    .on_click(cx.listener(move |view,_,_,cx| view.set_pull_request_preference(notifications,!enabled,cx)))))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(description))
-            .when(!notifications, |row| row
-                .child(native_components::compact_action("pr-refresh","Refresh",ready && !self.pull_request_ui.refreshing && (enabled || self.native_settings.pull_request_failure_notifications))
-                    .on_click(cx.listener(|view,_,_,cx| view.refresh_pull_request_monitor(true,cx))))
-                .child(div().text_xs().text_color(rgb(MUTED)).child(if self.pull_request_ui.refreshing {"Checking PR status…".into()} else {self.pull_request_ui.status.clone()})))
+        let locale = self.settings_menu_locale;
+        let (id, title, detail) = if notifications {
+            ("pr-notify-toggle", "Notify When Checks Fail", "Show one native notification when a pull request enters a failed-check state. Enabling this keeps the lightweight monitor active while Alera is hidden.")
+        } else {
+            ("pr-status-toggle", "Show Pull Request Status", "Show draft, ready, running, failed, merged, and closed state beside each workspace. Alera batches GitHub workspaces into one refresh per repository.")
+        };
+        native_settings_row::setting_switch_row(id, tr(locale, title), tr(locale, detail), enabled, ready,
+            cx.listener(move |view, next: &bool, _, cx| view.set_pull_request_preference(notifications, *next, cx)))
+            .when(notifications && !cfg!(windows), |row| row.child(native_settings_row::setting_note(
+                tr(locale, "Available on Windows only."))))
+            .when(!notifications && !self.pull_request_ui.status.is_empty(), |row| row.child(
+                native_settings_row::setting_note(tr(locale, &self.pull_request_ui.status))))
             .into_any_element()
     }
 

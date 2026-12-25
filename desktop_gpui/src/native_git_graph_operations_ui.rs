@@ -36,6 +36,22 @@ impl WorkspaceBranch {
     }
 }
 
+/// Where a branch deletion was asked for, so that the second question of an
+/// unmerged branch is answered against the same repository and commit.
+#[derive(Clone)]
+pub(super) enum BranchDeletionOrigin {
+    Graph(GraphCommitTarget),
+    StatusBar(StatusBranchDeletion),
+}
+
+/// A status bar branch pinned to the commit shown when the menu ran.
+#[derive(Clone)]
+pub(super) struct StatusBranchDeletion {
+    pub(super) guard: Option<(String, String)>,
+    pub(super) repository: Option<String>,
+    pub(super) generation: u64,
+}
+
 #[derive(Clone)]
 struct Confirmation {
     title: String,
@@ -154,7 +170,7 @@ impl Workbench {
             return;
         }
         self.git_force_delete_pending = match &operation {
-            GraphOperation::DeleteBranch { name, force: false } => Some((target.clone(), name.clone(), false)),
+            GraphOperation::DeleteBranch { name, force: false } => Some((BranchDeletionOrigin::Graph(target.clone()), name.clone(), false)),
             _ => None,
         };
         self.run_git_action(GitUiAction::Graph { repository, guard: target.source.reference.clone(), operation }, cx);
@@ -279,8 +295,8 @@ impl Workbench {
     pub(super) fn create_workspace_for_branch(
         &mut self, root: PathBuf, branch: String, source: WorkspaceBranch, dialog: Option<gpui::AnyWindowHandle>, cx: &mut Context<Self>,
     ) {
-        if self.worktree_busy || self.mcp_workspace_create_busy || self.editor_dirty(cx) {
-            self.model.set_status("Save editor changes and finish other worktree operations first");
+        if self.worktree_busy || self.mcp_workspace_create_busy {
+            self.model.set_status("Finish other worktree operations first");
             cx.notify();
             return;
         }
@@ -341,14 +357,52 @@ impl Workbench {
         cx.notify();
     }
 
+    /// The status bar asks the same questions as the Graph, without a Graph row.
+    pub(super) fn request_status_branch_deletion(
+        &mut self, deletion: StatusBranchDeletion, name: String, force: bool, window: &mut Window, cx: &mut Context<Self>,
+    ) {
+        if window.has_active_dialog(cx) || self.git_action_busy { return; }
+        let operation = GraphOperation::DeleteBranch { name: name.clone(), force };
+        let locale = self.settings_menu_locale;
+        let Some(question) = confirmation(locale, &operation, "", "") else { return; };
+        let owner = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |dialog, _, _| {
+            let (owner, deletion, name, operation) = (owner.clone(), deletion.clone(), name.clone(), operation.clone());
+            dialog.title(question.title.clone()).width(px(420.)).confirm()
+                .ok_text(tr(locale, question.action))
+                .ok_variant(ButtonVariant::Danger)
+                .cancel_text(tr(locale, "Cancel"))
+                .description(div().min_w_0().text_sm().child(question.body.clone()))
+                .on_ok(move |_, _, cx| {
+                    let _ = owner.update(cx, |view, cx| {
+                        if view.git_action_busy { return; }
+                        if view.workspace_generation != deletion.generation || view.git_scope() != deletion.repository {
+                            view.model.set_error_status(tr(view.settings_menu_locale, "The repository changed; refresh commits and try again"));
+                            cx.notify();
+                            return;
+                        }
+                        view.git_force_delete_pending = (!force).then(|| (BranchDeletionOrigin::StatusBar(deletion.clone()), name.clone(), false));
+                        view.run_git_action(GitUiAction::Graph {
+                            repository: deletion.repository.clone(), guard: deletion.guard.clone(), operation: operation.clone(),
+                        }, cx);
+                    });
+                    true
+                })
+        });
+        cx.notify();
+    }
+
     /// Git refused to delete an unmerged branch: offer Classic's second step.
     pub(super) fn ask_forced_branch_deletion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.git_force_delete_pending.as_ref().is_some_and(|(_, _, refused)| *refused) { return; }
-        let Some((target, name, _)) = self.git_force_delete_pending.take() else { return; };
+        let Some((origin, name, _)) = self.git_force_delete_pending.take() else { return; };
         let owner = cx.entity().downgrade();
         window.defer(cx, move |window, cx| {
-            let _ = owner.update(cx, |view, cx| {
-                view.request_graph_operation(target, GraphOperation::DeleteBranch { name, force: true }, window, cx);
+            let _ = owner.update(cx, |view, cx| match origin {
+                BranchDeletionOrigin::Graph(target) => {
+                    view.request_graph_operation(target, GraphOperation::DeleteBranch { name, force: true }, window, cx);
+                }
+                BranchDeletionOrigin::StatusBar(deletion) => view.request_status_branch_deletion(deletion, name, true, window, cx),
             });
         });
     }

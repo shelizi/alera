@@ -184,22 +184,25 @@ impl Workbench {
         let ready = state.observed.is_some() && !state.busy && !state.picking;
         let changed = state.observed.as_ref().is_some_and(|snapshot|
             directory_draft(state.input.read(cx).query()).is_ok_and(|next| next != snapshot.directory));
-        div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-            .child(div().text_sm().child(tr(self.settings_menu_locale, "Workspace Directory")))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(self.settings_menu_locale,
+        let locale = self.settings_menu_locale;
+        div().p_4().flex().flex_col().gap_2()
+            .child(native_settings_row::setting_text(tr(locale, "Workspace Directory"), tr(locale,
                 "Where new linked workspaces are created on disk. Existing workspaces are not moved. Leave empty to use the default (~/.alera/workspaces).")))
             .child(div().flex().items_center().gap_2()
-                .child(div().flex_1().min_w_0().child(state.input.clone()))
-                .child(native_components::compact_action("workspace-directory-browse", "Browse", ready)
+                .child(div().flex_1().min_w_0().rounded_md().border_1().border_color(rgb(BORDER)).bg(rgb(TOOLBAR)).px_2()
+                    .child(state.input.clone()))
+                .child(native_components::action_button("workspace-directory-browse", tr(locale, "Browse"), false, false)
+                    .disabled(!ready)
                     .on_click(cx.listener(|view, _, _, cx| view.browse_workspace_directory(cx)))))
-            .child(div().flex().flex_wrap().gap_2()
-                .child(native_components::compact_action("workspace-directory-save", "Save", ready && changed)
-                    .on_click(cx.listener(|view, _, window, cx| view.save_workspace_directory(false, window, cx))))
-                .child(native_components::compact_action("workspace-directory-default", "Use default", ready)
-                    .on_click(cx.listener(|view, _, window, cx| view.save_workspace_directory(true, window, cx))))
-                .child(native_components::compact_action("workspace-directory-refresh", "Refresh", !state.busy && !state.picking)
-                    .on_click(cx.listener(|view, _, _, cx| view.refresh_workspace_directory(cx)))))
-            .when(!state.status.is_empty(), |panel| panel.child(div().text_xs().text_color(rgb(MUTED)).child(state.status.clone())))
+            .when(changed || state.observed.is_none(), |panel| panel.child(div().flex().justify_end().gap_2()
+                .when(state.observed.is_none(), |row| row.child(
+                    native_components::compact_action("workspace-directory-refresh", tr(locale, "Refresh"), !state.busy && !state.picking)
+                        .on_click(cx.listener(|view, _, _, cx| view.refresh_workspace_directory(cx)))))
+                .when(changed, |row| row.child(
+                    native_components::action_button("workspace-directory-save", tr(locale, "Save"), true, false)
+                        .disabled(!ready)
+                        .on_click(cx.listener(|view, _, window, cx| view.save_workspace_directory(false, window, cx)))))))
+            .when(!state.status.is_empty(), |panel| panel.child(native_settings_row::setting_note(tr(locale, &state.status))))
             .into_any_element()
     }
 }

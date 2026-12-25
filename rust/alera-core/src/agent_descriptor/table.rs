@@ -1,7 +1,7 @@
 use super::launch_specs::{
     AGY_LAUNCH_SPEC, AMP_LAUNCH_SPEC, CLAUDE_LAUNCH_SPEC, CODEX_LAUNCH_SPEC, COPILOT_LAUNCH_SPEC,
     CURSOR_LAUNCH_SPEC, DEVIN_LAUNCH_SPEC, FX_LAUNCH_SPEC, GROK_LAUNCH_SPEC, OPENCODE2_LAUNCH_SPEC,
-    OPENCODE_LAUNCH_SPEC, PI_LAUNCH_SPEC,
+    OPENCODE_LAUNCH_SPEC, PI_LAUNCH_SPEC, VIBE_LAUNCH_SPEC,
 };
 use super::{
     AgentDescriptor, AgentHookStrategy, AgentModelOverride, AgentRiskRule, AgentStartupPrompt,
@@ -165,6 +165,30 @@ const DEVIN_RISK_RULES: &[AgentRiskRule] = &[
     },
 ];
 
+const VIBE_RISK_RULES: &[AgentRiskRule] = &[
+    AgentRiskRule {
+        key: "approvalPolicy",
+        expected_bool: None,
+        expected_str: Some("auto-approve"),
+        marker: "autoApprove",
+        score: 100,
+    },
+    AgentRiskRule {
+        key: "approvalPolicy",
+        expected_bool: None,
+        expected_str: Some("smart-approve"),
+        marker: "smartApprove",
+        score: 30,
+    },
+    AgentRiskRule {
+        key: "trustWorkspace",
+        expected_bool: Some(true),
+        expected_str: None,
+        marker: "trustWorkspace",
+        score: 20,
+    },
+];
+
 const NO_RISK_RULES: &[AgentRiskRule] = &[];
 
 const CODEX_STATUS: &[AgentStatusNormalizationRule] = &[
@@ -291,6 +315,21 @@ const FX_STATUS: &[AgentStatusNormalizationRule] = &[
     AgentStatusNormalizationRule::new("Working", AgentStatusState::Working),
     AgentStatusNormalizationRule::new("Blocked", AgentStatusState::Blocked),
     AgentStatusNormalizationRule::new("Idle", AgentStatusState::Done),
+];
+// `notification` is absent because its state depends on `notification_type`,
+// which the host normalizer reads. `session_start` is absent because it fires
+// before any prompt, while the session is still idle.
+const VIBE_STATUS: &[AgentStatusNormalizationRule] = &[
+    AgentStatusNormalizationRule::new("pre_agent", AgentStatusState::Working),
+    AgentStatusNormalizationRule::new("pre_llm", AgentStatusState::Working),
+    AgentStatusNormalizationRule::with_human_input(
+        "pre_tool",
+        AgentStatusState::Working,
+        AgentStatusState::Waiting,
+    ),
+    AgentStatusNormalizationRule::new("post_tool", AgentStatusState::Working),
+    AgentStatusNormalizationRule::new("post_agent", AgentStatusState::Done),
+    AgentStatusNormalizationRule::new("session_end", AgentStatusState::Done),
 ];
 
 /// Spawnable agent adapters, one entry per `AgentType`. Order is significant:
@@ -550,5 +589,28 @@ pub const AGENT_DESCRIPTORS: &[AgentDescriptor] = &[
         risk_warning_severe: None,
         risk_rules: NO_RISK_RULES,
         launch_spec: FX_LAUNCH_SPEC,
+    },
+    AgentDescriptor {
+        id: "vibe",
+        aliases: &["mistral-vibe"],
+        display_name: "Mistral Vibe",
+        default_command: "vibe",
+        force_submit: true,
+        interrupt_bytes: CTRL_C,
+        // The terminator also keeps a prompt such as `help` or `config` from
+        // being parsed as one of Vibe's subcommands.
+        startup_prompt: AgentStartupPrompt::PositionalAfterTerminator,
+        hook_strategy: AgentHookStrategy::HostConfig,
+        status_strategy: AgentStatusStrategy::HookEvents,
+        status_normalization: AgentStatusNormalizationSpec::new(VIBE_STATUS),
+        quota_provider_id: None,
+        transcript_usage: false,
+        model_override: AgentModelOverride::Supported,
+        supports_persona: true,
+        supports_ccs_profile: false,
+        risk_warning: "This profile lets Mistral Vibe run tools with fewer approval prompts.",
+        risk_warning_severe: None,
+        risk_rules: VIBE_RISK_RULES,
+        launch_spec: VIBE_LAUNCH_SPEC,
     },
 ];

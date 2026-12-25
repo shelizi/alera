@@ -1684,12 +1684,11 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     },
   );
 
+  // Full-screen programs do not opt out: in these modes the terminal is
+  // read-only, so they only ever receive vertical drags, as scrolling.
   bool _canSwipeTab() =>
       (widget.reading || widget.inputMode == TerminalInputMode.compose) &&
-      (_batcher?.debugRestoring == true ||
-          (!_terminal.isUsingAltBuffer &&
-              _terminal.mouseMode == MouseMode.none &&
-              _controller.selection == null));
+      (_batcher?.debugRestoring == true || _controller.selection == null);
 
   Widget _withTabSwipe(Widget child) {
     final onSwitch = widget.onSwipeTab;

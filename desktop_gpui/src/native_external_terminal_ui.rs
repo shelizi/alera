@@ -35,13 +35,18 @@ impl Workbench {
             .map(|tab| tab.title.clone())
             .unwrap_or_else(|| "Alera Terminal".into());
         let target = target.clone();
+        let git_bash = self
+            .native_settings
+            .git_bash_executable_path
+            .clone()
+            .map(std::path::PathBuf::from);
         self.model.set_quiet_status(tr(
             self.settings_menu_locale,
             "Opening external terminal...",
         ));
         cx.spawn(async move |view, cx| {
             let result = cx.background_spawn(async move {
-                bridge.open_external_terminal(&target.handle, target.workspace_id(), target.tab_id(), &title)
+                bridge.open_external_terminal(&target.handle, target.workspace_id(), target.tab_id(), &title, git_bash.as_deref())
             }).await;
             let _ = view.update(cx, |view, cx| {
                 if view.workspace_generation != generation { return; }

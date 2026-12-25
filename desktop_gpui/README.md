@@ -55,6 +55,8 @@ success.
 
 **Explorer and Git (2026-12-24):** the Explorer, the Git changes list and the Git Graph follow Classic, including Git write actions. See the last section of the [Source Control and Git Graph parity notes](../docs/gpui-source-control-git-graph-parity-20261109.md) for the current rules and the remaining differences.
 
+**Phone-driven terminals (2026-12-25):** while a phone drives a terminal, Native shows Classic's banner over it, pauses desktop input to it and follows the phone's grid. **Take Back This Terminal** and **Take Back All Terminals** send `terminal.reclaim` through the CLI `stream` bridge, so `AleraNative.exe` and its bundled `alera.exe` must come from the same build. With an older CLI, taking back fails with an error message and the terminal stream keeps working.
+
 **Latest active work and verified integration status (2026-11-07):** [GPUI active work ledger](../docs/gpui-active-work-ledger-20261107.md). It records the reconciled Git inspector, per-tab close, Explorer tree, native Find/Replace and project content-search panels, scratch recovery, verified Rust tests, and remaining real-GUI acceptance gates. Earlier test counts below are historical snapshots, not the latest merged baseline.
 
 This is an **experimental, independent Rust UI frontend**, not a replacement of the shipping Flutter desktop app. It is limited to Windows/macOS/Linux and does not affect the existing mobile application.
@@ -95,21 +97,17 @@ Action results appear as toasts in the bottom-right corner, as in Classic: at mo
 
 ## GPUI Bots
 
-The expanded left sidebar shows **Bots** above **Projects**. Click a Bot to open its exact Home Chat, or use **+** to create a Bot profile in the Management dock. The Projects tree, search, and worktree actions remain just below the Bot list.
+The expanded left sidebar shows **Bots** above **Projects**. Bots own their conversations, start and stop their Agents automatically and open as tabs in the main work area. `docs/classic-bots-v1.md` describes the behavior shared with Classic.
 
-You can also open the full **Bots** dock from the Management Agent header or **Projects → View Options**.
+Open the detail view in the Management dock from the Management Agent header or **Projects → View Options**. The name, purpose, picture, Agent, order and worktree bookmarks are edited there.
 
-The dock shows a compact **Bots** index with a **+** button and a separate detail area. In the expanded dock the index sits beside the details. Choose **Set Home Chat** on an explicitly linked session: clicking the Bot name then opens only that exact Home Chat. Use the details button to manage the Bot without opening a conversation. If Home Chat is unset, archived or otherwise unavailable, the row opens details instead of substituting a different session.
-
-Bots group existing Management Agent sessions using a local name and purpose. Archiving a Bot or unlinking a session does not stop or delete a Host session. Explicitly choose an available provider to create a stopped session with MCP off. Opening a linked session opens that exact session, never a similarly named one. No Bot action starts an Agent or sends its notes.
-
-Use **Choose Worktree** to bookmark an exact registered local Project/Worktree for a linked session. **Go to Worktree** switches the view without creating a Terminal or changing where the Agent runs. An archived, removed, or replaced worktree is never substituted.
-
-**Import Classic Bots** copies a compatible snapshot to an empty GPUI profile when it finds Classic metadata for the same Runtime Host directory. GPUI and Classic write separate Bot metadata files to prevent one app overwriting the other. Their Host sessions are shared, not their copies of Bot notes or bookmarks.
+Bots and their schedules are kept by the Host and shared with Classic and paired phones. Bots saved by earlier GPUI versions are imported once.
 
 ## Sidebar agent icons
 
 Each running session shows as one icon below its worktree, with no limit: icons wrap onto further lines as the sidebar narrows. A badge marks working, waiting, blocked, interrupted and unread completed agents. Click an icon to open that session, hover it for the title and state, and use the chevron to open the detailed rows. **Projects → View Options → Show Agents As List** keeps one row per agent instead; that choice is saved with the GPUI sidebar layout.
+
+Each project keeps the open workspace, pinned workspaces and every workspace with a terminal in its main list, together with their parents. The rest fold into **Not Active**, and archived workspaces fold into **Archived**, as in Classic. Both start folded, keep their state until GPUI closes, and open while a sidebar search is active. Nothing folds until the first terminal list arrives. GPUI goes by the terminals the Runtime Host lists, so a tab saved only in the database, without a Host session, does not keep its workspace in the main list.
 
 The sidebar and the tab strip draw the agent as soon as it is known, before its first Hook. A tab created for an agent shows that agent from the start. An agent command typed into a plain terminal, such as `claude` or `codex`, is recognized from the processes running below the shell, usually within a few seconds, and the terminal icon returns when it exits unless a Hook still reports the agent. This identity is for icons only: state badges, notifications and agent controls still wait for the Hook. It needs a Runtime Host that sends `displayAgentType`; an older running Host keeps the previous behavior until it is restarted. An agent started inside an SSH session is not visible to the local process table.
 
@@ -186,6 +184,10 @@ disarms any pending override-removal confirmation; stale async Host
 read responses cannot populate a different project's form. When the
 active Workspace itself changes, the Settings selection resets.
 Deleted/unknown project IDs never become Host mutation targets.
+
+## Terminal output pacing and redraws
+
+The Host stream reader wakes the Workbench as soon as output arrives. The first output after a pause and the echo of typed input are drawn on the next frame, and only a sustained stream is limited to **Settings → Terminal → Output Refresh FPS**. Output behind an Editor tab does not redraw the window, and an unfinished DEC 2026 screen update is held for at most 150 ms. Any animation redraws the whole Workbench, so new spinners must use `native_spinner`, which turns in ten steps per second from one shared timer. The isolated smoke suites `terminal-perf` and `terminal-latency` print redraw cost, processor use, echo latency, and flood time. Run them with a visible window, because a minimized window is not drawn.
 
 ## Native terminal scrollback (Windows / macOS / Linux)
 
@@ -407,6 +409,8 @@ on the GPUI thread, which requires profiling before full-scale adoption.
 - Native GPUI window with dark workbench layout.
 - Bounded, read-only file browsing with explicit root containment; no shell spawning.
 - Read-only UTF-8 file preview, limited to 256 KiB / 600 lines.
+- Editor text encodings: detected or chosen from the file bar (UTF-8, UTF-16, Big5, GBK, Shift JIS and others) and kept on save; a save that would lose characters is refused.
+- Markdown and Mermaid preview in its own tab, following unsaved edits: formulas, diagrams, local images, search, links to other documents (click shows the section, Ctrl/Cmd+click opens the file) and copying with formatting. Formatted HTML copy is Windows only; other systems copy plain text.
 - Opt-in native GPUI file editor with all-lines virtualized display,
   guarded disk saves, Unicode/IME input and local crash-recovery drafts
   (experimental, not production).

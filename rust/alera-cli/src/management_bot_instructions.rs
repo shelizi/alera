@@ -1,0 +1,169 @@
+//! A Bot's name, purpose and memory reach its Agent as the instruction files
+//! every supported adapter already reads from its working folder.
+use alera_core::runtime::prepare_private_runtime_directory;
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
+
+const MAX_NAME: usize = 80;
+const MAX_PURPOSE: usize = 2000;
+const MEMORY_SEED: &str = "# Memory\n";
+pub(crate) const BOTS: &str = "bots";
+
+/// The runtime directory of a chat folder. The folder of a Bot is one level
+/// deeper than the folder of any other chat.
+pub(crate) fn runtime_of(folder: &Path) -> Option<&Path> {
+    let parent = folder.parent()?;
+    if parent.ends_with(BOTS) {
+        parent.parent()
+    } else {
+        Some(parent)
+    }
+}
+/// Kept outside every Agent folder, so an Agent cannot move itself elsewhere.
+const FOLDERS: &str = "management-agent-bots";
+
+fn valid_id(id: &str) -> bool {
+    uuid::Uuid::parse_str(id).is_ok_and(|parsed| parsed.to_string() == id)
+}
+
+/// Chats of a Bot work in its own folder, because Agents may only write inside
+/// the folder they run in and all chats share one memory. A conversation that
+/// ran before it belonged to a Bot keeps the folder it is stored under.
+pub(crate) fn conversation_folder(runtime_dir: &Path, session: &str) -> PathBuf {
+    fs::read_to_string(runtime_dir.join(FOLDERS).join(session))
+        .ok()
+        .filter(|bot| valid_id(bot))
+        .map_or_else(
+            || runtime_dir.join(format!("management-agent-{session}")),
+            |bot| runtime_dir.join(BOTS).join(bot),
+        )
+}
+
+/// An unchanged file keeps its time, which tells when an Agent is out of date.
+fn write_if_changed(path: &Path, text: &str) -> io::Result<()> {
+    if fs::read_to_string(path).is_ok_and(|current| current == text) {
+        return Ok(());
+    }
+    fs::write(path, text)
+}
+
+pub(crate) struct BotInstructions {
+    pub bot_id: String,
+    pub name: String,
+    pub purpose: String,
+}
+
+impl BotInstructions {
+    pub(crate) fn new(bot_id: &str, name: &str, purpose: &str) -> Option<Self> {
+        let name = name.trim();
+        let purpose = purpose.trim();
+        (valid_id(bot_id)
+            && !name.is_empty()
+            && !name.chars().any(char::is_control)
+            && name.encode_utf16().count() <= MAX_NAME
+            && purpose.encode_utf16().count() <= MAX_PURPOSE)
+            .then(|| Self {
+                bot_id: bot_id.to_owned(),
+                name: name.to_owned(),
+                purpose: purpose.to_owned(),
+            })
+    }
+
+    fn render(&self, memory: &Path) -> String {
+        let purpose = if self.purpose.is_empty() {
+            "Not set yet. Ask the user what to work on first, then remember it."
+        } else {
+            &self.purpose
+        };
+        format!(
+            "# {name}\n\nYou are {name}, a persistent assistant the user created in Alera. Reply in the user's language.\n\n## Purpose\n\n{purpose}\n\n## Memory\n\nYour memory is shared by all of your chats and lives in `{memory}`. Read it before you start. When you learn something that will matter in a later chat, such as a preference, a decision or where a project lives, add a short note there. Never store passwords, tokens or other secrets.\n\n## How To Work\n\nThis folder is only your workspace. When a task concerns a project, use the path the user gives you. When you need a decision, ask one clear question and wait.\n\nWhen the Alera tools are available you can hand work to other Agents: pick a workspace and an Agent profile, start one with alera.propose_worker, follow it with alera.read_terminal_output and report the outcome yourself. Start no more than the task needs, and check what a worker did before you call it done.\n",
+            name = self.name,
+            memory = memory.display(),
+        )
+    }
+
+    /// Existing memory is never overwritten. `unused` is a conversation that
+    /// never ran. Returns when the instructions last changed.
+    pub(crate) fn write(
+        &self,
+        runtime_dir: &Path,
+        session: &str,
+        unused: bool,
+    ) -> io::Result<SystemTime> {
+        let bots = runtime_dir.join(BOTS);
+        let home = bots.join(&self.bot_id);
+        if unused {
+            let folders = runtime_dir.join(FOLDERS);
+            prepare_private_runtime_directory(&folders)?;
+            fs::write(folders.join(session), &self.bot_id)?;
+        }
+        let conversation = conversation_folder(runtime_dir, session);
+        for directory in [bots.as_path(), home.as_path(), conversation.as_path()] {
+            prepare_private_runtime_directory(directory)?;
+        }
+        let memory = home.join("MEMORY.md");
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&memory)
+        {
+            Ok(mut file) => io::Write::write_all(&mut file, MEMORY_SEED.as_bytes())?,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+        let instructions = conversation.join("AGENTS.md");
+        write_if_changed(&instructions, &self.render(&memory))?;
+        write_if_changed(&conversation.join("CLAUDE.md"), "@AGENTS.md\n")?;
+        fs::metadata(&instructions)?.modified()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &str = "10000000-0000-4000-8000-000000000001";
+
+    #[test]
+    fn chats_of_one_bot_share_a_folder_and_updates_keep_memory() {
+        let root = tempfile::tempdir().unwrap();
+        let runtime = root.path();
+        let bot = |purpose| BotInstructions::new(ID, "Scout", purpose).unwrap();
+        let home = runtime.join(BOTS).join(ID);
+        let read = |dir: &Path| fs::read_to_string(dir.join("AGENTS.md")).unwrap();
+        let written = bot("Watch CI").write(runtime, "first", true).unwrap();
+        assert_eq!(conversation_folder(runtime, "first"), home);
+        fs::write(home.join("MEMORY.md"), "remember this").unwrap();
+        assert_eq!(
+            bot("Watch CI").write(runtime, "second", true).unwrap(),
+            written
+        );
+        bot("Watch releases")
+            .write(runtime, "second", false)
+            .unwrap();
+        assert_eq!(conversation_folder(runtime, "second"), home);
+        assert!(read(&home).contains("Watch releases"));
+        assert_eq!(
+            fs::read_to_string(home.join("MEMORY.md")).unwrap(),
+            "remember this"
+        );
+        // A conversation that already ran stays where its Agent stored it.
+        bot("Watch CI").write(runtime, "earlier", false).unwrap();
+        let earlier = runtime.join("management-agent-earlier");
+        assert_eq!(conversation_folder(runtime, "earlier"), earlier);
+        assert!(read(&earlier).contains(&home.join("MEMORY.md").display().to_string()));
+        fs::write(runtime.join(FOLDERS).join("earlier"), "../escape").unwrap();
+        assert_eq!(conversation_folder(runtime, "earlier"), earlier);
+    }
+
+    #[test]
+    fn identity_and_text_are_bounded() {
+        assert!(BotInstructions::new("../escape", "Scout", "").is_none());
+        assert!(BotInstructions::new(ID, "  ", "").is_none());
+        assert!(BotInstructions::new(ID, "a\nb", "").is_none());
+        assert!(BotInstructions::new(ID, "Scout", &"x".repeat(MAX_PURPOSE + 1)).is_none());
+    }
+}

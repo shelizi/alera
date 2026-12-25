@@ -12,6 +12,17 @@ use gpui_kit::component::{Icon, Sizable as _};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UiIcon {
+    Checks,
+    Secure,
+    Download,
+    Warning,
+    Success,
+    Error,
+    Blocked,
+    Loading,
+    Composer,
+    PanelTop,
+    PanelBottom,
     Add,
     Activity,
     Coffee,
@@ -41,6 +52,9 @@ pub enum UiIcon {
     Open,
     Maximize,
     ChevronUp,
+    ArrowUp,
+    ArrowDown,
+    Copy,
     ChevronDown,
     ChevronLeft,
     ChevronRight,
@@ -85,7 +99,12 @@ pub enum UiIcon {
     Save,
     SaveAs,
     Check,
-    Copy,
+    Attach,
+    Quote,
+    Tasks,
+    TaskOpen,
+    TaskCurrent,
+    Fork,
     Cut,
     Paste,
     Link,
@@ -95,10 +114,17 @@ pub enum UiIcon {
     StashPop,
     Tag,
     Archive,
+    Inactive,
     Stop,
     Reset,
     Worktree,
     Star,
+    Tool,
+    Globe,
+    Shield,
+    ShieldQuestion,
+    ScrollTop,
+    Thought,
 }
 
 impl UiIcon {
@@ -116,7 +142,19 @@ impl UiIcon {
             | Self::Code
             | Self::Keyboard
             | Self::Smartphone
-            | Self::Server => '\u{eb52}',
+            | Self::Server
+            | Self::Attach
+            | Self::Quote
+            | Self::Tasks
+            | Self::TaskOpen
+            | Self::TaskCurrent
+            | Self::Fork
+            | Self::Tool
+            | Self::Globe
+            | Self::Shield
+            | Self::ShieldQuestion
+            | Self::ScrollTop
+            | Self::Thought => '\u{eb52}',
             Self::Add | Self::GitStage => '\u{ea60}',
             Self::NewFile => '\u{ea7f}',
             Self::NewFolder => '\u{ea80}',
@@ -130,6 +168,9 @@ impl UiIcon {
             Self::FileBinary => '\u{eae8}',
             Self::Open | Self::Maximize => '\u{eaf7}',
             Self::ChevronUp => '\u{eab7}',
+            Self::ArrowUp => '\u{eaa1}',
+            Self::ArrowDown => '\u{ea9a}',
+            Self::Copy => '\u{ebcc}',
             Self::ChevronDown => '\u{eab4}',
             Self::ChevronLeft => '\u{eab5}',
             Self::ChevronRight => '\u{eab6}',
@@ -163,9 +204,11 @@ impl UiIcon {
             Self::Save => '\u{eb4b}',
             Self::SaveAs => '\u{eb4a}',
             // Drawn from the bundled Lucide files below.
-            Self::Copy | Self::Cut | Self::Paste | Self::Link | Self::External | Self::Publish
-            | Self::Stash | Self::StashPop | Self::Tag | Self::Archive | Self::Stop | Self::Reset
-            | Self::Worktree | Self::Star => '\u{eab2}',
+            Self::Cut | Self::Paste | Self::Link | Self::External | Self::Publish
+            | Self::Stash | Self::StashPop | Self::Tag | Self::Archive | Self::Inactive | Self::Stop | Self::Reset
+            | Self::Worktree | Self::Star | Self::Checks | Self::Secure | Self::Download
+            | Self::Warning | Self::Success | Self::Error | Self::Blocked | Self::Loading
+            | Self::Composer | Self::PanelTop | Self::PanelBottom => '\u{eab2}',
         }
     }
 }
@@ -222,6 +265,9 @@ fn lucide_name(kind: UiIcon) -> Option<LucideIcon> {
         UiIcon::Files => LucideIcon::Files,
         UiIcon::File => LucideIcon::FileText,
         UiIcon::ChevronUp => LucideIcon::ChevronUp,
+        UiIcon::ArrowUp => LucideIcon::ArrowUp,
+        UiIcon::ArrowDown => LucideIcon::ArrowDown,
+        UiIcon::Copy => LucideIcon::Copy,
         UiIcon::ChevronDown => LucideIcon::ChevronDown,
         UiIcon::ChevronLeft => LucideIcon::ChevronLeft,
         UiIcon::ChevronRight => LucideIcon::ChevronRight,
@@ -255,6 +301,12 @@ fn lucide_name(kind: UiIcon) -> Option<LucideIcon> {
         UiIcon::History => return None, // Draw the missing Classic history SVG below.
         UiIcon::Save => LucideIcon::Save,
         UiIcon::Check => LucideIcon::Check,
+        UiIcon::Tool => LucideIcon::Wrench,
+        UiIcon::Globe => LucideIcon::Globe,
+        UiIcon::Shield => LucideIcon::Shield,
+        UiIcon::ShieldQuestion => LucideIcon::ShieldQuestionMark,
+        UiIcon::ScrollTop => LucideIcon::ArrowUpToLine,
+        UiIcon::Thought => LucideIcon::Brain,
         // Keep Classic Codicons for source control, and the differentiated
         // Codicon file-type glyphs until Material SVG icons are integrated.
         UiIcon::FileCode
@@ -271,7 +323,12 @@ fn lucide_name(kind: UiIcon) -> Option<LucideIcon> {
         | UiIcon::GitPull
         | UiIcon::GitPush
         | UiIcon::SaveAs
-        | UiIcon::Copy
+        | UiIcon::Attach
+        | UiIcon::Quote
+        | UiIcon::Tasks
+        | UiIcon::TaskOpen
+        | UiIcon::TaskCurrent
+        | UiIcon::Fork
         | UiIcon::Cut
         | UiIcon::Paste
         | UiIcon::Link
@@ -281,10 +338,19 @@ fn lucide_name(kind: UiIcon) -> Option<LucideIcon> {
         | UiIcon::StashPop
         | UiIcon::Tag
         | UiIcon::Archive
+        | UiIcon::Inactive
         | UiIcon::Stop
         | UiIcon::Reset
         | UiIcon::Worktree
-        | UiIcon::Star => return None,
+        | UiIcon::Star
+        | UiIcon::Checks
+        | UiIcon::Secure
+        | UiIcon::Download
+        | UiIcon::Warning
+        | UiIcon::Success
+        | UiIcon::Error
+        | UiIcon::Blocked
+        | UiIcon::Loading | UiIcon::Composer | UiIcon::PanelTop | UiIcon::PanelBottom => return None,
     })
 }
 
@@ -311,6 +377,38 @@ const CLASSIC_MAXIMIZE_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" 
 <path d="M21 8V5a2 2 0 0 0-2-2h-3"/>
 <path d="M3 16v3a2 2 0 0 0 2 2h3"/>
 <path d="M16 21h3a2 2 0 0 0 2-2v-3"/>
+</svg>"#;
+
+/// Lucide icons (ISC) that GPUI Kit does not name.
+const PAPERCLIP_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>
+</svg>"#;
+const QUOTE_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<path d="M17 5H3"/>
+<path d="M21 12H8"/>
+<path d="M21 19H8"/>
+<path d="M3 12v7"/>
+</svg>"#;
+const TASKS_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<path d="M13 5h8"/>
+<path d="M13 12h8"/>
+<path d="M13 19h8"/>
+<path d="m3 17 2 2 4-4"/>
+<path d="m3 7 2 2 4-4"/>
+</svg>"#;
+const TASK_OPEN_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<circle cx="12" cy="12" r="10"/>
+</svg>"#;
+const TASK_CURRENT_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<circle cx="12" cy="12" r="2"/>
+<circle cx="12" cy="12" r="10"/>
+</svg>"#;
+const FORK_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<circle cx="12" cy="18" r="3"/>
+<circle cx="6" cy="6" r="3"/>
+<circle cx="18" cy="6" r="3"/>
+<path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/>
+<path d="M12 12v3"/>
 </svg>"#;
 
 // Lucide `activity` (ISC), matching Classic's AleraIcons.resources.
@@ -346,6 +444,12 @@ pub fn icon(icon: UiIcon, size_px: f32, color: u32) -> Div {
         UiIcon::Coffee => Some(CLASSIC_COFFEE_SVG),
         UiIcon::History => Some(CLASSIC_HISTORY_SVG),
         UiIcon::PinOff => Some(CLASSIC_PIN_OFF_SVG),
+        UiIcon::Attach => Some(PAPERCLIP_SVG),
+        UiIcon::Quote => Some(QUOTE_SVG),
+        UiIcon::Tasks => Some(TASKS_SVG),
+        UiIcon::TaskOpen => Some(TASK_OPEN_SVG),
+        UiIcon::TaskCurrent => Some(TASK_CURRENT_SVG),
+        UiIcon::Fork => Some(FORK_SVG),
         _ => lucide_file(icon),
     } {
         return frame.child(
@@ -370,6 +474,18 @@ pub fn icon(icon: UiIcon, size_px: f32, color: u32) -> Div {
     }
 }
 
+/// One of eight positions of a spinner. The caller decides when it moves, so
+/// it never asks for a frame of its own.
+pub fn stepped_spinner(size_px: f32, step: u64, color: u32) -> Div {
+    let turn = (step % 8) as f32 / 8.;
+    div().size(px(size_px)).flex_shrink_0().child(
+        Icon::new(LucideIcon::LoaderCircle)
+            .with_size(px(size_px))
+            .text_color(rgb(color))
+            .rotate(gpui::radians(turn * std::f32::consts::TAU)),
+    )
+}
+
 /// Lucide (ISC) artwork that GPUI Kit does not expose by name.
 fn lucide_file(kind: UiIcon) -> Option<&'static [u8]> {
     macro_rules! lucide {
@@ -388,9 +504,21 @@ fn lucide_file(kind: UiIcon) -> Option<&'static [u8]> {
         UiIcon::StashPop => lucide!("archive-restore"),
         UiIcon::Tag => lucide!("tag"),
         UiIcon::Stop => lucide!("circle-stop"),
+        UiIcon::Inactive => lucide!("circle-dashed"),
         UiIcon::Reset => lucide!("rotate-ccw"),
         UiIcon::Worktree => lucide!("folder-git-2"),
         UiIcon::Star => lucide!("star"),
+        UiIcon::Checks => lucide!("list-checks"),
+        UiIcon::Secure => lucide!("shield-check"),
+        UiIcon::Download => lucide!("download"),
+        UiIcon::Warning => lucide!("triangle-alert"),
+        UiIcon::Success => lucide!("circle-check"),
+        UiIcon::Error => lucide!("circle-alert"),
+        UiIcon::Blocked => lucide!("ban"),
+        UiIcon::Loading => lucide!("loader-circle"),
+        UiIcon::Composer => lucide!("message-square-plus"),
+        UiIcon::PanelTop => lucide!("panel-top"),
+        UiIcon::PanelBottom => lucide!("panel-bottom"),
         _ => return None,
     })
 }
@@ -400,7 +528,8 @@ fn lucide_file(kind: UiIcon) -> Option<&'static [u8]> {
 pub fn menu_icon(kind: UiIcon) -> Icon {
     macro_rules! lucide {
         ($name:literal) => {
-            Icon::default().data(include_bytes!(concat!("../assets/lucide/", $name, ".svg")).as_slice())
+            Icon::default()
+                .data(include_bytes!(concat!("../assets/lucide/", $name, ".svg")).as_slice())
         };
     }
     match kind {
@@ -418,6 +547,19 @@ pub fn menu_icon(kind: UiIcon) -> Icon {
             (None, Some(name)) => Icon::new(name),
             (None, None) => lucide!("file"),
         },
+    }
+}
+
+/// Icon for a menu that Windows draws. It is not tinted there, so
+/// `currentColor` would be black on the dark menu.
+pub fn native_menu_icon(kind: UiIcon, cx: &gpui::App) -> Icon {
+    let svg = lucide_file(kind).map(std::borrow::Cow::Borrowed).or_else(|| {
+        let path = lucide_name(kind)?.path();
+        cx.asset_source().load(&path).ok().flatten()
+    });
+    match svg.as_deref().and_then(|svg| std::str::from_utf8(svg).ok()) {
+        Some(svg) => Icon::default().data(svg.replace("currentColor", &format!("#{TEXT:06x}")).as_bytes()),
+        None => menu_icon(kind),
     }
 }
 

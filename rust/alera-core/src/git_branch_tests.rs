@@ -6,7 +6,34 @@ use git2::{
 };
 use tempfile::TempDir;
 
-use super::{checkout_branch, create_and_checkout_branch, current_branch, GitErrorKind};
+use super::{
+    checkout_branch, create_and_checkout_branch, current_branch, delete_branch, GitErrorKind,
+};
+
+#[test]
+fn unmerged_branch_is_deleted_only_with_force() {
+    let (_directory, repo) = init_repo();
+    let path = path_str(workdir(&repo));
+    let head = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.branch("merged", &head, false).unwrap();
+    delete_branch(path, "merged", false).expect("delete merged branch");
+
+    let author = Signature::now("Test", "test@example.com").unwrap();
+    repo.commit(
+        Some("refs/heads/topic"),
+        &author,
+        &author,
+        "topic",
+        &head.tree().unwrap(),
+        &[&head],
+    )
+    .unwrap();
+    let error = delete_branch(path, "topic", false).expect_err("unmerged branch must stay");
+    assert_eq!(error.kind, GitErrorKind::Conflict);
+    assert!(repo.find_branch("topic", BranchType::Local).is_ok());
+    delete_branch(path, "topic", true).expect("force delete");
+    assert!(repo.find_branch("topic", BranchType::Local).is_err());
+}
 
 #[test]
 fn creates_and_checks_out_branch_without_touching_pending_changes() {

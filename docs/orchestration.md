@@ -130,7 +130,7 @@ alera orchestration terminal-wait --terminal <handle> --for agent-ready --timeou
 alera orchestration terminal-wait --terminal <handle> --for dispatch-accepted --timeout-ms 60000
 ```
 
-The built-in registry supports `codex`, `claude`, `copilot`, `cursor`, `agy`, `opencode`, `opencode2`, `pi`, `amp`, `grok`, and `fx`, with matching default commands except Cursor, which launches `cursor-agent`. `agent-spawn --command` overrides the default without changing the agent type.
+The built-in registry supports `codex`, `claude`, `copilot`, `cursor`, `agy`, `opencode`, `opencode2`, `pi`, `amp`, `grok`, `devin`, `fx`, and `vibe`, with matching default commands except Cursor, which launches `cursor-agent`. `agent-spawn --command` overrides the default without changing the agent type.
 
 `alera agent-profile launch --profile <name> --prompt "..."` launches that catalog entry in an existing workspace without creating an orchestration task. `alera workspace start --profile <name> --prompt "..."` creates a managed worktree and then launches it, which is the CLI form of New Workspace from Prompt.
 

@@ -319,18 +319,66 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Configuration Sync page content: the manual review when this device is
+    /// signed in to a private server, otherwise how to get there.
+    pub(super) fn render_private_preferences_page(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        let snapshot = self.private_cloud_snapshot.as_ref();
+        if snapshot.is_some_and(|v| {
+            v["cloudEnabled"] == true
+                && v["canEnable"] == true
+                && v["accountOperationPending"] == false
+                && v["account"].is_object()
+        }) {
+            return self.render_private_preferences(cx);
+        }
+        let message = if self.private_cloud_busy {
+            "Loading..."
+        } else if snapshot.is_none() {
+            "Settings unavailable"
+        } else {
+            "Connect a private server and sign in under Account to sync configuration."
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(native_settings_row::setting_note(tr(locale, message)).flex_1())
+            .child(
+                native_components::compact_action(
+                    "configuration-sync-refresh",
+                    tr(locale, "Refresh"),
+                    !self.private_cloud_busy,
+                )
+                .on_click(cx.listener(|view, _, _, cx| view.refresh_private_cloud(cx))),
+            )
+            .child(
+                native_components::action_button(
+                    "configuration-sync-account",
+                    tr(locale, "Open Account"),
+                    false,
+                    false,
+                )
+                .on_click(cx.listener(|view, _, _, cx| {
+                    let _ = view.show_native_settings_section("account", cx);
+                })),
+            )
+            .into_any_element()
+    }
+
     fn render_private_preferences(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
         let state = &self.private_cloud_preferences;
         let idle = !self.private_cloud_busy;
-        let mut panel=div().flex().flex_col().gap_2().pt_3()
-            .child(div().text_sm().child("Private preference sync"))
-            .child(div().text_xs().text_color(rgb(MUTED)).child("Review and apply manually. Commands, prompts, credentials and remote service URLs remain local. The server operator can read shared preferences."))
+        let mut panel=div().flex().flex_col().gap_2()
+            .child(div().text_sm().child(tr(locale, "Private Preference Sync")))
+            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Review and apply manually. Commands, prompts, credentials and remote service URLs remain local. The server operator can read shared preferences.")))
             .child(div().flex().flex_wrap().gap_2()
-                .child(native_components::compact_action("private-prefs-review","Review changes",idle)
+                .child(native_components::compact_action("private-prefs-review",tr(locale, "Review Changes"),idle)
                     .on_click(cx.listener(|view,_,_,cx|view.run_private_preferences(PreferenceAction::Review(None),cx))))
-                .child(native_components::compact_action("private-prefs-history","History",idle)
+                .child(native_components::compact_action("private-prefs-history",tr(locale, "History"),idle)
                     .on_click(cx.listener(|view,_,_,cx|view.run_private_preferences(PreferenceAction::History,cx))))
-                .when(state.pending,|row|row.child(native_components::compact_action("private-prefs-retry","Retry pending upload",idle)
+                .when(state.pending,|row|row.child(native_components::compact_action("private-prefs-retry",tr(locale, "Retry Pending Upload"),idle)
                     .on_click(cx.listener(|view,_,_,cx|view.run_private_preferences(PreferenceAction::Retry,cx))))));
         if !state.history.is_empty() {
             let mut history = div().flex().flex_wrap().gap_1();
@@ -363,8 +411,8 @@ impl Workbench {
                 .unwrap_or_else(|| "Empty".into());
             panel = panel
                 .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
-                    "Shared v{head} · Reviewing v{source} · {} differences",
-                    rows.len()
+                    "{} v{head} · {} v{source} · {} {}",
+                    tr(locale, "Shared"), tr(locale, "Reviewing"), rows.len(), tr(locale, "differences")
                 )))
                 .child(
                     div()
@@ -374,7 +422,7 @@ impl Workbench {
                         .child(
                             native_components::compact_action(
                                 "private-prefs-keep-local",
-                                "Keep all local",
+                                tr(locale, "Keep All Local"),
                                 idle,
                             )
                             .on_click(cx.listener(|view, _, _, cx| {
@@ -385,7 +433,7 @@ impl Workbench {
                         .child(
                             native_components::compact_action(
                                 "private-prefs-keep-remote",
-                                "Keep all server",
+                                tr(locale, "Keep All Server"),
                                 idle,
                             )
                             .on_click(cx.listener(|view, _, _, cx| {
@@ -417,7 +465,7 @@ impl Workbench {
                             div()
                                 .text_xs()
                                 .text_color(rgb(MUTED))
-                                .child(format!("Local: {local}  |  Server: {remote}")),
+                                .child(format!("{}: {local}  |  {}: {remote}", tr(locale, "Local"), tr(locale, "Server"))),
                         )
                         .child(
                             div()
@@ -428,9 +476,9 @@ impl Workbench {
                                     native_components::compact_action(
                                         format!("private-prefs-local-{index}"),
                                         if choice == Some("local") {
-                                            "Keep local ✓"
+                                            format!("{} ✓", tr(locale, "Keep Local"))
                                         } else {
-                                            "Keep local"
+                                            tr(locale, "Keep Local")
                                         },
                                         idle,
                                     )
@@ -448,9 +496,9 @@ impl Workbench {
                                     native_components::compact_action(
                                         format!("private-prefs-remote-{index}"),
                                         if choice == Some("remote") {
-                                            "Keep server ✓"
+                                            format!("{} ✓", tr(locale, "Keep Server"))
                                         } else {
-                                            "Keep server"
+                                            tr(locale, "Keep Server")
                                         },
                                         idle,
                                     )
@@ -476,7 +524,7 @@ impl Workbench {
                     .child(
                         native_components::compact_action(
                             "private-prefs-apply",
-                            "Apply locally",
+                            tr(locale, "Apply Locally"),
                             ready,
                         )
                         .on_click(cx.listener(|view, _, _, cx| {
@@ -486,7 +534,7 @@ impl Workbench {
                     .child(
                         native_components::compact_action(
                             "private-prefs-publish",
-                            "Apply & upload",
+                            tr(locale, "Apply and Upload"),
                             ready,
                         )
                         .on_click(cx.listener(|view, _, _, cx| {
@@ -500,12 +548,13 @@ impl Workbench {
                 div()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child(state.message.clone()),
+                    .child(tr(locale, &state.message)),
             )
             .into_any_element()
     }
 
     pub(super) fn render_private_cloud_settings(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
         let snapshot = self.private_cloud_snapshot.as_ref();
         let enabled = snapshot.is_some_and(|v| v["cloudEnabled"] == true);
         let can_enable = snapshot
@@ -527,29 +576,30 @@ impl Workbench {
             .and_then(|v| v["account"]["email"].as_str())
             .unwrap_or("Signed out");
         let idle = !self.private_cloud_busy;
-        let mut panel = div().px_4().pb_4().flex().flex_col().gap_3()
-            .child(div().text_xs().text_color(rgb(MUTED)).child("Connect only to your own trusted server. Approved mobile devices have full remote control."))
-            .child(div().text_sm().child(format!("Active: {active}")))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(format!("Next start: {next}")))
+        let mut panel = div().p_4().flex().flex_col().gap_3()
+            .child(native_settings_row::setting_text(tr(locale, "Private Cloud Server"),
+                tr(locale, "Connect only to your own trusted server. Approved mobile devices have full remote control.")))
+            .child(div().text_sm().child(format!("{}: {active}", tr(locale, "Active"))))
+            .child(div().text_xs().text_color(rgb(MUTED)).child(format!("{}: {next}", tr(locale, "Next Start"))))
             .child(self.private_cloud_input.clone())
             .child(div().flex().flex_wrap().gap_2()
-                .child(native_components::compact_action("private-cloud-save","Save server URL",idle && snapshot.is_some() && !pending)
+                .child(native_components::compact_action("private-cloud-save",tr(locale, "Save Server URL"),idle && snapshot.is_some() && !pending)
                     .on_click(cx.listener(|view,_,_,cx|{
                         let origin=view.private_cloud_input.read(cx).query().trim().to_owned();
                         if !origin.is_empty() && origin.len() <= 2048 {
                             view.run_private_cloud(CloudAction::SetOrigin(origin),cx);
                         }
                     })))
-                .child(native_components::compact_action("private-cloud-refresh","Refresh",idle)
+                .child(native_components::compact_action("private-cloud-refresh",tr(locale,"Refresh"),idle)
                     .on_click(cx.listener(|view,_,_,cx|view.refresh_private_cloud(cx)))))
-            .child(div().text_sm().child(format!("Relay: {relay}")))
-            .child(div().text_sm().child(format!("Account: {email}")));
+            .child(div().text_sm().child(format!("{}: {relay}", tr(locale, "Relay"))))
+            .child(div().text_sm().child(format!("{}: {email}", tr(locale, "Account"))));
         if snapshot.is_some_and(|v| v["environmentOverride"] == true) {
             panel = panel.child(
                 div()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child("ALERA_CLOUD_URL overrides the saved server."),
+                    .child(tr(locale, "ALERA_CLOUD_URL overrides the saved server.")),
             );
         }
         if snapshot.is_some_and(|v| v["restartRequired"] == true) {
@@ -557,7 +607,7 @@ impl Workbench {
                 div()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child("Restart Runtime Host to apply the saved URL before enabling."),
+                    .child(tr(locale, "Restart Runtime Host to apply the saved URL before enabling.")),
             );
         }
         if enabled {
@@ -571,7 +621,7 @@ impl Workbench {
                     .child(
                         native_components::compact_action(
                             "private-cloud-disable",
-                            "Disable relay",
+                            tr(locale, "Disable Relay"),
                             idle,
                         )
                         .on_click(cx.listener(move |view, _, _, cx| {
@@ -587,7 +637,7 @@ impl Workbench {
                     .child(
                         native_components::compact_action(
                             "private-cloud-reconnect",
-                            "Reconnect",
+                            tr(locale, "Reconnect"),
                             idle && can_enable,
                         )
                         .on_click(cx.listener(move |view, _, _, cx| {
@@ -605,7 +655,7 @@ impl Workbench {
                 panel = panel.child(
                     native_components::compact_action(
                         "private-cloud-cancel-sign-in",
-                        "Cancel browser sign-in",
+                        tr(locale, "Cancel Browser Sign-In"),
                         idle,
                     )
                     .on_click(cx.listener(|view, _, _, cx| {
@@ -616,7 +666,7 @@ impl Workbench {
                 panel = panel.child(
                     native_components::compact_action(
                         "private-cloud-sign-out",
-                        "Sign out",
+                        tr(locale, "Sign Out"),
                         idle && !pending,
                     )
                     .on_click(cx.listener(|view, _, _, cx| {
@@ -632,7 +682,7 @@ impl Workbench {
                         .child(
                             native_components::compact_action(
                                 "private-cloud-local",
-                                "Sign in with local account",
+                                tr(locale, "Sign In with Local Account"),
                                 idle && !pending && can_enable && cfg!(windows),
                             )
                             .on_click(cx.listener(
@@ -642,7 +692,7 @@ impl Workbench {
                         .child(
                             native_components::compact_action(
                                 "private-cloud-google",
-                                "Sign in with Google",
+                                tr(locale, "Sign In with Google"),
                                 idle && !pending,
                             )
                             .on_click(cx.listener(|view, _, _, cx| {
@@ -652,7 +702,7 @@ impl Workbench {
                         .child(
                             native_components::compact_action(
                                 "private-cloud-github",
-                                "Sign in with GitHub",
+                                tr(locale, "Sign In with GitHub"),
                                 idle && !pending,
                             )
                             .on_click(cx.listener(|view, _, _, cx| {
@@ -665,7 +715,7 @@ impl Workbench {
             panel = panel.child(
                 native_components::compact_action(
                     "private-cloud-enable",
-                    "Enable trusted private relay (full control)",
+                    tr(locale, "Enable Trusted Private Relay (Full Control)"),
                     idle && can_enable,
                 )
                 .on_click(cx.listener(move |view, _, _, cx| {
@@ -679,19 +729,16 @@ impl Workbench {
                 })),
             );
         }
-        if enabled && signed_in && can_enable {
-            panel = panel.child(self.render_private_preferences(cx));
-        }
         if enabled && !signed_in && !cfg!(windows) {
             panel = panel.child(
                 div()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child("Local password sign-in requires Classic on this platform."),
+                    .child(tr(locale, "Local password sign-in requires Classic on this platform.")),
             );
         }
-        panel.child(div().text_xs().text_color(rgb(MUTED)).child("Approve runtime and mobile keys with the private server administrator. Push delivery and public MCP are disabled."))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(self.private_cloud_status.clone()))
+        panel.child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Approve runtime and mobile keys with the private server administrator. Push delivery and public MCP are disabled.")))
+            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, &self.private_cloud_status)))
             .into_any_element()
     }
 }

@@ -4,6 +4,7 @@ import 'package:alera_mobile/src/features/hosts/application/host_providers.dart'
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/accounts/application/cloud_account_providers.dart';
 import 'package:alera_mobile/src/features/accounts/application/cloud_accounts_controller.dart';
+import 'package:alera_mobile/src/features/management_agent/application/mobile_management_memories.dart';
 import 'package:logging/logging.dart';
 import 'package:flutter/widgets.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -28,6 +29,7 @@ class PairedHostsController extends _$PairedHostsController {
 
   Future<void> removeHost(String hostId) async {
     await ref.read(hostRepositoryProvider).removeHost(hostId);
+    ref.read(mobileManagementMemoriesProvider).forget(hostId);
     await ref.read(lastOpenedLocationCoordinatorProvider).clearIfHost(hostId);
     ref.invalidateSelf();
     await future;

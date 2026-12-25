@@ -10,7 +10,7 @@ use super::super::integration_plugins::{
 };
 use super::{
     ccs, codex, cursor, install_agy, install_copilot, install_devin, install_grok, prepare_claude,
-    user_hooks,
+    user_hooks, vibe,
 };
 
 pub fn prepare_enabled_integrations(
@@ -94,6 +94,7 @@ pub(crate) fn prepare_enabled_integrations_for_terminal(
             AgentHookStrategy::SessionOverlay
             | AgentHookStrategy::ConfigJson
             | AgentHookStrategy::PluginScript
+            | AgentHookStrategy::HostConfig
             | AgentHookStrategy::HerdrSocket
             | AgentHookStrategy::None => {}
         }
@@ -102,6 +103,11 @@ pub(crate) fn prepare_enabled_integrations_for_terminal(
         if let Err(error) = super::home_dir().and_then(|home| cursor::cleanup_user_hooks(&home)) {
             warnings.push(format!("Cursor: {error}"));
         }
+    }
+    // The host is the only writer of Vibe's hooks, so it also owns removing
+    // them once the toggle is off.
+    if let Err(error) = vibe::reconcile(&script, environment, settings.is_enabled("vibe")) {
+        warnings.push(format!("Mistral Vibe: {error}"));
     }
     for descriptor in AGENT_DESCRIPTORS {
         if !settings.is_enabled(descriptor.id)

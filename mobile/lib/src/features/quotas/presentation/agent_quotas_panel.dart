@@ -1,5 +1,4 @@
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
-import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/layout/workspace_panel_scope.dart';
 import 'package:alera_mobile/src/features/quotas/application/agent_quota_controller.dart';
 import 'package:alera_mobile/src/features/quotas/presentation/agent_quotas_view.dart';
@@ -18,7 +17,7 @@ class const AgentQuotasPanel({super.key, required final String hostId})
       child: Column(
         children: <Widget>[
           _QuotaPanelHeader(hostId: hostId),
-          Expanded(child: AgentQuotasView(hostId: hostId)),
+          Expanded(child: AgentQuotasView(hostId: hostId, dense: true)),
         ],
       ),
     );
@@ -30,15 +29,13 @@ class const _QuotaPanelHeader({required final String hostId})
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final quotas = ref.watch(agentQuotaControllerProvider(hostId));
-    return Row(
-      children: <Widget>[
-        const SizedBox(width: AleraTokens.space12),
-        Expanded(
-          child: MobileText(
-            'Quotas',
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
-        ),
+    return WorkspacePanelBar(
+      title: mobileText(context, 'Quotas'),
+      detail: switch (quotas.value) {
+        final value? => quotaRelativeTime(context, value.fetchedAt),
+        null => null,
+      },
+      actions: <Widget>[
         IconButton(
           tooltip: mobileText(context, 'Refresh Quotas'),
           onPressed: quotas.isLoading

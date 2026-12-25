@@ -1,11 +1,11 @@
 //! Fixed Classic installer commands. No user-provided shell text is executed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SkillScope { All, Cli, AgentProfiles }
+pub enum SkillScope { All, Cli, Orchestration, AgentProfiles }
 impl SkillScope {
-    pub const fn id(self)->&'static str { match self { Self::All=>"all",Self::Cli=>"cli",Self::AgentProfiles=>"agentProfiles" } }
-    pub const fn title(self)->&'static str {match self{Self::All=>"All Alera Skills",Self::Cli=>"Alera CLI Skill",Self::AgentProfiles=>"Agent Profiles Skill"}}
-    pub const fn skills(self)->&'static [&'static str] {match self{Self::All=>&["cli","orchestration"],Self::Cli=>&["cli"],Self::AgentProfiles=>&["agentProfiles"]}}
-    pub fn from_title(title:&str)->Option<Self>{match title{"All Alera Skills"=>Some(Self::All),"Alera CLI Skill"=>Some(Self::Cli),"Agent Profiles Skill"=>Some(Self::AgentProfiles),_=>None}}
+    pub const fn id(self)->&'static str { match self { Self::All=>"all",Self::Cli=>"cli",Self::Orchestration=>"orchestration",Self::AgentProfiles=>"agentProfiles" } }
+    pub const fn title(self)->&'static str {match self{Self::All=>"All Alera Skills",Self::Cli=>"Alera CLI Skill",Self::Orchestration=>"Alera Orchestration Skill",Self::AgentProfiles=>"Agent Profiles Skill"}}
+    pub const fn skills(self)->&'static [&'static str] {match self{Self::All=>&["cli","orchestration"],Self::Cli=>&["cli"],Self::Orchestration=>&["orchestration"],Self::AgentProfiles=>&["agentProfiles"]}}
+    pub fn from_title(title:&str)->Option<Self>{match title{"All Alera Skills"=>Some(Self::All),"Alera CLI Skill"=>Some(Self::Cli),"Alera Orchestration Skill"=>Some(Self::Orchestration),"Agent Profiles Skill"=>Some(Self::AgentProfiles),_=>None}}
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Runner { #[default] Auto, Npx, Bunx }
@@ -49,6 +49,8 @@ mod tests{
     #[test]
     fn only_catalog_titles_and_fixed_packages_resolve(){
         assert_eq!(SkillScope::from_title("Alera CLI Skill"),Some(SkillScope::Cli));
+        assert_eq!(SkillScope::from_title("Alera Orchestration Skill"),Some(SkillScope::Orchestration));
+        assert_eq!(SkillScope::Orchestration.skills(),&["orchestration"]);
         assert_eq!(SkillScope::from_title("Unknown"),None);
         assert_eq!(package("unknown"),None);
     }

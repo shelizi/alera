@@ -39,6 +39,7 @@ import 'package:alera/src/features/workbench/domain/workbench_view_prefs.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_relative_path.dart';
 import 'package:alera/src/features/workbench/domain/workspace_source_control_scope.dart';
+import 'package:alera/src/features/workbench/presentation/file_drop_hit_test.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_file_compare.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_path_drop.dart';
 import 'package:alera/src/rust/api/workspace_files.dart' as native;
@@ -436,6 +437,10 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
                 _updateExternalDropHover(details.globalPosition),
             onDragExited: (_) => _clearExternalDropHover(),
             onDragDone: (details) {
+              if (!fileDropReaches(context, details.globalPosition)) {
+                _clearExternalDropHover();
+                return;
+              }
               final directory = _externalDropDirectoryAt(
                 details.globalPosition,
               );

@@ -19,6 +19,13 @@ use tokio::{
     time::timeout,
 };
 
+#[cfg(test)]
+mod bot_live_probe;
+pub(crate) mod attachments;
+pub(crate) mod handoff;
+mod lifecycle;
+mod updates;
+
 const COMMAND_CAPACITY: usize = 16;
 const MAX_EVENTS: usize = 2048;
 const MAX_HISTORY_BYTES: usize = 4 * 1024 * 1024;
@@ -28,6 +35,8 @@ const MAX_PERMISSION_BYTES: usize = 16 * 1024;
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 const CANCEL_TIMEOUT: Duration = Duration::from_secs(30);
 const ACP_SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
+/// For a provider conversation nobody will open again.
+const ACP_DISCARD_GRACE: Duration = Duration::from_secs(1);
 const HOST_SHUTDOWN_GRACE: Duration = Duration::from_secs(15);
 const MAX_RUNNING_SESSIONS: usize = 4;
 const MAX_RESIDENT_SESSIONS: usize = 8;
@@ -107,16 +116,22 @@ struct State {
     mcp_token: Option<zeroize::Zeroizing<String>>,
     mcp_discovered: bool,
     turn: Option<String>,
+    turn_started: Option<tokio::time::Instant>,
     error: Option<String>,
     stage: &'static str,
     remote_error_code: Option<i64>,
     shutdown_outcome: Option<&'static str>,
+    discarded: bool,
     pending: Vec<Permission>,
     tool_reviews: ToolReviewCache,
     actions: ActionBook,
+    reported: updates::Reported,
+    images: bool,
     events: VecDeque<RetainedEvent>,
     event_bytes: usize,
     cursor: u64,
+    last_activity: tokio::time::Instant,
+    started_at: std::time::SystemTime,
 }
 
 impl State {
@@ -137,16 +152,22 @@ impl State {
             mcp_token: None,
             mcp_discovered: false,
             turn: None,
+            turn_started: None,
             error: None,
             stage: "adapterInitialize",
             remote_error_code: None,
             shutdown_outcome: None,
+            discarded: false,
             pending: Vec::new(),
             tool_reviews: ToolReviewCache::default(),
             actions: ActionBook::default(),
+            reported: updates::Reported::default(),
+            images: false,
             events: VecDeque::new(),
             event_bytes: 0,
             cursor: 0,
+            last_activity: tokio::time::Instant::now(),
+            started_at: std::time::SystemTime::now(),
         }
     }
 
@@ -156,6 +177,7 @@ impl State {
             value = json!({"kind":"omitted","reason":"eventTooLarge","originalBytes":bytes});
             bytes = serde_json::to_vec(&value).map_or(0, |v| v.len());
         }
+        self.last_activity = tokio::time::Instant::now();
         self.cursor += 1;
         self.event_bytes += bytes;
         self.events.push_back(RetainedEvent {
@@ -171,7 +193,7 @@ impl State {
     }
 
     fn status(&self) -> Value {
-        json!({
+        let mut status = json!({
             "generation": self.generation, "provider": self.provider,
             "managementSessionId": self.management_session_id,
             "historySavedThroughCursor": self.saved_cursor,
@@ -181,6 +203,7 @@ impl State {
             "configChangePending": self.config_change_pending,
             "configChangeError": self.config_change_error,
             "loadSession": self.load_session, "turnId": self.turn,
+            "turnElapsedMs": self.turn_elapsed_ms(),
             "error": self.error, "failureStage": if self.phase == Phase::Failed { Some(self.stage) } else { None },
             "remoteErrorCode": self.remote_error_code, "shutdownOutcome": self.shutdown_outcome, "latestCursor": self.cursor,
             "firstCursor": self.events.front().map_or(self.cursor+1, |e| e.cursor),
@@ -190,7 +213,9 @@ impl State {
             "actions": self.actions.all(),
             "mcpEnabled": self.mcp_token.is_some(),
             "mcpConnected": self.phase.active() && self.phase != Phase::Stopping && self.mcp_discovered,
-        })
+        });
+        self.report(&mut status);
+        status
     }
 
     fn page(&self, after: u64, limit: usize) -> Result<Value, ManagerError> {
@@ -216,6 +241,14 @@ impl State {
             "firstCursor":first,"nextCursor":next,"latestCursor":self.cursor,
             "hasMore":next < self.cursor}),
         )
+    }
+
+    /// Milliseconds the current turn has run. A duration, so clients on other
+    /// machines need no clock agreement.
+    fn turn_elapsed_ms(&self) -> Option<u64> {
+        self.turn.as_ref()?;
+        let started = self.turn_started?;
+        Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64)
     }
 
     fn finish_turn(&mut self) {
@@ -306,6 +339,7 @@ enum Command {
     Prompt {
         turn: String,
         text: String,
+        attached: Vec<attachments::Attachment>,
     },
     Cancel {
         turn: String,
@@ -330,6 +364,8 @@ struct SessionPersistence {
     store: RuntimeStore,
     id: String,
     gate: Arc<tokio::sync::Mutex<()>>,
+    choices: Option<PathBuf>,
+    folder: PathBuf,
 }
 
 impl Run {
@@ -427,6 +463,8 @@ pub struct ManagementAgent {
     run: Option<Run>,
     named: BTreeMap<String, Run>,
     probes: BTreeMap<ManagementProvider, AdapterProbe>,
+    /// Agents found on this computer, for the preferences they were found with.
+    pub(crate) installed: Option<(tokio::time::Instant, u64, Vec<ManagementProvider>)>,
 }
 
 impl ManagementAgent {
@@ -706,7 +744,7 @@ impl ManagementAgent {
         {
             return Err(ManagerError::State);
         }
-        if self.named_is_active(&record.id) || self.occupied_count() >= MAX_RUNNING_SESSIONS {
+        if self.named_is_active(&record.id) {
             return Err(ManagerError::Busy);
         }
         if self.named.get(&record.id).is_some_and(|r| {
@@ -729,6 +767,9 @@ impl ManagementAgent {
                 .ok_or(ManagerError::Busy)?;
             self.named.remove(&evict);
         }
+        self.make_room()?;
+        let choices = lifecycle::choice_file(&cwd, &record.id);
+        let folder = cwd.clone();
         let run = Self::spawn_run(
             record.provider,
             executable,
@@ -739,9 +780,12 @@ impl ManagementAgent {
                 store,
                 id: record.id.clone(),
                 gate: Arc::new(tokio::sync::Mutex::new(())),
+                choices,
+                folder,
             }),
             on_finished,
         )?;
+        lifecycle::reclaim_when_idle(&run.shared, &run.commands);
         let status = state(&run.shared).status();
         self.named.insert(record.id.clone(), run);
         Ok(status)
@@ -927,7 +971,16 @@ impl ManagementAgent {
     }
 
     pub fn prompt(&self, generation: &str, text: String) -> Result<Value, ManagerError> {
-        if text.trim().is_empty() || text.len() > acp::MAX_PROMPT_BYTES {
+        self.prompt_with(generation, text, Vec::new())
+    }
+
+    pub(crate) fn prompt_with(
+        &self,
+        generation: &str,
+        text: String,
+        attached: Vec<attachments::Attachment>,
+    ) -> Result<Value, ManagerError> {
+        if text.trim().is_empty() && attached.is_empty() || text.len() > acp::MAX_PROMPT_BYTES {
             return Err(ManagerError::Input);
         }
         let run = self.exact(generation)?;
@@ -940,13 +993,20 @@ impl ManagementAgent {
             .try_send(Command::Prompt {
                 turn: turn.clone(),
                 text: text.clone(),
+                attached: attached.clone(),
             })
             .map_err(|_| ManagerError::Queue)?;
         s.turn = Some(turn.clone());
+        s.turn_started = Some(tokio::time::Instant::now());
         s.tool_reviews.clear();
+        s.prompted();
         s.phase = Phase::Queued;
         s.actions.invalidate_pending();
-        s.push(json!({"kind":"userPrompt","turnId":turn,"text":text}));
+        let mut message = json!({"kind":"userPrompt","turnId":turn,"text":text});
+        if !attached.is_empty() {
+            message["attachments"] = attachments::listed(&attached);
+        }
+        s.push(message);
         Ok(json!({"accepted":true,"turnId":turn}))
     }
 
@@ -1084,7 +1144,7 @@ pub(crate) fn resolve_preset(
         .ok_or(AcpError::InvalidLaunch)
 }
 
-fn find_installed_program(name: &str, path: &std::ffi::OsStr) -> Option<PathBuf> {
+pub(crate) fn find_installed_program(name: &str, path: &std::ffi::OsStr) -> Option<PathBuf> {
     for dir in std::env::split_paths(path).filter(|p| p.is_absolute()) {
         #[cfg(windows)]
         let names = [
@@ -1115,6 +1175,7 @@ pub(crate) fn adapter_discovery_details(
         ManagementProvider::Claude => Some(("claude", "@agentclientprotocol/claude-agent-acp")),
         ManagementProvider::Codex => Some(("codex", "@agentclientprotocol/codex-acp")),
         ManagementProvider::Pi => Some(("pi", "@openma/pi-acp")),
+        ManagementProvider::Vibe => Some(("vibe", "mistral-vibe")),
         _ => None,
     };
     let path = std::env::var_os("PATH");
@@ -1241,15 +1302,21 @@ async fn run_process(
                     state(&shared).config_change_error = Some(match provider {
                         ManagementProvider::Devin => "Devin Smart mode is unavailable or not confirmed by the Agent.",
                         ManagementProvider::Antigravity => "Antigravity Auto mode is unavailable or not confirmed by the Agent.",
+                        ManagementProvider::Vibe => "Mistral Vibe Ask mode is unavailable or not confirmed by the Agent.",
                         _ => "Preferred mode is unavailable or not confirmed by the Agent.",
                     });
                 }
+            }
+            if let (Some(p), true) = (&persistence, resume.is_some()) {
+                state(&shared).stage = "sessionConfig";
+                replay.extend(lifecycle::restore_choices(&mut process.session, p).await?);
             }
             {
                 let mut s = state(&shared);
                 if s.phase == Phase::Stopping {
                     return Err(AcpError::Failed);
                 }
+                s.last_activity = tokio::time::Instant::now();
                 s.native_session_id = process.session.session_id().map(str::to_owned);
                 s.config_options = process.session.config_options().to_vec();
                 s.native_bound = persistence.is_some();
@@ -1258,8 +1325,11 @@ async fn run_process(
                     if acp::is_management_config_update(&update) {
                         continue;
                     }
-                    s.push(json!({"kind":"update","replay":true,"update":update}));
+                    if let Some(event) = s.digest(update, true) {
+                        s.push(event);
+                    }
                 }
+                s.images = process.session.capabilities.images;
                 s.stage = "conversation";
                 s.phase = Phase::Ready;
             }
@@ -1278,7 +1348,12 @@ async fn run_process(
             close_run_admission(&shared, &result);
         }
         let _ = timeout(Duration::from_secs(2), process.session.prepare_shutdown()).await;
-        let outcome = process.shutdown_gracefully(ACP_SHUTDOWN_GRACE).await;
+        let grace = if state(&shared).discarded {
+            ACP_DISCARD_GRACE
+        } else {
+            ACP_SHUTDOWN_GRACE
+        };
+        let outcome = process.shutdown_gracefully(grace).await;
         {
             let mut s = state(&shared);
             s.shutdown_outcome = Some(outcome.map_or("unconfirmed", |outcome| outcome.wire()));
@@ -1289,6 +1364,7 @@ async fn run_process(
     close_run_admission(&shared, &result);
     if let Some(p) = &persistence {
         let _ = flush_history(&shared, p).await;
+        updates::save_details(&shared, p).await;
     }
 }
 
@@ -1336,8 +1412,7 @@ fn management_mcp_servers(
     let Some(token) = s.mcp_token.as_ref() else {
         return Ok(Vec::new());
     };
-    let runtime = cwd
-        .parent()
+    let runtime = crate::management_bot_instructions::runtime_of(cwd)
         .and_then(Path::to_str)
         .ok_or(AcpError::InvalidLaunch)?;
     let exe = std::env::current_exe()?;
@@ -1376,8 +1451,8 @@ fn management_mcp_servers(
     }])
 }
 
-/// Persist the conversation and display-safe tool summaries, not arbitrary
-/// ACP tool input/output or pending permission payloads. Native replay is
+/// Persist the conversation and tool summaries. What a tool received and
+/// produced is stored apart (`updates`), and nothing keeps pending permission payloads. Native replay is
 /// tagged and excluded from the historical log to avoid duplicate turns.
 pub(crate) fn history_event(value: &Value) -> Option<Value> {
     match value["kind"].as_str()? {
@@ -1395,7 +1470,8 @@ pub(crate) fn history_event(value: &Value) -> Option<Value> {
             }
             let update = &value["update"];
             match update["sessionUpdate"].as_str()? {
-                "agent_message_chunk" if update["content"]["type"] == "text" => Some(
+                "agent_message_chunk" | "agent_thought_chunk"
+                    if update["content"]["type"] == "text" => Some(
                     json!({"kind":"update","update":{"sessionUpdate":update["sessionUpdate"],"content":{"type":"text","text":update["content"]["text"].as_str()?}}}),
                 ),
                 "tool_call" | "tool_call_update" => Some(json!({"kind":"update","update":
@@ -1537,7 +1613,10 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         }
         tokio::select! {
             _=checkpoint.tick(), if persistence.is_some()=>{
-                if let Some(p)=persistence {let _=checkpoint_history(shared,p).await;}
+                if let Some(p)=persistence {
+                    let _=checkpoint_history(shared,p).await;
+                    updates::save_details(shared,p).await;
+                }
             }
             action=commands.recv()=>{
                 let Some(action)=action else{return Ok(())};
@@ -1553,20 +1632,31 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                             Err(AcpError::InvalidState)=>(false,Vec::new()),
                             Err(error)=>return Err(error),
                         };
+                        if confirmed {
+                            if let Some(p)=persistence {lifecycle::remember_choice(p,&config_id,&value).await;}
+                        }
                         let mut s=state(shared);
                         if s.phase==Phase::Stopping {continue}
+                        s.last_activity=tokio::time::Instant::now();
                         s.config_options=session.config_options().to_vec();
                         s.config_change_pending=false;
                         s.config_change_error=if confirmed {None}else{Some("Agent did not confirm the configuration change.")};
                         for update in updates {
                             if !acp::is_management_config_update(&update) {
-                                s.push(json!({"kind":"update","update":update}));
+                                if let Some(event)=s.digest(update,false) {s.push(event);}
                             }
                         }
                     }
-                    Command::Prompt{turn,text}=>{
+                    Command::Prompt{turn,text,attached}=>{
                         if state(shared).turn.as_deref()!=Some(turn.as_str()){continue}
-                        timeout(WRITE_TIMEOUT,session.start_prompt(&text)).await.map_err(|_|AcpError::Timeout)??;
+                        // Small local files, read once per message.
+                        let introduced=persistence.and_then(|p|handoff::introduce(&p.folder,&p.id,&text));
+                        let sent=introduced.as_deref().unwrap_or(&text);
+                        let extra=attachments::blocks(&attached,session.capabilities.images).await;
+                        timeout(WRITE_TIMEOUT,session.start_prompt_with(sent,extra)).await.map_err(|_|AcpError::Timeout)??;
+                        if let (Some(p),true)=(persistence,introduced.is_some()){
+                            handoff::introduced(&p.folder,&p.id);
+                        }
                         let mut s=state(shared);
                         if s.phase==Phase::Queued{s.phase=Phase::Running;}
                     }
@@ -1611,7 +1701,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                             continue;
                         }
                         s.observe_tool_review(&update);
-                        s.push(json!({"kind":"update","update":update}));
+                        if let Some(event)=s.digest(update,false) {s.push(event);}
                     }
                     AcpEvent::Permission{id,params}=>{
                         let bytes=serde_json::to_vec(&params).map_or(usize::MAX,|v|v.len());
@@ -1661,7 +1751,9 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         let mut s=state(shared);
                         let turn=s.turn.clone();
                         if stop_reason != "end_turn" { s.actions.invalidate_pending(); }
-                        s.push(json!({"kind":"promptFinished","turnId":turn,"stopReason":stop_reason}));
+                        let mut finished=json!({"kind":"promptFinished","turnId":turn,"stopReason":stop_reason});
+                        if let Some(elapsed)=s.turn_elapsed_ms() { finished["elapsedMs"]=json!(elapsed); }
+                        s.push(finished);
                         s.finish_turn();
                     }
                     AcpEvent::PromptRejected{code}=>{
@@ -2226,15 +2318,20 @@ mod tests {
         s.native_bound = true;
         s.push(json!({"kind":"update","replay":true,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"old replay"}}}));
         s.push(json!({"kind":"userPrompt","text":"new prompt"}));
-        s.push(json!({"kind":"update","update":{"sessionUpdate":"tool_call","title":"Inspect","kind":"read","status":"completed",
-            "content":[{"type":"content","content":{"type":"text","text":"private result"}},{"type":"diff","path":"private path"}],
-            "rawInput":{"secret":"private argument"},"rawOutput":{"secret":"private output"}}}));
+        let call = json!({"sessionUpdate":"tool_call","toolCallId":"inspect","title":"Inspect","kind":"read","status":"completed",
+            "content":[{"type":"content","content":{"type":"text","text":"private result"}},{"type":"diff","path":"a.txt","newText":"private line"}],
+            "rawInput":{"secret":"private argument"},"rawOutput":{"secret":"private output"}});
+        s.prompted();
+        let call = s.digest(call, false).unwrap();
+        s.push(call);
         s.push(json!({"kind":"update","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"reply"}}}));
         let shared = Arc::new(Mutex::new(s));
         let persistence = SessionPersistence {
             store: store.clone(),
             id: id.clone(),
             gate: Arc::new(tokio::sync::Mutex::new(())),
+            choices: None,
+            folder: PathBuf::new(),
         };
         flush_history(&shared, &persistence).await.unwrap();
         flush_history(&shared, &persistence).await.unwrap();
@@ -2245,6 +2342,16 @@ mod tests {
         assert!(!page.to_string().contains("old replay"));
         assert!(!page.to_string().contains("rawInput"));
         assert!(!page.to_string().contains("private "));
+        assert_eq!(items[1]["event"]["update"]["files"][0]["path"], "a.txt");
+        updates::save_details(&shared, &persistence).await;
+        let detail = store
+            .management_tool_detail(&id, &gen, "inspect")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(detail.output.as_deref(), Some("private result"));
+        assert!(detail.input.unwrap().contains("private argument"));
+        assert_eq!(detail.diffs[0].patch, "@@ -0,0 +1 @@\n+private line\n");
         assert_eq!(items[1]["event"]["update"]["toolKind"], "read");
         assert_eq!(
             items[1]["event"]["update"]["resultSummary"],
@@ -2320,6 +2427,15 @@ mod tests {
         );
         let reply = manager.prompt(&generation, "hi".into()).unwrap();
         let turn = reply["turnId"].as_str().unwrap();
+        {
+            let run = manager.exact(&generation).unwrap();
+            let mut s = state(&run.shared);
+            assert!(s.status()["turnElapsedMs"].is_u64());
+            // Without a turn there is nothing to time, whatever ran before.
+            let turn = s.turn.take();
+            assert!(s.status()["turnElapsedMs"].is_null());
+            s.turn = turn;
+        }
         assert_eq!(
             manager.prompt(&generation, "duplicate".into()),
             Err(ManagerError::State)
@@ -2365,6 +2481,20 @@ mod tests {
             s.queued_permission_choice("turn", "key", &json!("request"), Some("once")),
             None
         );
+    }
+
+    #[test]
+    fn management_tools_reach_the_host_from_every_chat_folder() {
+        let runtime = Path::new("runtime");
+        for folder in ["management-agent-x", "bots/some-bot"] {
+            let mut s = State::new(ManagementProvider::Devin);
+            s.mcp_token = Some(zeroize::Zeroizing::new("a".repeat(64)));
+            let shared = Arc::new(Mutex::new(s));
+            let servers =
+                management_mcp_servers(&shared, &runtime.join(folder), ManagementProvider::Devin)
+                    .unwrap();
+            assert_eq!(servers[0].args[2], "runtime", "{folder}");
+        }
     }
 
     #[tokio::test]
@@ -2426,6 +2556,8 @@ mod tests {
                     store: store.clone(),
                     id: id.clone(),
                     gate: Arc::new(tokio::sync::Mutex::new(())),
+                    choices: None,
+                    folder: PathBuf::new(),
                 };
 
                 let (client, adapter) = duplex(65536);

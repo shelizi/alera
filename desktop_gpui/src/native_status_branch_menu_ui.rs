@@ -25,6 +25,7 @@ enum BranchAction {
     Rename,
     Compare,
     Merge,
+    Delete,
 }
 
 impl BranchAction {
@@ -38,6 +39,7 @@ impl BranchAction {
             Self::Rename => "Rename Branch...",
             Self::Compare => "Compare Files with Current Branch",
             Self::Merge => "Merge into Current Branch",
+            Self::Delete => "Delete Branch",
         }
     }
 }
@@ -57,6 +59,7 @@ fn branch_actions(selected: bool, attached: bool, has_worktree: bool, idle: bool
         }
     }
     groups.push(manage);
+    groups.push(vec![BranchAction::Delete]);
     groups
 }
 
@@ -77,9 +80,15 @@ impl Workbench {
                 for action in group {
                     let owner = owner.clone();
                     let branch = branch.clone();
+                    let blocked = match action {
+                        BranchAction::Pull | BranchAction::Push => !idle,
+                        // Git refuses to delete a branch that a checkout still uses.
+                        BranchAction::Delete => !idle || selected || has_worktree,
+                        _ => false,
+                    };
                     menu = menu.item(
                         PopupMenuItem::new(tr(locale, action.label()))
-                            .disabled(!idle && matches!(action, BranchAction::Pull | BranchAction::Push))
+                            .disabled(blocked)
                             .on_click(move |_, window, cx| {
                                 let owner = owner.clone();
                                 let branch = branch.clone();
@@ -185,6 +194,22 @@ impl Workbench {
             BranchAction::Merge => {
                 if !selected { self.open_branch_merge_review(branch, window, cx); }
             }
+            BranchAction::Delete => {
+                if selected { return; }
+                // Pin the exact commit now, so a branch that moves is not deleted.
+                match GitActions::open(self.git_root()).and_then(|git| git.graph_local_branch_source(&branch)) {
+                    Ok(source) => {
+                        let deletion = crate::native_git_graph_operations_ui::StatusBranchDeletion {
+                            guard: source.reference, repository: self.git_scope(), generation,
+                        };
+                        self.request_status_branch_deletion(deletion, branch, false, window, cx);
+                    }
+                    Err(error) => {
+                        self.git_action_status = format!("Git operation refused: {error}");
+                        cx.notify();
+                    }
+                }
+            }
             BranchAction::Copy => {}
         }
     }
@@ -288,15 +313,15 @@ mod tests {
     fn menu_follows_classic_groups_and_order() {
         assert_eq!(
             branch_actions(false, true, false, true),
-            [vec![Switch], vec![Pull, Push], vec![Copy, Rename, Compare, Merge]],
+            [vec![Switch], vec![Pull, Push], vec![Copy, Rename, Compare, Merge], vec![Delete]],
         );
         assert_eq!(branch_actions(false, true, true, true)[0], [OpenWorktree]);
-        assert_eq!(branch_actions(true, true, true, true), [vec![Pull, Push], vec![Copy, Rename]]);
+        assert_eq!(branch_actions(true, true, true, true), [vec![Pull, Push], vec![Copy, Rename], vec![Delete]]);
     }
 
     #[test]
     fn busy_or_detached_menus_drop_what_cannot_run() {
-        assert_eq!(branch_actions(false, true, false, false), [vec![Pull, Push], vec![Copy]]);
-        assert_eq!(branch_actions(false, false, false, true).last().unwrap(), &[Copy, Rename]);
+        assert_eq!(branch_actions(false, true, false, false), [vec![Pull, Push], vec![Copy], vec![Delete]]);
+        assert_eq!(branch_actions(false, false, false, true)[2], [Copy, Rename]);
     }
 }

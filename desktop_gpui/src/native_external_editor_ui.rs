@@ -282,9 +282,7 @@ impl Workbench {
         }
         self.external_editor_ui.draft = Some(kind);
         self.external_editor_ui.expected = Some(prefs);
-        self.external_editor_ui.status =
-            "Choose an installed executable outside the workspace. Saving does not launch it."
-                .into();
+        self.external_editor_ui.status.clear();
         cx.notify();
     }
 
@@ -311,7 +309,7 @@ impl Workbench {
         let draft = state.input.read(cx).query().trim().to_owned();
         if !clear && draft.is_empty() {
             self.external_editor_ui.status =
-                "Enter an executable path, or select Use automatic".into();
+                tr(self.settings_menu_locale, "Enter an executable path.");
             cx.notify();
             return;
         }
@@ -339,7 +337,7 @@ impl Workbench {
         };
         let root = self.model.root().to_path_buf();
         self.external_editor_ui.busy = true;
-        self.external_editor_ui.status = "Saving device-local external editor settings…".into();
+        self.external_editor_ui.status.clear();
         self.external_editor_ui.version.clear();
         cx.notify();
         cx.spawn(async move |owner, cx| {
@@ -368,7 +366,6 @@ impl Workbench {
                         state.draft = None;
                         state.expected = None;
                         state.input.update(cx, |input, cx| input.clear(cx));
-                        state.status = "Local setting saved and read back".into();
                     }
                     Err(error) => {
                         state.status = format!("External editor setting not saved: {error}");
@@ -379,6 +376,43 @@ impl Workbench {
             });
         })
         .detach();
+    }
+
+    fn change_custom_editor_executable(
+        &mut self,
+        kind: &'static str,
+        custom: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.external_editor_ui.busy {
+            return;
+        }
+        if custom {
+            self.begin_external_editor_override(kind, cx);
+            return;
+        }
+        self.external_editor_ui.draft = None;
+        self.external_editor_ui.expected = None;
+        let expected = self.native_settings.external_editor_local.clone();
+        let mut next = expected.clone();
+        if next.executable_paths.remove(kind).is_some() {
+            self.persist_external_editor_settings(expected, next, None, cx);
+        }
+        cx.notify();
+    }
+
+    /// "Reset Editor" for the options kept on this device.
+    pub(super) fn reset_external_editor_settings(&mut self, cx: &mut Context<Self>) {
+        if self.external_editor_ui.busy {
+            return;
+        }
+        self.external_editor_ui.draft = None;
+        self.external_editor_ui.expected = None;
+        let expected = self.native_settings.external_editor_local.clone();
+        let next = LocalExternalEditorSettings::default();
+        if next != expected {
+            self.persist_external_editor_settings(expected, next, None, cx);
+        }
     }
 
     fn change_external_window_mode(&mut self, new_window: bool, cx: &mut Context<Self>) {
@@ -596,250 +630,214 @@ impl Workbench {
         title: &str,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        use native_settings_row::{
+            divided_rows, setting_dropdown, setting_note, setting_row,
+            setting_switch_row, CONTROL_WIDTH, WIDE_CONTROL_WIDTH,
+        };
         let state = &self.external_editor_ui;
         let prefs = &self.native_settings.external_editor_local;
         let ready = !state.busy && self.native_settings_store.is_some();
+        let settled = ready && state.draft.is_none();
         let locale = self.settings_menu_locale;
-        let mut panel = div()
-            .p_3()
-            .rounded_lg()
-            .bg(rgb(PANEL))
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(div().text_sm().child(tr(locale, title)));
-        match title {
+        let (kind, short, display, command) = match self
+            .settings_extra_values
+            .get("editor.externalEditor")
+            .and_then(serde_json::Value::as_str)
+        {
+            Some("vscode") => ("vscode", "VS Code", "Visual Studio Code", "code"),
+            _ => ("zed", "Zed", "Zed", "zed"),
+        };
+        let text = |key: &str| {
+            tr(locale, key)
+                .replace("{editor}", short)
+                .replace("{product}", display)
+                .replace("{command}", command)
+        };
+        let row = match title {
+            "Default Code Open Target" => setting_row(
+                text(title),
+                text("Choose where normal editable source and text files open. Dedicated Alera previews stay internal."),
+                CONTROL_WIDTH,
+                setting_dropdown(
+                    "external-editor-code-target",
+                    if prefs.code_open_target == CodeOpenTarget::External { "external" } else { "alera" },
+                    [
+                        ("alera".to_owned(), "Alera".into()),
+                        ("external".to_owned(), text("External Editor").into()),
+                    ],
+                    settled,
+                    cx.listener(|view, _: &str, _, cx| view.change_default_code_open_target(cx)),
+                ),
+            ),
             "Custom Executable" => {
-                for (kind, label) in [("zed", "Zed"), ("vscode", "Visual Studio Code")] {
-                    let path = prefs
-                        .executable_paths
-                        .get(kind)
-                        .cloned()
-                        .unwrap_or_else(|| "Automatic detection".into());
-                    panel = panel.child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .child(div().text_sm().child(label))
-                                    .child(div().text_xs().text_color(rgb(MUTED)).child(path)),
-                            )
-                            .child(native_components::graph_review_action(
-                                if kind == "zed" {
-                                    "external-editor-configure-zed"
-                                } else {
-                                    "external-editor-configure-vscode"
-                                },
-                                ready,
-                                native_components::compact_action(
-                                    format!("external-editor-configure-{kind}"),
-                                    "Configure",
+                let saved = prefs.executable_paths.get(kind).cloned();
+                let editing = state.draft == Some(kind);
+                let mut rows = vec![setting_switch_row(
+                    "external-editor-custom",
+                    text("Custom {editor} Executable"),
+                    text("Off uses the {command} command from the local command environment."),
+                    saved.is_some() || editing,
+                    ready,
+                    cx.listener(move |view, custom: &bool, _, cx| {
+                        view.change_custom_editor_executable(kind, *custom, cx);
+                    }),
+                )
+                .into_any_element()];
+                if editing {
+                    rows.push(
+                        setting_row(
+                            text("{editor} Executable"),
+                            text("Full path to the {product} CLI executable or portable install directory."),
+                            WIDE_CONTROL_WIDTH,
+                            div()
+                                .w_full()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(rgb(BORDER))
+                                .p_2()
+                                .child(state.input.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .justify_end()
+                                .gap_2()
+                                .child(
+                                    native_components::compact_action(
+                                        "external-editor-cancel",
+                                        text("Cancel"),
+                                        ready,
+                                    )
+                                    .on_click(cx.listener(|view, _, _, cx| {
+                                        if !view.external_editor_ui.busy {
+                                            view.external_editor_ui.draft = None;
+                                            view.external_editor_ui.expected = None;
+                                            view.external_editor_ui.status.clear();
+                                            cx.notify();
+                                        }
+                                    })),
+                                )
+                                .when(saved.is_some(), |actions| {
+                                    actions.child(native_components::graph_review_action(
+                                        "external-editor-auto",
+                                        ready,
+                                        native_components::compact_action(
+                                            "external-editor-auto",
+                                            text("Use Automatic"),
+                                            ready,
+                                        )
+                                        .on_click(cx.listener(|view, _, window, cx| {
+                                            view.save_external_editor_override(true, window, cx)
+                                        })),
+                                    ))
+                                })
+                                .child(native_components::graph_review_action(
+                                    "external-editor-save",
                                     ready,
-                                )
-                                .on_click(cx.listener(
-                                    move |view, _, _, cx| {
+                                    native_components::compact_action(
+                                        "external-editor-save",
+                                        text("Save"),
+                                        ready,
+                                    )
+                                    .on_click(cx.listener(|view, _, window, cx| {
+                                        view.save_external_editor_override(false, window, cx)
+                                    })),
+                                )),
+                        )
+                        .into_any_element(),
+                    );
+                } else if let Some(path) = saved {
+                    rows.push(
+                        setting_row(
+                            text("{editor} Executable"),
+                            text("Full path to the {product} CLI executable or portable install directory."),
+                            WIDE_CONTROL_WIDTH,
+                            div()
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .justify_end()
+                                .gap_2()
+                                .child(div().flex_1().min_w_0().truncate().text_xs().child(path))
+                                .child(native_components::graph_review_action(
+                                    if kind == "zed" {
+                                        "external-editor-configure-zed"
+                                    } else {
+                                        "external-editor-configure-vscode"
+                                    },
+                                    ready,
+                                    native_components::compact_action(
+                                        "external-editor-configure",
+                                        text("Edit"),
+                                        ready,
+                                    )
+                                    .on_click(cx.listener(move |view, _, _, cx| {
                                         view.begin_external_editor_override(kind, cx)
-                                    },
+                                    })),
                                 )),
-                            )),
+                        )
+                        .into_any_element(),
                     );
-                    if state.draft == Some(kind) {
-                        panel =
-                            panel.child(
-                                div()
-                                    .p_2()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(rgb(BORDER))
-                                    .flex()
-                                    .flex_col()
-                                    .gap_2()
-                                    .child(state.input.clone())
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .gap_2()
-                                            .child(native_components::graph_review_action(
-                                                "external-editor-save",
-                                                ready,
-                                                native_components::compact_action(
-                                                    "external-editor-save",
-                                                    "Save reviewed path",
-                                                    ready,
-                                                )
-                                                .on_click(cx.listener(|view, _, window, cx| {
-                                                    view.save_external_editor_override(
-                                                        false, window, cx,
-                                                    )
-                                                })),
-                                            ))
-                                            .child(native_components::graph_review_action(
-                                                "external-editor-auto",
-                                                ready,
-                                                native_components::compact_action(
-                                                    "external-editor-auto",
-                                                    "Use automatic",
-                                                    ready,
-                                                )
-                                                .on_click(cx.listener(|view, _, window, cx| {
-                                                    view.save_external_editor_override(
-                                                        true, window, cx,
-                                                    )
-                                                })),
-                                            ))
-                                            .child(
-                                                native_components::compact_action(
-                                                    "external-editor-cancel",
-                                                    "Cancel",
-                                                    ready,
-                                                )
-                                                .on_click(cx.listener(|view, _, _, cx| {
-                                                    if !view.external_editor_ui.busy {
-                                                        view.external_editor_ui.draft = None;
-                                                        view.external_editor_ui.expected = None;
-                                                        cx.notify();
-                                                    }
-                                                })),
-                                            ),
-                                    ),
-                            );
-                    }
                 }
-                panel = panel.child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .child(state.status.clone()),
-                );
-            }
-            "Default Code Open Target" => {
-                let external = prefs.code_open_target == CodeOpenTarget::External;
-                let enabled = ready && state.draft.is_none();
-                panel = panel.child(
-                    div().flex().items_center().gap_2()
-                        .child(div().flex_1().min_w_0().flex().flex_col()
-                            .child(div().text_sm().child(if external { "External Editor" } else { "Alera" }))
-                            .child(div().text_xs().text_color(rgb(MUTED))
-                                .child("Explorer, Quick Open and content search; existing editor tabs and dedicated previews stay in Alera.")))
-                        .child(native_components::graph_review_action(
-                            "external-editor-code-target",
-                            enabled,
-                            native_components::compact_action(
-                                "external-editor-code-target",
-                                if external { "Use Alera" } else { "Use external editor" },
-                                enabled,
-                            ).on_click(cx.listener(|view, _, _, cx| view.change_default_code_open_target(cx))),
-                        )),
-                ).child(div().text_xs().text_color(rgb(MUTED)).child(state.status.clone()));
-            }
-            "Auto-open New Workspaces Externally" => {
-                let enabled = ready && state.draft.is_none();
-                panel = panel.child(
-                    div().flex().items_center().gap_2()
-                        .child(div().flex_1().min_w_0().flex().flex_col()
-                            .child(div().text_sm().child(tr(locale, if prefs.auto_open_new_workspaces { "Enabled" } else { "Disabled" })))
-                            .child(div().text_xs().text_color(rgb(MUTED))
-                                .child(tr(locale, "Launch newly created workspaces in the external editor."))))
-                        .child(native_components::graph_review_action(
-                            "external-editor-auto-workspace", enabled,
-                            native_components::compact_action(
-                                "external-editor-auto-workspace",
-                                tr(locale, if prefs.auto_open_new_workspaces { "Disable" } else { "Enable" }), enabled,
-                            ).on_click(cx.listener(|view, _, _, cx| view.change_auto_open_new_workspaces(cx))),
-                        )),
-                ).child(div().text_xs().text_color(rgb(MUTED)).child(state.status.clone()));
-            }
-            "Open Workspaces in New Window" => {
-                panel = panel.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(div().flex_1().text_xs().text_color(rgb(MUTED)).child(
-                            if prefs.new_window {
-                                "Open in a new window"
-                            } else {
-                                "Reuse existing window"
-                            },
-                        ))
-                        .child(native_components::graph_review_action(
-                            "external-editor-window-mode",
-                            ready && state.draft.is_none(),
-                            native_components::compact_action(
-                                "external-editor-window-mode",
-                                if prefs.new_window {
-                                    "Use existing window"
-                                } else {
-                                    "Use new window"
-                                },
-                                ready && state.draft.is_none(),
-                            )
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                view.change_external_window_mode(
-                                    !view.native_settings.external_editor_local.new_window,
-                                    cx,
-                                )
-                            })),
-                        )),
-                );
-            }
-            "Check External Editor" => {
-                panel = panel
-                    .child(
+                if !state.status.is_empty() {
+                    rows.push(
                         div()
-                            .flex()
-                            .gap_2()
-                            .child(native_components::graph_review_action(
-                                "external-editor-check-zed",
-                                ready && state.draft.is_none(),
-                                native_components::compact_action(
-                                    "external-editor-check-zed",
-                                    "Check Zed",
-                                    ready && state.draft.is_none(),
-                                )
-                                .on_click(cx.listener(
-                                    |view, _, _, cx| {
-                                        view.run_external_editor_version_check("zed", cx)
-                                    },
-                                )),
-                            ))
-                            .child(
-                                native_components::compact_action(
-                                    "external-editor-check-vscode",
-                                    "Check VS Code",
-                                    ready && state.draft.is_none(),
-                                )
-                                .on_click(cx.listener(
-                                    |view, _, _, cx| {
-                                        view.run_external_editor_version_check("vscode", cx)
-                                    },
-                                )),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .child(state.version.clone()),
+                            .p_4()
+                            .child(setting_note(native_settings_row::setting_status(locale, &state.status)))
+                            .into_any_element(),
                     );
+                }
+                divided_rows(rows)
             }
-            _ => {}
-        }
-        if self.native_settings_store.is_none() {
-            panel = panel.child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child("Local settings unavailable"),
-            );
-        }
-        panel.into_any_element()
+            "Open Workspaces in New Window" => setting_switch_row(
+                "external-editor-window-mode",
+                text(title),
+                text("Open each Alera worktree as a separate {editor} window instead of reusing the last one."),
+                prefs.new_window,
+                settled,
+                cx.listener(|view, next: &bool, _, cx| {
+                    view.change_external_window_mode(*next, cx);
+                }),
+            ),
+            "Auto-open New Workspaces Externally" => setting_switch_row(
+                "external-editor-auto-workspace",
+                text(title),
+                text("After Alera creates a linked workspace, open that workspace in {product} automatically."),
+                prefs.auto_open_new_workspaces,
+                settled,
+                cx.listener(|view, _: &bool, _, cx| view.change_auto_open_new_workspaces(cx)),
+            ),
+            "Check External Editor" => setting_row(
+                text("Check {editor}"),
+                text("Run a non-destructive version check with the current executable setting."),
+                CONTROL_WIDTH,
+                native_components::graph_review_action(
+                    if kind == "zed" {
+                        "external-editor-check-zed"
+                    } else {
+                        "external-editor-check-vscode"
+                    },
+                    settled,
+                    native_components::action_button(
+                        "external-editor-check",
+                        text("Check {editor}"),
+                        false,
+                        false,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.run_external_editor_version_check(kind, cx)
+                    })),
+                ),
+            )
+            .when(!state.version.is_empty(), |row| {
+                row.child(setting_note(state.version.clone()))
+            }),
+            _ => div(),
+        };
+        row.when(self.native_settings_store.is_none(), |row| {
+            row.child(div().px_4().pb_4().child(setting_note(text("Settings unavailable"))))
+        })
+        .into_any_element()
     }
 
     /// Explicit local Git/user file launch. Resolve on a worker, then fence

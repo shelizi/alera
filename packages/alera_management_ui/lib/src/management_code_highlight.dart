@@ -76,9 +76,12 @@ const managementCodeMessageBudget = 24576;
 Map<String, TextStyle> managementCodeTheme(Brightness brightness) =>
     brightness == Brightness.dark ? githubDarkTheme : githubTheme;
 
-TextStyle managementCodeBase(Brightness brightness) => managementCodeTheme(
-  brightness,
-)['root']!.copyWith(fontFamily: 'monospace', fontSize: 12);
+/// Without the background of the theme, because the frame around it has one.
+TextStyle managementCodeBase(Brightness brightness) => TextStyle(
+  color: managementCodeTheme(brightness)['root']!.color,
+  fontFamily: 'JetBrains Mono',
+  fontSize: 12,
+);
 
 /// Bounded local highlighting; exact text is verified after rendering.
 /// Return null for unknown fences, oversized inputs and parser failures.

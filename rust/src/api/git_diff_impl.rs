@@ -1087,6 +1087,7 @@ pub(super) fn full_file_side_by_side_projection(
         match line.kind {
             GitDiffLineKind::Hunk => {
                 flush_full_file_side_by_side_changes(
+                    lines,
                     &mut rows,
                     &mut pending_deletions,
                     &mut pending_additions,
@@ -1111,6 +1112,7 @@ pub(super) fn full_file_side_by_side_projection(
             GitDiffLineKind::Deletion => {
                 if !pending_additions.is_empty() {
                     flush_full_file_side_by_side_changes(
+                        lines,
                         &mut rows,
                         &mut pending_deletions,
                         &mut pending_additions,
@@ -1125,6 +1127,7 @@ pub(super) fn full_file_side_by_side_projection(
             }
             GitDiffLineKind::Context => {
                 flush_full_file_side_by_side_changes(
+                    lines,
                     &mut rows,
                     &mut pending_deletions,
                     &mut pending_additions,
@@ -1144,7 +1147,12 @@ pub(super) fn full_file_side_by_side_projection(
         }
     }
 
-    flush_full_file_side_by_side_changes(&mut rows, &mut pending_deletions, &mut pending_additions);
+    flush_full_file_side_by_side_changes(
+        lines,
+        &mut rows,
+        &mut pending_deletions,
+        &mut pending_additions,
+    );
     rows.push(full_file_context_range(old_index, None, new_index, None));
     rows
 }
@@ -1167,6 +1175,7 @@ fn full_file_context_range(
 }
 
 fn flush_full_file_side_by_side_changes(
+    lines: &[GitDiffLine],
     rows: &mut Vec<GitDiffFullFileSideBySideRow>,
     pending_deletions: &mut Vec<(u32, u32)>,
     pending_additions: &mut Vec<(u32, u32)>,
@@ -1174,10 +1183,21 @@ fn flush_full_file_side_by_side_changes(
     if pending_deletions.is_empty() && pending_additions.is_empty() {
         return;
     }
-    let count = pending_deletions.len().max(pending_additions.len());
-    for index in 0..count {
-        let left = pending_deletions.get(index).copied();
-        let right = pending_additions.get(index).copied();
+    let left_texts: Vec<_> = pending_deletions
+        .iter()
+        .map(|(_, index)| lines[*index as usize].text.get(1..).unwrap_or(""))
+        .collect();
+    let right_texts: Vec<_> = pending_additions
+        .iter()
+        .map(|(_, index)| lines[*index as usize].text.get(1..).unwrap_or(""))
+        .collect();
+    for row in super::git_intraline::side_by_side_lines(&left_texts, &right_texts) {
+        let left = row
+            .left
+            .and_then(|index| pending_deletions.get(index).copied());
+        let right = row
+            .right
+            .and_then(|index| pending_additions.get(index).copied());
         rows.push(GitDiffFullFileSideBySideRow {
             kind: GitDiffFullFileSideBySideRowKind::Pair,
             old_start_index: left.map(|(full_index, _)| full_index),
@@ -1249,11 +1269,13 @@ fn flush_side_by_side_changes(
         .iter()
         .map(|(index, _)| lines[*index as usize].text.get(1..).unwrap_or(""))
         .collect();
-    for (left_index, right_index) in
-        super::git_intraline::align_changed_lines(&left_texts, &right_texts)
-    {
-        let left = left_index.and_then(|index| pending_deletions.get(index).copied());
-        let right = right_index.and_then(|index| pending_additions.get(index).copied());
+    for row in super::git_intraline::side_by_side_lines(&left_texts, &right_texts) {
+        let left = row
+            .left
+            .and_then(|index| pending_deletions.get(index).copied());
+        let right = row
+            .right
+            .and_then(|index| pending_additions.get(index).copied());
         rows.push(GitDiffSideBySideRow {
             kind: GitDiffSideBySideRowKind::Pair,
             line_index: None,

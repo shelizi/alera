@@ -105,6 +105,7 @@ fn http_hook_supported(agent: &str) -> bool {
                     | AgentHookStrategy::PluginScript
                     | AgentHookStrategy::RuntimeHome
                     | AgentHookStrategy::SessionOverlay
+                    | AgentHookStrategy::HostConfig
             )
     })
 }
@@ -252,6 +253,7 @@ mod tests {
             "amp",
             "grok",
             "devin",
+            "vibe",
         ] {
             assert!(http_hook_supported(agent), "{agent}");
         }

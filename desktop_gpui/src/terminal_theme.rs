@@ -12,6 +12,13 @@ pub struct TerminalTheme {
     pub ansi: [u32; 16],
 }
 
+impl TerminalTheme {
+    /// Classic paints the selected search match in bright black.
+    pub fn search_current(&self) -> u32 {
+        self.ansi[8]
+    }
+}
+
 pub const CLASSIC_TERMINAL_THEMES: &[TerminalTheme] = &[
     TerminalTheme {
         name: "Alera Dark",

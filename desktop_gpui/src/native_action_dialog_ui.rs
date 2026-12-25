@@ -7,6 +7,15 @@ use alera_gpui_desktop::native_i18n::tr;
 use native_components::action_button;
 use gpui_kit::component::list::ListItem;
 
+const QUICK_OPEN_ROW_HEIGHT: f32 = 28.0;
+
+/// The dialog is as tall as its content and a virtual list has no height of
+/// its own, so a flexible list would shrink to nothing and show no result.
+fn quick_open_list_height(count: usize, window_height: gpui::Pixels) -> gpui::Pixels {
+    let available = (f32::from(window_height) - 260.0).max(QUICK_OPEN_ROW_HEIGHT * 3.0);
+    px((count as f32 * QUICK_OPEN_ROW_HEIGHT).min(available))
+}
+
 /// Keep filename and directory independently readable in narrow Quick Open
 /// dialogs. The full relative path remains available in the row tooltip.
 fn quick_open_display_parts(path: &Path, workspace: &Path) -> (String, String, String) {
@@ -137,7 +146,9 @@ impl Workbench {
             }
             let content = owner
                 .upgrade()
-                .and_then(|entity| entity.update(cx, |view, cx| view.render_quick_open_dialog(cx)))
+                .and_then(|entity| entity.update(cx, |view, cx| {
+                    view.render_quick_open_dialog(window.viewport_size().height, cx)
+                }))
                 .unwrap_or_else(|| div().into_any_element());
             let for_cancel = owner.clone();
             dialog
@@ -353,6 +364,7 @@ impl Workbench {
 
     pub(super) fn render_quick_open_dialog(
         &self,
+        window_height: gpui::Pixels,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         let input = self.quick_open.clone()?;
@@ -421,7 +433,7 @@ impl Workbench {
                             }
                         });
                         let row = ListItem::new(("native-quick-open-result", index))
-                            .w_full().min_w_0().h(px(28.0)).px_2().py_0().rounded_sm().text_sm()
+                            .w_full().min_w_0().h(px(QUICK_OPEN_ROW_HEIGHT)).px_2().py_0().rounded_sm().text_sm()
                             .selected(index == selected_index)
                             .accessibility_label(full_path.clone())
                             .tooltip(move |window, cx| {
@@ -472,16 +484,14 @@ impl Workbench {
                             .child(row)
                             .context_menu(Self::kit_quick_open_context_menu(
                                 cx.entity().downgrade(),
-                                input_id,
-                                displayed_query,
                                 path,
                                 external_target,
-                                generation,
                             ))
                             .into_any_element()
                         }).collect::<Vec<_>>()
                     }),
-                ).track_scroll(&self.quick_open_results_scroll).flex_1().min_h_0().w_full(),
+                ).track_scroll(&self.quick_open_results_scroll).flex_none()
+                    .h(quick_open_list_height(count, window_height)).w_full(),
             );
         Some(content.into_any_element())
     }
@@ -593,6 +603,14 @@ impl Workbench {
 mod git_preview_tests {
     use super::{git_patch_line_color, parse_git_diff_rows, parse_unified_hunk_header, quick_open_display_parts};
     use std::path::Path;
+
+    #[test]
+    fn quick_open_results_have_a_height_in_an_auto_sized_dialog() {
+        assert_eq!(super::quick_open_list_height(0, gpui::px(900.)), gpui::px(0.));
+        assert_eq!(super::quick_open_list_height(3, gpui::px(900.)), gpui::px(84.));
+        assert_eq!(super::quick_open_list_height(18, gpui::px(500.)), gpui::px(240.));
+        assert_eq!(super::quick_open_list_height(18, gpui::px(200.)), gpui::px(84.));
+    }
 
     #[test]
     fn u02_quick_open_labels_keep_filename_and_avoid_duplicate_directory() {

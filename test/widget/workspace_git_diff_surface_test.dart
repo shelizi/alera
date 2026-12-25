@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/app/providers.dart'
@@ -37,6 +38,7 @@ import 'package:code_forge/src/rust/frb_generated.dart' as code_forge_rust;
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -3099,6 +3101,80 @@ void main() {
           reason:
               'scrollToLine must count three 18px virtual rows before line 60',
         );
+      },
+    );
+
+    testWidgets(
+      'native CodeForge marks characters on their own row below virtual '
+      'diff spacers',
+      (tester) async {
+        const marked = Color(0xFFFF0000);
+        final controller = code_forge.CodeForgeController()
+          ..text = '${List<String>.filled(20, 'text').join('\n')}\n';
+        addTearDown(controller.dispose);
+        final boundary = GlobalKey();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Align(
+              alignment: Alignment.topLeft,
+              child: RepaintBoundary(
+                key: boundary,
+                child: SizedBox(
+                  width: 400,
+                  height: 360,
+                  child: code_forge.CodeForge(
+                    controller: controller,
+                    readOnly: true,
+                    autoFocus: false,
+                    lineWrap: false,
+                    enableFolding: false,
+                    enableGuideLines: false,
+                    enableGutter: false,
+                    enableNativeSyntax: false,
+                    innerPadding: EdgeInsets.zero,
+                    matchHighlightStyle: const code_forge.MatchHighlightStyle(
+                      currentMatchStyle: TextStyle(backgroundColor: marked),
+                      otherMatchStyle: TextStyle(backgroundColor: marked),
+                    ),
+                    textStyle: AleraTokens.monoStyle.copyWith(height: 1.5),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        controller.searchHighlights = <code_forge.SearchHighlight>[
+          const code_forge.SearchHighlight(start: 25, end: 29),
+        ];
+        controller.searchHighlightsChanged = true;
+        controller.setGitDiffDecorations(
+          removedRanges: <({int afterLine, String content})>[
+            (afterLine: 1, content: '\n\n'),
+          ],
+          removedColor: Colors.transparent,
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump();
+
+        final rows = await tester.runAsync(() async {
+          final image =
+              await (boundary.currentContext!.findRenderObject()!
+                      as RenderRepaintBoundary)
+                  .toImage();
+          final pixels = (await image.toByteData())!;
+          final result = <int>{
+            for (var y = 0; y < image.height; y++)
+              for (var x = 0; x < image.width; x++)
+                if (pixels.getUint32((y * image.width + x) * 4) == 0xFF0000FF)
+                  y,
+          };
+          image.dispose();
+          return result;
+        });
+        // Line 5 is painted on row 8: three virtual rows come before it.
+        expect(rows, isNotEmpty);
+        expect(rows!.reduce(math.min), greaterThanOrEqualTo(8 * 18));
+        expect(rows.reduce(math.max), closeTo(9 * 18, 6));
       },
     );
   }, skip: !hasNativeDiffDll);

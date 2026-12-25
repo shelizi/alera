@@ -31,7 +31,7 @@ impl Workbench {
             self.archive_sweep_ui.last_sweep = None;
         }
         if days == 0 {
-            self.archive_sweep_ui.status = "Automatic archival disabled.".into();
+            self.archive_sweep_ui.status = String::new();
             return;
         }
         if self.archive_sweep_ui.busy || self.worktree_busy || self.runtime_catalog_error.is_some()
@@ -88,20 +88,24 @@ impl Workbench {
 
     pub(super) fn render_archive_sweep_setting(&self,cx:&mut Context<Self>)->gpui::AnyElement {
         let days = self.archive_policy_days();
-        let label = match days {
-            Some(0) => "Disabled (Classic policy)".to_owned(),
-            Some(days) => format!("{days} days (Classic policy)"),
-            None => "Load the running Host's policy first.".into(),
-        };
+        let locale = self.settings_menu_locale;
         let ready = days.is_some_and(|days|days>0) && !self.archive_sweep_ui.busy && !self.worktree_busy;
-        div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-            .child(div().text_sm().child(tr(self.settings_menu_locale,"Auto-Archive After Inactivity")))
-            .child(div().text_sm().child(label))
-            .child(div().text_xs().text_color(rgb(MUTED)).child("Uses the shared Classic policy (0 disables). Edit its threshold in Classic. Inactive, unpinned linked workspaces with no open tabs or running sessions move to Archived."))
-            .child(div().flex().items_center().gap_2()
-                .child(native_components::compact_action("archive-sweep-now","Check Now",ready)
-                    .on_click(cx.listener(|view,_,_,cx| view.run_archive_sweep(true,cx))))
-                .child(div().flex_1().text_xs().text_color(rgb(MUTED)).child(self.archive_sweep_ui.status.clone())))
+        let control = div().flex().items_center().gap_2()
+            .child(div().text_sm().text_color(rgb(TEXT)).child(match days {
+                Some(days) => format!("{days} {}", tr(locale, "days")),
+                None => tr(locale, "Loading...").to_string(),
+            }))
+            .child(native_components::action_button("archive-sweep-now", tr(locale, "Check Now"), false, false)
+                .disabled(!ready)
+                .on_click(cx.listener(|view,_,_,cx| view.run_archive_sweep(true,cx))));
+        native_settings_row::setting_row(
+            tr(locale, "Auto-Archive After Inactivity"),
+            tr(locale, "Days without activity before a workspace moves to the Archived section. Set to 0 to keep workspaces listed."),
+            native_settings_row::CONTROL_WIDTH, control,
+        )
+            .child(native_settings_row::setting_note(tr(locale, "The number of days can be changed in Alera Classic.")))
+            .when(!self.archive_sweep_ui.status.is_empty(), |row| row.child(
+                native_settings_row::setting_note(tr(locale, &self.archive_sweep_ui.status))))
             .into_any_element()
     }
 }

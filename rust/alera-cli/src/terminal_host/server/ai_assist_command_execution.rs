@@ -100,7 +100,10 @@ pub(super) async fn run_command_capture(
         }
         output = &mut output_future => {
             let output = output.map_err(|error| HostError::state(error.to_string()))?;
-            let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+            let mut stdout = String::from_utf8_lossy(&output.stdout).to_string();
+            if plan.binary == "vibe" {
+                stdout = alera_core::native_ai_assist_contract::restore_vibe_output(&stdout);
+            }
             if !output.status.success() {
                 let stderr = String::from_utf8_lossy(&output.stderr);
                 let detail = ai_assist_failure_detail(&stdout, &stderr);

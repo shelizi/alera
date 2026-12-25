@@ -1,7 +1,7 @@
 //! Safe, bounded two-column projection of a single-file unified Git patch.
 //! It never reads a worktree or changes the index: all input is a read-only
 //! comparison already obtained by the caller.
-use alera_core::{git_intraline::paired_byte_ranges, git_line_alignment::align_changed_lines};
+use alera_core::{git_intraline::paired_byte_ranges, git_line_alignment::side_by_side_lines};
 use std::mem;
 
 const MAX_DIFF_BYTES: usize = 256 * 1024 + 160;
@@ -124,19 +124,19 @@ fn flush_pair(
     let alignment = {
         let old_text: Vec<_> = old.iter().map(|cell| cell.text.as_str()).collect();
         let new_text: Vec<_> = new.iter().map(|cell| cell.text.as_str()).collect();
-        align_changed_lines(&old_text, &new_text)
+        side_by_side_lines(&old_text, &new_text)
     };
     let mut old = old.drain(..);
     let mut new = new.drain(..);
-    for (left, right) in alignment {
+    for row in alignment {
         if out.rows.len() >= MAX_ROWS {
             out.clipped = true;
             pending_labels.clear();
             return;
         }
-        let mut left = left.and_then(|_| old.next());
-        let mut right = right.and_then(|_| new.next());
-        if let (Some(left), Some(right)) = (&mut left, &mut right) {
+        let mut left = row.left.and_then(|_| old.next());
+        let mut right = row.right.and_then(|_| new.next());
+        if let (true, Some(left), Some(right)) = (row.similar, &mut left, &mut right) {
             // Never compare synthetic clipping annotations. The ordinary row
             // tint remains sufficient for unmatched or clipped source lines.
             let complete =
@@ -1762,11 +1762,12 @@ mod tests {
     }
 
     #[test]
-    fn unrelated_replacement_lines_are_not_falsely_paired() {
+    fn unrelated_replacement_lines_share_a_row_without_character_marks() {
         let view = align_git_file_patch("@@ -1 +1 @@\n-abc\n+XYZ\n");
-        assert_eq!(view.rows.len(), 3);
-        assert!(view.rows[1].old.is_some() && view.rows[1].new.is_none());
-        assert!(view.rows[2].old.is_none() && view.rows[2].new.is_some());
+        assert_eq!(view.rows.len(), 2);
+        let (old, new) = (view.rows[1].old.as_ref(), view.rows[1].new.as_ref());
+        assert!(old.is_some_and(|cell| cell.text == "abc" && cell.highlights.is_empty()));
+        assert!(new.is_some_and(|cell| cell.text == "XYZ" && cell.highlights.is_empty()));
     }
     #[test]
     fn replacement_and_context_have_aligned_numbers_and_colors() {

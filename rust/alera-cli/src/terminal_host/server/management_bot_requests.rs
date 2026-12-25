@@ -1,0 +1,1017 @@
+//! Bots for every app and paired phone, and the runner for their schedules.
+//! A scheduled run is an ordinary message in one of the Bot's own chats.
+use super::{ServerActor, ServerCommand};
+use crate::management_agent::resolve_preset;
+use crate::terminal_host::host_error::{HostError, HostResult};
+use crate::terminal_host::protocol::event;
+use alera_core::management_acp::ManagementProvider;
+use alera_core::runtime::{
+    validate_schedule, AutomationSchedule, BotScheduleResult, ManagementBot, ManagementBotSchedule,
+    ManagementBots, BOTS_REVISION_CONFLICT,
+};
+use chrono::{DateTime, Utc};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+/// Files each app kept before the Host owned Bots. They are never changed.
+const FILES: [(&str, &str); 2] = [
+    ("classic", "management-bots-v1.json"),
+    ("gpui", "management-bots-gpui-v1.json"),
+];
+const MAX_FILE: u64 = 262_144;
+/// A run that was missed while the Host was off still helps shortly after.
+const CATCH_UP: chrono::Duration = chrono::Duration::hours(12);
+/// How long a run waits for a busy chat or a free Agent slot.
+const OPEN_WITHIN: chrono::Duration = chrono::Duration::minutes(10);
+const WATCH_EVERY: Duration = Duration::from_secs(1);
+const MAX_SLEEP: Duration = Duration::from_secs(15 * 60);
+
+struct Run {
+    schedule: String,
+    bot: String,
+    session: String,
+    prompt: String,
+    until: DateTime<Utc>,
+    /// Set once this run asked the Agent to start.
+    started: bool,
+    problem: Option<String>,
+    turn: Option<(String, String)>,
+    needs_you: bool,
+}
+
+#[derive(Default)]
+pub(super) struct BotScheduler {
+    runs: Vec<Run>,
+    timer: Option<tokio::task::JoinHandle<()>>,
+    /// Enabled schedules keep the Host alive, as active Automations do.
+    pub(super) keeps_host: bool,
+}
+
+impl Drop for BotScheduler {
+    fn drop(&mut self) {
+        if let Some(timer) = self.timer.take() {
+            timer.abort();
+        }
+    }
+}
+
+pub(super) fn is_bot_request(method: &str) -> bool {
+    matches!(
+        method,
+        "managementAgent.bots"
+            | "managementAgent.saveBots"
+            | "managementAgent.forkBotSession"
+            | "managementAgent.createBotSession"
+            | "managementAgent.saveBotSchedule"
+            | "managementAgent.deleteBotSchedule"
+            | "managementAgent.runBotSchedule"
+    )
+}
+
+fn parse<T: serde::de::DeserializeOwned>(payload: &Value) -> HostResult<T> {
+    serde_json::from_value(payload.clone())
+        .map_err(|_| HostError::format("Invalid Bot request field."))
+}
+fn store_error(error: anyhow::Error) -> HostError {
+    let text = error.to_string();
+    if text.contains(BOTS_REVISION_CONFLICT) {
+        return HostError::conflict(
+            BOTS_REVISION_CONFLICT,
+            "Bots changed elsewhere. Refresh before retrying.",
+            json!({}),
+        );
+    }
+    HostError::state(text)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SaveBots {
+    expected_revision: u64,
+    bots: Vec<ManagementBot>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct CreateSession {
+    bot_id: String,
+    management_session_id: String,
+    /// The Agent the user sees for this chat, when the Bot has no choice.
+    provider: Option<ManagementProvider>,
+    title: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SaveSchedule {
+    id: String,
+    bot_id: String,
+    name: String,
+    prompt: String,
+    schedule: AutomationSchedule,
+    enabled: bool,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ScheduleId {
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct File {
+    version: u32,
+    bots: Vec<ManagementBot>,
+}
+
+/// None when there is nothing to take over, or it cannot be read yet.
+fn read_file(directory: &Path, source: &str, name: &str) -> Option<Vec<ManagementBot>> {
+    let path = directory.join(name);
+    if !std::fs::metadata(&path).is_ok_and(|meta| meta.len() <= MAX_FILE) {
+        return None;
+    }
+    let file = std::fs::read(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<File>(&raw).ok())
+        .filter(|file| file.version == 1);
+    if file.is_none() {
+        tracing::warn!(source, "saved Bots could not be taken over");
+    }
+    file.map(|file| file.bots)
+}
+
+/// An empty time zone means the one of this computer.
+fn local_zone(schedule: &mut AutomationSchedule) {
+    let (AutomationSchedule::OneTime { timezone, .. }
+    | AutomationSchedule::Recurring { timezone, .. }) = schedule;
+    if timezone.trim().is_empty() {
+        *timezone = iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into());
+    }
+}
+
+impl ServerActor {
+    pub(super) async fn bots(&self) -> HostResult<ManagementBots> {
+        let all = self
+            .runtime_store
+            .management_bots()
+            .await
+            .map_err(store_error)?;
+        let directory = self.runtime_dir.clone();
+        let pending: Vec<_> = FILES
+            .into_iter()
+            .filter(|(source, _)| !all.imported.contains(*source))
+            .collect();
+        if pending.is_empty() {
+            return Ok(all);
+        }
+        let found = tokio::task::spawn_blocking(move || {
+            pending
+                .into_iter()
+                .filter_map(|(source, name)| Some((source, read_file(&directory, source, name)?)))
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        let mut latest = all;
+        // Separately, so one unusable file cannot block the other.
+        for (source, bots) in found {
+            match self
+                .runtime_store
+                .edit_management_bots(None, |all| {
+                    all.import(source, bots);
+                    Ok(())
+                })
+                .await
+            {
+                Ok(saved) => latest = saved,
+                Err(error) => tracing::warn!(source, "saved Bots were not taken over: {error}"),
+            }
+        }
+        Ok(latest)
+    }
+
+    async fn edit_bots(
+        &mut self,
+        expected: Option<u64>,
+        edit: impl FnOnce(&mut ManagementBots) -> anyhow::Result<()> + Send,
+    ) -> HostResult<ManagementBots> {
+        let saved = self
+            .runtime_store
+            .edit_management_bots(expected, edit)
+            .await
+            .map_err(store_error)?;
+        self.broadcast_authenticated(event(
+            "managementBotsChanged",
+            json!({"revision":saved.revision}),
+        ));
+        Ok(saved)
+    }
+
+    /// Reaches every chat of the Bot. An idle Agent reloads on its own.
+    async fn instruct(&mut self, bot: &ManagementBot, session: &str) -> HostResult<()> {
+        Box::pin(self.dispatch_management_agent(
+            "managementAgent.setSessionInstructions",
+            &json!({"managementSessionId":session,"botId":bot.id,"name":bot.name,
+                "purpose":bot.shared_purpose()}),
+        ))
+        .await
+        .map(|_| ())
+    }
+
+    /// Creates a chat that belongs to the Bot from the start.
+    /// The choice for the Bot or of the user comes first. Without one, the
+    /// Bot keeps the Agent of its latest chat, or gets any that is installed,
+    /// because a schedule or a phone has nobody to ask.
+    async fn agent_for(
+        &self,
+        bot: &ManagementBot,
+        session: &str,
+    ) -> HostResult<ManagementProvider> {
+        if let Ok(Some(existing)) = self.runtime_store.management_session(session).await {
+            return Ok(existing.provider);
+        }
+        if let Some(chosen) = bot
+            .provider
+            .as_ref()
+            .and_then(|provider| serde_json::from_value(json!(provider)).ok())
+        {
+            return Ok(chosen);
+        }
+        let preferences = self
+            .runtime_store
+            .management_preferences()
+            .await
+            .map_err(|_| HostError::state("Management preferences unavailable."))?
+            .preferences;
+        if let Some(chosen) = preferences.default_provider {
+            return Ok(chosen);
+        }
+        for chat in bot.session_ids.iter().rev() {
+            if let Ok(Some(chat)) = self.runtime_store.management_session(chat).await {
+                return Ok(chat.provider);
+            }
+        }
+        // Searching PATH can be slow on Windows.
+        tokio::task::spawn_blocking(move || {
+            ManagementProvider::ALL.into_iter().find(|provider| {
+                let configured = preferences.adapter_paths.get(provider).map(PathBuf::from);
+                resolve_preset(*provider, configured).is_ok()
+            })
+        })
+        .await
+        .map_err(|_| HostError::state("ACP adapter discovery failed."))?
+        .ok_or_else(|| {
+            HostError::state("No Agent is ready to use. Install and sign in to one first.")
+        })
+    }
+
+    pub(super) async fn create_bot_session(&mut self, request: &CreateSession) -> HostResult<Value> {
+        let (bot_id, session) = (&request.bot_id, &request.management_session_id);
+        let all = self.bots().await?;
+        let bot = all
+            .bot(bot_id)
+            .filter(|bot| !bot.archived)
+            .cloned()
+            .ok_or_else(|| HostError::state("Bot not found."))?;
+        let title = request.title.as_ref().unwrap_or(&bot.name);
+        let provider = match request.provider {
+            Some(provider) => provider,
+            None => self.agent_for(&bot, session).await?,
+        };
+        let create = json!({"managementSessionId":session,"title":title,"provider":provider});
+        let owned = bot.own_session_ids.iter().any(|id| id == session);
+        if !owned
+            && all
+                .bots
+                .iter()
+                .any(|bot| bot.session_ids.iter().any(|id| id == session))
+        {
+            return Err(HostError::state("The conversation belongs to another Bot."));
+        }
+        let created =
+            Box::pin(self.dispatch_management_agent("managementAgent.createSession", &create))
+                .await?;
+        if !owned {
+            self.edit_bots(None, |all| all.link(bot_id, session))
+                .await?;
+        }
+        self.instruct(&bot, session).await?;
+        Ok(created)
+    }
+
+    pub(super) async fn handle_management_bot_request(
+        &mut self,
+        method: &str,
+        payload: &Value,
+    ) -> HostResult<Value> {
+        match method {
+            "managementAgent.bots" => {
+                if payload.as_object().is_none_or(|fields| !fields.is_empty()) {
+                    return Err(HostError::format("Invalid Bot request field."));
+                }
+                Ok(json!(self.bots().await?))
+            }
+            "managementAgent.saveBots" => {
+                let request: SaveBots = parse(payload)?;
+                let before = self.bots().await?;
+                let saved = self
+                    .edit_bots(Some(request.expected_revision), move |all| {
+                        all.bots = request.bots;
+                        Ok(())
+                    })
+                    .await?;
+                for bot in &saved.bots {
+                    let known = before.bot(&bot.id);
+                    let same_text = known.is_some_and(|known| {
+                        known.name == bot.name && known.shared_purpose() == bot.shared_purpose()
+                    });
+                    for session in &bot.session_ids {
+                        if same_text
+                            && known.is_some_and(|known| known.session_ids.contains(session))
+                        {
+                            continue;
+                        }
+                        // A reserved chat gets them when it is created.
+                        if !matches!(
+                            self.runtime_store.management_session(session).await,
+                            Ok(Some(_))
+                        ) {
+                            continue;
+                        }
+                        // One unavailable chat must not undo a saved edit.
+                        if let Err(error) = self.instruct(bot, session).await {
+                            tracing::warn!("Bot instructions were not updated: {error}");
+                        }
+                    }
+                }
+                self.wake_bot_schedules();
+                Ok(json!(saved))
+            }
+            "managementAgent.createBotSession" => {
+                let request: CreateSession = parse(payload)?;
+                self.create_bot_session(&request).await
+            }
+            "managementAgent.forkBotSession" => self.fork_bot_session(payload).await,
+            "managementAgent.saveBotSchedule" => {
+                let mut request: SaveSchedule = parse(payload)?;
+                local_zone(&mut request.schedule);
+                validate_schedule(&request.schedule).map_err(HostError::format)?;
+                let mut item = ManagementBotSchedule {
+                    id: request.id,
+                    bot_id: request.bot_id,
+                    name: request.name.trim().into(),
+                    prompt: request.prompt.trim().into(),
+                    schedule: request.schedule,
+                    enabled: request.enabled,
+                    session_id: None,
+                    next_run_at: None,
+                    last_run_at: None,
+                    last_result: None,
+                    last_error: None,
+                };
+                if item.enabled {
+                    // A date that never comes scans years ahead.
+                    item =
+                        tokio::task::spawn_blocking(move || item.plan(Utc::now()).map(|()| item))
+                            .await
+                            .map_err(|_| HostError::state("Schedule could not be planned."))?
+                            .map_err(|error| HostError::format(error.to_string()))?;
+                    if !item.enabled {
+                        return Err(HostError::format("Choose a time in the future."));
+                    }
+                }
+                let saved = self
+                    .edit_bots(None, move |all| {
+                        match all.schedules.iter_mut().find(|known| known.id == item.id) {
+                            Some(known) if known.bot_id == item.bot_id => {
+                                item.session_id = known.session_id.take();
+                                item.last_run_at = known.last_run_at;
+                                item.last_result = known.last_result;
+                                item.last_error = known.last_error.take();
+                                *known = item;
+                            }
+                            Some(_) => anyhow::bail!("The schedule belongs to another Bot"),
+                            None => all.schedules.push(item),
+                        }
+                        Ok(())
+                    })
+                    .await?;
+                self.wake_bot_schedules();
+                Ok(json!(saved))
+            }
+            "managementAgent.deleteBotSchedule" => {
+                let request: ScheduleId = parse(payload)?;
+                self.bot_schedules
+                    .runs
+                    .retain(|run| run.schedule != request.id);
+                let saved = self
+                    .edit_bots(None, |all| {
+                        all.schedules.retain(|item| item.id != request.id);
+                        Ok(())
+                    })
+                    .await?;
+                self.wake_bot_schedules();
+                Ok(json!(saved))
+            }
+            "managementAgent.runBotSchedule" => {
+                let request: ScheduleId = parse(payload)?;
+                if self
+                    .bot_schedules
+                    .runs
+                    .iter()
+                    .any(|run| run.schedule == request.id)
+                {
+                    return Err(HostError::state("This schedule is already running."));
+                }
+                let all = self.bots().await?;
+                let item = all
+                    .schedules
+                    .iter()
+                    .find(|item| item.id == request.id)
+                    .cloned()
+                    .ok_or_else(|| HostError::state("Schedule not found."))?;
+                self.begin_bot_run(item).await;
+                self.wake_bot_schedules();
+                Ok(json!(self.bots().await?))
+            }
+            _ => Err(HostError::format("Unknown Bot request.")),
+        }
+    }
+
+    /// A run that was under way when the Host ended is never repeated.
+    pub(super) async fn start_bot_schedules(&mut self) {
+        let settled = self
+            .runtime_store
+            .edit_management_bots(None, |all| {
+                for item in &mut all.schedules {
+                    if matches!(
+                        item.last_result,
+                        Some(BotScheduleResult::Running | BotScheduleResult::NeedsYou)
+                    ) {
+                        item.last_result = Some(BotScheduleResult::Failed);
+                        item.last_error = Some("Alera closed before the run finished.".into());
+                    }
+                }
+                Ok(())
+            })
+            .await;
+        match settled {
+            Ok(all) => {
+                self.bot_schedules.keeps_host = all
+                    .schedules
+                    .iter()
+                    .any(|item| item.enabled && item.next_run_at.is_some());
+            }
+            Err(error) => tracing::warn!("Bot schedules are unavailable: {error}"),
+        }
+        self.wake_bot_schedules();
+    }
+
+    pub(super) fn wake_bot_schedules(&mut self) {
+        self.arm_bot_schedules(Duration::ZERO);
+    }
+
+    fn arm_bot_schedules(&mut self, wait: Duration) {
+        if let Some(timer) = self.bot_schedules.timer.take() {
+            timer.abort();
+        }
+        let inbox = self.inbox.clone();
+        self.bot_schedules.timer = Some(tokio::spawn(async move {
+            tokio::time::sleep(wait).await;
+            let _ = inbox.send(ServerCommand::BotScheduleTick);
+        }));
+    }
+
+    pub(super) async fn handle_bot_schedule_tick(&mut self) {
+        if self.disposed {
+            return;
+        }
+        let now = Utc::now();
+        self.continue_bot_runs(now).await;
+        let wait = match self.start_due_bot_runs(now).await {
+            Ok(wait) => wait,
+            Err(error) => {
+                tracing::warn!("Bot schedules are unavailable: {error}");
+                Some(Duration::from_secs(60))
+            }
+        };
+        let running = !self.bot_schedules.runs.is_empty();
+        self.bot_schedules.keeps_host = running || wait.is_some();
+        self.schedule_shutdown_if_idle();
+        // Nothing planned: saving a schedule wakes the runner again.
+        if let Some(wait) = if running { Some(WATCH_EVERY) } else { wait } {
+            self.arm_bot_schedules(wait.min(MAX_SLEEP));
+        }
+    }
+
+    async fn start_due_bot_runs(&mut self, now: DateTime<Utc>) -> HostResult<Option<Duration>> {
+        let all = self.bots().await?;
+        let due: Vec<_> = all
+            .schedules
+            .iter()
+            .filter(|item| item.enabled && item.next_run_at.is_some_and(|at| at <= now))
+            .filter(|item| all.bot(&item.bot_id).is_some_and(|bot| !bot.archived))
+            .cloned()
+            .collect();
+        for item in due {
+            let missed = item.next_run_at.is_some_and(|at| now - at > CATCH_UP);
+            let busy = self
+                .bot_schedules
+                .runs
+                .iter()
+                .any(|run| run.schedule == item.id);
+            let id = item.id.clone();
+            // Planned before it starts, so a crash can never repeat a run.
+            self.edit_bots(None, move |all| {
+                if let Some(item) = all.schedules.iter_mut().find(|item| item.id == id) {
+                    if item.plan(now).is_err() {
+                        item.enabled = false;
+                    }
+                    if missed && !busy {
+                        item.last_result = Some(BotScheduleResult::Missed);
+                        item.last_error = None;
+                    }
+                }
+                Ok(())
+            })
+            .await?;
+            if !missed && !busy {
+                self.begin_bot_run(item).await;
+            }
+        }
+        let all = self.bots().await?;
+        Ok(all
+            .schedules
+            .iter()
+            .filter(|item| item.enabled && all.bot(&item.bot_id).is_some_and(|bot| !bot.archived))
+            .filter_map(|item| item.next_run_at)
+            .min()
+            .map(|at| (at - now).to_std().unwrap_or(Duration::from_secs(1))))
+    }
+
+    async fn begin_bot_run(&mut self, item: ManagementBotSchedule) {
+        let now = Utc::now();
+        let session = match self.bot_run_session(&item).await {
+            Ok(session) => session,
+            Err(error) => {
+                self.finish_bot_run(&item.id, None, BotScheduleResult::Failed, Some(error))
+                    .await;
+                return;
+            }
+        };
+        self.finish_bot_run(
+            &item.id,
+            Some((session.clone(), now)),
+            BotScheduleResult::Running,
+            None,
+        )
+        .await;
+        self.bot_schedules.runs.push(Run {
+            schedule: item.id,
+            bot: item.bot_id,
+            session,
+            prompt: item.prompt,
+            until: now + OPEN_WITHIN,
+            started: false,
+            problem: None,
+            turn: None,
+            needs_you: false,
+        });
+    }
+
+    /// The chat of the previous run, or a new one when it cannot continue.
+    async fn bot_run_session(&mut self, item: &ManagementBotSchedule) -> Result<String, String> {
+        let all = self.bots().await.map_err(|error| error.to_string())?;
+        let bot = all
+            .bot(&item.bot_id)
+            .filter(|bot| !bot.archived)
+            .cloned()
+            .ok_or("The Bot is archived.")?;
+        if let Some(id) = item
+            .session_id
+            .as_ref()
+            .filter(|id| bot.own_session_ids.contains(id))
+        {
+            let record = self.runtime_store.management_session(id).await;
+            if let Ok(Some(record)) = record {
+                let fresh = !record.launch_attempted && record.native_session_id.is_none();
+                let resumes = record.native_session_id.is_some() && record.load_session;
+                if !record.archived && (fresh || resumes) {
+                    self.instruct(&bot, id)
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    return Ok(id.clone());
+                }
+            }
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        self.create_bot_session(&CreateSession {
+            bot_id: bot.id,
+            management_session_id: id.clone(),
+            provider: None,
+            // The chat list shows which schedule a chat belongs to.
+            title: Some(item.name.clone()),
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+        Ok(id)
+    }
+
+    async fn finish_bot_run(
+        &mut self,
+        schedule: &str,
+        started: Option<(String, DateTime<Utc>)>,
+        result: BotScheduleResult,
+        error: Option<String>,
+    ) {
+        let saved = self
+            .edit_bots(None, |all| {
+                if let Some(item) = all.schedules.iter_mut().find(|item| item.id == schedule) {
+                    if let Some((session, at)) = started {
+                        item.session_id = Some(session);
+                        item.last_run_at = Some(at);
+                    }
+                    item.last_result = Some(result);
+                    item.last_error = error.map(|text| text.chars().take(300).collect());
+                }
+                Ok(())
+            })
+            .await;
+        if let Err(error) = saved {
+            tracing::warn!("Bot schedule result was not saved: {error}");
+        }
+    }
+
+    async fn continue_bot_runs(&mut self, now: DateTime<Utc>) {
+        for mut run in std::mem::take(&mut self.bot_schedules.runs) {
+            match self.continue_bot_run(&mut run, now).await {
+                None => self.bot_schedules.runs.push(run),
+                Some((result, error)) => {
+                    self.finish_bot_run(&run.schedule, None, result, error)
+                        .await
+                }
+            }
+        }
+    }
+
+    async fn continue_bot_run(
+        &mut self,
+        run: &mut Run,
+        now: DateTime<Utc>,
+    ) -> Option<(BotScheduleResult, Option<String>)> {
+        let failed = |text: &str| Some((BotScheduleResult::Failed, Some(text.to_owned())));
+        let live = self.management_agent.named_status(&run.session);
+        let field = |key: &str| {
+            live.as_ref()
+                .and_then(|live| live[key].as_str())
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let (phase, generation) = (field("phase"), field("generation"));
+        if let Some((expected, turn)) = &run.turn {
+            if *expected != generation {
+                return failed("The Agent stopped before it finished.");
+            }
+            if matches!(phase.as_str(), "stopped" | "failed" | "stopping") {
+                return failed("The Agent stopped before it finished.");
+            }
+            if phase == "ready" || field("turnId") != *turn {
+                return Some((BotScheduleResult::Done, None));
+            }
+            let waiting = live.as_ref().is_some_and(|live| {
+                live["permissions"]
+                    .as_array()
+                    .is_some_and(|rows| rows.iter().any(|row| row["submitted"] != true))
+                    || live["actions"].as_array().is_some_and(|rows| {
+                        rows.iter().any(|row| row["status"] == "pendingApproval")
+                    })
+            });
+            if waiting != run.needs_you {
+                run.needs_you = waiting;
+                let result = if waiting {
+                    BotScheduleResult::NeedsYou
+                } else {
+                    BotScheduleResult::Running
+                };
+                self.finish_bot_run(&run.schedule, None, result, None).await;
+            }
+            return None;
+        }
+        if now > run.until {
+            let problem = run.problem.take();
+            return failed(problem.as_deref().unwrap_or("The chat stayed busy."));
+        }
+        match phase.as_str() {
+            "ready" => match self
+                .management_agent
+                .prompt(&generation, run.prompt.clone())
+            {
+                Ok(sent) => {
+                    let turn = sent["turnId"].as_str().unwrap_or_default().to_owned();
+                    run.turn = Some((generation, turn));
+                }
+                Err(error) => run.problem = Some(error.to_string()),
+            },
+            "failed" if run.started => return failed("The Agent could not start."),
+            "" | "stopped" | "failed" => {
+                let still_owned = self.bots().await.is_ok_and(|all| {
+                    all.bot(&run.bot).is_some_and(|bot| {
+                        !bot.archived && bot.own_session_ids.contains(&run.session)
+                    })
+                });
+                if !still_owned {
+                    return failed("The Bot or its chat was removed.");
+                }
+                let start = Box::pin(self.dispatch_management_agent(
+                    "managementAgent.startSession",
+                    &json!({"managementSessionId":run.session}),
+                ))
+                .await;
+                match start {
+                    Ok(_) => run.started = true,
+                    Err(error) => run.problem = Some(error.to_string()),
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::terminal_host::{
+        client::ClientHandle,
+        server::{
+            actor_test_harness::{mobile_client, test_actor},
+            ClientState,
+        },
+    };
+    use std::collections::HashMap;
+
+    fn id(n: u32) -> String {
+        format!("{n:08}-0000-4000-8000-000000000001")
+    }
+
+    async fn actor(dir: &tempfile::TempDir) -> ServerActor {
+        let (app, _) = ClientHandle::test_channels();
+        let (phone, _) = ClientHandle::test_channels();
+        test_actor(
+            dir,
+            HashMap::from([
+                (1, ClientState::local(app, true)),
+                (2, mobile_client(phone, "phone")),
+            ]),
+            HashMap::new(),
+        )
+        .await
+    }
+    async fn call(actor: &mut ServerActor, method: &str, payload: Value) -> HostResult<Value> {
+        actor
+            .handle_management_agent_request(1, &format!("managementAgent.{method}"), &payload)
+            .await
+    }
+    fn hourly(enabled: bool) -> Value {
+        json!({"id":id(50),"botId":id(1),"name":"Check CI","prompt":"Look at CI","enabled":enabled,
+            "schedule":{"recurring":{"cron":"0 * * * *","timezone":""}}})
+    }
+    async fn with_bot(actor: &mut ServerActor) {
+        let bots = json!([{"id":id(1),"name":"Scout","purpose":"Watch CI","sharesPurpose":true,
+            "archived":false,"sessionIds":[],"provider":"claude"}]);
+        call(actor, "saveBots", json!({"expectedRevision":0,"bots":bots}))
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn both_saved_files_are_taken_over_once_and_stay_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut actor = actor(&dir).await;
+        let runtime = actor.runtime_dir.clone();
+        let raw = json!({"version":1,"bots":[{"id":id(1),"name":"Scout","purpose":"note",
+            "archived":false,"sessionIds":[id(9)]}]})
+        .to_string();
+        std::fs::write(runtime.join(FILES[0].1), &raw).unwrap();
+        std::fs::write(runtime.join(FILES[1].1), "damaged").unwrap();
+        let all = call(&mut actor, "bots", json!({})).await.unwrap();
+        assert_eq!(all["bots"][0]["name"], "Scout");
+        assert_eq!(all["imported"], json!(["classic"]));
+        // A repaired file is still welcome later.
+        std::fs::write(
+            runtime.join(FILES[1].1),
+            raw.replace(&id(1), &id(2)).replace(&id(9), &id(8)),
+        )
+        .unwrap();
+        let all = call(&mut actor, "bots", json!({})).await.unwrap();
+        assert_eq!(all["bots"].as_array().unwrap().len(), 2);
+        call(
+            &mut actor,
+            "saveBots",
+            json!({"expectedRevision":all["revision"],"bots":[]}),
+        )
+        .await
+        .unwrap();
+        let all = call(&mut actor, "bots", json!({})).await.unwrap();
+        assert_eq!(all["bots"], json!([]));
+        assert_eq!(
+            std::fs::read_to_string(runtime.join(FILES[0].1)).unwrap(),
+            raw
+        );
+        let stale = json!({"expectedRevision":0,"bots":[]});
+        assert!(call(&mut actor, "saveBots", stale).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_due_run_writes_to_one_own_chat_and_reports_its_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut actor = actor(&dir).await;
+        with_bot(&mut actor).await;
+        let saved = call(&mut actor, "saveBotSchedule", hourly(true))
+            .await
+            .unwrap();
+        let zone = &saved["schedules"][0]["schedule"]["recurring"]["timezone"];
+        assert!(zone.as_str().is_some_and(|zone| !zone.is_empty()));
+        let due = |ago: i64| {
+            move |all: &mut ManagementBots| {
+                all.schedules[0].next_run_at = Some(Utc::now() - chrono::Duration::minutes(ago));
+                Ok(())
+            }
+        };
+        actor.edit_bots(None, due(1)).await.unwrap();
+        actor.start_due_bot_runs(Utc::now()).await.unwrap();
+        let all = actor.bots().await.unwrap();
+        let chat = all.schedules[0].session_id.clone().unwrap();
+        assert_eq!(all.bots[0].own_session_ids, [chat.clone()]);
+        assert!(all.schedules[0].next_run_at.unwrap() > Utc::now());
+        assert_eq!(
+            all.schedules[0].last_result,
+            Some(BotScheduleResult::Running)
+        );
+        let home = actor.runtime_dir.join("bots").join(id(1)).join("AGENTS.md");
+        assert!(std::fs::read_to_string(home).unwrap().contains("Watch CI"));
+
+        let mut adapter = actor.management_agent.test_idle(&chat);
+        actor.continue_bot_runs(Utc::now()).await;
+        assert_eq!(adapter.prompt().as_deref(), Some("Look at CI"));
+        actor.continue_bot_runs(Utc::now()).await;
+        assert_eq!(actor.bot_schedules.runs.len(), 1);
+        assert!(call(&mut actor, "runBotSchedule", json!({"id":id(50)}))
+            .await
+            .is_err());
+        adapter.finish();
+        actor.continue_bot_runs(Utc::now()).await;
+        let all = actor.bots().await.unwrap();
+        assert_eq!(all.schedules[0].last_result, Some(BotScheduleResult::Done));
+
+        // The next run continues in the same chat; a stopped Agent is reported.
+        call(&mut actor, "runBotSchedule", json!({"id":id(50)}))
+            .await
+            .unwrap();
+        actor.continue_bot_runs(Utc::now()).await;
+        assert!(adapter.prompt().is_some());
+        adapter.stop();
+        actor.continue_bot_runs(Utc::now()).await;
+        let all = actor.bots().await.unwrap();
+        assert_eq!(all.schedules[0].session_id, Some(chat));
+        assert_eq!(
+            all.schedules[0].last_result,
+            Some(BotScheduleResult::Failed)
+        );
+
+        // Too late to be useful: reported, not run.
+        actor.edit_bots(None, due(13 * 60)).await.unwrap();
+        actor.start_due_bot_runs(Utc::now()).await.unwrap();
+        assert!(actor.bot_schedules.runs.is_empty());
+        let all = actor.bots().await.unwrap();
+        assert_eq!(
+            all.schedules[0].last_result,
+            Some(BotScheduleResult::Missed)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_bot_without_a_chosen_agent_keeps_the_one_of_its_chat() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut actor = actor(&dir).await;
+        let bots = json!([{"id":id(1),"name":"Scout","purpose":"","sharesPurpose":true,
+            "archived":false,"sessionIds":[]}]);
+        call(
+            &mut actor,
+            "saveBots",
+            json!({"expectedRevision":0,"bots":bots}),
+        )
+        .await
+        .unwrap();
+        let create = |session: u32, provider: Option<&str>| {
+            let mut request = json!({"botId":id(1),"managementSessionId":id(session)});
+            if let Some(provider) = provider {
+                request["provider"] = json!(provider);
+            }
+            request
+        };
+        call(&mut actor, "createBotSession", create(10, Some("grok")))
+            .await
+            .unwrap();
+        for _ in 0..2 {
+            let created = call(&mut actor, "createBotSession", create(11, None))
+                .await
+                .unwrap();
+            assert_eq!(created["record"]["provider"], "grok");
+        }
+    }
+
+    #[tokio::test]
+    async fn restarts_never_repeat_a_run_and_phones_follow_the_access_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut actor = actor(&dir).await;
+        with_bot(&mut actor).await;
+        call(&mut actor, "saveBotSchedule", hourly(true))
+            .await
+            .unwrap();
+        actor
+            .finish_bot_run(&id(50), None, BotScheduleResult::Running, None)
+            .await;
+        actor.start_bot_schedules().await;
+        assert!(actor.bot_schedules.keeps_host);
+        let all = actor.bots().await.unwrap();
+        assert_eq!(
+            all.schedules[0].last_result,
+            Some(BotScheduleResult::Failed)
+        );
+        assert!(actor.bot_schedules.runs.is_empty());
+        call(&mut actor, "saveBotSchedule", hourly(false))
+            .await
+            .unwrap();
+        actor.handle_bot_schedule_tick().await;
+        assert!(!actor.bot_schedules.keeps_host);
+        let past = json!({"id":id(51),"botId":id(1),"name":"Once","prompt":"Hi","enabled":true,
+            "schedule":{"oneTime":{"at":"2020-01-01T00:00:00Z","timezone":"UTC"}}});
+        assert!(call(&mut actor, "saveBotSchedule", past).await.is_err());
+        // Paired phones have no access until the owner allows it.
+        for method in ["bots", "saveBots", "createBotSession", "runBotSchedule"] {
+            let request = format!("mobile.management.{method}");
+            assert!(actor
+                .handle_mobile_management_request(2, &request, &json!({}))
+                .await
+                .is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn another_agent_continues_a_chat_with_its_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut actor = actor(&dir).await;
+        with_bot(&mut actor).await;
+        let create = json!({"botId":id(1),"managementSessionId":id(7)});
+        call(&mut actor, "createBotSession", create).await.unwrap();
+        let generation = uuid::Uuid::new_v4().to_string();
+        let store = actor.runtime_store.clone();
+        store
+            .begin_management_native_open(&id(7), &generation, None)
+            .await
+            .unwrap();
+        store
+            .bind_management_native_session(&id(7), &generation, "native", true)
+            .await
+            .unwrap();
+        let event = alera_core::runtime::ManagementStoredEvent {
+            cursor: 1,
+            event: json!({"kind":"userPrompt","text":"Remember blue"}),
+        };
+        store
+            .append_management_history(&id(7), &generation, &[event])
+            .await
+            .unwrap();
+        let switch = |revision: i64| json!({"managementSessionId":id(7),"expectedRevision":revision,"provider":"codex"});
+        assert!(call(&mut actor, "switchAgent", switch(9)).await.is_err());
+        // A reply in progress is never cut off.
+        let mut adapter = actor.management_agent.test_idle(&id(7));
+        let live = actor.management_agent.named_status(&id(7)).unwrap();
+        let generation = live["generation"].as_str().unwrap().to_owned();
+        actor
+            .management_agent
+            .prompt(&generation, "busy".into())
+            .unwrap();
+        assert!(call(&mut actor, "switchAgent", switch(0)).await.is_err());
+        assert!(adapter.prompt().is_some());
+        actor.management_agent = Default::default();
+        let done = call(&mut actor, "switchAgent", switch(0)).await.unwrap();
+        assert_eq!(done["record"]["provider"], "codex");
+        assert!(done["record"]["nativeSessionId"].is_null());
+        assert_eq!(done["recoveryRequired"], false);
+        let home = actor.runtime_dir.join("bots").join(id(1));
+        let text =
+            std::fs::read_to_string(home.join(format!("earlier-chat-{}.md", id(7)))).unwrap();
+        assert!(text.contains("Remember blue"));
+        let kept = call(
+            &mut actor,
+            "sessionHistory",
+            json!({"managementSessionId":id(7),"limit":8}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(kept["items"][0]["event"]["text"], "Remember blue");
+    }
+}

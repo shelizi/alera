@@ -5,6 +5,7 @@
 use crate::runtime_bridge::{terminal_cli_arguments, RuntimeCliBridge};
 use crate::terminal::{agent_host_utc_time_key, AgentActivityState, AgentPresenceChange};
 use crate::terminal_output_budget::TerminalParseBudget;
+use crate::terminal_output_signal::TerminalOutputSignal;
 use alera_core::child_process::windowless_command;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
@@ -14,7 +15,7 @@ use std::ffi::OsString;
 use std::io::{self, BufRead as _, BufReader, Write as _};
 use std::path::Path;
 use std::process::{Child, Stdio};
-use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
+use std::sync::{mpsc::{self, Receiver, SyncSender, TryRecvError}, Arc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -180,6 +181,19 @@ pub enum StreamViewUpdate {
         identity: StreamSessionIdentity,
         outcome: ObservedResizeOutcome,
     },
+    /// A phone took or released the viewport of any Host terminal. The Host
+    /// resized the PTY with it, so the local grid follows `dims`.
+    DriverChanged {
+        session_id: String,
+        mobile_device: Option<String>,
+        dims: Option<(u16, u16)>,
+    },
+    /// Every phone-driven terminal, as (session id, device name).
+    DriverList(Vec<(String, String)>),
+    ReclaimReceipt {
+        session_id: String,
+        accepted: bool,
+    },
     Failed(String),
     Disconnected,
 }
@@ -219,6 +233,11 @@ pub enum StreamEvent {
     AgentPresenceChanged {
         changes: Option<Vec<AgentPresenceChange>>,
     },
+    DriverChanged {
+        session_id: String,
+        mobile_device: Option<String>,
+        dims: Option<(u16, u16)>,
+    },
     ResyncRequired {
         session_id: String,
     },
@@ -242,6 +261,8 @@ struct StreamSubscriptions {
     pending_resizes: HashMap<u64, PendingObservedResize>,
     pending_composers: HashMap<u64, StreamSessionIdentity>,
     pending_writes: HashSet<u64>,
+    pending_driver_list: Option<u64>,
+    pending_reclaims: HashMap<u64, String>,
     active: HashMap<String, StreamSessionIdentity>,
     rejected: HashSet<String>,
     buffered: HashMap<String, Vec<Vec<u8>>>,
@@ -276,6 +297,16 @@ impl StreamSubscriptions {
                 // Remember completion so memory-driven recycle never drops
                 // a queued detached-window key frame.
                 self.pending_writes.remove(&request_id);
+                // An older sidecar or Host refuses these. That means "no
+                // presence", never a broken Terminal stream.
+                if self.pending_driver_list == Some(request_id) {
+                    self.pending_driver_list = None;
+                    let drivers = if ok { mobile_drivers_from_list(&payload) } else { Vec::new() };
+                    return vec![StreamViewUpdate::DriverList(drivers)];
+                }
+                if let Some(session_id) = self.pending_reclaims.remove(&request_id) {
+                    return vec![StreamViewUpdate::ReclaimReceipt { session_id, accepted: ok }];
+                }
                 if let Some(identity) = self.pending_composers.remove(&request_id) {
                     let accepted = ok
                         && payload.is_object()
@@ -436,6 +467,9 @@ impl StreamSubscriptions {
             StreamEvent::AgentPresenceChanged { changes } => {
                 vec![StreamViewUpdate::AgentPresenceChanged { changes }]
             }
+            StreamEvent::DriverChanged { session_id, mobile_device, dims } => {
+                vec![StreamViewUpdate::DriverChanged { session_id, mobile_device, dims }]
+            }
             StreamEvent::ResyncRequired { session_id } => {
                 self.active.remove(&session_id);
                 self.rejected.insert(session_id);
@@ -561,6 +595,37 @@ fn parse_agent_presence_stream_event(value: &Value) -> Option<StreamEvent> {
     })
 }
 
+/// Display name of the phone in a Host driver payload, or `None` when the
+/// desktop or nobody holds the viewport.
+fn mobile_driver_name(driver: Option<&Value>) -> Option<String> {
+    let driver = driver?;
+    if driver.get("kind").and_then(Value::as_str) != Some("mobile") {
+        return None;
+    }
+    let name: String = driver
+        .get("deviceName")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .take(80)
+        .collect();
+    Some(name.trim().to_owned())
+}
+
+fn mobile_drivers_from_list(payload: &Value) -> Vec<(String, String)> {
+    payload
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let id = item.get("sessionId").and_then(Value::as_str)?;
+            let name = mobile_driver_name(item.get("driver"))?;
+            valid_session_id(id).then(|| (id.to_owned(), name))
+        })
+        .collect()
+}
+
 pub fn parse_stream_event(value: &Value) -> Option<StreamEvent> {
     if let Some(id) = value.get("id").and_then(Value::as_u64) {
         if id == 0 {
@@ -607,6 +672,16 @@ pub fn parse_stream_event(value: &Value) -> Option<StreamEvent> {
                 data,
             })
         }
+        "terminalDriverChanged" => Some(StreamEvent::DriverChanged {
+            session_id: id.to_owned(),
+            mobile_device: mobile_driver_name(payload.get("driver")),
+            dims: payload
+                .get("cols")
+                .and_then(Value::as_u64)
+                .filter(|n| (1..=512).contains(n))
+                .zip(payload.get("rows").and_then(Value::as_u64).filter(|n| (1..=200).contains(n)))
+                .map(|(cols, rows)| (cols as u16, rows as u16)),
+        }),
         "outputResyncRequired" => Some(StreamEvent::ResyncRequired {
             session_id: id.to_owned(),
         }),
@@ -724,6 +799,11 @@ impl NativeTerminalStreamBridge {
     }
 
     pub fn start(cli: &RuntimeCliBridge) -> io::Result<Self> {
+        Self::start_with_signal(cli, Default::default())
+    }
+
+    /// `signal` is raised for every event that `poll_updates` can return.
+    pub fn start_with_signal(cli: &RuntimeCliBridge, signal: Arc<TerminalOutputSignal>) -> io::Result<Self> {
         let (executable, runtime_dir) = cli.agent_cli_paths();
         let mut process = windowless_command(executable);
         process
@@ -756,9 +836,11 @@ impl NativeTerminalStreamBridge {
                     if reader_tx.send(event).is_err() {
                         break;
                     }
+                    signal.raise();
                 }
             }
             let _ = reader_tx.send(StreamEvent::Disconnected);
+            signal.raise();
         });
         thread::spawn(move || {
             for request in request_rx {
@@ -779,7 +861,7 @@ impl NativeTerminalStreamBridge {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        Ok(Self {
+        let mut bridge = Self {
             process: child,
             requests: request_tx,
             events: event_rx,
@@ -790,7 +872,32 @@ impl NativeTerminalStreamBridge {
             recovery_pending: HashMap::new(),
             ready_updates: VecDeque::new(),
             ui_parse_budget: TerminalParseBudget::default(),
-        })
+        };
+        // Events only report changes, so ask once for phones already driving.
+        let id = bridge.next_request_id();
+        let request = json!({"id": id, "type": "driverList", "payload": {}});
+        if bridge.requests.try_send(request).is_ok() {
+            bridge.subscriptions.pending_driver_list = Some(id);
+        }
+        Ok(bridge)
+    }
+
+    /// Take the viewport back from a phone. The Host restores the last desktop
+    /// size and announces it through a driver change.
+    pub fn reclaim_terminal(&mut self, session_id: &str) -> bool {
+        if !valid_session_id(session_id) {
+            return false;
+        }
+        if self.subscriptions.pending_reclaims.values().any(|id| id == session_id) {
+            return true;
+        }
+        let id = self.next_request_id();
+        let request = json!({"id": id, "type": "reclaim", "payload": {"sessionId": session_id}});
+        if self.requests.try_send(request).is_err() {
+            return false;
+        }
+        self.subscriptions.pending_reclaims.insert(id, session_id.to_owned());
+        true
     }
 
     fn next_request_id(&mut self) -> u64 {
@@ -896,6 +1003,7 @@ impl NativeTerminalStreamBridge {
             && self.subscriptions.pending_resizes.is_empty()
             && self.subscriptions.pending_composers.is_empty()
             && self.subscriptions.pending_writes.is_empty()
+            && self.subscriptions.pending_reclaims.is_empty()
             && !self.ready_updates.iter().any(|update|matches!(update,
                 StreamViewUpdate::ComposerReceipt{..} | StreamViewUpdate::ViewportResize{..}
             ))
@@ -998,6 +1106,11 @@ impl NativeTerminalStreamBridge {
             },
         );
         Some(id)
+    }
+
+    /// Received output that exceeded the parse budget of the last poll.
+    pub fn has_backlog(&self) -> bool {
+        !self.ready_updates.is_empty()
     }
 
     pub fn poll_updates(&mut self) -> Vec<StreamViewUpdate> {
@@ -1141,6 +1254,48 @@ mod subscription_tests {
         assert!(subs.pending_writes.contains(&18));
         let _=subs.process(StreamEvent::Response{request_id:18,ok:false,payload:Value::Null,error:Some("rejected".into())});
         assert!(subs.pending_writes.is_empty());
+    }
+
+    #[test]
+    fn driver_events_report_the_phone_and_the_new_grid() {
+        let event = |driver: Value| {
+            parse_stream_event(&json!({"event": "terminalDriverChanged", "payload": {
+                "sessionId": "pty-1", "driver": driver, "cols": 48, "rows": 22
+            }}))
+            .unwrap()
+        };
+        let mut subs = StreamSubscriptions::default();
+        let updates = subs.process(event(json!({"kind": "mobile", "deviceName": "Pixel\n 9"})));
+        assert!(matches!(&updates[..], [StreamViewUpdate::DriverChanged {
+            session_id, mobile_device: Some(name), dims: Some((48, 22))
+        }] if session_id == "pty-1" && name == "Pixel 9"));
+        for kind in ["idle", "desktop"] {
+            let updates = subs.process(event(json!({"kind": kind})));
+            assert!(matches!(&updates[..], [StreamViewUpdate::DriverChanged {
+                mobile_device: None, ..
+            }]));
+        }
+    }
+
+    #[test]
+    fn refused_presence_requests_do_not_break_the_stream() {
+        let respond = |request_id, ok, payload| StreamEvent::Response {
+            request_id, ok, payload, error: None,
+        };
+        let mut subs = StreamSubscriptions { pending_driver_list: Some(1), ..Default::default() };
+        let updates = subs.process(respond(1, true, json!([
+            {"sessionId": "pty-1", "driver": {"kind": "mobile", "deviceName": "Pixel"}},
+            {"sessionId": "pty-2", "driver": {"kind": "idle"}}
+        ])));
+        assert!(matches!(&updates[..], [StreamViewUpdate::DriverList(list)]
+            if list == &[("pty-1".to_owned(), "Pixel".to_owned())]));
+
+        subs.pending_driver_list = Some(2);
+        subs.pending_reclaims.insert(3, "pty-1".into());
+        assert!(matches!(&subs.process(respond(2, false, Value::Null))[..],
+            [StreamViewUpdate::DriverList(list)] if list.is_empty()));
+        assert!(matches!(&subs.process(respond(3, false, Value::Null))[..],
+            [StreamViewUpdate::ReclaimReceipt { accepted: false, .. }]));
     }
 
     #[test]

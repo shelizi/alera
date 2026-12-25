@@ -7,14 +7,30 @@ The named-session backend permits at most four occupied ACP processes,
 including the interim unscoped Classic conversation. Conversations are
 independent of Project, Workspace, worktree, terminal tab and desktop window.
 Classic, GPUI and mobile must use the same Host-owned session registry.
-Closing a panel does not stop a conversation. Stop is explicit; a normal Host
-shutdown/restart is blocked while a management agent is active.
+Closing a panel does not stop a conversation. A normal Host shutdown/restart
+is blocked while a management agent is active.
 
 This increment exposes management inventory and reviewed settings, terminal
 creation and exact historical resume proposals. Only an authenticated desktop
 decision may apply a proposal. Shell command execution and Agent steering are
 not yet exposed. No terminal compatibility mode is implemented. ACP client
 filesystem/terminal capabilities are disabled.
+
+## Automatic lifecycle
+
+Desktop and mobile panels have no Start, Stop or Resume. A conversation is durable, its ACP process is not:
+
+- The Agent starts when someone begins to write or sends a message. Browsing a conversation starts nothing. After a failure the panel offers Try Again.
+- An Agent that has been idle for ten minutes is closed, and the exact conversation is loaded again with the next message. A turn, a pending approval, a pending configuration change or unsaved history keeps it open. An adapter without session/load is never closed this way.
+- When all four slots are taken, the least recently used idle Agent makes room. If none is idle, the request is refused.
+- Archiving a conversation closes its idle Agent first and is refused during a turn.
+- Explicit model and mode choices are remembered under `management-agent-choices` in the runtime directory and applied again after a load, if the adapter still offers them.
+
+`managementAgent.setSessionInstructions` (desktop only: `managementSessionId`, `botId`, `name`, `purpose`) writes the instructions of a Bot. Its conversations run in `bots/{botId}` of the runtime directory, because Agents may only write inside the folder they run in and all chats of a Bot share one `MEMORY.md`. A conversation that ran before it belonged to a Bot keeps the folder it is stored under. When the text changed, an idle Agent that started earlier is closed, so that it loads the new instructions. The verb is additive and does not change the protocol version.
+
+A status contains `turnElapsedMs` while a turn exists and `null` otherwise, and `promptFinished` events contain `elapsedMs`. Both are additive: clients of an older Host show the finished turn without its duration.
+
+Bots live in the Host. `bots` returns `{revision, bots, schedules}` and `saveBots` replaces the Bots when `expectedRevision` matches, otherwise it fails with `management_bots_revision_conflict`. `createBotSession` creates a chat reserved by a Bot together with its instructions. `saveBotSchedule`, `deleteBotSchedule` and `runBotSchedule` return the whole document, and a schedule never changes `revision`. `switchAgent` continues a stopped or idle chat with another Agent and hands it the earlier conversation as a file. Changing the Agent and taking a message back give the provider session up, so the Host allows it one second to close instead of ten. Every change is announced with `managementBotsChanged`. The same methods exist under `mobile.management.` and are advertised to phones as `mobileManagementBotsV1`. All of this is additive.
 
 ## Providers
 
@@ -25,6 +41,7 @@ filesystem/terminal capabilities are disabled.
 | Antigravity | agy | agy acp |
 | Devin | devin | devin acp |
 | Grok | grok | grok agent stdio |
+| Mistral Vibe | vibe | vibe-acp |
 
 Select an installed adapter. The Host only resolves these fixed presets on
 absolute PATH entries or an explicit absolute path with the matching preset
@@ -444,8 +461,8 @@ integrated Host and GPUI verification is still required.
 
 ### Native model selection and session controls
 
-For a new session the Host requests Devin Smart (`smart`) or Antigravity
-Auto (`auto`) only if the adapter advertises the corresponding mode.
+For a new session the Host requests Devin Smart (`smart`), Antigravity
+Auto (`auto`) or Mistral Vibe Ask (`ask`) only if the adapter advertises the corresponding mode.
 It leaves resumed sessions untouched and reports an unconfirmed mode
 in the panel. A missing mode never triggers a fallback to bypass.
 
@@ -454,8 +471,7 @@ Older adapters can supply `models` and accept `session/set_model`.
 A native model configuration takes precedence when both are present.
 Switching models keeps the same session and draft.
 
-The Agent selector below the composer opens upward. Choosing another
-Agent creates a new session. Right-click a stopped or failed session in
+The button below the composer names the model and opens one panel for Agent, model, effort and other options. Choosing another Agent there creates a new session. Right-click a stopped or failed session in
 the sidebar to archive it, or long-press on mobile. Show archived sessions
 to restore one through the same menu.
 
@@ -598,7 +614,7 @@ Initial resource limits: 256 stored sessions, four occupied ACP processes,
 eight resident named runs, and up to 4096 history events or 8 MiB of retained
 history per session. Checkpoint live events every 750 ms in bounded batches,
 including prompt text, assistant text, tool summaries and action result
-events. Native replay and raw tool payloads are excluded from saved history.
+events. Native replay is excluded from saved history. Tool input, output and changed files are saved apart from it, see below.
 Explicit stop/normal exit attempt a final flush. An abrupt Host crash can
 lose uncheckpointed events; durable mutation receipts and crash recovery
 reconciliation still need further acceptance work.
@@ -640,6 +656,20 @@ reconciliation still need further acceptance work.
 - The default Agent preference applies to new sessions only. Existing
   sessions keep their provider identity. Agent-initiated session creation or
   delegation must be explicit and bounded; no recursive unbounded spawning.
+
+### Tool details, attachments, rewind and forks
+
+A session view with `chatVersion` 1 supports everything below. All of it is additive.
+
+- `live.commands`, `live.plan`, `live.usage` and `live.imagesSupported` carry what the Agent last reported. Null means it reported nothing.
+- Tool updates carry `files` with a path and line counts. `agent_thought_chunk` text is saved like answers.
+- managementAgent.toolDetail: managementSessionId, generation and toolCallId. Returns input, output, `truncated` and one unified patch per file, or null. Details are bounded per call and to 24 MB per session, oldest first.
+- managementAgent.prompt: optional attachments, at most 10, each a `path` (desktop clients only) or the `id` of an upload. The text may then be empty.
+- managementAgent.uploadAttachment: uploadId, name, offset and base64 data in parts of at most 512 KiB, 10 MB per file. Parts must arrive in order.
+- managementAgent.rewindSession: expectedRevision plus the generation and cursor of a user prompt. It removes that prompt and everything after it, raises `historyEpoch` in the record and is refused while a turn runs. A client that sees a new epoch drops its cached transcript.
+- managementAgent.forkBotSession: sourceSessionId, a caller-generated managementSessionId, title and optionally the place of a user prompt. The new session gets the history before that prompt, or all of it.
+
+Paired phones need at least read-only access for toolDetail and control access for the rest.
 
 ## Native GPUI management panel
 
@@ -705,7 +735,8 @@ to be copied onto the phone.
   response exposes only the management policy and safe provider choices.
   Mobile session views omit the native provider session ID. Below review
   level, full pending action and permission payloads are omitted. Live event
-  projection omits raw tool I/O and native replay while preserving cursors.
+  projection omits native replay and paths of attachments while preserving
+  cursors. Tool details are read with toolDetail.
 - Allow mobile prompts, streamed replies, cancellation, settings review and
   authorized management actions. The Host remains the sole owner of process
   lifecycle and action admission. Duplicate submissions, stale generations

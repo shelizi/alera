@@ -1,7 +1,11 @@
 """Windows Host-process crash/restart integration test for PTY recovery.
 
 Usage:
-  python tool/debug/test_runtime_host_worker_recovery.py D:/c/t/debug/alera.exe
+  python tool/debug/test_runtime_host_worker_recovery.py D:/c/t/debug/alera.exe [REPLACEMENT_EXE]
+
+REPLACEMENT_EXE takes over from the first Host, to rehearse a version change.
+A Host started with default settings removes Alera's hooks from the real
+~/.claude/settings.json and ~/.gemini/config/hooks.json: back both up first.
 
 Uses a fresh runtime in the current worktree, never an installed Alera profile.
 Keeps the PTY Worker feature explicitly opted in for the test only.
@@ -110,18 +114,20 @@ def worker_record(runtime, session_id):
 
 
 def main():
-    if sys.platform != "win32" or len(sys.argv) != 2:
-        raise SystemExit("Windows only. Usage: test_runtime_host_worker_recovery.py PATH_TO_ALERA_EXE")
+    if sys.platform != "win32" or len(sys.argv) not in (2, 3):
+        raise SystemExit("Windows only. Usage: test_runtime_host_worker_recovery.py PATH_TO_ALERA_EXE [REPLACEMENT_EXE]")
     exe = Path(sys.argv[1]).resolve()
-    if not exe.is_file():
-        raise FileNotFoundError(exe)
+    replacement = Path(sys.argv[-1]).resolve()
+    for path in (exe, replacement):
+        if not path.is_file():
+            raise FileNotFoundError(path)
 
     with tempfile.TemporaryDirectory(prefix="alera-host-recovery-") as temporary:
         runtime = Path(temporary)
         hosts = []
-        session_id = "host-crash-" + uuid.uuid4().hex[:16]
         workspace_id = "workspace-" + uuid.uuid4().hex[:16]
         tab_id = "tab-" + uuid.uuid4().hex[:16]
+        session_id = tab_id  # as for a real Tab, so the Host finds it at startup
         project_id = "project-" + uuid.uuid4().hex[:16]
         timestamp = now_iso()
         cwd = str(Path.cwd())
@@ -183,10 +189,21 @@ def main():
             original_shell_pid = record["shellPid"]
             assert original_worker_pid > 0 and original_shell_pid > 0
 
+            # A tab that launches a command on every new PTY must not have it
+            # typed into the original one, where a live agent would submit it.
+            host.request("tab.upsert", {
+                "id": tab_id, "workspaceId": workspace_id, "kind": "terminal",
+                "title": "Test terminal", "createdAt": timestamp,
+                "updatedAt": timestamp, "payload": {
+                    "spawnOnCreate": True,
+                    "initialCommand": "echo ALERA_STARTUP_RETYPED",
+                },
+            })
+
             # Crash only this isolated test Host; do not send graceful stop.
             host.kill()
             time.sleep(1)
-            host2 = Host(exe, runtime)
+            host2 = Host(replacement, runtime)
             hosts.append(host2)
             attached = host2.request("createOrAttach", terminal)
             record2 = worker_record(runtime, session_id)
@@ -203,10 +220,13 @@ def main():
                 "sessionId": session_id,
                 "dataBase64": base64.b64encode(b"echo ALERA_HOST_RECONNECTED\r").decode(),
             })
-            time.sleep(0.5)
+            time.sleep(2)
             read = host2.request("terminal.read", {"sessionId": session_id, "maxBytes": 8192})
             assert "ALERA_HOST_RECONNECTED" in read.get("text", ""), (
                 f"Recovered Terminal did not echo through Host: {read!r}"
+            )
+            assert "ALERA_STARTUP_RETYPED" not in read.get("text", ""), (
+                "the startup command was typed into the surviving Terminal"
             )
             print(
                 "PASS: actual runtime-host killed and restarted; "

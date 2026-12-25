@@ -8218,6 +8218,12 @@ class _CodeFieldRenderer extends RenderBox implements MouseTrackerAnnotation {
         _getVirtualRemovedVisualOffset(lineIndex);
   }
 
+  /// Where the text of a line is painted. Everything drawn on top of the text
+  /// must use this, or it ends up above the text once virtual rows come before.
+  double _getTextLineTop(int lineIndex, bool hasActiveFolds) =>
+      _getLineYOffset(lineIndex, hasActiveFolds) +
+      _getTotalVirtualOffset(lineIndex);
+
   @override
   void performLayout() {
     final lineCount = controller.lineCount;
@@ -10274,7 +10280,7 @@ class _CodeFieldRenderer extends RenderBox implements MouseTrackerAnnotation {
         return;
       }
 
-      final lineY = _getLineYOffset(lineIndex, hasActiveFolds);
+      final lineY = _getTextLineTop(lineIndex, hasActiveFolds);
       final colorBoxOffset = _getColorBoxOffsetForLine(
         lineIndex,
         nativeColumnIndex,
@@ -10343,7 +10349,7 @@ class _CodeFieldRenderer extends RenderBox implements MouseTrackerAnnotation {
 
     final box = boxes.first;
 
-    final lineY = _getLineYOffset(lineIndex, hasActiveFolds);
+    final lineY = _getTextLineTop(lineIndex, hasActiveFolds);
     final boxY = lineY + box.top;
     final colorBoxOffset = _getColorBoxOffsetForLine(lineIndex, columnIndex);
 
@@ -10451,7 +10457,7 @@ class _CodeFieldRenderer extends RenderBox implements MouseTrackerAnnotation {
           }
         }
 
-        final lineY = _getLineYOffset(lineIndex, hasActiveFolds);
+        final lineY = _getTextLineTop(lineIndex, hasActiveFolds);
         final nativeColumnWidth = nativeAsciiInfo != null
             ? _getLargeFileFixedAsciiColumnWidth()
             : null;
@@ -10636,7 +10642,7 @@ class _CodeFieldRenderer extends RenderBox implements MouseTrackerAnnotation {
 
         if (lineSelStart >= lineSelEnd) continue;
 
-        final lineY = _getLineYOffset(lineIndex, hasActiveFolds);
+        final lineY = _getTextLineTop(lineIndex, hasActiveFolds);
         final scroll = lineWrap ? 0.0 : _effectiveHScroll;
         final textX = isRTL
             ? (innerPadding?.left ?? 0) - scroll
@@ -10750,7 +10756,7 @@ class _CodeFieldRenderer extends RenderBox implements MouseTrackerAnnotation {
         continue;
       }
 
-      final lineY = _getLineYOffset(foldStartLine, hasActiveFolds);
+      final lineY = _getTextLineTop(foldStartLine, hasActiveFolds);
       final lineHeight = lineWrap
           ? _getWrappedLineHeight(foldStartLine)
           : _lineHeight;
@@ -10999,7 +11005,7 @@ class _CodeFieldRenderer extends RenderBox implements MouseTrackerAnnotation {
 
         if (lineHighStart >= lineHighEnd) continue;
 
-        final lineY = _getLineYOffset(lineIndex, hasActiveFolds);
+        final lineY = _getTextLineTop(lineIndex, hasActiveFolds);
         final colorBoxOffset = _getColorBoxOffsetForLine(
           lineIndex,
           lineHighStart,
@@ -11948,7 +11954,7 @@ class _CodeFieldRenderer extends RenderBox implements MouseTrackerAnnotation {
       return;
     }
 
-    final lineY = _getLineYOffset(highlightLine, hasActiveFolds);
+    final lineY = _getTextLineTop(highlightLine, hasActiveFolds);
     final lineHeight = lineWrap
         ? _getWrappedLineHeight(highlightLine)
         : _lineHeight;
@@ -12477,7 +12483,7 @@ class _CodeFieldRenderer extends RenderBox implements MouseTrackerAnnotation {
       final line = entry.key;
       final lineHints = entry.value;
       final lineText = _lineTextCache[line] ?? controller.getLineText(line);
-      final lineY = _getLineYOffset(line, hasActiveFolds);
+      final lineY = _getTextLineTop(line, hasActiveFolds);
       final para =
           _paragraphCache[line] ??
           _buildHighlightedParagraph(
@@ -12686,7 +12692,7 @@ class _CodeFieldRenderer extends RenderBox implements MouseTrackerAnnotation {
       final line = entry.key;
       final lineColors = entry.value;
       final lineText = _lineTextCache[line] ?? controller.getLineText(line);
-      final lineY = _getLineYOffset(line, hasActiveFolds);
+      final lineY = _getTextLineTop(line, hasActiveFolds);
       final para =
           _paragraphCache[line] ??
           _buildHighlightedParagraph(

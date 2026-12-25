@@ -2,15 +2,36 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:alera_management/alera_management.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
-import 'src/management_markdown.dart';
+import 'src/management_agent_options.dart';
+import 'src/management_agent_picker.dart';
+import 'src/management_attachments.dart';
+import 'src/management_changed_files.dart';
+import 'src/management_chat_find.dart';
+import 'src/management_chat_platform.dart';
+import 'src/management_empty_chat.dart';
+import 'src/management_follow_scroll.dart';
 import 'src/management_localizations.dart';
-import 'src/management_tool_groups.dart';
+import 'src/management_message_rail.dart';
+import 'src/management_message_rows.dart';
+import 'src/management_permission_card.dart';
+import 'src/management_queue_cards.dart';
+import 'src/management_suggestions.dart';
+import 'src/management_tool_detail_view.dart';
+import 'src/management_tool_line.dart';
+import 'src/management_transcript_line.dart';
+import 'src/management_transcript_rows.dart';
+import 'src/management_turn_bar.dart';
+import 'src/management_turn_status.dart';
 
+export 'src/management_chat_platform.dart';
+export 'src/management_empty_chat.dart' show ManagementChatIdentity;
+export 'src/management_suggestions.dart' show ManagementSuggestion;
 export 'src/management_localizations.dart'
     show
         ManagementText,
@@ -27,16 +48,6 @@ String _adapterExitLabel(Object? outcome) => switch (outcome) {
   _ => 'cleanup unconfirmed',
 };
 
-String _toolStatusLabel(String? status) => switch (status) {
-  'pending' => 'Queued',
-  'in_progress' => 'Running',
-  'completed' => 'Completed',
-  'failed' => 'Failed',
-  'cancelled' => 'Cancelled',
-  null => 'Status not reported',
-  _ => status,
-};
-
 String _phaseLabel(String? phase) => switch (phase) {
   'starting' => 'Starting',
   'ready' => 'Ready',
@@ -44,7 +55,7 @@ String _phaseLabel(String? phase) => switch (phase) {
   'running' => 'Working',
   'cancelling' => 'Cancelling',
   'stopping' => 'Stopping',
-  'stopped' => 'Stopped',
+  'stopped' => 'Idle',
   'failed' => 'Failed',
   _ => 'Loading',
 };
@@ -64,153 +75,6 @@ String _managementStatusText(BuildContext context, String source) {
     }
   }
   return managementText(context, source);
-}
-
-class _ManagementToolCard extends StatelessWidget {
-  const _ManagementToolCard({
-    super.key,
-    required this.message,
-    required this.expanded,
-    required this.compact,
-    required this.onExpansionChanged,
-  });
-  final ManagementMessage message;
-  final bool expanded;
-  final bool compact;
-  final ValueChanged<bool> onExpansionChanged;
-  @override
-  Widget build(BuildContext context) {
-    final tool = message.tool!;
-    final colors = Theme.of(context).colorScheme;
-    final status = tool.status;
-    final (icon, color) = switch (status) {
-      'completed' => (Icons.check_circle_outline, colors.primary),
-      'failed' => (Icons.error_outline, colors.error),
-      'in_progress' => (Icons.sync, colors.primary),
-      'pending' => (Icons.schedule, colors.onSurfaceVariant),
-      'cancelled' => (Icons.cancel_outlined, colors.onSurfaceVariant),
-      _ => (Icons.build_outlined, colors.onSurfaceVariant),
-    };
-    return Card(
-      margin: EdgeInsets.only(bottom: compact ? 3 : 6),
-      elevation: 0,
-      color: colors.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
-      child: ExpansionTile(
-        initiallyExpanded: expanded,
-        onExpansionChanged: onExpansionChanged,
-        tilePadding: EdgeInsets.symmetric(horizontal: compact ? 6 : 10),
-        minTileHeight: compact ? 40 : null,
-        visualDensity: compact ? VisualDensity.compact : null,
-        childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-        shape: const Border(),
-        collapsedShape: const Border(),
-        dense: true,
-        leading: Icon(icon, color: color, size: 18),
-        title: Text(
-          message.text,
-          maxLines: compact ? 1 : 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Text(
-          managementText(
-            context,
-            tool.updates == 1
-                ? '{status} · {count} event'
-                : '{status} · {count} events',
-            {
-              'status': managementText(context, _toolStatusLabel(status)),
-              'count': tool.updates,
-            },
-          ),
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color),
-        ),
-        expandedCrossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Divider(height: 12),
-          SelectableText(message.text),
-          const SizedBox(height: 6),
-          ManagementText(
-            'Reported status history',
-            style: Theme.of(context).textTheme.labelMedium,
-          ),
-          for (final state in tool.statuses)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Text(
-                '• ${managementText(context, _toolStatusLabel(state))}',
-              ),
-            ),
-          if (tool.statuses.isEmpty)
-            const ManagementText('No status reported by the Agent.'),
-          if (tool.toolKind != null)
-            ManagementText(
-              'Tool type: {kind}',
-              values: {'kind': managementText(context, tool.toolKind!)},
-            ),
-          if (tool.resultSummary case final summary?)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ManagementText(
-                    'Latest reported result',
-                    style: Theme.of(context).textTheme.labelMedium,
-                  ),
-                  if (summary.values.every((n) => n == 0))
-                    const ManagementText(
-                      'No result items reported in this update.',
-                    )
-                  else
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        for (final entry in summary.entries)
-                          if (entry.value > 0)
-                            Chip(
-                              label: Text(
-                                '${managementText(context, entry.key)}: ${entry.value}',
-                              ),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                      ],
-                    ),
-                ],
-              ),
-            ),
-          if (tool.rawOutputReported)
-            const ManagementText('Raw result reported; content not retained.'),
-          if (tool.id != null)
-            Row(
-              children: [
-                Expanded(
-                  child: SelectableText(
-                    tool.id!,
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                ),
-                IconButton(
-                  tooltip: managementText(context, 'Copy tool call ID'),
-                  icon: const Icon(Icons.copy_outlined, size: 16),
-                  onPressed: () => unawaited(
-                    Clipboard.setData(ClipboardData(text: tool.id!)),
-                  ),
-                ),
-              ],
-            ),
-          ManagementText(
-            'Raw input and output are not retained in chat history.',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 /// Small foreground-only dock monitor. Its read request carries no session
@@ -317,7 +181,12 @@ class _ManagementAttentionButtonState extends State<ManagementAttentionButton>
       isLabelVisible: count > 0,
       label: Text(count > 99 ? '99+' : '$count'),
       child: Icon(
-        widget.open ? Icons.smart_toy : Icons.smart_toy_outlined,
+        // On a phone this sits beside the Agents tab, which has the robot.
+        !widget.compact
+            ? Icons.support_agent
+            : widget.open
+            ? Icons.smart_toy
+            : Icons.smart_toy_outlined,
         size: widget.compact ? 16 : 24,
       ),
     );
@@ -555,6 +424,51 @@ class _ManagementReceiptArchiveState extends State<_ManagementReceiptArchive> {
   }
 }
 
+/// What a surrounding app may do with the draft, without owning the composer.
+abstract interface class ManagementComposerEditor {
+  bool get editable;
+
+  /// Changes the draft and moves the keyboard there. Nothing is ever sent.
+  void edit(TextEditingValue Function(TextEditingValue draft) change);
+
+  bool get attachable;
+
+  /// Adds files to the draft. Nothing is ever sent.
+  void attach(List<ManagementAttachment> files);
+}
+
+/// Pastes files when there are any, and text as usual otherwise.
+class _PasteFilesAction extends Action<PasteTextIntent> {
+  _PasteFilesAction(this.files, this.attach);
+  final Future<List<ManagementAttachment>> Function() files;
+  final ValueChanged<List<ManagementAttachment>> attach;
+
+  @override
+  Object? invoke(PasteTextIntent intent) {
+    final text = callingAction;
+    unawaited(() async {
+      var found = const <ManagementAttachment>[];
+      try {
+        found = await files();
+      } catch (_) {
+        // An unreadable picture must not take text pasting away.
+      }
+      if (found.isEmpty) {
+        text?.invoke(intent);
+      } else {
+        attach(found);
+      }
+    }());
+    return null;
+  }
+}
+
+typedef ManagementComposerBuilder = Widget Function(
+  BuildContext context,
+  ManagementComposerEditor editor,
+  Widget composer,
+);
+
 class ManagementAgentPanel extends StatefulWidget {
   const ManagementAgentPanel({
     super.key,
@@ -567,6 +481,11 @@ class ManagementAgentPanel extends StatefulWidget {
     this.connected = true,
     this.active = true,
     this.navigationTarget,
+    this.onlySessionId,
+    this.sessionsElsewhere = const {},
+    this.onShowElsewhere,
+    this.composerBuilder,
+    this.platform = const ManagementChatPlatform(),
   });
   final ManagementAgentClient client;
   final ManagementSessionMemory memory;
@@ -579,11 +498,24 @@ class ManagementAgentPanel extends StatefulWidget {
   final bool connected;
   final bool active;
   final ({Object request, String id})? navigationTarget;
+
+  /// Shows exactly this conversation as a plain page: no other one can be
+  /// chosen, and a missing one is explained instead of replaced.
+  final String? onlySessionId;
+
+  /// Conversations another panel already shows. They are handed to
+  /// [onShowElsewhere], so a conversation never has two composers.
+  final Set<String> sessionsElsewhere;
+  final ValueChanged<String>? onShowElsewhere;
+  final ManagementComposerBuilder? composerBuilder;
+  final ManagementChatPlatform platform;
   @override
   State<ManagementAgentPanel> createState() => _ManagementAgentPanelState();
 }
 
-class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
+class _ManagementAgentPanelState extends State<ManagementAgentPanel>
+    implements ManagementComposerEditor {
+  bool get _single => widget.onlySessionId != null;
   bool get _mobile => widget.mobileAccess != null;
   bool get _canControl =>
       widget.connected &&
@@ -601,6 +533,54 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   final _search = TextEditingController();
   final _expandedTools = <String>{};
   final _expandedToolGroups = <String>{};
+  final _openTurns = <String>{};
+  final _openPrompts = <String>{};
+  final _openThoughts = <String>{};
+  final _toolDetails = <String, ManagementToolDetail>{};
+  final _suggestions = ManagementSuggestionModel();
+  final _openChanges = <String>{};
+  bool _tasksOpen = false;
+  bool _queueOpen = true;
+
+  /// Rebuilds the Agent picker, which lives in a route of its own.
+  final _pickerChanges = ValueNotifier(0);
+  bool _pickerOpen = false;
+  bool _agentsLoaded = false;
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    if (_pickerOpen) _pickerChanges.value++;
+  }
+
+  /// The message being edited, and the draft it pushed aside. The chat goes
+  /// back only when the edited message is sent.
+  ({ManagementMessage message, ManagementDraftMessage aside})? _editing;
+
+  bool _finding = false;
+  final _find = TextEditingController();
+  final _findFocus = FocusNode();
+  String? _found;
+
+  /// The rows on screen, by the key each one has in [_rowKeys].
+  final _anchors = <String, BuildContext>{};
+  List<ManagementTranscriptRow> _rows = const [];
+  List<String> _rowKeys = const [];
+  final _railCurrent = ValueNotifier<String?>(null);
+  int _jumpEpoch = 0;
+
+  /// Answers that arrived while this chat was open, by how much of each is
+  /// shown. Anything loaded as history is complete from the start.
+  final _revealed = <String, int>{};
+  Set<String>? _knownAnswers;
+  final _showJump = ValueNotifier(false);
+  int? _recallIndex;
+
+  /// Set once per turn, so the clock never jumps between two polls.
+  ({String turn, DateTime at})? _turnStarted;
+
+  /// A finished request is being confirmed. Nothing is known to be wrong.
+  bool _settling = false;
   List<ManagementJson> _sessions = [];
   ManagementJson _status = {};
   ManagementJson _view = {};
@@ -617,6 +597,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   bool _showSessions = false;
   bool _showReceiptArchive = false;
   final _draftFocus = FocusNode();
+
+  /// Keeps the shortcuts of the chat after a click beside its text fields.
+  final _chatFocus = FocusNode(skipTraversal: true);
   bool _busy = false;
   bool _refreshing = false;
   bool _refreshAgain = false;
@@ -629,6 +612,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   bool _restoreOffset = false;
   bool _historyCaughtUp = false;
   int _selectionEpoch = 0;
+  String? _preparedId;
+  Future<String?>? _preparing;
   int _scrollInteractionEpoch = 0;
   bool _userScrolling = false;
   DateTime? _lastList;
@@ -661,6 +646,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
 
   String get _phase => _status['phase'] as String? ?? 'loading';
   bool get _configPending => _status['configChangePending'] == true;
+  bool get _working =>
+      const ['queued', 'running', 'cancelling'].contains(_phase);
   bool get _active => !['stopped', 'failed', 'loading'].contains(_phase);
   bool _isCurrent(String id, int epoch) =>
       mounted && !_disposed && _sessionId == id && _selectionEpoch == epoch;
@@ -672,14 +659,28 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   void initState() {
     super.initState();
     _sessions = List.of(_memory.sessionSummaries);
-    _sessionId = _memory.selectedId;
+    _sessionId = widget.onlySessionId ?? _memory.selectedId;
+    if (widget.sessionsElsewhere.contains(_sessionId)) _sessionId = null;
     if (_sessionId != null) {
       _draft.text = _memory.draft(_sessionId!);
       _restoreOffset = true;
     }
-    _draft.addListener(_rememberDraft);
+    _draft
+      ..addListener(_rememberDraft)
+      ..addListener(_suggest);
+    _find.addListener(_findChanged);
+    _draftFocus.addListener(_prepareAgent);
+    if (widget.navigationTarget != null) _focusComposer();
     _scroll.addListener(_rememberScroll);
     unawaited(_refresh());
+  }
+
+  /// Opening a chat on purpose is a request to write in it.
+  void _focusComposer() {
+    if (_mobile) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _draftFocus.requestFocus();
+    });
   }
 
   void _rememberDraft() {
@@ -698,7 +699,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       } else if (_canRead) {
         _settings = false;
         _select(target.id);
+        _focusComposer();
       }
+    }
+    if (_sessionId != null && widget.sessionsElsewhere.contains(_sessionId)) {
+      _select(_firstSession(_sessions));
     }
     if (!_canRead ||
         oldWidget.mobileAccess?['mode'] != widget.mobileAccess?['mode'] ||
@@ -708,6 +713,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       _showReceiptArchive = false;
       _syncWarning = null;
       _selectionEpoch++;
+      // The Host may have closed an idle Agent in the meantime.
+      _preparedId = null;
+      _preparing = null;
       _status = {};
       _view = {};
       _listDirty = true;
@@ -746,6 +754,33 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     if (id != null && pos != null) _memory.saveScroll(id, pos.pixels);
   }
 
+  bool get _following =>
+      !_restoreOffset &&
+      (_sessionId == null || _memory.followsEnd(_sessionId!));
+
+  void _setFollowing(bool value) {
+    final id = _sessionId;
+    if (id != null) _memory.saveFollowsEnd(id, value);
+    _updateJump();
+  }
+
+  void _updateJump() {
+    _trackRail();
+    final pos = _scrollPosition;
+    _showJump.value =
+        pos != null &&
+        !_restoreOffset &&
+        !_following &&
+        pos.extentAfter > ManagementFollowPhysics.jumpDistance;
+  }
+
+  void _jumpToLatest() {
+    _restoreOffset = false;
+    _setFollowing(true);
+    final pos = _scrollPosition;
+    if (pos != null) pos.jumpTo(pos.maxScrollExtent);
+  }
+
   // During a layout/session transition the old and new ListViews can briefly
   // coexist. Never access ScrollController.position unless exactly one
   // laid-out viewport is attached.
@@ -762,24 +797,528 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     _timer?.cancel();
     _probeEpoch++;
     _probeTimer?.cancel();
-    _draft.removeListener(_rememberDraft);
+    _draft
+      ..removeListener(_rememberDraft)
+      ..removeListener(_suggest);
+    // The edit was never sent, so the draft it pushed aside comes back.
+    if ((_editing, _sessionId) case (final editing?, final id?)) {
+      _memory
+        ..saveDraft(id, editing.aside.text)
+        ..saveAttachments(id, editing.aside.attachments);
+    }
+    _suggestions.dispose();
+    _find.dispose();
+    _findFocus.dispose();
+    _chatFocus.dispose();
+    _railCurrent.dispose();
     _draft.dispose();
-    _draftFocus.dispose();
+    _draftFocus
+      ..removeListener(_prepareAgent)
+      ..dispose();
     _scroll.removeListener(_rememberScroll);
     _scroll.dispose();
+    _showJump.dispose();
     _adapter.dispose();
     _search.dispose();
     super.dispose();
   }
 
+  @override
+  bool get editable =>
+      !_mobile &&
+      _canControl &&
+      !_settings &&
+      !_gone &&
+      _record != null &&
+      _record!['archived'] != true;
+
+  @override
+  bool get attachable => editable && _view['chatVersion'] == 1;
+
+  @override
+  void attach(List<ManagementAttachment> files) {
+    final id = _sessionId;
+    if (id == null || !mounted || files.isEmpty) return;
+    final kept = _memory.attachments(id);
+    final next = [
+      ...kept,
+      for (final file in files)
+        if ((file.bytes?.length ?? 0) <= ManagementAgentClient.maxUpload &&
+            (file.path == null || !kept.any((k) => k.path == file.path)))
+          file,
+    ];
+    final tooLarge = files.any(
+      (file) => (file.bytes?.length ?? 0) > ManagementAgentClient.maxUpload,
+    );
+    setState(() {
+      _memory.saveAttachments(id, next.take(10).toList());
+      if (tooLarge) {
+        _error = 'A file is larger than 10 MB and was not attached.';
+      } else if (next.length > 10) {
+        _error = 'A message can hold 10 attachments.';
+      }
+    });
+    if (!_mobile) _draftFocus.requestFocus();
+  }
+
+  Future<void> _pickFiles() async {
+    final id = _sessionId;
+    try {
+      final files = await widget.platform.pickFiles!();
+      if (mounted && _sessionId == id) attach(files);
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _error = error is ManagementAttachmentTooLarge
+            ? 'A file is larger than 10 MB and was not attached.'
+            : 'The file could not be read.',
+      );
+    }
+  }
+
+  List<ManagementAttachment> get _attached =>
+      _sessionId == null ? const [] : _memory.attachments(_sessionId!);
+
+  void _suggest() {
+    final id = _sessionId;
+    final search = widget.platform.findFiles;
+    _suggestions.update(
+      _draft.value,
+      managementCommands(_status['commands']),
+      id == null || search == null ? null : (query) => search(id, query),
+    );
+  }
+
+  void _choose(ManagementSuggestion item) {
+    _draft.value = _suggestions.choose(_draft.value, item);
+    _draftFocus.requestFocus();
+  }
+
+  void _setDraft(String id, ManagementDraftMessage message) {
+    _memory
+      ..saveDraft(id, message.text)
+      ..saveAttachments(id, message.attachments);
+    if (_sessionId == id) _syncDraft(id);
+  }
+
+  void _quote(String text) {
+    final before = _draft.text.trimRight();
+    final quote = text.trim().split('\n').map((line) => '> $line').join('\n');
+    final next = '${before.isEmpty ? '' : '$before\n\n'}$quote\n\n';
+    _draft.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+    _draftFocus.requestFocus();
+  }
+
+  /// A phone is not told where files of the computer are, so it cannot send
+  /// those again.
+  static ManagementDraftMessage _again(ManagementMessage message) =>
+      ManagementDraftMessage(message.text, [
+        for (final file in message.attachments)
+          if (file.ready) file,
+      ]);
+
+  void _startEditing(ManagementMessage message) {
+    final id = _sessionId!;
+    setState(() {
+      _editing = (
+        message: message,
+        aside:
+            _editing?.aside ??
+            ManagementDraftMessage(_draft.text, _memory.attachments(id)),
+      );
+      _setDraft(id, _again(message));
+    });
+    _draftFocus.requestFocus();
+  }
+
+  void _stopEditing() {
+    final editing = _editing;
+    if (editing == null) return;
+    setState(() {
+      _editing = null;
+      _setDraft(_sessionId!, editing.aside);
+    });
+  }
+
+  /// Takes the edited message and everything after it back, then sends the
+  /// new version. Without both, the text stays in the composer.
+  void _submitEdit(String id, ManagementDraftMessage message) {
+    final editing = _editing!;
+    final revision = _record!['revision'] as int;
+    unawaited(
+      _run(() async {
+        var handedOver = false;
+        try {
+          final view = await widget.client.rewind(
+            id: id,
+            revision: revision,
+            place: editing.message.place!,
+          );
+          if (!mounted || _sessionId != id) return;
+          final record = managementJson(view['record']);
+          _memory.observeEpoch(id, record['historyEpoch'] as int? ?? 0);
+          _forgetTranscript();
+          final page = await widget.client.history(id);
+          if (!mounted || _sessionId != id) return;
+          final cache = _memory.cache(id)..appendTail(page);
+          setState(() {
+            _editing = null;
+            _view = view;
+            _status = managementJson(view['live']);
+            _fresh = true;
+            _preparing = null;
+            _preparedId = null;
+            _memory.setOutgoing(
+              id,
+              ManagementOutgoing(
+                message.text,
+                cache.messages,
+                message.attachments,
+              ),
+            );
+          });
+          _restoreOffset = false;
+          _setFollowing(true);
+          _scrollToLatest(id, _selectionEpoch);
+          handedOver = await _deliver(id, message);
+          if (handedOver &&
+              _memory.draft(id).isEmpty &&
+              _memory.attachments(id).isEmpty) {
+            _setDraft(id, editing.aside);
+          }
+        } finally {
+          if (!handedOver) _giveBack(id, message);
+        }
+      }),
+    );
+  }
+
+  /// The Host removed messages, so what was read before is not valid.
+  void _forgetTranscript() {
+    _lastHistory = null;
+    _lastSavedCursor = null;
+    _historyCaughtUp = false;
+    _knownAnswers = null;
+    _revealed.clear();
+    _toolDetails.clear();
+    _found = null;
+  }
+
+  /// Continues in a new chat, before [message] of the person with its text in
+  /// the composer, or after an answer.
+  Future<void> _fork(ManagementMessage message) async {
+    final id = _sessionId!;
+    final own = message.kind == 'user';
+    final messages = _cache!.messages;
+    final at = messages.indexWhere((m) => m.key == message.key);
+    if (at < 0) return;
+    final next = own
+        ? message
+        : messages.skip(at).where((m) => m.kind == 'user').firstOrNull;
+    final title = managementText(context, '{title} (Fork)', {
+      'title': (_record!['title'] as String).characters.take(100).toString(),
+    });
+    final target = const Uuid().v4();
+    await widget.client.fork(
+      source: id,
+      id: target,
+      title: title,
+      before: next?.place,
+    );
+    if (own) {
+      _memory
+        ..saveDraft(target, message.text)
+        ..saveAttachments(target, _again(message).attachments);
+    }
+    if (!mounted) return;
+    _listDirty = true;
+    final open = widget.platform.openChat;
+    if (open != null) {
+      open(target, title);
+    } else {
+      _queuedNavigationId = target;
+    }
+  }
+
+  /// Sends a queued message first. A running turn is stopped for it.
+  void _sendNow(String id, int index) {
+    final queue = _memory.queue(id);
+    if (index >= queue.items.length) return;
+    final scope = _scope;
+    final turn = _turn;
+    if (_canSubmitDraft) {
+      queue.moveToFront(index);
+      _resumeQueue(id);
+      return;
+    }
+    if (scope == null || turn == null || !_fresh || _busy) return;
+    setState(() {
+      queue
+        ..moveToFront(index)
+        ..paused = false
+        ..interrupting = true;
+    });
+    unawaited(
+      _run(() async {
+        try {
+          await widget.client.cancel(scope, turn);
+        } catch (_) {
+          // The turn may just have ended. The message is next either way.
+        }
+      }),
+    );
+  }
+
+  Future<ManagementToolDetail?> _toolDetail(
+    String id,
+    ManagementToolCall tool,
+  ) async {
+    final detail = await widget.client.toolDetail(
+      id,
+      tool.generation,
+      tool.id!,
+    );
+    if (detail != null) {
+      _toolDetails.remove(tool.key);
+      _toolDetails[tool.key] = detail;
+      while (_toolDetails.length > 32) {
+        _toolDetails.remove(_toolDetails.keys.first);
+      }
+    }
+    return detail;
+  }
+
+  /// Text fields let go of the focus when something beside them is clicked.
+  void _keepChatFocus() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_chatFocus.hasFocus) _chatFocus.requestFocus();
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  void _openFind() {
+    setState(() => _finding = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _findFocus.requestFocus();
+      _find.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: _find.text.length,
+      );
+    });
+    unawaited(_findEarlier());
+  }
+
+  void _closeFind() {
+    setState(() {
+      _finding = false;
+      _found = null;
+    });
+    if (!_mobile) _draftFocus.requestFocus();
+  }
+
+  void _findChanged() {
+    if (!_finding) return;
+    final matches = managementFindMatches(
+      _cache?.messages ?? const [],
+      _find.text,
+    );
+    if (!matches.contains(_found)) {
+      _found = matches.lastOrNull;
+      if (_found != null) _showMessage(_found!);
+    }
+    setState(() {});
+    unawaited(_findEarlier());
+  }
+
+  void _stepFind(int step) {
+    final matches = managementFindMatches(
+      _cache?.messages ?? const [],
+      _find.text,
+    );
+    if (matches.isEmpty) return;
+    final at = matches.indexOf(_found ?? '');
+    setState(() => _found = matches[(at + step) % matches.length]);
+    _showMessage(_found!);
+  }
+
+  bool _findingEarlier = false;
+
+  /// A search covers the whole chat, so earlier pages are read for it.
+  Future<void> _findEarlier() async {
+    if (_findingEarlier) return;
+    _findingEarlier = true;
+    try {
+      while (mounted &&
+          _finding &&
+          _canRead &&
+          _find.text.trim().isNotEmpty &&
+          _cache?.hasOlder == true &&
+          !_cache!.localLimit) {
+        final before = _cache!.beforeSequence;
+        await _loadOlder();
+        if (!mounted || !_finding) return;
+        if (_found == null) _findChanged();
+        // Busy with something else, or the connection is gone for a moment.
+        if (_cache?.beforeSequence == before) {
+          await Future<void>.delayed(const Duration(milliseconds: 400));
+        }
+      }
+    } finally {
+      _findingEarlier = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  /// Unfolds and scrolls to one message of the loaded history.
+  void _showMessage(String key) {
+    final id = _sessionId;
+    final messages = _cache?.messages;
+    if (id == null || messages == null) return;
+    final index = messages.indexWhere((message) => message.key == key);
+    if (index < 0) return;
+    if (messages[index].kind == 'thought') _remember(_openThoughts, key);
+    for (final row in managementTranscriptRows(
+      messages,
+      live: _working && _fresh,
+    )) {
+      if (row.kind == ManagementRowKind.turn &&
+          row.start <= index &&
+          index < row.end) {
+        _remember(_openTurns, row.key);
+      }
+      // A thought between two calls is one of the steps behind their line.
+      if (row.kind == ManagementRowKind.tools &&
+          row.covers(index) &&
+          messages[index].kind == 'thought') {
+        _remember(_expandedToolGroups, 'tool-$id-${row.key}');
+      }
+    }
+    _restoreOffset = false;
+    _scrollInteractionEpoch++;
+    _setFollowing(false);
+    setState(() {});
+    _approach(id, index, ++_jumpEpoch, 0, 0);
+  }
+
+  /// Rows are only measured on screen, so a far one is approached by what the
+  /// visible ones suggest until it is there.
+  void _approach(String id, int message, int epoch, int tries, double last) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final pos = _scrollPosition;
+      if (!mounted || _sessionId != id || epoch != _jumpEpoch || pos == null) {
+        return;
+      }
+      final target = _rows.indexWhere((row) => row.covers(message));
+      if (target < 0) return;
+      final anchor = _anchors[_rowKeys[target]];
+      if (anchor != null) {
+        final box = anchor.findRenderObject();
+        // The start of what is taller than the view matters, not its middle.
+        final tall =
+            box is RenderBox && box.size.height > pos.viewportDimension * 0.8;
+        unawaited(Scrollable.ensureVisible(anchor, alignment: tall ? 0 : 0.15));
+        return;
+      }
+      final built = [
+        for (final (index, key) in _rowKeys.indexed)
+          if (_anchors.containsKey(key)) index,
+      ];
+      if (built.isEmpty || tries >= 60) return;
+      final distance = target < built.first
+          ? target - built.first
+          : target - built.last;
+      var step = distance * pos.viewportDimension / built.length;
+      // Having gone past it, close in instead of swinging to and fro.
+      if (last != 0 && step.sign != last.sign) {
+        step = step.sign * (last.abs() / 2).clamp(20, step.abs());
+      }
+      pos.jumpTo(
+        (pos.pixels + step).clamp(pos.minScrollExtent, pos.maxScrollExtent),
+      );
+      setState(() {});
+      _approach(id, message, epoch, tries + 1, step);
+    });
+  }
+
+  /// Marks the message whose turn is at the top of the view.
+  void _trackRail() {
+    final pos = _scrollPosition;
+    final messages = _cache?.messages;
+    if (pos == null || messages == null || _rows.isEmpty) return;
+    final viewport = pos.context.notificationContext?.findRenderObject();
+    if (viewport is! RenderBox || !viewport.attached) return;
+    var row = _rows.length - 1;
+    if (pos.extentAfter > ManagementFollowPhysics.rearmDistance) {
+      for (final (index, key) in _rowKeys.indexed) {
+        final box = _anchors[key]?.findRenderObject();
+        if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+        final bottom = box
+            .localToGlobal(Offset(0, box.size.height), ancestor: viewport)
+            .dy;
+        if (bottom > 24) {
+          row = index;
+          break;
+        }
+      }
+    }
+    if (row >= _rows.length) return;
+    final last = _rows[row].end.clamp(0, messages.length);
+    for (var i = last - 1; i >= 0; i--) {
+      if (messages[i].kind == 'user') {
+        _railCurrent.value = messages[i].key;
+        return;
+      }
+    }
+    _railCurrent.value = null;
+  }
+
+  @override
+  void edit(TextEditingValue Function(TextEditingValue draft) change) {
+    if (!editable) return;
+    _draft.value = change(_draft.value);
+    _draftFocus.requestFocus();
+  }
+
+  /// Another conversation is never chosen for a page that shows only one.
+  bool get _gone =>
+      _single &&
+      _listLoaded &&
+      !_sessions.any(
+        (row) => managementJson(row['record'])['id'] == widget.onlySessionId,
+      );
+
+  String? _firstSession(List<ManagementJson> sessions) => sessions
+      .map((row) => managementJson(row['record'])['id'])
+      .whereType<String>()
+      .where((id) => !widget.sessionsElsewhere.contains(id))
+      .firstOrNull;
+
   void _select(String? id, {bool refresh = true}) {
+    if (_single && id != widget.onlySessionId) return;
+    if (id != null && widget.sessionsElsewhere.contains(id)) {
+      if (_showSessions) _toggleSessionList();
+      widget.onShowElsewhere?.call(id);
+      return;
+    }
     if (_sessionId == id) {
       if (_showSessions) _toggleSessionList();
       return;
     }
     _rememberScroll();
+    _stopEditing();
     setState(() {
+      _finding = false;
+      _found = null;
+      _jumpEpoch++;
+      _toolDetails.clear();
+      _railCurrent.value = null;
       _sessionId = id;
+      _preparedId = null;
+      _preparing = null;
       _showSessions = false;
       _showReceiptArchive = false;
       _search.clear();
@@ -796,6 +1335,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       _restoreOffset = true;
       _forceFollow = false;
       _userScrolling = false;
+      _knownAnswers = null;
+      _revealed.clear();
+      _recallIndex = null;
+      _turnStarted = null;
       final draft = id == null ? '' : _memory.draft(id);
       _draft.value = TextEditingValue(
         text: draft,
@@ -823,7 +1366,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     final id = _sessionId;
     if (id == null) return;
     final epoch = _selectionEpoch;
-    final offset = _memory.scroll(id);
+    final offset = _memory.followsEnd(id) ? null : _memory.scroll(id);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final pos = _scrollPosition;
       if (!_isCurrent(id, epoch) || pos == null || !_restoreOffset) return;
@@ -839,6 +1382,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       );
       _restoreOffset = false;
       _rememberScroll();
+      _updateJump();
     });
   }
 
@@ -900,6 +1444,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     _probePolls = 0;
     _scheduleProbePoll();
   }
+
+  Widget _composer(Widget composer) =>
+      widget.composerBuilder?.call(context, this, composer) ?? composer;
 
   bool get _hasCheckingProbe => _providers.any(
     (p) =>
@@ -1010,6 +1557,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         ? 0
         : !_fresh || _syncWarning != null
         ? 1800
+        : _working || _phase == 'starting'
+        ? (_mobile ? 300 : 150)
         : _active
         ? (_mobile ? 650 : 450)
         : 1800;
@@ -1054,16 +1603,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
             _lastList = DateTime.now();
           });
           final pending = _memory.pendingCreate;
-          if (pending != null && ids.contains(pending['id'])) {
+          if (_single) {
+            if (!ids.contains(_sessionId)) return;
+          } else if (pending != null && ids.contains(pending['id'])) {
             _memory.pendingCreate = null;
             _select(pending['id'] as String, refresh: false);
           } else if (_sessionId == null || !ids.contains(_sessionId)) {
-            _select(
-              sessions.isEmpty
-                  ? null
-                  : managementJson(sessions.first['record'])['id'] as String,
-              refresh: false,
-            );
+            _select(_firstSession(sessions), refresh: false);
           }
         } catch (_) {
           if (!mounted || !_canRead || requestEpoch != _selectionEpoch || _busy)
@@ -1107,12 +1653,23 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         throw const FormatException('Management generation identity mismatch');
       }
       final savedThrough = live['historySavedThroughCursor'] as int?;
+      final rewound = _memory.observeEpoch(
+        id,
+        record['historyEpoch'] as int? ?? 0,
+      );
+      if (rewound) {
+        _forgetTranscript();
+        _forceFollow = true;
+      }
       final cache = _memory.cache(id);
       final beforeVersion = cache.version;
       statusVerified = true;
       setState(() {
         _status = live;
         _view = view;
+        // Kept until the Host reports the start, so a message sent in between
+        // joins it instead of asking again.
+        if (live['phase'] != 'stopped') _preparing = null;
         // A verified status may carry a newer durable title while the
         // lightweight session list is throttled or temporarily unavailable.
         final revision = record['revision'];
@@ -1135,10 +1692,15 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         if (_error?.startsWith('Could not refresh Management Agent') == true)
           _error = null;
       });
+      _trackTurn();
+      _suggest();
+      _prepareAgent();
       if (!cache.historyLoaded) {
         final page = await widget.client.history(id);
         if (!_isCurrent(id, epoch)) return;
         cache.appendTail(page);
+        await _readWholeTurns(id, epoch);
+        if (!_isCurrent(id, epoch)) return;
         _historyCaughtUp = true;
       } else if (!_historyCaughtUp ||
           cache.generation != gen ||
@@ -1185,13 +1747,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
               : null,
         );
       }
-      if (cache.version != beforeVersion || _restoreOffset) {
-        // Read the actual viewport after the awaited RPCs, not the stale
-        // position captured when polling started. The user may have scrolled.
-        final pos = _scrollPosition;
-        final follow =
-            _forceFollow ||
-            (!_restoreOffset && pos != null && pos.extentAfter < 80);
+      final arrived = _settleOutgoing(id, cache.messages);
+      if (cache.version != beforeVersion || _restoreOffset || arrived) {
+        _noticeAnswers(cache.messages);
+        // Whether the reader is at the end is known from their own scrolling,
+        // never from a position captured when polling started.
+        if (_forceFollow) _setFollowing(true);
+        final follow = _following;
         setState(() {});
         if (_restoreOffset) {
           _restoreScroll();
@@ -1200,6 +1762,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         }
       }
       _forceFollow = false;
+      _sendNextQueued(id);
     } catch (_) {
       if (mounted && _canRead && !_busy && requestEpoch == _selectionEpoch) {
         _historyCaughtUp = false;
@@ -1243,6 +1806,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         setState(() {
           _busy = false;
           _fresh = false;
+          _settling = _error == null;
         });
         _listDirty = true;
         final requested = _queuedNavigationId;
@@ -1252,7 +1816,21 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
           _select(requested, refresh: false);
         }
         await _refresh();
+        if (mounted) setState(() => _settling = false);
       }
+    }
+  }
+
+  /// A page ends anywhere, often inside an answer whose start is then missing.
+  /// Reads on until the oldest row is a message that began a turn.
+  Future<void> _readWholeTurns(String id, int epoch) async {
+    final cache = _memory.cache(id);
+    for (var pages = 0; pages < 4 && cache.hasOlder; pages++) {
+      if (cache.messages.firstOrNull?.kind == 'user') return;
+      final before = cache.beforeSequence!;
+      final page = await widget.client.history(id, before: before, limit: 128);
+      if (!_isCurrent(id, epoch)) return;
+      cache.appendTail(page, before: before);
     }
   }
 
@@ -1275,6 +1853,15 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       final page = await widget.client.history(id, before: before);
       if (!_isCurrent(id, epoch)) return;
       cache.appendTail(page, before: before);
+      await _readWholeTurns(id, epoch);
+      if (!_isCurrent(id, epoch)) return;
+      // Earlier answers were written long ago; they are not news.
+      _knownAnswers?.addAll([
+        for (final message in cache.messages)
+          if (message.kind == 'assistant' &&
+              !_revealed.containsKey(message.key))
+            ?message.key,
+      ]);
       // Older rows grow before the center sliver. The viewport keeps its
       // offset without measuring or estimating the entire preceding page.
       setState(() {});
@@ -1289,10 +1876,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     }
   }
 
-  Future<void> _create({
-    bool chooseAgent = false,
-    BuildContext? quickAgentAnchor,
-  }) async {
+  Future<void> _create({bool chooseAgent = false, String? provider}) async {
     // Freeze the actual default provider and MCP policy in the retry ticket.
     // A failed response must never create a second conversation.
     if (!_canControl) return;
@@ -1303,65 +1887,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       if (!mounted || !_canControl) return;
       var defaultProvider = values['defaultProvider'] as String?;
       ManagementJson? proposal;
-      if (quickAgentAnchor != null) {
-        final source = _sessionId;
-        final epoch = _selectionEpoch;
-        await _loadPreferences();
-        if (!mounted ||
-            !_canControl ||
-            source != _sessionId ||
-            epoch != _selectionEpoch)
-          return;
-        final providers = _providers
-            .where((p) => _mobile || p['available'] == true)
-            .map((p) => p['provider'])
-            .whereType<String>()
-            .toSet();
-        if (providers.isEmpty) {
-          setState(() => _error = 'No available management Agent.');
-          return;
-        }
-        if (!quickAgentAnchor.mounted) return;
-        final anchor = quickAgentAnchor.findRenderObject();
-        final overlay = Navigator.of(context).overlay?.context
-            .findRenderObject();
-        if (anchor is! RenderBox ||
-            overlay is! RenderBox ||
-            !anchor.attached ||
-            !overlay.attached)
-          return;
-        final origin = anchor.localToGlobal(Offset.zero, ancestor: overlay);
-        final menuHeight = providers.length * 48.0 + 16.0;
-        final top = (origin.dy - menuHeight)
-            .clamp(0.0, overlay.size.height)
-            .toDouble();
-        final selected = await showMenu<String>(
-          context: context,
-          position: RelativeRect.fromSize(
-            Rect.fromLTWH(origin.dx, top, anchor.size.width, 0),
-            overlay.size,
-          ),
-          items: [
-            for (final provider in providers)
-              PopupMenuItem(
-                value: provider,
-                child: Text(_providerName(provider)),
-              ),
-          ],
-        );
-        if (!mounted ||
-            !_canControl ||
-            selected == null ||
-            source != _sessionId ||
-            epoch != _selectionEpoch)
-          return;
-        if (_mobile &&
-            !(widget.mobileAccess!['providers'] as List? ?? const []).contains(
-              selected,
-            ))
-          return;
+      if (provider != null) {
         proposal = {
-          'provider': selected,
+          'provider': provider,
           'title': 'New session',
           'mcpEnabled': _mobile
               ? widget.mobileAccess!['mcpEnabled'] == true
@@ -1441,6 +1969,31 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     if (!_mobile) _draftFocus.requestFocus();
   }
 
+  /// A chat with a view of its own stays the same chat. Its next Agent reads
+  /// what was said so far.
+  Future<void> _changeAgent(String provider) async {
+    final id = _sessionId;
+    final record = _record;
+    if (id == null || record == null || record['provider'] == provider) return;
+    final result = await widget.client.switchAgent(
+      id: id,
+      revision: record['revision'] as int,
+      provider: provider,
+    );
+    if (managementJson(result['record'])['id'] != id)
+      throw const FormatException('Management update identity mismatch');
+    if (!mounted || _sessionId != id) return;
+    setState(() {
+      _view = result;
+      _status = managementJson(result['live']);
+      _preparing = null;
+      _preparedId = null;
+      _listDirty = true;
+    });
+    if (!_mobile) _draftFocus.requestFocus();
+    _prepareAgent();
+  }
+
   Future<void> _editSession(ManagementJson record, String operation) async {
     if (!_canControl) return;
     final id = record['id'] as String;
@@ -1479,30 +2032,31 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     if (mounted) _listDirty = true;
   }
 
-  Future<void> _send(ManagementScope scope) async {
+  /// Returns whether the message was handed to the Host.
+  Future<bool> _send(
+    ManagementScope scope,
+    ManagementDraftMessage message,
+  ) async {
     if (!_canControl ||
         !_fresh ||
         _configPending ||
         _sessionId != scope.sessionId ||
         _generation != scope.generation)
-      return;
-    final text = _draft.text;
-    if (text.trim().isEmpty) return;
-    if (utf8.encode(text).length > 65536) {
-      if (mounted) setState(() => _error = 'Prompt exceeds the 64 KiB limit.');
-      return;
-    }
-    final pending = _memory.beginPrompt(scope, text);
-    if (pending == null) return;
+      return false;
+    final pending = _memory.beginPrompt(scope, message.text);
+    if (pending == null) return false;
     try {
-      final reply = await widget.client.prompt(scope, text);
+      final reply = await widget.client.prompt(
+        scope,
+        message.text,
+        message.attachments,
+      );
       if (reply['accepted'] != true)
         throw const FormatException('Prompt admission was not confirmed');
       _memory.finishPrompt(pending, accepted: true);
-      if (mounted && _sessionId == scope.sessionId) {
-        _syncDraft(scope.sessionId);
-        _forceFollow = true;
-      }
+      _memory.outgoing(scope.sessionId)?.acceptedAt = DateTime.now();
+      if (mounted && _sessionId == scope.sessionId) _forceFollow = true;
+      return true;
     } catch (_) {
       _memory.finishPrompt(pending, accepted: false);
       rethrow;
@@ -1521,81 +2075,308 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         _memory.pendingPrompt(_sessionId!) == null &&
         ((_phase == 'ready' && _scope != null) ||
             (_phase == 'starting' && _generation != null) ||
-            (['stopped', 'failed'].contains(_phase) &&
+            (['stopped', 'failed', 'stopping'].contains(_phase) &&
                 _view['recoveryRequired'] != true &&
                 (record['launchAttempted'] != true ||
                     _view['canResume'] == true)));
   }
 
+  /// Opens the Agent as soon as someone is about to write, so models are
+  /// listed and the first reply is quick. Browsing alone opens nothing.
+  void _prepareAgent() {
+    final id = _sessionId;
+    if (!_draftFocus.hasFocus ||
+        id == null ||
+        _preparedId == id ||
+        _phase != 'stopped' ||
+        !_canSubmitDraft) {
+      return;
+    }
+    _preparedId = id;
+    // Best effort. Sending starts the Agent itself and reports problems.
+    final preparing = widget.client
+        .start(id)
+        .then<String?>(
+          (started) => started['managementSessionId'] == id
+              ? started['generation'] as String?
+              : null,
+          onError: (Object _) => null,
+        );
+    _preparing = preparing;
+    unawaited(
+      preparing.then((_) {
+        if (!_disposed) unawaited(_refresh());
+      }),
+    );
+  }
+
+  /// Whether a message can wait for the Agent instead of going out now.
+  bool get _canQueueDraft {
+    final id = _sessionId;
+    final record = _record;
+    return id != null &&
+        record != null &&
+        record['archived'] != true &&
+        _canControl &&
+        (_fresh || _settling || _memory.outgoing(id) != null) &&
+        _memory.pendingPrompt(id)?.uncertain != true &&
+        (_working ||
+            _phase == 'starting' ||
+            _memory.outgoing(id) != null ||
+            !_memory.queue(id).isEmpty);
+  }
+
   void _submitDraft() {
     final id = _sessionId;
     final text = _draft.text;
-    if (!_canSubmitDraft ||
-        id == null ||
-        text.trim().isEmpty ||
-        (_draft.value.composing.isValid &&
+    if (id == null ||
+        (text.trim().isEmpty && _attached.isEmpty) ||
+        // A phone keyboard keeps the last word open until something else is
+        // tapped, so there Send itself means that the word is finished.
+        (!_mobile &&
+            _draft.value.composing.isValid &&
             !_draft.value.composing.isCollapsed)) {
       return;
     }
+    final queue = _memory.queue(id);
+    final message = ManagementDraftMessage(text, _attached);
+    final editing = _editing;
+    final now =
+        _canSubmitDraft && (editing != null || queue.isEmpty || queue.paused);
+    if (!now && (editing != null || !_canQueueDraft)) return;
     if (utf8.encode(text).length > 65536) {
       setState(() => _error = 'Prompt exceeds the 64 KiB limit.');
       return;
     }
+    if (!now && queue.isFull) {
+      setState(
+        () => _error = 'The queue is full. Wait for a turn to end or delete a queued message.',
+      );
+      return;
+    }
+    _recallIndex = null;
+    _suggestions.clear();
+    _setDraft(id, const ManagementDraftMessage(''));
+    // The keyboard would cover half of the answer.
+    if (_mobile) _draftFocus.unfocus();
+    if (editing != null) {
+      _submitEdit(id, message);
+    } else if (now) {
+      queue.paused = false;
+      _submitMessage(id, message);
+    } else {
+      setState(() => queue.add(message));
+    }
+  }
+
+  /// Shows the message at once and hands it to the Agent. A message that was
+  /// not handed over comes back to the composer.
+  void _submitMessage(String id, ManagementDraftMessage message) {
+    _memory.setOutgoing(
+      id,
+      ManagementOutgoing(message.text, _cache!.messages, message.attachments),
+    );
+    _restoreOffset = false;
+    _setFollowing(true);
     unawaited(
       _run(() async {
-        final epoch = _selectionEpoch;
-        // A send is explicitly tied to this session, this draft and the
-        // generation returned by Start (or the already starting adapter).
-        if (_phase == 'ready') {
-          final scope = _scope;
-          if (scope != null) await _send(scope);
-          return;
+        var handedOver = false;
+        try {
+          handedOver = await _deliver(id, message);
+        } finally {
+          if (!handedOver) _giveBack(id, message);
         }
-        String? generation = _generation;
-        if (_phase != 'starting') {
-          final started = await widget.client.start(id);
-          if (!_isCurrent(id, epoch) || !_canControl) return;
-          if (started['managementSessionId'] != id ||
-              started['generation'] is! String) {
-            throw const FormatException('Management start identity mismatch');
-          }
-          generation = started['generation'] as String;
-        }
-        final deadline = DateTime.now().add(const Duration(seconds: 60));
-        while (DateTime.now().isBefore(deadline)) {
-          if (!_isCurrent(id, epoch) || !_canControl || _draft.text != text)
-            return;
-          final view = await widget.client.status(id);
-          if (!_isCurrent(id, epoch) || !_canControl || _draft.text != text)
-            return;
-          final record = managementJson(view['record']);
-          final live = managementJson(view['live']);
-          if (record['id'] != id ||
-              live['managementSessionId'] != id ||
-              live['generation'] != generation ||
-              record['archived'] == true) {
-            throw const FormatException('Management start scope changed');
-          }
-          setState(() {
-            _view = view;
-            _status = live;
-            _fresh = true;
-          });
-          if (live['phase'] == 'ready') {
-            if (_draft.value.composing.isValid &&
-                !_draft.value.composing.isCollapsed)
-              return;
-            await _send(ManagementScope(id, generation!));
-            return;
-          }
-          if (live['phase'] != 'starting') {
-            throw StateError('Management Agent did not become ready');
-          }
-          await Future<void>.delayed(const Duration(milliseconds: 450));
-        }
-        throw TimeoutException('Management Agent startup timed out');
       }),
     );
+    _scrollToLatest(id, _selectionEpoch);
+  }
+
+  void _giveBack(String id, ManagementDraftMessage message) {
+    _memory.setOutgoing(id, null);
+    if (_memory.draft(id).isEmpty && _memory.attachments(id).isEmpty) {
+      if (_disposed) {
+        _memory
+          ..saveDraft(id, message.text)
+          ..saveAttachments(id, message.attachments);
+      } else {
+        _setDraft(id, message);
+      }
+    } else {
+      _memory.queue(id).restore(message);
+    }
+  }
+
+  bool _settleOutgoing(String id, List<ManagementMessage> messages) {
+    final outgoing = _memory.outgoing(id);
+    if (outgoing == null) return false;
+    final accepted = outgoing.acceptedAt;
+    // An accepted message whose event was dropped must not wait forever.
+    if (!outgoing.arrivedIn(messages) &&
+        (accepted == null || _recent(accepted, 5000))) {
+      return false;
+    }
+    _memory.setOutgoing(id, null);
+    return true;
+  }
+
+  void _sendNextQueued(String id) {
+    final queue = _memory.queue(id);
+    if (_editing != null) return;
+    if (queue.isEmpty || queue.paused || _memory.outgoing(id) != null) return;
+    if (_phase == 'failed' || _phase == 'stopped') {
+      setState(() => queue.paused = true);
+      return;
+    }
+    final cache = _memory.cache(id);
+    if (_phase != 'ready' ||
+        !_canSubmitDraft ||
+        !_historyCaughtUp ||
+        cache.liveCursor < (_status['latestCursor'] as int? ?? 0)) {
+      return;
+    }
+    final ended = cache.messages.where((m) => m.turnEnd != null).lastOrNull;
+    if (ended != null && ended.turnEnd != 'end_turn' && !queue.interrupting) {
+      setState(() => queue.paused = true);
+      return;
+    }
+    _submitMessage(id, queue.removeAt(0));
+  }
+
+  void _resumeQueue(String id) {
+    final queue = _memory.queue(id);
+    if (queue.isEmpty || !_canSubmitDraft) return;
+    queue.paused = false;
+    _submitMessage(id, queue.removeAt(0));
+  }
+
+  /// Marks answers that arrive while the chat is open, so they are revealed at
+  /// an even pace. Saved history is simply there.
+  void _noticeAnswers(List<ManagementMessage> messages) {
+    final keys = {
+      for (final message in messages)
+        if (message.kind == 'assistant') ?message.key,
+    };
+    final known = _knownAnswers;
+    if (known != null) {
+      for (final key in keys) {
+        if (!known.contains(key)) _revealed[key] = 0;
+      }
+    }
+    _knownAnswers = keys;
+  }
+
+  void _trackTurn() {
+    final turn = _turn;
+    final elapsed = _status['turnElapsedMs'];
+    if (turn == null || elapsed is! int) {
+      _turnStarted = null;
+    } else if (_turnStarted?.turn != turn) {
+      _turnStarted = (
+        turn: turn,
+        at: DateTime.now().subtract(Duration(milliseconds: elapsed)),
+      );
+    }
+  }
+
+  /// Up and Down walk through earlier messages, from an empty composer only.
+  KeyEventResult _recall(int step) {
+    final prompts = [
+      for (final message in _cache?.messages ?? const <ManagementMessage>[])
+        if (message.kind == 'user' && message.text.isNotEmpty) message.text,
+    ];
+    final index = _recallIndex;
+    final untouched = index == null
+        ? _draft.text.isEmpty && step < 0
+        : index < prompts.length && _draft.text == prompts[index];
+    if (!untouched || prompts.isEmpty) {
+      _recallIndex = null;
+      return KeyEventResult.ignored;
+    }
+    final next = (index ?? prompts.length) + step;
+    if (next < 0) return KeyEventResult.handled;
+    if (next >= prompts.length) {
+      _recallIndex = null;
+      _draft.clear();
+    } else {
+      _recallIndex = next;
+      _draft.value = TextEditingValue(
+        text: prompts[next],
+        selection: TextSelection.collapsed(offset: prompts[next].length),
+      );
+    }
+    return KeyEventResult.handled;
+  }
+
+  Future<bool> _deliver(String id, ManagementDraftMessage draft) async {
+    final epoch = _selectionEpoch;
+    final files = [
+      for (final file in draft.attachments)
+        file.ready
+            ? file
+            : await widget.client.upload(id, const Uuid().v4(), file),
+    ];
+    if (!_isCurrent(id, epoch) || !_canControl) return false;
+    final message = ManagementDraftMessage(draft.text, files);
+    // A send is explicitly tied to this session, this text and the
+    // generation returned by Start (or the already starting adapter).
+    if (_phase == 'ready') {
+      final scope = _scope;
+      return scope != null && await _send(scope, message);
+    }
+    String? generation = _generation;
+    final deadline = DateTime.now().add(const Duration(seconds: 60));
+    // A message sent while the Agent is already being opened joins that
+    // start. A second one would be refused.
+    final preparing = _phase == 'stopped' ? _preparing : null;
+    final prepared = preparing == null ? null : await preparing;
+    if (!_isCurrent(id, epoch) || !_canControl) return false;
+    if (prepared != null) {
+      generation = prepared;
+    } else if (_phase != 'starting') {
+      // An idle adapter may be closing right now. Its conversation is
+      // loaded again as soon as that finishes.
+      var closing = _phase == 'stopping';
+      while (closing && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 450));
+        if (!_isCurrent(id, epoch) || !_canControl) return false;
+        final view = await widget.client.status(id);
+        closing = managementJson(view['live'])['phase'] == 'stopping';
+      }
+      if (!_isCurrent(id, epoch) || !_canControl) return false;
+      final started = await widget.client.start(id);
+      if (!_isCurrent(id, epoch) || !_canControl) return false;
+      if (started['managementSessionId'] != id ||
+          started['generation'] is! String) {
+        throw const FormatException('Management start identity mismatch');
+      }
+      generation = started['generation'] as String;
+    }
+    while (DateTime.now().isBefore(deadline)) {
+      if (!_isCurrent(id, epoch) || !_canControl) return false;
+      final view = await widget.client.status(id);
+      if (!_isCurrent(id, epoch) || !_canControl) return false;
+      final record = managementJson(view['record']);
+      final live = managementJson(view['live']);
+      if (record['id'] != id ||
+          live['managementSessionId'] != id ||
+          live['generation'] != generation ||
+          record['archived'] == true) {
+        throw const FormatException('Management start scope changed');
+      }
+      setState(() {
+        _view = view;
+        _status = live;
+        _fresh = true;
+      });
+      if (live['phase'] == 'ready') {
+        return _send(ManagementScope(id, generation!), message);
+      }
+      if (live['phase'] != 'starting') {
+        throw StateError('Management Agent did not become ready');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    throw TimeoutException('Management Agent startup timed out');
   }
 
   String _providerName(Object? id) => switch (id) {
@@ -1605,6 +2386,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     'devin' => 'Devin',
     'grok' => 'Grok',
     'pi' => 'Pi Agent',
+    'vibe' => 'Mistral Vibe',
     _ => 'Choose Agent',
   };
 
@@ -1936,6 +2718,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     final target =
         kind == 'resumeSession' ||
             kind == 'agentMessage' ||
+            kind == 'startWorker' ||
             kind == 'terminalInput'
         ? targetDetails
         : action;
@@ -1960,6 +2743,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
             targetDetails['conversationId'] is String &&
             targetDetails['stateStartedAt'] is String &&
             targetDetails['provider'] is String);
+    final completeWorker =
+        kind != 'startWorker' ||
+        (action['text'] is String &&
+            (action['text'] as String).trim().isNotEmpty &&
+            targetDetails['provider'] is String &&
+            targetDetails['profileName'] is String);
     final mode = action['mode'];
     final terminalText = action['text'];
     final completeTerminal =
@@ -1981,9 +2770,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
           'openTerminal',
           'resumeSession',
           'agentMessage',
+          'startWorker',
           'terminalInput',
         ].contains(kind) &&
         completeMessage &&
+        completeWorker &&
         completeTerminal &&
         (kind == 'settings' ? completeSettings : completeTarget);
     final children = <Widget>[
@@ -1992,6 +2783,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         'openTerminal' => 'Open Terminal',
         'resumeSession' => 'Resume Agent session',
         'agentMessage' => 'Review Agent instruction',
+        'startWorker' => 'Start an Agent for a task',
         'terminalInput' => 'Review Terminal input',
         _ => 'Management action',
       }, style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -2040,6 +2832,18 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         ),
       ]);
     }
+    if (known && kind == 'startWorker') {
+      children.addAll([
+        SelectableText(
+          '${targetDetails['profileName']} · ${targetDetails['provider']}',
+        ),
+        const ManagementText('Task (sent once):'),
+        SelectableText(action['text'] as String),
+        const ManagementText(
+          'A delivered receipt does not confirm Agent task completion.',
+        ),
+      ]);
+    }
     if (known && kind == 'terminalInput') {
       children.addAll([
         SelectableText(
@@ -2050,8 +2854,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
           'submit' => 'Submit with Enter',
           _ => 'Interrupt Terminal',
         }, style: const TextStyle(fontWeight: FontWeight.w600)),
-        if ((terminalText as String).isNotEmpty)
-          SelectableText(terminalText as String),
+        if ((terminalText as String).isNotEmpty) SelectableText(terminalText),
         const ManagementText(
           'A delivered receipt does not confirm Agent task completion.',
         ),
@@ -2152,127 +2955,19 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     ManagementScope scope,
     String turn,
   ) {
-    if (permission['params'] is! Map ||
-        permission['key'] is! String ||
-        (permission['key'] as String).isEmpty) {
+    final key = permission['key'];
+    if (permission['params'] is! Map || key is! String || key.isEmpty) {
       return _invalidReviewCard();
     }
-    final params = managementJson(permission['params']);
-    final key = permission['key'] as String;
-    final review = permission['review'] is Map
-        ? managementJson(permission['review'])
-        : <String, Object?>{};
-    final call = review['toolCall'];
-    final selectable = review['selectableOptionIds'] is List
-        ? (review['selectableOptionIds'] as List).whereType<String>().toSet()
-        : <String>{};
-    final details = call == null
-        ? ''
-        : const JsonEncoder.withIndent('  ').convert(call);
-    final complete =
-        review['reason'] == 'ready' &&
-        call is Map &&
-        details.isNotEmpty &&
-        details.length <= 16384;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const ManagementText(
-              'Agent permission request',
-              style: TextStyle(fontWeight: FontWeight.w600),
-            ),
-            if (call is Map)
-              SelectableText(
-                call['title']?.toString() ??
-                    managementText(context, 'Tool operation'),
-              ),
-            if (review['source'] == 'sameTurnToolUpdate')
-              const ManagementText('Details matched to this turn’s tool call.'),
-            if (!complete)
-              const ManagementText(
-                'Incomplete or changed review. Cancel this permission.',
-              ),
-            if (details.isNotEmpty)
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                initiallyExpanded: true,
-                title: ManagementText(
-                  complete
-                      ? 'Request details'
-                      : 'Request details truncated; cancel this request',
-                ),
-                children: [
-                  SelectableText(
-                    details.length <= 16384
-                        ? details
-                        : details.substring(0, 16384),
-                  ),
-                ],
-              ),
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                for (final rawOption
-                    in (params['options'] is List
-                            ? params['options'] as List
-                            : const [])
-                        .whereType<Map>())
-                  OutlinedButton(
-                    onPressed:
-                        _busy ||
-                            !_fresh ||
-                            !_canReview ||
-                            !complete ||
-                            !selectable.contains(rawOption['optionId']) ||
-                            !const [
-                              'allow_once',
-                              'reject_once',
-                              'allow_always',
-                              'reject_always',
-                            ].contains(rawOption['kind']) ||
-                            permission['submitted'] == true
-                        ? null
-                        : () => unawaited(
-                            _run(() async {
-                              await widget.client.permission(
-                                scope,
-                                turn,
-                                key,
-                                rawOption['optionId'] as String,
-                              );
-                            }),
-                          ),
-                    child: Text(
-                      '${rawOption['name']} (${managementText(context, rawOption['kind']?.toString() ?? '')})',
-                    ),
-                  ),
-                TextButton(
-                  onPressed:
-                      _busy ||
-                          !_fresh ||
-                          !_canReview ||
-                          permission['submitted'] == true
-                      ? null
-                      : () => unawaited(
-                          _run(() async {
-                            await widget.client.permission(
-                              scope,
-                              turn,
-                              key,
-                              null,
-                            );
-                          }),
-                        ),
-                  child: const ManagementText('Cancel'),
-                ),
-              ],
-            ),
-          ],
-        ),
+    return ManagementPermissionCard(
+      key: ValueKey('permission-$key'),
+      permission: permission,
+      enabled: !_busy && _fresh && _canReview,
+      touch: _mobile,
+      onAnswer: (option) => unawaited(
+        _run(() async {
+          await widget.client.permission(scope, turn, key, option);
+        }),
       ),
     );
   }
@@ -2370,29 +3065,37 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       padding: _mobile ? const EdgeInsets.all(8) : EdgeInsets.zero,
       icon: const Icon(Icons.more_vert, size: 18),
       itemBuilder: (context) => [
-        if (_canControl && _memory.pendingCreate == null)
+        if (!_single && _canControl && _memory.pendingCreate == null)
           PopupMenuItem(
             value: 'newWithOptions',
             child: Text(label('New session with options')),
           ),
         if (record != null && _canControl && _fresh) ...[
           PopupMenuItem(value: 'rename', child: Text(label('Rename'))),
-          PopupMenuItem(
-            value: 'pin',
-            child: Text(label(record['pinned'] == true ? 'Unpin' : 'Pin')),
-          ),
-          PopupMenuItem(
-            value: 'archive',
-            enabled: _fresh && !_active,
-            child: Text(
-              label(
-                record['archived'] == true
-                    ? 'Restore archived session'
-                    : 'Archive',
+          if (!_single)
+            PopupMenuItem(
+              value: 'pin',
+              child: Text(label(record['pinned'] == true ? 'Unpin' : 'Pin')),
+            ),
+          if (!_single)
+            PopupMenuItem(
+              value: 'archive',
+              enabled: _fresh && !_active,
+              child: Text(
+                label(
+                  record['archived'] == true
+                      ? 'Restore archived session'
+                      : 'Archive',
+                ),
               ),
             ),
-          ),
         ],
+        if (record != null &&
+            _fresh &&
+            _canRead &&
+            record['id'] == _sessionId &&
+            _view['receiptArchiveVersion'] == 1)
+          PopupMenuItem(value: 'find', child: Text(label('Find in Chat'))),
         if (record != null &&
             _fresh &&
             _canRead &&
@@ -2402,12 +3105,15 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
             value: 'operationHistory',
             child: Text(label('Operation history')),
           ),
-        CheckedPopupMenuItem(
-          value: 'showArchived',
-          checked: _memory.includeArchived,
-          child: Text(label('Show archived')),
-        ),
-        if (_memory.pendingCreate != null)
+        if (_single && widget.platform.removeChat != null)
+          PopupMenuItem(value: 'remove', child: Text(label('Remove Chat'))),
+        if (!_single)
+          CheckedPopupMenuItem(
+            value: 'showArchived',
+            checked: _memory.includeArchived,
+            child: Text(label('Show archived')),
+          ),
+        if (!_single && _memory.pendingCreate != null)
           PopupMenuItem(
             value: 'discardCreate',
             child: Text(label('Discard pending creation')),
@@ -2416,6 +3122,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       onSelected: (operation) {
         if (operation == 'newWithOptions') {
           unawaited(_run(() => _create(chooseAgent: true)));
+        } else if (operation == 'find') {
+          _openFind();
+        } else if (operation == 'remove') {
+          widget.platform.removeChat?.call();
         } else if (operation == 'operationHistory') {
           if (_fresh &&
               _canRead &&
@@ -2455,7 +3165,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     final record = managementJson(row['record']);
     final live = managementJson(row['live']);
     final archived = record['archived'] == true;
-    final inactive = const ['stopped', 'failed'].contains(live['phase']);
+    // The Host closes an idle Agent itself before archiving.
+    final inactive = const [
+      'stopped',
+      'failed',
+      'ready',
+    ].contains(live['phase']);
     final operation = await showMenu<String>(
       context: context,
       position: RelativeRect.fromSize(
@@ -2489,6 +3204,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         !const [
           'stopped',
           'failed',
+          'ready',
         ].contains(managementJson(latest['live'])['phase']))
       return;
     await _run(() => _editSession(current, 'archive'));
@@ -2626,261 +3342,432 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     );
   }
 
-  Widget _toolCard(String id, ManagementMessage message, {String? group}) {
+  /// Opening something settled is a request to read it in place.
+  void _toggleRow(bool opening, VoidCallback change) {
+    if (opening && !_working) _setFollowing(false);
+    setState(change);
+  }
+
+  void _remember(Set<String> open, String key) {
+    if (open.length >= 256) open.remove(open.first);
+    open.add(key);
+  }
+
+  Widget _toolCard(
+    String id,
+    ManagementMessage message, {
+    String? group,
+    bool live = false,
+  }) {
     final key = 'tool-$id-${message.tool!.key}';
-    return _ManagementToolCard(
+    final open = _expandedTools.contains(key);
+    return ManagementToolLine(
       key: ValueKey(key),
       message: message,
-      compact: !_mobile,
-      expanded: _expandedTools.contains(key),
-      onExpansionChanged: (open) {
+      touch: _mobile,
+      open: open,
+      live: live,
+      onTap: () => _toggleRow(!open, () {
         if (group != null && !_expandedToolGroups.contains(group)) {
-          if (_expandedToolGroups.length >= 256) {
-            _expandedToolGroups.remove(_expandedToolGroups.first);
-          }
-          _expandedToolGroups.add(group);
+          _remember(_expandedToolGroups, group);
         }
-        if (open) {
-          if (_expandedTools.length >= 256) {
-            _expandedTools.remove(_expandedTools.first);
-          }
-          _expandedTools.add(key);
-        } else {
-          _expandedTools.remove(key);
-        }
-      },
+        open ? _expandedTools.remove(key) : _remember(_expandedTools, key);
+      }),
+      details: message.tool!.id == null || _view['chatVersion'] != 1
+          ? null
+          : (summary) => ManagementToolDetailView(
+              key: ValueKey('detail-$key'),
+              load: () => _toolDetail(id, message.tool!),
+              updates: message.tool!.updates,
+              initial: _toolDetails[message.tool!.key],
+              fallback: summary,
+            ),
     );
   }
 
-  Widget _completedToolGroup(String id, List<ManagementMessage> messages) {
-    final keys = [for (final m in messages) 'tool-$id-${m.tool!.key}'];
+  Widget _toolRun(
+    String id,
+    List<ManagementMessage> messages, {
+    required bool live,
+  }) {
+    final keys = [
+      for (final m in messages)
+        if (m.tool case final tool?) 'tool-$id-${tool.key}',
+    ];
     final anchor = keys.first;
-    // Any existing member anchor keeps expansion when another completed call
-    // arrives or earlier history is prepended. An open detail stays visible.
-    final expanded = keys.any(
+    // Any existing member anchor keeps expansion when another call arrives or
+    // earlier history is prepended. An open detail stays visible.
+    final open = keys.any(
       (key) =>
           _expandedToolGroups.contains(key) || _expandedTools.contains(key),
     );
-    return Card(
+    return ManagementToolRunLine(
       key: ValueKey('group-$anchor'),
-      margin: EdgeInsets.only(bottom: _mobile ? 6 : 3),
-      elevation: 0,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ListTile(
-            dense: true,
-            visualDensity: _mobile ? null : VisualDensity.compact,
-            minTileHeight: _mobile ? null : 34,
-            horizontalTitleGap: 6,
-            minLeadingWidth: 18,
-            leading: const Icon(Icons.check_circle_outline, size: 18),
-            title: ManagementText(
-              '{count} completed tool calls',
-              values: {'count': messages.length},
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            trailing: Icon(expanded ? Icons.expand_less : Icons.expand_more),
-            onTap: () => setState(() {
-              if (expanded) {
-                _expandedToolGroups.removeAll(keys);
-                _expandedTools.removeAll(keys);
-              } else {
-                if (_expandedToolGroups.length >= 256) {
-                  _expandedToolGroups.remove(_expandedToolGroups.first);
-                }
-                _expandedToolGroups.add(anchor);
-              }
-            }),
-          ),
-          if (expanded)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final message in messages)
-                    _toolCard(id, message, group: anchor),
-                ],
-              ),
-            ),
-        ],
-      ),
+      calls: messages,
+      touch: _mobile,
+      live: live,
+      open: open,
+      onTap: () => _toggleRow(!open, () {
+        if (open) {
+          _expandedToolGroups.removeAll(keys);
+          _expandedTools.removeAll(keys);
+        } else {
+          _remember(_expandedToolGroups, anchor);
+        }
+      }),
+      children: [
+        for (final message in messages)
+          message.tool == null
+              ? _messageRow(message, message.key ?? anchor)
+              : _toolCard(id, message, group: anchor, live: live),
+      ],
     );
   }
 
-  Widget _modelSelectors(ManagementScope? scope, bool archived) {
-    final validOptions = managementItems(_status['configOptions'])
-        .where(
-          (o) =>
-              o['id'] is String &&
-              o['name'] is String &&
-              o['currentValue'] is String,
-        )
-        .toList();
-    bool isModel(ManagementJson option) =>
-        option['category'] == 'model' || option['id'] == 'model';
-    final options = [
-      ...validOptions.where(isModel),
-      ...validOptions.where((o) => !isModel(o)),
-    ];
-    final enabled =
-        _fresh &&
-        _canControl &&
-        !_busy &&
-        !_configPending &&
-        !archived &&
-        _phase == 'ready' &&
-        scope != null;
-    final error = _status['configChangeError'];
-    final hasModel = options.any(isModel);
-    final agentLabel = managementText(context, 'Agent: {agent}', {
-      'agent': _providerName(_record?['provider']),
-    });
-    final unavailable = managementText(
-      context,
-      !_active && _fresh
-          ? 'Model: resume to check'
-          : _fresh && _phase == 'ready'
-          ? 'Model: no options reported'
-          : 'Model: waiting for Agent',
+  Widget _changedFiles(String id, ManagementTranscriptRow row) {
+    final files = managementChangedFiles(
+      _cache!.messages.getRange(row.start, row.end),
     );
-    final chipStyle = OutlinedButton.styleFrom(
-      minimumSize: const Size(0, 36),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      visualDensity: VisualDensity.compact,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-    );
-    Widget label(String value) =>
-        Text(value, maxLines: 1, overflow: TextOverflow.ellipsis);
-    Widget dropdownLabel(String value) => Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Flexible(child: label(value)),
-        const Icon(Icons.arrow_drop_down, size: 16),
-      ],
-    );
-    final controls = <Widget>[
-      Builder(
-        builder: (anchorContext) => Tooltip(
-          message: agentLabel,
-          child: OutlinedButton(
-            key: const ValueKey('management-quick-agent'),
-            onPressed:
-                _fresh && _canControl && !_busy && _memory.pendingCreate == null
-                ? () => unawaited(
-                    _run(() => _create(quickAgentAnchor: anchorContext)),
-                  )
-                : null,
-            style: chipStyle,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(child: label(agentLabel)),
-                const Icon(Icons.arrow_drop_up, size: 16),
-              ],
+    String key(String path) => '$id-${row.key}:$path';
+    return ManagementChangedFilesCard(
+      files: files,
+      touch: _mobile,
+      isOpen: (path) => _openChanges.contains(key(path)),
+      onToggle: (path) {
+        final open = _openChanges.contains(key(path));
+        _toggleRow(!open, () {
+          open
+              ? _openChanges.remove(key(path))
+              : _remember(_openChanges, key(path));
+        });
+      },
+      details: _view['chatVersion'] != 1
+          ? null
+          : (call, path) => ManagementToolDetailView(
+              key: ValueKey('change-$id-${call.key}-$path'),
+              load: () => _toolDetail(id, call),
+              updates: call.updates,
+              initial: _toolDetails[call.key],
+              path: path,
+              fallback: const ManagementText('No details were kept.'),
             ),
-          ),
-        ),
-      ),
-      if (!hasModel)
-        Tooltip(
-          message: unavailable,
-          child: OutlinedButton(
-            key: const ValueKey('management-model-unavailable'),
-            onPressed: null,
-            style: chipStyle,
-            child: label(unavailable),
-          ),
-        ),
-      for (final option in options)
-        PopupMenuButton<String>(
-          key: ValueKey('management-config-${option['id']}'),
-          enabled: enabled,
-          tooltip: option['name'] as String,
-          initialValue: option['currentValue'] as String,
-          itemBuilder: (context) => [
-            for (final choice in managementItems(option['options']))
-              if (choice['value'] is String && choice['name'] is String)
-                PopupMenuItem(
-                  value: choice['value'] as String,
-                  child: Text(choice['name'] as String),
-                ),
+    );
+  }
+
+  Widget _messageRow(
+    ManagementMessage message,
+    String key, {
+    bool endsAnswer = false,
+    bool newest = false,
+  }) {
+    final branches =
+        _view['chatVersion'] == 1 && _canSubmitDraft && message.place != null;
+    final canFork = branches && (widget.platform.openChat != null || !_single);
+    final fork = (
+      tooltip: message.kind == 'user' ? 'Fork before Here' : 'Fork from Here',
+      icon: Icons.call_split,
+      onPressed: () => unawaited(_run(() => _fork(message))),
+    );
+    final quote = (
+      tooltip: 'Quote',
+      icon: Icons.format_quote,
+      onPressed: () => _quote(message.text),
+    );
+    switch (message.kind) {
+      case 'thought':
+        final open = _openThoughts.contains(message.key);
+        return ManagementThought(
+          text: message.text,
+          touch: _mobile,
+          open: open,
+          onTap: () => _toggleRow(!open, () {
+            open
+                ? _openThoughts.remove(message.key)
+                : _remember(_openThoughts, message.key!);
+          }),
+        );
+      case 'user':
+        final open = _openPrompts.contains(key);
+        return ManagementUserBubble(
+          attachments: message.attachments,
+          actions: [
+            if (branches)
+              (
+                tooltip: 'Edit and Send Again',
+                icon: Icons.edit_outlined,
+                onPressed: () => _startEditing(message),
+              ),
+            if (canFork) fork,
           ],
-          onSelected: (value) {
-            if (scope == null ||
-                !_fresh ||
-                !_canControl ||
-                _configPending ||
-                _busy ||
-                _phase != 'ready' ||
-                _sessionId != scope.sessionId ||
-                _generation != scope.generation ||
-                value == option['currentValue'])
-              return;
-            unawaited(
-              _run(() async {
-                final reply = await widget.client.setConfigOption(
-                  scope,
-                  option['id'] as String,
-                  value,
-                );
-                if (reply['accepted'] != true) {
-                  throw const FormatException(
-                    'Configuration change not admitted',
-                  );
-                }
-              }),
-            );
+          text: message.text,
+          touch: _mobile,
+          expanded: open,
+          onExpanded: (value) => _toggleRow(value, () {
+            value ? _remember(_openPrompts, key) : _openPrompts.remove(key);
+          }),
+        );
+      case 'assistant':
+        final answer = message.key;
+        return ManagementAnswer(
+          text: message.text,
+          touch: _mobile,
+          newest: newest,
+          actions: !endsAnswer
+              ? null
+              : [
+                  if (_canControl) quote,
+                  if (canFork) fork,
+                  if (answer != null)
+                    (
+                      tooltip: 'Scroll to Top of Message',
+                      icon: Icons.vertical_align_top,
+                      onPressed: () => _showMessage(answer),
+                    ),
+                ],
+          shown: _revealed[answer] ?? message.text.length,
+          onShown: (count) {
+            if (answer != null) _revealed[answer] = count;
           },
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 36),
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            decoration: BoxDecoration(
-              border: Border.all(color: Theme.of(context).dividerColor),
-              borderRadius: BorderRadius.circular(8),
+        );
+      default:
+        return ManagementTranscriptLine(
+          label: _managementStatusText(context, message.text),
+          icon: Icons.info_outline,
+          touch: false,
+        );
+    }
+  }
+
+  /// The end of a running turn: what is happening now.
+  Widget? _activity(String id, bool waitingForPerson) {
+    final sending = _memory.outgoing(id) != null;
+    final live = _working && _fresh;
+    if (!sending && !live) return null;
+    final messages = _cache?.messages ?? const <ManagementMessage>[];
+    final thoughts = live
+        ? messages.sublist(managementLiveThoughts(messages))
+        : const <ManagementMessage>[];
+    final label = switch (_phase) {
+      'starting' || 'stopped' || 'stopping' || 'failed' => 'Starting Agent…',
+      'cancelling' => 'Stopping…',
+      _ when waitingForPerson => 'Waiting for your approval',
+      _ when thoughts.isNotEmpty => 'Thinking…',
+      _ => 'Working…',
+    };
+    final open = thoughts.any((m) => _openThoughts.contains(m.key));
+    return ManagementActivityLine(
+      key: ValueKey('management-activity-$id'),
+      label: managementText(context, label),
+      touch: _mobile,
+      waiting: waitingForPerson,
+      thought: [for (final m in thoughts) m.text.trim()].join('\n\n'),
+      open: open,
+      onTap: thoughts.isEmpty
+          ? null
+          : () => _toggleRow(!open, () {
+              for (final m in thoughts) {
+                open
+                    ? _openThoughts.remove(m.key)
+                    : _remember(_openThoughts, m.key!);
+              }
+            }),
+    );
+  }
+
+  bool get _canChangeAgent =>
+      _fresh &&
+      _canControl &&
+      !_busy &&
+      _memory.pendingCreate == null &&
+      !(_single && _turn != null);
+
+  void Function(ManagementAgentOption, String)? _setOption(bool archived) {
+    final scope = _scope;
+    if (!_fresh ||
+        !_canControl ||
+        _busy ||
+        _configPending ||
+        archived ||
+        _phase != 'ready' ||
+        scope == null) {
+      return null;
+    }
+    return (option, value) {
+      if (!_fresh ||
+          !_canControl ||
+          _busy ||
+          _configPending ||
+          _phase != 'ready' ||
+          _sessionId != scope.sessionId ||
+          _generation != scope.generation ||
+          value == option.value) {
+        return;
+      }
+      unawaited(
+        _run(() async {
+          final reply = await widget.client.setConfigOption(
+            scope,
+            option.id,
+            value,
+          );
+          if (reply['accepted'] != true) {
+            throw const FormatException('Configuration change not admitted');
+          }
+        }),
+      );
+    };
+  }
+
+  Future<void> _loadAgents() async {
+    try {
+      await _loadPreferences();
+    } catch (_) {
+      // The Agent of this chat is still listed.
+    }
+    if (mounted) setState(() => _agentsLoaded = true);
+  }
+
+  Future<void> _openPicker(BuildContext anchor, bool archived) async {
+    final id = _sessionId;
+    setState(() {
+      _pickerOpen = true;
+      _agentsLoaded = false;
+    });
+    if (_canControl) unawaited(_loadAgents());
+    await showManagementPopover(
+      anchor,
+      width: 340,
+      builder: (popover) => ValueListenableBuilder(
+        valueListenable: _pickerChanges,
+        builder: (_, _, _) {
+          final current = _record?['provider'] as String?;
+          final setOption = _setOption(archived);
+          void close() {
+            final route = ModalRoute.of(popover);
+            if (route?.isCurrent == true) Navigator.of(popover).pop();
+          }
+
+          return ManagementAgentPicker(
+            agents: !_agentsLoaded
+                ? null
+                : {
+                    for (final item in _providers)
+                      if (_mobile || item['available'] == true)
+                        if (item['provider'] case final String provider)
+                          provider,
+                    ?current,
+                  }.toList(),
+            agent: current,
+            icon: widget.platform.agentIcon,
+            agentName: _providerName,
+            agentTooltip: (agent) => _single || agent == current
+                ? _providerName(agent)
+                : managementText(context, 'New session with {agent}', {
+                    'agent': _providerName(agent),
+                  }),
+            options: ManagementAgentOption.listFrom(_status['configOptions']),
+            unavailable: _modelUnavailable,
+            touch: _mobile,
+            onAgent: !_canChangeAgent || _sessionId != id
+                ? null
+                : (agent) {
+                    if (agent == current) return;
+                    close();
+                    unawaited(
+                      _run(
+                        () => _single
+                            ? _changeAgent(agent)
+                            : _create(provider: agent),
+                      ),
+                    );
+                  },
+            onOption: setOption == null || _sessionId != id
+                ? null
+                : (option, value) {
+                    if (option.isModel) close();
+                    setOption(option, value);
+                  },
+          );
+        },
+      ),
+    );
+    _pickerOpen = false;
+  }
+
+  String get _modelUnavailable => managementText(
+    context,
+    !_active && _fresh
+        ? 'Model: loads when you write'
+        : _fresh && _phase == 'ready'
+        ? 'Model: no options reported'
+        : 'Model: waiting for Agent',
+  );
+
+  /// Attachments and permissions at the left, who answers at the right.
+  Widget _composerFooter(ManagementScope? scope, bool archived) {
+    final options = ManagementAgentOption.listFrom(_status['configOptions']);
+    final model = options.where((o) => o.isModel).firstOrNull;
+    final effort = options.where((o) => o.isEffort).firstOrNull;
+    final mode = options
+        .where((o) => o.isMode && o.choices.length > 1)
+        .firstOrNull;
+    final setOption = _setOption(archived);
+    final provider = _record?['provider'];
+    final agent = _providerName(provider);
+    final size = _mobile ? 40.0 : 28.0;
+    return Row(
+      children: [
+        if (widget.platform.pickFiles != null && _view['chatVersion'] == 1)
+          IconButton(
+            tooltip: managementText(context, 'Attach Files'),
+            iconSize: 18,
+            padding: EdgeInsets.zero,
+            constraints: BoxConstraints.tightFor(width: size, height: size),
+            style: IconButton.styleFrom(
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
-            child: dropdownLabel(
-              "${option['name']}: ${managementItems(option['options']).where((c) => c['value'] == option['currentValue']).firstOrNull?['name'] ?? option['currentValue']}",
+            onPressed: _canControl && !archived
+                ? () => unawaited(_pickFiles())
+                : null,
+            icon: const Icon(Icons.add),
+          ),
+        if (mode != null)
+          ManagementModeButton(
+            key: ValueKey('management-config-${mode.id}'),
+            option: mode,
+            touch: _mobile,
+            onChosen: setOption == null
+                ? null
+                : (value) => setOption(mode, value),
+          ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: Builder(
+              builder: (anchor) => ManagementModelPill(
+                key: const ValueKey('management-quick-agent'),
+                agent: agent,
+                icon: provider is String
+                    ? widget.platform.agentIcon?.call(provider, 12)
+                    : null,
+                model: model?.valueName,
+                effort: effort?.valueName,
+                tooltip: [
+                  managementText(context, 'Agent: {agent}', {'agent': agent}),
+                  if (model == null) _modelUnavailable,
+                ].join('\n'),
+                touch: _mobile,
+                onPressed: () => unawaited(_openPicker(anchor, archived)),
+              ),
             ),
           ),
         ),
-    ];
-    // Keep the two primary selectors visible on narrow panels. Additional
-    // provider settings scroll horizontally rather than consuming chat height.
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 2, 10, 4),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final width = ((constraints.maxWidth - 6) / 2)
-                  .clamp(0.0, 220.0)
-                  .toDouble();
-              return SingleChildScrollView(
-                primary: false,
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (var i = 0; i < controls.length; i++) ...[
-                      if (i != 0) const SizedBox(width: 6),
-                      ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: width),
-                        child: controls[i],
-                      ),
-                    ],
-                  ],
-                ),
-              );
-            },
-          ),
-          if (_configPending) const ManagementText('Changing model settings…'),
-          if (error is String) ManagementText(error),
-        ],
-      ),
+        ManagementContextRing(usage: _status['usage']),
+        const SizedBox(width: 4),
+        _primaryAction(scope),
+      ],
     );
   }
 
@@ -2958,7 +3845,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     final recoveryRequired = _view['recoveryRequired'] == true;
     final canResume = _view['canResume'] == true;
     final messages = cache.messages;
-    final historyRows = managementHistoryRows(messages);
+    final historyRows = managementTranscriptRows(
+      messages,
+      openTurns: _openTurns,
+      live: _working && _fresh,
+    );
+    final sent = _memory.outgoing(id);
+    final outgoing = sent != null && !sent.arrivedIn(messages) ? sent : null;
     final actions = _fresh && _canReview
         ? _reviewRows(_status['actions'])
         : <ManagementJson>[];
@@ -2979,12 +3872,39 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
               )
               .toList()
         : <ManagementJson>[];
+    final waitingForPerson =
+        permissions.any((row) => row['submitted'] != true) ||
+        actions.any((row) => row['status'] == 'pendingApproval') ||
+        !_canReview && (_status['pendingApprovals'] as int? ?? 0) > 0;
+    final waitingActions = actions.where(
+      (row) => row['status'] == 'pendingApproval',
+    );
+    final permission =
+        permissions.where((row) => row['submitted'] != true).firstOrNull ??
+        permissions.firstOrNull;
+    final permissionCard = scope == null || turn == null || permission == null
+        ? null
+        : _permissionCard(permission, scope, turn);
+    final activity = _activity(id, waitingForPerson);
     final reviewWidgets = <Widget>[
+      if (outgoing != null)
+        Padding(
+          key: ValueKey('management-outgoing-$id'),
+          padding: const EdgeInsets.only(
+            bottom: ManagementTranscriptRow.stepGap,
+          ),
+          child: ManagementUserBubble(
+            text: outgoing.text,
+            attachments: outgoing.attachments,
+            touch: _mobile,
+            sending: true,
+          ),
+        ),
+      ?activity,
       if (scope != null)
-        for (final receipt in actions.reversed) _reviewCard(receipt, scope),
-      if (scope != null && turn != null)
-        for (final permission in permissions)
-          _permissionCard(permission, scope, turn),
+        for (final receipt in actions.reversed)
+          if (receipt['status'] != 'pendingApproval')
+            _reviewCard(receipt, scope),
       if (savedReceipts.isNotEmpty)
         ExpansionTile(
           key: ValueKey('management-receipts-$id'),
@@ -3044,11 +3964,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     final earlier = cache.hasOlder;
     // Keep row state associated with event identity when earlier pages shift
     // the list. Group headers use their first member's identity.
-    String historyKey(int row) {
-      final range = historyRows[row];
-      final message = messages[range.start];
-      return 'history-$id-${message.key ?? message.tool?.key ?? range.start}';
-    }
+    String historyKey(int row) => 'history-$id-${historyRows[row].key}';
 
     final historyIndices = <String, int>{
       for (var i = 0; i < historyRows.length; i++) historyKey(i): i,
@@ -3057,14 +3973,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     // Older pages extend before it; Flutter retains the current pixel offset
     // without estimating the heights of unseen preceding messages.
     final origin = _memory.historyOrigin(id);
-    var split = origin == null
+    // A folded turn may have no row for it, so the next one stands in.
+    final originAt = origin == null
         ? -1
-        : historyRows.indexWhere((range) {
-            for (var i = range.start; i < range.end; i++) {
-              if (messages[i].key == origin) return true;
-            }
-            return false;
-          });
+        : messages.indexWhere((message) => message.key == origin);
+    var split = originAt < 0
+        ? -1
+        : historyRows.indexWhere((row) => row.end > originAt);
     if (split < 0) {
       split = 0;
       if (messages.isNotEmpty && messages.first.key != null) {
@@ -3073,127 +3988,159 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     }
     final olderCount = split + (earlier ? 1 : 0);
     final centerKey = ValueKey('management-history-center-$id');
+    _rows = historyRows;
+    _rowKeys = [for (var i = 0; i < historyRows.length; i++) historyKey(i)];
+    final matches = _finding
+        ? managementFindMatches(messages, _find.text)
+        : const <String>[];
+    final tasks = managementTasks(_status['plan']);
+    final rail = [
+      for (final message in messages)
+        if (message.kind == 'user' && message.key != null)
+          (
+            key: message.key!,
+            text: message.text.isNotEmpty
+                ? message.text
+                : message.attachments.map((item) => item.name).join(', '),
+          ),
+    ];
 
+    final newest = historyRows.lastIndexWhere((row) => row.endsAnswer);
     Widget historyRow(BuildContext context, int index) {
       if (index < historyRows.length) {
-        final range = historyRows[index];
-        if (range.end - range.start > 1) {
-          return KeyedSubtree(
-            key: ValueKey(historyKey(index)),
-            child: _completedToolGroup(
-              id,
-              messages.sublist(range.start, range.end),
-            ),
-          );
-        }
-        final message = messages[range.start];
-        if (message.tool != null) {
-          return KeyedSubtree(
-            key: ValueKey(historyKey(index)),
-            child: _toolCard(id, message),
-          );
-        }
-        final colors = Theme.of(context).colorScheme;
-        final user = message.kind == 'user';
-        final status = message.kind == 'status';
-        return Container(
+        final row = historyRows[index];
+        final child = switch (row.kind) {
+          ManagementRowKind.turn => ManagementTurnBar(
+            state: row.state,
+            elapsed: row.elapsed,
+            startedAt: row.state == ManagementTurnState.running
+                ? _turnStarted?.at
+                : null,
+            touch: _mobile,
+            open: row.hasWork ? row.open : null,
+            onTap: row.hasWork
+                ? () => _toggleRow(!row.open, () {
+                    row.open
+                        ? _openTurns.remove(row.key)
+                        : _remember(_openTurns, row.key);
+                  })
+                : null,
+          ),
+          ManagementRowKind.tools when row.end - row.start > 1 => _toolRun(
+            id,
+            messages.sublist(row.start, row.end),
+            live: row.live,
+          ),
+          ManagementRowKind.tools => _toolCard(
+            id,
+            messages[row.start],
+            live: row.live,
+          ),
+          ManagementRowKind.changes => _changedFiles(id, row),
+          ManagementRowKind.message => _messageRow(
+            messages[row.start],
+            historyKey(index),
+            endsAnswer: row.endsAnswer,
+            newest: index == newest,
+          ),
+        };
+        return ManagementColumn(
           key: ValueKey(historyKey(index)),
-          margin: EdgeInsets.only(bottom: status ? 2 : 5),
-          padding: EdgeInsets.symmetric(
-            horizontal: 6,
-            vertical: status ? 1 : 4,
-          ),
-          decoration: BoxDecoration(
-            color: user ? colors.secondaryContainer : colors.surface,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (status)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4, right: 5),
-                  child: Tooltip(
-                    message: managementText(context, 'status'),
-                    child: Icon(
-                      Icons.info_outline,
-                      size: 13,
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (!status)
-                      ManagementText(
-                        user
-                            ? 'You'
-                            : message.kind == 'assistant'
-                            ? 'Agent'
-                            : message.kind,
-                        style: Theme.of(context).textTheme.labelSmall,
-                      ),
-                    if (message.kind == 'assistant')
-                      ManagementMarkdown(source: message.text)
-                    else if (status)
-                      SelectableText(
-                        _managementStatusText(context, message.text),
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: colors.onSurfaceVariant),
-                      )
-                    else
-                      SelectableText(message.text),
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: managementText(context, 'Copy message'),
-                icon: const Icon(Icons.copy_outlined, size: 14),
-                style: _mobile ? null : _compactIconStyle,
-                padding: EdgeInsets.zero,
-                onPressed: () => unawaited(
-                  Clipboard.setData(ClipboardData(text: message.text)),
-                ),
-              ),
-            ],
+          child: Padding(
+            padding: EdgeInsets.only(
+              bottom:
+                  index == historyRows.length - 1 &&
+                      activity != null &&
+                      outgoing == null
+                  ? ManagementTranscriptRow.stepGap
+                  : row.gap,
+            ),
+            child: ManagementRowAnchor(
+              id: historyKey(index),
+              anchors: _anchors,
+              marked:
+                  _found != null &&
+                  row.kind != ManagementRowKind.turn &&
+                  row.kind != ManagementRowKind.changes &&
+                  messages
+                      .getRange(row.start, row.end)
+                      .any((message) => message.key == _found),
+              child: child,
+            ),
           ),
         );
       }
       index -= historyRows.length;
-      if (messages.isEmpty) {
-        if (index == 0)
-          return const Padding(
-            padding: EdgeInsets.all(8),
-            child: ManagementText(
-              'Ask about projects, Agents, settings, or opening a Terminal.',
-            ),
-          );
-        index--;
-      }
-      return reviewWidgets[index];
+      return ManagementColumn(
+        key: reviewWidgets[index].key,
+        child: reviewWidgets[index],
+      );
     }
 
+    final tray = <Widget>[
+      if (tasks.any((task) => task.status != 'completed'))
+        ManagementTasksTray(
+          tasks: tasks,
+          open: _tasksOpen,
+          onToggle: () => setState(() => _tasksOpen = !_tasksOpen),
+        ),
+      if (!_memory.queue(id).isEmpty)
+        ListenableBuilder(
+          listenable: _draft,
+          builder: (context, _) => ManagementQueueCards(
+            queue: _memory.queue(id),
+            touch: _mobile,
+            open: _queueOpen,
+            onToggle: () => setState(() => _queueOpen = !_queueOpen),
+            onSendNow: _canSendNow ? (index) => _sendNow(id, index) : null,
+            onEdit: _draft.text.isEmpty && _attached.isEmpty
+                ? (index) => setState(() {
+                    _setDraft(id, _memory.queue(id).removeAt(index));
+                    _draftFocus.requestFocus();
+                  })
+                : null,
+            onDelete: (index) =>
+                setState(() => _memory.queue(id).removeAt(index)),
+            onClear: () => setState(_memory.queue(id).clear),
+            onResume: _canSubmitDraft ? () => _resumeQueue(id) : null,
+          ),
+        ),
+    ];
+    // Something that cannot be read is no reason to take the composer away.
+    final asks = permissionCard is ManagementPermissionCard;
     final reviewIndices = <Key, int>{
       for (var i = 0; i < reviewWidgets.length; i++)
         if (reviewWidgets[i].key case final key?)
-          key: historyRows.length - split + (messages.isEmpty ? 1 : 0) + i,
+          key: historyRows.length - split + i,
     };
     final phaseText = managementText(
       context,
-      _fresh ? _phaseLabel(_phase) : 'Reconnecting',
+      _fresh || _settling ? _phaseLabel(_phase) : 'Reconnecting',
     );
     final statusText =
         "${_providerName(record['provider'])} · $phaseText${archived ? ' · ${managementText(context, 'archived')}' : ''}";
     final statusControls = IconButtonTheme(
       data: IconButtonThemeData(style: _mobile ? null : _compactIconStyle),
       child: Row(
-        mainAxisSize: inlineSessionSelector
+        mainAxisSize: inlineSessionSelector || _single
             ? MainAxisSize.min
             : MainAxisSize.max,
         children: [
-          if (inlineSessionSelector)
+          if (_single) ...[
+            // A chat that works as expected needs no word about it.
+            if (archived || !_fresh && !_settling || _phase == 'failed')
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Text(
+                  archived ? managementText(context, 'archived') : phaseText,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: _phase == 'failed' && _fresh
+                        ? Theme.of(context).colorScheme.error
+                        : Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+          ] else if (inlineSessionSelector)
             Tooltip(
               message: statusText,
               child: ConstrainedBox(
@@ -3214,12 +4161,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-          if (_status['mcpConnected'] == true)
+          if (!_single && _status['mcpConnected'] == true)
             Tooltip(
               message: managementText(context, 'MCP connected'),
               child: const Icon(Icons.link, size: 16),
             ),
-          if (_fresh &&
+          if (!_single &&
+              _fresh &&
               _phase == 'ready' &&
               _status.containsKey('configOptions') &&
               managementItems(_status['configOptions']).isEmpty &&
@@ -3228,36 +4176,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
               message: managementText(context, 'Model selection unavailable'),
               child: const Icon(Icons.info_outline, size: 16),
             ),
-          if (messages.isNotEmpty)
-            IconButton(
-              tooltip: managementText(context, 'Jump to latest message'),
-              icon: const Icon(Icons.vertical_align_bottom, size: 18),
-              onPressed: () {
-                _restoreOffset = false;
-                final pos = _scrollPosition;
-                if (pos != null) pos.jumpTo(pos.maxScrollExtent);
-              },
-            ),
-          if (_active)
-            TextButton(
-              style: _mobile ? null : _compactTextStyle,
-              onPressed:
-                  _busy ||
-                      !_fresh ||
-                      !_canControl ||
-                      scope == null ||
-                      _phase == 'stopping'
-                  ? null
-                  : () => unawaited(
-                      _run(() async {
-                        await widget.client.stop(scope);
-                      }),
-                    ),
-              child: ManagementText(
-                _phase == 'stopping' ? 'Stopping…' : 'Stop',
-              ),
-            )
-          else
+          // The Host opens and closes Agents by itself. Only a failure needs
+          // a person, and only to ask for another attempt.
+          if (_phase == 'failed' &&
+              !archived &&
+              !recoveryRequired &&
+              (!attempted || canResume))
             FilledButton(
               style: _mobile
                   ? null
@@ -3266,420 +4190,922 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
-              onPressed:
-                  _busy ||
-                      !_fresh ||
-                      !_canControl ||
-                      archived ||
-                      recoveryRequired ||
-                      (attempted && !canResume)
+              onPressed: _busy || !_fresh || !_canControl
                   ? null
                   : () => unawaited(
                       _run(() async {
                         await widget.client.start(id);
                       }),
                     ),
-              child: ManagementText(native ? 'Resume' : 'Start'),
+              child: const ManagementText('Try Again'),
             ),
+          if (_single) _sessionMenu(_record),
         ],
       ),
     );
-    return Column(
-      children: [
-        if (inlineSessionSelector)
-          _sessionSelector(status: statusControls)
-        else
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: statusControls,
-          ),
-        if (recoveryRequired)
-          const Padding(
-            padding: EdgeInsets.all(8),
-            child: ManagementText(
-              'The original conversation creation is uncertain. Create a separate session instead of silently starting another.',
-            ),
-          ),
-        if (native &&
-            attempted &&
-            !canResume &&
-            !_active &&
-            !archived &&
-            !recoveryRequired)
-          const Padding(
-            padding: EdgeInsets.all(8),
-            child: ManagementText(
-              'This adapter cannot resume the original conversation. Saved history is read-only.',
-            ),
-          ),
-        if (_mobile &&
-            !_canReview &&
-            (_status['pendingApprovals'] as int? ?? 0) > 0)
-          const Padding(
-            padding: EdgeInsets.all(6),
-            child: ManagementText('Pending review on the desktop.'),
-          ),
-        if (pendingPrompt != null)
-          Row(
+    return Focus(
+      focusNode: _chatFocus,
+      canRequestFocus: !_mobile,
+      onKeyEvent: (_, event) {
+        final keyboard = HardwareKeyboard.instance;
+        final command = defaultTargetPlatform == TargetPlatform.macOS
+            ? keyboard.isMetaPressed
+            : keyboard.isControlPressed;
+        if (event is! KeyDownEvent ||
+            event.logicalKey != LogicalKeyboardKey.keyF ||
+            !command ||
+            keyboard.isShiftPressed ||
+            keyboard.isAltPressed) {
+          return KeyEventResult.ignored;
+        }
+        _openFind();
+        return KeyEventResult.handled;
+      },
+      child: Listener(
+        onPointerDown: _mobile ? null : (_) => _keepChatFocus(),
+        child: LayoutBuilder(
+          builder: (context, pane) => Column(
             children: [
-              Expanded(
-                child: ManagementText(
-                  pendingPrompt.uncertain
-                      ? 'Previous prompt outcome is unknown. Inspect the conversation before retrying.'
-                      : 'Prompt submission is awaiting acknowledgement.',
+              if (inlineSessionSelector)
+                _sessionSelector(status: statusControls)
+              else if (!_single)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: statusControls,
                 ),
-              ),
-              if (pendingPrompt.uncertain)
-                TextButton(
-                  onPressed: _fresh && !_busy
-                      ? () =>
-                            setState(() => _memory.acknowledgeUnknownPrompt(id))
-                      : null,
-                  child: const ManagementText('Dismiss warning'),
-                ),
-            ],
-          ),
-        if (_phase == 'stopping')
-          const Padding(
-            padding: EdgeInsets.all(8),
-            child: ManagementText(
-              'Closing adapter and preserving the original conversation…',
-            ),
-          ),
-        if (!_active &&
-            _status['shutdownOutcome'] is String &&
-            _status['shutdownOutcome'] != 'graceful')
-          Padding(
-            padding: const EdgeInsets.all(8),
-            child: Text(
-              managementText(
-                context,
-                'Adapter exit was not confirmed graceful: {outcome}. Native history may be incomplete; Resume uses the original session only.',
-                {
-                  'outcome': managementText(
-                    context,
-                    _adapterExitLabel(_status['shutdownOutcome']),
+              if (_single && record['mcpEnabled'] == false)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
                   ),
-                },
-              ),
-            ),
-          ),
-        if (_phase == 'failed' && native && canResume)
-          Padding(
-            padding: const EdgeInsets.all(8),
-            child: ManagementText(
-              _status['failureStage'] == 'sessionLoad'
-                  ? 'Original session could not be loaded. Saved history is retained; Resume retries only that conversation.'
-                  : 'The original session is retained. Resume retries only that conversation.',
-            ),
-          ),
-        if (_status['error'] is String)
-          Padding(
-            padding: const EdgeInsets.all(8),
-            child: Text(_status['error'] as String),
-          ),
-        if (_status['historyError'] == true)
-          Row(
-            children: [
-              const Expanded(
-                child: ManagementText('Some live history has not been saved.'),
-              ),
-              TextButton(
-                onPressed: _busy || _active || !_fresh || !_canControl
-                    ? null
-                    : () => unawaited(
-                        _run(() async {
-                          await widget.client.flushHistory(id);
-                        }),
+                  child: ManagementText(
+                    'This chat was created without Alera tools. Start a new chat of this Bot to use them.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+              if (recoveryRequired)
+                const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: ManagementText(
+                    'The original conversation creation is uncertain. Create a separate session instead of silently starting another.',
+                  ),
+                ),
+              // Known only from the Host, not while the connection is gone.
+              if (_fresh &&
+                  native &&
+                  attempted &&
+                  !canResume &&
+                  !_active &&
+                  !archived &&
+                  !recoveryRequired)
+                const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: ManagementText(
+                    'This adapter cannot resume the original conversation. Saved history is read-only.',
+                  ),
+                ),
+              if (_mobile &&
+                  !_canReview &&
+                  (_status['pendingApprovals'] as int? ?? 0) > 0)
+                const Padding(
+                  padding: EdgeInsets.all(6),
+                  child: ManagementText('Pending review on the desktop.'),
+                ),
+              if (pendingPrompt != null && pendingPrompt.uncertain)
+                Row(
+                  children: [
+                    Expanded(
+                      child: ManagementText(
+                        'Previous prompt outcome is unknown. Inspect the conversation before retrying.',
                       ),
-                child: const ManagementText('Retry save'),
-              ),
-            ],
-          ),
-        if (cache.historyGap || cache.historyPruned || cache.localLimit)
-          Padding(
-            padding: const EdgeInsets.all(6),
-            child: ManagementText(
-              cache.localLimit
-                  ? 'Local history window limit reached. Newest messages are retained.'
-                  : 'Some earlier history is unavailable or has been pruned.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-        const Divider(height: 1),
-        Expanded(
-          child: NotificationListener<ScrollNotification>(
-            onNotification: (notification) {
-              // Code blocks and review cards may contain their own scrollable
-              // surfaces. Only the transcript controls its reading position.
-              if (notification.depth != 0 ||
-                  notification.metrics.axis != Axis.vertical)
-                return false;
-              if (notification is UserScrollNotification) {
-                _userScrolling = notification.direction != ScrollDirection.idle;
-              } else if (notification is ScrollEndNotification) {
-                _userScrolling = false;
-                _rememberScroll();
-              }
-              if (notification is ScrollStartNotification &&
-                      notification.dragDetails != null ||
-                  notification is UserScrollNotification &&
-                      notification.direction != ScrollDirection.idle) {
-                _scrollInteractionEpoch++;
-                _restoreOffset = false;
-                _forceFollow = false;
-                _userScrolling = true;
-              }
-              if (notification is ScrollUpdateNotification &&
-                  (_userScrolling || notification.dragDetails != null) &&
-                  notification.metrics.extentBefore < 64 &&
-                  (notification.scrollDelta ?? 0) < 0 &&
-                  earlier &&
-                  !_loadingOlder &&
-                  !_refreshing &&
-                  !_busy) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted && _sessionId == id) unawaited(_loadOlder());
-                });
-              }
-              return false;
-            },
-            child: CustomScrollView(
-              key: ValueKey('management-history-$id'),
-              controller: _scroll,
-              center: centerKey,
-              slivers: [
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    10,
-                    olderCount > 0 ? 10 : 0,
-                    10,
-                    0,
-                  ),
-                  sliver: SliverList(
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        if (index < split)
-                          return historyRow(context, split - 1 - index);
-                        return TextButton(
-                          key: ValueKey('management-history-older-$id'),
-                          onPressed: _loadingOlder || _busy
-                              ? null
-                              : () => unawaited(_loadOlder()),
-                          child: ManagementText(
-                            _loadingOlder
-                                ? 'Loading earlier messages…'
-                                : 'Load earlier messages',
-                          ),
-                        );
-                      },
-                      childCount: olderCount,
-                      findChildIndexCallback: (key) {
-                        if (key == ValueKey('management-history-older-$id'))
-                          return earlier ? split : null;
-                        final index = key is ValueKey<String>
-                            ? historyIndices[key.value]
-                            : null;
-                        return index != null && index < split
-                            ? split - 1 - index
-                            : null;
-                      },
                     ),
-                  ),
-                ),
-                SliverPadding(
-                  key: centerKey,
-                  padding: const EdgeInsets.all(10),
-                  sliver: SliverList(
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) => historyRow(context, split + index),
-                      childCount:
-                          historyRows.length -
-                          split +
-                          reviewWidgets.length +
-                          (messages.isEmpty ? 1 : 0),
-                      findChildIndexCallback: (key) {
-                        final index = key is ValueKey<String>
-                            ? historyIndices[key.value]
-                            : null;
-                        return index != null && index >= split
-                            ? index - split
-                            : reviewIndices[key];
-                      },
+                    TextButton(
+                      onPressed: _fresh && !_busy
+                          ? () => setState(
+                              () => _memory.acknowledgeUnknownPrompt(id),
+                            )
+                          : null,
+                      child: const ManagementText('Dismiss warning'),
                     ),
-                  ),
+                  ],
                 ),
-              ],
-            ),
-          ),
-        ),
-        const Divider(height: 1),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: Focus(
-                  canRequestFocus: false,
-                  onKeyEvent: (_, event) {
-                    if (_mobile ||
-                        event.logicalKey != LogicalKeyboardKey.enter ||
-                        HardwareKeyboard.instance.isShiftPressed ||
-                        HardwareKeyboard.instance.isControlPressed ||
-                        HardwareKeyboard.instance.isAltPressed ||
-                        HardwareKeyboard.instance.isMetaPressed ||
-                        (_draft.value.composing.isValid &&
-                            !_draft.value.composing.isCollapsed)) {
-                      return KeyEventResult.ignored;
-                    }
-                    if (event is KeyDownEvent) _submitDraft();
-                    return KeyEventResult.handled;
-                  },
-                  child: TextField(
-                    key: ValueKey('management-agent-input-$id'),
-                    focusNode: _draftFocus,
-                    controller: _draft,
-                    minLines: 1,
-                    maxLines: 5,
-                    enabled:
-                        !archived &&
-                        (!_mobile ||
-                            widget.mobileAccess!['canControl'] == true),
-                    decoration: InputDecoration(
-                      hintText: managementText(
-                        context,
-                        'Ask Management Agent…',
-                      ),
-                      filled: true,
-                      fillColor: Theme.of(context)
-                          .colorScheme
-                          .surfaceContainerLow,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      helperText: _mobile
-                          ? null
-                          : managementText(
-                              context,
-                              'Enter to send · Shift+Enter for newline',
-                            ),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-              ),
-              if (_phase == 'running' || _phase == 'queued')
-                IconButton(
-                  tooltip: managementText(context, 'Cancel turn'),
-                  onPressed:
-                      _busy ||
-                          !_fresh ||
-                          !_canControl ||
-                          scope == null ||
-                          turn == null
-                      ? null
-                      : () => unawaited(
-                          _run(() async {
-                            await widget.client.cancel(scope, turn);
-                          }),
+              if (!_active &&
+                  _status['shutdownOutcome'] is String &&
+                  _status['shutdownOutcome'] != 'graceful')
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Text(
+                    managementText(
+                      context,
+                      'Adapter exit was not confirmed graceful: {outcome}. Native history may be incomplete; Your next message uses the original session only.',
+                      {
+                        'outcome': managementText(
+                          context,
+                          _adapterExitLabel(_status['shutdownOutcome']),
                         ),
-                  icon: const Icon(Icons.stop_circle_outlined),
+                      },
+                    ),
+                  ),
+                ),
+              if (_phase == 'failed' && native && canResume)
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: ManagementText(
+                    _status['failureStage'] == 'sessionLoad'
+                        ? 'Original session could not be loaded. Saved history is retained; Try Again retries only that conversation.'
+                        : 'The original session is retained. Try Again retries only that conversation.',
+                  ),
+                ),
+              if (_status['error'] is String)
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Text(_status['error'] as String),
+                ),
+              if (_status['historyError'] == true)
+                Row(
+                  children: [
+                    const Expanded(
+                      child: ManagementText(
+                        'Some live history has not been saved.',
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _busy || _active || !_fresh || !_canControl
+                          ? null
+                          : () => unawaited(
+                              _run(() async {
+                                await widget.client.flushHistory(id);
+                              }),
+                            ),
+                      child: const ManagementText('Retry save'),
+                    ),
+                  ],
+                ),
+              if (cache.historyGap || cache.historyPruned || cache.localLimit)
+                Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: ManagementText(
+                    cache.localLimit
+                        ? 'Local history window limit reached. Newest messages are retained.'
+                        : 'Some earlier history is unavailable or has been pruned.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+              if (!_single) const Divider(height: 1),
+              Expanded(
+                child: NotificationListener<ScrollMetricsNotification>(
+                  onNotification: (notification) {
+                    if (notification.depth != 0 ||
+                        notification.metrics.axis != Axis.vertical ||
+                        _restoreOffset) {
+                      return false;
+                    }
+                    // Folding something can bring the end back to a reader who had
+                    // left it; scrolling cannot tell, because nothing scrolled.
+                    if (!_userScrolling &&
+                        notification.metrics.extentAfter <=
+                            ManagementFollowPhysics.rearmDistance) {
+                      _setFollowing(true);
+                    } else {
+                      _updateJump();
+                    }
+                    return false;
+                  },
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final railShown =
+                          rail.length >= ManagementMessageRail.minItems &&
+                          constraints.maxWidth >=
+                              ManagementMessageRail.minWidth;
+                      final side =
+                          railShown &&
+                              constraints.maxWidth <
+                                  ManagementMessageRail.roomyWidth
+                          ? 36.0
+                          : 12.0;
+                      final top = _single ? 48.0 : 16.0;
+                      return Stack(
+                        children: [
+                          if (messages.isEmpty &&
+                              reviewWidgets.isEmpty &&
+                              (_historyCaughtUp || !_canRead))
+                            Positioned.fill(
+                              child: ManagementEmptyChat(
+                                identity: _single
+                                    ? widget.platform.identity
+                                    : null,
+                              ),
+                            ),
+                          NotificationListener<ScrollNotification>(
+                            onNotification: (notification) {
+                              // Code blocks and review cards may contain their own scrollable
+                              // surfaces. Only the transcript controls its reading position.
+                              if (notification.depth != 0 ||
+                                  notification.metrics.axis != Axis.vertical)
+                                return false;
+                              if (notification is UserScrollNotification) {
+                                _userScrolling =
+                                    notification.direction !=
+                                    ScrollDirection.idle;
+                              } else if (notification
+                                  is ScrollEndNotification) {
+                                _userScrolling = false;
+                                _rememberScroll();
+                              }
+                              if (notification is ScrollUpdateNotification &&
+                                  !_restoreOffset) {
+                                _setFollowing(
+                                  managementFollowsAfterScroll(
+                                    following: _following,
+                                    delta: notification.scrollDelta ?? 0,
+                                    extentAfter:
+                                        notification.metrics.extentAfter,
+                                  ),
+                                );
+                              }
+                              if (notification is ScrollStartNotification &&
+                                      notification.dragDetails != null ||
+                                  notification is UserScrollNotification &&
+                                      notification.direction !=
+                                          ScrollDirection.idle) {
+                                _scrollInteractionEpoch++;
+                                _restoreOffset = false;
+                                _forceFollow = false;
+                                _userScrolling = true;
+                              }
+                              if (notification is ScrollUpdateNotification &&
+                                  (_userScrolling ||
+                                      notification.dragDetails != null) &&
+                                  notification.metrics.extentBefore < 64 &&
+                                  (notification.scrollDelta ?? 0) < 0 &&
+                                  earlier &&
+                                  !_loadingOlder &&
+                                  !_refreshing &&
+                                  !_busy) {
+                                WidgetsBinding.instance.addPostFrameCallback((
+                                  _,
+                                ) {
+                                  if (mounted && _sessionId == id)
+                                    unawaited(_loadOlder());
+                                });
+                              }
+                              return false;
+                            },
+                            child: CustomScrollView(
+                              key: ValueKey('management-history-$id'),
+                              controller: _scroll,
+                              physics: ManagementFollowPhysics(
+                                () => _following,
+                              ),
+                              keyboardDismissBehavior: _mobile
+                                  ? ScrollViewKeyboardDismissBehavior.onDrag
+                                  : ScrollViewKeyboardDismissBehavior.manual,
+                              center: centerKey,
+                              slivers: [
+                                SliverPadding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    12,
+                                    olderCount > 0 ? top : 0,
+                                    side,
+                                    0,
+                                  ),
+                                  sliver: SliverList(
+                                    delegate: SliverChildBuilderDelegate(
+                                      (context, index) {
+                                        if (index < split)
+                                          return historyRow(
+                                            context,
+                                            split - 1 - index,
+                                          );
+                                        return TextButton(
+                                          key: ValueKey(
+                                            'management-history-older-$id',
+                                          ),
+                                          onPressed: _loadingOlder || _busy
+                                              ? null
+                                              : () => unawaited(_loadOlder()),
+                                          child: ManagementText(
+                                            _loadingOlder
+                                                ? 'Loading earlier messages…'
+                                                : 'Load earlier messages',
+                                          ),
+                                        );
+                                      },
+                                      childCount: olderCount,
+                                      findChildIndexCallback: (key) {
+                                        if (key ==
+                                            ValueKey(
+                                              'management-history-older-$id',
+                                            ))
+                                          return earlier ? split : null;
+                                        final index = key is ValueKey<String>
+                                            ? historyIndices[key.value]
+                                            : null;
+                                        return index != null && index < split
+                                            ? split - 1 - index
+                                            : null;
+                                      },
+                                    ),
+                                  ),
+                                ),
+                                SliverPadding(
+                                  key: centerKey,
+                                  padding: EdgeInsets.fromLTRB(
+                                    12,
+                                    olderCount > 0 ? 0 : top,
+                                    side,
+                                    _single ? 32 : 24,
+                                  ),
+                                  sliver: SliverList(
+                                    delegate: SliverChildBuilderDelegate(
+                                      (context, index) =>
+                                          historyRow(context, split + index),
+                                      childCount:
+                                          historyRows.length -
+                                          split +
+                                          reviewWidgets.length,
+                                      findChildIndexCallback: (key) {
+                                        final index = key is ValueKey<String>
+                                            ? historyIndices[key.value]
+                                            : null;
+                                        return index != null && index >= split
+                                            ? index - split
+                                            : reviewIndices[key];
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          // Lines run out under the composer instead of being cut.
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            height: 24,
+                            child: IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.bottomCenter,
+                                    end: Alignment.topCenter,
+                                    colors: [
+                                      Theme.of(context).colorScheme.surface,
+                                      Theme.of(context).colorScheme.surface
+                                          .withValues(alpha: 0),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (_single) ...[
+                            if (widget.platform.identity case final identity?
+                                when identity.home)
+                              Positioned(
+                                top: 8,
+                                left: 72,
+                                right: 72,
+                                child: Center(
+                                  child: ManagementChatPill(identity: identity),
+                                ),
+                              ),
+                            Positioned(
+                              top: 8,
+                              right: 8,
+                              child: DecoratedBox(
+                                // Messages pass below it.
+                                decoration: BoxDecoration(
+                                  color: Theme.of(context).colorScheme.surface,
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: statusControls,
+                              ),
+                            ),
+                          ],
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 12,
+                            child: Center(
+                              child: ValueListenableBuilder(
+                                valueListenable: _showJump,
+                                builder: (context, shown, _) => shown
+                                    ? IconButton.filledTonal(
+                                        tooltip: managementText(
+                                          context,
+                                          'Jump to latest message',
+                                        ),
+                                        onPressed: _jumpToLatest,
+                                        iconSize: 16,
+                                        style: IconButton.styleFrom(
+                                          fixedSize: const Size.square(32),
+                                          minimumSize: const Size.square(32),
+                                          padding: EdgeInsets.zero,
+                                          side: BorderSide(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .outline,
+                                          ),
+                                        ),
+                                        icon: const Icon(Icons.arrow_downward),
+                                      )
+                                    : const SizedBox.shrink(),
+                              ),
+                            ),
+                          ),
+                          if (railShown)
+                            Positioned(
+                              right: 10,
+                              top: 56,
+                              bottom: 56,
+                              child: Center(
+                                child: ManagementMessageRail(
+                                  items: rail,
+                                  current: _railCurrent,
+                                  onJump: _showMessage,
+                                ),
+                              ),
+                            ),
+                          if (_finding)
+                            Positioned(
+                              right: _single ? 48 : 12,
+                              top: 8,
+                              child: ManagementFindBar(
+                                controller: _find,
+                                focusNode: _findFocus,
+                                count: matches.length,
+                                current: _found == null
+                                    ? null
+                                    : matches
+                                          .indexOf(_found!)
+                                          .clamp(0, matches.length),
+                                loading:
+                                    _findingEarlier &&
+                                    _find.text.trim().isNotEmpty,
+                                onStep: _stepFind,
+                                onClose: _closeFind,
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ),
+              if (scope != null && waitingActions.isNotEmpty)
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: pane.maxHeight / 2),
+                  child: SingleChildScrollView(
+                    primary: false,
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                    child: ManagementColumn(
+                      child: Column(
+                        children: [
+                          for (final receipt in waitingActions)
+                            _reviewCard(receipt, scope),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              if (permissionCard != null && !asks)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                  child: ManagementColumn(child: permissionCard),
+                ),
+              ListenableBuilder(
+                listenable: Listenable.merge([_suggestions, _draftFocus]),
+                builder: (context, _) =>
+                    _suggestions.items.isEmpty ||
+                        (!_draftFocus.hasFocus && !_mobile)
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                        child: ManagementColumn(
+                          child: TextFieldTapRegion(
+                            child: ManagementSuggestionList(
+                              items: _suggestions.items,
+                              selected: _suggestions.selected,
+                              onChosen: _choose,
+                              touch: _mobile,
+                            ),
+                          ),
+                        ),
+                      ),
+              ),
+              if (tray.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                  child: ManagementColumn(
+                    child: ManagementTray(sections: tray),
+                  ),
+                ),
+              if (asks)
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: pane.maxHeight * 0.6),
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      12,
+                      tray.isEmpty ? 4 : 0,
+                      12,
+                      12,
+                    ),
+                    child: ManagementColumn(child: permissionCard),
+                  ),
                 )
               else
-                IconButton(
-                  tooltip: managementText(context, 'Send'),
-                  onPressed: _canSubmitDraft ? _submitDraft : null,
-                  icon: const Icon(Icons.send),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    12,
+                    tray.isEmpty ? 4 : 0,
+                    12,
+                    12,
+                  ),
+                  child: ManagementColumn(
+                    child: _composer(
+                      Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: Theme.of(context).colorScheme.outline,
+                          ),
+                        ),
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (_editing != null)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    8,
+                                    2,
+                                    2,
+                                    0,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: ManagementText(
+                                          'Sending replaces this message and removes everything after it. Changed files stay as they are.',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall,
+                                        ),
+                                      ),
+                                      TextButton(
+                                        onPressed: _busy ? null : _stopEditing,
+                                        child: const ManagementText(
+                                          'Cancel Edit',
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              if (_attached.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    6,
+                                    6,
+                                    6,
+                                    0,
+                                  ),
+                                  child: ManagementAttachmentChips(
+                                    items: _attached,
+                                    localFiles: !_mobile,
+                                    picturesAsLinks:
+                                        _status['imagesSupported'] == false,
+                                    onRemove: (item) => setState(
+                                      () => _memory.saveAttachments(id, [
+                                        for (final kept in _attached)
+                                          if (!identical(kept, item)) kept,
+                                      ]),
+                                    ),
+                                  ),
+                                ),
+                              _draftField(id, archived),
+                              if (_configPending ||
+                                  _status['configChangeError'] is String)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    8,
+                                    0,
+                                    8,
+                                    4,
+                                  ),
+                                  child: ManagementText(
+                                    _configPending
+                                        ? 'Changing model settings…'
+                                        : _status['configChangeError']
+                                              as String,
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurfaceVariant,
+                                        ),
+                                  ),
+                                ),
+                              _composerFooter(scope, archived),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
             ],
           ),
         ),
-        _modelSelectors(scope, archived),
-      ],
+      ),
     );
   }
+
+  Widget _draftField(String id, bool archived) => Focus(
+    canRequestFocus: false,
+    onKeyEvent: (_, event) {
+      final keyboard = HardwareKeyboard.instance;
+      if (_mobile ||
+          keyboard.isShiftPressed ||
+          (_draft.value.composing.isValid &&
+              !_draft.value.composing.isCollapsed)) {
+        return KeyEventResult.ignored;
+      }
+      final key = event.logicalKey;
+      if (keyboard.isControlPressed ||
+          keyboard.isAltPressed ||
+          keyboard.isMetaPressed) {
+        if (key != LogicalKeyboardKey.enter) return KeyEventResult.ignored;
+        if (event is KeyDownEvent) {
+          keyboard.isAltPressed ? _newLine() : _interruptAndSend();
+        }
+        return KeyEventResult.handled;
+      }
+      if (_suggestions.items.isNotEmpty && event is! KeyUpEvent) {
+        switch (key) {
+          case LogicalKeyboardKey.arrowUp:
+            _suggestions.move(-1);
+            return KeyEventResult.handled;
+          case LogicalKeyboardKey.arrowDown:
+            _suggestions.move(1);
+            return KeyEventResult.handled;
+          case LogicalKeyboardKey.escape:
+            _suggestions.dismiss();
+            return KeyEventResult.handled;
+          case LogicalKeyboardKey.enter || LogicalKeyboardKey.tab
+              when key == LogicalKeyboardKey.tab ||
+                  !_suggestions.completes(_draft.value):
+            _choose(_suggestions.items[_suggestions.selected]);
+            return KeyEventResult.handled;
+        }
+      }
+      if (_editing != null &&
+          event is KeyDownEvent &&
+          key == LogicalKeyboardKey.escape) {
+        if (!_busy) _stopEditing();
+        return KeyEventResult.handled;
+      }
+      if (event is KeyDownEvent &&
+          key == LogicalKeyboardKey.escape &&
+          _cancelTurn != null) {
+        _cancelTurn!();
+        return KeyEventResult.handled;
+      }
+      if (event is! KeyUpEvent && key == LogicalKeyboardKey.arrowUp) {
+        return _recall(-1);
+      }
+      if (event is! KeyUpEvent && key == LogicalKeyboardKey.arrowDown) {
+        return _recall(1);
+      }
+      if (key != LogicalKeyboardKey.enter) return KeyEventResult.ignored;
+      if (event is KeyDownEvent) _submitDraft();
+      return KeyEventResult.handled;
+    },
+    child: Actions(
+      actions: {
+        if (widget.platform.pastedFiles case final files?
+            when _view['chatVersion'] == 1)
+          PasteTextIntent: _PasteFilesAction(files, attach),
+      },
+      child: TextField(
+        key: ValueKey('management-agent-input-$id'),
+        focusNode: _draftFocus,
+        controller: _draft,
+        minLines: 2,
+        maxLines: _mobile ? 8 : 14,
+        style: managementBody(context),
+        enabled:
+            !archived &&
+            (!_mobile || widget.mobileAccess!['canControl'] == true),
+        decoration: InputDecoration(
+          hintText: managementText(
+            context,
+            _phase == 'cancelling'
+                ? 'Queue a message to run after the stop'
+                : widget.platform.findFiles == null
+                ? 'Ask anything, / for commands'
+                : _single
+                ? 'Ask anything, @ or /'
+                : 'Ask anything, @ to mention files, / for commands',
+          ),
+          filled: false,
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          disabledBorder: InputBorder.none,
+          contentPadding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+          isDense: true,
+        ),
+      ),
+    ),
+  );
+
+  bool get _canSendNow =>
+      _editing == null &&
+      _canControl &&
+      !_busy &&
+      _fresh &&
+      _phase != 'cancelling';
+
+  /// Stops the running turn. Null when there is nothing to stop.
+  VoidCallback? get _cancelTurn {
+    final scope = _scope;
+    final turn = _turn;
+    if ((_phase != 'running' && _phase != 'queued') ||
+        _busy ||
+        !_fresh ||
+        !_canControl ||
+        scope == null ||
+        turn == null) {
+      return null;
+    }
+    return () => unawaited(
+      _run(() async {
+        await widget.client.cancel(scope, turn);
+      }),
+    );
+  }
+
+  void _newLine() => edit((draft) {
+    final selection = draft.selection.isValid
+        ? draft.selection
+        : TextSelection.collapsed(offset: draft.text.length);
+    return TextEditingValue(
+      text: draft.text.replaceRange(selection.start, selection.end, '\n'),
+      selection: TextSelection.collapsed(offset: selection.start + 1),
+    );
+  });
+
+  /// Sends what is written before the running turn is over. With an empty
+  /// composer it is the first message that waits.
+  void _interruptAndSend() {
+    final id = _sessionId;
+    if (id == null || !_working) return _submitDraft();
+    if (!_canSendNow) return;
+    final queue = _memory.queue(id);
+    final waiting = queue.items.length;
+    if (_draft.text.trim().isEmpty && _attached.isEmpty) {
+      if (waiting > 0) _sendNow(id, 0);
+      return;
+    }
+    _submitDraft();
+    if (queue.items.length > waiting) _sendNow(id, waiting);
+  }
+
+  /// One round button: Send, or Stop while a turn runs and nothing is written.
+  Widget _primaryAction(ManagementScope? scope) => ListenableBuilder(
+    listenable: _draft,
+    builder: (context, _) {
+      final empty = _draft.text.trim().isEmpty && _attached.isEmpty;
+      final stop = empty && (_phase == 'running' || _phase == 'queued');
+      final size = _mobile ? 40.0 : 32.0;
+      final colors = Theme.of(context).colorScheme;
+      return IconButton.filled(
+        tooltip: stop
+            ? managementText(context, 'Cancel turn')
+            : _working && !_mobile
+            ? managementText(
+                context,
+                'Queue Message ({shortcut} to interrupt and send)',
+                {
+                  'shortcut': defaultTargetPlatform == TargetPlatform.macOS
+                      ? '⌘ Enter'
+                      : 'Ctrl+Enter',
+                },
+              )
+            : managementText(context, 'Send'),
+        style: IconButton.styleFrom(
+          fixedSize: Size.square(size),
+          minimumSize: Size.square(size),
+          padding: EdgeInsets.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          backgroundColor: colors.onSurface,
+          foregroundColor: colors.surface,
+        ),
+        iconSize: 16,
+        onPressed: stop
+            ? _cancelTurn
+            : !empty &&
+                  (_canSubmitDraft || (_editing == null && _canQueueDraft))
+            ? _submitDraft
+            : null,
+        icon: Icon(stop ? Icons.stop : Icons.arrow_upward),
+      );
+    },
+  );
 
   @override
   Widget build(BuildContext context) {
     return Material(
       color: Theme.of(context).colorScheme.surface,
-      elevation: 12,
-      borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
+      elevation: _single ? 0 : 12,
+      borderRadius: _single ? null : BorderRadius.circular(12),
+      clipBehavior: _single ? Clip.none : Clip.antiAlias,
       child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 10, right: 2, top: 4),
-            child: Row(
-              children: [
-                const Icon(Icons.smart_toy_outlined, size: 18),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Tooltip(
-                    message: managementText(context, 'Management Agent'),
-                    child: ManagementText(
-                      'Management Agent',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium,
+          if (!_single)
+            Padding(
+              padding: const EdgeInsets.only(left: 10, right: 2, top: 4),
+              child: Row(
+                children: [
+                  Icon(
+                    _mobile ? Icons.support_agent : Icons.smart_toy_outlined,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Tooltip(
+                      message: managementText(context, 'Management Agent'),
+                      child: ManagementText(
+                        'Management Agent',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
                     ),
                   ),
-                ),
-                IconButton(
-                  tooltip: managementText(context, 'Refresh'),
-                  onPressed: _busy
-                      ? null
-                      : () {
-                          _listDirty = true;
-                          _lastHistory = null;
-                          unawaited(_refresh());
-                        },
-                  icon: const Icon(Icons.refresh, size: 18),
-                ),
-                if (!_mobile)
                   IconButton(
-                    tooltip: managementText(context, 'Settings'),
+                    tooltip: managementText(context, 'Refresh'),
                     onPressed: _busy
                         ? null
                         : () {
-                            _rememberScroll();
-                            _restoreOffset = true;
-                            setState(() {
-                              _settings = !_settings;
-                              _showReceiptArchive = false;
-                            });
-                            _probeEpoch++;
-                            _probeTimer?.cancel();
-                            if (_settings)
-                              unawaited(_run(_loadPreferences));
-                            else
-                              _restoreScroll();
+                            _listDirty = true;
+                            _lastHistory = null;
+                            unawaited(_refresh());
                           },
-                    icon: const Icon(Icons.settings_outlined, size: 18),
+                    icon: const Icon(Icons.refresh, size: 18),
                   ),
-                if (widget.onToggleSize != null)
+                  if (!_mobile)
+                    IconButton(
+                      tooltip: managementText(context, 'Settings'),
+                      onPressed: _busy
+                          ? null
+                          : () {
+                              _rememberScroll();
+                              _restoreOffset = true;
+                              setState(() {
+                                _settings = !_settings;
+                                _showReceiptArchive = false;
+                              });
+                              _probeEpoch++;
+                              _probeTimer?.cancel();
+                              if (_settings)
+                                unawaited(_run(_loadPreferences));
+                              else
+                                _restoreScroll();
+                            },
+                      icon: const Icon(Icons.settings_outlined, size: 18),
+                    ),
+                  if (widget.onToggleSize != null)
+                    IconButton(
+                      tooltip: managementText(
+                        context,
+                        widget.expanded ? 'Compact panel' : 'Expand panel',
+                      ),
+                      onPressed: widget.onToggleSize,
+                      icon: Icon(
+                        widget.expanded
+                            ? Icons.fullscreen_exit
+                            : Icons.fullscreen,
+                        size: 18,
+                      ),
+                    ),
                   IconButton(
-                    tooltip: managementText(
-                      context,
-                      widget.expanded ? 'Compact panel' : 'Expand panel',
-                    ),
-                    onPressed: widget.onToggleSize,
-                    icon: Icon(
-                      widget.expanded
-                          ? Icons.fullscreen_exit
-                          : Icons.fullscreen,
-                      size: 18,
-                    ),
+                    tooltip: managementText(context, 'Collapse'),
+                    onPressed: widget.onClose,
+                    icon: const Icon(Icons.close, size: 18),
                   ),
-                IconButton(
-                  tooltip: managementText(context, 'Collapse'),
-                  onPressed: widget.onClose,
-                  icon: const Icon(Icons.close, size: 18),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
           if (_mobile && !_canRead)
             const Padding(
               padding: EdgeInsets.all(6),
@@ -3690,7 +5116,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
               padding: EdgeInsets.all(6),
               child: ManagementText('Read-only access'),
             ),
-          if (_busy) const LinearProgressIndicator(minHeight: 2),
+          if (_busy &&
+              (_sessionId == null || _memory.outgoing(_sessionId!) == null))
+            const LinearProgressIndicator(minHeight: 2),
           if (_error != null)
             Padding(
               padding: const EdgeInsets.all(6),
@@ -3707,15 +5135,27 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
-          if (_memory.pendingCreate != null)
+          if (!_single && _memory.pendingCreate != null)
             const Padding(
               padding: EdgeInsets.all(6),
               child: ManagementText(
                 'Session creation is pending. Retry using the same session ID.',
               ),
             ),
-          const Divider(height: 1),
-          if (_settings)
+          if (!_single) const Divider(height: 1),
+          if (_gone)
+            const Expanded(
+              child: Center(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: ManagementText(
+                    'This chat was archived or removed, so it cannot be shown here. Archived chats are listed in Management Agent.',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            )
+          else if (_settings)
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(12),
@@ -3737,6 +5177,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                   }
                   final inlineSessionSelector =
                       !_mobile &&
+                      !_single &&
                       constraints.maxWidth >= 360 &&
                       MediaQuery.textScalerOf(context).scale(14) <= 16 &&
                       !_showSessions &&
@@ -3745,7 +5186,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                       _cache != null;
                   return Column(
                     children: [
-                      if (!inlineSessionSelector) _sessionSelector(),
+                      if (!inlineSessionSelector && !_single)
+                        _sessionSelector(),
                       Expanded(
                         child: _showSessions
                             ? _sidebar(compact: true)

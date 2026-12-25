@@ -31,6 +31,7 @@ pub fn hook_event_closes_session(event: &AgentHookEvent) -> bool {
             | ("grok", "SessionEnd")
             | ("devin", "SessionEnd")
             | ("fx", "SessionEnd")
+            | ("vibe", "session_end")
     )
 }
 
@@ -172,6 +173,15 @@ fn normalize_grok(event: &AgentHookEvent, name: &str) -> Option<AgentPresenceSta
     }
 }
 
+fn normalize_vibe_notification(event: &AgentHookEvent) -> Option<AgentPresenceState> {
+    match event.payload["notification_type"].as_str()? {
+        "approval_requested" | "question_asked" => Some(AgentPresenceState::Waiting),
+        // The host sends `turn_interrupted` itself, see `vibe_title_interrupt`.
+        "turn_failed" | "turn_interrupted" => Some(AgentPresenceState::Done),
+        _ => None,
+    }
+}
+
 fn normalized_event_name(event: &AgentHookEvent) -> Option<String> {
     let raw = event.event_name.clone().or_else(|| {
         first_string(
@@ -258,6 +268,9 @@ fn assistant_message(event: &AgentHookEvent, name: &str) -> Option<String> {
     if event.agent_type == "cursor" && name == "afterAgentResponse" {
         return first_string(&event.payload, &["text"]);
     }
+    if event.agent_type == "vibe" && name == "post_agent" {
+        return first_string(&event.payload, &["response_text"]);
+    }
     if event.agent_type == "amp" && name == "agent.end" {
         return last_assistant_message(&event.payload);
     }
@@ -308,6 +321,7 @@ fn starts_new_turn(event: &AgentHookEvent, name: &str) -> bool {
             | ("devin", "SessionStart")
             | ("devin", "UserPromptSubmit")
             | ("fx", "Working")
+            | ("vibe", "pre_agent")
     )
 }
 
@@ -397,6 +411,7 @@ fn interrupted(event: &AgentHookEvent, name: &str, state: AgentPresenceState) ->
         || name == "Interrupt"
         || name == "StopCancelled"
         || agy_stop_user_canceled(event, name)
+        || (event.agent_type == "vibe" && name == "notification")
         || name.contains("Failure");
     interrupted.then_some(true)
 }

@@ -23,6 +23,7 @@ void main() {
           AgentType.grok: AgentPromptDelivery.positionalAfterTerminator,
           AgentType.devin: AgentPromptDelivery.positionalAfterTerminator,
           AgentType.fx: AgentPromptDelivery.terminalAfterReady,
+          AgentType.vibe: AgentPromptDelivery.positionalAfterTerminator,
         },
       );
     });

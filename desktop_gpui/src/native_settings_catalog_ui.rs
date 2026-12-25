@@ -1,26 +1,28 @@
 //! Classic Settings catalog presentation on the GPUI Kit workbench.
-//! Only reviewed, Host-backed rows are interactive. Most rows remain
-//! read-only; operational Agent Hook toggles use the versioned Native CLI
-//! bridge, never direct RuntimeStore access or speculative local writes.
+//! Only reviewed, Host-backed rows are interactive. Agent Hook toggles use
+//! the versioned Native CLI bridge, never direct RuntimeStore access or
+//! speculative local writes.
 use super::*;
+use crate::native_settings_row::*;
 use alera_gpui_desktop::native_i18n::{tr, UiLocale};
 use alera_gpui_desktop::settings_menu_catalog::{
     agent_hook_row_id, matching_font_suggestions, settings_operational_action,
-    settings_support_counts, shared_setting_row_path, PreviewRow, SettingsOperationalAction,
-    SettingsSection, SettingsSupportCounts, APP_LANGUAGE_CHOICES, EDITOR_SYNTAX_THEME_CHOICES,
-    TERMINAL_THEME_CHOICES,
+    shared_setting_row_path, PreviewRow, SettingsOperationalAction, SettingsSection,
+    APP_LANGUAGE_CHOICES, EDITOR_SYNTAX_THEME_CHOICES, TERMINAL_THEME_CHOICES,
 };
-use gpui_kit::component::switch::Switch;
 
 #[path = "native_settings_catalog_select_widget.rs"]
 mod native_settings_catalog_select_widget;
 use native_settings_catalog_select_widget::NativeSettingsSelect;
 #[path = "native_settings_catalog_project_preview.rs"]
 mod native_settings_catalog_project_preview;
+#[path = "native_settings_color_field.rs"]
+mod native_settings_color_field;
+use native_settings_color_field::SettingColorField;
 
 /// Fail-closed Host state for catalog rows backed by the shared Rust
 /// snapshot. Until the first snapshot installs, a row may only report that
-/// the Host is still loading or unreachable — never imply a saved value.
+/// the Host is still loading or unreachable; never imply a saved value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CatalogHostState {
     /// First snapshot fetch is in flight or has not reported yet.
@@ -62,62 +64,39 @@ fn catalog_host_state(migrated: bool, has_error: bool, refreshing: bool) -> Cata
 }
 
 /// An unsupported preview must never impersonate an interactive setting.
-fn render_unavailable_row(
-    row: &PreviewRow,
-    row_index: usize,
-    locale: UiLocale,
-) -> gpui::AnyElement {
-    div()
-        .id(("native-setting-preview-row", row_index))
-        .px_4()
-        .py_3()
-        .flex()
-        .items_center()
-        .gap_4()
-        .border_b_1()
-        .border_color(rgb(BORDER))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(rgb(TEXT))
-                        .child(tr(locale, row.title)),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .child(tr(locale, row.detail)),
-                ),
-        )
-        .child(
-            div()
-                .text_xs()
-                .text_color(rgb(MUTED))
-                .child(tr(locale, "Not available in GPUI yet")),
-        )
-        .into_any_element()
+fn render_unavailable_row(row: &PreviewRow, locale: UiLocale) -> gpui::AnyElement {
+    setting_row(
+        tr(locale, row.title),
+        tr(locale, row.detail),
+        CONTROL_WIDTH,
+        setting_note(tr(locale, "Not available in GPUI yet")),
+    )
+    .into_any_element()
 }
 
-/// All counts remain numeric; labels reflect the persisted Host language.
-fn settings_support_summary(locale: UiLocale, counts: SettingsSupportCounts) -> String {
-    format!(
-        "{}: {} · {}: {} · {}: {} · {}: {}",
-        tr(locale, "Editable"),
-        counts.editable,
-        tr(locale, "Actions"),
-        counts.actions,
-        tr(locale, "Read-only"),
-        counts.read_only,
-        tr(locale, "Not available"),
-        counts.unavailable,
-    )
+/// Dictation engines this platform can use, in Classic's order.
+fn dictation_engine_choices() -> Vec<(&'static str, &'static str)> {
+    let mut choices = vec![
+        ("localWhisper", "Local Whisper"),
+        ("codexSubscription", "Codex Subscription (Experimental)"),
+        ("openAiCompatible", "OpenAI-Compatible API"),
+    ];
+    if cfg!(target_os = "macos") {
+        choices.push(("systemOnDevice", "System On-Device"));
+    } else if cfg!(windows) {
+        choices.push(("systemRecognition", "System Recognition"));
+    }
+    choices
+}
+
+fn dictation_engine_description(engine: &str) -> &'static str {
+    match engine {
+        "codexSubscription" => "Use the experimental Codex app-server realtime API with your Codex subscription.",
+        "openAiCompatible" => "Send recordings to an OpenAI-compatible audio transcription endpoint.",
+        "systemOnDevice" => "Use the platform recognizer only when it guarantees offline processing.",
+        "systemRecognition" => "Use the platform speech service, which may process audio online.",
+        _ => "Record locally and transcribe with the selected Whisper model.",
+    }
 }
 
 impl Workbench {
@@ -129,242 +108,63 @@ impl Workbench {
         )
     }
 
-    /// Pending label for Host-backed rows before the shared snapshot
-    /// installs: loading vs unreachable Host, in the same row chrome as
-    /// unsupported catalog previews.
+    /// Saved values are installed and the Host answers. A refresh or save in
+    /// progress keeps the rows visible and only disables their controls.
+    fn shared_rows_loaded(&self) -> bool {
+        self.settings_native_profile_migrated && self.settings_shared_error.is_none()
+    }
+
+    fn shared_rows_editable(&self) -> bool {
+        self.shared_catalog_state() == CatalogHostState::Ready
+    }
+
+    /// Row without a value yet: still loading, or the Host is unreachable.
     fn render_host_state_row(&self, row: &PreviewRow) -> gpui::AnyElement {
         let locale = self.settings_menu_locale;
-        let status = match self.shared_catalog_state() {
-            CatalogHostState::Unavailable => tr(locale, "Rust Host settings unavailable"),
-            _ => tr(locale, "Loading Rust Host settings"),
-        };
-        div()
-            .p_3()
-            .bg(rgb(PANEL))
-            .flex()
-            .items_center()
-            .gap_4()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(TEXT))
-                            .child(tr(locale, row.title)),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .child(tr(locale, row.detail)),
-                    ),
-            )
-            .child(div().text_xs().text_color(rgb(MUTED)).child(status))
-            .into_any_element()
-    }
-
-    fn render_native_scrollback_setting(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let current = self.native_settings.terminal_scrollback_lines;
-        let busy = self.native_scrollback_busy;
-        const OPTIONS: [u64; 9] = [
-            100, 500, 1_000, 5_000, 10_000, 20_000, 50_000, 100_000, 200_000,
-        ];
-        let status = if self.native_scrollback_status.is_empty() {
-            "Shift+PageUp / Shift+PageDown scrolls the Native VT history. Full-screen TUIs keep their own keys."
+        let status = if self.settings_shared_error.is_some() {
+            tr(locale, "Settings unavailable")
         } else {
-            &self.native_scrollback_status
+            tr(locale, "Loading...")
         };
-        div()
-            .rounded_lg()
-            .bg(rgb(PANEL))
-            .p_3()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(rgb(TEXT))
-                    .child(format!("Scrollback Lines · {current}")),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child("Native Alacritty history retained per terminal. Classic's setting is independent; the Host byte buffer can impose a shorter restore window."),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .children(OPTIONS.into_iter().enumerate().map(|(index, next)| {
-                        native_components::choice_button(
-                            ("native-scrollback-choice", index), next.to_string(), current == next, !busy,
-                        )
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                if !view.native_scrollback_busy {
-                                    view.change_native_scrollback_lines(next, cx);
-                                }
-                            }))
-                    })),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        native_components::action_button(
-                            "native-scrollback-minus-100", "-100", false, false
-                        ).disabled(busy || current <= 100).on_click(cx.listener(|view, _, _, cx| {
-                            let next = view.native_settings.terminal_scrollback_lines.saturating_sub(100).max(100);
-                            view.change_native_scrollback_lines(next, cx);
-                        })),
-                    )
-                    .child(
-                        native_components::action_button(
-                            "native-scrollback-plus-100", "+100", false, false
-                        ).disabled(busy || current >= 200_000).on_click(cx.listener(|view, _, _, cx| {
-                            let next = (view.native_settings.terminal_scrollback_lines + 100).min(200_000);
-                            view.change_native_scrollback_lines(next, cx);
-                        })),
-                    )
-                    .child(div().text_xs().text_color(rgb(MUTED))
-                        .child("Fine adjustment · 100 lines per step")),
-            )
-            .child(div().text_xs().text_color(rgb(MUTED)).child(if busy {
-                "Saving setting and updating open terminal screens…".to_owned()
-            } else {
-                status.to_owned()
-            }))
-            .into_any_element()
+        setting_row(
+            tr(locale, row.title),
+            tr(locale, row.detail),
+            CONTROL_WIDTH,
+            setting_note(status),
+        )
+        .into_any_element()
     }
 
-    fn render_project_management_setting(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        div()
-            .p_3()
-            .bg(rgb(PANEL))
-            .flex()
-            .items_center()
-            .justify_between()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_sm()
-                            .child(tr(self.settings_menu_locale, "Projects")),
-                    )
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(tr(
-                        self.settings_menu_locale,
-                        "Open the existing native project and worktree manager.",
-                    ))),
-            )
-            .child(
-                native_components::action_button(
-                    "native-settings-open-projects",
-                    tr(self.settings_menu_locale, "Manage Projects"),
-                    false,
-                    false,
-                )
-                .on_click(cx.listener(|view, _, window, cx| {
-                    view.show_project_management = true;
-                    view.dismiss_native_settings(window, cx);
-                })),
-            )
-            .into_any_element()
-    }
-
-    /// The Quotas section already has a real Host-backed provider overview
-    /// in the status bar. Do not leave its Settings entry as a fake action.
-    fn render_provider_quotas_setting(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        div()
-            .p_3()
-            .bg(rgb(PANEL))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(div().text_sm().child(tr(self.settings_menu_locale, "Provider Quotas")))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(
-                        tr(self.settings_menu_locale, "Open the existing provider/account quota overview and refresh from Runtime Host."),
-                    ))
-                    .children(self.render_quota_settings_pin_rows(cx)),
-            )
-            .child(
-                native_components::action_button(
-                    "native-settings-provider-quotas",
-                    tr(self.settings_menu_locale, "Open Quota Overview"),
-                    false,
-                    false,
-                )
-                .on_click(cx.listener(|view, _, window, cx| {
-                    view.dismiss_native_settings(window, cx);
-                    view.quota_hover_target = None;
-                    view.quota_popover_account = None;
-                    view.quota_usage_open = false;
-                    view.quota_usage_profiles.close();
-                    view.quota_popover_open = true;
-                    view.refresh_agent_quotas(true, None, cx);
-                    cx.notify();
-                })),
-            )
-            .into_any_element()
-    }
-
-    /// The Host Agent Profiles manager already renders below the catalog.
-    /// Replace the misleading 'not available' preview with an operational
-    /// refresh action; never duplicate profile editing or credential handling.
-    fn render_host_agent_profiles_setting(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        div()
-            .p_3()
-            .bg(rgb(PANEL))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .child(
-                div().flex().flex_col().gap_1()
-                    .child(div().text_sm().text_color(rgb(TEXT)).child("Host Agent Profiles"))
-                    .child(
-                        div().text_xs().text_color(rgb(MUTED))
-                            .child("Create, edit, select, and remove Host profiles using the connected manager below."),
-                    ),
-            )
-            .child(
-                native_components::action_button(
-                    "native-settings-profiles-refresh",
-                    if self.agent_profiles_loading { "Loading…" } else { "Refresh Profiles" },
-                    false,
-                    false,
-                )
-                .on_click(cx.listener(|view, _, _, cx| {
-                    if !view.agent_profiles_loading {
-                        view.refresh_agent_profiles(cx);
-                    }
-                })),
-            )
-            .into_any_element()
+    fn render_native_scrollback_setting(
+        &self,
+        row: &PreviewRow,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        setting_row(
+            tr(locale, row.title),
+            tr(locale, row.detail),
+            CONTROL_WIDTH,
+            SettingIntegerField::new(
+                "terminal-scrollback-lines",
+                self.native_settings.terminal_scrollback_lines,
+                (100, 200_000, 100),
+                "",
+                !self.native_scrollback_busy && self.native_settings_store.is_some(),
+                owned_listener(cx, |view, next: u64, _, cx| {
+                    view.change_native_scrollback_lines(next, cx);
+                }),
+            ),
+        )
+        .when(!self.native_scrollback_status.is_empty(), |panel| {
+            panel.child(setting_note(tr(locale, &self.native_scrollback_status)))
+        })
+        .into_any_element()
     }
 
     fn render_settings_excluded_directories(
         &self,
+        row: &PreviewRow,
         items: &[serde_json::Value],
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -373,18 +173,13 @@ impl Workbench {
             .iter()
             .filter_map(|value| value.as_str().map(str::to_owned))
             .collect::<Vec<_>>();
-        let count = names.len();
+        let locale = self.settings_menu_locale;
         div()
-            .rounded_lg()
-            .bg(rgb(PANEL))
-            .p_3()
+            .p_4()
             .flex()
             .flex_col()
             .gap_3()
-            .child(div().text_sm().child(tr(self.settings_menu_locale, "Excluded Directories")))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(
-                tr(self.settings_menu_locale, "Ctrl+P excludes matching directory names regardless of Git ignored visibility. Explorer search is unchanged."),
-            ))
+            .child(setting_text(tr(locale, row.title), tr(locale, row.detail)))
             .child(
                 div().flex().flex_wrap().gap_2()
                     .children(names.iter().cloned().enumerate().map(|(index, name)| {
@@ -395,7 +190,7 @@ impl Workbench {
                             ("quick-open-exclusion-remove", index),
                             format!("{name}  ×"),
                             self.shared_catalog_state() == CatalogHostState::Ready,
-                        ).tooltip(format!("Remove {name} from excluded directories"))
+                        ).tooltip(format!("{} {name}", tr(locale, "Remove")))
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 view.change_shared_desktop_setting(
                                     PATH, serde_json::json!(next), cx,
@@ -444,8 +239,6 @@ impl Workbench {
                         );
                     }))),
             )
-            .child(div().text_xs().text_color(rgb(MUTED))
-                .child(format!("{count} excluded directory names · .git, .hg and .svn remain protected")))
             .into_any_element()
     }
 
@@ -454,116 +247,86 @@ impl Workbench {
         section: &'static str,
         row: &PreviewRow,
     ) -> Option<gpui::AnyElement> {
-        // The confirmation preference is owner-controlled, but the current
-        // Native remove flows always require an explicit impact review.
-        // Classic also always confirms workspace removal, even for legacy false.
-        if section == "application" && matches!(row.title, "Confirm Project Removal" | "Confirm Workspace Removal") {
-            let project = row.title == "Confirm Project Removal";
-            let classic = if project && self.shared_catalog_state() == CatalogHostState::Ready {
-                self.native_settings.get("general.confirmProjectRemoval").and_then(|v|v.as_bool())
-            } else { None };
-            let detail = if project {
-                match classic {
-                    Some(true) => "Classic preference: On. GPUI requires impact preview and confirmation.",
-                    Some(false) => "Classic preference: Off. GPUI still requires impact preview and confirmation.",
-                    None => "Classic preference unavailable. GPUI requires impact preview and confirmation.",
-                }
-            } else {
-                "Classic and GPUI always confirm workspace removal, including when a legacy saved preference is off."
-            };
-            return Some(div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-                .child(div().flex().justify_between().gap_2()
-                    .child(div().text_sm().child(tr(self.settings_menu_locale,row.title)))
-                    .child(div().text_xs().child("Always required")))
-                .child(div().text_xs().text_color(rgb(MUTED)).child(detail))
-                .into_any_element());
+        // Removing a project or worktree here always shows its impact and
+        // asks first, so neither switch can be turned off from this app.
+        if section != "application"
+            || !matches!(row.title, "Confirm Project Removal" | "Confirm Workspace Removal")
+        {
+            return None;
         }
-        if self.shared_catalog_state() != CatalogHostState::Ready {
-            return match (section, row.title) {
-                (
-                    "application",
-                    "Confirm Project Removal"
-                    | "Confirm Workspace Removal"
-                    | "Auto-Archive After Inactivity",
-                ) => Some(self.render_host_state_row(row)),
-                _ => None,
-            };
-        }
-        let source = match (section, row.title) {
-            ("application", "Confirm Project Removal") => {
-                self.native_settings.get("general.confirmProjectRemoval")
-            }
-            ("application", "Confirm Workspace Removal") => {
-                self.native_settings.get("general.confirmWorkspaceRemoval")
-            }
-            ("application", "Auto-Archive After Inactivity") => self
-                .native_settings
-                .get("general.autoArchiveWorkspacesAfterDays"),
-            _ => None,
-        }?;
         let locale = self.settings_menu_locale;
-        let status = match source {
-            serde_json::Value::Bool(enabled) => {
-                tr(locale, if enabled { "Enabled" } else { "Disabled" })
-            }
-            serde_json::Value::Number(days) if row.title == "Auto-Archive After Inactivity" => {
-                format!("{days} {}", tr(locale, "days (0 disables)"))
-            }
-            value => value.to_string(),
-        };
-        Some(
-            div()
-                .p_3()
-                .bg(rgb(PANEL))
-                .flex()
-                .items_center()
-                .gap_3()
-                .justify_between()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(div().text_sm().child(tr(locale, row.title)))
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(MUTED))
-                                .child(tr(locale, row.detail)),
-                        ),
-                )
-                .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
-                    "{}: {status} · {}",
-                    tr(locale, "Rust Host"),
-                    tr(locale, "edit in Classic"),
-                )))
-                .into_any_element(),
+        let project = row.title == "Confirm Project Removal";
+        let checked = !project || !self.shared_rows_loaded()
+            || self.native_settings.get("general.confirmProjectRemoval")
+                .and_then(|value| value.as_bool()).unwrap_or(true);
+        Some(setting_switch_row(
+            format!("setting-{}", row.title),
+            tr(locale, row.title),
+            tr(locale, row.detail),
+            checked,
+            false,
+            |_, _, _| {},
         )
+        .when(project, |panel| {
+            panel.child(setting_note(tr(
+                locale,
+                "Alera Native always shows what will be removed and asks first.",
+            )))
+        })
+        .into_any_element())
     }
-    /// Classic setting rows keep their help text visible beside the working
-    /// control, not only in the search catalog.
-    fn render_described_shared_control(
+
+    fn render_shared_switch_row(
         &self,
         row: &PreviewRow,
-        control: gpui::AnyElement,
+        path: &'static str,
+        checked: bool,
+        cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        div()
-            .rounded_lg()
-            .bg(rgb(PANEL))
-            .flex()
-            .flex_col()
-            .child(control)
-            .child(
-                div()
-                    .px_3()
-                    .pb_3()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child(tr(self.settings_menu_locale, row.detail)),
-            )
-            .into_any_element()
+        let locale = self.settings_menu_locale;
+        setting_switch_row(
+            path,
+            tr(locale, row.title),
+            tr(locale, row.detail),
+            checked,
+            self.shared_rows_editable(),
+            cx.listener(move |view, checked: &bool, _, cx| {
+                view.change_native_setting(path, serde_json::json!(*checked), cx);
+            }),
+        )
+        .into_any_element()
+    }
+
+    /// Dropdown for a shared text setting with a short fixed choice list.
+    fn render_shared_dropdown_row(
+        &self,
+        row: &PreviewRow,
+        detail: &str,
+        path: &'static str,
+        selected: &str,
+        choices: &[(&'static str, &'static str)],
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        setting_row(
+            tr(locale, row.title),
+            tr(locale, detail),
+            CONTROL_WIDTH,
+            setting_dropdown(
+                format!("setting-{path}"),
+                selected,
+                choices.iter().map(|(value, label)| {
+                    ((*value).to_owned(), gpui::SharedString::from(tr(locale, label)))
+                }),
+                self.shared_rows_editable(),
+                cx.listener(move |view, value: &str, _, cx| {
+                    if view.shared_rows_editable() {
+                        view.change_shared_desktop_setting(path, serde_json::json!(value), cx);
+                    }
+                }),
+            ),
+        )
+        .into_any_element()
     }
 
     fn render_shared_selection_row(
@@ -588,19 +351,11 @@ impl Workbench {
             let editor_palette = (path == "editor.themeName")
                 .then(|| alera_gpui_desktop::editor_syntax_theme::palette_for_name(selected));
             return div()
-                .rounded_lg()
-                .bg(rgb(PANEL))
-                .p_3()
+                .p_4()
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(div().text_sm().child(tr(locale, row.title)))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .child(tr(locale, row.detail)),
-                )
+                .child(setting_text(tr(locale, row.title), tr(locale, row.detail)))
                 .child(NativeSettingsSelect::new(
                     cx.entity().downgrade(),
                     path,
@@ -726,119 +481,82 @@ impl Workbench {
                 .into_any_element();
         }
 
-        // Classic cursor-shape control is segmented; common font presets are
-        // offered without inventing a fixed font catalog for this device.
-        let options: &'static [(&'static str, &'static str)] = match path {
-            "terminal.toolbarCorner" => &[("topLeft","Top Left"),("topRight","Top Right"),("bottomLeft","Bottom Left"),("bottomRight","Bottom Right")],
-            "terminal.cursorShape" => &[
-                ("block", "Block"),
-                ("bar", "Bar"),
-                ("underline", "Underline"),
-            ],
-            "editor.externalEditor" => &[("zed", "Zed"), ("vscode", "Visual Studio Code")],
-            "aiDictation.transcriptionEngine" => &[
-                ("localWhisper", "Local Whisper"),
-                ("codexSubscription", "Codex subscription (remote)"),
-                ("openAiCompatible", "OpenAI-compatible (remote)"),
-                ("systemOnDevice", "System on-device"),
-                ("systemRecognition", "System recognition (may be online)"),
-            ],
-            "aiDictation.rewriteMode" => &[("off","Off"),("cleanUp","Clean Up"),("summarize","Summarize")],
-            "terminal.fontFamily" => &[
-                ("JetBrains Mono", "JetBrains Mono"),
-                ("Cascadia Code", "Cascadia Code"),
-                ("Consolas", "Consolas"),
-                ("Menlo", "Menlo"),
-            ],
-            _ => &[],
-        };
-        if matches!(path,"aiDictation.transcriptionEngine"|"aiDictation.rewriteMode") {
-            let expected=selected.to_owned();
-            let mut controls=div().flex().flex_wrap().gap_1();
-            for (index,(value,caption)) in options.iter().enumerate() {
-                let value=*value;
-                let expected=expected.clone();
-                let probe=match value {
-                    "localWhisper"=>"dictation-engine-whisper",
-                    "codexSubscription"=>"dictation-engine-codex",
-                    "openAiCompatible"=>"dictation-engine-openai",
-                    "systemOnDevice"=>"dictation-engine-on-device",
-                    "systemRecognition"=>"dictation-engine-system",
-                    "off"=>"dictation-processing-off",
-                    "cleanUp"=>"dictation-processing-cleanup",
-                    _=>"dictation-processing-summarize",
-                };
-                controls=controls.child(native_components::graph_review_action(probe,selected!=value,
-                    native_components::choice_button(format!("dictation-choice-{path}-{index}"),tr(locale,caption),selected==value,selected!=value)
-                        .on_click(cx.listener(move |view,_,_,cx| {
-                            if view.settings_section.as_deref()==Some("aiDictation") && view.shared_catalog_state()==CatalogHostState::Ready
-                                && view.settings_extra_values.get(path).and_then(serde_json::Value::as_str)==Some(expected.as_str()) {
-                                view.change_shared_desktop_setting(path,serde_json::json!(value),cx);
-                            }
-                        }))));
+        match path {
+            "terminal.toolbarCorner" => {
+                return self.render_shared_dropdown_row(row, row.detail, path, selected, &[
+                    ("topLeft", "Top Left"),
+                    ("topRight", "Top Right"),
+                    ("bottomLeft", "Bottom Left"),
+                    ("bottomRight", "Bottom Right"),
+                ], cx);
             }
-            return div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-                .child(div().text_sm().child(tr(locale,row.title)))
-                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,row.detail)))
-                .child(controls)
-                .child(div().text_xs().text_color(rgb(MUTED)).child("Shared preference only. Engine availability, microphone access and remote consent are checked separately before any recording."))
-                .into_any_element();
-        }
-        if path == "editor.externalEditor" {
-            return div()
-                .rounded_lg().bg(rgb(PANEL)).p_3().flex().flex_col().gap_2()
-                .child(div().text_sm().child(tr(locale, row.title)))
-                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, row.detail)))
-                .child(NativeSettingsSelect::new(
-                    cx.entity().downgrade(), path, tr(locale, row.title), "", selected,
-                    options.iter().map(|(value, caption)| (value.to_string(), gpui::SharedString::from(tr(locale, caption)))),
-                    false,
-                ))
-                .into_any_element();
-        }
-        if path == "terminal.cursorShape" {
-            return div()
-                .rounded_lg().bg(rgb(PANEL)).p_3().flex().flex_col().gap_2()
-                .child(div().text_sm().child(tr(locale, row.title)))
-                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, row.detail)))
-                .child(
+            "editor.externalEditor" => {
+                return self.render_shared_dropdown_row(row, row.detail, path, selected, &[
+                    ("zed", "Zed"),
+                    ("vscode", "Visual Studio Code"),
+                ], cx);
+            }
+            "aiDictation.transcriptionEngine" => {
+                return self.render_shared_dropdown_row(
+                    row, dictation_engine_description(selected), path, selected,
+                    &dictation_engine_choices(), cx,
+                );
+            }
+            "aiDictation.rewriteMode" => {
+                return self.render_shared_dropdown_row(row, row.detail, path, selected, &[
+                    ("off", "Off"),
+                    ("cleanUp", "Clean Up"),
+                    ("summarize", "Summarize"),
+                ], cx);
+            }
+            "terminal.cursorShape" => {
+                const SHAPES: [(&str, &str); 3] =
+                    [("block", "Block"), ("bar", "Bar"), ("underline", "Underline")];
+                let enabled = self.shared_rows_editable();
+                return setting_row(
+                    tr(locale, row.title),
+                    tr(locale, row.detail),
+                    CONTROL_WIDTH,
                     gpui_kit::component::button::ButtonGroup::new("native-terminal-cursor-shape")
                         .outline()
-                        .children(options.iter().enumerate().map(|(index, (value, caption))| {
+                        .children(SHAPES.iter().enumerate().map(|(index, (value, caption))| {
                             Button::new(("native-shared-choice", row_index * 32 + index))
                                 .label(tr(locale, caption))
                                 .selected(selected == *value)
+                                .disabled(!enabled)
                         }))
                         .on_click(cx.listener(move |view, selected: &Vec<usize>, _, cx| {
                             let [index] = selected.as_slice() else { return; };
-                            let Some((value, _)) = options.get(*index) else { return; };
-                            if view.shared_catalog_state() == CatalogHostState::Ready
+                            let Some((value, _)) = SHAPES.get(*index) else { return; };
+                            if view.shared_rows_editable()
                                 && view.settings_extra_values.get(path).and_then(serde_json::Value::as_str) != Some(*value)
                             {
                                 view.change_shared_desktop_setting(path, serde_json::json!(value), cx);
                             }
                         })),
                 )
-                .when(!options.iter().any(|(value, _)| *value == selected), |panel| {
-                    panel.child(div().text_xs().text_color(rgb(MUTED)).child(format!("Rust Host: {selected}")))
-                })
                 .into_any_element();
+            }
+            _ => {}
         }
+        // Common fonts stay one click away without inventing a fixed font
+        // catalog for this device.
+        let options: &'static [(&'static str, &'static str)] = if path == "terminal.fontFamily" {
+            &[
+                ("JetBrains Mono", "JetBrains Mono"),
+                ("Cascadia Code", "Cascadia Code"),
+                ("Consolas", "Consolas"),
+                ("Menlo", "Menlo"),
+            ]
+        } else {
+            &[]
+        };
         div()
-            .rounded_lg()
-            .bg(rgb(PANEL))
-            .p_3()
+            .p_4()
             .flex()
             .flex_col()
             .gap_2()
-            .child(div().text_sm().child(tr(locale, row.title)))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, row.detail)))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child(format!("Rust Host: {selected}")),
-            )
+            .child(setting_text(tr(locale, row.title), tr(locale, row.detail)))
             .children((path == "terminal.fontFamily").then(|| {
                 let suggestions = self
                     .settings_terminal_fonts
@@ -1003,193 +721,118 @@ impl Workbench {
         let Some(snapshot) = self.agent_hook_switches.as_ref() else {
             return self.render_host_state_row(row);
         };
-        if self.agent_hook_write_loading {
-            return div()
-                .p_3()
-                .bg(rgb(PANEL))
-                .text_sm()
-                .text_color(rgb(MUTED))
-                .child(format!(
-                    "{} — saving through Runtime Host…",
-                    tr(self.settings_menu_locale, row.title)
-                ))
-                .into_any_element();
-        }
+        let locale = self.settings_menu_locale;
         let enabled = snapshot.switches.get(agent).copied().unwrap_or(false);
-        let platform_note=if agent=="fx"&&cfg!(windows){Some("fx lifecycle status is supported on macOS and Linux only; this changes the shared preference.")}else{None};
+        setting_switch_row(
+            format!("agent-hook-{agent}"),
+            tr(locale, row.title),
+            tr(locale, row.detail),
+            enabled,
+            !self.agent_hook_write_loading,
+            cx.listener(move |view, next: &bool, _, cx| {
+                view.change_agent_hook_setting(agent, *next, cx);
+            }),
+        )
+        .into_any_element()
+    }
+
+    /// Classic's four color rows. Each accepted value is saved on its own;
+    /// a blank field follows the selected theme.
+    fn render_terminal_color_overrides(
+        &self,
+        confirmed: &serde_json::Value,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        const ROWS: [(&str, &str, &str); 4] = [
+            ("foreground", "Foreground Color", "Override the terminal text color."),
+            ("background", "Background Color", "Override the terminal background color."),
+            ("cursor", "Cursor Color", "Override the terminal cursor color."),
+            ("selection", "Selection Color", "Override the terminal selection color."),
+        ];
+        let locale = self.settings_menu_locale;
+        let enabled = self.shared_rows_editable();
+        // Placeholders and swatches show the plain theme, not the overrides.
+        let mut base = self.settings_extra_values.clone();
+        base.insert("terminal.colorOverrides".into(), serde_json::json!({}));
+        let theme = alera_gpui_desktop::terminal::terminal_theme_from_shared(&base);
+        let fallback = [theme.foreground, theme.background, theme.cursor, theme.selection];
         div()
-            .p_3()
-            .bg(rgb(PANEL))
             .flex()
             .flex_col()
-            .gap_2()
-            .child(
-                Switch::new(format!("agent-hook-{agent}"))
-                    .label(tr(self.settings_menu_locale, row.title))
-                    .checked(enabled)
-                    .on_change(cx.listener(move |view, next, _, cx| {
-                        view.change_agent_hook_setting(agent, *next, cx);
-                    })),
-            )
-            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(self.settings_menu_locale,row.detail)))
-            .children(platform_note.map(|note|div().text_xs().text_color(rgb(MUTED)).child(note)))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(
-                if self.agent_hook_ui_status.is_empty() {
-                    format!(
-                        "Runtime Host revision {} · changes use compare-and-set",
-                        snapshot.revision
-                    )
-                } else {
-                    self.agent_hook_ui_status.clone()
-                },
-            ))
+            .children(ROWS.into_iter().enumerate().map(|(index, (field, title, detail))| {
+                setting_row(
+                    tr(locale, title),
+                    tr(locale, detail),
+                    CONTROL_WIDTH,
+                    SettingColorField::new(
+                        field,
+                        tr(locale, title),
+                        confirmed[field].as_str().map(str::to_owned),
+                        fallback[index],
+                        enabled,
+                        owned_listener(cx, move |view, next: Option<String>, _, cx| {
+                            view.change_terminal_color(field, next, cx);
+                        }),
+                    ),
+                )
+                .when(index > 0, |row| row.border_t_1().border_color(rgb(BORDER)))
+            }))
             .into_any_element()
     }
 
-    pub(super) fn terminal_color_draft(&self,cx:&App)->Option<serde_json::Value>{
-        use alera_core::desktop_settings_contract::{TERMINAL_COLOR_FIELDS,normalize_terminal_hex_color};
-        let mut colors=serde_json::Map::new();
-        for (field,input) in TERMINAL_COLOR_FIELDS.into_iter().zip(self.settings_terminal_color_inputs.iter()){
-            let text=input.read(cx).query().trim();
-            let value=if text.is_empty(){serde_json::Value::Null}else{serde_json::Value::String(normalize_terminal_hex_color(text)?)};
-            colors.insert(field.to_owned(),value);
+    fn change_terminal_color(
+        &mut self,
+        field: &'static str,
+        next: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        const PATH: &str = "terminal.colorOverrides";
+        if self.settings_section.as_deref() != Some("terminal") || !self.shared_rows_editable() {
+            return;
         }
-        Some(serde_json::Value::Object(colors))
-    }
-
-    pub(super) fn install_terminal_color_draft(&mut self,value:&serde_json::Value,cx:&mut Context<Self>){
-        use alera_core::desktop_settings_contract::{TERMINAL_COLOR_FIELDS,normalize_terminal_color_overrides};
-        let Some(colors)=normalize_terminal_color_overrides(value) else{return;};
-        let mut installed=true;
-        for (field,input) in TERMINAL_COLOR_FIELDS.into_iter().zip(self.settings_terminal_color_inputs.iter()){
-            installed &= input.update(cx,|input,cx|input.set_query(colors[field].as_str().unwrap_or(""),cx));
-        }
-        if installed{self.settings_terminal_color_base=Some(colors);}
-    }
-
-    fn save_terminal_colors(&mut self,reset:bool,window:&mut Window,cx:&mut Context<Self>){
-        const PATH:&str="terminal.colorOverrides";
-        if self.settings_section.as_deref()!=Some("terminal") || self.shared_catalog_state()!=CatalogHostState::Ready
-            || self.settings_terminal_color_base.as_ref()!=self.settings_extra_values.get(PATH){return;}
-        if !self.settings_terminal_color_inputs.iter().all(|input|input.update(cx,|input,cx|input.form_action_ready(window,cx))){return;}
-        let next=if reset{
-            serde_json::json!({"foreground":null,"background":null,"cursor":null,"selection":null})
-        }else{
-            let Some(value)=self.terminal_color_draft(cx) else{return;};value
+        let current = self.settings_extra_values.get(PATH).cloned();
+        let Some(mut colors) = current.as_ref()
+            .and_then(alera_core::desktop_settings_contract::normalize_terminal_color_overrides)
+        else {
+            return;
         };
-        if self.settings_extra_values.get(PATH)!=Some(&next){
-            // When resetting overrides, keep the draft consistent with the
-            // requested new value so successful readback can rebase it.
-            if reset {
-                for input in &self.settings_terminal_color_inputs {
-                    input.update(cx,|input,cx|input.set_query("",cx));
-                }
-            }
-            self.change_shared_desktop_setting(PATH,next,cx);
-        }else if reset{
-            self.install_terminal_color_draft(&next,cx);
-            cx.notify();
+        colors[field] = serde_json::json!(next);
+        if current.as_ref() != Some(&colors) {
+            self.change_shared_desktop_setting(PATH, colors, cx);
         }
     }
 
-    fn render_terminal_color_overrides(&self,row:&PreviewRow,confirmed:&serde_json::Value,cx:&mut Context<Self>)->gpui::AnyElement{
-        use alera_core::desktop_settings_contract::TERMINAL_COLOR_FIELDS;
-        let locale=self.settings_menu_locale;
-        let draft=self.terminal_color_draft(cx);
-        let stale=self.settings_terminal_color_base.as_ref()!=Some(confirmed);
-        let ready=!stale&&self.shared_catalog_state()==CatalogHostState::Ready;
-        let mut preview=self.settings_extra_values.clone();
-        if let Some(value)=draft.as_ref(){preview.insert("terminal.colorOverrides".into(),value.clone());}
-        let theme=alera_gpui_desktop::terminal::terminal_theme_from_shared(&preview);
-        let palette=[theme.foreground,theme.background,theme.cursor,theme.selection];
-        let labels=["Foreground Color","Background Color","Cursor Color","Selection Color"];
-        let mut panel=div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-            .child(div().text_sm().child(tr(locale,row.title)))
-            .child(div().text_xs().text_color(rgb(MUTED)).child("Enter six-digit RGB. Blank restores the selected theme color."));
-        let clear_ids=["clear-terminal-foreground","clear-terminal-background","clear-terminal-cursor","clear-terminal-selection"];
-        for (index,_field) in TERMINAL_COLOR_FIELDS.into_iter().enumerate(){
-            let clear_id=clear_ids[index];
-            let input=self.settings_terminal_color_inputs[index].clone();
-            let is_valid=input.read(cx).query().trim().is_empty() || alera_core::desktop_settings_contract::normalize_terminal_hex_color(input.read(cx).query()).is_some();
-            panel=panel.child(div().flex().items_center().gap_2()
-                .child(div().w(px(18.)).h(px(18.)).rounded_sm().border_1().border_color(rgb(BORDER)).bg(rgb(palette[index])))
-                .child(div().flex_1().min_w_0().flex().flex_col().gap_1()
-                    .child(div().text_xs().child(tr(locale,labels[index])))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(if is_valid {format!("#{:06x}",palette[index])}else{"Invalid RGB".into()})))
-                .child(div().w(px(172.)).child(input))
-                .child(native_components::graph_review_action(clear_id,true,
-                    native_components::compact_action(clear_id,"Clear",true)
-                        .on_click(cx.listener(move|view,_,window,cx|{
-                            let input=view.settings_terminal_color_inputs[index].clone();
-                            if input.update(cx,|input,cx|input.form_action_ready(window,cx)){
-                                input.update(cx,|input,cx|input.set_query("",cx));cx.notify();
-                            }
-                        })))));
-        }
-        let dirty=draft.as_ref().is_some_and(|draft|draft!=confirmed);
-        panel.child(div().rounded_md().p_3().bg(rgb(theme.background)).text_color(rgb(theme.foreground)).flex().flex_col().gap_1()
-            .child(div().flex().items_center().gap_1().child("PS > echo Alera").child(div().w(px(8.)).h(px(14.)).bg(rgb(theme.cursor))))
-            .child(div().flex().items_center().gap_2().child(div().px_1().bg(rgb(theme.selection)).child("Selected text")).child(div().text_color(rgb(theme.ansi[2])).child("ANSI green"))))
-            .child(div().flex().flex_wrap().gap_2()
-                .child(native_components::graph_review_action("save-terminal-colors",ready&&dirty,
-                    native_components::compact_action("save-terminal-colors","Save",ready&&dirty)
-                        .on_click(cx.listener(|view,_,window,cx|view.save_terminal_colors(false,window,cx)))))
-                .child(native_components::graph_review_action("reset-terminal-colors",ready,
-                    native_components::compact_action("reset-terminal-colors","Use theme colors",ready)
-                        .on_click(cx.listener(|view,_,window,cx|view.save_terminal_colors(true,window,cx)))))
-                .child(native_components::compact_action("reload-terminal-colors","Reset draft",true)
-                    .on_click(cx.listener(|view,_,window,cx|{
-                        if view.settings_terminal_color_inputs.iter().all(|input|input.update(cx,|input,cx|input.form_action_ready(window,cx))){
-                            if let Some(current)=view.settings_extra_values.get("terminal.colorOverrides").cloned(){
-                                view.install_terminal_color_draft(&current,cx);
-                            }
-                        }
-                        cx.notify();
-                    }))))
-            .when(stale,|panel|panel.child(div().text_xs().text_color(rgb(MUTED)).child("Colors changed in another client. Reset draft before saving.")))
-            .when(draft.is_none(),|panel|panel.child(div().text_xs().text_color(rgb(MUTED)).child("Enter a valid six-digit RGB value or leave blank.")))
-            .into_any_element()
-    }
-
-    fn render_word_separators_row(&self,row:&PreviewRow,confirmed:&serde_json::Value,cx:&mut Context<Self>)->gpui::AnyElement{
-        const PATH:&str="terminal.wordSeparators";
-        let draft=self.settings_word_separators_input.read(cx).query();
-        let candidate=if draft.trim().is_empty(){serde_json::Value::Null}else{serde_json::json!(draft)};
-        let stale=self.settings_word_separators_base.as_ref()!=Some(confirmed);
-        let valid=alera_core::desktop_settings_contract::valid_extended_portable(PATH,&candidate);
-        let ready=!stale&&valid&&&candidate!=confirmed&&self.shared_catalog_state()==CatalogHostState::Ready;
-        let locale=self.settings_menu_locale;
-        div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-            .child(div().text_sm().child(tr(locale,row.title)))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,row.detail)))
-            .child(self.settings_word_separators_input.clone())
-            .child(div().flex().items_center().gap_2()
-                .child(native_components::graph_review_action("terminal-word-separators-save",ready,
-                    native_components::compact_action("terminal-word-separators-save",tr(locale,"Save"),ready)
-                        .on_click(cx.listener(|view,_,window,cx|{
-                            if view.settings_section.as_deref()!=Some("terminal")||view.shared_catalog_state()!=CatalogHostState::Ready
-                                ||view.settings_word_separators_base.as_ref()!=view.settings_extra_values.get(PATH){return;}
-                            if !view.settings_word_separators_input.update(cx,|input,cx|input.form_action_ready(window,cx)){return;}
-                            let draft=view.settings_word_separators_input.read(cx).query();
-                            let candidate=if draft.trim().is_empty(){serde_json::Value::Null}else{serde_json::json!(draft)};
-                            if alera_core::desktop_settings_contract::valid_extended_portable(PATH,&candidate)&&view.settings_extra_values.get(PATH)!=Some(&candidate){
-                                view.change_shared_desktop_setting(PATH,candidate,cx);
-                            }
-                        }))))
-                .child(native_components::graph_review_action("terminal-word-separators-reset",true,
-                    native_components::compact_action("terminal-word-separators-reset","Reset draft",true)
-                        .on_click(cx.listener(|view,_,window,cx|{
-                            if !view.settings_word_separators_input.update(cx,|input,cx|input.form_action_ready(window,cx)){return;}
-                            if let Some(current)=view.settings_extra_values.get(PATH).cloned(){
-                                if view.settings_word_separators_input.update(cx,|input,cx|input.set_query(current.as_str().unwrap_or(""),cx)){
-                                    view.settings_word_separators_base=Some(current);
-                                }
-                            }
-                            cx.notify();
-                        })))))
-            .when(stale,|panel|panel.child(div().text_xs().text_color(rgb(MUTED)).child("Classic changed this setting. Reset draft before saving.")))
-            .when(!valid,|panel|panel.child(div().text_xs().text_color(rgb(MUTED)).child("Maximum 1024 UTF-8 bytes, no control characters.")))
-            .into_any_element()
+    fn render_word_separators_row(
+        &self,
+        row: &PreviewRow,
+        confirmed: &serde_json::Value,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        const PATH: &str = "terminal.wordSeparators";
+        let locale = self.settings_menu_locale;
+        setting_row(
+            tr(locale, row.title),
+            tr(locale, row.detail),
+            CONTROL_WIDTH,
+            SettingTextField::new(
+                PATH,
+                confirmed.as_str().unwrap_or_default(),
+                " ()[]{},\"'`",
+                self.shared_rows_editable(),
+                owned_listener(cx, |view, text: String, _, cx| {
+                    let next = if text.is_empty() {
+                        serde_json::Value::Null
+                    } else {
+                        serde_json::json!(text)
+                    };
+                    if alera_core::desktop_settings_contract::valid_extended_portable(PATH, &next) {
+                        view.change_shared_desktop_setting(PATH, next, cx);
+                    }
+                }),
+            )
+            .keep_spaces(),
+        )
+        .into_any_element()
     }
 
     fn render_dictation_language_row(&self,row:&PreviewRow,confirmed:&serde_json::Value,cx:&mut Context<Self>)->gpui::AnyElement {
@@ -1200,11 +843,10 @@ impl Workbench {
         let valid=alera_core::desktop_settings_contract::valid_extended_portable(PATH,&candidate);
         let ready=!stale && valid && &candidate!=confirmed && self.shared_catalog_state()==CatalogHostState::Ready;
         let locale=self.settings_menu_locale;
-        div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-            .child(div().text_sm().child(tr(locale,row.title)))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,row.detail)))
-            .child(self.settings_dictation_language_input.clone())
-            .child(div().flex().items_center().gap_2()
+        setting_row(tr(locale,row.title),tr(locale,row.detail),CONTROL_WIDTH,
+            div().w_full().rounded_md().border_1().border_color(rgb(BORDER)).bg(rgb(TOOLBAR)).px_2()
+                .child(self.settings_dictation_language_input.clone()))
+            .when(stale||&candidate!=confirmed,|panel|panel.child(div().flex().items_center().justify_end().gap_2()
                 .child(native_components::graph_review_action("dictation-language-save",ready,
                     native_components::compact_action("dictation-language-save",tr(locale,"Save"),ready)
                     .on_click(cx.listener(|view,_,window,cx| {
@@ -1219,7 +861,7 @@ impl Workbench {
                         }
                     }))))
                 .child(native_components::graph_review_action("dictation-language-reset",true,
-                    native_components::compact_action("dictation-language-reset","Reset draft",true)
+                    native_components::compact_action("dictation-language-reset",tr(locale,"Undo"),true)
                         .on_click(cx.listener(|view,_,window,cx| {
                             if !view.settings_dictation_language_input.update(cx,|input,cx|input.form_action_ready(window,cx)){return;}
                             if let Some(current)=view.settings_extra_values.get(PATH).cloned() {
@@ -1229,9 +871,9 @@ impl Workbench {
                                 }
                             }
                             cx.notify();
-                        })))))
-            .when(stale,|panel|panel.child(div().text_xs().text_color(rgb(MUTED)).child("Classic changed the saved locale. Reset draft before saving.")))
-            .when(!valid,|panel|panel.child(div().text_xs().text_color(rgb(MUTED)).child("Use a language code or locale such as zh-TW, or leave blank.")))
+                        }))))))
+            .when(stale,|panel|panel.child(setting_note(tr(locale,"This setting changed elsewhere. Undo your edit before saving."))))
+            .when(!valid,|panel|panel.child(setting_note(tr(locale,"Use a language code or locale such as zh-TW, or leave blank."))))
             .into_any_element()
     }
 
@@ -1244,6 +886,15 @@ impl Workbench {
     ) -> Option<gpui::AnyElement> {
         if section == "configurationSync" {
             return Some(self.render_configuration_policy(row.title, cx));
+        }
+        if section == "quotas" && row.title == "History Sharing Mode" {
+            return Some(div().p_4().child(self.render_history_sync_settings(cx)).into_any_element());
+        }
+        if section == "quotas" && row.title == "Codex Accounts" {
+            return Some(self.render_codex_accounts(cx));
+        }
+        if section == "agents" && row.title == "MCP connection diagnostics" {
+            return Some(self.render_mcp_diagnostics_row(row, cx));
         }
         if section == "application" && row.title == "Send Crash Reports" {
             return Some(self.render_crash_report_policy(cx));
@@ -1276,31 +927,49 @@ impl Workbench {
             return Some(self.render_workspace_directory(cx));
         }
         if section=="terminal"&&row.title=="Confirm Before Closing Busy Terminals"{
-            return Some(div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-                .child(Switch::new("native-terminal-close-confirmation").label(tr(self.settings_menu_locale,row.title))
-                    .checked(self.native_settings.terminal_confirm_close_running_processes)
-                    .disabled(self.native_close_confirmation_busy||self.native_settings_store.is_none())
-                    .on_change(cx.listener(|view,checked,_,cx|view.change_native_terminal_close_confirmation(*checked,cx))))
-                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(self.settings_menu_locale,row.detail)))
-                .child(div().text_xs().text_color(rgb(MUTED)).child(self.native_close_confirmation_status.clone())).into_any_element());
+            let locale = self.settings_menu_locale;
+            return Some(setting_switch_row(
+                "native-terminal-close-confirmation",
+                tr(locale, row.title),
+                tr(locale, row.detail),
+                self.native_settings.terminal_confirm_close_running_processes,
+                !self.native_close_confirmation_busy && self.native_settings_store.is_some(),
+                cx.listener(|view, checked: &bool, _, cx| view.change_native_terminal_close_confirmation(*checked, cx)),
+            )
+            .when(!self.native_close_confirmation_status.is_empty(), |panel| {
+                panel.child(setting_note(tr(locale, &self.native_close_confirmation_status)))
+            })
+            .into_any_element());
         }
         if section == "terminal" && row.title == "Allow OSC 52 Clipboard Writes" {
-            return Some(div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-                .child(Switch::new("native-terminal-osc52").label(tr(self.settings_menu_locale,row.title))
-                    .checked(self.native_settings.terminal_allow_osc52_clipboard)
-                    .disabled(self.native_osc52_busy || self.native_settings_store.is_none())
-                    .on_change(cx.listener(|view,checked,_,cx|view.change_native_osc52(*checked,cx))))
-                .child(div().text_xs().text_color(rgb(MUTED)).child("Opt in only for trusted terminal applications. Only the focused docked terminal can replace clipboard text; clipboard queries and replay are always blocked."))
-                .child(div().text_xs().text_color(rgb(MUTED)).child(self.native_osc52_status.clone())).into_any_element());
+            let locale = self.settings_menu_locale;
+            return Some(setting_switch_row(
+                "native-terminal-osc52",
+                tr(locale, row.title),
+                tr(locale, row.detail),
+                self.native_settings.terminal_allow_osc52_clipboard,
+                !self.native_osc52_busy && self.native_settings_store.is_some(),
+                cx.listener(|view, checked: &bool, _, cx| view.change_native_osc52(*checked, cx)),
+            )
+            .when(!self.native_osc52_status.is_empty(), |panel| {
+                panel.child(setting_note(tr(locale, &self.native_osc52_status)))
+            })
+            .into_any_element());
         }
         if section == "terminal" && row.title == "Show Code Block Copy Button" {
-            return Some(div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-                .child(Switch::new("native-terminal-code-copy").label(tr(self.settings_menu_locale,row.title))
-                    .checked(self.native_settings.terminal_show_code_block_copy_button)
-                    .disabled(self.native_code_copy_busy || self.native_settings_store.is_none())
-                    .on_change(cx.listener(|view,checked,_,cx|view.change_native_code_copy(*checked,cx))))
-                .child(div().text_xs().text_color(rgb(MUTED)).child("Copy complete fenced code blocks. This preference is device-local."))
-                .child(div().text_xs().text_color(rgb(MUTED)).child(self.native_code_copy_status.clone())).into_any_element());
+            let locale = self.settings_menu_locale;
+            return Some(setting_switch_row(
+                "native-terminal-code-copy",
+                tr(locale, row.title),
+                tr(locale, row.detail),
+                self.native_settings.terminal_show_code_block_copy_button,
+                !self.native_code_copy_busy && self.native_settings_store.is_some(),
+                cx.listener(|view, checked: &bool, _, cx| view.change_native_code_copy(*checked, cx)),
+            )
+            .when(!self.native_code_copy_status.is_empty(), |panel| {
+                panel.child(setting_note(tr(locale, &self.native_code_copy_status)))
+            })
+            .into_any_element());
         }
         if section == "terminal" && row.title == "PowerShell 7 Executable" {
             return Some(self.render_powershell_setting(cx));
@@ -1319,7 +988,11 @@ impl Workbench {
                 return Some(self.render_native_skill_install(row.title,cx));
             }
             Some(SettingsOperationalAction::ManageQuotaSettings) => {
-                return Some(self.render_quota_settings_row(row.title == "Credential Environment", cx));
+                return Some(if row.title == "Credential Environment" {
+                    self.render_quota_environment(cx)
+                } else {
+                    self.render_claude_quotas(cx)
+                });
             }
             Some(SettingsOperationalAction::ManageRemoteHosts) => {
                 return Some(self.render_remote_hosts(cx));
@@ -1339,14 +1012,21 @@ impl Workbench {
             Some(SettingsOperationalAction::ExportDiagnostics) => {
                 return Some(self.render_diagnostics_action(true, cx));
             }
-            Some(SettingsOperationalAction::ManageProjects) => {
-                return Some(self.render_project_management_setting(cx));
+            Some(SettingsOperationalAction::ConfigureAgentRuntime) => {
+                let locale = self.settings_menu_locale;
+                let (title, detail) = (tr(locale, row.title), tr(locale, row.detail));
+                return Some(match row.title {
+                    "Alera CLI Command" => self.render_cli_command_setting(&title, &detail, cx),
+                    "Git Bash Executable" => self.render_git_bash_setting(&title, &detail, cx),
+                    "Agent Executables" => self.render_agent_executables_setting(cx),
+                    _ => self.render_agent_keep_awake_setting(&title, &detail, cx),
+                });
             }
             Some(SettingsOperationalAction::ViewHostProjectSettings) => {
                 return Some(self.render_host_project_settings(cx));
             }
             Some(SettingsOperationalAction::OpenQuotaOverview) => {
-                return Some(self.render_provider_quotas_setting(cx));
+                return Some(self.render_quota_providers(cx));
             }
             Some(SettingsOperationalAction::SearchNativeKeyboardShortcuts) => {
                 return Some(self.render_shared_keyboard_search(cx));
@@ -1355,7 +1035,7 @@ impl Workbench {
                 return Some(self.render_shared_keyboard_reset(cx));
             }
             Some(SettingsOperationalAction::RefreshHostAgentProfiles) => {
-                return Some(self.render_host_agent_profiles_setting(cx));
+                return Some(self.render_agent_profiles_page(cx));
             }
             Some(SettingsOperationalAction::CheckExternalEditor) => {
                 return Some(self.render_external_editor_local_row(row.title,cx));
@@ -1364,7 +1044,7 @@ impl Workbench {
                 return Some(self.render_language_server_settings(cx));
             }
             Some(SettingsOperationalAction::ManageTextActions) => {
-                return Some(self.render_text_action_settings(cx));
+                return Some(self.render_text_actions_page(cx));
             }
             Some(SettingsOperationalAction::ManageWhisperModels) => {
                 return Some(self.render_whisper_models(cx));
@@ -1376,17 +1056,26 @@ impl Workbench {
                 return Some(self.render_dictation_test_settings(cx));
             }
             Some(SettingsOperationalAction::ReloadShellEnvironment)=>{
-                let ready=!cfg!(windows)&&!self.shell_environment_reload_busy&&self.runtime_bridge.is_some();
-                return Some(div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
-                    .child(div().text_sm().child(tr(self.settings_menu_locale,row.title)))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(if cfg!(windows){"POSIX login-shell refresh is not supported on Windows."}else{row.detail}))
-                    .child(native_components::compact_action("reload-shell-environment","Reload",ready)
-                        .on_click(cx.listener(|view,_,_,cx|view.reload_host_shell_environment(cx))))
-                    .when(!self.shell_environment_reload_status.is_empty(),|panel|panel.child(div().text_xs().text_color(rgb(MUTED)).child(self.shell_environment_reload_status.clone())))
-                    .into_any_element());
+                let locale = self.settings_menu_locale;
+                return Some(setting_button_row(
+                    "reload-shell-environment",
+                    tr(locale, row.title),
+                    tr(locale, row.detail),
+                    tr(locale, "Reload"),
+                    !cfg!(windows) && !self.shell_environment_reload_busy
+                        && self.runtime_bridge.is_some(),
+                    cx.listener(|view, _, _, cx| view.reload_host_shell_environment(cx)),
+                )
+                .when(cfg!(windows), |panel| panel.child(setting_note(tr(
+                    locale, "Windows terminals already receive the current environment.",
+                ))))
+                .when(!self.shell_environment_reload_status.is_empty(), |panel| {
+                    panel.child(setting_note(tr(locale, &self.shell_environment_reload_status)))
+                })
+                .into_any_element());
             }
             Some(SettingsOperationalAction::ConfigureNativeScrollback) => {
-                return Some(self.render_native_scrollback_setting(cx));
+                return Some(self.render_native_scrollback_setting(row, cx));
             }
             Some(SettingsOperationalAction::ConfigureNativeTerminalEngine) => {
                 return Some(self.render_terminal_engine_setting(cx));
@@ -1397,7 +1086,7 @@ impl Workbench {
             return Some(self.render_agent_hook_toggle(row,agent,cx));
         }
         let path = shared_setting_row_path(section, row.title)?;
-        if self.shared_catalog_state() != CatalogHostState::Ready {
+        if !self.shared_rows_loaded() {
             return Some(self.render_host_state_row(row));
         }
         let value = self
@@ -1405,30 +1094,12 @@ impl Workbench {
             .get(path)
             .or_else(|| self.settings_extra_values.get(path).cloned())?;
         if path=="terminal.loginShell" {
-            let label=match value.as_bool(){Some(true)=>"On",Some(false)=>"Off",None=>"Host default"};
-            let mut controls=div().flex().flex_wrap().gap_2();
-            for (id,title,choice) in [
-                ("login-shell-default","Host default",serde_json::Value::Null),
-                ("login-shell-off","Off",serde_json::json!(false)),
-                ("login-shell-on","On",serde_json::json!(true)),
-            ]{
-                let ready=!cfg!(windows)&&value!=choice;
-                controls=controls.child(native_components::graph_review_action(id,ready,
-                    native_components::compact_action(id,title,ready)
-                        .on_click(cx.listener(move|view,_,_,cx|{
-                            if !cfg!(windows)&&view.settings_section.as_deref()==Some("terminal"){
-                                view.change_shared_desktop_setting("terminal.loginShell",choice.clone(),cx);
-                            }
-                        }))));
-            }
-            let content=div().p_3().flex().flex_col().gap_2()
-                .child(div().text_sm().child(format!("Current: {label}")))
-                .child(controls)
-                .child(div().text_xs().text_color(rgb(MUTED)).child(if cfg!(windows){"POSIX login shell is not applicable to Windows; PowerShell selection is unchanged."}else{"Applies to new sessions; existing sessions remain unchanged."}));
-            return Some(self.render_described_shared_control(row,content.into_any_element()));
+            // An unset preference follows the platform, as in Classic.
+            let checked = value.as_bool().unwrap_or(cfg!(target_os = "macos"));
+            return Some(self.render_shared_switch_row(row, path, checked, cx));
         }
         if path=="terminal.colorOverrides" {
-            return Some(self.render_terminal_color_overrides(row,&value,cx));
+            return Some(self.render_terminal_color_overrides(&value,cx));
         }
         if path == "terminal.wordSeparators" {
             return Some(self.render_word_separators_row(row,&value,cx));
@@ -1436,88 +1107,13 @@ impl Workbench {
         if path == "aiDictation.language" {
             return Some(self.render_dictation_language_row(row, &value, cx));
         }
-        if path == "aiDictation.enabled" {
-            let enabled=value.as_bool()?;
-            let locale=self.settings_menu_locale;
-            let control=div().p_3().flex().items_center().gap_2()
-                .child(div().flex_1().text_sm().child(if enabled {"Enabled in shared settings"}else{"Disabled in shared settings"}))
-                .child(native_components::graph_review_action("dictation-toggle",true,
-                    native_components::compact_action("dictation-toggle",if enabled {"Disable"}else{"Enable"},true)
-                        .on_click(cx.listener(move |view,_,_,cx| {
-                            if view.settings_section.as_deref()==Some("aiDictation") && view.shared_catalog_state()==CatalogHostState::Ready
-                                && view.settings_extra_values.get("aiDictation.enabled").and_then(serde_json::Value::as_bool)==Some(enabled) {
-                                view.change_shared_desktop_setting("aiDictation.enabled",serde_json::json!(!enabled),cx);
-                            }
-                        }))));
-            return Some(self.render_described_shared_control(row,control.into_any_element()));
-        }
         if path == "editor.quickOpenExcludedDirectories" {
             return value
                 .as_array()
-                .map(|items| self.render_settings_excluded_directories(items, cx));
-        }
-        if path == "agents.builtinMcpEnabled" {
-            let checked = value.as_bool()?;
-            let locale = self.settings_menu_locale;
-            let mut content = div()
-                .flex()
-                .flex_col()
-                .child(self.native_settings_bool_row(row.title, path, checked, cx));
-            if let Some(diagnostics) = self.settings_extra_values.get("builtinMcpDiagnostics") {
-                let sessions = diagnostics["sessions"].as_array();
-                let tools = diagnostics["tools"].as_array();
-                content =
-                    content.child(div().px_3().py_1().text_xs().text_color(rgb(MUTED)).child(
-                        format!(
-                            "{} · {} {}",
-                            tr(locale, "Last Host snapshot"),
-                            diagnostics["sessionCount"].as_u64().unwrap_or(0),
-                            tr(locale, "Agent sessions")
-                        ),
-                    ));
-                if let Some(sessions) = sessions {
-                    for session in sessions {
-                        let provider = session["provider"].as_str().unwrap_or("Agent");
-                        let status = session["status"].as_str().unwrap_or("unknown");
-                        let handle = session["handle"].as_str().unwrap_or("");
-                        let short: String = handle.chars().take(12).collect();
-                        content = content.child(
-                            div()
-                                .px_3()
-                                .text_xs()
-                                .child(format!("{provider} · {short} · {status}")),
-                        );
-                    }
-                }
-                if let Some(tools) = tools {
-                    content =
-                        content.child(div().px_3().py_1().text_xs().text_color(rgb(MUTED)).child(
-                            format!(
-                                "alera-workbench · {} {}",
-                                tools.len(),
-                                tr(locale, "Available MCP tools")
-                            ),
-                        ));
-                    for name in tools.iter().filter_map(|tool| tool.as_str()) {
-                        content = content.child(div().px_3().text_xs().child(name.to_owned()));
-                    }
-                }
-            } else {
-                content = content.child(
-                    div()
-                        .px_3()
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .child(tr(locale, "MCP diagnostics unavailable")),
-                );
-            }
-            return Some(self.render_described_shared_control(row, content.into_any_element()));
+                .map(|items| self.render_settings_excluded_directories(row, items, cx));
         }
         if let Some(checked) = value.as_bool() {
-            return Some(self.render_described_shared_control(
-                row,
-                self.native_settings_bool_row(row.title, path, checked, cx),
-            ));
+            return Some(self.render_shared_switch_row(row, path, checked, cx));
         }
         let numeric = match path {
             "general.autoGitFetchIntervalMinutes" => Some((1.0, 1.0, 60.0)),
@@ -1540,10 +1136,7 @@ impl Workbench {
         };
         if let Some((step, min, max)) = numeric {
             return value.as_f64().map(|number| {
-                self.render_described_shared_control(
-                    row,
-                    self.native_settings_number_row(row.title, path, number, step, min, max, cx),
-                )
+                self.native_settings_number_row(row.title, row.detail, path, number, step, min, max, cx)
             });
         }
         value
@@ -1560,56 +1153,101 @@ impl Workbench {
         locale: UiLocale,
         cx: &mut Context<Self>,
     ) -> Vec<gpui::AnyElement> {
-        let support = settings_support_counts(selected);
-        let mut children = vec![div()
-            .id("native-settings-catalog-summary")
-            .px_4()
-            .py_2()
-            .text_xs()
-            .text_color(rgb(MUTED))
-            .child(settings_support_summary(locale, support))
-            .into_any_element()];
-        // GPUI scroll_to_item targets painted direct children. Each group
-        // must be a sibling of the summary for Classic's jump chips to work.
-        children.extend(
-            selected
-                .groups
-                .iter()
-                .enumerate()
-                .map(|(group_idx, group)| {
-                    div()
-                        .id(("native-settings-catalog-group", group_idx))
-                        .rounded_lg()
-                        .border_1()
-                        .border_color(rgb(BORDER))
-                        .bg(rgb(PANEL))
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .px_4()
-                                .py_3()
-                                .text_sm()
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .child(tr(locale, group.title)),
+        // Each group is one direct child of the scrolling list, so a jump chip
+        // and the search can address it by its index.
+        selected
+            .groups
+            .iter()
+            .enumerate()
+            .map(|(group_idx, group)| {
+                let rows = group
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .map(|(row_idx, row)| {
+                        self.render_connected_settings_row(
+                            selected.id,
+                            row,
+                            group_idx * 100 + row_idx,
+                            cx,
                         )
-                        .children(group.rows.iter().enumerate().map(|(row_idx, row)| {
-                            self.render_connected_settings_row(
-                                selected.id,
-                                row,
-                                group_idx * 100 + row_idx,
-                                cx,
-                            )
-                            .or_else(|| self.render_settings_readonly_row(selected.id, row))
-                            .unwrap_or_else(|| {
-                                render_unavailable_row(row, group_idx * 100 + row_idx, locale)
-                            })
-                        }))
-                        .into_any_element()
-                }),
-        );
-        children
+                        .or_else(|| self.render_settings_readonly_row(selected.id, row))
+                        .unwrap_or_else(|| render_unavailable_row(row, locale))
+                    })
+                    .collect::<Vec<_>>();
+                let content = if selected.id == "keyboard" {
+                    // This page draws one panel per shortcut group itself.
+                    div().flex().flex_col().gap_4().children(rows)
+                } else {
+                    let description = if group.description.is_empty() {
+                        String::new()
+                    } else {
+                        tr(locale, group.description).to_string()
+                    };
+                    let title = if group.title.is_empty() {
+                        String::new()
+                    } else {
+                        tr(locale, group.title).to_string()
+                    };
+                    setting_group(title, description, rows)
+                };
+                div()
+                    .id(("native-settings-catalog-group", group_idx))
+                    .flex_shrink_0()
+                    .child(content)
+                    .into_any_element()
+            })
+            .collect()
     }
+
+    /// Last MCP connection state reported by the Host, with a manual refresh.
+    fn render_mcp_diagnostics_row(
+        &self,
+        row: &PreviewRow,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        let mut panel = setting_button_row(
+            "mcp-diagnostics-refresh",
+            tr(locale, row.title),
+            tr(locale, row.detail),
+            tr(locale, "Refresh"),
+            !self.settings_shared_busy && self.runtime_bridge.is_some(),
+            cx.listener(|view, _, _, cx| view.refresh_shared_desktop_settings(cx)),
+        );
+        let Some(diagnostics) = self.settings_extra_values.get("builtinMcpDiagnostics") else {
+            return panel
+                .child(setting_note(tr(locale, "MCP diagnostics unavailable")))
+                .into_any_element();
+        };
+        panel = panel.child(setting_note(format!(
+            "{} · {} {}",
+            tr(locale, "Last Host snapshot"),
+            diagnostics["sessionCount"].as_u64().unwrap_or(0),
+            tr(locale, "Agent sessions"),
+        )));
+        for session in diagnostics["sessions"].as_array().into_iter().flatten() {
+            let short: String = session["handle"].as_str().unwrap_or("").chars().take(12).collect();
+            panel = panel.child(div().text_xs().child(format!(
+                "{} · {short} · {}",
+                session["provider"].as_str().unwrap_or("Agent"),
+                session["status"].as_str().unwrap_or("unknown"),
+            )));
+        }
+        if let Some(tools) = diagnostics["tools"].as_array() {
+            panel = panel
+                .child(setting_note(format!(
+                    "alera-workbench · {} {}",
+                    tools.len(),
+                    tr(locale, "Available MCP tools"),
+                )))
+                .child(div().text_xs().font_family("JetBrains Mono").child(
+                    tools.iter().filter_map(|tool| tool.as_str()).collect::<Vec<_>>().join(", "),
+                ));
+        }
+        panel.into_any_element()
+    }
+
     /// Classic keeps the App Language control inside Application > Language.
     /// Keep the option labels in their own language and write via Host CAS.
     fn render_settings_language_row(
@@ -1617,93 +1255,50 @@ impl Workbench {
         row: &PreviewRow,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        if self.shared_catalog_state() != CatalogHostState::Ready {
+        if !self.shared_rows_loaded() {
             return self.render_host_state_row(row);
         }
         let locale = self.settings_menu_locale;
-        let selected = self.settings_menu_language.as_str();
-        let selected_label = APP_LANGUAGE_CHOICES
-            .iter()
-            .find(|(preference, _)| *preference == selected)
-            .map(|(_, label)| *label)
-            .unwrap_or("Follow System");
-        let owner = cx.entity().downgrade();
-        div()
-            .id("native-settings-app-language")
-            .flex()
-            .flex_col()
-            .gap_3()
-            .p_3()
-            .bg(rgb(PANEL))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(div().text_sm().text_color(rgb(TEXT)).child(tr(locale, row.title)))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .child(tr(locale, row.detail)),
-                    ),
-            )
-            .child(
-                native_components::select_trigger(
-                    "native-settings-locale-select",
-                    selected_label,
-                    false,
-                )
-                .dropdown_menu(move |mut menu, _, _| {
-                    for (preference, label) in APP_LANGUAGE_CHOICES {
-                        let owner = owner.clone();
-                        menu = menu.item(
-                            PopupMenuItem::new(label).on_click(move |_, _, cx| {
-                                let _ = owner.update(cx, |view, cx| {
-                                    if view.shared_catalog_state() != CatalogHostState::Ready {
-                                        view.model.set_status(
-                                            "Rust Host settings are unavailable; refresh before editing",
-                                        );
-                                    } else if view.settings_menu_language.as_str() != preference {
-                                        view.change_shared_desktop_setting(
-                                            "general.language",
-                                            serde_json::json!(preference),
-                                            cx,
-                                        );
-                                    }
-                                });
-                            }),
+        setting_row(
+            tr(locale, row.title),
+            tr(locale, row.detail),
+            CONTROL_WIDTH,
+            setting_dropdown(
+                "native-settings-locale-select",
+                self.settings_menu_language.as_str(),
+                APP_LANGUAGE_CHOICES.into_iter().map(|(preference, label)| {
+                    let label = if preference == "system" { tr(locale, label) } else { label.into() };
+                    (preference.to_owned(), gpui::SharedString::from(label))
+                }),
+                self.shared_rows_editable(),
+                cx.listener(|view, preference: &str, _, cx| {
+                    if view.shared_rows_editable() {
+                        view.change_shared_desktop_setting(
+                            "general.language",
+                            serde_json::json!(preference),
+                            cx,
                         );
                     }
-                    menu.scrollable(true).max_h(px(280.0))
                 }),
-            )
-            .into_any_element()
+            ),
+        )
+        .into_any_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{catalog_host_state, settings_support_summary, CatalogHostState};
-    use alera_gpui_desktop::native_i18n::UiLocale;
-    use alera_gpui_desktop::settings_menu_catalog::SettingsSupportCounts;
+    use super::{catalog_host_state, dictation_engine_choices, dictation_engine_description, CatalogHostState};
 
     #[test]
-    fn s04_settings_capability_summary_follows_host_locale() {
-        let counts = SettingsSupportCounts {
-            editable: 6,
-            actions: 2,
-            read_only: 3,
-            unavailable: 9,
-        };
-        assert_eq!(
-            settings_support_summary(UiLocale::English, counts),
-            "Editable: 6 · Actions: 2 · Read-only: 3 · Not available: 9"
-        );
-        assert_eq!(
-            settings_support_summary(UiLocale::TraditionalChinese, counts),
-            "可編輯設定: 6 · 操作: 2 · 唯讀: 3 · 尚未提供: 9"
-        );
+    fn dictation_offers_only_engines_this_platform_supports() {
+        let engines = dictation_engine_choices();
+        assert_eq!(engines[0].0, "localWhisper");
+        assert_eq!(engines.iter().any(|(id, _)| *id == "systemOnDevice"), cfg!(target_os = "macos"));
+        assert_eq!(engines.iter().any(|(id, _)| *id == "systemRecognition"), cfg!(windows));
+        assert!(engines.iter().all(|(id, _)| alera_core::desktop_settings_contract::valid_extended_portable(
+            "aiDictation.transcriptionEngine", &serde_json::json!(id),
+        ) && !dictation_engine_description(id).is_empty()));
     }
 
     #[test]

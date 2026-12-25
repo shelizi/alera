@@ -323,8 +323,14 @@ void main() {
       final attachCount = host.attachments.length;
       await _open(tester);
       expect(find.byType(WorkspaceDirectoryBrowserScreen), findsOneWidget);
-      expect(find.byKey(const ValueKey('directory-inline-name-filter')), findsOneWidget);
-      expect(find.byKey(const ValueKey('directory-content-search')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('directory-inline-name-filter')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('directory-content-search')),
+        findsNothing,
+      );
       expect(find.byKey(const ValueKey('directory-quick-open')), findsNothing);
       await _tap(tester, find.text('src'));
       await _tap(tester, find.text('nested'));
@@ -372,6 +378,34 @@ void main() {
     },
   );
 
+  testWidgets('Every page shares one bar with the panel buttons', (
+    tester,
+  ) async {
+    final host = _PanelHost()..tabs = [fakeTab(id: 'a', title: 'Terminal')];
+    await _mount(tester, host);
+    await _open(tester);
+    final top = tester
+        .getTopLeft(find.byKey(const ValueKey('workspace-side-panel')))
+        .dy;
+    for (final name in ['files', 'git', 'search', 'tabs', 'quotas']) {
+      await _page(tester, name);
+      for (final label in ['Terminal Quick Keys', 'Close workspace panel']) {
+        final button = find.byTooltip(label).hitTestable();
+        expect(button, findsOneWidget, reason: '$name: $label');
+        expect(tester.getTopLeft(button).dy - top, lessThan(48), reason: name);
+      }
+    }
+
+    await _page(tester, 'files');
+    expect(find.text('New text file'), findsNothing);
+    await _tap(tester, find.text('src'));
+    // The bar's own button opens the parent, so no row repeats it.
+    expect(find.text('..'), findsNothing);
+    await _tap(tester, find.byTooltip('Folder actions'));
+    expect(find.text('Select items'), findsOneWidget);
+    expect(find.text('Close file browser'), findsNothing);
+  });
+
   testWidgets('Quotas page shows host quotas and stops polling while hidden', (
     tester,
   ) async {
@@ -381,7 +415,7 @@ void main() {
     expect(host.quotaReads, 0);
 
     await _page(tester, 'quotas');
-    expect(find.text('60% Remaining'), findsOneWidget);
+    expect(find.text('60%'), findsOneWidget);
     expect(host.quotaReads, 1);
 
     await _tap(tester, find.byTooltip('Refresh Quotas'));
@@ -400,7 +434,7 @@ void main() {
 
     await _page(tester, 'quotas');
     expect(host.quotaReads, reads + 1);
-    expect(find.text('60% Remaining'), findsOneWidget);
+    expect(find.text('60%'), findsOneWidget);
 
     await _tap(tester, find.byTooltip('Close workspace panel'));
     reads = host.quotaReads;

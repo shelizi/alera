@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Generate GPUI Settings locales from Classic's source-string translations.
 
-Do not edit the generated ui.yml directly; add preview-only terminology to
-locales/settings_overrides.json. Both the import and audit are deterministic.
+Do not edit the generated ui.yml directly; add missing terminology to
+locales/settings_overrides.json. Strings outside the settings catalog live in
+locales/settings_parity.yml. Both the import and audit are deterministic.
 """
 import json
 import re
@@ -32,7 +33,9 @@ def catalog_strings() -> list[str]:
     # Section titles/descriptions, group captions, and row title + help text.
     for m in re.finditer(r'(?:title|description):\s*' + STRING, text):
         keys.add(rust_string(m.group(1)))
-    for m in re.finditer(r'group!\(\s*' + STRING, text):
+    for m in re.finditer(r'group!\(\s*' + STRING + r'\s*,\s*' + STRING, text):
+        keys.update(rust_string(value) for value in m.groups() if value)
+    for m in re.finditer(r'\bchip\s+' + STRING, text):
         keys.add(rust_string(m.group(1)))
     for m in re.finditer(r'row!\(\s*' + STRING + r'\s*,\s*' + STRING, text, re.S):
         keys.update([rust_string(m.group(1)), rust_string(m.group(2))])
@@ -41,19 +44,13 @@ def catalog_strings() -> list[str]:
         keys.add(rust_string(m.group(1)))
     keys.update((
         "Settings", "Preferences", "Resources", "Search settings",
-        "No matching settings.", "Select…", "Open",
-        "UI preview only · controls are not connected to settings",
-        "Native desktop · Preview",
-        "Connected Native Controls",
-        "Catalog preview only · existing Native controls below may change settings",
-        "Refresh",
-        "Running Agent sessions (Runtime Host)",
+        "No matching settings.", "Select…", "Open", "Refresh",
         "Host Agent Profiles",
         "Managed",
         "Command",
-        "Enabled", "Disabled", "days (0 disables)",
-        "change via language selector", "edit in Classic",
+        "Enabled", "Disabled", "Save", "Reset",
     ))
+    keys.discard("")
     if len(keys) < 100:
         raise RuntimeError(f"Catalog extraction unexpectedly small: {len(keys)}")
     return sorted(keys, key=str.casefold)

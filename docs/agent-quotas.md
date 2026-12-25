@@ -15,6 +15,9 @@ The left-to-right provider order is configurable in **Settings → Quotas → Pr
 - MiniMax Token Plan.
 - Z.ai.
 - OpenCode Go and OpenCode Zen.
+- Mistral Vibe, for accounts whose Mistral plan includes a Vibe allowance.
+
+Mistral Vibe usage comes from the installed `vibe-acp`, which is started briefly in an empty folder with MCP servers and connectors off, and asked for its own account status. Alera never reads Vibe's credentials. An API key billed per use, a self-hosted server and a signed-out CLI have no allowance to show and are reported as unavailable. New installations enable the provider by default; an existing provider list is left as it is, so turn it on in **Settings > Quotas > Providers**.
 
 ## Historical Usage
 

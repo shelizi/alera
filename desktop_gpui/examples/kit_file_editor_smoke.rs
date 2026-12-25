@@ -19,6 +19,9 @@ use alera_gpui_desktop::editor_tabs::EditorTabs;
 use editor_ui::NativeEditor;
 use gpui::{div, prelude::*, px, size, App, Bounds, Context, Entity, EntityInputHandler,
     Focusable, Keystroke, Render, Window, WindowBounds, WindowOptions};
+// The editor menu sends these to the Workbench, which this window lacks.
+gpui::actions!(kit_file_editor_smoke, [GoToDefinition, GoToImplementation, FindTextReferences]);
+
 use std::{cell::Cell, path::PathBuf, rc::Rc, time::{Duration, Instant}};
 
 struct Harness {
@@ -119,7 +122,7 @@ fn step(index: usize, model: &Entity<Harness>, window: &mut Window, cx: &mut App
                 "composition blocks transfer and workspace mutations")?;
             check(left.update(cx, |editor, cx| editor.open_scratch(file.parent().unwrap(), cx)).is_err()
                 && left.read(cx).active_tab_instance() == Some(instance), "composition blocks opening a different tab")?;
-            check(left.update(cx, |editor, cx| editor.reload_file_instance(instance, &file, None, cx)).is_err(),
+            check(left.update(cx, |editor, cx| editor.reload_file_instance(instance, &file, None, None, cx)).is_err(),
                 "composition blocks file reload")?;
             let state = left.read(cx).smoke_kit_state().unwrap();
             state.update(cx, |state, cx| EntityInputHandler::replace_text_in_range(state, None, "你", window, cx));
@@ -288,13 +291,13 @@ fn step(index: usize, model: &Entity<Harness>, window: &mut Window, cx: &mut App
         }
         50 => {
             let input = right.read(cx).smoke_go_to_line_input().ok_or("invalid line closed Go to Line")?;
-            check(right.read(cx).document().line_column().0 == 1200, "invalid zero leaves caret unchanged")?;
+            check(right.read(cx).document().line_column().0 == 0, "invalid zero leaves caret unchanged")?;
             input.update(cx, |input, cx| input.set_value("9999", window, cx));
             key(window, cx, "enter");
         }
         51 => {
             let input = right.read(cx).smoke_go_to_line_input().ok_or("out-of-range line closed Go to Line")?;
-            check(right.read(cx).document().line_column().0 == 1200, "out-of-range line leaves caret unchanged")?;
+            check(right.read(cx).document().line_column().0 == 0, "out-of-range line leaves caret unchanged")?;
             input.update(cx, |input, cx| input.set_value(" 900 ", window, cx));
             key(window, cx, "enter");
         }

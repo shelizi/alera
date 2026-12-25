@@ -105,6 +105,8 @@ class AgentQuotaProviderIdMapper extends EnumMapper<AgentQuotaProviderId> {
         return AgentQuotaProviderId.devin;
       case r'opencode':
         return AgentQuotaProviderId.opencode;
+      case r'vibe':
+        return AgentQuotaProviderId.vibe;
       default:
         throw MapperException.unknownEnumValue(value);
     }
@@ -133,6 +135,8 @@ class AgentQuotaProviderIdMapper extends EnumMapper<AgentQuotaProviderId> {
         return r'devin';
       case AgentQuotaProviderId.opencode:
         return r'opencode';
+      case AgentQuotaProviderId.vibe:
+        return r'vibe';
     }
   }
 }
@@ -2212,6 +2216,8 @@ class AgyQuotaProfileSettingsMapper
     #sshTargetId: _f$sshTargetId,
     #hostIdentityHash: _f$hostIdentityHash,
   };
+  @override
+  final bool ignoreNull = true;
 
   static AgyQuotaProfileSettings _instantiate(DecodingData data) {
     return AgyQuotaProfileSettings(

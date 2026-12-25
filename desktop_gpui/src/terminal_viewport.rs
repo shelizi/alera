@@ -39,7 +39,34 @@ pub fn terminal_theme_from_shared(values:&serde_json::Map<String,Value>)->crate:
             if let Some(value)=colors[field].as_str().and_then(|hex|u32::from_str_radix(&hex[1..],16).ok()){*color=value;}
         }
     }
+    let opacity=values.get("terminal.backgroundOpacity").and_then(Value::as_f64).unwrap_or(1.0);
+    theme.background=blend_background(theme.background,opacity);
     theme
+}
+
+/// The terminal sits on the opaque application background, as in Classic.
+fn blend_background(color:u32,opacity:f64)->u32{
+    if !(0.0..1.0).contains(&opacity){return color;}
+    [16,8,0].into_iter().fold(0,|out,shift|{
+        let channel=|value:u32|f64::from((value>>shift)&0xff);
+        let mixed=channel(color)*opacity+channel(crate::visual_tokens::BG)*(1.0-opacity);
+        out|((mixed.round() as u32)<<shift)
+    })
+}
+
+#[cfg(test)]
+mod background_opacity_tests {
+    use super::*;
+    #[test]
+    fn background_opacity_mixes_with_the_application_background() {
+        let background=|opacity:Value|terminal_theme_from_shared(serde_json::json!({
+            "terminal.backgroundOpacity":opacity,
+            "terminal.colorOverrides":{"background":"#ffffff"},
+        }).as_object().unwrap()).background;
+        assert_eq!(background(serde_json::json!(1)),0xffffff);
+        assert_eq!(background(serde_json::json!(0)),crate::visual_tokens::BG);
+        assert_eq!(background(serde_json::json!(0.5)),0x888888);
+    }
 }
 
 /// Safe defaults match Classic and older Runtime Hosts.

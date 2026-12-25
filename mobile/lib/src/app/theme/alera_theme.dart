@@ -134,6 +134,7 @@ ThemeData buildAleraMobileDarkTheme() {
       backgroundColor: AleraTokens.surface,
       foregroundColor: AleraTokens.foreground,
       elevation: 0,
+      scrolledUnderElevation: 0,
       centerTitle: true,
       titleSpacing: 0,
     ),
@@ -181,7 +182,11 @@ ThemeData buildAleraMobileDarkTheme() {
     textButtonTheme: TextButtonThemeData(
       style: ButtonStyle(
         shape: buttonShape,
-        foregroundColor: WidgetStateProperty.all(AleraTokens.foreground),
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled)
+              ? AleraTokens.foregroundFaint
+              : AleraTokens.foreground,
+        ),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(

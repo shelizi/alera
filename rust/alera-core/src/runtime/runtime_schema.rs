@@ -33,6 +33,7 @@ pub(super) const RUNTIME_SCHEMA: &[&str] = &[
         lastGeneration TEXT,
         historyCursor INTEGER NOT NULL DEFAULT 0,
         historyPruned INTEGER NOT NULL DEFAULT 0,
+        historyEpoch INTEGER NOT NULL DEFAULT 0,
         createdAt TEXT NOT NULL,
         updatedAt TEXT NOT NULL
     );",
@@ -45,6 +46,15 @@ pub(super) const RUNTIME_SCHEMA: &[&str] = &[
         eventJson TEXT NOT NULL,
         bytes INTEGER NOT NULL,
         UNIQUE(sessionId,generation,cursor)
+    );",
+    "CREATE TABLE IF NOT EXISTS managementToolDetails (
+        sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+        sessionId TEXT NOT NULL,
+        generation TEXT NOT NULL,
+        toolCallId TEXT NOT NULL,
+        detailJson TEXT NOT NULL,
+        bytes INTEGER NOT NULL,
+        UNIQUE(sessionId,generation,toolCallId)
     );",
     "CREATE INDEX IF NOT EXISTS managementSessionHistoryPageIdx ON managementSessionHistory(sessionId,sequence);",
     "CREATE TABLE IF NOT EXISTS managementActionReceipts (

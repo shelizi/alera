@@ -1923,6 +1923,38 @@ impl Workbench {
         .detach();
     }
 
+    fn paste_into_global_agent_inspector(&mut self, cx: &mut Context<Self>) {
+        let target = self.global_agent_inspector.as_ref().map(|state| state.target.clone());
+        let text = pasted_picture::paste_into_terminal(cx, move |view, saved, cx| {
+            // The inspector may show another Agent by the time it is saved.
+            if view.global_agent_inspector.as_ref().map(|state| &state.target) != target.as_ref() {
+                return;
+            }
+            match saved {
+                Ok(path) => view.paste_text_into_global_agent_inspector(&path, cx),
+                Err(message) => {
+                    if let Some(state) = view.global_agent_inspector.as_mut() {
+                        state.status = message.into();
+                    }
+                    cx.notify();
+                }
+            }
+        });
+        if let Some(text) = text {
+            self.paste_text_into_global_agent_inspector(&text, cx);
+        }
+    }
+
+    fn paste_text_into_global_agent_inspector(&mut self, text: &str, cx: &mut Context<Self>) {
+        let payload = self
+            .global_agent_inspector
+            .as_ref()
+            .and_then(|state| terminal_clipboard_payload_on_screen(&state.screen, text).ok());
+        if let Some(payload) = payload {
+            self.enqueue_global_agent_inspector_key(payload, cx);
+        }
+    }
+
     fn send_global_agent_inspector_key(
         &mut self,
         event: &gpui::KeyDownEvent,
@@ -1955,13 +1987,7 @@ impl Workbench {
                     return true;
                 }
                 TerminalClipboardShortcut::Paste => {
-                    if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                        if let Some(inspector) = self.global_agent_inspector.as_ref() {
-                            if let Ok(payload) = terminal_clipboard_payload_on_screen(&inspector.screen, &text) {
-                                self.enqueue_global_agent_inspector_key(payload, cx);
-                            }
-                        }
-                    }
+                    self.paste_into_global_agent_inspector(cx);
                     return true;
                 }
             }

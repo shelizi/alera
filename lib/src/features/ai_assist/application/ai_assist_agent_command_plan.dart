@@ -147,8 +147,9 @@ extension on CliAgentTaskRunner {
       binary: spec.binary,
       args: args,
       stdinPayload: spec.promptDelivery == AiPromptDelivery.stdin
-          ? request.prompt
+          ? spec.guardPrompt?.call(request.prompt) ?? request.prompt
           : null,
+      restoreOutput: spec.restoreOutput,
       label: spec.label,
       promptDirectory: promptDirectory,
       environmentOverrides: environmentOverrides,
@@ -216,6 +217,7 @@ class const _AgentTaskCommandPlan({
   final Map<String, String>? exactEnvironment,
   final Directory? promptDirectory,
   final File? outputFile,
+  final String Function(String output)? restoreOutput,
 }) {
   Future<void> dispose() async {
     final directory = promptDirectory;

@@ -61,8 +61,10 @@ impl Workbench {
                         .any(|(_, existing)| same_editor_path(existing, path))
                 })
         });
+        let navigation = self.language_navigation_check(cx);
         editor.update(cx, |editor, _| {
             editor.set_workspace_save_as_guard(guard);
+            editor.set_language_navigation(navigation);
             if self.detached_editor_window.is_some() {
                 editor.set_tab_capacity(MAX_EDITOR_TABS - 1);
             }
@@ -248,6 +250,7 @@ impl Workbench {
             editor.set_local_tab_strip_visible(false, cx);
             editor.set_tab_size(self.native_settings.editor_tab_size, cx);
             editor.set_syntax_theme(&syntax_theme, cx);
+            editor.set_locale(self.settings_menu_locale, cx);
         });
         let main = window.window_handle();
         self.detached_editor_window = Some(DetachedEditorWindow {

@@ -80,3 +80,8 @@ _version: 2
   zh-TW: "隱藏 Agent 執行"
   zh-CN: "隐藏 Agent 执行"
   ja: "Agent の実行を非表示"
+"Not Active":
+  en: "Not Active"
+  zh-TW: "不活躍"
+  zh-CN: "不活跃"
+  ja: "非アクティブ"

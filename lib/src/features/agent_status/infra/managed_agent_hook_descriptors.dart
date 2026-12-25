@@ -14,6 +14,7 @@ final Map<String, _ManagedAgentHookAdapter> _managedAgentHookAdapters =
       'grok': _grokManagedAgentHookAdapter,
       'devin': _devinManagedAgentHookAdapter,
       'fx': _fxManagedAgentHookAdapter,
+      'vibe': _vibeManagedAgentHookAdapter,
     };
 
 _ManagedAgentHookAdapter _managedAgentHookAdapterFor(AgentType agentType) {

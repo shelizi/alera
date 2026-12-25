@@ -443,13 +443,12 @@ class const _SidebarBody({
       onWillAcceptWithDetails: (details) => accepts(details.data),
       onAcceptWithDetails: (details) {
         if (!accepts(details.data)) return;
-        final controller = ref.read(workbenchControllerProvider.notifier);
         // The row can outlive a layout update during a drag. Read the live
         // visible order at drop time, rather than retaining the old row list.
         final view = ref.read(workbenchSidebarViewProvider);
         final rows = view.layout.keys.map((key) => view.rowsByKey[key]!);
         if (target.kind == _SidebarOrderKind.project) {
-          controller.moveProjectInSidebar(
+          commands.moveProject(
             sourceId: details.data.id,
             targetId: target.id,
             visibleOrder: [
@@ -458,7 +457,7 @@ class const _SidebarBody({
             ],
           );
         } else {
-          controller.moveWorkspaceInSidebar(
+          commands.moveWorkspace(
             sourceId: details.data.id,
             targetId: target.id,
             visibleOrder: [

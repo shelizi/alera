@@ -590,6 +590,9 @@ const Map<String, String> _traditionalChineseSettings = <String, String>{
   'fx Status': 'fx 狀態',
   'Receive fx lifecycle state through its built-in local Herdr integration on macOS and Linux.':
       '在 macOS 與 Linux 上透過 fx 內建的本機 Herdr 整合接收生命週期狀態。',
+  'Mistral Vibe Hooks': 'Mistral Vibe 狀態 Hook',
+  'Install Alera-managed Mistral Vibe hooks in its user hooks.toml; disabling removes only managed entries.':
+      '在 Mistral Vibe 的使用者 hooks.toml 中安裝由 Alera 管理的 Hook；停用時只移除受管理的項目。',
   'How Alera reacts while agents are running.': '設定 Agent 執行期間 Alera 的行為。',
   'Use each agent tab title under a workspace instead of the latest activity.':
       '在工作區下顯示各 Agent 分頁標題，而非最新活動。',
@@ -972,6 +975,8 @@ const Map<String, String> _traditionalChineseSettings = <String, String>{
       '此 Profile 會預先核准 Pi 的專案信任。',
   'This profile lets Grok Build continue with reduced permission prompts.':
       '此 Profile 會讓 Grok Build 在較少權限提示的情況下繼續執行。',
+  'This profile lets Mistral Vibe run tools with fewer approval prompts.':
+      '此 Profile 會讓 Mistral Vibe 在較少核准提示的情況下執行工具。',
   'This profile lets Devin take broader actions with less supervision.':
       '此 Profile 會讓 Devin 在較少監督下執行更廣泛的操作。',
   'No quota providers enabled': '尚未啟用配額 Provider',

@@ -10,6 +10,7 @@ pub mod managed_agent_launch;
 #[cfg(feature = "language-navigation")]
 pub mod language_navigation;
 pub mod management_acp;
+pub mod management_tool_detail;
 pub mod management_tool_summary;
 pub mod mcp_editor;
 #[cfg(feature = "runtime")]

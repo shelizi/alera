@@ -22,7 +22,7 @@ import 'package:alera/src/design_system/typography/alera_search_highlighted_text
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bots_pane.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_navigation.dart';
-import 'package:alera/src/features/management_agent/application/management_bots_store.dart';
+import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
 import 'package:alera/src/features/workbench/presentation/widgets/agent_session_presentation.dart';
 import 'package:alera/src/features/agent_status/presentation/agent_identity_icon.dart';

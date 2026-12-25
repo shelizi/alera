@@ -64,6 +64,49 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         "sessionStatus" | "startSession" | "flushHistory" => {
             (&["managementSessionId"], true, false)
         }
+        "bots" => (&[], false, false),
+        "saveBots" => (&["expectedRevision", "bots"], false, false),
+        "createBotSession" => (
+            &["botId", "managementSessionId", "provider", "title"],
+            true,
+            false,
+        ),
+        "switchAgent" => (
+            &["managementSessionId", "expectedRevision", "provider"],
+            true,
+            false,
+        ),
+        "rewindSession" => (
+            &["managementSessionId", "expectedRevision", "generation", "cursor"],
+            true,
+            true,
+        ),
+        "forkBotSession" => (
+            &["sourceSessionId", "managementSessionId", "title", "generation", "cursor"],
+            true,
+            false,
+        ),
+        "toolDetail" => (
+            &["managementSessionId", "generation", "toolCallId"],
+            true,
+            true,
+        ),
+        "uploadAttachment" => (
+            &["managementSessionId", "uploadId", "name", "offset", "data"],
+            true,
+            false,
+        ),
+        "saveBotSchedule" => (
+            &["id", "botId", "name", "prompt", "schedule", "enabled"],
+            false,
+            false,
+        ),
+        "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
+        "setSessionInstructions" => (
+            &["managementSessionId", "botId", "name", "purpose"],
+            true,
+            false,
+        ),
         "actionReceipts" => (
             &["managementSessionId", "beforeActionId", "actionId", "limit"],
             true,
@@ -84,7 +127,11 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
             true,
             true,
         ),
-        "prompt" => (&["managementSessionId", "generation", "text"], true, true),
+        "prompt" => (
+            &["managementSessionId", "generation", "text", "attachments"],
+            true,
+            true,
+        ),
         "cancel" => (&["managementSessionId", "generation", "turnId"], true, true),
         "permission" => (
             &[
@@ -245,6 +292,44 @@ mod tests {
         assert!(validate(&envelope(json!({"days": 31}))).is_err());
         assert!(validate(&envelope(json!({"days": 7, "accountId": "private"}))).is_err());
         assert!(validate(&envelope(json!({}))).is_err());
+    }
+
+    #[test]
+    fn bot_requests_accept_only_their_own_fields() {
+        let session = uuid::Uuid::new_v4().to_string();
+        let request = |method: &str, payload| json!({"id":1,"method":method,"payload":payload});
+        for (method, payload) in [
+            ("bots", json!({})),
+            ("saveBots", json!({"expectedRevision":1,"bots":[]})),
+            (
+                "createBotSession",
+                json!({"managementSessionId":session,"botId":session,"provider":"codex","title":"A"}),
+            ),
+            (
+                "switchAgent",
+                json!({"managementSessionId":session,"expectedRevision":1,"provider":"codex"}),
+            ),
+            (
+                "forkBotSession",
+                json!({"sourceSessionId":session,"managementSessionId":session,"title":"A"}),
+            ),
+            (
+                "rewindSession",
+                json!({"managementSessionId":session,"generation":session,"expectedRevision":1,"cursor":1}),
+            ),
+            (
+                "saveBotSchedule",
+                json!({"id":session,"botId":session,"name":"A","prompt":"B","schedule":{},"enabled":true}),
+            ),
+            ("deleteBotSchedule", json!({"id":session})),
+            ("runBotSchedule", json!({"id":session})),
+        ] {
+            assert!(validate(&request(method, payload.clone())).is_ok(), "{method}");
+            let mut extra = payload;
+            extra["path"] = json!("C:/");
+            assert!(validate(&request(method, extra)).is_err(), "{method}");
+        }
+        assert!(validate(&request("switchAgent", json!({"managementSessionId":"other"}))).is_err());
     }
 
     #[test]

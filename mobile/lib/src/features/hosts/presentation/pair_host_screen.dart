@@ -92,7 +92,7 @@ class const _ManualFirstEntry({required final VoidCallback onEnterManually})
             ),
             const SizedBox(height: AleraTokens.spaceSm),
             MobileText(
-              'Paste the offer from the Alera mobile --json pairing create command.',
+              'Paste the offer from the alera mobile --json pairing create command.',
               textAlign: .center,
               style: Theme.of(context).textTheme.bodyMedium,
             ),
@@ -193,12 +193,15 @@ class const _PairingFailureView({
             textAlign: .center,
             style: Theme.of(context).textTheme.bodyMedium,
           ),
-          const SizedBox(height: AleraTokens.spaceSm),
-          Text(
-            detail,
-            textAlign: .center,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
+          // How reading the text failed says nothing about how to fix it.
+          if (reason != PairingFailureReason.invalidOffer) ...[
+            const SizedBox(height: AleraTokens.spaceSm),
+            Text(
+              detail,
+              textAlign: .center,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
           const SizedBox(height: AleraTokens.spaceLg),
           FilledButton.icon(
             onPressed: onRetry,

@@ -832,6 +832,7 @@ void main() {
           'grok': true,
           'devin': true,
           'fx': true,
+          'vibe': true,
         },
       );
       for (final agentType in AgentType.values) {

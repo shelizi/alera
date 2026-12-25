@@ -395,6 +395,7 @@ fn runtime_hook_receiver_detects_every_enabled_agent() {
                     "grok",
                     "devin",
                     "fx",
+                    "vibe",
                 ]
                 .into_iter()
                 .map(|agent| (agent.to_string(), true))
@@ -422,6 +423,7 @@ fn runtime_hook_receiver_detects_every_enabled_agent() {
         test_home.join(".config/opencode/plugins/alera-agent-status-v2.js"),
         test_home.join(".pi/agent/extensions/alera-agent-status.ts"),
         test_home.join(".config/amp/plugins/alera-agent-status.ts"),
+        test_home.join(".vibe/hooks.toml"),
     ] {
         wait_for_path(&integration);
     }
@@ -453,6 +455,7 @@ fn runtime_hook_receiver_detects_every_enabled_agent() {
         ("pi", "agent_start", "agent_settled"),
         ("amp", "session.start", "agent.end"),
         ("grok", "UserPromptSubmit", "Stop"),
+        ("vibe", "pre_agent", "post_agent"),
     ]
     .into_iter()
     .enumerate()

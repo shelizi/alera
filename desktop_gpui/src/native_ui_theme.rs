@@ -103,6 +103,7 @@ fn alera_dark_palette(mut colors: ThemeColor) -> ThemeColor {
     colors.background = rgb(BG).into();
     colors.foreground = rgb(TEXT).into();
     colors.muted_foreground = rgb(MUTED).into();
+    colors.table_head_foreground = rgb(MUTED).into();
     colors.border = rgb(BORDER).into();
     colors.input = rgb(BORDER).into();
     colors.caret = rgb(TEXT).into();

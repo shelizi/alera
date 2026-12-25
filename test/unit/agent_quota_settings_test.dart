@@ -24,6 +24,7 @@ void main() {
       expect(AgentQuotaHostSettings.quotaPinKey(.codex), 'codex');
       expect(AgentQuotaHostSettings.quotaPinKey(.agy), 'agy');
       expect(AgentQuotaHostSettings.quotaPinKey(.devin), 'devin');
+      expect(AgentQuotaHostSettings.quotaPinKey(.vibe), 'vibe');
       expect(AgentQuotaHostSettings.quotaPinKey(.claude), 'claude:default');
       expect(
         AgentQuotaHostSettings.quotaPinKey(

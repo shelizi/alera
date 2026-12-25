@@ -75,6 +75,7 @@ void _registerSettingsDialogAgentsTests() {
       'Grok Build Hooks',
       'Devin Hooks',
       'fx Status',
+      'Mistral Vibe Hooks',
     ];
     for (final label in hookLabels) {
       expect(find.text(label), findsOneWidget);
@@ -113,6 +114,7 @@ void _registerSettingsDialogAgentsTests() {
       hooks.grok,
       hooks.devin,
       hooks.fx,
+      hooks.vibe,
     ], everyElement(isTrue));
     final behavior = container.read(settingsControllerProvider).agents;
     expect(<bool>[

@@ -277,6 +277,8 @@ pub struct QuickOpenInput {
     terminal_mode: bool,
     multiline_mode: bool,
     composer_mode: bool,
+    /// Grows with its text and leaves the frame to its owner.
+    frameless: bool,
     max_input_bytes: usize,
     selection: Range<usize>,
     marked: Option<Range<usize>>,
@@ -304,6 +306,7 @@ impl QuickOpenInput {
             terminal_mode: false,
             multiline_mode: false,
             composer_mode: false,
+            frameless: false,
             max_input_bytes: 512,
             selection: 0..0,
             marked: None,
@@ -381,6 +384,7 @@ impl QuickOpenInput {
         input.multiline_mode = true;
         input.composer_mode = true;
         input.max_input_bytes = 4096;
+        input.frameless = true;
         input
     }
 
@@ -411,6 +415,96 @@ impl QuickOpenInput {
     /// Publish only text whose native marked range has ended. Invalid
     /// commits are restored by the next render, and no action may use them
     /// while the native widget and the committed adapter value disagree.
+    /// Inserts text at the real caret of a multiline form, keeps the draft and
+    /// moves the keyboard here. `text` sees the draft around the caret.
+    pub(super) fn insert_at_caret(
+        &mut self,
+        text: impl FnOnce(&str, &str) -> Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.ensure_native_form(window, cx);
+        if self.native_composing || self.native_value_dirty {
+            return false;
+        }
+        let Some(NativeFormInput::Multiline(state)) = &self.native_form else {
+            return false;
+        };
+        let state = state.clone();
+        let value = state.read(cx).value().to_string();
+        let mut range = state.read(cx).selected_range();
+        // A form that nobody clicked yet reports its start, not a caret.
+        if range == (0..0) && !self.focus_handle(cx).is_focused(window) {
+            range = value.len()..value.len();
+        }
+        let (Some(before), Some(after)) = (value.get(..range.start), value.get(range.end..)) else {
+            return false;
+        };
+        let Some(text) = text(before, after) else {
+            return false;
+        };
+        if before.len() + text.len() + after.len() > self.max_input_bytes {
+            return false;
+        }
+        let range = byte_to_utf16(&value, range.start)..byte_to_utf16(&value, range.end);
+        state.update(cx, |state, cx| {
+            EntityInputHandler::replace_text_in_range(state, Some(range), &text, window, cx);
+        });
+        let value = state.read(cx).value().to_string();
+        self.publish_committed_native_value(value, cx);
+        window.focus(&self.focus_handle(cx), cx);
+        true
+    }
+
+    /// The caret of a multiline form with nothing selected, as a byte offset.
+    pub(super) fn caret(&self, cx: &App) -> Option<usize> {
+        let Some(NativeFormInput::Multiline(state)) = &self.native_form else {
+            return None;
+        };
+        let state = state.read(cx);
+        let range = state.selected_range();
+        (!self.composing()
+            && !self.native_value_dirty
+            && range.is_empty()
+            && self.text.is_char_boundary(range.start)
+            && state.value().as_ref() == self.text.as_str())
+        .then_some(range.start)
+    }
+
+    /// Replaces the `length` bytes before the caret.
+    pub(super) fn replace_before_caret(
+        &mut self,
+        length: usize,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(caret) = self.caret(cx) else {
+            return false;
+        };
+        let Some(start) = caret
+            .checked_sub(length)
+            .filter(|at| self.text.is_char_boundary(*at))
+        else {
+            return false;
+        };
+        if self.text.len() - length + text.len() > self.max_input_bytes {
+            return false;
+        }
+        let Some(NativeFormInput::Multiline(state)) = &self.native_form else {
+            return false;
+        };
+        let state = state.clone();
+        let range = byte_to_utf16(&self.text, start)..byte_to_utf16(&self.text, caret);
+        state.update(cx, |state, cx| {
+            EntityInputHandler::replace_text_in_range(state, Some(range), text, window, cx);
+        });
+        let value = state.read(cx).value().to_string();
+        self.publish_committed_native_value(value, cx);
+        window.focus(&self.focus_handle(cx), cx);
+        true
+    }
+
     fn publish_committed_native_value(&mut self, value: String, cx: &mut Context<Self>) {
         let was_composing = std::mem::take(&mut self.native_composing);
         if value.len() > self.max_input_bytes
@@ -432,7 +526,12 @@ impl QuickOpenInput {
     /// a completed edit, but reject this action if it saw a different value:
     /// a result list or confirmation ticket must first be rebuilt for it.
     pub(super) fn form_action_ready(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.terminal_mode || self.marked.is_some() || self.native_value_dirty {
+        if self.terminal_mode || self.marked.is_some() {
+            return false;
+        }
+        // A field that was never on screen has no widget to disagree with.
+        // Waiting for one would block the form's visible fields forever.
+        if self.native_form.is_some() && self.native_value_dirty {
             return false;
         }
         let (composing, value) = match self.native_form.as_ref() {
@@ -609,13 +708,18 @@ impl QuickOpenInput {
             let placeholder = self.placeholder.clone();
             let limit = self.max_input_bytes;
             let submit_on_enter = self.composer_mode;
+            let frameless = self.frameless;
             let form = if self.multiline_mode {
                 let state = cx.new(|cx| {
-                    TextareaState::new(window, cx)
+                    let state = TextareaState::new(window, cx)
                         .placeholder(placeholder)
                         .default_value(initial)
-                        .rows(4)
-                        .submit_on_enter(submit_on_enter)
+                        .submit_on_enter(submit_on_enter);
+                    if frameless {
+                        state.auto_grow(2, 9)
+                    } else {
+                        state.rows(4)
+                    }
                 });
                 watch_native_form!(self, state, window, cx);
                 NativeFormInput::Multiline(state)
@@ -692,13 +796,23 @@ impl QuickOpenInput {
                     state.update(cx, |state, cx| {
                         if value_dirty {
                             state.set_value(self.text.clone(), window, cx);
+                            if self.frameless {
+                                // Recalled text is continued at its end.
+                                let end = self.text.len();
+                                state.set_selected_range(end..end, cx);
+                            }
                         }
                         if placeholder_dirty {
                             state.set_placeholder(self.placeholder.clone(), window, cx);
                         }
                     });
                 }
-                Textarea::new(state).w_full().h(px(108.0)).into_any_element()
+                let area = Textarea::new(state).w_full();
+                if self.frameless {
+                    area.appearance(false).into_any_element()
+                } else {
+                    area.h(px(108.0)).into_any_element()
+                }
             }
         };
         div()

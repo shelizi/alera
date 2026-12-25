@@ -36,6 +36,7 @@ class _WorkspaceBranchStatusBarControlState
   static const _pullAction = 'pull';
   static const _pushAction = 'push';
   static const _switchAction = 'switch';
+  static const _deleteAction = 'delete';
 
   Workspace? _existingWorktree(String branch) {
     if (!widget.sourceControlScope.isWorkspaceRoot) return null;
@@ -200,6 +201,18 @@ class _WorkspaceBranchStatusBarControlState
             value: _mergeAction,
             child: Text(context.tr('Merge into Current Branch')),
           ),
+        const PopupMenuDivider(),
+        PopupMenuItem<String>(
+          key: ValueKey<String>('workspace-branch-delete:$branch'),
+          value: _deleteAction,
+          // Git refuses to delete a branch that a checkout still uses.
+          enabled:
+              !_switching &&
+              branch != _current &&
+              _branches.contains(branch) &&
+              _existingWorktree(branch) == null,
+          child: Text(context.tr('Delete Branch')),
+        ),
       ],
     );
     if (!mounted) return;
@@ -217,6 +230,8 @@ class _WorkspaceBranchStatusBarControlState
       await _compareWithCurrentBranch(branch);
     } else if (selected == _mergeAction) {
       await _mergeIntoCurrentBranch(branch);
+    } else if (selected == _deleteAction) {
+      await _deleteBranch(branch);
     }
   }
 
@@ -289,6 +304,43 @@ class _WorkspaceBranchStatusBarControlState
       }
     } finally {
       if (mounted) setState(() => _switching = false);
+    }
+  }
+
+  Future<void> _deleteBranch(String branch) async {
+    if (_switching || branch == _current) return;
+    _menu.close();
+    final path = widget.sourceControlScope.path;
+    try {
+      final deleted = await confirmAndDeleteLocalBranch(
+        context: context,
+        backend: ref.read(gitBackendProvider),
+        path: path,
+        branch: branch,
+        onBusyChanged: (busy) {
+          if (mounted) setState(() => _switching = busy);
+        },
+      );
+      if (!mounted || !deleted) return;
+      ref.invalidate(workspaceSourceControlControllerProvider(path));
+      await _loadBranches();
+      if (mounted) {
+        AleraToast.show(
+          context,
+          message: context.trTemplate('Deleted branch {branch}', {
+            'branch': branch,
+          }),
+          tone: .success,
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        AleraToast.show(
+          context,
+          message: context.tr(gitHistoryErrorMessage(error)),
+          tone: .error,
+        );
+      }
     }
   }
 

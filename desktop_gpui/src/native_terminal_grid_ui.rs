@@ -4,7 +4,8 @@ use std::time::{Duration, Instant};
 use alera_gpui_desktop::terminal::{
     estimate_terminal_viewport_with_appearance, TerminalGridAppearance, TerminalTabContextTarget, TerminalViewportProposal,
 };
-use std::{cell::RefCell, rc::Rc};
+use alera_gpui_desktop::native_i18n::{tr, UiLocale};
+use std::{cell::{Cell, RefCell}, hash::{Hash as _, Hasher as _}, rc::Rc};
 use gpui::prelude::*;
 use gpui::{
     canvas, fill, point, px, rgb, size, App, Bounds, ContentMask, Context, FontStyle, FontWeight,
@@ -146,6 +147,8 @@ fn shape(window: &mut Window, style: &TextStyle, cell_style: CellStyle, font_siz
 }
 
 fn plan(row: &StyledRow, window: &mut Window, font_size: f32, cell_width: f32, background: u32, selected: bool, appearance: TerminalGridAppearance) -> Vec<Draw> {
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    let _timer = crate::native_render_metrics::timer(crate::native_render_metrics::Cost::RowPlan);
     let mut text_style = window.text_style();
     text_style.font_weight = FontWeight(appearance.font_weight as f32);
     let mut draws = Vec::new();
@@ -238,8 +241,39 @@ fn rect(window: &mut Window, bounds: Bounds<Pixels>, color: u32) {
 /// Exact painted bounds, including scroll displacement and padding, are
 /// recorded per visible row; do not infer column from the window origin.
 #[derive(Clone,Default)]
-pub(super) struct RowHit(Rc<RefCell<Option<Bounds<Pixels>>>>);
+pub(super) struct RowHit(Rc<RefCell<Option<Bounds<Pixels>>>>,UiLocale);
+
+thread_local! {
+    /// The block copied last, so exactly its button confirms the copy.
+    static COPIED_CODE: Cell<Option<(u64,Instant)>> = const { Cell::new(None) };
+}
+const COPIED_FEEDBACK: Duration = Duration::from_secs(2);
+
+fn code_key(code:&str)->u64{
+    let mut hasher=std::hash::DefaultHasher::new();
+    code.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn copied_recently(code:&str)->bool{
+    COPIED_CODE.get().is_some_and(|(key,at)|at.elapsed()<COPIED_FEEDBACK&&key==code_key(code))
+}
+
+fn copy_code(code:&str,window:&mut Window,cx:&mut App){
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(code.to_owned()));
+    COPIED_CODE.set(Some((code_key(code),Instant::now())));
+    window.refresh();
+    let window=window.window_handle();
+    cx.spawn(async move |cx|{
+        cx.background_executor().timer(COPIED_FEEDBACK).await;
+        let _=window.update(cx,|_,window,_|window.refresh());
+    }).detach();
+}
+
 impl RowHit{
+    /// The copy button inside the row speaks the selected language.
+    pub(super) fn localized(locale:UiLocale)->Self{Self(Default::default(),locale)}
+
     #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
     pub(super) fn smoke_bounds(&self)->Option<Bounds<Pixels>>{*self.0.borrow()}
 
@@ -289,7 +323,15 @@ pub(super) fn row(
     selected: bool,
     appearance: TerminalGridAppearance,
 ) -> impl IntoElement {
-    row_with_hit(row,cell_width,row_height,font_size,background,selected,appearance,None,None)
+    row_with_hit(row,cell_width,row_height,font_size,background,selected,appearance,None,Vec::new())
+}
+
+/// Physical columns of a byte range, for painting a search match.
+pub(super) fn columns_of(row:&StyledRow,bytes:&std::ops::Range<usize>)->Option<std::ops::Range<u16>>{
+    let mut cells=row.cells.iter().filter(|cell|cell.range.start<bytes.end&&cell.range.end>bytes.start);
+    let first=cells.next()?;
+    let last=cells.last().unwrap_or(first);
+    Some(first.column..last.column+last.width)
 }
 
 pub(super) fn row_with_hit(
@@ -301,12 +343,12 @@ pub(super) fn row_with_hit(
     selected: bool,
     appearance: TerminalGridAppearance,
     hit: Option<RowHit>,
-    word_highlight: Option<(std::ops::Range<u16>,u32)>,
+    highlights: Vec<(std::ops::Range<u16>,u32)>,
 ) -> impl IntoElement {
     let width = row.columns as f32 * cell_width;
     // A native pointer may hit the trailing half of a double-width cell.
     // Paint both halves just as native copy includes the complete grapheme.
-    let word_highlight=word_highlight.map(|(mut range,color)|{
+    let highlights=highlights.into_iter().map(|(mut range,color)|{
         for cell in &row.cells {
             let end=cell.column+cell.width;
             if cell.column<range.end && end>range.start {
@@ -315,8 +357,9 @@ pub(super) fn row_with_hit(
             }
         }
         (range,color)
-    });
+    }).collect::<Vec<_>>();
     let code_copy=row.code_copy.take();
+    let locale=hit.as_ref().map(|hit|hit.1).unwrap_or_default();
     let cursor_marker=row.cursor_marker;
     // Opt-in test marker, also available in the local default-preview
     // Release candidate. Report only the physical-cell paint position,
@@ -382,7 +425,7 @@ pub(super) fn row_with_hit(
                     rect(window, Bounds::new(point(x(start), y), size(x(end)-x(start), h)), color);
                 }
             }
-            if let Some((range,color))=&word_highlight {
+            for (range,color) in &highlights {
                 rect(window,Bounds::new(point(x(range.start),y),size(x(range.end)-x(range.start),h)),*color);
             }
             for draw in draws {
@@ -444,11 +487,11 @@ pub(super) fn row_with_hit(
             gpui::div().id("copy-fenced-terminal-code").absolute().right_0().top_0()
                 .h(px(row_height)).px(px(6.0)).flex().items_center().rounded_sm()
                 .bg(rgb(crate::PANEL)).text_color(rgb(crate::TEXT)).text_size(px(10.0))
-                .border_1().border_color(rgb(crate::BORDER)).cursor_pointer().child("Copy code")
+                .border_1().border_color(rgb(crate::BORDER)).cursor_pointer().child(tr(locale,if copied_recently(&code){"Copied"}else{"Copy code"}))
                 .on_mouse_down(gpui::MouseButton::Left,|_,_,cx|cx.stop_propagation())
                 .on_mouse_up(gpui::MouseButton::Left,|_,_,cx|cx.stop_propagation())
-                .on_click(move |_,_,cx|{
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(code.clone()));
+                .on_click(move |_,window,cx|{
+                    copy_code(&code,window,cx);
                     cx.stop_propagation();
                 })
         }))

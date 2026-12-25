@@ -122,6 +122,7 @@ final Map<String, _AgentHookAdapter> _agentHookAdapters =
       'grok': _grokAgentHookAdapter,
       'devin': _devinAgentHookAdapter,
       'fx': _fxAgentHookAdapter,
+      'vibe': _vibeAgentHookAdapter,
     };
 
 _AgentHookAdapter _agentHookAdapterFor(AgentType agentType) {

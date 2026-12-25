@@ -2,10 +2,11 @@
 //! policy grants access only to already authenticated mobile identities.
 //! Never forwards desktop adapter paths, arbitrary RPCs or unscoped runs.
 use super::{ClientKind, ServerActor};
+use crate::management_agent::resolve_preset;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::{
     management_acp::ManagementProvider,
-    runtime::{ManagementMobileAccess, MobileDevicePermission},
+    runtime::{ManagementMobileAccess, ManagementPreferences, MobileDevicePermission},
 };
 use serde_json::{json, Value};
 
@@ -18,7 +19,15 @@ fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bool, bool)> 
     // (exact accepted fields, named session required, live generation required)
     Some(match method {
         "access" => (&[], false, false),
-        "attention" => (&[], false, false),
+        "attention" | "bots" => (&[], false, false),
+        "saveBots" => (&["expectedRevision", "bots"], false, false),
+        "createBotSession" => (&["botId", "managementSessionId", "provider", "title"], true, false),
+        "saveBotSchedule" => (
+            &["id", "botId", "name", "prompt", "schedule", "enabled"],
+            false,
+            false,
+        ),
+        "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
         "sessions" => (&["includeArchived"], false, false),
         "sessionStatus" | "startSession" | "flushHistory" => {
             (&["managementSessionId"], true, false)
@@ -35,6 +44,31 @@ fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bool, bool)> 
                 "afterSequence",
                 "limit",
             ],
+            true,
+            false,
+        ),
+        "switchAgent" => (
+            &["managementSessionId", "expectedRevision", "provider"],
+            true,
+            false,
+        ),
+        "rewindSession" => (
+            &["managementSessionId", "expectedRevision", "generation", "cursor"],
+            true,
+            true,
+        ),
+        "forkBotSession" => (
+            &["sourceSessionId", "managementSessionId", "title", "generation", "cursor"],
+            true,
+            false,
+        ),
+        "toolDetail" => (
+            &["managementSessionId", "generation", "toolCallId"],
+            true,
+            true,
+        ),
+        "uploadAttachment" => (
+            &["managementSessionId", "uploadId", "name", "offset", "data"],
             true,
             false,
         ),
@@ -59,7 +93,11 @@ fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bool, bool)> 
             true,
             true,
         ),
-        "prompt" => (&["managementSessionId", "generation", "text"], true, true),
+        "prompt" => (
+            &["managementSessionId", "generation", "text", "attachments"],
+            true,
+            true,
+        ),
         "setConfigOption" => (
             &["managementSessionId", "generation", "configId", "value"],
             true,
@@ -116,10 +154,14 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     match method {
         "access" => true,
         "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
+        | "bots"
+        | "toolDetail"
         | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
         "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stop"
-        | "flushHistory" | "setConfigOption" => matches!(mode, Control | Review),
+        | "flushHistory" | "setConfigOption" | "saveBots" | "createBotSession"
+        | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "switchAgent"
+        | "rewindSession" | "forkBotSession" | "uploadAttachment" => matches!(mode, Control | Review),
         _ => false,
     }
 }
@@ -165,6 +207,12 @@ fn project_events(page: &mut Value) {
             // shared cache can validate contiguous incremental pages.
             row["event"] = crate::management_agent::history_event(&row["event"])
                 .unwrap_or_else(|| json!({"kind":"remoteOmitted"}));
+            // Where a file lies on the desktop is of no use to a phone.
+            if let Some(items) = row["event"]["attachments"].as_array_mut() {
+                for item in items.iter_mut().filter_map(Value::as_object_mut) {
+                    item.remove("path");
+                }
+            }
             if row["event"]["kind"] == "managementActionResult" {
                 // Full review payloads are only exposed in live Review-mode
                 // status, never the cached remote transcript. Apply this
@@ -175,7 +223,39 @@ fn project_events(page: &mut Value) {
         }
     }
 }
+/// A phone asks for its access every few seconds; searching PATH that often
+/// would be slow on Windows.
+const INSTALLED_FOR: std::time::Duration = std::time::Duration::from_secs(60);
+
 impl ServerActor {
+    /// Offering an Agent that cannot start only leads to an error.
+    async fn installed_providers(
+        &mut self,
+        revision: u64,
+        preferences: &ManagementPreferences,
+    ) -> Vec<ManagementProvider> {
+        if let Some((at, known, found)) = &self.management_agent.installed {
+            if *known == revision && at.elapsed() < INSTALLED_FOR {
+                return found.clone();
+            }
+        }
+        let paths = preferences.adapter_paths.clone();
+        let found = tokio::task::spawn_blocking(move || {
+            ManagementProvider::ALL
+                .into_iter()
+                .filter(|provider| {
+                    let configured = paths.get(provider).map(std::path::PathBuf::from);
+                    resolve_preset(*provider, configured).is_ok()
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        self.management_agent.installed =
+            Some((tokio::time::Instant::now(), revision, found.clone()));
+        found
+    }
+
     async fn require_management_mobile(&self, client_id: u64) -> HostResult<()> {
         self.require_auth(client_id)?;
         let client = self
@@ -232,11 +312,17 @@ impl ServerActor {
         );
         if method == "access" {
             let enabled = mode != ManagementMobileAccess::Disabled;
+            let providers = if enabled {
+                self.installed_providers(stored.revision, &stored.preferences)
+                    .await
+            } else {
+                Vec::new()
+            };
             return Ok(
                 json!({"enabled":enabled,"mode":mode,"canControl":control,"canReview":review,
                 "defaultProvider":if enabled{json!(stored.preferences.default_provider)}else{Value::Null},
                 "mcpEnabled":enabled&&stored.preferences.mcp_enabled,
-                "providers":if enabled{json!(ManagementProvider::ALL)}else{json!([])}}),
+                "providers":providers}),
             );
         }
         if method == "createSession"
@@ -246,6 +332,13 @@ impl ServerActor {
             return Err(HostError::unauthorized(
                 "Mobile cannot enable MCP beyond the Host's configured default.",
             ));
+        }
+        if method == "prompt"
+            && payload["attachments"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|item| item.get("path").is_some()))
+        {
+            return Err(denied());
         }
         if method == "actionDecision" {
             // Exact named generation and one-time turn/action receipt are
@@ -265,7 +358,7 @@ impl ServerActor {
                     }
                 }
             }
-            "sessionStatus" | "createSession" | "updateSession" => {
+            "sessionStatus" | "createSession" | "updateSession" | "createBotSession" | "switchAgent" | "rewindSession" | "forkBotSession" => {
                 project_status(&mut result, review)
             }
             "events" | "sessionHistory" => project_events(&mut result),
@@ -599,6 +692,33 @@ mod tests {
         assert!(status["live"].get("permissions").is_none());
         assert_eq!(status["record"]["nativeSessionBound"], true);
         assert!(status["record"].get("nativeSessionId").is_none());
+    }
+
+    #[tokio::test]
+    async fn management_mobile_lists_only_agents_that_can_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut actor = test_actor(&dir, HashMap::new(), HashMap::new()).await;
+        let program = |provider: ManagementProvider| {
+            dir.path().join(format!(
+                "{}{}",
+                provider.launch_preset().executable,
+                std::env::consts::EXE_SUFFIX
+            ))
+        };
+        let mut preferences = ManagementPreferences::default();
+        for provider in ManagementProvider::ALL {
+            preferences
+                .adapter_paths
+                .insert(provider, program(provider).display().to_string());
+        }
+        assert!(actor.installed_providers(1, &preferences).await.is_empty());
+        std::fs::write(program(ManagementProvider::Devin), b"").unwrap();
+        // Remembered until the preferences change.
+        assert!(actor.installed_providers(1, &preferences).await.is_empty());
+        assert_eq!(
+            actor.installed_providers(2, &preferences).await,
+            [ManagementProvider::Devin]
+        );
     }
 
     #[tokio::test]

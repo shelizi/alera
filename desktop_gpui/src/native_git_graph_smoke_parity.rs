@@ -32,7 +32,13 @@ fn close_front_range(view:&mut Workbench,cx:&mut Context<Workbench>){
 }
 
 /// Press an arrow key several times, then confirm the menu entry.
+/// The menu can open under the pointer, and a stray system mouse move then
+/// selects the entry below it. Leave the menu first so the arrow keys always
+/// count from the start.
 fn choose_menu_entry(arrow:&'static str,count:usize,window:&mut Window,cx:&mut App){
+    window.dispatch_event(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent{
+        position:gpui::point(px(2.),px(2.)),modifiers:gpui::Modifiers::default(),pressed_button:None,
+    }),cx);
     for _ in 0..count{key(arrow,window,cx);}
     key("enter",window,cx);
 }
@@ -1234,6 +1240,9 @@ impl Scenario {
                 key("enter",window,cx);
             }
             140 => {
+                // The file watcher refreshes the lists again shortly after the
+                // branch is created, and that closes a menu opened before it.
+                if self.waited<20{return Ok(false);}
                 if view.git_action_busy || view.git_history_loading || view.git_sidebar_history.loading || dialog_open{return Ok(false);}
                 let repo=git2::Repository::open(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())?;
                 let head=repo.head().map_err(|e|e.to_string())?.target().ok_or("nested HEAD absent")?;

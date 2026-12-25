@@ -171,8 +171,7 @@ impl Workbench {
             },
             PaletteRoute::CloseSplit => !origin.dashboard && self.mixed_panes.has_secondary(),
             PaletteRoute::NewTerminal => {
-                !self.terminal_create_flow.is_active()
-                    && !self.agent_launch_busy
+                !self.agent_launch_busy
                     && !self.worktree_busy
                     && !self.mcp_workspace_create_busy
                     && self.terminals.tabs.len() < alera_gpui_desktop::terminal::MAX_OPEN_TABS

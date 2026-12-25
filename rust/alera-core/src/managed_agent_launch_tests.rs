@@ -193,6 +193,27 @@ fn every_adapter_builds_its_native_session_flags() {
             }),
             vec!["--continue", "--no-additional-dirs", "--record"],
         ),
+        (
+            "vibe",
+            json!({
+                "model": "mistral-large",
+                "thinking": "high",
+                "agent": "default",
+                "approvalPolicy": "accept-edits",
+                "trustWorkspace": true
+            }),
+            vec![
+                "--model",
+                "mistral-large",
+                "--thinking",
+                "high",
+                "--agent",
+                "default",
+                "--approval-policy",
+                "accept-edits",
+                "--trust",
+            ],
+        ),
     ];
     for (agent, config, expected) in cases {
         assert_eq!(

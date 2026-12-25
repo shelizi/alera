@@ -194,6 +194,139 @@ pub fn align_changed_lines(left: &[&str], right: &[&str]) -> Vec<(Option<usize>,
     result
 }
 
+/// Whether a character comparison of two lines says anything useful.
+pub fn lines_are_similar(left: &str, right: &str) -> bool {
+    line_similarity_score(
+        &PreparedDiffLine::new(left),
+        &PreparedDiffLine::new(right),
+        &mut SimilarityScratch::default(),
+    ) > 0
+}
+
+/// One visual row of a changed block. Rows whose sides are not `similar` only
+/// share a line on screen, so their characters must not be compared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SideBySideLine {
+    pub left: Option<usize>,
+    pub right: Option<usize>,
+    pub similar: bool,
+}
+
+/// Letters and digits a pair must share to be worth one more gap on screen.
+const SIDE_BY_SIDE_GAP_COST: i64 = 16;
+/// Earlier runs considered for each run of pairs, which bounds large blocks.
+const SIDE_BY_SIDE_LOOKBACK: usize = 64;
+
+/// What a pair is worth: the letters and digits of its shorter line, weighted
+/// by similarity. A lone `},` or `context,` is worth next to nothing.
+fn pair_value(left: &str, right: &str) -> i64 {
+    let count = |line: &str| line.chars().filter(|c| c.is_alphanumeric()).count();
+    let shared = count(left).min(count(right)) as i64;
+    if left.trim() == right.trim() {
+        return shared;
+    }
+    let same = left
+        .trim()
+        .chars()
+        .zip(right.trim().chars())
+        .take_while(|(a, b)| a == b)
+        .filter(|(a, _)| a.is_alphanumeric())
+        .count() as i64;
+    (shared + same) / 2
+}
+
+/// Rows for a side-by-side view. Pairs of similar lines are kept while they are
+/// worth the gaps they need. All other lines start at the same row on both
+/// sides instead of leaving a gap opposite each of them.
+pub fn side_by_side_lines(left: &[&str], right: &[&str]) -> Vec<SideBySideLine> {
+    /// Consecutive pairs with the same distance between their line indices.
+    struct Run {
+        shift: i64,
+        value: i64,
+        best: i64,
+        previous: Option<usize>,
+        pairs: Vec<(usize, usize)>,
+    }
+    let gap = |a: i64, b: i64| if a == b { 0 } else { SIDE_BY_SIDE_GAP_COST };
+    let mut runs: Vec<Run> = Vec::new();
+    for (old, new) in align_changed_lines(left, right) {
+        let (Some(old), Some(new)) = (old, new) else {
+            continue;
+        };
+        let shift = new as i64 - old as i64;
+        if runs.last().is_none_or(|run| run.shift != shift) {
+            runs.push(Run {
+                shift,
+                value: 0,
+                best: 0,
+                previous: None,
+                pairs: Vec::new(),
+            });
+        }
+        let run = runs.last_mut().expect("a run was just added");
+        run.value += pair_value(left[old], right[new]);
+        run.pairs.push((old, new));
+    }
+    for index in 0..runs.len() {
+        let shift = runs[index].shift;
+        let mut best = -gap(0, shift);
+        let mut previous = None;
+        let first = index.saturating_sub(SIDE_BY_SIDE_LOOKBACK);
+        for (earlier, run) in runs[..index].iter().enumerate().skip(first) {
+            let total = run.best - gap(run.shift, shift);
+            if total >= best {
+                (best, previous) = (total, Some(earlier));
+            }
+        }
+        runs[index].best = best + runs[index].value;
+        runs[index].previous = previous;
+    }
+    let end = right.len() as i64 - left.len() as i64;
+    let mut best = -gap(0, end);
+    let mut last = None;
+    for (index, run) in runs.iter().enumerate() {
+        let total = run.best - gap(run.shift, end);
+        if total >= best {
+            (best, last) = (total, Some(index));
+        }
+    }
+    let mut kept = Vec::new();
+    while let Some(index) = last {
+        kept.extend(runs[index].pairs.iter().rev().copied());
+        last = runs[index].previous;
+    }
+    kept.reverse();
+
+    let mut rows = Vec::with_capacity(left.len().max(right.len()));
+    let (mut old, mut new) = (0, 0);
+    let mut fill = |rows: &mut Vec<SideBySideLine>, old_end: usize, new_end: usize| {
+        while old < old_end || new < new_end {
+            let row = (
+                (old < old_end).then_some(old),
+                (new < new_end).then_some(new),
+            );
+            rows.push(SideBySideLine {
+                left: row.0,
+                right: row.1,
+                similar: matches!(row, (Some(old), Some(new)) if lines_are_similar(left[old], right[new])),
+            });
+            old = (old + 1).min(old_end);
+            new = (new + 1).min(new_end);
+        }
+        (old, new) = (old_end + 1, new_end + 1);
+    };
+    for (old, new) in kept {
+        fill(&mut rows, old, new);
+        rows.push(SideBySideLine {
+            left: Some(old),
+            right: Some(new),
+            similar: true,
+        });
+    }
+    fill(&mut rows, left.len(), right.len());
+    rows
+}
+
 // A bounded exact diff finds order-preserving anchors before fuzzy pairing.
 // Above this deterministic work limit, use unique common lines and their LIS
 // instead of sending a pathological all-different block through a quadratic diff.
@@ -655,5 +788,66 @@ mod tests {
         let rows = align_changed_lines(&old, &new);
         assert_complete(&rows, old.len(), new.len());
         assert_eq!(rows, align_changed_lines(&old, &new));
+    }
+
+    fn screen(left: &[&str], right: &[&str]) -> Vec<LinePair> {
+        let rows: Vec<_> = side_by_side_lines(left, right)
+            .iter()
+            .map(|row| (row.left, row.right))
+            .collect();
+        assert_complete(&rows, left.len(), right.len());
+        rows
+    }
+
+    #[test]
+    fn unrelated_lines_share_rows_instead_of_leaving_steps() {
+        let old = ["abc", "123", "setting_name = \"old value\";", "one();"];
+        let new = ["XYZ", "%%%", "setting_name = \"new value\";", "[[[", "]]]"];
+        assert_eq!(
+            screen(&old, &new),
+            [
+                (Some(0), Some(0)),
+                (Some(1), Some(1)),
+                (Some(2), Some(2)),
+                (Some(3), Some(3)),
+                (None, Some(4))
+            ]
+        );
+        let similar: Vec<_> = side_by_side_lines(&old, &new)
+            .iter()
+            .map(|row| row.similar)
+            .collect();
+        assert_eq!(similar, [false, false, true, false, false]);
+    }
+
+    #[test]
+    fn a_line_without_content_does_not_pull_the_sides_apart() {
+        let old = ["show(", "    context,", "first unrelated", "second one"];
+        let new = ["{{{", "|||", "~~~", "    context,"];
+        assert_eq!(
+            screen(&old, &new),
+            [
+                (Some(0), Some(0)),
+                (Some(1), Some(1)),
+                (Some(2), Some(2)),
+                (Some(3), Some(3))
+            ]
+        );
+    }
+
+    #[test]
+    fn a_line_worth_reading_keeps_its_pair_across_an_insertion() {
+        let old = ["let total = calculate_invoice_total(items);"];
+        let new = [
+            "log();",
+            "log_again();",
+            "let total = calculate_invoice_total(all_items);",
+        ];
+        assert_eq!(
+            screen(&old, &new),
+            [(None, Some(0)), (None, Some(1)), (Some(0), Some(2))]
+        );
+        assert_eq!(screen(&[], &["a"]), [(None, Some(0))]);
+        assert_eq!(screen(&["a"], &[]), [(Some(0), None)]);
     }
 }

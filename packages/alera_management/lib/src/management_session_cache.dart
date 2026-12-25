@@ -1,5 +1,6 @@
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:typed_data';
 
 typedef ManagementJson = Map<String, Object?>;
 
@@ -33,17 +34,155 @@ class ManagementScope {
   };
 }
 
+/// A file that accompanies a message.
+class ManagementAttachment {
+  const ManagementAttachment({
+    required this.name,
+    this.path,
+    this.id,
+    this.image = false,
+    this.bytes,
+  });
+
+  /// A file on the computer of the Host.
+  factory ManagementAttachment.file(String path) {
+    final name = path
+        .split(RegExp(r'[\\/]'))
+        .lastWhere((part) => part.isNotEmpty, orElse: () => path);
+    return ManagementAttachment(
+      name: name,
+      path: path,
+      image: _isPicture(name),
+    );
+  }
+
+  /// Content of another device, uploaded when the message is sent.
+  factory ManagementAttachment.upload(String name, Uint8List bytes) =>
+      ManagementAttachment(name: name, bytes: bytes, image: _isPicture(name));
+
+  static bool _isPicture(String name) =>
+      RegExp(r'\.(png|jpe?g|gif|webp)$', caseSensitive: false).hasMatch(name);
+
+  final String name;
+
+  /// On the computer of the Host. Phones neither see nor send paths.
+  final String? path;
+
+  /// Of a file that was uploaded to the Host.
+  final String? id;
+  final bool image;
+
+  /// Content that still has to be uploaded, kept for its preview.
+  final Uint8List? bytes;
+
+  bool get ready => id != null || path != null;
+  ManagementJson toRequest() => id != null ? {'id': id} : {'path': path};
+
+  static List<ManagementAttachment> listFrom(Object? value) => [
+    for (final item in managementItems(value))
+      if (item['name'] case final String name)
+        ManagementAttachment(
+          name: name,
+          path: item['path'] as String?,
+          id: item['id'] as String?,
+          image: item['image'] == true,
+        ),
+  ];
+}
+
+class ManagementAttachmentTooLarge implements Exception {
+  const ManagementAttachmentTooLarge();
+}
+
+/// What a person wrote, before it is part of the conversation.
+class ManagementDraftMessage {
+  const ManagementDraftMessage(this.text, [this.attachments = const []]);
+  final String text;
+  final List<ManagementAttachment> attachments;
+}
+
+/// How much one file changed in a tool call.
+class ManagementFileChange {
+  const ManagementFileChange(this.path, this.added, this.removed);
+  final String path;
+  final int added;
+  final int removed;
+
+  static List<ManagementFileChange> listFrom(Object? value) => [
+    if (value is List)
+      for (final item in value.take(20))
+        if (item case {
+          'path': final String path,
+          'added': final int added,
+          'removed': final int removed,
+        })
+          ManagementFileChange(path, added, removed),
+  ];
+}
+
+/// What a tool call received and produced, loaded when it is opened.
+class ManagementToolDetail {
+  const ManagementToolDetail({
+    this.input,
+    this.output,
+    this.truncated = false,
+    this.diffs = const [],
+  });
+  final String? input;
+  final String? output;
+  final bool truncated;
+  final List<({ManagementFileChange file, String patch})> diffs;
+
+  static ManagementToolDetail? fromJson(Object? value) {
+    if (value == null) return null;
+    final json = managementJson(value);
+    return ManagementToolDetail(
+      input: json['input'] as String?,
+      output: json['output'] as String?,
+      truncated: json['truncated'] == true,
+      diffs: [
+        for (final diff in managementItems(json['diffs']))
+          for (final file in ManagementFileChange.listFrom([diff]))
+            (file: file, patch: diff['patch'] as String? ?? ''),
+      ],
+    );
+  }
+}
+
 class ManagementMessage {
-  const ManagementMessage(this.kind, this.text, {this.tool, this.key});
+  const ManagementMessage(
+    this.kind,
+    this.text, {
+    this.tool,
+    this.key,
+    this.turnEnd,
+    this.turnElapsed,
+    this.attachments = const [],
+  });
   final String kind;
   final String text;
   final ManagementToolCall? tool;
 
   /// First contributing event, independent of its current page position.
   final String? key;
+
+  /// Why a turn ended, on the row that ends it. `end_turn` is the only normal
+  /// end; `rejected` and `interrupted` come from the Host.
+  final String? turnEnd;
+
+  /// How long that turn ran. Older Hosts do not report it.
+  final Duration? turnElapsed;
+  final List<ManagementAttachment> attachments;
+
+  /// Where this message is in the history of the Host.
+  ({String generation, int cursor})? get place {
+    final parts = key?.split(':');
+    final cursor = parts?.length == 2 ? int.tryParse(parts![1]) : null;
+    return cursor == null ? null : (generation: parts![0], cursor: cursor);
+  }
 }
 
-/// A display-only tool summary. Never includes ACP raw input/output.
+/// A display-only tool summary. [ManagementToolDetail] holds the rest.
 class ManagementToolCall {
   const ManagementToolCall({
     required this.key,
@@ -53,6 +192,7 @@ class ManagementToolCall {
     this.toolKind,
     this.resultSummary,
     this.rawOutputReported = false,
+    this.files = const [],
   });
   final String key;
   final String? id;
@@ -61,6 +201,10 @@ class ManagementToolCall {
   final String? toolKind;
   final Map<String, int>? resultSummary;
   final bool rawOutputReported;
+  final List<ManagementFileChange> files;
+
+  /// The Agent session this call belongs to.
+  String get generation => key.split(':').first;
   String? get status => statuses.lastOrNull;
 }
 
@@ -384,6 +528,7 @@ class ManagementSessionCache {
         final update = managementJson(event['update']);
         switch (update['sessionUpdate']) {
           case 'agent_message_chunk':
+          case 'agent_thought_chunk':
             if (update['content'] is! Map) return null;
             final content = managementJson(update['content']);
             if (content['type'] != 'text' || content['text'] is! String) {
@@ -392,7 +537,7 @@ class ManagementSessionCache {
             return {
               'kind': 'update',
               'update': {
-                'sessionUpdate': 'agent_message_chunk',
+                'sessionUpdate': update['sessionUpdate'],
                 'content': {'type': 'text', 'text': content['text']},
               },
             };
@@ -409,6 +554,7 @@ class ManagementSessionCache {
                 'status': update['status'],
                 if (kind != null) 'toolKind': kind,
                 if (summary != null) 'resultSummary': summary,
+                if (update['files'] is List) 'files': update['files'],
                 if (update['rawOutput'] != null ||
                     update['rawOutputReported'] == true)
                   'rawOutputReported': true,
@@ -475,6 +621,9 @@ class ManagementSessionCache {
           rawOutputReported:
               update['rawOutputReported'] == true ||
               (old?.rawOutputReported ?? false),
+          files: update['files'] is List
+              ? ManagementFileChange.listFrom(update['files'])
+              : old?.files ?? const [],
         ),
       );
       if (index == null) {
@@ -483,6 +632,22 @@ class ManagementSessionCache {
       } else {
         messages[index] = message;
       }
+    }
+
+    void addTurnEnd(_Event event, String text, String reason) {
+      flush();
+      final elapsed = event.event['elapsedMs'];
+      messages.add(
+        ManagementMessage(
+          'status',
+          text,
+          key: '${event.generation}:${event.cursor}',
+          turnEnd: reason,
+          turnElapsed: elapsed is int && elapsed >= 0
+              ? Duration(milliseconds: elapsed)
+              : null,
+        ),
+      );
     }
 
     void add(_Event event, String kind, Object? value, {bool merge = false}) {
@@ -510,16 +675,34 @@ class ManagementSessionCache {
       }
       switch (event['kind']) {
         case 'userPrompt':
-          add(e, 'user', event['text']);
+          final attachments = ManagementAttachment.listFrom(
+            event['attachments'],
+          );
+          if (attachments.isEmpty) {
+            add(e, 'user', event['text']);
+          } else {
+            flush();
+            messages.add(
+              ManagementMessage(
+                'user',
+                event['text'] as String? ?? '',
+                key: '${e.generation}:${e.cursor}',
+                attachments: attachments,
+              ),
+            );
+          }
         case 'update':
           if (event['update'] is! Map) break;
           final update = managementJson(event['update']);
           switch (update['sessionUpdate']) {
             case 'agent_message_chunk':
+            case 'agent_thought_chunk':
               if (update['content'] is Map) {
                 add(
                   e,
-                  'assistant',
+                  update['sessionUpdate'] == 'agent_thought_chunk'
+                      ? 'thought'
+                      : 'assistant',
                   managementJson(update['content'])['text'],
                   merge: true,
                 );
@@ -529,14 +712,18 @@ class ManagementSessionCache {
               addTool(e, update);
           }
         case 'promptFinished':
-          add(e, 'status', 'Turn: ${event['stopReason']}');
-        case 'promptRejected':
-          add(e, 'status', 'Prompt rejected (${event['code']})');
-        case 'turnInterrupted':
-          add(
+          addTurnEnd(
             e,
-            'status',
+            'Turn: ${event['stopReason']}',
+            event['stopReason']?.toString() ?? 'unknown',
+          );
+        case 'promptRejected':
+          addTurnEnd(e, 'Prompt rejected (${event['code']})', 'rejected');
+        case 'turnInterrupted':
+          addTurnEnd(
+            e,
             'Turn interrupted; outcome unknown. Verify before retrying.',
+            'interrupted',
           );
         case 'managementActionResult':
           add(e, 'status', 'Management action: ${event['status']}');
@@ -562,6 +749,71 @@ class ManagementPendingPrompt {
   bool uncertain = false;
 }
 
+/// A message that left the composer but is not in the transcript yet.
+class ManagementOutgoing {
+  ManagementOutgoing(
+    this.text,
+    Iterable<ManagementMessage> before, [
+    this.attachments = const [],
+  ]) : _known = {
+         for (final message in before)
+           if (message.kind == 'user') ?message.key,
+       };
+  final String text;
+  final List<ManagementAttachment> attachments;
+  final Set<String> _known;
+  DateTime? acceptedAt;
+
+  bool arrivedIn(List<ManagementMessage> messages) => messages.any(
+    (message) =>
+        message.kind == 'user' &&
+        message.text == text &&
+        !_known.contains(message.key),
+  );
+}
+
+/// Follow-ups written while a turn runs. They are sent one by one after normal
+/// turn ends, and wait for a person after any other end.
+class ManagementPromptQueue {
+  static const limit = 20;
+  final _items = <ManagementDraftMessage>[];
+  bool paused = false;
+
+  /// The first message interrupts the running turn, so the end of that turn
+  /// is no reason to pause.
+  bool interrupting = false;
+
+  List<ManagementDraftMessage> get items => List.unmodifiable(_items);
+  bool get isEmpty => _items.isEmpty;
+  bool get isFull => _items.length >= limit;
+
+  void add(ManagementDraftMessage message) {
+    if (!isFull) _items.add(message);
+  }
+
+  void moveToFront(int index) => _items.insert(0, _items.removeAt(index));
+
+  /// Puts a message that could not be sent back where it came from.
+  void restore(ManagementDraftMessage message) {
+    _items.insert(0, message);
+    paused = true;
+    interrupting = false;
+  }
+
+  void clear() {
+    _items.clear();
+    paused = false;
+    interrupting = false;
+  }
+
+  ManagementDraftMessage removeAt(int index) {
+    final message = _items.removeAt(index);
+    if (index == 0) interrupting = false;
+    if (_items.isEmpty) paused = false;
+    return message;
+  }
+}
+
 /// View-local data is retained while the panel is collapsed, but belongs
 /// to one Host connection. No selection is persisted back to the Host.
 class ManagementSessionMemory {
@@ -570,9 +822,14 @@ class ManagementSessionMemory {
   final int maxCachedSessions;
   final _caches = LinkedHashMap<String, ManagementSessionCache>();
   final _drafts = <String, String>{};
+  final _attachments = <String, List<ManagementAttachment>>{};
+  final _epochs = <String, int>{};
   final _scrolls = <String, double>{};
   final _historyOrigins = <String, String>{};
   final _prompts = <String, ManagementPendingPrompt>{};
+  final _outgoing = <String, ManagementOutgoing>{};
+  final _queues = <String, ManagementPromptQueue>{};
+  final _readingBack = <String>{};
   String? selectedId;
   List<ManagementJson> sessionSummaries = const [];
   bool includeArchived = false;
@@ -588,6 +845,26 @@ class ManagementSessionMemory {
     }
     return cached;
   }
+
+  /// Messages were taken back when the epoch of a conversation grew. What is
+  /// cached no longer matches it, so it is read again from the start.
+  bool observeEpoch(String id, int epoch) {
+    final known = _epochs[id];
+    _epochs[id] = epoch;
+    if (known == null || known == epoch) return false;
+    _caches.remove(id);
+    _historyOrigins.remove(id);
+    _scrolls.remove(id);
+    _readingBack.remove(id);
+    return true;
+  }
+
+  List<ManagementAttachment> attachments(String id) =>
+      _attachments[id] ?? const [];
+  void saveAttachments(String id, List<ManagementAttachment> value) =>
+      value.isEmpty
+      ? _attachments.remove(id)
+      : _attachments[id] = List.unmodifiable(value);
 
   String draft(String id) => _drafts[id] ?? '';
   ManagementPendingPrompt? pendingPrompt(String id) => _prompts[id];
@@ -621,6 +898,25 @@ class ManagementSessionMemory {
     }
   }
 
+  /// The message being handed to the Agent, shown before the Host confirms it.
+  ManagementOutgoing? outgoing(String id) => _outgoing[id];
+  void setOutgoing(String id, ManagementOutgoing? value) {
+    if (value == null) {
+      _outgoing.remove(id);
+    } else {
+      _outgoing[id] = value;
+    }
+  }
+
+  ManagementPromptQueue queue(String id) =>
+      _queues[id] ??= ManagementPromptQueue();
+
+  /// Whether the transcript stays at its newest message. A reader who scrolled
+  /// up keeps their place instead.
+  bool followsEnd(String id) => !_readingBack.contains(id);
+  void saveFollowsEnd(String id, bool follows) =>
+      follows ? _readingBack.remove(id) : _readingBack.add(id);
+
   double? scroll(String id) => _scrolls[id];
   void saveScroll(String id, double offset) {
     if (offset.isFinite) _scrolls[id] = offset;
@@ -632,9 +928,14 @@ class ManagementSessionMemory {
   void clear() {
     _caches.clear();
     _drafts.clear();
+    _attachments.clear();
+    _epochs.clear();
     _scrolls.clear();
     _historyOrigins.clear();
     _prompts.clear();
+    _outgoing.clear();
+    _queues.clear();
+    _readingBack.clear();
     selectedId = null;
     sessionSummaries = const [];
     includeArchived = false;

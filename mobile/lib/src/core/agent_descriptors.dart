@@ -16,6 +16,7 @@ const Map<String, String> canonicalAgentDisplayNames = <String, String>{
   'grok': 'Grok Build',
   'devin': 'Devin',
   'fx': 'fx',
+  'vibe': 'Mistral Vibe',
 };
 
 String canonicalAgentId(String agentType) {

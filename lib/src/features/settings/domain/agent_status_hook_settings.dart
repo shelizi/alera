@@ -24,6 +24,7 @@ class const AgentStatusHookSettings({this.values = const <String, bool>{}})
   bool get grok => isEnabled('grok');
   bool get devin => isEnabled('devin');
   bool get fx => isEnabled('fx');
+  bool get vibe => isEnabled('vibe');
 
   bool get anyEnabled => values.values.any((enabled) => enabled);
 

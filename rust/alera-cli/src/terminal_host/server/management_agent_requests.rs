@@ -70,6 +70,11 @@ impl ServerActor {
                 .handle_management_session_request(request_type, payload)
                 .await;
         }
+        if super::management_bot_requests::is_bot_request(request_type) {
+            return self
+                .handle_management_bot_request(request_type, payload)
+                .await;
+        }
         // The interim unscoped panel can never act on a named session.
         if matches!(
             request_type,
@@ -310,10 +315,18 @@ impl ServerActor {
                     required(payload, "value")?,
                 )
             }
-            "managementAgent.prompt" => self.management_agent.prompt(
-                required(payload, "generation")?,
-                required(payload, "text")?.to_owned(),
-            ),
+            "managementAgent.prompt" => {
+                let attached = self.attachments_for(payload).await?;
+                let text = match attached.is_empty() {
+                    true => required(payload, "text")?,
+                    false => payload["text"].as_str().unwrap_or_default(),
+                };
+                self.management_agent.prompt_with(
+                    required(payload, "generation")?,
+                    text.to_owned(),
+                    attached,
+                )
+            }
             "managementAgent.cancel" => self.management_agent.cancel(
                 required(payload, "generation")?,
                 required(payload, "turnId")?,

@@ -2,6 +2,9 @@
 use super::*;
 use alera_gpui_desktop::workspace_sidebar_order::SIDEBAR_AGENT_ICON_CELL;
 
+const SELECTED_ICON_FILL: u32 = 0x3a3a3a;
+const INACTIVE_ICON_OPACITY: f32 = 0.65;
+
 /// Handle, workspace id, tab id, agent type, live state, unread completion, task.
 pub(super) type SidebarAgent = (
     String,
@@ -146,12 +149,19 @@ impl Workbench {
             .justify_center()
             .rounded_md()
             .cursor_pointer()
-            .when(selected, |icon| icon.bg(rgb(ELEVATED)))
-            .hover(|style| style.bg(rgb(ELEVATED)))
+            .border_1()
+            .border_color(if selected { rgb(alera_gpui_desktop::visual_tokens::ACCENT) } else { gpui::rgba(0) })
+            .when(selected, |icon| icon.bg(rgb(SELECTED_ICON_FILL)))
+            .hover(|style| style.bg(rgb(SELECTED_ICON_FILL)))
             .tooltip(move |window, cx| {
                 native_agent_context_ui::build_agent_tooltip(tooltip.clone(), window, cx)
             })
-            .child(native_agent_quota_ui::sidebar_agent_identity_icon(&agent_type, selected))
+            // Brand colors ignore the text color, so the other icons are dimmed.
+            .child(
+                div()
+                    .when(!selected, |icon| icon.opacity(INACTIVE_ICON_OPACITY))
+                    .child(native_agent_quota_ui::sidebar_agent_identity_icon(&agent_type, selected)),
+            )
             .children(agent_icon_badge(state, unread).map(|badge| {
                 div()
                     .absolute()
@@ -159,7 +169,7 @@ impl Workbench {
                     .bottom_0()
                     .p(px(1.0))
                     .rounded_full()
-                    .bg(rgb(PANEL))
+                    .bg(rgb(if selected { SELECTED_ICON_FILL } else { PANEL }))
                     .child(match badge {
                         AgentIconBadge::Unread => div()
                             .w(px(8.0))

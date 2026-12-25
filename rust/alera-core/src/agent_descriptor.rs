@@ -52,6 +52,10 @@ pub enum AgentHookStrategy {
     /// A per-session overlay directory passed via launch flags. Retained for
     /// compatibility with older descriptor snapshots.
     SessionOverlay,
+    /// Hooks are merged into the agent's own config file by the runtime host
+    /// alone. The desktop app never writes them, so one owner serves every
+    /// client (vibe's `hooks.toml`).
+    HostConfig,
     /// Status flows over `fx-herdr.sock`; no files are installed (fx).
     HerdrSocket,
 }
@@ -419,6 +423,7 @@ mod tests {
                 "grok",
                 "devin",
                 "fx",
+                "vibe",
             ]
         );
         assert!(AGENT_DESCRIPTORS
@@ -430,6 +435,7 @@ mod tests {
     fn aliases_resolve_to_canonical_ids() {
         assert_eq!(canonical_agent_id("antigravity"), Some("agy"));
         assert_eq!(canonical_agent_id("agy"), Some("agy"));
+        assert_eq!(canonical_agent_id("mistral-vibe"), Some("vibe"));
         assert_eq!(canonical_agent_id("unknown-agent"), None);
     }
 

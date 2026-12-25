@@ -622,6 +622,7 @@ impl Workbench {
                                                 instance,
                                                 &editor_path,
                                                 None,
+                                                None,
                                                 cx,
                                             )
                                         }) {

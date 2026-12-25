@@ -6,6 +6,7 @@
 //! another file instead of showing one path and saving another.
 
 use crate::editor::{EditorDocument, EditorDraftStore};
+use crate::text_encoding::TextEncoding;
 use std::io;
 use std::path::Path;
 
@@ -15,8 +16,8 @@ pub const DIRTY_OPEN_REFUSED: &str =
     "Save or explicitly discard current edits before opening another file";
 pub const DIRTY_SWITCH_REFUSED: &str =
     "Save or explicitly discard native editor changes before switching workspace";
-pub const CANCEL_DIRTY_CLOSE: &str = "Unsaved editor changes: Save or use Discard twice";
-pub const DISCARD_ARMED: &str = "Click Confirm discard to lose unsaved editor content";
+pub const CANCEL_DIRTY_CLOSE: &str = "Unsaved editor changes: save, or close the tab to discard them";
+pub const DISCARD_ARMED: &str = "Close again to discard the unsaved editor content";
 pub const ALREADY_EDITING: &str = "The selected file is already in the native editor";
 pub const EDITOR_OPENED: &str = "Native text editor opened. Click a line to focus and type";
 pub const EDITOR_CLOSED: &str = "Native editor closed; read-only preview remains available";
@@ -218,6 +219,17 @@ impl EditorSession {
         expected_path: &Path,
         confirmed_content: Option<&str>,
     ) -> io::Result<()> {
+        let requested = self.document.as_ref().and_then(EditorDocument::requested_encoding);
+        self.reload_file_as(expected_path, confirmed_content, requested)
+    }
+
+    /// Reload with an explicit encoding, or `None` to detect it again.
+    pub fn reload_file_as(
+        &mut self,
+        expected_path: &Path,
+        confirmed_content: Option<&str>,
+        requested: Option<TextEncoding>,
+    ) -> io::Result<()> {
         let document = self.document.as_ref().ok_or_else(|| {
             io::Error::new(io::ErrorKind::NotFound, "Editor tab no longer exists")
         })?;
@@ -235,7 +247,7 @@ impl EditorSession {
                 "Unsaved edits changed; confirm reload again",
             ));
         }
-        let replacement = EditorDocument::open(document.root(), expected_path)?;
+        let replacement = EditorDocument::open_with_encoding(document.root(), expected_path, requested)?;
         if replacement.path() != Some(expected_path) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,

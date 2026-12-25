@@ -13,6 +13,8 @@ const List<String> _managedHookCompletionEvents = <String>[
   'session_shutdown',
   'agent.end',
   'ErrorOccurred',
+  'post_agent',
+  'session_end',
 ];
 
 String _managedHookPowerShellCompletionEvents() => _managedHookCompletionEvents

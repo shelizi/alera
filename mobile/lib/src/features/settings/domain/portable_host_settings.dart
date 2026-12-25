@@ -14,6 +14,7 @@ const List<String> supportedAgentHooks = <String>[
   'amp',
   'grok',
   'fx',
+  'vibe',
 ];
 
 final Map<String, String> agentHookLabels = Map.unmodifiable(<String, String>{

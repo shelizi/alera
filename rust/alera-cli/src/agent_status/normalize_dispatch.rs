@@ -36,6 +36,7 @@ pub(super) fn normalize_state(
             { Some(AgentPresenceState::Working) }.or(state)
         }
         "grok" => super::normalize_grok(event, name).or(state),
+        "vibe" if name == "notification" => super::normalize_vibe_notification(event),
         "pi" if matches!(name, "session_start" | "ui_prompt_end" | "model_select") => {
             Some(if event.payload["inputReady"] == true {
                 AgentPresenceState::Done

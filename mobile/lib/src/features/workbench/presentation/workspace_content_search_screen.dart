@@ -912,6 +912,7 @@ class _WorkspaceContentSearchScreenState
             icon: const Icon(Icons.insert_drive_file_outlined),
             onPressed: _opening ? null : () => _open(widget.quickOpen),
           ),
+          const WorkspacePanelActions(),
         ],
       ),
       bottomNavigationBar: result != null && result.items.isNotEmpty

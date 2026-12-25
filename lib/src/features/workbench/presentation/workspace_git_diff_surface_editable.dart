@@ -172,7 +172,7 @@ List<_EditableDiffChangeRun> _editableChangeRuns(
       _EditableDiffChangeRun(
         oldStart,
         newStart,
-        _alignDiffChangedLines(
+        _sideBySideDiffLines(
           oldLines.sublist(oldStart, oldCursor),
           newLines.sublist(newStart, newCursor),
         ),
@@ -720,7 +720,10 @@ _editableIntralineRangesFromInputs(_EditableDiffInputs inputs) {
       final oldIndex = oldRelative == null ? null : run.oldStart + oldRelative;
       final newIndex = newRelative == null ? null : run.newStart + newRelative;
       if (oldIndex != null && newIndex != null) {
-        final pair = _intralineDiff(oldLines[oldIndex], newLines[newIndex]);
+        final pair = _pairedIntralineDiff(
+          oldLines[oldIndex],
+          newLines[newIndex],
+        );
         for (final range in pair.left) {
           left.add(
             _IntralineRange(
@@ -1452,6 +1455,7 @@ class _EditableWorkingTreeDiffState extends State<_EditableWorkingTreeDiff> {
   var _syncingVertical = false;
   var _syncingControllerText = false;
   var _restoredScroll = false;
+  PageStorageBucket? _pageStorage;
 
   @override
   void initState() {
@@ -1505,6 +1509,7 @@ class _EditableWorkingTreeDiffState extends State<_EditableWorkingTreeDiff> {
   }
 
   void _navigateToSelectedChange() {
+    if (!widget.navigation.shouldReveal) return;
     final target = widget.navigation.target;
     if (target == null ||
         target.editablePath != widget.file.path ||
@@ -1569,12 +1574,16 @@ class _EditableWorkingTreeDiffState extends State<_EditableWorkingTreeDiff> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // Deactivate clears the parent before this state runs, so the bucket has
+    // to be captured while the element is still linked to the route.
+    _pageStorage ??= PageStorage.maybeOf(context);
     if (_restoredScroll) return;
     _restoredScroll = true;
     final key = widget.scrollStorageKey;
-    final saved = key == null
+    final bucket = _pageStorage;
+    final saved = key == null || bucket == null
         ? null
-        : PageStorage.maybeOf(context)?.readState(context, identifier: key);
+        : bucket.readState(context, identifier: key);
     if (saved is List<double?>) {
       _scheduleScrollRestore(saved, attempt: 0);
     }
@@ -1584,8 +1593,9 @@ class _EditableWorkingTreeDiffState extends State<_EditableWorkingTreeDiff> {
   void deactivate() {
     // Before children unmount: dispose() would find the panes detached.
     final key = widget.scrollStorageKey;
-    if (key != null) {
-      PageStorage.maybeOf(context)?.writeState(context, <double?>[
+    final bucket = _pageStorage;
+    if (key != null && bucket != null) {
+      bucket.writeState(context, <double?>[
         for (var i = 0; i < _paneControllers.length; i++)
           i < 2 && _paneControllers[i].hasClients
               ? _paneControllers[i].offset

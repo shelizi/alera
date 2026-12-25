@@ -16,9 +16,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// The quota cards of one host, shared by the full screen and the workspace
-/// side panel.
-class const AgentQuotasView({super.key, required final String hostId})
-    extends ConsumerWidget {
+/// side panel. [dense] fits a meter on one line and leaves out what the panel
+/// bar already says.
+class const AgentQuotasView({
+  super.key,
+  required final String hostId,
+  final bool dense = false,
+}) extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final quotas = ref.watch(agentQuotaControllerProvider(hostId));
@@ -29,6 +33,7 @@ class const AgentQuotasView({super.key, required final String hostId})
         hostId: hostId,
         state: quotaValue,
         settings: settings?.agentQuotas,
+        dense: dense,
         onRefresh: ref
             .read(agentQuotaControllerProvider(hostId).notifier)
             .refresh,
@@ -44,6 +49,7 @@ class const _QuotaList({
   required final String hostId,
   required final QuotaSnapshotState state,
   required final QuotaSettings? settings,
+  required final bool dense,
   required final Future<void> Function() onRefresh,
 }) extends ConsumerWidget {
   @override
@@ -53,22 +59,28 @@ class const _QuotaList({
       onRefresh: onRefresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: AleraTokens.pagePadding,
+        padding: dense
+            ? const EdgeInsets.all(AleraTokens.space8)
+            : AleraTokens.pagePadding,
         children: <Widget>[
-          Text(
-            mobileText(context, 'Updated {time}', {
-              'time': _relativeTime(context, state.fetchedAt),
-            }),
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: AleraTokens.foregroundMuted),
-          ),
-          const SizedBox(height: AleraTokens.spaceMd),
+          if (!dense) ...<Widget>[
+            Text(
+              mobileText(context, 'Updated {time}', {
+                'time': quotaRelativeTime(context, state.fetchedAt),
+              }),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: AleraTokens.foregroundMuted),
+            ),
+            const SizedBox(height: AleraTokens.spaceMd),
+          ],
           if (snapshots.isEmpty)
             const _EmptyQuotas()
           else
             for (final snapshot in snapshots) ...<Widget>[
-              _QuotaCard(hostId: hostId, snapshot: snapshot),
-              const SizedBox(height: AleraTokens.spaceMd),
+              _QuotaCard(hostId: hostId, snapshot: snapshot, dense: dense),
+              SizedBox(
+                height: dense ? AleraTokens.space8 : AleraTokens.spaceMd,
+              ),
             ],
         ],
       ),
@@ -79,6 +91,7 @@ class const _QuotaList({
 class const _QuotaCard({
   required final String hostId,
   required final QuotaSnapshot snapshot,
+  required final bool dense,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<_QuotaCard> createState() => _QuotaCardState();
@@ -201,6 +214,7 @@ class _QuotaCardState extends ConsumerState<_QuotaCard> {
   @override
   Widget build(BuildContext context) {
     final snapshot = widget.snapshot;
+    final dense = widget.dense;
     final meters = sortedQuotaMeters(snapshot);
     final connection = ref.watch(
       hostConnectionControllerProvider(widget.hostId),
@@ -218,14 +232,27 @@ class _QuotaCardState extends ConsumerState<_QuotaCard> {
         : null;
     return Card(
       child: Padding(
-        padding: AleraTokens.contentPadding,
+        // The refresh button brings its own space at the top and the right.
+        padding: dense
+            ? const EdgeInsets.fromLTRB(
+                AleraTokens.space12,
+                0,
+                0,
+                AleraTokens.space4,
+              )
+            : AleraTokens.contentPadding,
         child: Column(
           crossAxisAlignment: .stretch,
           children: <Widget>[
             Row(
               children: <Widget>[
-                AgentQuotaProviderIcon(provider: snapshot.provider, size: 22),
-                const SizedBox(width: AleraTokens.spaceMd),
+                AgentQuotaProviderIcon(
+                  provider: snapshot.provider,
+                  size: dense ? AleraTokens.space20 : 22,
+                ),
+                SizedBox(
+                  width: dense ? AleraTokens.space8 : AleraTokens.spaceMd,
+                ),
                 Expanded(
                   child: Text(
                     quotaSnapshotTitle(
@@ -233,11 +260,14 @@ class _QuotaCardState extends ConsumerState<_QuotaCard> {
                       accountId: snapshot.accountId,
                       displayName: snapshot.displayName,
                     ),
-                    style: Theme.of(context).textTheme.titleMedium,
+                    style: dense
+                        ? Theme.of(context).textTheme.titleSmall
+                        : Theme.of(context).textTheme.titleMedium,
                     overflow: .ellipsis,
                   ),
                 ),
-                QuotaStatusPill(status: snapshot.status),
+                if (!dense || snapshot.status != 'ok')
+                  QuotaStatusPill(status: snapshot.status),
                 IconButton(
                   tooltip: mobileText(context, 'Refresh {name} quota', {
                     'name': snapshot.displayName,
@@ -253,7 +283,19 @@ class _QuotaCardState extends ConsumerState<_QuotaCard> {
                 ),
               ],
             ),
-            if (meters.isNotEmpty) ...<Widget>[
+            if (dense)
+              for (final meter in meters)
+                Padding(
+                  padding: const EdgeInsets.only(
+                    right: AleraTokens.space12,
+                    bottom: AleraTokens.space8,
+                  ),
+                  child: _DenseQuotaMeterRow(
+                    provider: snapshot.provider,
+                    meter: meter,
+                  ),
+                )
+            else if (meters.isNotEmpty) ...<Widget>[
               const SizedBox(height: AleraTokens.spaceLg),
               for (final meter in meters) ...<Widget>[
                 _QuotaMeterRow(provider: snapshot.provider, meter: meter),
@@ -261,16 +303,24 @@ class _QuotaCardState extends ConsumerState<_QuotaCard> {
               ],
             ],
             if (snapshot.error case final error?)
-              Text(
-                normalizeQuotaText(error),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: snapshot.status == 'stale'
-                      ? AleraTokens.warning
-                      : AleraTokens.error,
+              Padding(
+                padding: dense
+                    ? const EdgeInsets.only(
+                        right: AleraTokens.space12,
+                        bottom: AleraTokens.space8,
+                      )
+                    : EdgeInsets.zero,
+                child: Text(
+                  normalizeQuotaText(error),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: snapshot.status == 'stale'
+                        ? AleraTokens.warning
+                        : AleraTokens.error,
+                  ),
                 ),
               ),
             if (resetCredits case final credits?) ...<Widget>[
-              const SizedBox(height: AleraTokens.spaceMd),
+              if (!dense) const SizedBox(height: AleraTokens.spaceMd),
               Row(
                 children: <Widget>[
                   Expanded(
@@ -316,7 +366,7 @@ class _QuotaCardState extends ConsumerState<_QuotaCard> {
               ),
             ],
             if (showTryTui) ...<Widget>[
-              const SizedBox(height: AleraTokens.spaceMd),
+              if (!dense) const SizedBox(height: AleraTokens.spaceMd),
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(
@@ -395,11 +445,7 @@ class const _QuotaMeterRow({
   @override
   Widget build(BuildContext context) {
     final remaining = meter.remainingPercent;
-    final color = remaining <= 10
-        ? AleraTokens.error
-        : remaining <= 25
-        ? AleraTokens.warning
-        : AleraTokens.success;
+    final color = _meterColor(remaining);
     return Column(
       crossAxisAlignment: .stretch,
       children: <Widget>[
@@ -440,6 +486,78 @@ class const _QuotaMeterRow({
     );
   }
 }
+
+/// Name, reset time and what is left on one line, with a thin bar below.
+class const _DenseQuotaMeterRow({
+  required final String provider,
+  required final QuotaMeter meter,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final remaining = meter.remainingPercent;
+    final value = meter.displayValue;
+    return Column(
+      crossAxisAlignment: .stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Expanded(
+              // Large text or a long name moves the reset time below it.
+              child: Wrap(
+                spacing: AleraTokens.space8,
+                crossAxisAlignment: .center,
+                children: <Widget>[
+                  Text(
+                    quotaMeterDisplayLabel(provider, meter.label),
+                    style: text.bodyMedium,
+                  ),
+                  if (_resetLabel(context, meter) case final label?)
+                    Text(
+                      label,
+                      style: text.bodySmall?.copyWith(
+                        color: AleraTokens.foregroundMuted,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AleraTokens.space8),
+            Text(
+              value ?? '${remaining.toStringAsFixed(0)}%',
+              semanticsLabel:
+                  value ??
+                  mobileText(context, '{percent}% Remaining', {
+                    'percent': remaining.toStringAsFixed(0),
+                  }),
+              style: text.labelLarge?.copyWith(
+                color: value == null ? _meterColor(remaining) : null,
+              ),
+            ),
+          ],
+        ),
+        if (value == null) ...<Widget>[
+          const SizedBox(height: AleraTokens.space4),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AleraTokens.radiusSm),
+            child: LinearProgressIndicator(
+              value: remaining / 100,
+              minHeight: AleraTokens.space4,
+              color: _meterColor(remaining),
+              backgroundColor: AleraTokens.border,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+Color _meterColor(double remaining) => remaining <= 10
+    ? AleraTokens.error
+    : remaining <= 25
+    ? AleraTokens.warning
+    : AleraTokens.success;
 
 class const _EmptyQuotas() extends StatelessWidget {
   @override
@@ -497,7 +615,7 @@ String? _resetLabel(BuildContext context, QuotaMeter meter) {
   );
 }
 
-String _relativeTime(BuildContext context, DateTime value) {
+String quotaRelativeTime(BuildContext context, DateTime value) {
   final difference = DateTime.now().toUtc().difference(value);
   if (difference.inSeconds < 60) return mobileText(context, 'Just now');
   if (difference.inMinutes < 60) {

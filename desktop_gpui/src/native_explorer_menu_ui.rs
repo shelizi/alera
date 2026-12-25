@@ -72,6 +72,16 @@ fn action_icon(action: ExplorerMenuAction) -> UiIcon {
     }
 }
 
+fn leaves_quick_open(action: ExplorerMenuAction) -> bool {
+    use ExplorerMenuAction as Menu;
+    !matches!(
+        action,
+        Menu::Clipboard(_) | Menu::Paste | Menu::CopyAbsolutePath | Menu::CopyRelativePath
+            | Menu::RevealInFileManager | Menu::OpenDefaultApplication | Menu::Refresh
+            | Menu::File(ExplorerAction::Duplicate)
+    )
+}
+
 fn action_label(action: ExplorerMenuAction) -> &'static str {
     match action {
         ExplorerMenuAction::RevealInFileManager => file_manager_label(),
@@ -83,6 +93,23 @@ impl Workbench {
     pub(super) fn kit_explorer_context_menu(
         owner: gpui::WeakEntity<Self>,
         path: Option<PathBuf>,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+        Self::kit_file_context_menu(owner, path, None)
+    }
+
+    /// A Quick Open result offers the same file actions as its Explorer row.
+    pub(super) fn kit_quick_open_context_menu(
+        owner: gpui::WeakEntity<Self>,
+        path: PathBuf,
+        external: Option<SelectedExternalEditorTarget>,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+        Self::kit_file_context_menu(owner, Some(path), external)
+    }
+
+    fn kit_file_context_menu(
+        owner: gpui::WeakEntity<Self>,
+        path: Option<PathBuf>,
+        quick_open_external: Option<SelectedExternalEditorTarget>,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         move |mut menu, window, cx| {
             let Some(entity) = owner.upgrade() else { return menu };
@@ -117,8 +144,9 @@ impl Workbench {
                     .item(item(ExplorerMenuAction::File(ExplorerAction::NewFolder)))
                     .item(item(ExplorerMenuAction::Paste));
             };
-            let external = target.strip_prefix(&root).ok().map(Path::to_path_buf).map(|relative| {
-                if is_file { SelectedExternalEditorTarget::File(relative) } else { SelectedExternalEditorTarget::Directory(relative) }
+            let external = quick_open_external.clone().or_else(|| {
+                let relative = target.strip_prefix(&root).ok()?.to_path_buf();
+                Some(if is_file { SelectedExternalEditorTarget::File(relative) } else { SelectedExternalEditorTarget::Directory(relative) })
             });
             for action in entry_actions(is_file) {
                 let Some(action) = action else {
@@ -179,6 +207,10 @@ impl Workbench {
         } else {
             self.explorer_multi_selection.clear();
         }
+        // Quick Open stays for actions that leave the main window as it is.
+        if self.quick_open.is_some() && leaves_quick_open(action) {
+            self.close_quick_open_dialog(window, cx);
+        }
         self.explorer_selection = path.clone();
         self.explorer_context_menu = Some(ExplorerContextMenu { path });
         self.run_explorer_menu_action(action, window, cx);
@@ -188,6 +220,15 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quick_open_closes_before_actions_that_show_something_else() {
+        assert!(leaves_quick_open(ExplorerMenuAction::OpenInAlera));
+        assert!(leaves_quick_open(ExplorerMenuAction::CompareWithBranch));
+        assert!(leaves_quick_open(ExplorerMenuAction::File(ExplorerAction::Rename)));
+        assert!(!leaves_quick_open(ExplorerMenuAction::CopyRelativePath));
+        assert!(!leaves_quick_open(ExplorerMenuAction::File(ExplorerAction::Duplicate)));
+    }
 
     #[test]
     fn explorer_menu_labels_are_translated_and_files_have_document_actions() {

@@ -8,6 +8,8 @@ use std::path::Path;
 pub const ACP_VERSION: u64 = 1;
 pub const MAX_FRAME_BYTES: usize = 1024 * 1024;
 pub const MAX_PROMPT_BYTES: usize = 64 * 1024;
+/// Prompts can carry pictures; nothing an Agent sends may be this large.
+pub const MAX_SENT_FRAME_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -19,6 +21,7 @@ pub enum ManagementProvider {
     Devin,
     Grok,
     Pi,
+    Vibe,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,13 +32,14 @@ pub struct LaunchPreset {
 }
 
 impl ManagementProvider {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Claude,
         Self::Codex,
         Self::Antigravity,
         Self::Devin,
         Self::Grok,
         Self::Pi,
+        Self::Vibe,
     ];
 
     /// Preferred native mode for newly created management sessions.
@@ -44,6 +48,8 @@ impl ManagementProvider {
         match self {
             Self::Devin => Some("smart"),
             Self::Antigravity => Some("auto"),
+            // vibe-acp starts in a mode that edits files without asking.
+            Self::Vibe => Some("ask"),
             _ => None,
         }
     }
@@ -87,6 +93,8 @@ impl ManagementProvider {
             // Unlike the generic pi-acp adapter, this bridge registers ACP
             // MCP descriptors for the lifetime of the individual Pi session.
             Self::Pi => ("openma-pi-acp", &[], false),
+            // Installed next to `vibe` by the same package.
+            Self::Vibe => ("vibe-acp", &[], false),
         };
         LaunchPreset {
             executable,
@@ -123,6 +131,7 @@ pub struct NegotiatedCapabilities {
     pub load_session: bool,
     pub mcp_http: bool,
     pub mcp_sse: bool,
+    pub images: bool,
 }
 
 impl NegotiatedCapabilities {
@@ -135,6 +144,7 @@ impl NegotiatedCapabilities {
             load_session: caps["loadSession"] == true,
             mcp_http: caps["mcpCapabilities"]["http"] == true,
             mcp_sse: caps["mcpCapabilities"]["sse"] == true,
+            images: caps["promptCapabilities"]["image"] == true,
         })
     }
 }
@@ -243,16 +253,26 @@ pub fn session_from_result(result: &Value) -> Result<String, ProtocolError> {
     session_id(&result["sessionId"])
 }
 
-pub fn prompt(id: u64, session: &str, text: &str) -> Result<Value, ProtocolError> {
-    if text.trim().is_empty() || text.len() > MAX_PROMPT_BYTES {
+/// `extra` holds further content blocks, such as pictures and file links.
+pub fn prompt(
+    id: u64,
+    session: &str,
+    text: &str,
+    extra: Vec<Value>,
+) -> Result<Value, ProtocolError> {
+    if text.trim().is_empty() && extra.is_empty() || text.len() > MAX_PROMPT_BYTES {
         return Err(ProtocolError::InvalidPrompt);
+    }
+    let mut blocks = extra;
+    if !text.trim().is_empty() {
+        blocks.insert(0, json!({"type":"text","text":text}));
     }
     Ok(request(
         id,
         "session/prompt",
         json!({
             "sessionId": session_id(&json!(session))?,
-            "prompt":[{"type":"text","text":text}]
+            "prompt":blocks
         }),
     ))
 }
@@ -553,6 +573,22 @@ fn management_antigravity_auto_mode_is_native_and_not_a_bypass() {
     assert_eq!(ManagementProvider::Claude.preferred_management_mode(), None);
 }
 
+#[cfg(test)]
+#[test]
+fn management_vibe_asks_before_tools_instead_of_accepting_edits() {
+    let options = json!([{
+        "id":"mode","name":"Session Mode","category":"mode","type":"select",
+        "currentValue":"accept-edits",
+        "options":[{"value":"ask","name":"Ask"},{"value":"accept-edits","name":"Accept Edits"},{"value":"auto-approve","name":"Auto Approve"}]
+    }]);
+    let provider = ManagementProvider::Vibe;
+    assert_eq!(serde_json::to_value(provider).unwrap(), json!("vibe"));
+    assert_eq!(provider.launch_preset().executable, "vibe-acp");
+    assert_eq!(provider.preferred_management_mode(), Some("ask"));
+    let parsed = management_config_options_for_provider(&options, Some(provider));
+    assert!(management_config_allows(&parsed, "mode", "ask"));
+}
+
 /// Decode only a bounded, complete newline-delimited JSON-RPC message.
 /// Stderr/log output must use a different stream; no ANSI interpretation.
 pub fn decode(frame: &[u8]) -> Result<Incoming, ProtocolError> {
@@ -703,7 +739,7 @@ mod tests {
             serde_json::from_value::<ManagementProvider>(json!("pi")).unwrap(),
             ManagementProvider::Pi
         );
-        assert_eq!(ManagementProvider::ALL.len(), 6);
+        assert_eq!(ManagementProvider::ALL.len(), 7);
         assert_eq!(
             ManagementProvider::ALL
                 .iter()
@@ -735,6 +771,7 @@ mod tests {
             load_session: false,
             mcp_http: false,
             mcp_sse: false,
+            images: false,
         };
         assert_eq!(
             load_session(2, &caps, "session-123", &cwd, &[]),
@@ -752,11 +789,11 @@ mod tests {
 
     #[test]
     fn prompts_are_structured_and_bounded() {
-        let value = prompt(3, "s", "continue\n請繼續").unwrap();
+        let value = prompt(3, "s", "continue\n請繼續", vec![]).unwrap();
         assert_eq!(value["params"]["prompt"][0]["text"], "continue\n請繼續");
-        assert_eq!(prompt(3, "s", "  "), Err(ProtocolError::InvalidPrompt));
+        assert_eq!(prompt(3, "s", "  ", vec![]), Err(ProtocolError::InvalidPrompt));
         assert_eq!(
-            prompt(3, "s", &"a".repeat(MAX_PROMPT_BYTES + 1)),
+            prompt(3, "s", &"a".repeat(MAX_PROMPT_BYTES + 1), vec![]),
             Err(ProtocolError::InvalidPrompt)
         );
         assert!(cancel("s").unwrap().get("id").is_none());

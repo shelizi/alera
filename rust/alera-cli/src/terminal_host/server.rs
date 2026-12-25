@@ -154,6 +154,8 @@ mod management_agent_requests;
 mod management_mobile_requests;
 mod management_history_requests;
 mod management_session_requests;
+mod management_bot_requests;
+mod management_branch_requests;
 mod management_action_requests;
 mod management_mcp_requests;
 #[cfg(test)]
@@ -280,6 +282,7 @@ mod wire_fixture_tests_requests;
 mod wire_fixture_tests_requests_workspace;
 #[cfg(test)]
 mod wire_fixture_tests_stream;
+mod vibe_title_interrupt;
 mod workbench_view_prefs_requests;
 mod workspace_activity_requests;
 mod workspace_artifact_requests;
@@ -377,6 +380,7 @@ struct ServerActor {
     agent_presence: AgentPresenceRegistry,
     mcp_ui: mcp_ui_requests::McpUiControlState,
     management_agent: crate::management_agent::ManagementAgent,
+    bot_schedules: management_bot_requests::BotScheduler,
     orchestration_waiters: MessageWaiterRegistry,
     orchestration_delivery_in_flight: HashSet<String>,
     orchestration_delivery_backpressured: HashSet<String>,
@@ -427,6 +431,7 @@ impl ServerActor {
                 );
             }
             ServerCommand::ClientLine { id, line } => self.handle_line(id, line).await,
+            ServerCommand::BotScheduleTick => self.handle_bot_schedule_tick().await,
             ServerCommand::ManagementAgentFinished => self.schedule_shutdown_if_idle(),
             ServerCommand::AdmittedClientLine {
                 id,
@@ -502,6 +507,13 @@ impl ServerActor {
                 session_id,
                 generation,
             } => self.handle_durable_output_batch_tick(session_id, generation),
+            ServerCommand::VibeInterruptTick {
+                session_id,
+                instance_id,
+            } => {
+                self.handle_vibe_interrupt_tick(session_id, instance_id)
+                    .await
+            }
             ServerCommand::CheckpointTick {
                 session_id,
                 generation,

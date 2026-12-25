@@ -18,6 +18,10 @@ const VERSION: u32 = 1;
 const MAX_BYTES: u64 = 64 * 1024;
 pub const SETTINGS_FILENAME: &str = "native-settings-v1.json";
 
+#[path = "native_settings_agent_device.rs"]
+mod native_settings_agent_device;
+pub use native_settings_agent_device::checked_git_bash;
+
 /// Distinguish an explicit Clear action from accidentally saving an empty
 /// input field. The store still validates file type, absolute path and CAS.
 pub fn agent_executable_form_value(clear: bool, raw: &str) -> Result<Option<String>, &'static str> {
@@ -152,6 +156,12 @@ pub struct NativeSettings {
     /// Process-local sleep prevention; matches the Classic device-local setting.
     #[serde(default)]
     pub keep_alive_enabled: bool,
+    /// Classic device-local toggle; the running Agents decide when it applies.
+    #[serde(default)]
+    pub keep_awake_while_agents_work: bool,
+    /// Used for external terminals when Windows Terminal is unavailable.
+    #[serde(default)]
+    pub git_bash_executable_path: Option<String>,
     #[serde(default = "legacy_keep_runtime_open")]
     pub keep_runtime_open_on_quit: bool,
     #[serde(default)]
@@ -211,6 +221,8 @@ impl Default for NativeSettings {
             terminal_confirm_close_running_processes: true,
             powershell7_executable_path: None,
             keep_alive_enabled: false,
+            keep_awake_while_agents_work: false,
+            git_bash_executable_path: None,
             keep_runtime_open_on_quit: false,
             diagnostics_log_level: DiagnosticsLogLevel::Info,
             show_pull_request_status: true,

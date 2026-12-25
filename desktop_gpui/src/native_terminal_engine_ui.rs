@@ -71,11 +71,9 @@ impl Workbench {
         let locale = self.settings_menu_locale;
         let enabled = !ui.busy && ui.store.is_some() && ui.saved.is_some();
         let next = ui.saved.map(GhosttyBackendPolicy::from_preference);
-        div().rounded_lg().bg(rgb(PANEL)).p_3().flex().flex_col().gap_2()
-            .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(rgb(TEXT)).child(tr(locale, "Terminal Engine")))
-            .child(div().text_xs().text_color(rgb(MUTED))
-                .child(tr(locale, "Choose the Native terminal engine for the next app launch.")))
+        div().p_4().flex().flex_col().gap_2()
+            .child(native_settings_row::setting_text(tr(locale, "Terminal Engine"),
+                tr(locale, "Choose the Native terminal engine for the next app launch.")))
             .child(crate::native_git_compare_viewport::compare_toolbar_row(
                 "terminal-engine-setting", &["automatic", "ghostty", "alacritty"],
             ).flex().flex_wrap().gap_2()

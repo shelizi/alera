@@ -31,6 +31,9 @@ pub struct ManagementSessionRecord {
     pub load_session: bool,
     pub launch_attempted: bool,
     pub last_generation: Option<String>,
+    /// Grows whenever saved messages were taken back.
+    #[serde(default)]
+    pub history_epoch: i64,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -76,12 +79,13 @@ fn decode(row: sqlx::sqlite::SqliteRow) -> Result<ManagementSessionRecord> {
         load_session: row.try_get("loadSession")?,
         launch_attempted: row.try_get("launchAttempted")?,
         last_generation: row.try_get("lastGeneration")?,
+        history_epoch: row.try_get("historyEpoch")?,
         created_at: row.try_get("createdAt")?,
         updated_at: row.try_get("updatedAt")?,
     })
 }
 
-async fn find(tx: &mut sqlx::Transaction<'_, Sqlite>, id: &str) -> Result<ManagementSessionRecord> {
+pub(super) async fn find(tx: &mut sqlx::Transaction<'_, Sqlite>, id: &str) -> Result<ManagementSessionRecord> {
     decode(
         sqlx::query("SELECT * FROM managementSessions WHERE id=?")
             .bind(id)
@@ -163,6 +167,25 @@ impl RuntimeStore {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
         let result = sqlx::query("UPDATE managementSessions SET title=?,pinned=?,archived=?,revision=revision+1,updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND revision=?")
             .bind(name).bind(pinned).bind(archived).bind(id).bind(revision).execute(&mut *tx).await?;
+        if result.rows_affected() != 1 {
+            bail!("management_session_revision_conflict");
+        }
+        let record = find(&mut tx, id).await?;
+        tx.commit().await?;
+        Ok(record)
+    }
+
+    /// Continues a conversation with another Agent. Its history stays, but the
+    /// provider session is new, so an uncertain earlier launch is settled too.
+    pub async fn switch_management_provider(
+        &self,
+        id: &str,
+        revision: i64,
+        provider: ManagementProvider,
+    ) -> Result<ManagementSessionRecord> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let result = sqlx::query("UPDATE managementSessions SET provider=?,nativeSessionId=NULL,loadSession=0,launchAttempted=0,revision=revision+1,updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND revision=? AND archived=0")
+            .bind(provider_text(provider)).bind(id).bind(revision).execute(&mut *tx).await?;
         if result.rows_affected() != 1 {
             bail!("management_session_revision_conflict");
         }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:alera_mobile/src/app/app_navigation.dart';
 import 'package:alera_mobile/src/app/edge_back_navigation.dart';
@@ -380,12 +381,12 @@ void main() {
       final filter = find.widgetWithText(TextField, 'Find a tab');
       await tester.enterText(filter, 'Beta');
       await tester.pumpAndSettle();
-      expect(find.text('1 of 2 tabs'), findsOneWidget);
+      expect(find.text('1 / 2'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('workspace-panel-git')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('workspace-panel-tabs')));
       await tester.pumpAndSettle();
-      expect(find.text('1 of 2 tabs'), findsOneWidget);
+      expect(find.text('1 / 2'), findsOneWidget);
       await edge(right: false);
       expect(panel, findsNothing);
       expect(
@@ -395,7 +396,7 @@ void main() {
       expect(client.attachments, hasLength(count));
       await edge(right: true);
       expect(navigation().selectedIndex, 3);
-      expect(find.text('1 of 2 tabs'), findsOneWidget);
+      expect(find.text('1 / 2'), findsOneWidget);
       await tester.tap(find.byTooltip('Close workspace panel'));
       await tester.pumpAndSettle();
       expect(client.attachments, hasLength(count));
@@ -606,23 +607,14 @@ void main() {
         'unsent first draft',
       );
 
-      // A text selection, mouse reporting or an alternate screen is not
-      // workspace navigation; the title remains a dedicated swipe surface.
+      // A text selection is not workspace navigation; the title remains a
+      // dedicated swipe surface.
       final view = tester.widget<TerminalView>(find.byType(TerminalView));
       view.controller!.setSelection(
         view.terminal.buffer.createAnchor(0, 0),
         view.terminal.buffer.createAnchor(1, 0),
       );
       await tester.pump();
-      await swipeBody(-130);
-      expect(selected(), 'tab-1');
-      view.controller!.clearSelection();
-      view.terminal.write('\x1b[?1000h');
-      await tester.pumpAndSettle();
-      await swipeBody(-130);
-      expect(selected(), 'tab-1');
-      view.terminal.write('\x1b[?1000l\x1b[?1049h');
-      await tester.pumpAndSettle();
       await swipeBody(-130);
       expect(selected(), 'tab-1');
       final title = tester.getCenter(find.text('Workspace'));
@@ -643,6 +635,71 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final (name, modes) in [
+    ('alternate screen', '\x1b[?1049h'),
+    ('mouse reporting', '\x1b[?1000h\x1b[?1006h'),
+    // What Claude Code turns on in its full-screen interface.
+    (
+      'full-screen agent',
+      '\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h',
+    ),
+  ]) {
+    testWidgets('horizontal swipe leaves a $name terminal', (tester) async {
+      final client = FakeTerminalClient()
+        ..tabs = [
+          fakeTab(id: 'tab-1', title: 'First terminal'),
+          fakeTab(id: 'tab-2', title: 'Second terminal'),
+        ];
+      addTearDown(client.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            terminalClientProvider('host-1')
+                .overrideWith((ref) async => client),
+            workspaceClientProvider('host-1')
+                .overrideWith((ref) async => client),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceTabsScreen(
+              hostId: 'host-1',
+              initialTabId: 'tab-1',
+              workspace: WorkspaceSummary(
+                id: 'workspace-1',
+                projectId: 'project-1',
+                name: 'Workspace',
+                path: '/repo',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      String selected() =>
+          tester.widget<TerminalTabView>(find.byType(TerminalTabView)).tabId;
+      Future<void> drag(Offset delta) async {
+        await tester.timedDragFrom(
+          tester.getCenter(find.byType(TerminalView)),
+          delta,
+          const Duration(milliseconds: 500),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      client.emitOutput('session-tab-1', .fromList(utf8.encode(modes)));
+      await tester.pumpAndSettle();
+      client.writes.clear();
+      await drag(const Offset(40, 160));
+      expect(selected(), 'tab-1', reason: 'vertical travel stays a scroll');
+      expect(client.writes, isNotEmpty);
+
+      client.writes.clear();
+      await drag(const Offset(-130, 20));
+      expect(selected(), 'tab-2');
+      expect(client.writes, isEmpty, reason: 'the program sees no swipe');
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets(
     'rapid swipes attach only the final tab and explicit taps bypass delay',

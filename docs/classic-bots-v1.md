@@ -1,15 +1,100 @@
-# Classic Bots
+# Bots
 
-The left sidebar is stacked: **Bots** is a collapsible section above **Projects**, and the existing project and worktree tree always stays available. The Bots header has **+** for creating a local Bot and **…** for refresh and archived profiles. Its list has a bounded independent scroll region so it cannot take over the project tree.
+A Bot is a persistent assistant with its own name, picture, purpose, Agent and conversations. The section sits above **Projects** in the left sidebar of both desktop apps (Classic and GPUI), and the project tree always stays available below it. This page describes Classic; the GPUI app behaves the same unless noted.
 
-Click a Bot to open its home conversation in the existing Management Agent dock. Home is the first linked conversation; Alera rechecks that exact session on the current Host. If it no longer exists or is archived, the Bot stays selected but does not open a substitute or create a session. Bots without linked conversations show their available actions in the sidebar.
+## Conversations
 
-A Bot has a name, a local notes-only purpose and zero or more linked session IDs. Archiving a Bot hides the grouping without stopping, archiving or deleting its Host conversations. Removing a link affects only the grouping. A Host conversation can be linked to at most one Bot.
+* **New Bot** asks for a name, an optional purpose, a picture and an Agent, or starts from a template. The user's default management Agent is preselected when it is available.
+* Every Bot gets its own conversations. The first one is its Home Chat, and **New Chat** adds more. A conversation of another Bot or of Management Agent is never linked or reused. The conversation ID is reserved before the Host request, so an interrupted creation continues with the same conversation.
+* Clicking a Bot opens its Home Chat as a tab in the main work area. A chat has at most one tab. Tabs belong to no Project: switching or removing a Project or worktree never closes them, and they are saved in `management-bot-tabs-v1.json` (GPUI: `management-bot-tabs-gpui-v1.json`), apart from Workspace tabs.
+* **Workspace** at the start of the tab strip returns to the editor and Terminals. Closing a chat tab closes only the view: the conversation, its Agent and the draft stay. Close Tab, Next Tab and Previous Tab act on Bot chats while one is on screen.
+* After a restart the tabs are listed again without covering the Workspace. A chat that was archived or removed is explained and never replaced by another one. Drafts are kept in memory only.
+* The Management Agent dock remains for quick questions. Selecting a chat there that is open in a tab switches to the tab, so a conversation never has two composers.
+* Archiving or deleting a Bot archives the conversations made for it and closes their tabs. Conversations that an earlier version had linked to a Bot stay untouched.
 
-* **Link Existing Session** lists available, unassigned management conversations from this Host. Stale/unverified links are not used for navigation.
-* **New Session** asks for an available provider and creates a stopped Host conversation with MCP disabled. It never starts a process or sends the Bot purpose. A failed response can be retried in the same pane with the same reserved conversation ID. After reopening the pane, refresh to resolve unverified links; no creation is automatically replayed.
-* Selecting a linked session opens that exact conversation in the existing Management Agent dock. Pending approvals and drafts remain scoped to the original Host session and generation. The dock's original entry remains.
-* **Choose Worktree** saves an optional local destination for that linked session. The chooser shows the project, workspace, and path so identical names remain distinguishable. It does not switch the active Project, create a Terminal or change where the Management Agent runs.
-* **Go to Worktree** opens that exact entry in the existing workbench without creating a new Terminal. It never opens a substitute if the saved worktree was removed, archived, or is no longer verifiable. To edit the destination, choose a different worktree or use **Clear Worktree**. An absent destination never falls back to the current Project.
+## Purpose and memory
 
-The versioned metadata inside the local terminal Host support directory contains Bot details and stable navigation IDs, not paths, access grants or transcripts. Existing Bot profiles with no saved worktree remain valid. There is no sync to mobile or GPUI, no per-Bot provider/model default and no automatic objective prompt. Management Agent models and execution remain Host-scoped. To run a workspace-scoped Agent, open the exact worktree and use its existing Terminal workflow.
+The purpose is given to the Agent as its instructions. The Host writes it to `AGENTS.md` (and a `CLAUDE.md` that refers to it) in the folder of the Bot, next to a `MEMORY.md` that all chats of the Bot share and that the Agent may update. A changed purpose reaches an open chat by itself: an idle Agent is closed and loads the instructions with the next message, and a running turn finishes first.
+
+Bots saved by an earlier version, where the purpose was only a local note, ask once before the text is shared.
+
+## Starting and stopping
+
+There is nothing to start or stop. See the lifecycle section of `management-agent-acp.md`.
+
+## Dropping paths
+
+Dragging a worktree or a file from the sidebars onto the chat composer inserts its absolute path at the caret as plain text. Paths with spaces are wrapped in backticks. Nothing is sent, and neither the working folder nor the permissions of the Agent change. The GPUI app accepts worktrees.
+
+## Worktree bookmarks
+
+**Choose Worktree** saves an optional destination for a chat, and **Go to Worktree** opens exactly that worktree without creating a Terminal. A removed, archived or replaced worktree is never substituted. The bookmark does not change where the Agent runs.
+
+## Reading and writing in a chat
+
+The conversation is one centered column. Messages of the user are bubbles at the right and answers are plain text. The line below a message says how long its turn runs or ran: **Working for ...**, then **Worked for ...**, **Interrupted after ...** or **Failed after ...**. Every turn that is over folds to the last words of the Agent, and that line opens the steps before and after them. Notes of the app stay visible either way. An answer has its actions (copy, quote, fork, back to its top) only once the turn is over.
+
+Consecutive tool calls and the thoughts between them are one sentence such as "Read 2 files and ran 3 commands", which counts failed calls and opens to the single steps. The last line of a running turn says what the Agent does now.
+
+* A message appears at once, also while its Agent is still being opened. A message that was not handed over returns to the composer. When it is unknown whether it arrived, that is stated and nothing is sent again by itself.
+* While a turn runs, further messages wait in a queue of up to 20. They are sent one at a time after a turn that ended normally. After a stop or an error the queue is paused until **Resume** or the next direct message. The queue is kept in memory only, so closing the app discards it. It advances only while its chat is open in a tab or in the visible dock.
+* The view follows the newest text until the reader scrolls up. A round button then leads back to the latest message.
+* Up and Down in an empty composer recall earlier messages of the chat.
+* Agents deliver answers in large pieces. The app reveals them at an even pace on a timer, not once per display frame. Reduced motion shows them at once.
+
+### What the Agent did
+
+* **Thought** opens the reasoning text, for Agents that report it.
+* An opened tool line shows its input, its output and one card per changed file. The line itself counts added and removed lines. The Host saves these details for calls made since this version, cuts very long ones and keeps at most 24 MB per chat, dropping the oldest.
+* Below the answer, a card lists the files that the turn changed. A file opens to its changes.
+* **Tasks** above the composer shows the plan of the Agent while something in it is open. The ring beside **Send** shows how full the context is. Both appear only when the Agent reports them.
+
+### Writing
+
+* `Enter` sends, or queues while the Agent works. `Ctrl+Enter` (`Cmd+Enter` on macOS) stops the running turn and sends at once, or sends the first queued message when nothing is written. `Shift+Enter` and `Alt+Enter` start a new line. `Esc` closes suggestions, leaves an edit, or else stops the running turn.
+* The hand at the left sets what the Agent may do without asking, for Agents that offer it. The button at the right names the model and opens everything else about who answers: Agent, model, effort and other options of the Agent.
+* A permission request of the Agent takes the place of the composer until it is answered. The draft and the queue stay. `Esc` does not answer it. Proposals of Alera itself are reviewed above the composer.
+* `/` at the start of a message lists the commands of the Agent, once it is open. `@` finds files in the worktree chosen for the chat and inserts the whole path. Without a chosen worktree on this computer it finds nothing.
+* A message can hold 10 attachments. The desktop picks, pastes and drops files and passes their location, so a file must still exist when it is sent. The phone uploads up to 10 MB per file into the folder of the Bot. Pictures are shown to Agents that accept them, and others get a link.
+* **Send Now** on a queued message stops the running turn and sends that message next. No Agent accepts a message inside a running turn through ACP.
+
+### Going back and branching
+
+* **Edit and Send Again** on an earlier message removes it and everything after it, but only once the new version is sent. Files that the Agent changed are not restored. GPUI asks for confirmation instead and then removes them at once, with the message back in the composer.
+* **Fork** continues in a new chat of the same Bot, either before a message, which is then in the composer, or after an answer. The original chat is untouched.
+* Both start a new native Agent session. As with **Change Agent**, the Agent gets what was said until then as a file and does not take over its earlier internal state.
+
+### Finding
+
+* `Ctrl+F` (`Cmd+F` on macOS) or **Find in Chat** in the chat menu searches the whole chat, including earlier pages. Tool input and output are not searched.
+* In a wide chat, the marks at the right edge lead to each message of the user.
+
+Classic, the GPUI desktop and the paired phone follow the same rules. The phone has no `@` files, pasting of files or marks at the edge, and a message edited there loses attachments that are files of the computer.
+
+## Changing the Agent of a chat
+
+**Change Agent** in the chat menu continues the same chat with another Agent. The visible history stays. The Host writes the earlier conversation to a file in the folder of the Bot, and the new Agent is pointed to it with the first message, so it reads what was said but does not take over the native session, model or mode of the previous Agent. A running reply has to finish or be stopped first. Choosing another Agent behind the model button below the message box does the same in a Bot chat; it is off while the Agent works. In the Management Agent dock that starts a new session instead.
+
+Tool calls an Agent makes for itself while it starts, such as its own startup hooks, are not shown in the chat.
+
+## Schedules
+
+**Schedules** in the Bot menu gives a Bot tasks to do on its own: every hour, day, weekday or week, once, or with a custom cron expression.
+
+* All runs of a schedule continue in one chat, which is created with the first run. **Run Now** starts a run at once.
+* The Host runs schedules, not the app window. An enabled schedule keeps the Host alive, but nothing runs while the computer is off or the Host is stopped. A run up to 12 hours late is caught up once, and an older one is marked as missed.
+* A run waits up to 10 minutes for a busy chat. A run that was interrupted by a Host restart is marked as failed and never repeated by itself.
+* Permission requests are not answered for the user. The schedule and the Bot then show that the chat needs an answer.
+* Times use the time zone of the computer that runs the Host.
+
+## Delegating to an Agent
+
+With Alera MCP enabled, a Bot can propose to start an Agent for a task in a Workspace (`alera.propose_worker`). The review card names the Workspace, the Agent profile and the exact task, and nothing starts before it is approved.
+
+## On the phone
+
+The chat button of a paired Host opens its Bots: chats, new Bots, editing, archiving, schedules and changing the Agent. Access follows the paired mobile management setting of the desktop Management Agent. Read-only access shows Bots and chats without changing them. Worktree bookmarks, search and manual order are desktop only. The menu of a chat holds everything for it, including Remove Chat. Sending hides the keyboard, and a chat keeps its edit, attachments and open details while another app is in front. Unsent text, attachments and queued messages stay until the app closes or the Host is removed, also after leaving the pages of the Host. Only Agents that are installed on the computer are offered.
+
+## Storage
+
+The Host keeps Bots and schedules in its database, so both desktop apps and paired phones see the same list. An edit made from an outdated copy is applied once more to the current one instead of replacing it. The files of earlier versions (`management-bots-v1.json` and `management-bots-gpui-v1.json`) are imported once and left in place.

@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 part 'grok_agent_hook_event_normalizer_test_cases.dart';
 part 'devin_agent_hook_event_normalizer_test_cases.dart';
 part 'agy_agent_hook_event_normalizer_test_cases.dart';
+part 'vibe_agent_hook_event_normalizer_test_cases.dart';
 part 'agent_hook_event_normalizer_test_harness.dart';
 
 void main() {
@@ -31,6 +32,7 @@ void main() {
     _registerGrokAgentHookEventNormalizerTests();
     _registerDevinAgentHookEventNormalizerTests();
     _registerAgyAgentHookEventNormalizerTests();
+    _registerVibeAgentHookEventNormalizerTests();
 
     test('normalizes fx Herdr socket lifecycle states', () {
       expect(

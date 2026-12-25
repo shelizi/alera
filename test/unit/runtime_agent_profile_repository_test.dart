@@ -142,6 +142,7 @@ void main() {
           'grok',
           'devin',
           'fx',
+          'vibe',
         ],
       );
       expect(agentProfileAdapterFromKey('fx'), AgentType.fx);

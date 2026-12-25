@@ -230,92 +230,64 @@ class _WorkspaceSidePanelState extends State<WorkspaceSidePanel>
             child: SizedBox(
               key: const ValueKey('workspace-side-panel'),
               width: width,
-              child: Material(
-                color: colors.surface,
-                elevation: AleraTokens.space8,
-                child: SafeArea(
-                  child: Column(
-                    children: [
-                      SizedBox(
-                        height: AleraTokens.minTapTarget,
-                        child: Row(
-                          children: [
-                            const SizedBox(width: AleraTokens.space12),
-                            Expanded(
-                              child: MobileText(
-                                'Workspace',
-                                style: Theme.of(context).textTheme.titleMedium,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            if (widget.onQuickKeys != null)
-                              IconButton(
-                                tooltip: mobileText(
-                                  context,
-                                  'Terminal Quick Keys',
+              child: Theme(
+                data: _panelTheme(Theme.of(context)),
+                child: Material(
+                  color: colors.surface,
+                  elevation: AleraTokens.space8,
+                  child: SafeArea(
+                    child: Column(
+                      children: [
+                        Expanded(
+                          child: PageView.builder(
+                            key: const ValueKey('workspace-panel-pages'),
+                            controller: _pages,
+                            itemCount: WorkspacePanelPage.values.length,
+                            onPageChanged: (index) {
+                              if (!widget.open) return;
+                              FocusManager.instance.primaryFocus?.unfocus();
+                              widget.onPageChanged(
+                                WorkspacePanelPage.values[index],
+                              );
+                            },
+                            itemBuilder: (context, index) {
+                              final page = WorkspacePanelPage.values[index];
+                              return _RetainedPanelPage(
+                                key: ValueKey(page),
+                                child: ExcludeFocus(
+                                  excluding:
+                                      !widget.open || page != widget.page,
+                                  child: WorkspacePanelScope(
+                                    isActive: () =>
+                                        mounted &&
+                                        widget.open &&
+                                        widget.page == page,
+                                    onClose: widget.onClose,
+                                    onQuickKeys: widget.onQuickKeys,
+                                    child: widget.pageBuilder(page),
+                                  ),
                                 ),
-                                onPressed: widget.onQuickKeys,
-                                icon: const Icon(Icons.keyboard_outlined),
+                              );
+                            },
+                          ),
+                        ),
+                        const Divider(height: 1),
+                        NavigationBar(
+                          key: const ValueKey('workspace-panel-navigation'),
+                          height: AleraTokens.space48 + AleraTokens.space8,
+                          selectedIndex: widget.page.index,
+                          onDestinationSelected: _goTo,
+                          destinations: [
+                            for (final page in WorkspacePanelPage.values)
+                              NavigationDestination(
+                                key: ValueKey('workspace-panel-${page.name}'),
+                                icon: Icon(page.icon),
+                                label: mobileText(context, page.label),
                               ),
-                            IconButton(
-                              tooltip: mobileText(
-                                context,
-                                'Close workspace panel',
-                              ),
-                              onPressed: widget.onClose,
-                              icon: const Icon(Icons.close),
-                            ),
                           ],
                         ),
-                      ),
-                      const Divider(height: 1),
-                      Expanded(
-                        child: PageView.builder(
-                          key: const ValueKey('workspace-panel-pages'),
-                          controller: _pages,
-                          itemCount: WorkspacePanelPage.values.length,
-                          onPageChanged: (index) {
-                            if (!widget.open) return;
-                            FocusManager.instance.primaryFocus?.unfocus();
-                            widget.onPageChanged(
-                              WorkspacePanelPage.values[index],
-                            );
-                          },
-                          itemBuilder: (context, index) {
-                            final page = WorkspacePanelPage.values[index];
-                            return _RetainedPanelPage(
-                              key: ValueKey(page),
-                              child: ExcludeFocus(
-                                excluding: !widget.open || page != widget.page,
-                                child: WorkspacePanelScope(
-                                  isActive: () =>
-                                      mounted &&
-                                      widget.open &&
-                                      widget.page == page,
-                                  onClose: widget.onClose,
-                                  child: widget.pageBuilder(page),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                      const Divider(height: 1),
-                      NavigationBar(
-                        key: const ValueKey('workspace-panel-navigation'),
-                        height: AleraTokens.space48 + AleraTokens.space16,
-                        selectedIndex: widget.page.index,
-                        onDestinationSelected: _goTo,
-                        destinations: [
-                          for (final page in WorkspacePanelPage.values)
-                            NavigationDestination(
-                              key: ValueKey('workspace-panel-${page.name}'),
-                              icon: Icon(page.icon),
-                              label: mobileText(context, page.label),
-                            ),
-                        ],
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -325,6 +297,14 @@ class _WorkspaceSidePanelState extends State<WorkspaceSidePanel>
     );
   }
 }
+
+/// Page bars hold up to six buttons in a 320dp panel. They keep the full tap
+/// height and give up a little width.
+ThemeData _panelTheme(ThemeData base) => base.copyWith(
+  iconButtonTheme: const IconButtonThemeData(
+    style: ButtonStyle(visualDensity: VisualDensity(horizontal: -2)),
+  ),
+);
 
 class _RetainedPanelPage extends StatefulWidget {
   const _RetainedPanelPage({super.key, required this.child});

@@ -2,19 +2,20 @@
 //! is the single live owner. UI selection is never an execution target.
 use super::ServerActor;
 use crate::management_agent::ManagerError;
+use crate::management_bot_instructions::{conversation_folder, BotInstructions};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::management_acp::ManagementProvider;
 use alera_core::runtime::ManagementSessionRecord;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-fn input<'a>(payload: &'a Value, key: &str) -> HostResult<&'a str> {
+pub(super) fn input<'a>(payload: &'a Value, key: &str) -> HostResult<&'a str> {
     payload[key]
         .as_str()
         .filter(|v| !v.is_empty())
         .ok_or_else(|| HostError::format(format!("Invalid {key}.")))
 }
-fn id(payload: &Value) -> HostResult<&str> {
+pub(super) fn id(payload: &Value) -> HostResult<&str> {
     let value = input(payload, "managementSessionId")?;
     if !uuid::Uuid::parse_str(value).is_ok_and(|u| u.to_string() == value) {
         return Err(HostError::format("Invalid management session ID."));
@@ -29,7 +30,7 @@ fn flag(payload: &Value, key: &str, default: Option<bool>) -> HostResult<bool> {
             .ok_or_else(|| HostError::format(format!("Invalid {key}."))),
     }
 }
-fn fields(payload: &Value, allowed: &[&str]) -> HostResult<()> {
+pub(super) fn fields(payload: &Value, allowed: &[&str]) -> HostResult<()> {
     if payload
         .as_object()
         .is_none_or(|obj| obj.keys().any(|key| !allowed.contains(&key.as_str())))
@@ -43,7 +44,7 @@ fn fields(payload: &Value, allowed: &[&str]) -> HostResult<()> {
 fn manager_error(error: ManagerError) -> HostError {
     HostError::state(error.to_string())
 }
-fn view(record: &ManagementSessionRecord, live: Option<Value>, compact: bool) -> Value {
+pub(super) fn view(record: &ManagementSessionRecord, live: Option<Value>, compact: bool) -> Value {
     let live =
         live.unwrap_or_else(|| json!({"phase":"stopped","mcpConnected":false,"latestCursor":0}));
     let live = if compact {
@@ -59,7 +60,8 @@ fn view(record: &ManagementSessionRecord, live: Option<Value>, compact: bool) ->
     } else {
         live
     };
-    json!({"record":record,"live":live,
+    // Tells clients that details, attachments, rewind and forks are available.
+    json!({"record":record,"live":live,"chatVersion":1,
         "recoveryRequired":record.launch_attempted&&record.native_session_id.is_none(),
         "canResume":record.native_session_id.is_some()&&record.load_session&&!record.archived})
 }
@@ -75,7 +77,12 @@ pub(super) fn is_session_request(method: &str) -> bool {
             | "managementAgent.attention"
             | "managementAgent.sessionHistory"
             | "managementAgent.startSession"
+            | "managementAgent.setSessionInstructions"
             | "managementAgent.flushHistory"
+            | "managementAgent.switchAgent"
+            | "managementAgent.rewindSession"
+            | "managementAgent.toolDetail"
+            | "managementAgent.uploadAttachment"
     )
 }
 impl ServerActor {
@@ -173,10 +180,12 @@ impl ServerActor {
                 let title = input(payload, "title")?;
                 let pinned = flag(payload, "pinned", None)?;
                 let archived = flag(payload, "archived", None)?;
-                if archived && self.management_agent.named_is_active(id) {
-                    return Err(HostError::state(
-                        "Stop the management session before archiving.",
-                    ));
+                if archived {
+                    self.management_agent.close_for_archive(id).map_err(|_| {
+                        HostError::state(
+                            "Wait for the current response, or cancel it, before archiving.",
+                        )
+                    })?;
                 }
                 let record = self
                     .runtime_store
@@ -352,7 +361,7 @@ impl ServerActor {
                     .adapter_paths
                     .get(&record.provider)
                     .map(PathBuf::from);
-                let cwd = self.runtime_dir.join(format!("management-agent-{id}"));
+                let cwd = conversation_folder(&self.runtime_dir, id);
                 let inbox = self.inbox.clone();
                 let result = self.management_agent.start_named(
                     &record,
@@ -368,6 +377,78 @@ impl ServerActor {
                 }
                 result.map_err(manager_error)
             }
+            "managementAgent.setSessionInstructions" => {
+                fields(payload, &["managementSessionId", "botId", "name", "purpose"])?;
+                let id = id(payload)?;
+                let purpose = payload["purpose"]
+                    .as_str()
+                    .ok_or_else(|| HostError::format("Invalid purpose."))?;
+                let bot = BotInstructions::new(
+                    input(payload, "botId")?,
+                    input(payload, "name")?,
+                    purpose,
+                )
+                .ok_or_else(|| HostError::format("Invalid Bot instructions."))?;
+                let record = self
+                    .runtime_store
+                    .management_session(id)
+                    .await
+                    .map_err(|_| HostError::state("Management session unavailable."))?
+                    .ok_or_else(|| HostError::state("Management session not found."))?;
+                let unused = !record.launch_attempted && record.native_session_id.is_none();
+                let runtime = self.runtime_dir.clone();
+                let session = id.to_owned();
+                let changed =
+                    tokio::task::spawn_blocking(move || bot.write(&runtime, &session, unused))
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                        .ok_or_else(|| HostError::state("Bot instructions could not be saved."))?;
+                self.management_agent.reload_instructions(id, changed);
+                Ok(json!({"saved":true}))
+            }
+            "managementAgent.switchAgent" => {
+                fields(payload, &["managementSessionId", "expectedRevision", "provider"])?;
+                let id = id(payload)?;
+                let revision = payload["expectedRevision"]
+                    .as_i64()
+                    .ok_or_else(|| HostError::format("Expected management session revision."))?;
+                let provider: ManagementProvider =
+                    serde_json::from_value(payload["provider"].clone())
+                        .map_err(|_| HostError::format("Unknown management Agent."))?;
+                let unavailable = |_| HostError::state("Management session unavailable.");
+                let record = self
+                    .runtime_store
+                    .management_session(id)
+                    .await
+                    .map_err(unavailable)?
+                    .filter(|record| !record.archived && record.revision == revision)
+                    .ok_or_else(|| {
+                        HostError::conflict(
+                            "management_session_revision_conflict",
+                            "Management session changed elsewhere.",
+                            json!({}),
+                        )
+                    })?;
+                if record.provider == provider {
+                    return Ok(view(&record, self.management_agent.named_status(id), false));
+                }
+                if !self.management_agent.release(id).await {
+                    return Err(HostError::state(
+                        "Wait for the current response, or cancel it, before changing the Agent.",
+                    ));
+                }
+                self.hand_over(id, false).await?;
+                let record = self
+                    .runtime_store
+                    .switch_management_provider(id, revision, provider)
+                    .await
+                    .map_err(|_| HostError::state("The Agent could not be changed."))?;
+                Ok(view(&record, None, false))
+            }
+            "managementAgent.rewindSession" => self.rewind_session(payload).await,
+            "managementAgent.toolDetail" => self.tool_detail(payload).await,
+            "managementAgent.uploadAttachment" => self.upload_attachment(payload).await,
             "managementAgent.flushHistory" => {
                 fields(payload, &["managementSessionId"])?;
                 let id = id(payload)?;
@@ -492,5 +573,65 @@ mod tests {
                 .unwrap()["items"],
             json!([])
         );
+    }
+    #[tokio::test]
+    async fn bot_instructions_are_written_for_one_known_session_from_the_desktop_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, _) = ClientHandle::test_channels();
+        let (phone, _) = ClientHandle::test_channels();
+        let mut actor = test_actor(
+            &dir,
+            HashMap::from([
+                (1, super::super::ClientState::local(app, true)),
+                (2, mobile_client(phone, "phone")),
+            ]),
+            HashMap::new(),
+        )
+        .await;
+        let session = uuid::Uuid::new_v4().to_string();
+        let bot = uuid::Uuid::new_v4().to_string();
+        const METHOD: &str = "managementAgent.setSessionInstructions";
+        let write =
+            json!({"managementSessionId":session,"botId":bot,"name":"Scout","purpose":"Watch CI"});
+        let folder = actor.runtime_dir.join("bots").join(&bot);
+        // The conversation must exist first.
+        assert!(actor
+            .handle_management_agent_request(1, METHOD, &write)
+            .await
+            .is_err());
+        assert!(!folder.exists());
+        actor
+            .handle_management_agent_request(
+                1,
+                "managementAgent.createSession",
+                &json!({"managementSessionId":session,"provider":"claude","title":"Scout"}),
+            )
+            .await
+            .unwrap();
+        assert!(actor
+            .handle_management_agent_request(2, METHOD, &write)
+            .await
+            .is_err());
+        let mut unknown = write.clone();
+        unknown["path"] = json!("elsewhere");
+        let mut foreign = write.clone();
+        foreign["botId"] = json!("../escape");
+        for refused in [unknown, foreign] {
+            assert!(actor
+                .handle_management_agent_request(1, METHOD, &refused)
+                .await
+                .is_err());
+        }
+        assert!(!folder.exists());
+        assert_eq!(
+            actor
+                .handle_management_agent_request(1, METHOD, &write)
+                .await
+                .unwrap(),
+            json!({"saved":true})
+        );
+        let text = std::fs::read_to_string(folder.join("AGENTS.md")).unwrap();
+        assert!(text.contains("Watch CI"));
+        assert!(!actor.management_agent.is_active());
     }
 }

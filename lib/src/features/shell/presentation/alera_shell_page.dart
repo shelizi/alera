@@ -29,7 +29,8 @@ import 'package:alera/src/features/language_intelligence/presentation/language_i
 import 'package:alera/src/features/runtime_host/presentation/runtime_host_status_bar.dart';
 import 'package:alera/src/features/management_agent/presentation/management_agent_dock.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_navigation.dart';
-import 'package:alera/src/features/management_agent/application/management_bots_store.dart';
+import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
+import 'package:alera/src/features/management_agent/presentation/management_bot_chat_tabs.dart';
 import 'package:alera/src/features/resource_manager/presentation/resource_status_bar_control.dart';
 import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
@@ -64,12 +65,15 @@ import 'package:alera/src/platform/runtime_host/runtime_host_transport_errors.da
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera/src/shared/infra/git/git_diff_models.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_context_sidebar.dart';
+import 'package:alera/src/features/workbench/presentation/workspace_git_history_commit_menus.dart'
+    show gitHistoryErrorMessage;
 import 'package:alera/src/features/workbench/presentation/workbench_dialog_launchers.dart';
 import 'package:alera/src/features/workbench/presentation/project_workbench_sidebar.dart';
 import 'package:alera/src/features/workbench/presentation/welcome_dashboard.dart';
 import 'package:alera/src/features/workbench/presentation/global_agent_dashboard_dialog.dart';
 import 'package:alera/src/features/workbench/application/global_agent_dashboard_navigation.dart';
 import 'package:alera/src/features/workbench/application/terminal_driver_presence_controller.dart';
+import 'package:alera/src/features/workbench/presentation/local_branch_deletion.dart';
 import 'package:alera/src/features/workbench/presentation/mobile_driver_overlay.dart';
 import 'package:alera/src/features/workbench/presentation/workbench_close_confirmation.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_workbench_view.dart';

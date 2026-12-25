@@ -63,7 +63,7 @@ class WorkspaceAgentRunProjectionCache {
   }
 }
 
-// Runs keep the incoming tab order (creation order): sorting by status or
+// Runs keep the incoming tab order (the tab strip order in the sidebar): sorting by status or
 // recency would reshuffle sidebar rows on every agent hook event.
 List<WorkspaceAgentRun> visibleWorkspaceAgentRuns({
   required Iterable<WorkspaceTabRecord> tabs,
@@ -94,7 +94,7 @@ AgentStatusEntry? aggregateWorkspaceAgentStatus({
 
 /// Picks the run that should drive the workspace glyph.
 ///
-/// Visible runs stay in creation order so expanded sidebar rows do not
+/// Visible runs stay in tab order so expanded sidebar rows do not
 /// reshuffle; this ranking is only for the single status shown beside the
 /// workspace name.
 WorkspaceAgentRun? mostUrgentWorkspaceAgentRun(
@@ -146,7 +146,7 @@ bool agentStatusMatchesTab(WorkspaceTabRecord tab, AgentStatusEntry? entry) {
 }
 
 // Urgency ranking for the aggregate workspace status only; row order stays
-// in creation order.
+// in tab order.
 int _compareAgentRuns(WorkspaceAgentRun a, WorkspaceAgentRun b) {
   final aPriority = _workspaceStatusPriority(a.status);
   final bPriority = _workspaceStatusPriority(b.status);

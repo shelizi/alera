@@ -99,6 +99,8 @@ const Map<String, String> _simplifiedChineseParity2 = <String, String>{
       "此配置档允许 Devin 在较少监督下执行更广泛的操作。",
   "This profile lets Grok Build continue with reduced permission prompts.":
       "此配置档减少 Grok Build 运行时的权限确认提示。",
+  "This profile lets Mistral Vibe run tools with fewer approval prompts.":
+      "此配置档让 Mistral Vibe 在较少批准提示的情况下运行工具。",
   "This profile lets OpenCode approve actions automatically.":
       "此配置档允许 OpenCode 自动批准操作。",
   "This profile pre-approves project trust for Pi.": "此配置档预先批准 Pi 对项目的信任。",

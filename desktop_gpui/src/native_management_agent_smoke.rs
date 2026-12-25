@@ -219,8 +219,9 @@ fn message(cursor: u64) -> ManagementMessage {
             updates: 2,
             tool_kind: Some("read".into()),
             result_summary: Some([1, 0, 0, 0]),
-            raw_output_reported: false,
+            ..Default::default()
         }),
+        ..Default::default()
     }
 }
 
@@ -386,7 +387,7 @@ fn native_management_transcript_hidden_window() {
                                 require(!unique.contains(&row_index(local, 4001)?), "incoming row forced tail jump")?;
                                 // Older fixture uses distinct generation and cursor identity.
                                 let older = (1..=64).map(|i| ManagementMessage {
-                                    key: format!("older:{i}"), kind: "You", text: format!("Older message {i}"), tool: None,
+                                    key: format!("older:{i}"), kind: "You", text: format!("Older message {i}"), ..Default::default()
                                 });
                                 std::sync::Arc::make_mut(&mut p.messages).splice(0..0, older);
                                 p.sync_markdown(cx);
@@ -406,7 +407,7 @@ fn native_management_transcript_hidden_window() {
                                 collapsed_height = b.size.height;
                                 require(p.markdown.get(CODE).is_some_and(|(_, complete)| *complete), "code grammar work did not finish before group measurement")?;
                                 measurements = local.history_remeasure_calls;
-                                return Ok(Some(point(b.left() + b.size.width / 2., b.top() + px(14.))));
+                                return Ok(Some(point(b.left() + px(60.), b.top() + px(12.))));
                             }
                             5 => {
                                 require(local.expanded_tool_groups.contains(&key(GROUP_START)), "actual click did not expand group")?;
@@ -425,7 +426,7 @@ fn native_management_transcript_hidden_window() {
                                 require(b.size.width > px(100.) && b.size.width < px(360.), "narrow layout did not resize transcript")?;
                                 require(local.history_remeasure_calls == measurements + 1, "locale change must invalidate one contiguous range")?;
                                 measurements = local.history_remeasure_calls;
-                                return Ok(Some(point(b.left() + b.size.width / 2., b.top() + px(14.))));
+                                return Ok(Some(point(b.left() + px(60.), b.top() + px(12.))));
                             }
                             7 => {
                                 require(!local.expanded_tool_groups.contains(&key(GROUP_START)), "actual narrow group click did not collapse")?;

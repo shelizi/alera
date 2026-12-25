@@ -470,7 +470,7 @@ List<_DiffRow> _buildSideBySideRows(GitDiffFile file) {
     if (pendingDeletions.isEmpty && pendingAdditions.isEmpty) {
       return;
     }
-    final alignment = _alignDiffChangedLines(
+    final alignment = _sideBySideDiffLines(
       pendingDeletions.map((line) => line.text).toList(growable: false),
       pendingAdditions.map((line) => line.text).toList(growable: false),
     );

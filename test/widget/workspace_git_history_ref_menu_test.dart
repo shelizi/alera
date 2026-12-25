@@ -1,3 +1,4 @@
+import 'package:alera/src/shared/infra/git/git_exception.dart';
 import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/design_system/menus/alera_dropdown_entry.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
@@ -159,7 +160,8 @@ void main() {
     tester,
   ) async {
     final toasts = captureAleraToasts();
-    final backend = _refBackend()..failingBranchDeletes.add('feature');
+    final backend = _refBackend()
+      ..deleteBranchError = const GitConflictException('not fully merged');
     await _pumpRefSurface(tester, backend);
 
     await tester.tap(find.text('feature'), buttons: kSecondaryMouseButton);
@@ -171,7 +173,7 @@ void main() {
 
     expect(find.text('Force Delete Branch?'), findsOneWidget);
     expect(find.textContaining('was not fully merged'), findsOneWidget);
-    backend.failingBranchDeletes.clear();
+    backend.deleteBranchError = null;
     await tester.tap(find.text('Delete Forcefully'));
     await tester.pumpAndSettle();
 

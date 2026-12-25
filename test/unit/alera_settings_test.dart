@@ -195,7 +195,7 @@ void main() {
       expect(ai.timeoutSeconds, 120);
       expect(ai.customCommand, isEmpty);
       expect(ai.modelForType(AgentType.codex), isNull);
-      expect(selectableAiAssistAgentTypes.length, 12);
+      expect(selectableAiAssistAgentTypes.length, 13);
     });
 
     test('small settings fragments round-trip through json', () {

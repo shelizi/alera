@@ -11,7 +11,8 @@ use alera_gpui_desktop::native_i18n::tr;
 use alera_gpui_desktop::usage_profiles::{parse_usage_profiles, UsageProfilePanelState, UsageProfileStatus};
 use alera_gpui_desktop::visual_tokens::{AGENT_WORKING, FAINT};
 use gpui_kit::component::IconName as LucideIcon;
-use gpui_kit::component::{hover_card::HoverCard, popover::Popover, progress::Progress, spinner::Spinner, Sizable as _};
+use gpui_kit::component::{hover_card::HoverCard, popover::Popover, progress::Progress, Sizable as _};
+use crate::native_spinner::Spinner;
 use std::io;
 use std::sync::OnceLock;
 
@@ -80,13 +81,14 @@ pub(super) fn classic_agent_display_name(provider: &str) -> &str {
         "zai" => "Z.ai",
         "pi" => "Pi",
         "amp" => "Amp",
+        "vibe" => "Mistral Vibe",
         _ => provider,
     }
 }
 
 /// Classic uses one animated glyph for a working Agent and colored static
-/// status dots for other states. GPUI Kit's spinner animates its own element
-/// (not the entire Workbench) and follows OS reduced-motion preferences.
+/// status dots for other states. Every step redraws the whole Workbench, which
+/// is why `native_spinner` limits how often it turns.
 pub(super) fn agent_run_indicator(state: AgentVisualState, size: f32) -> gpui::AnyElement {
     if state == AgentVisualState::Working {
         div()
@@ -168,6 +170,7 @@ pub(super) fn classic_agent_svg_bytes(provider: &str) -> Option<&'static [u8]> {
         "minimax" => Some(include_bytes!("../../assets/agents/minimax.svg")),
         "zai" => Some(include_bytes!("../../assets/agents/zai.svg")),
         "devin" => Some(include_bytes!("../../assets/agents/devin.svg")),
+        "vibe" => Some(include_bytes!("../../assets/agents/vibe.svg")),
         _ => None,
     }
 }
@@ -277,7 +280,7 @@ pub(super) fn sidebar_agent_identity_icon(provider: &str, selected: bool) -> gpu
         .unwrap_or(normalized.as_str());
     let artwork = if let Some(svg) = classic_agent_svg_bytes(brand) {
         gpui_kit::component::Icon::default().data(svg).with_size(px(size))
-            .text_color(rgb(if brand == "claude" { 0xd97757 } else { color }))
+            .text_color(rgb(match brand { "claude" => 0xd97757, "vibe" => 0xfa520f, _ => color }))
             .into_any_element()
     } else if matches!(brand, "cursor" | "agy" | "opencode" | "opencode2" | "amp") {
         quota_provider_icon(brand, size)
@@ -410,10 +413,10 @@ mod quota_ui_tests {
         // The Classic-compatible + menu only lists installed Agents.
         // Managed Profiles retain the same provider artwork in Runtime / Agents.
         assert!(!popup.contains("Host Agent Profiles"));
-        let settings = include_str!("native_settings_ui.rs");
-        assert!(settings.contains(".id((\"native-profile-row\", index))"));
-        assert!(settings.contains("canonical_agent_id(&profile.agent_type)"));
-        assert!(settings.contains("native_agent_quota_ui::quota_provider_icon(brand, 16.0)"));
+        let settings = include_str!("native_settings_agent_profiles_render.rs");
+        assert!(settings.contains("(\"agent-profile-row\", index)"));
+        assert!(settings.contains("agent_descriptor(&row.agent_type)"));
+        assert!(settings.contains("native_agent_quota_ui::quota_provider_icon("));
         assert!(popup.contains("PopupMenuItem::new(label).icon(Icon::default().data(svg))"));
         assert!(popup.contains("PopupMenuItem::element"));
         // GPUI Kit inserts a blank xsmall icon in ElementItem rows:
@@ -437,7 +440,7 @@ mod quota_ui_tests {
             assert!(artwork.contains(asset), "missing Classic artwork: {asset}");
         }
         assert!(artwork.contains("\"opencode\" | \"opencode2\""));
-        for agent_id in ["codex", "claude", "copilot", "grok", "devin", "pi", "fx"] {
+        for agent_id in ["codex", "claude", "copilot", "grok", "devin", "pi", "fx", "vibe"] {
             let svg = classic_agent_svg_bytes(agent_id)
                 .unwrap_or_else(|| panic!("missing native SVG logo for {agent_id}"));
             assert!(svg.starts_with(b"<svg"), "{agent_id} not a standalone SVG");
@@ -872,7 +875,7 @@ impl Workbench {
         self.quota_enabled_order = Some(
             [
                 "claude", "codex", "kimi", "grok", "cursor", "agy", "minimax", "zai", "devin",
-                "opencode",
+                "opencode", "vibe",
             ]
             .iter()
             .map(|id| id.to_string())
@@ -943,69 +946,6 @@ impl Workbench {
                 });
             })
             .into_any_element()
-    }
-
-    pub(super) fn render_quota_settings_pin_rows(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> Vec<gpui::AnyElement> {
-        if self.quota_snapshots.is_empty() {
-            return vec![div()
-                .text_xs()
-                .text_color(rgb(MUTED))
-                .child(
-                    "Pin controls appear on each quota row after the Runtime Host reports usage.",
-                )
-                .into_any_element()];
-        }
-        let owner = cx.entity().downgrade();
-        let unpinned = self.quota_unpinned_keys();
-        let mut entries = self.quota_snapshots.clone();
-        entries.sort_by_key(|row| {
-            let rank = self
-                .quota_enabled_order
-                .as_deref()
-                .and_then(|order| order.iter().position(|id| id == &row.provider))
-                .unwrap_or(usize::MAX);
-            (rank, row.account_id != "default", row.account_id.clone())
-        });
-        entries
-            .into_iter()
-            .enumerate()
-            .map(|(index, snapshot)| {
-                let pin_key = snapshot.pin_key();
-                let pinned = !unpinned.iter().any(|key| key == &pin_key);
-                div()
-                    .id(("native-settings-quota-pin-row", index))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .py_1()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(quota_provider_icon(&snapshot.provider, 16.0))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(rgb(TEXT))
-                                    .child(snapshot.title()),
-                            ),
-                    )
-                    .child(self.quota_pin_button(
-                        ("native-settings-quota-pin", index),
-                        pin_key,
-                        pinned,
-                        true,
-                        owner.clone(),
-                    ))
-                    .into_any_element()
-            })
-            .collect()
     }
 
     fn toggle_quota_pin(&mut self, key: String, cx: &mut Context<Self>) {
@@ -1334,7 +1274,7 @@ impl Workbench {
             })
             .child(if self.quota_loading {
                 // Classic spins the refresh glyph itself.
-                Spinner::new().icon(LucideIcon::RefreshCw).ease(gpui::linear)
+                Spinner::new().icon(LucideIcon::RefreshCw)
                     .with_size(px(13.0)).color(rgb(FAINT).into()).into_any_element()
             } else {
                 icon(UiIcon::Refresh, 13.0, MUTED).into_any_element()
@@ -1766,7 +1706,7 @@ impl Workbench {
                 .or_else(|| {
                     [
                         "claude", "codex", "kimi", "grok", "cursor", "agy", "minimax", "zai",
-                        "devin", "opencode",
+                        "devin", "opencode", "vibe",
                     ]
                     .iter()
                     .position(|id| *id == row.provider)

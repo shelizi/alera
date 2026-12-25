@@ -105,14 +105,15 @@ pub(super) fn tab_chip_shell(id: impl Into<ElementId>, selected: bool) -> Statef
 // Workbench smoke feature; ordinary app builds retain the original buttons.
 #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
 thread_local! {
-    static REVIEW_ACTIONS:std::cell::RefCell<std::collections::HashMap<&'static str,(gpui::Bounds<gpui::Pixels>,bool)>>=Default::default();
+    static REVIEW_ACTIONS:std::cell::RefCell<std::collections::HashMap<String,(gpui::Bounds<gpui::Pixels>,bool)>>=Default::default();
 }
 
 #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
 pub(super) fn clear_review_probes(){REVIEW_ACTIONS.with(|actions|actions.borrow_mut().clear());}
 
 #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
-pub(super) fn probe_review_action(id:&'static str,enabled:bool,button:gpui_kit::component::button::Button)->gpui::AnyElement {
+pub(super) fn probe_review_action(id:impl Into<String>,enabled:bool,button:impl IntoElement)->gpui::AnyElement {
+    let id=id.into();
     div().relative().flex_shrink_0().child(button)
         .child(gpui::canvas(|bounds,_,_|bounds,move |bounds,_,_,_|{
             REVIEW_ACTIONS.with(|actions|{actions.borrow_mut().insert(id,(bounds,enabled));});
@@ -123,6 +124,17 @@ pub(super) fn probe_review_action(id:&'static str,enabled:bool,button:gpui_kit::
 #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
 pub(super) fn review_action(id:&str)->Option<(gpui::Bounds<gpui::Pixels>,bool)> {
     REVIEW_ACTIONS.with(|actions|actions.borrow().get(id).copied())
+}
+
+/// Record where a settings switch or dropdown is painted, in the smoke only.
+pub(super) fn settings_control(id:&ElementId,enabled:bool,control:impl IntoElement)->gpui::AnyElement {
+    #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+    if std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref()==Ok("1") {
+        return div().w_full().flex().justify_end()
+            .child(probe_review_action(id.to_string(),enabled,control)).into_any_element();
+    }
+    let _=(id,enabled);
+    control.into_any_element()
 }
 
 /// Production review actions remain ordinary Kit buttons. The opt-in,

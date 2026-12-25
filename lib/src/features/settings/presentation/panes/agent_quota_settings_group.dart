@@ -526,6 +526,8 @@ String _providerDescription(AgentQuotaProviderId provider) {
       'Read Z.ai limits with an API key from the host environment.',
     AgentQuotaProviderId.devin => "Read Devin daily and weekly quota from the host's signed-in Devin CLI session.",
     AgentQuotaProviderId.opencode => 'Estimate OpenCode Go quota and local OpenCode Zen spend from the host database.',
+    AgentQuotaProviderId.vibe =>
+      'Read Mistral plan usage through the installed Mistral Vibe CLI.',
   };
 }
 

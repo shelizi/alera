@@ -1,0 +1,166 @@
+_version: 2
+"Cannot copy diagram":
+  en: "Cannot copy diagram"
+  zh-TW: "無法複製圖表"
+  zh-CN: "无法复制图表"
+  ja: "図をコピーできません"
+"Referenced section was not found":
+  en: "Referenced section was not found"
+  zh-TW: "找不到參照的段落"
+  zh-CN: "找不到引用的段落"
+  ja: "参照先のセクションが見つかりません"
+"Find in Preview":
+  en: "Find in Preview"
+  zh-TW: "在預覽中尋找"
+  zh-CN: "在预览中查找"
+  ja: "プレビュー内を検索"
+"Copied with formatting":
+  en: "Copied with formatting"
+  zh-TW: "已複製並保留格式"
+  zh-CN: "已复制并保留格式"
+  ja: "書式付きでコピーしました"
+"Copied as plain text":
+  en: "Copied as plain text"
+  zh-TW: "已複製為純文字"
+  zh-CN: "已复制为纯文本"
+  ja: "プレーンテキストとしてコピーしました"
+"Link cannot be opened":
+  en: "Link cannot be opened"
+  zh-TW: "無法開啟連結"
+  zh-CN: "无法打开链接"
+  ja: "リンクを開けません"
+"Loading preview...":
+  en: "Loading preview..."
+  zh-TW: "正在載入預覽..."
+  zh-CN: "正在加载预览..."
+  ja: "プレビューを読み込んでいます..."
+"Focus preview search":
+  en: "Focus preview search"
+  zh-TW: "前往預覽搜尋"
+  zh-CN: "聚焦预览搜索"
+  ja: "プレビュー検索に移動"
+"Search preview":
+  en: "Search preview"
+  zh-TW: "搜尋預覽"
+  zh-CN: "搜索预览"
+  ja: "プレビューを検索"
+"Refreshing preview":
+  en: "Refreshing preview"
+  zh-TW: "正在重新整理預覽"
+  zh-CN: "正在刷新预览"
+  ja: "プレビューを更新しています"
+"Refresh preview":
+  en: "Refresh preview"
+  zh-TW: "重新整理預覽"
+  zh-CN: "刷新预览"
+  ja: "プレビューを更新"
+"Open source file":
+  en: "Open source file"
+  zh-TW: "開啟原始檔案"
+  zh-CN: "打开源文件"
+  ja: "ソースファイルを開く"
+"Close a preview tab before opening another one":
+  en: "Close a preview tab before opening another one"
+  zh-TW: "請先關閉一個預覽分頁再開啟新的"
+  zh-CN: "请先关闭一个预览标签页再打开新的"
+  ja: "別のプレビューを開く前にタブを 1 つ閉じてください"
+"File not found":
+  en: "File not found"
+  zh-TW: "找不到檔案"
+  zh-CN: "找不到文件"
+  ja: "ファイルが見つかりません"
+"File cannot be previewed":
+  en: "File cannot be previewed"
+  zh-TW: "無法預覽此檔案"
+  zh-CN: "无法预览此文件"
+  ja: "このファイルはプレビューできません"
+"File operation failed":
+  en: "File operation failed"
+  zh-TW: "檔案操作失敗"
+  zh-CN: "文件操作失败"
+  ja: "ファイル操作に失敗しました"
+"Copy Document With Formatting":
+  en: "Copy Document With Formatting"
+  zh-TW: "複製文件（含格式）"
+  zh-CN: "复制文档（含格式）"
+  ja: "書式付きでドキュメントをコピー"
+"Copy Table With Formatting":
+  en: "Copy Table With Formatting"
+  zh-TW: "複製表格（含格式）"
+  zh-CN: "复制表格（含格式）"
+  ja: "書式付きで表をコピー"
+"Copy Code":
+  en: "Copy Code"
+  zh-TW: "複製程式碼"
+  zh-CN: "复制代码"
+  ja: "コードをコピー"
+"Copy Diagram as Image":
+  en: "Copy Diagram as Image"
+  zh-TW: "將圖表複製為圖片"
+  zh-CN: "将图表复制为图片"
+  ja: "図を画像としてコピー"
+"Copy Image":
+  en: "Copy Image"
+  zh-TW: "複製圖片"
+  zh-CN: "复制图片"
+  ja: "画像をコピー"
+"Image cannot be shown":
+  en: "Image cannot be shown"
+  zh-TW: "無法顯示圖片"
+  zh-CN: "无法显示图片"
+  ja: "画像を表示できません"
+"Diagram cannot be rendered":
+  en: "Diagram cannot be rendered"
+  zh-TW: "無法繪製圖表"
+  zh-CN: "无法绘制图表"
+  ja: "図を描画できません"
+"Table copied":
+  en: "Table copied"
+  zh-TW: "已複製表格"
+  zh-CN: "已复制表格"
+  ja: "表をコピーしました"
+"Code copied":
+  en: "Code copied"
+  zh-TW: "已複製程式碼"
+  zh-CN: "已复制代码"
+  ja: "コードをコピーしました"
+"Diagram copied":
+  en: "Diagram copied"
+  zh-TW: "已複製圖表"
+  zh-CN: "已复制图表"
+  ja: "図をコピーしました"
+"Image copied":
+  en: "Image copied"
+  zh-TW: "已複製圖片"
+  zh-CN: "已复制图片"
+  ja: "画像をコピーしました"
+"Cannot copy image":
+  en: "Cannot copy image"
+  zh-TW: "無法複製圖片"
+  zh-CN: "无法复制图片"
+  ja: "画像をコピーできません"
+"Cannot copy Markdown preview":
+  en: "Cannot copy Markdown preview"
+  zh-TW: "無法複製 Markdown 預覽"
+  zh-CN: "无法复制 Markdown 预览"
+  ja: "Markdown プレビューをコピーできません"
+"Referenced content cannot be opened":
+  en: "Referenced content cannot be opened"
+  zh-TW: "無法開啟連結指向的內容"
+  zh-CN: "无法打开链接指向的内容"
+  ja: "参照先のコンテンツを開けません"
+"Zoom Out":
+  en: "Zoom Out"
+  zh-TW: "縮小"
+  zh-CN: "缩小"
+  ja: "縮小"
+"Zoom In":
+  en: "Zoom In"
+  zh-TW: "放大"
+  zh-CN: "放大"
+  ja: "拡大"
+"Reset Zoom":
+  en: "Reset Zoom"
+  zh-TW: "重設縮放"
+  zh-CN: "重置缩放"
+  ja: "ズームをリセット"

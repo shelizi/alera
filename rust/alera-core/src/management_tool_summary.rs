@@ -1,5 +1,5 @@
-//! Display metadata only. Do not retain tool arguments, output values,
-//! file paths, diff bodies, terminal IDs or arbitrary provider fields.
+//! Display metadata only: names, counts and which files changed. Arguments,
+//! output and diff bodies are kept apart, see `management_tool_detail`.
 use serde_json::{json, Value};
 
 const KINDS: &[&str] = &[
@@ -60,6 +60,13 @@ pub fn project_tool_update(update: &Value) -> Value {
         value["resultSummary"] =
             json!({"text":counts[0],"diff":counts[1],"terminal":counts[2],"other":counts[3]});
     }
+    let files = crate::management_tool_detail::changed_files(&update["content"]).or_else(|| {
+        let files = update["files"].as_array()?;
+        (!files.is_empty() && files.len() <= 20).then(|| update["files"].clone())
+    });
+    if let Some(files) = files {
+        value["files"] = files;
+    }
     if !update["rawOutput"].is_null() || update["rawOutputReported"] == true {
         value["rawOutputReported"] = json!(true);
     }
@@ -73,7 +80,7 @@ mod tests {
     fn metadata_is_idempotent_and_has_no_payload_values() {
         let update = json!({"sessionUpdate":"tool_call_update","toolCallId":"test","kind":"execute","status":"completed",
             "content":[{"type":"content","content":{"type":"text","text":"secret result"}},
-                {"type":"diff","path":"private path","oldText":"secret diff"},{"type":"terminal","terminalId":"secret terminal"},
+                {"type":"diff","path":"src/main.rs","oldText":"secret diff"},{"type":"terminal","terminalId":"secret terminal"},
                 {"type":"content","content":{"type":"image","data":"secret image"}}],
             "rawInput":{"secret":"secret argument"},"rawOutput":{"secret":"secret output"}});
         let result = project_tool_update(&update);
@@ -81,6 +88,10 @@ mod tests {
         assert_eq!(
             result["resultSummary"],
             json!({"text":1,"diff":1,"terminal":1,"other":1})
+        );
+        assert_eq!(
+            result["files"],
+            json!([{"path":"src/main.rs","added":0,"removed":1}])
         );
         assert_eq!(result["rawOutputReported"], true);
         assert_eq!(project_tool_update(&result), result);

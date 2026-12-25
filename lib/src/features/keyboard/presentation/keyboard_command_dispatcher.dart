@@ -5,9 +5,11 @@ import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/features/external_editor/application/external_editor_providers.dart';
 import 'package:alera/src/features/keyboard/domain/keyboard_action.dart';
 import 'package:alera/src/features/keyboard/presentation/keyboard_command_palette_dialog.dart';
+import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
 import 'package:alera/src/features/workbench/domain/workbench_layout.dart';
 import 'package:alera/src/features/workbench/domain/workbench_view_prefs.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
+import 'package:alera/src/features/workbench/application/global_agent_dashboard_navigation.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
 import 'package:alera/src/features/workbench/application/workspace_search_focus_request.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_runtime.dart';
@@ -26,6 +28,7 @@ class const KeyboardCommandDispatcher({
   final TerminalSessionHandle? terminalSession,
 }) {
   void dispatch(KeyboardActionId id) {
+    if (_dispatchToBotChat(id)) return;
     switch (id) {
       case KeyboardActionId.openSettings:
         unawaited(openSettingsDialog(context));
@@ -99,6 +102,30 @@ class const KeyboardCommandDispatcher({
       case KeyboardActionId.closeSplit:
         _closeSplit();
     }
+  }
+
+  /// A Bot chat in the main work area receives the tab actions while it is
+  /// shown, so they never close or switch a tab hidden behind it.
+  bool _dispatchToBotChat(KeyboardActionId id) {
+    final chat = ref.read(managementBotTabsProvider);
+    final active = chat.activeId;
+    if (!chat.visible ||
+        active == null ||
+        ref.read(globalAgentDashboardNavigationProvider)) {
+      return false;
+    }
+    final tabs = ref.read(managementBotTabsProvider.notifier);
+    switch (id) {
+      case KeyboardActionId.closeTab:
+        tabs.close(active);
+      case KeyboardActionId.nextTab:
+        tabs.cycle(1);
+      case KeyboardActionId.previousTab:
+        tabs.cycle(-1);
+      default:
+        return false;
+    }
+    return true;
   }
 
   void _openWorkspaceExternally() {

@@ -250,7 +250,7 @@ pub(super) fn advance_editor_workbench(
         }
         15 => {
             let editor = editor.ok_or("editor missing")?;
-            require(editor.read(cx).document().content() == "second\n你", "IME commit lost after blocked tab switch")?;
+            require(editor.read(cx).document().content() == "你second\n", "IME commit lost after blocked tab switch")?;
             editor_smoke_pass("committed IME text survives blocked tab navigation");
             #[cfg(feature = "terminal-visual-smoke")]
             editor_visual_capture(window, "04-ime-committed")?;

@@ -348,7 +348,7 @@ impl RuntimeCliBridge {
         let order = response["enabledProviders"]
             .as_array()
             .ok_or_else(|| io::Error::new(ErrorKind::InvalidData, "Missing quota display order"))?;
-        if order.len() > 10 {
+        if order.len() > 11 {
             return Err(io::Error::new(
                 ErrorKind::InvalidData,
                 "Too many quota providers",
@@ -356,7 +356,7 @@ impl RuntimeCliBridge {
         }
         let allowed = [
             "claude", "codex", "kimi", "grok", "cursor", "agy", "minimax", "zai", "devin",
-            "opencode",
+            "opencode", "vibe",
         ];
         let mut safe = Vec::<String>::new();
         for value in order {
@@ -374,9 +374,14 @@ impl RuntimeCliBridge {
         Ok(safe)
     }
 
+    /// The `alera` command for this device's own CLI and runtime folder.
+    pub fn cli_registration(&self) -> crate::cli_registration::CliRegistration {
+        crate::cli_registration::CliRegistration::new(&self.executable, &self.runtime_dir)
+    }
+
     /// Internal subprocess parameters; the Agent adapter still checks for an
     /// existing Host and can invoke only strict no-start CLI verbs.
-    pub fn open_external_terminal(&self, handle: &str, workspace: &str, tab: &str, title: &str) -> io::Result<&'static str> {
+    pub fn open_external_terminal(&self, handle: &str, workspace: &str, tab: &str, title: &str, git_bash: Option<&Path>) -> io::Result<&'static str> {
         use crate::external_terminal::{valid_id, ExternalAttachTarget, open_verified_terminal};
         if ![handle, workspace, tab].iter().all(|id| valid_id(id)) {
             return Err(io::Error::new(ErrorKind::InvalidInput, "Invalid external terminal identity"));
@@ -388,7 +393,7 @@ impl RuntimeCliBridge {
             OsString::from(format!("--expected-tab-id={tab}")),
         ])?;
         let target = ExternalAttachTarget::parse(response, handle, workspace, tab)?;
-        open_verified_terminal(&self.executable, &self.runtime_dir, &target, title)
+        open_verified_terminal(&self.executable, &self.runtime_dir, &target, title, git_bash)
     }
 
     pub(crate) fn agent_cli_paths(&self) -> (&Path, &Path) {

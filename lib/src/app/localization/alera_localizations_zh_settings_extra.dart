@@ -37,8 +37,8 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
   'Remove Antigravity Registration': '移除 Antigravity 註冊資料',
   'Select the local IPv4 address that your phone can reach.':
       '選擇手機可連線的本機 IPv4 位址。',
-  'Send completed model replies to Codex, Claude or Pi. Off by default; existing summaries are retained when disabled. Original replies stay in history.':
-      '將已完成的模型回覆傳送至 Codex、Claude 或 Pi。預設關閉；停用時保留既有摘要，原始回覆仍保留於歷程。',
+  'Send completed model replies to Codex, Claude, Pi or Vibe. Off by default; existing summaries are retained when disabled. Original replies stay in history.':
+      '將已完成的模型回覆傳送至 Codex、Claude、Pi 或 Vibe。預設關閉；停用時保留既有摘要，原始回覆仍保留於歷程。',
   'Show Agent Task Summaries in Sidebar': '在側欄顯示 Agent 任務摘要',
   'Show the overall task goal and latest Agent report in expanded multiline sidebar rows. Off by default; the right Agent Context panel stays available.':
       '在展開的多行側欄列顯示整體任務目標及最新 Agent 報告。預設關閉；右側 Agent Context 面板仍可使用。',
@@ -307,6 +307,7 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
   'Grok Build Hooks': 'Grok Build Hooks',
   'Devin Hooks': 'Devin Hooks',
   'fx Status': 'fx 狀態',
+  'Mistral Vibe Hooks': 'Mistral Vibe Hooks',
   'How Alera reacts while agents are running.': '設定 Agent 執行時 Alera 的行為。',
   'MCP connected': 'MCP 已連線',
   'MCP awaiting discovery': 'MCP 等待工具探索',

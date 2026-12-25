@@ -192,6 +192,32 @@ mod tests {
     }
 
     #[test]
+    fn mobile_driver_banner_translates_and_keeps_its_placeholder() {
+        for source in [
+            "{device} is driving this terminal",
+            "A Phone",
+            "Desktop keyboard is paused",
+            "Take Back This Terminal",
+            "Take Back All Terminals",
+            "Take Back",
+            "Phone driving",
+            "Could not take back the terminal. Try again.",
+            "Collapse",
+            "Expand",
+        ] {
+            for locale in [
+                UiLocale::TraditionalChinese,
+                UiLocale::SimplifiedChinese,
+                UiLocale::Japanese,
+            ] {
+                let translated = tr(locale, source);
+                assert_ne!(translated, source, "{source} {}", locale.tag());
+                assert_eq!(translated.contains("{device}"), source.contains("{device}"));
+            }
+        }
+    }
+
+    #[test]
     fn mobile_relay_presence_controls_translate() {
         for source in [
             "Connected Remote Devices",
@@ -528,31 +554,35 @@ mod tests {
             .split_once(r#".id("mixed-pane-layout")"#)
             .unwrap()
             .0;
-        assert!(editor_toolbar.contains(r#"tr(self.settings_menu_locale, "Editing")"#));
         assert!(editor_toolbar.contains(r#"tr(self.settings_menu_locale, "read-only preview")"#));
         for label in [
             "Create new untitled editor",
             "Edit currently selected file",
-            "Save current editor file (Ctrl+S)",
-            "Save current editor as a different file",
-            "Close current editor tab",
-            "Discard unsaved changes (confirmation required)",
         ] {
             assert!(
                 editor_toolbar.contains(&format!(r#"tr(self.settings_menu_locale, "{label}")"#)),
                 "Native Editor tooltip must use current UI language: {label}"
             );
         }
-        for label in [
-            "Editing",
+        // An open editor draws its own bar in both panes.
+        let file_bar = include_str!("editor_file_bar_ui.rs");
+        let file_bar_labels = [
+            "File Encoding", "Find in File", "Text Actions", "Show Outline", "Hide Outline",
+            "View Diff", "Save File", "Discard Changes", "Open Preview",
+        ];
+        for label in file_bar_labels {
+            assert!(file_bar.contains(&format!(r#""{label}""#)), "missing file bar action: {label}");
+        }
+        for label in file_bar_labels.into_iter().chain([
             "read-only preview",
             "Create new untitled editor",
             "Edit currently selected file",
-            "Save current editor file (Ctrl+S)",
-            "Save current editor as a different file",
-            "Close current editor tab",
-            "Discard unsaved changes (confirmation required)",
-        ] {
+            "Close Unsaved Editor?",
+            "Close Unsaved Editors?",
+            "{title} has unsaved changes.",
+            "{count} editor tabs have unsaved changes.",
+            "Reopen File With Encoding?",
+        ]) {
             assert_eq!(tr(UiLocale::English, label), label);
             for locale in [
                 UiLocale::TraditionalChinese,

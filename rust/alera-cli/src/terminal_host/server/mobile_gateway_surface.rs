@@ -58,6 +58,7 @@ use super::request_route_policy::request_route_policy;
 pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     "mobileManagementAgentV1",
     "mobileManagementAttentionV1",
+    "mobileManagementBotsV1",
     "configurationSyncV1",
     "relayAuthorizationRenewalV1",
     RUNTIME_HOST_CAPABILITY,

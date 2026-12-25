@@ -39,6 +39,28 @@ fn branded_agent_popup_item(agent_id: String, label: String) -> PopupMenuItem {
     PopupMenuItem::new(label).icon(IconName::Terminal)
 }
 
+fn tab_menu_icon(action: MixedContextAction) -> Option<UiIcon> {
+    Some(match action {
+        MixedContextAction::SplitUp => UiIcon::PanelTop,
+        MixedContextAction::SplitDown => UiIcon::PanelBottom,
+        MixedContextAction::SplitLeft => UiIcon::PanelLeft,
+        MixedContextAction::SplitRight => UiIcon::PanelRight,
+        MixedContextAction::DetachWindow
+        | MixedContextAction::OpenExternalTerminal
+        | MixedContextAction::OpenDefaultApplication => UiIcon::External,
+        MixedContextAction::KeepOpen | MixedContextAction::TogglePin => UiIcon::Pin,
+        MixedContextAction::ReloadDocument => UiIcon::Refresh,
+        MixedContextAction::RevealFile => UiIcon::Files,
+        MixedContextAction::ViewFileHistory => UiIcon::Graph,
+        MixedContextAction::CompareLatestRevision => UiIcon::GitCompare,
+        MixedContextAction::CompareWithBranch => UiIcon::Branch,
+        MixedContextAction::Close => UiIcon::Close,
+        MixedContextAction::ChangeTitle => UiIcon::Edit,
+        MixedContextAction::GenerateTitle => UiIcon::Sparkles,
+        _ => return None,
+    })
+}
+
 impl Workbench {
     fn kit_menu_host_is_active(&self, target: &TerminalTabContextTarget) -> bool {
         self.terminals.context_target_is_live(target)
@@ -240,7 +262,6 @@ impl Workbench {
     pub(super) fn kit_pane_actions_menu(
         owner: gpui::WeakEntity<Self>,
         active: Option<WorkbenchTabIdentity>,
-        active_in_secondary: bool,
         has_secondary: bool,
     ) -> impl Fn(
         gpui_kit::component::menu::PopupMenu,
@@ -261,13 +282,16 @@ impl Workbench {
                 let view = entity.read(cx);
                 let enabled = view.can_request_directional_split(&origin, cx);
                 let generation = view.workspace_generation;
-                for (direction, label) in [
-                    (PaneDirection::Right, "Split Right"), (PaneDirection::Down, "Split Down"),
-                    (PaneDirection::Left, "Split Left"), (PaneDirection::Up, "Split Up"),
+                for (direction, icon, label) in [
+                    (PaneDirection::Right, UiIcon::PanelRight, "Split Right"),
+                    (PaneDirection::Down, UiIcon::PanelBottom, "Split Down"),
+                    (PaneDirection::Left, UiIcon::PanelLeft, "Split Left"),
+                    (PaneDirection::Up, UiIcon::PanelTop, "Split Up"),
                 ] {
                     let owner = owner.clone();
                     let origin = origin.clone();
                     menu = menu.item(PopupMenuItem::new(tr(locale, label)).disabled(!enabled)
+                        .icon(crate::native_ui_icons::menu_icon(icon))
                         .on_click(move |_, window, cx| {
                             let _ = owner.update(cx, |view, cx| {
                                 if view.workspace_generation == generation {
@@ -276,165 +300,15 @@ impl Workbench {
                             });
                         }));
                 }
-                menu = menu.separator();
-            }
-            let file_owner = owner.clone();
-            let pane = if active_in_secondary {
-                PaneSlot::Secondary
-            } else {
-                PaneSlot::Primary
-            };
-            menu = menu.item(
-                PopupMenuItem::new(tr(locale, "New File in this pane")).on_click(
-                    move |_, _, cx| {
-                        let _ = file_owner.update(cx, |view, cx| view.new_editor_in_pane(pane, cx));
-                    },
-                ),
-            );
-            menu = menu.separator();
-            if let Some(WorkbenchTabIdentity::Host(target)) = active.clone() {
-                menu = menu.label(tr(locale, "Terminal"));
-                let refresh_owner = owner.clone();
-                let refresh_target = target.clone();
-                menu = menu.item(PopupMenuItem::new(tr(locale, "Refresh output")).on_click(
-                    move |_, _, cx| {
-                        let _ = refresh_owner.update(cx, |view, cx| {
-                            if view.kit_menu_host_is_active(&refresh_target) {
-                                view.refresh_terminal_output(cx);
-                            }
-                        });
-                    },
-                ));
-                let copy_owner = owner.clone();
-                let copy_target = target.clone();
-                menu = menu.item(
-                    PopupMenuItem::new(tr(locale, "Copy visible terminal")).on_click(
-                        move |_, _, cx| {
-                            let _ = copy_owner.update(cx, |view, cx| {
-                                if view.terminals.index_for_context(&copy_target).is_some() {
-                                    view.copy_terminal_text_for_pane(pane, false, cx);
-                                }
-                            });
-                        },
-                    ),
-                );
-                let selected_owner = owner.clone();
-                let selected_target = target.clone();
-                menu = menu.item(
-                    PopupMenuItem::new(tr(locale, "Copy selected rows")).on_click(
-                        move |_, _, cx| {
-                            let _ = selected_owner.update(cx, |view, cx| {
-                                if view.terminals.index_for_context(&selected_target).is_some() {
-                                    view.copy_terminal_text_for_pane(pane, true, cx);
-                                }
-                            });
-                        },
-                    ),
-                );
-                let mode_owner = owner.clone();
-                let mode_target = target.clone();
-                menu = menu.item(
-                    PopupMenuItem::new(tr(locale, "Toggle VT screen / text log")).on_click(
-                        move |_, _, cx| {
-                            let _ = mode_owner.update(cx, |view, cx| {
-                                if view.kit_menu_host_is_active(&mode_target) {
-                                    view.terminals.toggle_view_mode();
-                                    view.save_terminal_layout();
-                                    cx.notify();
-                                }
-                            });
-                        },
-                    ),
-                );
-                for (label, cols, rows) in
-                    [("Resize: 80 × 24", 80, 24), ("Resize: 120 × 36", 120, 36)]
-                {
-                    let size_owner = owner.clone();
-                    let size_target = target.clone();
-                    menu = menu.item(PopupMenuItem::new(tr(locale, label)).on_click(
-                        move |_, _, cx| {
-                            let _ = size_owner.update(cx, |view, cx| {
-                                if view.kit_menu_host_is_active(&size_target) {
-                                    view.resize_terminal(cols, rows, cx);
-                                }
-                            });
-                        },
-                    ));
-                }
-                let split_owner = owner.clone();
-                let split_target = target.clone();
-                menu = menu.item(
-                    PopupMenuItem::new(tr(locale, "Toggle Terminal split")).on_click(
-                        move |_, _, cx| {
-                            let _ = split_owner.update(cx, |view, cx| {
-                                if view.kit_menu_host_is_active(&split_target) {
-                                    view.toggle_terminal_split(cx);
-                                }
-                            });
-                        },
-                    ),
-                );
-                let direction_owner = owner.clone();
-                let direction_target = target.clone();
-                menu = menu.item(
-                    PopupMenuItem::new(tr(locale, "Switch Terminal split direction")).on_click(
-                        move |_, _, cx| {
-                            let _ = direction_owner.update(cx, |view, cx| {
-                                if view.kit_menu_host_is_active(&direction_target)
-                                    && view.terminal_panes.secondary.is_some()
-                                {
-                                    view.terminal_panes.toggle_direction();
-                                    cx.notify();
-                                }
-                            });
-                        },
-                    ),
-                );
-                menu = menu.separator();
-            }
-            if let Some(active) = active.clone() {
-                let split_owner = owner.clone();
-                let reverse = owner.upgrade().is_some_and(|entity| entity.read(cx).mixed_panes.secondary_first());
-                let label = if active_in_secondary != reverse {
-                    "Move tab to first pane"
-                } else {
-                    "Move tab to second pane"
-                };
-                let action = if active_in_secondary {
-                    MixedContextAction::FirstPane
-                } else {
-                    MixedContextAction::SecondPane
-                };
-                menu = menu.item(PopupMenuItem::new(tr(locale, label)).on_click(
-                    move |_, window, cx| {
-                        let _ = split_owner.update(cx, |view, cx| {
-                            if view.mixed_tab_is_current(&active, cx) {
-                                view.mixed_tab_context = Some(active.clone());
-                                view.apply_mixed_tab_context(action, window, cx);
-                            }
-                        });
-                    },
-                ));
             }
             if has_secondary {
-                let axis_owner = owner.clone();
-                menu = menu.item(
-                    PopupMenuItem::new(tr(locale, "Switch split direction")).on_click(
-                        move |_, _, cx| {
-                            let _ = axis_owner.update(cx, |view, cx| {
-                                view.mixed_panes.toggle_axis();
-                                view.save_mixed_pane_layout(cx);
-                                cx.notify();
-                            });
-                        },
-                    ),
-                );
+                if active.is_some() { menu = menu.separator(); }
                 let owner = owner.clone();
-                menu = menu.item(PopupMenuItem::new(tr(locale, "Close split pane")).on_click(
-                    move |_, window, cx| {
+                menu = menu.item(PopupMenuItem::new(tr(locale, "Close Split"))
+                    .icon(crate::native_ui_icons::menu_icon(UiIcon::Close))
+                    .on_click(move |_, window, cx| {
                         let _ = owner.update(cx, |view, cx| view.close_mixed_split_and_focus(window, cx));
-                    },
-                ));
+                    }));
             }
             if active.is_none() && !has_secondary {
                 menu = menu.label(tr(locale, "Open a tab to split"));
@@ -526,59 +400,6 @@ impl Workbench {
                 }
                 menu
             })
-        }
-    }
-
-    pub(super) fn kit_quick_open_context_menu(
-        owner: gpui::WeakEntity<Self>,
-        input_id: gpui::EntityId,
-        query: String,
-        path: PathBuf,
-        external_target: Option<SelectedExternalEditorTarget>,
-        generation: u64,
-    ) -> impl Fn(
-        gpui_kit::component::menu::PopupMenu,
-        &mut Window,
-        &mut Context<gpui_kit::component::menu::PopupMenu>,
-    ) -> gpui_kit::component::menu::PopupMenu
-           + 'static {
-        move |mut menu, window, cx| {
-            let locale = owner
-                .upgrade()
-                .map(|entity| entity.read(cx).settings_menu_locale)
-                .unwrap_or_else(|| UiLocale::from_preference("system"));
-            let beside_owner = owner.clone();
-            let beside_query = query.clone();
-            let beside_path = path.clone();
-            menu = menu.item(
-                PopupMenuItem::new(tr(locale, "Open in Other Pane")).on_click(
-                    move |_, window, cx| {
-                        let _ = beside_owner.update(cx, |view, cx| {
-                            view.choose_quick_open_result_with_mode(
-                                input_id,
-                                generation,
-                                &beside_query,
-                                &beside_path,
-                                true,
-                                window,
-                                cx,
-                            );
-                        });
-                    },
-                ),
-            );
-            if let Some(target) = external_target.clone() {
-                menu = Self::append_selected_external_editor_items(
-                    menu.separator(),
-                    &owner,
-                    target,
-                    generation,
-                    locale,
-                    window,
-                    cx,
-                );
-            }
-            menu
         }
     }
 
@@ -736,17 +557,14 @@ impl Workbench {
                 .mixed_panes
                 .close_unpinned_candidates(&identity, true, view.mixed_tabs.pinned())
                 .is_empty();
-            let move_left = view.mixed_panes.adjacent_tab(&identity, false).is_some();
-            let move_right = view.mixed_panes.adjacent_tab(&identity, true).is_some();
 
-            // Classic order: split, pin, file actions, close. Keep Native-only
-            // focus/reordering/move-to-existing-pane commands in a separate group.
+            // Classic order: split, window, pin, file actions, close, title.
             let mut groups = vec![
                 vec![
-                    (MixedContextAction::SplitRight, "Split Right", can_split),
+                    (MixedContextAction::SplitUp, "Split Up", can_split),
                     (MixedContextAction::SplitDown, "Split Down", can_split),
                     (MixedContextAction::SplitLeft, "Split Left", can_split),
-                    (MixedContextAction::SplitUp, "Split Up", can_split),
+                    (MixedContextAction::SplitRight, "Split Right", can_split),
                 ],
                 vec![(
                     MixedContextAction::TogglePin,
@@ -758,10 +576,12 @@ impl Workbench {
                 groups[1].insert(0, (MixedContextAction::KeepOpen, "Keep Open", true));
             }
             if matches!(&identity, WorkbenchTabIdentity::Host(_)) {
-                groups[0].push((MixedContextAction::OpenExternalTerminal, "Open in External Terminal", view.can_open_external_terminal(&identity)));
-                groups[0].push((MixedContextAction::DetachWindow, "Move to New Window", view.can_detach_host_tab(&identity, cx)));
+                groups[1].splice(0..0, [
+                    (MixedContextAction::DetachWindow, "Move to New Window", view.can_detach_host_tab(&identity, cx)),
+                    (MixedContextAction::OpenExternalTerminal, "Open in External Terminal", view.can_open_external_terminal(&identity)),
+                ]);
             } else if matches!(&identity, WorkbenchTabIdentity::Editor { .. }) {
-                groups[0].push((MixedContextAction::DetachWindow, "Move to New Window", view.can_detach_editor_tab(&identity, cx)));
+                groups[1].insert(0, (MixedContextAction::DetachWindow, "Move to New Window", view.can_detach_editor_tab(&identity, cx)));
             }
             if file.is_some() {
                 groups[1].extend([
@@ -791,7 +611,7 @@ impl Workbench {
                     ),
                 ]);
             }
-            groups.push(vec![
+            let closing = vec![
                 (MixedContextAction::Close, "Close", true),
                 (
                     MixedContextAction::CloseOthers,
@@ -803,7 +623,8 @@ impl Workbench {
                     "Close Tabs to the Right",
                     close_right,
                 ),
-            ]);
+            ];
+            if let Some(group) = groups.last_mut() { group.extend(closing); }
             if matches!(&identity, WorkbenchTabIdentity::Host(_)) {
                 let mut title_actions = vec![(MixedContextAction::ChangeTitle, "Change Title", view.can_change_host_title(&identity))];
                 if let Some(snapshot) = &title_generation {
@@ -813,16 +634,6 @@ impl Workbench {
                 }
                 groups.push(title_actions);
             }
-            groups.push(vec![
-                (MixedContextAction::Focus, "Focus", true),
-                (MixedContextAction::MoveLeft, "Move left", move_left),
-                (MixedContextAction::MoveRight, "Move right", move_right),
-                if secondary {
-                    (MixedContextAction::FirstPane, if view.mixed_panes.secondary_first() { "Move to second pane" } else { "Move to first pane" }, true)
-                } else {
-                    (MixedContextAction::SecondPane, if view.mixed_panes.secondary_first() { "Move to first pane" } else { "Move to second pane" }, true)
-                },
-            ]);
             for (index, group) in groups.into_iter().enumerate() {
                 if index > 0 {
                     menu = menu.separator();
@@ -842,6 +653,9 @@ impl Workbench {
                     menu = menu.item(
                         PopupMenuItem::new(tr(locale, label))
                             .disabled(!enabled)
+                            .when_some(tab_menu_icon(action), |item, icon| {
+                                item.icon(crate::native_ui_icons::menu_icon(icon))
+                            })
                             .on_click(move |_, window, cx| {
                                 let _ = owner.update(cx, |view, cx| {
                                     if view.mixed_tab_menu_target_is_current(

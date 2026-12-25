@@ -11,6 +11,7 @@ const USAGE_DEADLINE_MS: u64 = 90_000;
 const MAX_SNAPSHOTS: usize = 128;
 const PROVIDERS: &[&str] = &[
     "claude", "codex", "kimi", "grok", "cursor", "agy", "minimax", "zai", "devin", "opencode",
+    "vibe",
 ];
 
 fn validate_quota_response(response: &Value) -> Result<(), &'static str> {

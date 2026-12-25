@@ -818,3 +818,88 @@ fn lock_destination(path: &Path) -> DestinationLock {
         compile_error!("destination replace lock is implemented for Windows and Unix");
     }
 }
+
+#[test]
+fn legacy_and_bom_files_keep_their_encoding_across_edit_save_and_reopen() {
+    use crate::text_encoding::TextEncoding;
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let (_state, mut editor) = session(root);
+    let text = "這是一份以繁體中文撰寫的說明文件，用來測試編碼。\r\n";
+    for encoding in [TextEncoding::Big5, TextEncoding::Utf8Bom, TextEncoding::Utf16Le, TextEncoding::Utf16Be] {
+        let path = write_file(root, &format!("{}.txt", encoding.label()), &encoding.encode(text).unwrap());
+        editor.open_file(root, &path).unwrap();
+        assert_eq!(editor.document().unwrap().content(), text);
+        assert_eq!(editor.document().unwrap().encoding(), encoding);
+        editor.document_mut().unwrap().apply_editor_snapshot("改", 0..0, false).unwrap();
+        assert!(editor.save().wrote_file(), "{}", encoding.label());
+        assert_eq!(fs::read(&path).unwrap(), encoding.encode("改").unwrap());
+    }
+    let big5 = write_file(root, "refused.txt", &TextEncoding::Big5.encode(text).unwrap());
+    editor.open_file(root, &big5).unwrap();
+    editor.document_mut().unwrap().apply_editor_snapshot("🦀", 0..0, false).unwrap();
+    assert!(editor.save().blocked(), "unrepresentable text must not be written as substitutes");
+    assert_eq!(fs::read(&big5).unwrap(), TextEncoding::Big5.encode(text).unwrap());
+}
+
+#[test]
+fn a_draft_restores_the_chosen_encoding_and_an_old_bom_draft_still_saves() {
+    use crate::text_encoding::TextEncoding;
+    let workspace = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let store = || Some(EditorDraftStore::new(state.path()));
+    let path = write_file(root, "short.txt", &TextEncoding::Gbk.encode("中文").unwrap());
+    let mut first = EditorSession::new(store());
+    first.open_file(root, &path).unwrap();
+    first.reload_file_as(&path, None, Some(TextEncoding::Gbk)).unwrap();
+    first.document_mut().unwrap().apply_editor_snapshot("中文字", 0..0, false).unwrap();
+    first.persist_draft().unwrap();
+    let mut second = EditorSession::new(store());
+    second.open_file(root, &path).unwrap();
+    assert_eq!(second.document().unwrap().requested_encoding(), Some(TextEncoding::Gbk));
+    assert!(second.save().wrote_file());
+    assert_eq!(fs::read(&path).unwrap(), TextEncoding::Gbk.encode("中文字").unwrap());
+
+    let bom = write_file(root, "bom.txt", "\u{feff}old".as_bytes());
+    let mut writer = EditorSession::new(store());
+    writer.open_file(root, &bom).unwrap();
+    writer.document_mut().unwrap().apply_editor_snapshot("new", 0..0, false).unwrap();
+    writer.persist_draft().unwrap();
+    let draft = fs::read_dir(state.path().join("editor-drafts")).unwrap().next().unwrap().unwrap().path();
+    let mut json: serde_json::Value = serde_json::from_slice(&fs::read(&draft).unwrap()).unwrap();
+    let fields = json.as_object_mut().unwrap();
+    fields.remove("encoding");
+    fields.remove("requested_encoding");
+    fields.insert("disk_original".into(), "\u{feff}old".into());
+    fields.insert("unsaved".into(), "\u{feff}new".into());
+    fs::write(&draft, serde_json::to_vec(&json).unwrap()).unwrap();
+    let mut reader = EditorSession::new(store());
+    reader.open_file(root, &bom).unwrap();
+    assert!(reader.save().wrote_file());
+    assert_eq!(fs::read(&bom).unwrap(), "\u{feff}new".as_bytes());
+}
+
+#[test]
+fn outside_changes_update_clean_text_but_never_unsaved_edits() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let (_state, mut editor) = session(root);
+    let path = write_file(root, "a.txt", b"one\r\ntwo\r\nthree");
+    editor.open_file(root, &path).unwrap();
+    let document = editor.document_mut().unwrap();
+    document.set_selection(7..7).unwrap();
+    assert!(!document.refresh_from_disk().unwrap(), "same text");
+    fs::write(&path, "one\r\nt\r\nlonger text").unwrap();
+    assert!(document.refresh_from_disk().unwrap());
+    assert_eq!(document.content(), "one\r\nt\r\nlonger text");
+    assert_eq!(document.selection(), 6..6, "caret stays on its line, before CR");
+    assert!(!document.is_dirty());
+    assert!(document.undo());
+    assert!(document.is_dirty(), "the older text can be brought back");
+    fs::write(&path, "agent").unwrap();
+    assert!(!document.refresh_from_disk().unwrap());
+    assert_eq!(document.content(), "one\r\ntwo\r\nthree");
+    assert!(editor.save().blocked());
+    assert_eq!(fs::read(&path).unwrap(), b"agent");
+}

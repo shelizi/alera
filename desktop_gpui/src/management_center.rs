@@ -184,14 +184,65 @@ impl Event {
         (self.generation.clone(), self.cursor)
     }
 }
+/// A file or picture that came with a message, or waits in the composer.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ManagementAttachment {
+    pub name: String,
+    pub path: Option<String>,
+    /// An upload the Host keeps with the conversation.
+    pub id: Option<String>,
+    pub image: bool,
+}
+impl ManagementAttachment {
+    fn from_value(value: &Value) -> Option<Self> {
+        let text = |key: &str| {
+            let text = value[key].as_str().filter(|text| !text.is_empty())?;
+            (text.len() <= 4096).then(|| text.to_owned())
+        };
+        let (path, id) = (text("path"), text("id"));
+        Some(Self {
+            name: text("name")
+                .or_else(|| path.clone())
+                .or_else(|| id.clone())?,
+            path,
+            id,
+            image: value["image"] == true,
+        })
+    }
+    /// How the Host is asked to send it.
+    pub fn request(&self) -> Option<Value> {
+        match (&self.id, &self.path) {
+            (Some(id), _) => Some(json!({"id":id})),
+            (None, Some(path)) => Some(json!({"path":path})),
+            _ => None,
+        }
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ManagementFileChange {
+    pub path: String,
+    pub added: u64,
+    pub removed: u64,
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ManagementMessage {
     pub key: String,
     pub kind: &'static str,
     pub text: String,
     pub tool: Option<ManagementToolCall>,
+    /// How long the turn ran, on the message that ends it. Older Hosts do not
+    /// report it.
+    pub elapsed_ms: Option<u64>,
+    pub attachments: Vec<ManagementAttachment>,
 }
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+impl ManagementMessage {
+    /// Generation and cursor of the event it began with.
+    pub fn place(&self) -> Option<(&str, u64)> {
+        let (generation, cursor) = self.key.split_once(':')?;
+        Some((generation, cursor.parse().ok().filter(|at| *at > 0)?))
+    }
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ManagementToolCall {
     pub key: String,
     pub id: Option<String>,
@@ -200,46 +251,12 @@ pub struct ManagementToolCall {
     pub tool_kind: Option<String>,
     pub result_summary: Option<[u64; 4]>,
     pub raw_output_reported: bool,
+    pub files: Vec<ManagementFileChange>,
 }
 impl ManagementToolCall {
     pub fn status(&self) -> Option<&str> {
         self.statuses.last().map(String::as_str)
     }
-}
-
-fn completed_tool_generation(message: &ManagementMessage) -> Option<&str> {
-    let tool = message.tool.as_ref()?;
-    if tool.status() != Some("completed")
-        || tool
-            .statuses
-            .iter()
-            .any(|s| !matches!(s.as_str(), "pending" | "in_progress" | "completed"))
-    {
-        return None;
-    }
-    let (generation, _) = tool.key.split_once(':')?;
-    (!generation.is_empty()).then_some(generation)
-}
-
-/// Display ranges only; keep every original message and tool identity.
-/// Match Classic/mobile, including hard boundaries and expanded group limit.
-pub fn management_history_rows(messages: &[ManagementMessage]) -> Vec<std::ops::Range<usize>> {
-    let mut rows = Vec::new();
-    let mut start = 0;
-    while start < messages.len() {
-        let mut end = start + 1;
-        if let Some(generation) = completed_tool_generation(&messages[start]) {
-            while end < messages.len()
-                && end - start < 24
-                && completed_tool_generation(&messages[end]) == Some(generation)
-            {
-                end += 1;
-            }
-        }
-        rows.push(start..end);
-        start = end;
-    }
-    rows
 }
 
 /// Lightweight virtual-list identity. No widget, provider payload or source
@@ -334,6 +351,8 @@ pub struct ManagementCache {
     pub pruned: bool,
     pub local_limit: bool,
     bytes: usize,
+    /// Changes when the Host took messages back.
+    epoch: u64,
 }
 impl ManagementCache {
     fn invalidate_projection(&mut self) {
@@ -603,17 +622,32 @@ impl ManagementCache {
                 tools.clear();
                 tool_generation = Some(&event.generation);
             }
+            let mut attachments = Vec::new();
             let (kind, text, merge) = match value["kind"].as_str().unwrap_or_default() {
-                "userPrompt" => (
-                    "You",
-                    value["text"].as_str().unwrap_or_default().to_owned(),
-                    false,
-                ),
+                "userPrompt" => {
+                    attachments = value["attachments"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .take(32)
+                        .filter_map(ManagementAttachment::from_value)
+                        .collect();
+                    (
+                        "You",
+                        value["text"].as_str().unwrap_or_default().to_owned(),
+                        false,
+                    )
+                }
                 "update" => {
                     let update = &value["update"];
                     match update["sessionUpdate"].as_str() {
-                        Some("agent_message_chunk") if update["content"]["type"] == "text" => (
-                            "Agent",
+                        Some(chunk @ ("agent_message_chunk" | "agent_thought_chunk"))
+                            if update["content"]["type"] == "text" => (
+                            if chunk == "agent_message_chunk" {
+                                "Agent"
+                            } else {
+                                "Thought"
+                            },
                             update["content"]["text"]
                                 .as_str()
                                 .unwrap_or_default()
@@ -640,12 +674,9 @@ impl ManagementCache {
                                     tool: Some(ManagementToolCall {
                                         key: format!("{}:{}", event.generation, event.cursor),
                                         id,
-                                        statuses: Vec::new(),
-                                        updates: 0,
-                                        tool_kind: None,
-                                        result_summary: None,
-                                        raw_output_reported: false,
+                                        ..Default::default()
                                     }),
+                                    ..Default::default()
                                 });
                                 index
                             };
@@ -667,6 +698,19 @@ impl ManagementCache {
                                     ["text", "diff", "terminal", "other"]
                                         .map(|key| summary[key].as_u64().unwrap_or(0)),
                                 );
+                            }
+                            if let Some(files) = metadata["files"].as_array() {
+                                tool.files = files
+                                    .iter()
+                                    .take(20)
+                                    .filter_map(|file| {
+                                        Some(ManagementFileChange {
+                                            path: file["path"].as_str()?.to_owned(),
+                                            added: file["added"].as_u64().unwrap_or(0),
+                                            removed: file["removed"].as_u64().unwrap_or(0),
+                                        })
+                                    })
+                                    .collect();
                             }
                             tool.raw_output_reported |= metadata["rawOutputReported"] == true;
                             if let Some(status) = update["status"]
@@ -712,7 +756,7 @@ impl ManagementCache {
                 ),
                 _ => continue,
             };
-            if text.is_empty() {
+            if text.is_empty() && attachments.is_empty() {
                 continue;
             }
             if merge
@@ -728,6 +772,10 @@ impl ManagementCache {
                     kind,
                     text,
                     tool: None,
+                    elapsed_ms: value["elapsedMs"]
+                        .as_u64()
+                        .filter(|_| value["kind"] == "promptFinished"),
+                    attachments,
                 });
             }
             prior_generation = Some(&event.generation);
@@ -748,8 +796,9 @@ fn project(value: &Value) -> Option<Value> {
         "update" if value["replay"] != true => {
             let update = &value["update"];
             match update["sessionUpdate"].as_str()? {
-                "agent_message_chunk" if update["content"]["type"] == "text" => Some(
-                    json!({"kind":"update","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":update["content"]["text"].as_str()?}}}),
+                chunk @ ("agent_message_chunk" | "agent_thought_chunk")
+                    if update["content"]["type"] == "text" => Some(
+                    json!({"kind":"update","update":{"sessionUpdate":chunk,"content":{"type":"text","text":update["content"]["text"].as_str()?}}}),
                 ),
                 "tool_call" | "tool_call_update" => Some(json!({"kind":"update","update":
                     alera_core::management_tool_summary::project_tool_update(update)
@@ -919,6 +968,14 @@ fn poll_selection(
         return Err(invalid());
     }
     let generation = scope.as_ref().map(|s| s.generation.clone());
+    // A message was taken back, so what is known of the chat is out of date.
+    let history_epoch = view["record"]["historyEpoch"].as_u64().unwrap_or(0);
+    if cache.epoch != history_epoch {
+        cache = ManagementCache {
+            epoch: history_epoch,
+            ..Default::default()
+        };
+    }
     // Keep the last verified cache if any part of history synchronization
     // fails. A transient event/generation race must not disable a valid status.
     let previous_cache = cache.clone();
@@ -1012,6 +1069,16 @@ impl ManagementCaches {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn poll_exact_with(
+        request: impl FnMut(&str, Value) -> io::Result<Value>,
+        session: &str,
+        cache: ManagementCache,
+    ) -> ManagementCache {
+        poll_selection(request, Some(session.into()), false, false, cache, true, false)
+            .unwrap()
+            .cache
+            .unwrap()
+    }
     fn uuid() -> String {
         uuid::Uuid::new_v4().to_string()
     }
@@ -1420,65 +1487,6 @@ mod tests {
         assert!(result.remeasure.is_empty());
     }
     #[test]
-    fn management_completed_tool_groups_preserve_boundaries_and_all_rows() {
-        let tool = |key: &str, statuses: &[&str]| ManagementMessage {
-            key: key.into(),
-            kind: "Tool",
-            text: key.into(),
-            tool: Some(ManagementToolCall {
-                key: key.into(),
-                id: Some(key.into()),
-                statuses: statuses.iter().map(|s| (*s).to_owned()).collect(),
-                updates: statuses.len(),
-                tool_kind: None,
-                result_summary: None,
-                raw_output_reported: false,
-            }),
-        };
-        let messages = vec![
-            tool("g:1", &["completed"]),
-            tool("g:2", &["pending", "in_progress", "completed"]),
-            tool("g:3", &["failed"]),
-            tool("g:4", &["completed"]),
-            tool("g:5", &["failed", "completed"]),
-            tool("g:6", &["pending"]),
-            tool("g:7", &["cancelled"]),
-            tool("g:8", &["unknown", "completed"]),
-            tool("g:9", &["completed"]),
-            tool("h:1", &["completed"]),
-            tool("h:2", &["completed"]),
-            ManagementMessage {
-                key: "user:1".into(),
-                kind: "You",
-                text: "next turn".into(),
-                tool: None,
-            },
-            tool("h:3", &["completed"]),
-            tool("h:4", &["completed"]),
-        ];
-        let rows = management_history_rows(&messages);
-        assert_eq!(
-            rows.iter().map(|range| range.len()).collect::<Vec<_>>(),
-            [2, 1, 1, 1, 1, 1, 1, 1, 2, 1, 2]
-        );
-        assert_eq!(
-            rows.into_iter().flatten().collect::<Vec<_>>(),
-            (0..messages.len()).collect::<Vec<_>>()
-        );
-        let mut large = (0..70)
-            .map(|i| tool(&format!("g:{i}"), &["completed"]))
-            .collect::<Vec<_>>();
-        large.extend([tool("bad", &["completed"]), tool("bad2", &["completed"])]);
-        assert_eq!(
-            management_history_rows(&large)
-                .iter()
-                .map(|range| range.len())
-                .collect::<Vec<_>>(),
-            [24, 24, 22, 1, 1]
-        );
-        assert!(management_history_rows(&[]).is_empty());
-    }
-    #[test]
     fn management_verified_status_updates_only_newer_selected_record() {
         let s = uuid();
         let other = uuid();
@@ -1668,5 +1676,71 @@ mod tests {
         }
         assert!(caches.get("0").is_none());
         assert!(caches.get("4").is_some());
+    }
+    #[test]
+    fn management_history_epoch_drops_messages_that_were_taken_back() {
+        let s = uuid();
+        let old = uuid();
+        let run = |cache: ManagementCache, epoch: u64, events: Vec<Value>, fail: bool| {
+            let items = events
+                .into_iter()
+                .enumerate()
+                .map(|(i, event)| stored(i as u64 + 1, &old, i as u64 + 1, event))
+                .collect::<Vec<_>>();
+            poll_exact_with(
+                |method, payload| match method {
+                    "sessionStatus" => Ok(json!({"record":{"id":s,"archived":false,"historyEpoch":epoch},"live":{"phase":"stopped"}})),
+                    _ if fail => Err(invalid()),
+                    "sessionHistory" if payload["afterSequence"].is_null() => {
+                        let n = items.len() as u64;
+                        Ok(json!({"managementSessionId":s,"items":items,"nextBeforeSequence":if n > 0 { json!(1) } else { Value::Null },
+                            "latestSequence":if n > 0 { json!(n) } else { Value::Null },"hasOlder":false}))
+                    }
+                    _ => Ok(json!({"managementSessionId":s,"items":[],"nextSequence":payload["afterSequence"]})),
+                },
+                &s,
+                cache,
+            )
+        };
+        let prompt = |text: &str| json!({"kind":"userPrompt","text":text});
+        let first = run(ManagementCache::default(), 0, vec![prompt("one"), prompt("two")], false);
+        assert_eq!(first.messages().len(), 2);
+        let same = run(first.clone(), 0, vec![prompt("one")], false);
+        assert_eq!(same.messages().len(), 2);
+        let failed = run(first.clone(), 1, vec![prompt("one")], true);
+        assert!(failed.messages().is_empty() && !failed.loaded);
+        let rewound = run(first, 1, vec![prompt("one")], false);
+        assert_eq!(rewound.messages().len(), 1);
+    }
+    #[test]
+    fn management_projection_reads_thoughts_files_and_attachments() {
+        let s = uuid();
+        let g = uuid();
+        let chunk = |kind: &str, text: &str| json!({"kind":"update","update":{"sessionUpdate":kind,"content":{"type":"text","text":text}}});
+        let events = [
+            json!({"kind":"userPrompt","text":"","attachments":[
+                {"name":"a.png","path":"C:/a.png","image":true},{"id":"up","name":"b.txt"},{"image":true}]}),
+            chunk("agent_thought_chunk", "Let me "),
+            chunk("agent_thought_chunk", "see."),
+            json!({"kind":"update","update":{"sessionUpdate":"tool_call","toolCallId":"t","title":"Edit","status":"completed",
+                "files":[{"path":"a.rs","added":3,"removed":1}]}}),
+            chunk("agent_thought_chunk", "Good."),
+            chunk("agent_message_chunk", "Done."),
+        ];
+        let mut cache = ManagementCache::default();
+        cache.select_generation(Some(g.clone()));
+        let items = events.iter().enumerate().map(|(i, event)| json!({"cursor":i + 1,"event":event})).collect::<Vec<_>>();
+        cache.append_live(&json!({"generation":g,"firstCursor":1,"nextCursor":6,"latestCursor":6,"historyGap":false,"items":items}), 0).unwrap();
+        let live = cache.messages();
+        let shape = live.iter().map(|m| (m.kind, m.text.as_str())).collect::<Vec<_>>();
+        assert_eq!(shape, [("You", ""), ("Thought", "Let me see."), ("Tool", "Edit"), ("Thought", "Good."), ("Agent", "Done.")]);
+        let requests = live[0].attachments.iter().map(|file| file.request().unwrap()).collect::<Vec<_>>();
+        assert_eq!(requests, [json!({"path":"C:/a.png"}), json!({"id":"up"})]);
+        assert_eq!(live[2].tool.as_ref().unwrap().files, [ManagementFileChange { path: "a.rs".into(), added: 3, removed: 1 }]);
+        assert_eq!(live[1].place(), Some((g.as_str(), 2)));
+        let mut saved = ManagementCache::default();
+        let items = events.iter().enumerate().map(|(i, event)| stored(i as u64 + 1, &g, i as u64 + 1, event.clone())).collect::<Vec<_>>();
+        saved.append_tail(&s, &json!({"managementSessionId":s,"items":items,"nextBeforeSequence":1,"latestSequence":6}), None).unwrap();
+        assert_eq!(saved.messages(), live);
     }
 }

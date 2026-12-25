@@ -18,6 +18,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_duplicate.dart';
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_search_history_repository.dart';
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_directory_places_repository.dart';
+import 'package:alera_mobile/src/features/workbench/domain/mobile_file_size_label.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_places_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_view_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_thumbnail_loader.dart';
@@ -88,7 +89,16 @@ enum _ExplorerAction {
   select,
 }
 
-enum _DirectoryAction { createFolder, createText, upload, hidden, refresh, recovery, close }
+enum _DirectoryAction {
+  createFolder,
+  createText,
+  upload,
+  select,
+  hidden,
+  refresh,
+  recovery,
+  close,
+}
 
 // A single route-local clipboard, shared by legacy text and regular-file cut.
 abstract class _ExplorerClipboard {
@@ -3130,6 +3140,8 @@ class _WorkspaceDirectoryBrowserScreenState
         await _uploadFromDevice();
       case _DirectoryAction.createFolder:
         await _createFolder();
+      case _DirectoryAction.select:
+        _beginSelection();
       case _DirectoryAction.hidden:
         _saveScroll();
         _showHidden = !_showHidden;
@@ -3464,7 +3476,7 @@ class _WorkspaceDirectoryBrowserScreenState
 
   String? _entryDetails(MobileWorkspaceDirectoryEntry entry) {
     final details = <String>[
-      if (!entry.isDirectory) '${entry.sizeBytes} bytes',
+      if (!entry.isDirectory) mobileFileSizeLabel(entry.sizeBytes),
       if (entry.modifiedAtMs case final timestamp?)
         if (_view.sort == MobileWorkspaceDirectorySort.modified)
           MaterialLocalizations.of(context)
@@ -3495,6 +3507,9 @@ class _WorkspaceDirectoryBrowserScreenState
     final icon = entry.isDirectory
         ? Icons.folder_outlined
         : workspaceFileIcon(entry.relativePath);
+    if (!_selecting && WorkspacePanelScope.maybeOf(context) != null) {
+      return _panelEntry(entry, verified, icon: icon, details: details);
+    }
     return ListTile(
       key: ValueKey<String>(entry.relativePath),
       selected: _selecting && _selectedPaths.contains(entry.relativePath),
@@ -3521,6 +3536,46 @@ class _WorkspaceDirectoryBrowserScreenState
       onTap: verified && !_copyBusy && !_pasteDialogOpen
           ? () => _activateDirectoryEntry(entry)
           : null,
+    );
+  }
+
+  /// One line per file, so the panel shows about twice as many.
+  Widget _panelEntry(
+    MobileWorkspaceDirectoryEntry entry,
+    bool verified, {
+    required IconData icon,
+    required String? details,
+  }) {
+    final enabled = verified && !_copyBusy && !_pasteDialogOpen;
+    final muted = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: AleraTokens.foregroundMuted);
+    final path = _projectSearchActive ? details : null;
+    return ListTile(
+      key: ValueKey<String>(entry.relativePath),
+      minTileHeight: AleraTokens.space32 + AleraTokens.space12,
+      minVerticalPadding: AleraTokens.space4,
+      minLeadingWidth: 0,
+      horizontalTitleGap: AleraTokens.space12,
+      contentPadding: const EdgeInsets.only(left: AleraTokens.space12),
+      leading: Icon(icon, size: AleraTokens.space20),
+      title: Text(entry.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: path == null
+          ? null
+          : Text(
+              path,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: muted,
+            ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (path == null && details != null) Text(details, style: muted),
+          _entryMenu(entry, verified),
+        ],
+      ),
+      onLongPress: enabled && !_loading ? () => _entryActions(entry) : null,
+      onTap: enabled ? () => _activateDirectoryEntry(entry) : null,
     );
   }
 
@@ -4056,6 +4111,9 @@ class _WorkspaceDirectoryBrowserScreenState
     final columns = _display == MobileExplorerDisplayMode.grid && !_selecting ? 2 : 1;
     final itemRows = (items.length + columns - 1) ~/ columns;
     final embedded = WorkspacePanelScope.maybeOf(context) != null;
+    // The panel bar already has a button for the parent folder.
+    final parentRow =
+        !embedded && !searching && !_selecting && _directory.isNotEmpty ? 1 : 0;
     return PopScope(
       canPop: !_copyBusy && !_pasteDialogOpen &&
           (embedded || (!_selecting && !searching && _directory.isEmpty)),
@@ -4073,6 +4131,17 @@ class _WorkspaceDirectoryBrowserScreenState
       child: Scaffold(
         appBar: AppBar(
           automaticallyImplyLeading: !embedded,
+          centerTitle: embedded ? false : null,
+          toolbarHeight: embedded ? AleraTokens.minTapTarget : null,
+          leadingWidth: embedded ? AleraTokens.minTapTarget : null,
+          titleSpacing: !embedded
+              ? null
+              : _selecting || (!searching && _directory.isNotEmpty)
+              ? 0
+              : AleraTokens.space12,
+          titleTextStyle: embedded
+              ? Theme.of(context).textTheme.titleSmall
+              : null,
           title: Text(
             _selecting
                 ? mobileText(context, '{count} selected', {
@@ -4138,18 +4207,19 @@ class _WorkspaceDirectoryBrowserScreenState
                     : _openFolderPlaces,
                 icon: const Icon(Icons.bookmarks_outlined),
               ),
-              IconButton(
-                tooltip: mobileText(context, 'Select items'),
-                onPressed:
-                    verified &&
-                        !_loading &&
-                        !_copyBusy &&
-                        !_pasteDialogOpen &&
-                        items.isNotEmpty
-                    ? () => _beginSelection()
-                    : null,
-                icon: const Icon(Icons.checklist),
-              ),
+              if (!embedded)
+                IconButton(
+                  tooltip: mobileText(context, 'Select items'),
+                  onPressed:
+                      verified &&
+                          !_loading &&
+                          !_copyBusy &&
+                          !_pasteDialogOpen &&
+                          items.isNotEmpty
+                      ? () => _beginSelection()
+                      : null,
+                  icon: const Icon(Icons.checklist),
+                ),
               PopupMenuButton<_DirectoryAction>(
                 tooltip: mobileText(context, 'Folder actions'),
                 enabled:
@@ -4159,10 +4229,11 @@ class _WorkspaceDirectoryBrowserScreenState
                     !pendingName,
                 onSelected: _directoryAction,
                 itemBuilder: (_) => [
-                  if (copied != null && canCreate)
-                    const PopupMenuItem(
+                  if ((embedded || copied != null) && canCreate)
+                    PopupMenuItem(
                       value: _DirectoryAction.createText,
-                      child: ListTile(
+                      enabled: !_loading && !_copyBusy,
+                      child: const ListTile(
                         dense: true,
                         leading: Icon(Icons.note_add_outlined),
                         title: MobileText('New text file'),
@@ -4188,6 +4259,16 @@ class _WorkspaceDirectoryBrowserScreenState
                         title: MobileText('Upload from device'),
                       ),
                     ),
+                  if (embedded)
+                    PopupMenuItem(
+                      value: _DirectoryAction.select,
+                      enabled: verified && !_loading && items.isNotEmpty,
+                      child: const ListTile(
+                        dense: true,
+                        leading: Icon(Icons.checklist),
+                        title: MobileText('Select items'),
+                      ),
+                    ),
                   PopupMenuItem(
                     value: _DirectoryAction.hidden,
                     child: ListTile(
@@ -4208,14 +4289,15 @@ class _WorkspaceDirectoryBrowserScreenState
                       title: MobileText('Refresh Folder'),
                     ),
                   ),
-                  const PopupMenuItem(
-                    value: _DirectoryAction.close,
-                    child: ListTile(
-                      dense: true,
-                      leading: Icon(Icons.close),
-                      title: MobileText('Close file browser'),
+                  if (!embedded)
+                    const PopupMenuItem(
+                      value: _DirectoryAction.close,
+                      child: ListTile(
+                        dense: true,
+                        leading: Icon(Icons.close),
+                        title: MobileText('Close file browser'),
+                      ),
                     ),
-                  ),
                   if (canTrash)
                     const PopupMenuItem(
                       value: _DirectoryAction.recovery,
@@ -4228,6 +4310,7 @@ class _WorkspaceDirectoryBrowserScreenState
                 ],
               ),
             ],
+            const WorkspacePanelActions(),
           ],
         ),
         body: SafeArea(
@@ -4301,7 +4384,9 @@ class _WorkspaceDirectoryBrowserScreenState
                     ],
                   ),
                 ),
-              if (!_selecting && !searching)
+              if (!_selecting &&
+                  !searching &&
+                  !(embedded && _directory.isEmpty))
                 Row(
                   children: [
                     Expanded(
@@ -4418,10 +4503,9 @@ class _WorkspaceDirectoryBrowserScreenState
                   child: ListView.builder(
                     controller: _scroll,
                     physics: const AlwaysScrollableScrollPhysics(),
-                    itemCount:
-                        (!searching && _directory.isNotEmpty && !_selecting ? 1 : 0) + itemRows + 1,
+                    itemCount: parentRow + itemRows + 1,
                     itemBuilder: (context, index) {
-                      if (!searching && _directory.isNotEmpty && !_selecting && index == 0) {
+                      if (index < parentRow) {
                         return ListTile(
                           leading: const Icon(
                             Icons.drive_folder_upload_outlined,
@@ -4430,7 +4514,7 @@ class _WorkspaceDirectoryBrowserScreenState
                           onTap: () => _navigate(_parent),
                         );
                       }
-                      final row = index - (!searching && _directory.isNotEmpty && !_selecting ? 1 : 0);
+                      final row = index - parentRow;
                       if (row < itemRows) {
                         if (columns == 2) {
                           final first = row * columns;
@@ -4585,7 +4669,7 @@ class _WorkspaceDirectoryBrowserScreenState
                   ),
                 ),
               )
-            : canCreate
+            : canCreate && !embedded
             ? SafeArea(
                 top: false,
                 child: Padding(

@@ -612,6 +612,7 @@ void main() {
 
     dispatcher.dispatch(.createWorkspace);
     await tester.pumpAndSettle();
-    expect(find.text('From Prompt'), findsOneWidget);
+    expect(find.text('New Workspace'), findsOneWidget);
+    expect(find.text('Existing Branch'), findsOneWidget);
   });
 }

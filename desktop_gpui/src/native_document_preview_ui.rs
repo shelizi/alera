@@ -214,6 +214,7 @@ impl Workbench {
         self.explorer_preview_active = true;
         self.clear_dashboard_popup_state();
         self.global_agent_maximized = false;
+        self.bot_tabs.state.visible = false;
         self.global_agent_history_open = false;
         self.center_view = CenterView::Editor;
         window.focus(&self.explorer_keyboard_focus, cx);
@@ -237,6 +238,7 @@ impl Workbench {
         self.explorer_preview_active = true;
         self.clear_dashboard_popup_state();
         self.global_agent_maximized = false;
+        self.bot_tabs.state.visible = false;
         self.global_agent_history_open = false;
         self.center_view = CenterView::Editor;
         self.model

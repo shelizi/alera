@@ -71,6 +71,7 @@ const Map<String, _AgentIconAsset> _agentIconAssets = <String, _AgentIconAsset>{
   'amp': _AgentIconAsset(path: 'assets/agents/amp.png', raster: true),
   'grok': _AgentIconAsset(path: 'assets/agents/grok.svg'),
   'fx': _AgentIconAsset(path: 'assets/agents/fx.svg'),
+  'vibe': _AgentIconAsset(path: 'assets/agents/vibe.svg', tintable: false),
 };
 
 _AgentIconAsset? _agentAsset(String agentType) =>

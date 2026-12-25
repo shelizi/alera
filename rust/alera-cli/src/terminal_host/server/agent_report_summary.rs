@@ -102,13 +102,13 @@ pub(super) fn enabled(settings: &RuntimeAiAssistSettings) -> bool {
 }
 
 fn available(settings: &RuntimeAiAssistSettings) -> bool {
-    settings.enabled && matches!(summary_agent(settings), "codex" | "claude" | "pi")
+    settings.enabled && matches!(summary_agent(settings), "codex" | "claude" | "pi" | "vibe")
 }
 
 /// The diagnostic and real summaries use precisely the same execution plan.
 pub(super) fn plan_report_command(settings: &RuntimeAiAssistSettings, prompt: &str) -> HostResult<AiAssistCommandPlan> {
     if !available(settings) {
-        return Err(HostError::state("Enable AI Assist and choose Codex, Claude or Pi for Agent Work Reports"));
+        return Err(HostError::state("Enable AI Assist and choose Codex, Claude, Pi or Vibe for Agent Work Reports"));
     }
     let (agent, model) = summary_model_identity(settings);
     if model.len() > 256 || !model.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:/@+-".contains(&b)) {
@@ -331,7 +331,7 @@ impl ServerActor {
             .ok_or_else(|| HostError::state("This report is no longer in the retained Agent Context"))?;
         let settings = self.runtime_store.effective_ai_assist_settings().await.map_err(|_| HostError::state("Unable to read AI Assist settings"))?;
         if !available(&settings) {
-            return Err(HostError::state("Enable AI Assist and select a supported summary agent (Codex, Claude or Pi)"));
+            return Err(HostError::state("Enable AI Assist and select a supported summary agent (Codex, Claude, Pi or Vibe)"));
         }
         let request_id = self.schedule_agent_report(request).await
             .ok_or_else(|| HostError::state("Agent report queue is busy; retry later"))?;

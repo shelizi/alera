@@ -112,6 +112,7 @@ fn every_supported_agent_reports_working() {
         ("grok", "UserPromptSubmit"),
         ("devin", "UserPromptSubmit"),
         ("fx", "Working"),
+        ("vibe", "pre_agent"),
     ] {
         let status = normalize_hook_event(&event(agent_type, event_name, json!({})), None)
             .unwrap_or_else(|| panic!("{agent_type} event was not normalized"));
@@ -226,6 +227,42 @@ fn lifecycle_events_are_detected_before_state_normalization() {
 }
 
 #[test]
+fn vibe_turns_report_prompt_waits_and_final_reply() {
+    let start = normalize_hook_event(
+        &event("vibe", "pre_agent", json!({"prompt": "ship it"})),
+        None,
+    )
+    .expect("turn start");
+    assert_eq!(start.state, AgentPresenceState::Working);
+    assert_eq!(start.prompt, "ship it");
+    for (kind, expected) in [
+        ("approval_requested", Some(AgentPresenceState::Waiting)),
+        ("question_asked", Some(AgentPresenceState::Waiting)),
+        ("turn_failed", Some(AgentPresenceState::Done)),
+        ("turn_interrupted", Some(AgentPresenceState::Done)),
+        ("turn_completed", None),
+    ] {
+        let status = normalize_hook_event(
+            &event("vibe", "notification", json!({"notification_type": kind})),
+            None,
+        );
+        assert_eq!(status.as_ref().map(|value| value.state), expected, "{kind}");
+        if expected == Some(AgentPresenceState::Done) {
+            assert_eq!(status.unwrap().interrupted, Some(true));
+        }
+    }
+    let end = normalize_hook_event(
+        &event("vibe", "post_agent", json!({"response_text": "shipped"})),
+        None,
+    )
+    .expect("turn end");
+    assert_eq!(end.last_assistant_message.as_deref(), Some("shipped"));
+    assert_eq!(end.interrupted, None);
+    assert!(normalize_hook_event(&event("vibe", "session_start", json!({})), None).is_none());
+    assert!(hook_event_closes_session(&event("vibe", "session_end", json!({}))));
+}
+
+#[test]
 fn devin_hook_states_map_to_presence_states() {
     for (event_name, expected) in [
         ("UserPromptSubmit", AgentPresenceState::Working),
@@ -292,6 +329,7 @@ fn descriptor_rules_normalize_common_events_for_each_agent() {
         ("grok", "StopFailure", AgentPresenceState::Done),
         ("devin", "PermissionRequest", AgentPresenceState::Blocked),
         ("fx", "Idle", AgentPresenceState::Done),
+        ("vibe", "post_agent", AgentPresenceState::Done),
     ] {
         let status = normalize_hook_event(&event(agent_type, event_name, json!({})), None)
             .unwrap_or_else(|| panic!("{agent_type} {event_name} was not normalized"));

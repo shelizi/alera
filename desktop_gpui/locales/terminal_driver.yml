@@ -1,0 +1,41 @@
+_version: 2
+"{device} is driving this terminal":
+  en: "{device} is driving this terminal"
+  zh-TW: "{device} 正在操作此終端機"
+  zh-CN: "{device} 正在操作此终端"
+  ja: "{device} がこのターミナルを操作中です"
+"A Phone":
+  en: "A Phone"
+  zh-TW: "手機"
+  zh-CN: "手机"
+  ja: "スマートフォン"
+"Desktop keyboard is paused":
+  en: "Desktop keyboard is paused"
+  zh-TW: "桌面鍵盤已暫停"
+  zh-CN: "桌面键盘输入已暂停"
+  ja: "デスクトップのキーボード操作は一時停止中です"
+"Take Back This Terminal":
+  en: "Take Back This Terminal"
+  zh-TW: "取回此終端機"
+  zh-CN: "取回此终端"
+  ja: "このターミナルを取り戻す"
+"Take Back All Terminals":
+  en: "Take Back All Terminals"
+  zh-TW: "取回所有終端機"
+  zh-CN: "取回所有终端"
+  ja: "すべてのターミナルを取り戻す"
+"Take Back":
+  en: "Take Back"
+  zh-TW: "取回"
+  zh-CN: "取回"
+  ja: "取り戻す"
+"Phone driving":
+  en: "Phone driving"
+  zh-TW: "手機操作中"
+  zh-CN: "由手机控制"
+  ja: "スマートフォンから操作中"
+"Could not take back the terminal. Try again.":
+  en: "Could not take back the terminal. Try again."
+  zh-TW: "無法取回終端機，請再試一次。"
+  zh-CN: "无法取回终端，请重试。"
+  ja: "ターミナルを取り戻せませんでした。もう一度お試しください。"

@@ -76,6 +76,7 @@ fn agent_descriptor_dto(descriptor: &AgentDescriptor) -> AgentDescriptorDto {
         AgentHookStrategy::PluginScript => "plugin_script",
         AgentHookStrategy::RuntimeHome => "runtime_home",
         AgentHookStrategy::SessionOverlay => "session_overlay",
+        AgentHookStrategy::HostConfig => "host_config",
         AgentHookStrategy::HerdrSocket => "herdr_socket",
     };
     let status_strategy = match descriptor.status_strategy {
@@ -136,7 +137,7 @@ mod tests {
     #[test]
     fn exposes_the_static_descriptor_order() {
         let descriptors = agent_descriptors();
-        assert_eq!(descriptors.len(), 12);
+        assert_eq!(descriptors.len(), 13);
         assert_eq!(
             descriptors
                 .iter()
@@ -155,6 +156,7 @@ mod tests {
                 "grok",
                 "devin",
                 "fx",
+                "vibe",
             ]
         );
     }

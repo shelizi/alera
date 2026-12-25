@@ -46,6 +46,15 @@ class _Settings implements SettingsRepository {
   Future<void> save(AleraSettings settings) async {}
 }
 
+const _bound = <String, Object?>{
+  'privateCloudEnabled': true,
+  'canEnable': true,
+  'selfHostedCloudConfigured': true,
+  'selfHostedAccountBound': true,
+  'activeOrigin': 'https://alera.example',
+  'account': {'accountId': 'private'},
+};
+
 ProviderContainer _container(_Host host) {
   final container = ProviderContainer(
     overrides: [
@@ -77,10 +86,12 @@ void main() {
     {
       'account': {'accountId': 'old'},
     },
-    {'selfHostedCloudConfigured': false, 'selfHostedAccountBound': true},
-    {'selfHostedCloudConfigured': true, 'selfHostedAccountBound': false},
-    {'selfHostedCloudConfigured': true},
-    {'selfHostedCloudConfigured': true, 'selfHostedAccountBound': true},
+    {..._bound, 'privateCloudEnabled': false},
+    {..._bound, 'canEnable': false},
+    {..._bound, 'selfHostedCloudConfigured': false},
+    {..._bound, 'selfHostedAccountBound': false},
+    {..._bound, 'activeOrigin': null},
+    {..._bound, 'account': <String, Object?>{}},
   ]) {
     test('rejects incomplete private Cloud policy: $status', () async {
       final host = _Host(status);
@@ -96,18 +107,17 @@ void main() {
   test(
     'bound private account may request configuration using its account ID',
     () async {
-      final host = _Host({
-        'selfHostedCloudConfigured': true,
-        'selfHostedAccountBound': true,
-        'account': {'accountId': 'private'},
-      });
+      final host = _Host(_bound);
       final container = _container(host);
       final service = await container.read(
         configurationSyncServiceProvider.future,
       );
       expect(await service.cloud.head(), isNull);
       expect(host.calls, ['account.status', 'configuration.cloud.head']);
-      expect(host.payloads.last, {'accountId': 'private'});
+      expect(host.payloads.last, {
+        'accountId': 'private',
+        'expectedOrigin': 'https://alera.example',
+      });
     },
   );
 }

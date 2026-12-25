@@ -119,3 +119,138 @@ _version: 2
   zh-TW: "傳送"
   zh-CN: "发送"
   ja: "送信"
+"Write a prompt for this terminal":
+  en: "Write a prompt for this terminal"
+  zh-TW: "為這個終端機輸入提示詞"
+  zh-CN: "为此终端输入提示词"
+  ja: "このターミナルへのプロンプトを入力"
+"Send Prompt":
+  en: "Send Prompt"
+  zh-TW: "傳送提示詞"
+  zh-CN: "发送提示词"
+  ja: "プロンプトを送信"
+"Close Search":
+  en: "Close Search"
+  zh-TW: "關閉搜尋"
+  zh-CN: "关闭搜索"
+  ja: "検索を閉じる"
+"Move Toolbar":
+  en: "Move Toolbar"
+  zh-TW: "移動工具列"
+  zh-CN: "移动工具栏"
+  ja: "ツールバーを移動"
+"Show Terminal Composer":
+  en: "Show Terminal Composer"
+  zh-TW: "顯示終端機輸入編輯器"
+  zh-CN: "显示终端输入编辑器"
+  ja: "ターミナルコンポーザーを表示"
+"Hide Terminal Composer":
+  en: "Hide Terminal Composer"
+  zh-TW: "隱藏終端機輸入編輯器"
+  zh-CN: "隐藏终端输入编辑器"
+  ja: "ターミナルコンポーザーを非表示"
+"Refresh Terminal":
+  en: "Refresh Terminal"
+  zh-TW: "重新整理終端機"
+  zh-CN: "刷新终端"
+  ja: "ターミナルを更新"
+"Refreshing Terminal":
+  en: "Refreshing Terminal"
+  zh-TW: "正在重新整理終端機"
+  zh-CN: "正在刷新终端"
+  ja: "ターミナルを更新中"
+"Top Left":
+  en: "Top Left"
+  zh-TW: "左上角"
+  zh-CN: "左上角"
+  ja: "左上"
+"Top Right":
+  en: "Top Right"
+  zh-TW: "右上角"
+  zh-CN: "右上角"
+  ja: "右上"
+"Bottom Left":
+  en: "Bottom Left"
+  zh-TW: "左下角"
+  zh-CN: "左下角"
+  ja: "左下"
+"Bottom Right":
+  en: "Bottom Right"
+  zh-TW: "右下角"
+  zh-CN: "右下角"
+  ja: "右下"
+"Could not paste clipboard image.":
+  en: "Could not paste clipboard image."
+  zh-TW: "無法貼上剪貼簿中的圖片。"
+  zh-CN: "无法粘贴剪贴板中的图片。"
+  ja: "クリップボードの画像を貼り付けられませんでした。"
+"Could not open attached file":
+  en: "Could not open attached file"
+  zh-TW: "無法開啟附加的檔案"
+  zh-CN: "无法打开附加的文件"
+  ja: "添付ファイルを開けませんでした"
+"Pasted Image":
+  en: "Pasted Image"
+  zh-TW: "貼上的圖片"
+  zh-CN: "粘贴的图片"
+  ja: "貼り付けた画像"
+"Pasted File":
+  en: "Pasted File"
+  zh-TW: "貼上的檔案"
+  zh-CN: "粘贴的文件"
+  ja: "貼り付けたファイル"
+"View Image":
+  en: "View Image"
+  zh-TW: "檢視圖片"
+  zh-CN: "查看图片"
+  ja: "画像を表示"
+"Remove Image":
+  en: "Remove Image"
+  zh-TW: "移除圖片"
+  zh-CN: "移除图片"
+  ja: "画像を削除"
+"Remove File":
+  en: "Remove File"
+  zh-TW: "移除檔案"
+  zh-CN: "移除文件"
+  ja: "ファイルを削除"
+"Terminal unavailable":
+  en: "Terminal unavailable"
+  zh-TW: "終端機無法使用"
+  zh-CN: "终端不可用"
+  ja: "ターミナルを利用できません"
+"Reconnect":
+  en: "Reconnect"
+  zh-TW: "重新連線"
+  zh-CN: "重新连接"
+  ja: "再接続"
+"Reconnecting terminal":
+  en: "Reconnecting terminal"
+  zh-TW: "正在重新連線終端機"
+  zh-CN: "正在重新连接终端"
+  ja: "ターミナルに再接続しています"
+"Elapsed: {seconds}s":
+  en: "Elapsed: {seconds}s"
+  zh-TW: "已經過：{seconds} 秒"
+  zh-CN: "已用时：{seconds} 秒"
+  ja: "経過時間: {seconds} 秒"
+"The shell in this terminal has exited.":
+  en: "The shell in this terminal has exited."
+  zh-TW: "這個終端機的 Shell 已結束。"
+  zh-CN: "此终端的 Shell 已退出。"
+  ja: "このターミナルのシェルは終了しました。"
+"The terminal Host is not responding. The last output stays visible.":
+  en: "The terminal Host is not responding. The last output stays visible."
+  zh-TW: "終端機 Host 沒有回應，最後的輸出會繼續顯示。"
+  zh-CN: "终端 Host 没有响应，最后的输出会继续显示。"
+  ja: "ターミナル Host が応答していません。最後の出力は表示されたままです。"
+"Scroll tabs left":
+  en: "Scroll tabs left"
+  zh-TW: "向左捲動分頁"
+  zh-CN: "向左滚动标签页"
+  ja: "タブを左にスクロール"
+"Scroll tabs right":
+  en: "Scroll tabs right"
+  zh-TW: "向右捲動分頁"
+  zh-CN: "向右滚动标签页"
+  ja: "タブを右にスクロール"

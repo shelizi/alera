@@ -43,7 +43,10 @@ resolver = "2"
 
 [features]
 default = ["native-ui"]
-native-ui = ["dep:gpui-kit", "dep:tree-sitter-c-sharp", "dep:tree-sitter-dart"]
+native-ui = [
+    "dep:gpui-kit", "dep:tree-sitter-c-sharp", "dep:tree-sitter-dart", "dep:image", "dep:merman",
+    "dep:ratex-layout", "dep:ratex-parser", "dep:ratex-svg", "dep:ratex-types",
+]
 # Explicit fixture-only access to native input states; no runtime dependencies.
 kit-interaction-smoke = ["native-ui"]
 # Test-only DirectX texture readback; never enabled in shipping builds.
@@ -83,12 +86,21 @@ dunce = "=1.0.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 markdown = "=1.0.0"
+# Same Mermaid renderer as Classic; RaTeX is its own formula engine.
+merman = { version = "0.7.0", optional = true, default-features = false, features = ["render"] }
+ratex-layout = { version = "0.1.16", optional = true }
+ratex-parser = { version = "0.1.16", optional = true }
+ratex-svg = { version = "0.1.16", optional = true, default-features = false, features = ["embed-fonts", "standalone"] }
+ratex-types = { version = "0.1.16", optional = true }
+image = { version = "0.25.10", optional = true, default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 rusqlite = { version = "=0.37.0", features = ["bundled"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 uuid = { version = "1", features = ["v4"] }
 url = "=2.5.8"
 base64 = "0.22.1"
 unicode-segmentation = "1.12"
+chardetng = "0.1.17"
+encoding_rs = "0.8.35"
 rust-i18n = "=4.2.4"
 keepawake = "0.6.1"
 tempfile = "3.27.0"

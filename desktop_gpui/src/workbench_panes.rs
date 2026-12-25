@@ -11,7 +11,7 @@
 
 use crate::terminal::{TerminalSession, TerminalTabContextTarget};
 use crate::workbench_layout_store::SavedWorkbenchHostTab;
-use crate::workbench_tabs::{WorkbenchTab, WorkbenchTabIdentity};
+use crate::workbench_tabs::{reorder_hosts, WorkbenchTab, WorkbenchTabIdentity};
 
 #[path = "workbench_pane_tree.rs"]
 mod pane_tree;
@@ -512,6 +512,15 @@ impl WorkbenchPaneLayout {
             }
         }
         moved
+    }
+
+    /// Restore one pane's Host order without changing panes, selection or focus.
+    pub fn restore_host_order(&mut self, slot: PaneSlot, saved: &[SavedWorkbenchHostTab]) {
+        let tabs = match slot {
+            PaneSlot::Primary => &mut self.primary,
+            PaneSlot::Secondary => &mut self.secondary,
+        };
+        reorder_hosts(tabs, |id| id, saved);
     }
 
     /// A cross-pane drop should activate only the identity that actually

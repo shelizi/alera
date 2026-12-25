@@ -2,14 +2,17 @@
 //! and retains drafts on uncertain writes rather than guessing saved state.
 use super::*;
 use alera_core::native_ai_assist_contract::{
-    is_supported_built_in_ai_assist_agent, NativeAiAssistEdit, NativeAiAssistOperation,
+    ai_assist_agent_label, is_supported_built_in_ai_assist_agent, NativeAiAssistEdit, NativeAiAssistOperation,
     NativeAiAssistSnapshot, NativeSummaryModelTestRequest, NativeSummaryModelTestResult,
     NativeSummaryModelTestStatus, AI_ASSIST_AGENTS,
 };
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 #[path = "native_ai_assist_settings_smoke.rs"]
 pub(crate) mod smoke;
-use gpui_kit::component::switch::Switch;
+use native_settings_row::{
+    divided_rows, owned_listener, setting_dropdown, setting_note, setting_row, setting_switch_row,
+    SettingIntegerField, SettingTextField, CONTROL_WIDTH, WIDE_CONTROL_WIDTH,
+};
 use alera_gpui_desktop::ai_assist_model_discovery::AiAssistModelDiscovery;
 use alera_gpui_desktop::ai_assist_reasoning_draft::ReasoningModelDraft;
 use alera_gpui_desktop::local_agent_detection::detect_installed_agent_cli;
@@ -90,6 +93,114 @@ impl Group {
     }
 }
 
+/// Saved choices of one prompt, as the edit form and direct controls use them.
+struct SavedSelection {
+    agent: Option<String>,
+    model: String,
+    effective_model: Option<String>,
+    instructions: String,
+}
+
+impl SavedSelection {
+    fn read(group: Group, snapshot: &NativeAiAssistSnapshot) -> Option<Self> {
+        Some(match group {
+            Group::Generation => {
+                let model = snapshot.selected_model_by_agent.get(&snapshot.agent).cloned().unwrap_or_default();
+                Self {
+                    agent: Some(snapshot.agent.clone()), effective_model: Some(model.clone()), model,
+                    instructions: String::new(),
+                }
+            }
+            Group::Commit => Self {
+                agent: snapshot.commit_agent.clone(),
+                model: snapshot.commit_model.clone().unwrap_or_default(),
+                effective_model: snapshot.effective_commit_model().map(str::to_owned),
+                instructions: snapshot.commit_instructions.clone(),
+            },
+            Group::Operation(operation) => {
+                let config = snapshot.operations.get(&operation)?;
+                let fallback = snapshot.operation_uses_fallback(operation);
+                Self {
+                    agent: if fallback {
+                        Some(snapshot.effective_operation_agent(operation).to_owned())
+                    } else if operation.diff_only() && config.agent.as_deref() == Some("custom") {
+                        None
+                    } else {
+                        config.agent.clone()
+                    },
+                    model: if fallback { String::new() } else { config.model.clone().unwrap_or_default() },
+                    effective_model: snapshot.effective_operation_model(operation).map(str::to_owned),
+                    instructions: config.instructions.clone(),
+                }
+            }
+        })
+    }
+}
+
+/// One control changed on the page. The Host saves a prompt as a whole, so
+/// the other saved choices of the same prompt go with it.
+enum DirectChange { Agent(Option<String>), Model(String), Thinking(String), Timeout(u64) }
+
+fn direct_edit(
+    group: Group,
+    snapshot: &NativeAiAssistSnapshot,
+    change: DirectChange,
+) -> Option<NativeAiAssistEdit> {
+    let saved = SavedSelection::read(group, snapshot)?;
+    let (mut agent, mut model) = (saved.agent, saved.model);
+    let mut timeout_seconds = snapshot.timeout_seconds;
+    let mut chosen_thinking = None;
+    match change {
+        DirectChange::Agent(next) => {
+            // One provider's model must not be sent to another provider.
+            model = match (group, next.as_deref()) {
+                (Group::Generation, Some(next)) =>
+                    snapshot.selected_model_by_agent.get(next).cloned().unwrap_or_default(),
+                _ => String::new(),
+            };
+            agent = next;
+        }
+        DirectChange::Model(next) => model = next,
+        DirectChange::Thinking(next) => chosen_thinking = Some(next),
+        DirectChange::Timeout(next) => timeout_seconds = next,
+    }
+    if !group.allows_selection(agent.as_deref(), &snapshot.agent) { return None; }
+    let effective = if !model.is_empty() {
+        Some(model.as_str())
+    } else if group == Group::Generation {
+        None
+    } else {
+        snapshot.selected_model_by_agent
+            .get(agent.as_deref().unwrap_or(&snapshot.agent)).map(String::as_str)
+            .filter(|model| !model.is_empty())
+    };
+    let thinking = match (effective, chosen_thinking) {
+        (None, _) => String::new(),
+        (Some(_), Some(next)) => next,
+        (Some(model), None) => group.thinking_by_model(snapshot, model).unwrap_or("").to_owned(),
+    };
+    Some(match group {
+        Group::Generation => NativeAiAssistEdit::Generation { agent: agent?, model, thinking, timeout_seconds },
+        Group::Commit => NativeAiAssistEdit::Commit { agent, model, thinking, instructions: saved.instructions },
+        Group::Operation(target) => NativeAiAssistEdit::Operation {
+            target, agent, model, thinking, instructions: saved.instructions,
+        },
+    })
+}
+
+/// Reasoning levels Classic offers for an agent and its effective model.
+fn reasoning_levels(agent: &str, model: Option<&str>) -> &'static [(&'static str, &'static str)] {
+    static LEVELS: [(&str, &str); 5] = [
+        ("low", "Low"), ("medium", "Medium"), ("high", "High"), ("xhigh", "Extra High"), ("max", "Max"),
+    ];
+    match (agent, model) {
+        (_, None) => &[],
+        ("amp", Some("large" | "deep")) => &LEVELS[..3],
+        ("amp", _) => &[],
+        _ => &LEVELS,
+    }
+}
+
 struct Draft {
     group: Group,
     revision: i64,
@@ -116,12 +227,12 @@ pub(super) struct AiAssistSettingsUi {
 
 impl AiAssistSettingsUi {
     pub(super) fn new(cx: &mut Context<Workbench>) -> Self {
-        let model = cx.new(|cx| QuickOpenInput::with_placeholder("Model ID · blank uses default", cx));
+        let model = cx.new(|cx| QuickOpenInput::with_placeholder("Model ID", cx));
         cx.observe(&model, |view, _, cx| { view.sync_ai_assist_reasoning_model(cx); }).detach();
         Self {
             snapshot: None, busy: false, ticket: 0, status: String::new(), draft: None,
             model,
-            thinking: cx.new(|cx| QuickOpenInput::with_placeholder("Reasoning level · blank inherits", cx)),
+            thinking: cx.new(|cx| QuickOpenInput::with_placeholder("Reasoning", cx)),
             timeout: cx.new(|cx| QuickOpenInput::with_placeholder("Timeout in seconds", cx)),
             instructions: cx.new(QuickOpenInput::text_action_prompt),
             model_discovery: AiAssistModelDiscovery::default(),
@@ -148,7 +259,7 @@ impl Workbench {
         state.busy = true;
         state.ticket = state.ticket.wrapping_add(1);
         let ticket = state.ticket;
-        state.status = "Loading Runtime Host AI Assist settings…".into();
+        state.status.clear();
         let bridge = state.bridge_override();
         cx.notify();
         cx.spawn(async move |owner, cx| {
@@ -161,8 +272,6 @@ impl Workbench {
                 state.busy = false;
                 match result {
                     Ok(snapshot) => {
-                        state.status = format!("Host revision {}{}", snapshot.revision,
-                            if snapshot.initialized { "" } else { " · defaults not yet saved" });
                         state.snapshot = Some(snapshot);
                     }
                     Err(error) => {
@@ -176,6 +285,24 @@ impl Workbench {
     }
 
     fn apply_ai_assist_edit(&mut self, edit: NativeAiAssistEdit, cx: &mut Context<Self>) {
+        self.apply_ai_assist_edits(vec![edit], cx);
+    }
+
+    pub(super) fn ai_assist_settings_idle(&self) -> bool {
+        let state = &self.ai_assist_settings;
+        !state.busy && state.draft.is_none() && state.snapshot.is_some()
+    }
+
+    fn change_ai_assist(&mut self, group: Group, change: DirectChange, cx: &mut Context<Self>) {
+        if !self.ai_assist_settings_idle() { return; }
+        let edit = self.ai_assist_settings.snapshot.as_ref()
+            .and_then(|snapshot| direct_edit(group, snapshot, change));
+        if let Some(edit) = edit { self.apply_ai_assist_edit(edit, cx); }
+    }
+
+    /// Each edit names the revision the previous one produced, so a change
+    /// from another window still stops the sequence.
+    pub(super) fn apply_ai_assist_edits(&mut self, edits: Vec<NativeAiAssistEdit>, cx: &mut Context<Self>) {
         let state = &mut self.ai_assist_settings;
         if state.busy || self.settings_section.as_deref() != Some("aiAssist") { return; }
         let Some(snapshot) = state.snapshot.as_ref() else { return; };
@@ -184,12 +311,20 @@ impl Workbench {
         state.busy = true;
         state.ticket = state.ticket.wrapping_add(1);
         let ticket = state.ticket;
-        state.status = "Saving AI Assist through Runtime Host…".into();
+        state.status.clear();
         let bridge = state.bridge_override();
         cx.notify();
         cx.spawn(async move |owner, cx| {
             let result = cx.background_spawn(async move {
-                bridge.map(Ok).unwrap_or_else(RuntimeCliBridge::discover)?.edit_ai_assist_settings(revision, &edit)
+                let bridge = bridge.map(Ok).unwrap_or_else(RuntimeCliBridge::discover)?;
+                let mut saved = Err(std::io::Error::other("No AI Assist change"));
+                let mut revision = revision;
+                for edit in &edits {
+                    let snapshot = bridge.edit_ai_assist_settings(revision, edit)?;
+                    revision = snapshot.revision;
+                    saved = Ok(snapshot);
+                }
+                saved
             }).await;
             let _ = owner.update(cx, |view, cx| {
                 let state = &mut view.ai_assist_settings;
@@ -197,7 +332,6 @@ impl Workbench {
                 state.busy = false;
                 match result {
                     Ok(snapshot) => {
-                        state.status = format!("Saved and read back · Host revision {}", snapshot.revision);
                         state.snapshot = Some(snapshot);
                         state.draft = None;
                         state.model_discovery.invalidate();
@@ -253,25 +387,23 @@ impl Workbench {
         let state=&self.ai_assist_settings;
         let identity=state.snapshot.as_ref().and_then(NativeAiAssistSnapshot::summary_model_test_request);
         let ready=identity.is_some() && !state.busy && state.draft.is_none() && state.summary_test_running.is_none();
-        let label=if state.summary_test_running.is_some() {"Testing…"}else{"Test Model"};
-        let mut row=div().flex().flex_col().gap_1()
-            .child(div().flex().items_center().gap_2()
-                .child(div().flex_1().text_sm().child("Test Summary Model"))
+        let locale=self.settings_menu_locale;
+        let refresh=!state.busy && state.draft.is_none();
+        let label=tr(locale,if state.summary_test_running.is_some() {"Testing…"}else{"Test Model"});
+        let mut row=setting_row(tr(locale,"Test Summary Model"),
+            tr(locale,"Verify the saved agent, login and model through Runtime Host using a synthetic prompt. Uses model quota but sends no work reports."),
+            CONTROL_WIDTH,
+            div().flex().gap_1()
+                .child(native_components::graph_review_action("ai-assist-report-refresh",refresh,
+                    native_components::compact_action("ai-assist-report-refresh",tr(locale,"Refresh"),refresh)
+                        .on_click(cx.listener(|view,_,_,cx|view.refresh_ai_assist_settings(cx)))))
                 .child(native_components::graph_review_action("ai-assist-test-summary-model",ready,
                     native_components::compact_action("ai-assist-test-summary-model",label,ready)
-                        .on_click(cx.listener(|view,_,_,cx|view.start_summary_model_test(cx))))))
-            .child(div().text_xs().text_color(rgb(MUTED)).child("Uses model quota. Sends only a synthetic connectivity prompt, never work reports. Tests saved settings in Runtime Host."));
-        if let Some(request)=identity.as_ref() {
-            row=row.child(div().text_xs().text_color(rgb(MUTED)).child(format!("{} / {} · {}",request.agent,
-                if request.model.is_empty() {"Agent Default"}else{request.model.as_str()},request.thinking.as_deref().unwrap_or("Default reasoning"))));
-        }
-        if state.summary_test_running.is_some() {
-            row=row.child(div().text_xs().text_color(rgb(MUTED)).child("Test in progress; a new test can run after it finishes."));
-        }
+                        .on_click(cx.listener(|view,_,_,cx|view.start_summary_model_test(cx))))));
         if let Some(result)=state.summary_test_result.as_ref().filter(|r|Some(&r.request)==identity.as_ref()) {
-            row=row.child(div().text_sm()
-                .child(if result.status==NativeSummaryModelTestStatus::Passed {format!("Passed · {:.2}s",result.elapsed_ms as f64/1000.0)}
-                    else {format!("Test not passed · {}",result.status.message())}));
+            row=row.child(setting_note(if result.status==NativeSummaryModelTestStatus::Passed {
+                format!("{} · {:.2}s",tr(locale,"Passed"),result.elapsed_ms as f64/1000.0)
+            } else { tr(locale,result.status.message()) }));
         }
         row.into_any_element()
     }
@@ -280,37 +412,22 @@ impl Workbench {
         let state = &mut self.ai_assist_settings;
         if state.busy || state.draft.is_some() { return; }
         let Some(snapshot) = state.snapshot.as_ref() else { return; };
-        if !group.supported(snapshot) { return; }
-        let (agent, model, effective_model, instructions) = match group {
-            Group::Generation => {
-                let model = snapshot.selected_model_by_agent.get(&snapshot.agent).map(String::as_str).unwrap_or("");
-                (Some(snapshot.agent.clone()), model, Some(model), "")
-            }
-            Group::Commit => (snapshot.commit_agent.clone(), snapshot.commit_model.as_deref().unwrap_or(""),
-                snapshot.effective_commit_model(), snapshot.commit_instructions.as_str()),
-            Group::Operation(operation) => {
-                let Some(config) = snapshot.operations.get(&operation) else { return; };
-                let fallback = snapshot.operation_uses_fallback(operation);
-                (if fallback { Some(snapshot.effective_operation_agent(operation).to_owned()) }
-                    else if operation.diff_only() && config.agent.as_deref()==Some("custom") { None }
-                    else { config.agent.clone() },
-                    if fallback { "" } else { config.model.as_deref().unwrap_or("") },
-                    snapshot.effective_operation_model(operation), config.instructions.as_str())
-            }
-        };
+        let Some(saved) = SavedSelection::read(group, snapshot) else { return; };
+        let effective_model = saved.effective_model.as_deref();
         let thinking = effective_model.and_then(|m| group.thinking_by_model(snapshot,m)).unwrap_or("");
-        if !state.model.update(cx, |input,cx| input.set_query(model,cx))
+        if !state.model.update(cx, |input,cx| input.set_query(&saved.model,cx))
             || !state.thinking.update(cx, |input,cx| input.set_query(thinking,cx))
             || !state.timeout.update(cx, |input,cx| input.set_query(&snapshot.timeout_seconds.to_string(),cx))
-            || !state.instructions.update(cx, |input,cx| input.set_query(instructions,cx)) {
-            state.status = "Settings exceed the Native form limit; edit in Classic".into();
+            || !state.instructions.update(cx, |input,cx| input.set_query(&saved.instructions,cx)) {
+            state.status = "This text is too long to edit here. Edit it in the Classic app.".into();
             cx.notify();
             return;
         }
         state.model_discovery.invalidate();
         state.draft = Some(Draft {
-            group, revision: snapshot.revision, agent,
+            group, revision: snapshot.revision,
             reasoning_model: ReasoningModelDraft::new(effective_model),
+            agent: saved.agent,
         });
         cx.notify();
     }
@@ -423,7 +540,7 @@ impl Workbench {
         // Do not carry reasoning for one model to another or erase active IME.
         for input in [&state.model,&state.thinking] {
             if !input.update(cx,|input,cx|input.form_action_ready(window,cx)) {
-                state.status="Finish IME composition before selecting a model".into();
+                state.status="Finish the text input before selecting a model.".into();
                 cx.notify();
                 return;
             }
@@ -445,11 +562,11 @@ impl Workbench {
         if can_discover {
             panel=panel.child(div().flex().items_center().gap_2()
                 .child(native_components::graph_review_action("ai-assist-refresh-models",!discovery.busy()&&!state.busy,
-                    native_components::compact_action("ai-assist-refresh-models",if discovery.busy() {"Discovering…"} else {"Refresh models"},!discovery.busy()&&!state.busy)
+                    native_components::compact_action("ai-assist-refresh-models",tr(self.settings_menu_locale,if discovery.busy() {"Discovering…"} else {"Refresh Models"}),!discovery.busy()&&!state.busy)
                         .on_click(cx.listener(|view,_,_,cx|view.discover_ai_assist_models(cx)))))
-                .child(div().text_xs().text_color(rgb(MUTED)).child("Local CLI · read-only")));
+                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(self.settings_menu_locale,"Read from the installed agent CLI."))));
         } else if agent.is_some() {
-            panel=panel.child(div().text_xs().text_color(rgb(MUTED)).child("This Agent has no registered model-list command; enter an exact ID or use its default."));
+            panel=panel.child(div().text_xs().text_color(rgb(MUTED)).child(tr(self.settings_menu_locale,"This agent has no model list command. Enter an exact model ID or use its default.")));
         }
         if !discovery.status().is_empty() {
             panel=panel.child(div().text_xs().text_color(rgb(MUTED)).child(discovery.status().to_owned()));
@@ -468,11 +585,11 @@ impl Workbench {
             if discovery.pages()>1 {
                 panel=panel.child(div().flex().items_center().gap_2()
                     .child(native_components::graph_review_action("ai-assist-model-prev",discovery.page()>0,
-                        native_components::compact_action("ai-assist-model-prev","Previous",discovery.page()>0)
+                        native_components::compact_action("ai-assist-model-prev",tr(self.settings_menu_locale,"Previous"),discovery.page()>0)
                             .on_click(cx.listener(|view,_,_,cx|{view.ai_assist_settings.model_discovery.turn_page(-1);cx.notify();}))))
                     .child(div().text_xs().text_color(rgb(MUTED)).child(format!("{} / {}",discovery.page()+1,discovery.pages())))
                     .child(native_components::graph_review_action("ai-assist-model-next",discovery.page()+1<discovery.pages(),
-                        native_components::compact_action("ai-assist-model-next","Next",discovery.page()+1<discovery.pages())
+                        native_components::compact_action("ai-assist-model-next",tr(self.settings_menu_locale,"Next"),discovery.page()+1<discovery.pages())
                             .on_click(cx.listener(|view,_,_,cx|{view.ai_assist_settings.model_discovery.turn_page(1);cx.notify();})))));
             }
         }
@@ -487,7 +604,7 @@ impl Workbench {
         let extra = match draft.group { Group::Generation => &state.timeout, Group::Commit | Group::Operation(_) => &state.instructions };
         for input in [&state.model, &state.thinking, extra] {
             if !input.update(cx, |input,cx| input.form_action_ready(window,cx)) {
-                state.status = "Finish IME composition before saving".into();
+                state.status = "Finish the text input before saving.".into();
                 cx.notify();
                 return;
             }
@@ -500,7 +617,7 @@ impl Workbench {
         let model = state.model.read(cx).query().trim().to_owned();
         let thinking = state.thinking.read(cx).query().trim().to_owned();
         if !draft.group.allows_selection(draft.agent.as_deref(),&snapshot.agent) {
-            state.status="Select an allowed built-in Agent before saving this operation.".into();
+            state.status="Choose a supported agent before saving.".into();
             cx.notify();
             return;
         }
@@ -514,13 +631,13 @@ impl Workbench {
         let edit = match draft.group {
             Group::Generation => {
                 let Some(agent) = draft.agent.clone().filter(|a| AI_ASSIST_AGENTS.contains(&a.as_str()) && a != "custom") else {
-                    state.status = "Select a built-in agent; manage custom commands in Classic.".into(); cx.notify(); return;
+                    state.status = "Select a built-in agent.".into(); cx.notify(); return;
                 };
                 let Ok(timeout_seconds) = state.timeout.read(cx).query().trim().parse::<u64>() else {
-                    state.status = "Enter a timeout between 10 and 600 seconds".into(); cx.notify(); return;
+                    state.status = "Enter a timeout between 10 and 600 seconds.".into(); cx.notify(); return;
                 };
                 if !(10..=600).contains(&timeout_seconds) {
-                    state.status = "Enter a timeout between 10 and 600 seconds".into(); cx.notify(); return;
+                    state.status = "Enter a timeout between 10 and 600 seconds.".into(); cx.notify(); return;
                 }
                 NativeAiAssistEdit::Generation { agent, model, thinking, timeout_seconds }
             }
@@ -539,106 +656,59 @@ impl Workbench {
     pub(super) fn render_ai_assist_settings_row(&self, title: &str, cx: &mut Context<Self>) -> gpui::AnyElement {
         let state = &self.ai_assist_settings;
         let Some(group) = Group::from_title(title) else { return div().into_any_element(); };
+        let locale = self.settings_menu_locale;
         let generation = group == Group::Generation;
         let ready = !state.busy && state.draft.is_none();
         let id = group.id();
         let supported = state.snapshot.as_ref().is_some_and(|s| group.supported(s));
-        let mut panel = div().id(id).p_3().rounded_lg().bg(rgb(PANEL)).flex().flex_col().gap_2()
-            .child(div().flex().items_center().gap_2()
-                .child(div().flex_1().text_sm().child(title.to_owned()))
-                .child(native_components::graph_review_action(
-                    group.refresh_id(), ready,
-                    native_components::compact_action(format!("{id}-refresh"),"Refresh",ready)
-                        .on_click(cx.listener(|view,_,_,cx| view.refresh_ai_assist_settings(cx)))))
-                .child(native_components::graph_review_action(
-                    group.edit_id(), ready && supported,
-                    native_components::compact_action(format!("{id}-edit"),"Configure",ready && supported)
-                        .on_click(cx.listener(move |view,_,_,cx| view.begin_ai_assist_draft(group,cx))))))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(state.status.clone()));
+        let mut rows = Vec::<gpui::AnyElement>::new();
         if let Some(snapshot) = state.snapshot.as_ref() {
             if generation {
-                panel = panel.child(Switch::new("ai-assist-enabled").label("Enable AI Assist")
-                    .checked(snapshot.enabled).disabled(!ready)
-                    .on_change(cx.listener(|view,next,_,cx| { if view.ai_assist_settings.draft.is_none() {
-                        view.apply_ai_assist_edit(NativeAiAssistEdit::SetEnabled{enabled:*next},cx);
-                    }})))
-                    .child(Switch::new("ai-assist-auto-titles").label("Auto-Generate Agent Titles")
-                    .checked(snapshot.auto_generate_agent_titles).disabled(!ready)
-                    .on_change(cx.listener(|view,next,_,cx| { if view.ai_assist_settings.draft.is_none() {
-                        view.apply_ai_assist_edit(NativeAiAssistEdit::SetAutoTitles{enabled:*next},cx);
-                    }})))
-                    .child(div().text_sm().child(format!("Agent: {} · Model: {} · Timeout: {}s",
-                        snapshot.agent, snapshot.selected_model_by_agent.get(&snapshot.agent).map(String::as_str).unwrap_or("Provider default"),
-                        snapshot.timeout_seconds)));
-                if snapshot.agent == "custom" {
-                    panel = panel.child(div().text_xs().text_color(rgb(MUTED)).child("Existing custom command is preserved and managed only in Classic."));
-                }
-            } else if let Group::Operation(operation) = group {
-                if operation==NativeAiAssistOperation::AgentWorkReport {
-                    panel=panel.child(Switch::new("ai-assist-auto-reports").label("Auto-Summarize Agent Work Reports")
-                        .checked(snapshot.auto_summarize_agent_reports).disabled(!ready)
-                        .on_change(cx.listener(|view,next,_,cx| { if view.ai_assist_settings.draft.is_none() {
-                            view.apply_ai_assist_edit(NativeAiAssistEdit::SetAutoReports{enabled:*next},cx);
-                        }})))
-                        .child(div().text_xs().text_color(rgb(MUTED)).child("Opt-in: sends completed model replies to the configured Codex, Claude or Pi provider. Disabling preserves existing summaries and original replies."));
-                }
-                if let Some(config) = snapshot.operations.get(&operation) {
-                    let agent = snapshot.effective_operation_agent(operation);
-                    let model = snapshot.effective_operation_model(operation);
-                    let thinking = model.and_then(|m| config.thinking_by_model.get(m)
-                        .or_else(|| snapshot.selected_thinking_by_model.get(m))).map(String::as_str).unwrap_or("Provider default");
-                    panel = panel.child(div().text_sm().child(format!("Effective agent: {agent} · Model: {} · Reasoning: {thinking}", model.unwrap_or("Provider default"))))
-                        .child(div().text_xs().text_color(rgb(MUTED)).child(if config.instructions.is_empty() {"Default instructions"} else {"Custom instructions configured"}));
-                    if operation.diff_only() {
-                        panel = panel.child(div().text_xs().text_color(rgb(MUTED)).child(
-                            if snapshot.operation_uses_fallback(operation) {
-                                "Classic falls back to Codex for diff-only access. Configure an allowed agent to save an explicit override."
-                            } else { "Classic diff-only agent policy: Codex, Claude, Copilot, Pi or Grok." }));
-                    }
-                    match operation {
-                        NativeAiAssistOperation::AgentTitle => {
-                            panel=panel.child(div().text_xs().text_color(rgb(MUTED)).child(if !snapshot.enabled || !snapshot.auto_generate_agent_titles {
-                                "Automatic titles are off. Enable AI Assist and Auto-Generate Agent Titles in Generation to activate them."
-                            } else { "Automatic titles use the saved Agent Titles configuration." }));
+                rows.push(setting_switch_row("ai-assist-enabled", tr(locale,"Enable AI Assist"),
+                    tr(locale,"Generate text for source control, workspaces, and agent conversations."),
+                    snapshot.enabled, ready, cx.listener(|view,next:&bool,_,cx| {
+                        if view.ai_assist_settings.draft.is_none() {
+                            view.apply_ai_assist_edit(NativeAiAssistEdit::SetEnabled{enabled:*next},cx);
                         }
-                        NativeAiAssistOperation::AgentWorkReport => {
-                            panel=panel.child(div().text_xs().text_color(rgb(MUTED)).child(
-                                if !snapshot.operation_agent_available(operation) {
-                                    "Reports unavailable: choose Codex, Claude or Pi. No fallback provider will receive reports."
-                                } else if !snapshot.enabled {
-                                    "AI Assist is disabled. Report settings are saved, but no generation runs."
-                                } else if snapshot.auto_summarize_agent_reports {
-                                    "Automatic work-report summaries enabled."
-                                } else { "Automatic summaries are off; saved model preferences are retained." }));
+                    })).into_any_element());
+                rows.push(setting_switch_row("ai-assist-auto-titles", tr(locale,"Auto-Generate Agent Titles"),
+                    tr(locale,"Name new agent conversations from their first prompt or recent context."),
+                    snapshot.auto_generate_agent_titles, ready, cx.listener(|view,next:&bool,_,cx| {
+                        if view.ai_assist_settings.draft.is_none() {
+                            view.apply_ai_assist_edit(NativeAiAssistEdit::SetAutoTitles{enabled:*next},cx);
                         }
-                        NativeAiAssistOperation::SpeechMessage => {
-                            panel=panel.child(div().text_xs().text_color(rgb(MUTED)).child(
-                                if !snapshot.operation_agent_available(operation) {
-                                    "Speech processing requires a built-in Agent; custom commands are not supported."
-                                } else { "Configure text cleanup/rewrite after transcription, not the speech-to-text engine." }));
-                        }
-                        _ => {}
-                    }
-                    if operation==NativeAiAssistOperation::AgentWorkReport {
-                        panel=panel.child(self.render_summary_model_test(cx));
-                    }
-                    panel = panel.child(div().text_xs().text_color(rgb(MUTED)).child("Shared Classic setting; Native generation entry points may differ."));
-                } else {
-                    panel = panel.child(div().text_xs().text_color(rgb(MUTED)).child("This CLI does not expose the operation. Update the compatible Runtime CLI."));
-                }
-            } else {
-                let agent = snapshot.effective_commit_agent();
-                let model = snapshot.effective_commit_model();
-                let thinking = model.and_then(|m| snapshot.commit_thinking_by_model.get(m)
-                    .or_else(|| snapshot.selected_thinking_by_model.get(m))).map(String::as_str).unwrap_or("Provider default");
-                panel = panel.child(div().text_sm().child(format!("Effective agent: {agent} · Model: {} · Reasoning: {thinking}", model.unwrap_or("Provider default"))))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(if is_supported_built_in_ai_assist_agent(agent) {
-                        "Native AI Commit uses the staged-only read-only agent adapter."
-                    } else { "Native AI Commit supports built-in agents; select an override here." }))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(if snapshot.commit_instructions.is_empty() {
-                        "Default commit instructions"
-                    } else { "Custom commit instructions configured" }));
+                    })).into_any_element());
             }
+            if group == Group::Operation(NativeAiAssistOperation::AgentWorkReport) {
+                rows.push(setting_switch_row("ai-assist-auto-reports", tr(locale,"Auto-Summarize Agent Work Reports"),
+                    tr(locale,"Send completed model replies to Codex, Claude, Pi or Vibe. Off by default; existing summaries are retained when disabled. Original replies stay in history."),
+                    snapshot.auto_summarize_agent_reports, ready, cx.listener(|view,next:&bool,_,cx| {
+                        if view.ai_assist_settings.draft.is_none() {
+                            view.apply_ai_assist_edit(NativeAiAssistEdit::SetAutoReports{enabled:*next},cx);
+                        }
+                    })).into_any_element());
+            }
+            if let Some(saved) = SavedSelection::read(group, snapshot) {
+                self.push_ai_assist_selection_rows(group, snapshot, &saved, ready, &mut rows, cx);
+            } else {
+                rows.push(div().p_4().child(setting_note(tr(locale,
+                    "The running Runtime Host does not offer this option. Update Alera's runtime."))).into_any_element());
+            }
+        } else {
+            // Loading or failed: keep one way to try again on every group.
+            let detail = if state.busy { tr(locale,"Loading...") }
+                else if state.status.is_empty() { tr(locale,"Settings unavailable") }
+                else { native_settings_row::setting_status(locale,&state.status) };
+            rows.push(setting_row(tr(locale,title), detail, CONTROL_WIDTH,
+                native_components::graph_review_action(group.refresh_id(), ready,
+                    native_components::compact_action(format!("{id}-refresh"),tr(locale,"Refresh"),ready)
+                        .on_click(cx.listener(|view,_,_,cx| view.refresh_ai_assist_settings(cx)))))
+                .into_any_element());
+        }
+        let mut panel = divided_rows(rows).id(id);
+        if state.snapshot.is_some() && !state.status.is_empty()
+            && state.draft.as_ref().map_or(generation, |draft| draft.group == group) {
+            panel = panel.child(div().px_4().pb_4().child(setting_note(native_settings_row::setting_status(locale,&state.status))));
         }
         if let Some(draft) = state.draft.as_ref().filter(|d| d.group==group && !state.busy) {
             let valid_selection=state.snapshot.as_ref().is_some_and(|s|group.allows_selection(draft.agent.as_deref(),&s.agent));
@@ -673,33 +743,180 @@ impl Workbench {
                     Some("amp") => "ai-assist-agent-amp",
                     Some("grok") => "ai-assist-agent-grok",
                     Some("devin") => "ai-assist-agent-devin",
+                    Some("vibe") => "ai-assist-agent-vibe",
                     _ => "ai-assist-agent-fx",
                 };
                 agents = agents.child(native_components::graph_review_action(probe, supported,
                     native_components::choice_button(
                         format!("{id}-agent-{index}"),
-                        option.unwrap_or("Inherit"), selected, supported)
+                        option.map_or_else(|| tr(locale,"Inherit"), |agent| ai_assist_agent_label(agent).to_owned()), selected, supported)
                         .on_click(cx.listener(move |view,_,window,cx| view.choose_ai_assist_draft_agent(value.clone(),window,cx)))));
             }
-            let form = div().p_2().rounded_md().border_1().border_color(rgb(BORDER)).flex().flex_col().gap_2()
-                .child(div().text_sm().child("Agent")).child(agents)
+            let form = div().m_4().p_3().rounded_md().border_1().border_color(rgb(BORDER)).flex().flex_col().gap_2()
+                .child(div().text_sm().child(tr(locale,"Agent"))).child(agents)
                 .when(state.snapshot.is_some() && !valid_selection,|form|form.child(div().text_xs().text_color(rgb(MUTED))
-                    .child("Choose a supported Agent to replace the legacy setting before saving.")))
-                .child(div().text_xs().text_color(rgb(MUTED)).child(if generation {"Model ID (blank = provider default)"} else {"Model override (blank = inherit)"}))
+                    .child(tr(locale,"Choose a supported agent before saving."))))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,if generation {"Model ID. Leave blank for the provider default."} else {"Model override. Leave blank to inherit."})))
                 .child(state.model.clone())
                 .child(self.render_ai_assist_model_discovery(cx))
-                .child(div().text_xs().text_color(rgb(MUTED)).child(if generation {"Reasoning for selected model; blank removes preference"} else if group == Group::Commit {"Reasoning override: low / medium / high / xhigh / max; blank inherits"} else if group==Group::Operation(NativeAiAssistOperation::AgentWorkReport) {"Report reasoning: off / on / none / minimal / low / medium / high / xhigh / max / default; blank inherits"} else {"Provider-specific reasoning level; blank inherits"}))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,if group==Group::Operation(NativeAiAssistOperation::AgentWorkReport) {"Reasoning: off, on, none, minimal, low, medium, high, xhigh, max or default. Leave blank to inherit."} else {"Reasoning: low, medium, high, xhigh or max. Leave blank to inherit."})))
                 .child(state.thinking.clone());
-            panel = panel.child(form.when(generation,|form| form.child(div().text_xs().child("Timeout (10–600 seconds)")).child(state.timeout.clone()))
-                .when(!generation,|form| form.child(div().text_xs().child("Instructions (blank = default)")).child(state.instructions.clone()))
+            panel = panel.child(form.when(generation,|form| form.child(div().text_xs().child(tr(locale,"Timeout (10 to 600 seconds)"))).child(state.timeout.clone()))
+                .when(!generation,|form| form.child(div().text_xs().child(tr(locale,"Instructions. Leave blank for the default."))).child(state.instructions.clone()))
                 .child(div().flex().gap_2()
                     .child(native_components::graph_review_action("ai-assist-save",valid_selection,
-                        native_components::compact_action("ai-assist-save","Save",valid_selection)
+                        native_components::compact_action("ai-assist-save",tr(locale,"Save"),valid_selection)
                             .on_click(cx.listener(|view,_,window,cx| view.save_ai_assist_draft(window,cx)))))
                     .child(native_components::graph_review_action("ai-assist-cancel",true,
-                        native_components::compact_action("ai-assist-cancel","Cancel",true)
+                        native_components::compact_action("ai-assist-cancel",tr(locale,"Cancel"),true)
                             .on_click(cx.listener(|view,_,_,cx| view.cancel_ai_assist_draft(cx)))))));
         }
         panel.into_any_element()
+    }
+
+    fn push_ai_assist_selection_rows(
+        &self,
+        group: Group,
+        snapshot: &NativeAiAssistSnapshot,
+        saved: &SavedSelection,
+        ready: bool,
+        rows: &mut Vec<gpui::AnyElement>,
+        cx: &mut Context<Self>,
+    ) {
+        let locale = self.settings_menu_locale;
+        let id = group.id();
+        let generation = group == Group::Generation;
+        let label = |agent: &str| {
+            if agent == "custom" { tr(locale, "Custom Command") } else { ai_assist_agent_label(agent).to_owned() }
+        };
+        let effective_agent = saved.agent.as_deref().unwrap_or(&snapshot.agent).to_owned();
+        let built_in = is_supported_built_in_ai_assist_agent(&effective_agent);
+        // An empty value stands for the global agent.
+        let mut agents = Vec::<(String, gpui::SharedString)>::new();
+        if group.allows_selection(None, &snapshot.agent) {
+            agents.push((String::new(), format!("{} ({})", tr(locale, "Global"), label(&snapshot.agent)).into()));
+        }
+        agents.extend(AI_ASSIST_AGENTS.iter().copied()
+            .filter(|agent| group.allows_selection(Some(*agent), &snapshot.agent))
+            .map(|agent| (agent.to_owned(), gpui::SharedString::from(label(agent)))));
+        let agent_text = if generation { "CLI used for AI Assist jobs." }
+            else { "Override the global agent for this prompt." };
+        let mut agent_row = setting_row(tr(locale, "Agent"), tr(locale, agent_text), CONTROL_WIDTH,
+            setting_dropdown(format!("{id}-agent"), saved.agent.as_deref().unwrap_or(""), agents, ready,
+                cx.listener(move |view, value: &str, _, cx| {
+                    let agent = (!value.is_empty()).then(|| value.to_owned());
+                    view.change_ai_assist(group, DirectChange::Agent(agent), cx);
+                })));
+        let note = match group {
+            Group::Generation if snapshot.agent == "custom" =>
+                Some("The saved custom command is kept. Edit it in the Classic app."),
+            Group::Operation(operation) if snapshot.operation_uses_fallback(operation) =>
+                Some("This prompt needs a read-only agent, so Codex is used until you choose one."),
+            Group::Operation(NativeAiAssistOperation::AgentWorkReport)
+                if !snapshot.operation_agent_available(NativeAiAssistOperation::AgentWorkReport) =>
+                Some("Reports unavailable: choose Codex, Claude, Pi or Vibe. No fallback provider will receive reports."),
+            Group::Operation(NativeAiAssistOperation::SpeechMessage)
+                if !snapshot.operation_agent_available(NativeAiAssistOperation::SpeechMessage) =>
+                Some("Speech processing requires a built-in agent; custom commands are not supported."),
+            _ => None,
+        };
+        if let Some(note) = note { agent_row = agent_row.child(setting_note(tr(locale, note))); }
+        rows.push(agent_row.into_any_element());
+
+        let model_field = SettingTextField::new(format!("{id}-model-{effective_agent}"), saved.model.clone(),
+            tr(locale, if generation { "Provider default" } else { "Global model" }), ready && built_in,
+            owned_listener(cx, move |view, model: String, _, cx| {
+                view.change_ai_assist(group, DirectChange::Model(model), cx);
+            }));
+        let edit_button = native_components::graph_review_action(group.edit_id(), ready,
+            native_components::compact_action(format!("{id}-edit"), tr(locale, "Edit"), ready)
+                .on_click(cx.listener(move |view, _, _, cx| view.begin_ai_assist_draft(group, cx))));
+        let model_text = if generation { "Model used by the selected agent." }
+            else { "Override the global model for this prompt." };
+        let (model_control, instructions_button) = if generation {
+            (div().w_full().flex().items_center().gap_2()
+                .child(div().flex_1().min_w_0().child(model_field)).child(edit_button).into_any_element(), None)
+        } else {
+            (model_field.into_any_element(), Some(edit_button))
+        };
+        rows.push(setting_row(tr(locale, "Model"), tr(locale, model_text),
+            if generation { WIDE_CONTROL_WIDTH } else { CONTROL_WIDTH }, model_control).into_any_element());
+
+        let effective_model = saved.effective_model.as_deref().filter(|model| !model.is_empty());
+        let levels = reasoning_levels(&effective_agent, effective_model);
+        let thinking = effective_model.and_then(|model| group.thinking_by_model(snapshot, model)).unwrap_or("");
+        rows.push(setting_row(tr(locale, "Reasoning"),
+            tr(locale, "Reasoning effort for models that support it."), CONTROL_WIDTH,
+            setting_dropdown(format!("{id}-reasoning"), thinking,
+                std::iter::once((String::new(), gpui::SharedString::from(tr(locale, "Default"))))
+                    .chain(levels.iter().map(|(value, label)|
+                        ((*value).to_owned(), gpui::SharedString::from(tr(locale, label))))),
+                ready && built_in && !levels.is_empty(),
+                cx.listener(move |view, value: &str, _, cx| {
+                    view.change_ai_assist(group, DirectChange::Thinking(value.to_owned()), cx);
+                }))).into_any_element());
+
+        if generation {
+            rows.push(setting_row(tr(locale, "Timeout"),
+                tr(locale, "Maximum time allowed for one AI Assist job."), CONTROL_WIDTH,
+                SettingIntegerField::new("ai-assist-timeout", snapshot.timeout_seconds, (10, 600, 10),
+                    tr(locale, "seconds"), ready && built_in,
+                    owned_listener(cx, move |view, seconds: u64, _, cx| {
+                        view.change_ai_assist(group, DirectChange::Timeout(seconds), cx);
+                    }))).into_any_element());
+        }
+        if group == Group::Operation(NativeAiAssistOperation::AgentWorkReport) {
+            rows.push(self.render_summary_model_test(cx));
+        }
+        if let Some(button) = instructions_button {
+            rows.push(setting_row(tr(locale, "Instructions"), tr(locale, "Optional prompt guidance."),
+                CONTROL_WIDTH, button)
+                .when(!saved.instructions.trim().is_empty(), |row| row.child(
+                    div().max_h(px(96.0)).overflow_hidden().child(setting_note(saved.instructions.clone()))))
+                .into_any_element());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snapshot() -> NativeAiAssistSnapshot {
+        serde_json::from_value(serde_json::json!({
+            "revision": 3, "initialized": true, "enabled": true, "autoGenerateAgentTitles": true,
+            "autoSummarizeAgentReports": false, "agent": "codex",
+            "selectedModelByAgent": {"codex": "gpt-a", "claude": "sonnet"},
+            "selectedThinkingByModel": {"gpt-a": "high", "sonnet": "low"},
+            "timeoutSeconds": 120, "commitAgent": null, "commitModel": null,
+            "commitThinkingByModel": {"gpt-a": "medium"}, "commitInstructions": "Be short"
+        })).unwrap()
+    }
+
+    #[test]
+    fn one_changed_control_keeps_the_other_saved_choices() {
+        let snapshot = snapshot();
+        assert_eq!(direct_edit(Group::Generation, &snapshot, DirectChange::Timeout(60)),
+            Some(NativeAiAssistEdit::Generation {
+                agent: "codex".into(), model: "gpt-a".into(), thinking: "high".into(), timeout_seconds: 60 }));
+        assert_eq!(direct_edit(Group::Generation, &snapshot, DirectChange::Agent(Some("claude".into()))),
+            Some(NativeAiAssistEdit::Generation {
+                agent: "claude".into(), model: "sonnet".into(), thinking: "low".into(), timeout_seconds: 120 }));
+        assert_eq!(direct_edit(Group::Commit, &snapshot, DirectChange::Thinking("max".into())),
+            Some(NativeAiAssistEdit::Commit {
+                agent: None, model: String::new(), thinking: "max".into(), instructions: "Be short".into() }));
+        assert_eq!(direct_edit(Group::Commit, &snapshot, DirectChange::Agent(Some("pi".into()))),
+            Some(NativeAiAssistEdit::Commit {
+                agent: Some("pi".into()), model: String::new(), thinking: String::new(),
+                instructions: "Be short".into() }));
+        assert_eq!(direct_edit(Group::Generation, &snapshot, DirectChange::Agent(Some("custom".into()))), None);
+    }
+
+    #[test]
+    fn reasoning_levels_follow_the_agent() {
+        assert_eq!(reasoning_levels("codex", Some("gpt-a")).len(), 5);
+        assert_eq!(reasoning_levels("amp", Some("deep")).len(), 3);
+        assert!(reasoning_levels("amp", Some("smart")).is_empty());
+        assert!(reasoning_levels("codex", None).is_empty());
     }
 }

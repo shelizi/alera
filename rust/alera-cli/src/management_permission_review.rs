@@ -331,7 +331,9 @@ pub(crate) fn management_auto_allow_once(params: &Value, review: &Value) -> Opti
         let name = title.strip_prefix("Calling ")
             .and_then(|s| s.strip_suffix(" from alera-management"))
             .or_else(|| title.strip_prefix("mcp__alera-management__"))
-            .or_else(|| title.strip_prefix("alera-management__"))?;
+            .or_else(|| title.strip_prefix("alera-management__"))
+            // Mistral Vibe rewrites every character outside [A-Za-z0-9_].
+            .or_else(|| title.strip_prefix("mcp_alera_management."))?;
         if let Some(suffix) = name.strip_prefix("alera_") {
             Some(format!("alera.{suffix}"))
         } else if name.starts_with("alera.") {
@@ -379,8 +381,14 @@ mod tests {
         cache.observe(&json!({"sessionUpdate":"tool_call","toolCallId":"call",
             "title":"Calling alera_list_projects from alera-management","rawInput":{"limit":1}}));
         assert_eq!(management_auto_allow_once(&p, &cache.review(&p)).as_deref(), Some("once"));
+        let mut cache = ToolReviewCache::default();
+        cache.observe(&json!({"sessionUpdate":"tool_call","toolCallId":"call",
+            "title":"mcp_alera_management.alera_list_projects","rawInput":{"limit":1}}));
+        assert_eq!(management_auto_allow_once(&p, &cache.review(&p)).as_deref(), Some("once"));
         for (title, args) in [
             ("Calling alera_list_projects from other", json!({"limit":1})),
+            ("mcp_other.alera_list_projects", json!({"limit":1})),
+            ("mcp_alera_management.alera_list_projects", json!({"command":"dir"})),
             ("Calling alera_execute_command from alera-management", json!({"command":"dir"})),
             ("Calling alera_list_projects from alera-management", json!({"limit":0})),
             ("Calling alera_list_projects from alera-management", json!({"command":"dir"})),

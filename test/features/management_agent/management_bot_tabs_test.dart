@@ -1,0 +1,362 @@
+import 'dart:io';
+
+import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
+import 'package:alera/src/features/management_agent/application/management_bot_tabs_store.dart';
+import 'package:alera/src/features/management_agent/application/management_path_text.dart';
+import 'package:alera/src/features/management_agent/presentation/management_agent_dock.dart';
+import 'package:alera/src/features/management_agent/presentation/management_bot_chat_tabs.dart';
+import 'package:alera/src/features/workbench/presentation/terminal_path_drop.dart';
+import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
+import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const first = '00000000-0000-4000-8000-000000000011';
+const second = '00000000-0000-4000-8000-000000000012';
+const other = '00000000-0000-4000-8000-000000000013';
+
+final class _Tabs implements ManagementBotTabsRepository {
+  _Tabs([this.record = (tabs: const [], activeId: null)]);
+  ManagementBotTabsRecord record;
+  @override
+  Future<ManagementBotTabsRecord> load() async => record;
+  @override
+  Future<void> save(ManagementBotTabsRecord record) async =>
+      this.record = record;
+}
+
+final class _Host implements RuntimeHostClient {
+  final requests = <String>[];
+  final ids = [first, second, other];
+  final archived = <String>{};
+
+  Map<String, Object?> _row(Object? id) => {
+    'record': {
+      'id': id,
+      'title': 'Chat $id',
+      'provider': 'codex',
+      'revision': 1,
+      'archived': archived.contains(id),
+    },
+    'live': {'phase': 'stopped'},
+    'canResume': true,
+  };
+
+  @override
+  Stream<RuntimeHostEvent> get runtimeEvents => const Stream.empty();
+
+  @override
+  Future<Object?> runtimeRequest(
+    String type, [
+    Map<String, Object?> payload = const {},
+    Duration? timeout,
+  ]) async {
+    requests.add(type);
+    return switch (type) {
+      'managementAgent.sessions' => {'items': ids.map(_row).toList()},
+      'managementAgent.sessionStatus' => _row(payload['managementSessionId']),
+      'managementAgent.sessionHistory' => {'items': [], 'hasMore': false},
+      'managementAgent.attention' => {
+        'version': 1,
+        'pendingCount': 0,
+        'pendingSessions': [],
+        'results': [],
+      },
+      _ => throw StateError('Unexpected $type'),
+    };
+  }
+}
+
+/// The work area and the dock as the shell arranges them, with a worktree row
+/// and a Terminal that also accept path drags.
+class _WorkArea extends ConsumerWidget {
+  const _WorkArea({required this.path, required this.terminalDrops});
+  final String path;
+  final List<String> terminalDrops;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tabs = ref.read(managementBotTabsProvider.notifier);
+    final state = ref.watch(managementBotTabsProvider);
+    return Scaffold(
+      body: Column(
+        children: [
+          TerminalPathDraggable<TerminalPathDragData>(
+            data: TerminalPathDragData(paths: [path]),
+            feedback: const SizedBox(width: 10, height: 10),
+            child: const SizedBox(
+              width: 100,
+              height: 30,
+              child: Text('worktree'),
+            ),
+          ),
+          DragTarget<TerminalPathDragPayload>(
+            onAcceptWithDetails: (details) =>
+                terminalDrops.addAll(details.data.paths),
+            builder: (_, _, _) =>
+                const SizedBox(width: 300, height: 30, child: Text('terminal')),
+          ),
+          if (state.tabs.isNotEmpty)
+            ManagementBotTabStrip(
+              covered: false,
+              onShowWorkspace: tabs.showWorkspace,
+              onShowChat: tabs.open,
+            ),
+          Expanded(
+            child: state.visible
+                ? const ManagementBotChatPage()
+                : const Text('workspace'),
+          ),
+          ManagementAgentDock(onShowChat: tabs.open),
+        ],
+      ),
+    );
+  }
+}
+
+Finder _tab(String id) => find.byKey(ValueKey('management-bot-tab-$id'));
+Finder _input(String id) => find.byKey(ValueKey('management-agent-input-$id'));
+
+void main() {
+  late _Host host;
+  late _Tabs store;
+  late ProviderContainer container;
+  late List<String> terminalDrops;
+  setUp(() {
+    host = _Host();
+    store = _Tabs();
+    terminalDrops = [];
+  });
+
+  ManagementBotTabs tabs() =>
+      container.read(managementBotTabsProvider.notifier);
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+  }
+
+  Future<void> pump(
+    WidgetTester tester, {
+    String path = r'C:\work\repo',
+    Size size = const Size(1000, 900),
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    container = ProviderContainer(
+      overrides: [
+        runtimeHostClientProvider.overrideWithValue(host),
+        managementBotTabsRepositoryProvider.overrideWithValue(store),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: _WorkArea(path: path, terminalDrops: terminalDrops),
+        ),
+      ),
+    );
+    await settle(tester);
+  }
+
+  Future<void> close(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
+  }
+
+  String draft(WidgetTester tester, String id) =>
+      tester.widget<TextField>(_input(id)).controller!.text;
+
+  testWidgets('one tab per chat, and closing a tab only closes the view', (
+    tester,
+  ) async {
+    await pump(tester);
+    tabs()
+      ..open(first, label: 'Scout')
+      ..open(second, label: 'Helper')
+      ..open(first);
+    await settle(tester);
+    expect(_tab(first), findsOneWidget);
+    expect(_tab(second), findsOneWidget);
+    expect(find.text('Scout'), findsOneWidget);
+    expect(_input(first), findsOneWidget);
+    await tester.enterText(_input(first), 'half written');
+
+    // Leaving the page, as a Project switch does, keeps the tab and draft.
+    await tester.tap(find.byKey(const Key('management-bot-tab-workspace')));
+    await settle(tester);
+    expect(find.text('workspace'), findsOneWidget);
+    expect(_tab(first), findsOneWidget);
+    await tester.tap(_tab(first));
+    await settle(tester);
+    expect(draft(tester, first), 'half written');
+
+    host.requests.clear();
+    tabs().close(first);
+    await settle(tester);
+    expect(_tab(first), findsNothing);
+    expect(_input(second), findsOneWidget);
+    expect(
+      host.requests.where(
+        (type) => RegExp('stop|cancel|update|delete').hasMatch(type),
+      ),
+      isEmpty,
+    );
+    tabs().open(first);
+    await settle(tester);
+    expect(draft(tester, first), 'half written');
+    await close(tester);
+  });
+
+  testWidgets('the dock never edits a chat that is open in a tab', (
+    tester,
+  ) async {
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('management-agent-dock')));
+    await settle(tester);
+    expect(_input(first), findsOneWidget);
+    await tester.enterText(_input(first), 'from the dock');
+
+    tabs().open(first);
+    await settle(tester);
+    // The draft moved along and the dock shows something else.
+    expect(_input(first), findsOneWidget);
+    expect(draft(tester, first), 'from the dock');
+    expect(_input(second), findsOneWidget);
+
+    tabs().showWorkspace();
+    await settle(tester);
+    expect(_input(first), findsNothing);
+    await tester.tap(find.byKey(const Key('management-session-selector')));
+    await settle(tester);
+    await tester.tap(find.text('Chat $first'));
+    await settle(tester);
+    expect(container.read(managementBotTabsProvider).visible, isTrue);
+    expect(_input(first), findsOneWidget);
+    expect(_input(second), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('restart restores tabs without covering the work area', (
+    tester,
+  ) async {
+    store = _Tabs((
+      tabs: const [
+        ManagementBotTab(first, 'Scout'),
+        ManagementBotTab(second, 'Helper'),
+      ],
+      activeId: second,
+    ));
+    host.ids.remove(second);
+    await pump(tester);
+    expect(_tab(first), findsOneWidget);
+    expect(find.text('workspace'), findsOneWidget);
+    await tester.tap(_tab(second));
+    await settle(tester);
+    // A missing chat is explained and never replaced by another one.
+    expect(find.textContaining('archived or removed'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a dropped worktree is inserted at the caret and not sent', (
+    tester,
+  ) async {
+    const path = r'C:\工作 區\my repo';
+    await pump(tester, path: path);
+    tabs().open(first);
+    await settle(tester);
+    await tester.enterText(_input(first), 'Look at please');
+    tester.widget<TextField>(_input(first)).controller!.selection =
+        const TextSelection.collapsed(offset: 8);
+    Future<void> drag(Offset target) async {
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('worktree')),
+      );
+      await gesture.moveBy(const Offset(30, 0));
+      await gesture.moveTo(target);
+      await tester.pump();
+      await gesture.up();
+      await settle(tester);
+    }
+
+    host.requests.clear();
+    await drag(tester.getCenter(_input(first)));
+    expect(draft(tester, first), 'Look at `$path` please');
+    expect(tester.widget<TextField>(_input(first)).focusNode!.hasFocus, isTrue);
+    expect(host.requests, isNot(contains('managementAgent.prompt')));
+    expect(terminalDrops, isEmpty);
+
+    await drag(tester.getCenter(find.text('terminal')));
+    expect(terminalDrops, [path]);
+    expect(draft(tester, first), 'Look at `$path` please');
+
+    host.archived.add(first);
+    await tester.pump(const Duration(seconds: 3));
+    await settle(tester);
+    await drag(tester.getCenter(_input(first)));
+    expect(draft(tester, first), 'Look at `$path` please');
+    await close(tester);
+  });
+
+  testWidgets('a narrow window still fits the tabs and the chat', (
+    tester,
+  ) async {
+    await pump(tester, size: const Size(330, 480));
+    tabs()
+      ..open(first, label: 'A very long Bot name that does not fit anywhere')
+      ..open(second, label: 'Another very long Bot name');
+    await settle(tester);
+    expect(
+      tester.getSize(find.byKey(const Key('management-bot-tab-strip'))).width,
+      330,
+    );
+    expect(_input(second), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  test('paths are plain text and keep the draft around the caret', () {
+    TextEditingValue at(String text, int offset) => TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: offset),
+    );
+    expect(managementPathText('/a/b'), '/a/b');
+    expect(managementPathText('/a b'), '`/a b`');
+    expect(managementPathText('/a `b'), '"/a `b"');
+    expect(insertManagementPaths(at('', 0), ['/a']).text, '/a ');
+    final joined = insertManagementPaths(at('seeand go', 3), ['/a', '/b c']);
+    expect(joined.text, 'see /a `/b c` and go');
+    expect(joined.selection.baseOffset, 14);
+    expect(insertManagementPaths(at('x', 1), const []).text, 'x');
+  });
+
+  test('saved tabs survive a restart and refuse damaged content', () async {
+    final folder = await Directory.systemTemp.createTemp('bot-tabs');
+    addTearDown(() => folder.delete(recursive: true));
+    final disk = ManagementBotTabsStore(() async => folder);
+    expect((await disk.load()).tabs, isEmpty);
+    await disk.save((
+      tabs: const [ManagementBotTab(first, 'Scout 偵察')],
+      activeId: first,
+    ));
+    final loaded = await disk.load();
+    expect(loaded.activeId, first);
+    expect(loaded.tabs.single.label, 'Scout 偵察');
+    expect(
+      ManagementBotTabsStore.decode(
+        '{"version":1,"activeId":"x","tabs":[{"id":"../x"},{"id":"$first"},{"id":"$first"}]}',
+      ).tabs,
+      hasLength(1),
+    );
+    expect(
+      () => ManagementBotTabsStore.decode('{"version":2}'),
+      throwsFormatException,
+    );
+  });
+}

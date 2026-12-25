@@ -378,6 +378,10 @@ void main() {
               'ALERA_TAB_ID': 'private-tab',
               'ALERA_AGENT_HOOK_EVENT': eventName,
               'ALERA_AGENT_HOOK_VERSION': '1',
+              // An Alera terminal exports the endpoint of its own Host, which
+              // would take the events of a test that runs in one.
+              'ALERA_AGENT_HOOK_ENDPOINT': '',
+              'ALERA_AGENT_HOOK_RELAY': '',
             },
           );
           try {

@@ -20,6 +20,7 @@ part 'normalizers/grok_agent_hook_normalizer.dart';
 part 'normalizers/opencode_agent_hook_normalizer.dart';
 part 'normalizers/opencode2_agent_hook_normalizer.dart';
 part 'normalizers/pi_agent_hook_normalizer.dart';
+part 'normalizers/vibe_agent_hook_normalizer.dart';
 part 'normalizers/agent_hook_tool_snapshot.dart';
 part 'normalizers/agent_hook_tool_preview.dart';
 part 'normalizers/agent_hook_transcript_reader.dart';
