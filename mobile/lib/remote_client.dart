@@ -1,0 +1,19 @@
+/// The connection layer the web client shares with the mobile app: account API,
+/// encrypted relay transport, runtime RPC client and the common theme.
+library;
+
+export 'package:alera_mobile/src/app/theme/alera_theme.dart';
+export 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+export 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
+export 'package:alera_mobile/src/design_system/feedback/alera_status_dot.dart';
+export 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
+export 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
+export 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';
+export 'package:alera_mobile/src/features/runtime/domain/host_reachability.dart';
+export 'package:alera_mobile/src/features/runtime/domain/host_retry_policy.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+export 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
+export 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
+export 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
+export 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+export 'package:alera_mobile/src/features/runtime/infra/relay_crypto.dart';

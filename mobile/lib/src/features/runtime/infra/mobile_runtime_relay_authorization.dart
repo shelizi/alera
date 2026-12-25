@@ -63,17 +63,20 @@ extension MobileRuntimeRelayAuthorization on MobileRuntimeClient {
         final reply = Completer<Map<String, Object?>>();
         _relayAuthorizationReply = reply;
         final id = ++_relayAuthorizationId;
-        _channel.sink.add(<int>[
-          0,
-          0,
-          ...utf8.encode(
-            jsonEncode({
-              'type': 'auth.renew',
-              'id': id,
-              'grant': renewed.grant,
-            }),
-          ),
-        ]);
+        // A browser socket sends only typed data as a binary message.
+        _channel.sink.add(
+          Uint8List.fromList(<int>[
+            0,
+            0,
+            ...utf8.encode(
+              jsonEncode({
+                'type': 'auth.renew',
+                'id': id,
+                'grant': renewed.grant,
+              }),
+            ),
+          ]),
+        );
         final response = await reply.future.timeout(
           const Duration(seconds: 10),
         );

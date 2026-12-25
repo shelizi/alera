@@ -238,6 +238,31 @@ class HttpAleraCloudApi({
     );
   }
 
+  /// Signs in with an operator-created account on a self-hosted server.
+  /// The device still needs approval before it can discover or reach a Host.
+  Future<CloudAccountSession> signInLocal({
+    required String login,
+    required String password,
+    required String deviceId,
+    required String deviceName,
+  }) async {
+    final payload = await _sendJson(
+      'POST',
+      'v1/auth/local/login',
+      body: <String, Object?>{
+        'login': login,
+        'password': password,
+        'clientId': deviceId,
+        'clientKind': 'mobile',
+        'deviceName': deviceName,
+      },
+    );
+    // As with enrollment, only our transport establishes the origin.
+    return CloudAccountSession.fromJson(
+      payload,
+    ).copyWith(cloudOrigin: _origin.toString());
+  }
+
   @override
   Future<CloudAccountProfile> accountStatus(CloudAccountSession session) async {
     _requireSession(session);

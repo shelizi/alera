@@ -35,6 +35,8 @@ import 'package:alera_mobile/src/features/hosts/domain/paired_device_credentials
 import 'package:alera_mobile/src/features/diagnostics/infra/crash_reporting.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_binary_output_payload.dart';
 import 'package:alera_mobile/src/features/runtime/infra/relay_crypto.dart';
+import 'package:alera_mobile/src/features/runtime/infra/relay_web_socket_io.dart'
+    if (dart.library.js_interop) 'package:alera_mobile/src/features/runtime/infra/relay_web_socket_browser.dart';
 import 'package:alera_mobile/src/features/runtime/infra/relay_wire.dart';
 import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
 import 'package:alera_mobile/src/features/hosts/domain/pairing_offer.dart';
