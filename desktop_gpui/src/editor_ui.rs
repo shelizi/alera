@@ -13,6 +13,7 @@ use gpui_kit::component::{
 use alera_gpui_desktop::editor::{
     byte_to_utf16, edge_scroll_offset, utf16_to_byte, EditorDocument, EditorLineIndex, KitLineEnding,
 };
+use alera_gpui_desktop::editor_occurrences::selected_occurrences;
 use alera_gpui_desktop::editor_session::{OpenEffect, RECOVERY_PLAINTEXT_NOTICE};
 use alera_gpui_desktop::editor_syntax_theme::palette_for_name;
 use alera_gpui_desktop::editor_tabs::{
@@ -54,6 +55,8 @@ pub(super) use editor_file_bar_ui::{EditorFileAction, EditorFileRequest};
 #[path = "editor_text_actions_ui.rs"]
 mod editor_text_actions_ui;
 use editor_text_actions_ui::TextActionsUi;
+#[path = "editor_context_menu_ui.rs"]
+mod editor_context_menu_ui;
 pub(super) use editor_find_ui::ShowFind;
 
 #[path = "editor_line_presentation.rs"]
@@ -217,6 +220,9 @@ struct KitFileEditor {
     selection: Range<usize>,
     reversed: bool,
     composing: bool,
+    /// Other places the selected text appears; recomputed when marked stale.
+    occurrences: gpui_kit::component::input::RangeDecorationCollection,
+    occurrences_stale: bool,
     _subscriptions: Vec<gpui::Subscription>,
 }
 
@@ -333,6 +339,10 @@ pub struct NativeEditor {
     // The asynchronous picker checks all other live writable owners before
     // adopting its path. This hook never owns the Workbench strongly.
     workspace_save_as_guard: Option<std::rc::Rc<dyn Fn(&Path, &App) -> bool>>,
+    /// Whether a language server is set up for a file; owned by the Workbench.
+    language_navigation: Option<std::rc::Rc<dyn Fn(&Path, &App) -> bool>>,
+    /// A newer file version must not move the reader back to the caret.
+    keep_scroll_on_reset: bool,
     focus: FocusHandle,
     status: String,
     line_geometry: BTreeMap<usize, EditorLineGeometry>,
@@ -415,11 +425,13 @@ impl NativeEditor {
             locale: Default::default(),
             input_mount_epoch: 0,
             workspace_save_as_guard: None,
+            language_navigation: None,
+            keep_scroll_on_reset: false,
             focus: cx.focus_handle(),
             status: if recovered {
                 "Recovered local unsaved edit; review before saving".into()
             } else {
-                "Native UTF-8 text editor (experimental)".into()
+                "Native text editor".into()
             },
             line_geometry: BTreeMap::new(),
             scroll,
@@ -532,6 +544,7 @@ impl NativeEditor {
             if let Some(kit) = self.kit_editor.as_mut() {
                 kit.selection = selection;
                 kit.widget_selection = widget_selection;
+                kit.occurrences_stale = true;
                 kit.reversed = reversed;
                 kit.composing = false;
             }
@@ -552,6 +565,7 @@ impl NativeEditor {
                     kit.line_count = widget.bytes().filter(|byte| *byte == b'\n').count() + 1;
                     kit.committed = text; kit.widget_committed = widget;
                     kit.widget_selection = widget_selection;
+                    kit.occurrences_stale = true;
                     kit.selection = selection; kit.reversed = reversed;
                     kit.composing = false;
                 }
@@ -595,7 +609,9 @@ impl NativeEditor {
         } else { eol };
         let widget = eol.to_widget(&text).into_owned();
         let Some(widget_selection) = eol.to_widget_range(&text, selection.clone()) else { return; };
+        let keep_scroll = std::mem::take(&mut self.keep_scroll_on_reset);
         state.update(cx, |input, cx| {
+            let scroll = keep_scroll.then(|| input.scroll_offset());
             if !kit_buffer_matches(input, &widget) || EntityInputHandler::marked_text_range(input, window, cx).is_some() {
                 input.set_value(widget.clone(), window, cx);
             }
@@ -608,10 +624,14 @@ impl NativeEditor {
             input.unfold_at(start, cx);
             input.unfold_at(end, cx);
             input.set_selected_range_with_direction(widget_selection.clone(), reversed, cx);
+            if let Some(scroll) = scroll {
+                input.set_scroll_offset(scroll, cx);
+            }
         });
         if let Some(kit) = self.kit_editor.as_mut() {
             kit.line_count = widget.bytes().filter(|byte| *byte == b'\n').count() + 1;
             kit.widget_selection = widget_selection;
+            kit.occurrences_stale = true;
             kit.committed = text; kit.widget_committed = widget; kit.eol = eol;
             kit.selection = selection; kit.reversed = reversed;
             kit.composing = false;
@@ -673,6 +693,7 @@ impl NativeEditor {
                 return None;
             }
             state.update(cx, |input, cx| input.set_selected_range_with_direction(widget_selection.clone(), reversed, cx));
+            let occurrences = state.update(cx, |input, cx| input.create_range_decorations_collection(Vec::new(), cx));
             let subscriptions = vec![
                 cx.observe_in(&state, window, |this, state, window, cx| {
                     this.publish_kit_editor(state, false, window, cx);
@@ -688,7 +709,8 @@ impl NativeEditor {
             self.kit_editor = Some(KitFileEditor {
                 state: state.clone(), instance, epoch: self.input_mount_epoch, committed: text,
                 line_count: widget.bytes().filter(|byte| *byte == b'\n').count() + 1,
-                widget_committed: widget, eol, widget_selection, selection, reversed, composing: false, _subscriptions: subscriptions,
+                widget_committed: widget, eol, widget_selection, selection, reversed, composing: false,
+                occurrences, occurrences_stale: true, _subscriptions: subscriptions,
             });
             let target = state.clone();
             cx.defer_in(window, move |this, window, cx| {
@@ -706,6 +728,46 @@ impl NativeEditor {
             self.reset_kit_to_document(&state, window, cx);
         }
         Some(state)
+    }
+
+    /// Frame the other places the selected word or phrase appears.
+    fn refresh_occurrences(&mut self, cx: &mut Context<Self>) {
+        use gpui_kit::component::input::{RangeDecoration, RangeDecorationStyle};
+        let color = palette_for_name(self.syntax.theme_name()).foreground;
+        let Some(kit) = self.kit_editor.as_mut().filter(|kit| kit.occurrences_stale && !kit.composing) else { return };
+        kit.occurrences_stale = false;
+        let found = selected_occurrences(&kit.widget_committed, kit.widget_selection.clone());
+        kit.occurrences.set(found.into_iter().map(|range| RangeDecoration::new(range)
+            .with_style(RangeDecorationStyle::Fill)
+            .with_color(gpui::Hsla::from(rgb(color)).opacity(0.14))).collect(), cx);
+    }
+
+    /// Unedited files of every tab, to compare with the disk in the background.
+    pub fn clean_file_tabs(&self) -> Vec<(u64, PathBuf, Option<alera_gpui_desktop::text_encoding::TextEncoding>)> {
+        self.tabs.clean_file_tabs()
+    }
+
+    /// Whether an unedited tab still shows exactly this text.
+    pub fn shows_text(&self, instance: u64, text: &str) -> bool {
+        self.tabs.content_for_instance(instance) == Some(text)
+    }
+
+    /// Follow an outside change of a file that has no unsaved edits here.
+    pub fn refresh_clean_tab(&mut self, instance: u64, cx: &mut Context<Self>) {
+        let active = self.active_tab_instance() == Some(instance);
+        if active && self.kit_has_pending_input(cx) {
+            return;
+        }
+        // A failed read (deleted, half written) keeps the text that is open.
+        if self.tabs.refresh_clean_from_disk(instance).unwrap_or(false) {
+            if active {
+                self.keep_scroll_on_reset = self.kit_editor.is_some();
+                self.line_geometry.clear();
+                self.stop_drag();
+                self.status = "Document reloaded from disk".into();
+            }
+            cx.notify();
+        }
     }
 
     pub fn set_tab_size(&mut self, tab_size: u64, cx: &mut Context<Self>) {
@@ -879,14 +941,16 @@ impl NativeEditor {
         instance: u64,
         expected_path: &Path,
         confirmed_content: Option<&str>,
-        encoding: Option<Option<alera_gpui_desktop::editor_text_encoding::TextEncoding>>,
+        encoding: Option<Option<alera_gpui_desktop::text_encoding::TextEncoding>>,
         cx: &mut Context<Self>,
     ) -> io::Result<()> {
         if self.kit_has_pending_input(cx) {
             return Err(io::Error::new(io::ErrorKind::WouldBlock, "Finish editor composition before reload"));
         }
-        self.tabs
-            .reload_file_instance(instance, expected_path, confirmed_content, encoding)?;
+        match encoding {
+            Some(encoding) => self.tabs.reopen_with_encoding(instance, expected_path, confirmed_content, encoding)?,
+            None => self.tabs.reload_file_instance(instance, expected_path, confirmed_content)?,
+        }
         self.line_geometry.clear();
         self.mouse_selecting = false;
         if self.active_tab_instance() == Some(instance) {
@@ -920,7 +984,7 @@ impl NativeEditor {
         if self.kit_has_pending_input(cx) {
             return Err(io::Error::new(io::ErrorKind::WouldBlock, "Finish editor composition before opening another file"));
         }
-        let effect = self.tabs.open_file(root, path)?;
+        let effect = self.tabs.open_file_at_start(root, path)?;
         self.workspace_root = root.to_path_buf();
         if !matches!(effect, OpenEffect::AlreadyOpen) {
             self.line_geometry.clear();
@@ -930,7 +994,7 @@ impl NativeEditor {
             } else if self.doc().is_dirty() {
                 "Recovered local unsaved edit; review before saving".into()
             } else {
-                "Native UTF-8 text editor (experimental)".into()
+                "Native text editor".into()
             };
             self.reveal_caret();
             cx.notify();
@@ -2058,6 +2122,8 @@ impl Render for NativeEditor {
                 .into_any_element();
         }
         let kit_editor = self.prepare_kit_editor(window, cx);
+        self.refresh_occurrences(cx);
+        let menu_owner = cx.entity().downgrade();
         let show_local_tab_strip = self.show_local_tab_strip;
         self.line_geometry.clear();
         // The Kit owns parsing and its display map. Build the old Syntect
@@ -2109,7 +2175,6 @@ impl Render for NativeEditor {
         let outline_open = outline.is_some();
         let text_actions = self.render_text_actions(cx);
         let file_bar = self.render_file_bar(status, attention, outline_open, cx);
-        let context_menu = self.editor_context_menu(cx);
         div()
             .size_full()
             .flex()
@@ -2186,7 +2251,11 @@ impl Render for NativeEditor {
                 let surface = div().id("kit-file-editor").key_context("AleraKitEditor").track_focus(&self.focus)
                     .flex_1().min_h_0().min_w_0().overflow_hidden().font_family("JetBrains Mono").text_sm()
                     .child(gpui_kit::component::input::Editor::new(&state)
-                        .h(relative(1.)).appearance(false).bordered(false).context_menu(context_menu));
+                        .h(relative(1.)).appearance(false).bordered(false)
+                        .context_menu(move |menu, _, cx| match menu_owner.upgrade() {
+                            Some(editor) => editor.read(cx).context_menu(true, menu, cx),
+                            None => menu,
+                        }));
                 surface.into_any_element()
             } else {
                 let line_offsets = legacy_offsets.expect("legacy surface requires its line index");
@@ -2198,6 +2267,7 @@ impl Render for NativeEditor {
                         MouseButton::Left,
                         cx.listener(|this, _, window, cx| window.focus(&this.focus, cx)),
                     )
+                    .on_mouse_down(MouseButton::Right, cx.listener(Self::open_legacy_context_menu))
                     .flex_1()
                     .min_h_0()
                     .flex()

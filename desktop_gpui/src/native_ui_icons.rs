@@ -550,6 +550,19 @@ pub fn menu_icon(kind: UiIcon) -> Icon {
     }
 }
 
+/// Icon for a menu that Windows draws. It is not tinted there, so
+/// `currentColor` would be black on the dark menu.
+pub fn native_menu_icon(kind: UiIcon, cx: &gpui::App) -> Icon {
+    let svg = lucide_file(kind).map(std::borrow::Cow::Borrowed).or_else(|| {
+        let path = lucide_name(kind)?.path();
+        cx.asset_source().load(&path).ok().flatten()
+    });
+    match svg.as_deref().and_then(|svg| std::str::from_utf8(svg).ok()) {
+        Some(svg) => Icon::default().data(svg.replace("currentColor", &format!("#{TEXT:06x}")).as_bytes()),
+        None => menu_icon(kind),
+    }
+}
+
 /// Show Classic's bundled multicolor Material Icon Theme when available;
 /// unknown files keep the old Lucide/Codicon fallback with no runtime IO.
 pub fn explorer_file_icon_element(

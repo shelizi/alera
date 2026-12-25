@@ -6,8 +6,11 @@ mod native_agent_quota_ui;
 mod native_resource_ui;
 mod native_working_diff_ui;
 mod native_markdown_preview_ui;
+mod native_markdown_view;
+mod native_diagram_preview_ui;
 mod native_components;
 mod native_file_icons;
+mod native_editor_host_ui;
 mod native_explorer_files_ui;
 mod native_explorer_list_ui;
 mod native_explorer_menu_ui;
@@ -1066,6 +1069,7 @@ struct Workbench {
     content_worktrees_skipped: usize,
     content_loading: bool,
     content_watch_pending: bool,
+    open_file_refresh: native_editor_host_ui::OpenFileRefresh,
     content_matches: Arc<Vec<WorktreeContentMatch>>,
     content_results_scroll: UniformListScrollHandle,
     content_truncated: bool,
@@ -2382,7 +2386,7 @@ impl Workbench {
                         .map(|effect| effect.status().to_owned())
                 } else {
                     let mut tabs = EditorTabs::new(self.draft_store());
-                    match tabs.open_file(&root, &path) {
+                    match tabs.open_file_at_start(&root, &path) {
                         Ok(effect) => {
                             let status = effect.status().to_owned();
                             match destination {
@@ -2978,10 +2982,12 @@ impl Workbench {
         }
         if changes.contents {
             self.content_watch_pending = true;
+            self.open_file_refresh.pending = true;
         }
         if changes.contents || changes.files {
             self.sync_markdown_previews(true, cx);
         }
+        self.refresh_open_files(cx);
         if self.explorer_watch_pending && !self.explorer_watch_loading {
             self.refresh_watched_explorer(cx);
         }
@@ -6055,7 +6061,7 @@ impl Workbench {
         }
         if self.editor.is_none() {
             let mut tabs = EditorTabs::new(self.draft_store());
-            match tabs.open_file(&root, &path) {
+            match tabs.open_file_at_start(&root, &path) {
                 Ok(effect) => {
                     self.model.set_status(effect.status());
                     self.install_editor(tabs, cx);
@@ -16291,6 +16297,7 @@ fn main() {
                             content_worktrees_skipped: 0,
                             content_loading: false,
                             content_watch_pending: false,
+                            open_file_refresh: Default::default(),
                             content_matches: Arc::default(),
                             content_results_scroll: UniformListScrollHandle::new(),
                             content_truncated: false,

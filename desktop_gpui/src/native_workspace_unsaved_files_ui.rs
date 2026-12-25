@@ -29,7 +29,7 @@ impl Workbench {
             return editor.update(cx, |editor, cx| editor.open_in_place(root, path, cx)).map(drop);
         }
         let mut tabs = EditorTabs::new(self.draft_store());
-        tabs.open_file(root, path)?;
+        tabs.open_file_at_start(root, path)?;
         self.install_editor(tabs, cx);
         Ok(())
     }
