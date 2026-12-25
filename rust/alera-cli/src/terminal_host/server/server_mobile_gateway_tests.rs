@@ -58,7 +58,7 @@ async fn mobile_gateway_rebinds_same_port_after_releasing_old_listener() {
         mcp_ui: Default::default(),
         management_agent: Default::default(),
         bot_schedules: Default::default(),
-        bot_wakes: Default::default(),
+        bot_wakes: Default::default(), rooms: Default::default(),
         orchestration_waiters: MessageWaiterRegistry::default(),
         orchestration_delivery_in_flight: HashSet::new(),
         orchestration_delivery_backpressured: HashSet::new(),

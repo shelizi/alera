@@ -125,6 +125,7 @@ pub enum ServerCommand {
     BotScheduleTick,
     /// A Bot may have to be told about its workers.
     BotWakeTick,
+    RoomTick,
     /// A worker of a Bot has waited for an answer long enough to say so.
     BotWorkerStillWaiting(String),
     RequestedShutdown,

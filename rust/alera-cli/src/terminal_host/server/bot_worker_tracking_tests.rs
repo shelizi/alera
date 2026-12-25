@@ -11,7 +11,7 @@ use serde_json::json;
 const WORKER: &str = "assignment";
 
 /// A worker that is already at work in the Terminal `recipient`.
-async fn working(agent: &str) -> Fixture {
+pub(super) async fn working(agent: &str) -> Fixture {
     let mut fixture = Fixture::new(true).await;
     let session = Session::driver_test_stub("recipient", 80, 24);
     let now = Utc::now();
@@ -71,7 +71,13 @@ async fn working(agent: &str) -> Fixture {
     fixture
 }
 
-async fn hook(fixture: &mut Fixture, agent: &str, conversation: &str, name: &str, report: &str) {
+pub(super) async fn hook(
+    fixture: &mut Fixture,
+    agent: &str,
+    conversation: &str,
+    name: &str,
+    report: &str,
+) {
     let mut payload =
         json!({"hook_event_name":name,"session_id":conversation,"cwd":fixture.dir.path()});
     if name == "UserPromptSubmit" {

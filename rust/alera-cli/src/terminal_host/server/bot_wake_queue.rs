@@ -77,6 +77,9 @@ impl ServerActor {
     /// Call after the state of a worker changed.
     pub(super) fn notice_bot_work(&self, bot: &str) {
         self.broadcast_authenticated_local(event("botWorkChanged", json!({"botId":bot})));
+        // Its room shows the same news. Without an ID, every room is read again.
+        self.broadcast_authenticated_local(event("roomsChanged", json!({})));
+        self.look_at_rooms();
         if self.bot_wakes.enabled {
             let _ = self.inbox.send(ServerCommand::BotWakeTick);
         }
@@ -304,6 +307,8 @@ impl ServerActor {
                     if let Err(error) = sent {
                         opening.delivery.problem = Some(error.to_string());
                     } else if used == updates.len() {
+                        // The chat may be the one of a room.
+                        self.look_at_rooms();
                         return Ok(None);
                     }
                     opening.free_since = None;

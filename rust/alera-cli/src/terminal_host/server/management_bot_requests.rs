@@ -308,6 +308,22 @@ impl ServerActor {
         Ok(created)
     }
 
+    /// The chat in which a Bot answers a group.
+    pub(super) async fn create_room_chat(
+        &mut self,
+        bot: &str,
+        chat: &str,
+        title: String,
+    ) -> HostResult<()> {
+        let request = CreateSession {
+            bot_id: bot.into(),
+            management_session_id: chat.into(),
+            provider: None,
+            title: Some(title),
+        };
+        self.create_bot_session(&request).await.map(|_| ())
+    }
+
     pub(super) async fn handle_management_bot_request(
         &mut self,
         method: &str,

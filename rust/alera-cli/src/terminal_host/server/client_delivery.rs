@@ -378,7 +378,7 @@ mod tests {
             agent_presence: AgentPresenceRegistry::default(),
             mcp_ui: Default::default(),
             management_agent: Default::default(),
-            bot_schedules: Default::default(), bot_wakes: Default::default(),
+            bot_schedules: Default::default(), bot_wakes: Default::default(), rooms: Default::default(),
             orchestration_waiters: MessageWaiterRegistry::default(),
             orchestration_delivery_in_flight: HashSet::new(),
             orchestration_delivery_backpressured: HashSet::new(),

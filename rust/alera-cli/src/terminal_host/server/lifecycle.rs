@@ -161,6 +161,7 @@ impl ServerActor {
             || self.automations_active
             || self.bot_schedules.keeps_host
             || self.bot_wakes.keeps_host
+            || self.rooms.keeps_host
             || self.management_agent.is_active()
         {
             self.cancel_shutdown_timer();

@@ -639,7 +639,7 @@ impl ServerActor {
             "note":"Accepted by the exact PTY input queue; waiting for write acknowledgment."}))
     }
 
-    fn capture_management_agent_input(
+    pub(super) fn capture_management_agent_input(
         &self,
         workspace: WorkspaceTarget,
         tab_id: &str,
@@ -686,7 +686,7 @@ impl ServerActor {
         })
     }
 
-    fn queue_management_agent_message(
+    pub(super) fn queue_management_agent_message(
         &mut self,
         generation: &str,
         id: &str,
@@ -749,7 +749,9 @@ impl ServerActor {
             target.conversation_id.clone(),
             target.state_started_at,
         );
-        if !self.management_agent.matches_scope(None, generation) {
+        if generation != super::room_delivery::ROOM_GENERATION
+            && !self.management_agent.matches_scope(None, generation)
+        {
             self.agent_presence
                 .management_tasks
                 .arm(target.clone(), generation, id, text, permit);
@@ -769,6 +771,10 @@ impl ServerActor {
         action_id: &str,
         error: Option<String>,
     ) {
+        if generation == super::room_delivery::ROOM_GENERATION {
+            self.finish_room_worker_message(action_id, error).await;
+            return;
+        }
         let live = self
             .management_agent
             .action_status(generation, action_id)
