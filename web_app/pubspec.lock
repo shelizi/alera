@@ -51,7 +51,7 @@ packages:
       path: "../mobile"
       relative: true
     source: path
-    version: "0.56.0+578"
+    version: "0.57.0+579"
   alera_mobile_native:
     dependency: transitive
     description:
