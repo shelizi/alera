@@ -7,7 +7,9 @@ export 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 export 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
 export 'package:alera_mobile/src/design_system/feedback/alera_status_dot.dart';
 export 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
+export 'package:alera_mobile/src/features/accounts/domain/cloud_device.dart';
 export 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
+export 'package:alera_mobile/src/features/accounts/infra/device_key_proof.dart';
 export 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';
 export 'package:alera_mobile/src/features/runtime/domain/host_reachability.dart';
 export 'package:alera_mobile/src/features/runtime/domain/host_retry_policy.dart';
@@ -17,3 +19,5 @@ export 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart'
 export 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
 export 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 export 'package:alera_mobile/src/features/runtime/infra/relay_crypto.dart';
+export 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
+export 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
