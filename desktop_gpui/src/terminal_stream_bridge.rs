@@ -5,6 +5,7 @@
 use crate::runtime_bridge::{terminal_cli_arguments, RuntimeCliBridge};
 use crate::terminal::{agent_host_utc_time_key, AgentActivityState, AgentPresenceChange};
 use crate::terminal_output_budget::TerminalParseBudget;
+use crate::terminal_output_signal::TerminalOutputSignal;
 use alera_core::child_process::windowless_command;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
@@ -14,7 +15,7 @@ use std::ffi::OsString;
 use std::io::{self, BufRead as _, BufReader, Write as _};
 use std::path::Path;
 use std::process::{Child, Stdio};
-use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
+use std::sync::{mpsc::{self, Receiver, SyncSender, TryRecvError}, Arc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -724,6 +725,11 @@ impl NativeTerminalStreamBridge {
     }
 
     pub fn start(cli: &RuntimeCliBridge) -> io::Result<Self> {
+        Self::start_with_signal(cli, Default::default())
+    }
+
+    /// `signal` is raised for every event that `poll_updates` can return.
+    pub fn start_with_signal(cli: &RuntimeCliBridge, signal: Arc<TerminalOutputSignal>) -> io::Result<Self> {
         let (executable, runtime_dir) = cli.agent_cli_paths();
         let mut process = windowless_command(executable);
         process
@@ -756,9 +762,11 @@ impl NativeTerminalStreamBridge {
                     if reader_tx.send(event).is_err() {
                         break;
                     }
+                    signal.raise();
                 }
             }
             let _ = reader_tx.send(StreamEvent::Disconnected);
+            signal.raise();
         });
         thread::spawn(move || {
             for request in request_rx {
@@ -998,6 +1006,11 @@ impl NativeTerminalStreamBridge {
             },
         );
         Some(id)
+    }
+
+    /// Received output that exceeded the parse budget of the last poll.
+    pub fn has_backlog(&self) -> bool {
+        !self.ready_updates.is_empty()
     }
 
     pub fn poll_updates(&mut self) -> Vec<StreamViewUpdate> {

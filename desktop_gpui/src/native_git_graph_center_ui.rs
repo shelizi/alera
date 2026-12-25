@@ -5,7 +5,8 @@
 use super::*;
 use crate::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, FavoriteBranchRow, render_favorite_branch_picker_results};
 use alera_gpui_desktop::visual_tokens::{ACCENT, FAINT};
-use gpui_kit::component::{spinner::Spinner, Sizable as _};
+use gpui_kit::component::Sizable as _;
+use crate::native_spinner::Spinner;
 use std::rc::Rc;
 
 #[path = "native_status_branch_create_ui.rs"]

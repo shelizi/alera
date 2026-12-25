@@ -1,7 +1,8 @@
 //! What a terminal shows once its shell ended or the Host stopped answering,
 //! after Classic's `terminal_surface_states.dart`.
 use super::*;
-use gpui_kit::component::{spinner::Spinner, Sizable as _};
+use gpui_kit::component::Sizable as _;
+use crate::native_spinner::Spinner;
 use std::cell::Cell;
 
 /// One failed listing is normal; the last output just stays visible.

@@ -149,9 +149,9 @@ mod tests {
 
     #[test]
     fn a_wrapped_link_is_one_address_on_every_row() {
-        let found = link("https://a.dev/abcdefghij end", 12, 1, 2).unwrap();
+        let found = link("https://a.dev/abcdefghij end", 20, 1, 2).unwrap();
         assert_eq!(found.uri, "https://a.dev/abcdefghij");
-        assert_eq!(found.cells, vec![(0, 0..12), (1, 0..12)]);
+        assert_eq!(found.cells, vec![(0, 0..20), (1, 0..4)]);
     }
 
     #[test]

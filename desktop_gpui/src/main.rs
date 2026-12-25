@@ -25,6 +25,8 @@ mod native_branch_picker_ui;
 mod native_git_graph_compare_ui;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 mod native_git_graph_workbench_smoke;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+mod native_render_metrics;
 mod native_branch_range_ui;
 mod native_compared_file_ui;
 mod native_git_graph_rows_ui;
@@ -54,6 +56,7 @@ mod native_detached_editor_ui;
 mod native_mcp_editor_ui;
 mod native_popup_ui;
 mod native_projects_sidebar_chrome;
+mod native_sidebar_fold_ui;
 mod native_projects_sidebar_render;
 mod native_workbench_terminal_render;
 mod native_workbench_search_render;
@@ -61,6 +64,7 @@ mod native_workbench_window_setup;
 mod native_project_sidebar_ui;
 mod native_project_sidebar_modal_ui;
 mod native_sidebar_agent_icons;
+mod native_spinner;
 mod native_sidebar_view_options;
 mod native_review_links;
 mod native_settings_catalog_ui;
@@ -267,7 +271,7 @@ use alera_gpui_desktop::workbench_tabs::{
     WorkbenchTab, WorkbenchTabIdentity, WorkbenchTabKind, WorkbenchTabs,
 };
 use alera_gpui_desktop::workspace_sidebar_order::{
-    order_worktree_rows_indexed, visible_worktree_rows,
+    order_worktree_rows_indexed,
 };
 use alera_gpui_desktop::workspace_tree::WorkspaceTree;
 use alera_gpui_desktop::project_search::{ContentSearchOptions, SearchPathFilters};
@@ -1004,6 +1008,8 @@ struct Workbench {
     sidebar_options_modal_open: bool,
     collapsed_project_roots: HashSet<PathBuf>,
     collapsed_worktree_paths: HashSet<PathBuf>,
+    /// Not Active and Archived groups opened this session, by project root.
+    expanded_sidebar_folds: HashSet<(PathBuf, alera_gpui_desktop::workspace_sidebar_activity::SidebarFold)>,
     sidebar_view_options: native_sidebar_view_options::SidebarViewOptions,
     sidebar_back: VecDeque<PathBuf>,
     sidebar_forward: VecDeque<PathBuf>,
@@ -1532,6 +1538,7 @@ struct Workbench {
     terminal_split_read_loading: bool,
     terminal_poll: TerminalPollGate,
     terminal_poll_cadence: TerminalPollCadence,
+    terminal_output_signal: Arc<alera_gpui_desktop::terminal_output_signal::TerminalOutputSignal>,
     terminal_stream: Option<NativeTerminalStreamBridge>,
     terminal_stream_retry: TerminalStreamRetryGate,
     terminal_stream_view_snapshot: Vec<(String, u64)>,
@@ -9557,7 +9564,7 @@ impl Workbench {
             self.terminal_key_queue_target = Some(target);
         }
         self.terminal_key_queue.push_back(encoded);
-        self.terminal_poll_cadence.record_activity(Instant::now());
+        self.terminal_poll_cadence.record_input(Instant::now());
         self.flush_terminal_key_queue(cx);
         true
     }
@@ -12485,7 +12492,7 @@ impl Workbench {
             && self.terminal_stream_retry.can_attempt(Instant::now())
         {
             if let Some(cli) = self.runtime_bridge.as_ref() {
-                match NativeTerminalStreamBridge::start(cli) {
+                match NativeTerminalStreamBridge::start_with_signal(cli, self.terminal_output_signal.clone()) {
                     Ok(bridge) => self.terminal_stream = Some(bridge),
                     Err(_) => self.terminal_stream_retry.failed(Instant::now()),
                 }
@@ -12593,7 +12600,11 @@ impl Workbench {
                         }
                         parsed_bytes += bytes.len();
                         self.terminal_poll_cadence.record_activity(Instant::now());
-                        repaint = true;
+                        // Output behind an Editor tab changes nothing on
+                        // screen; opening the terminal draws its latest grid.
+                        if self.terminal_view_in_front() {
+                            self.terminal_poll_cadence.record_visible_output(Instant::now());
+                        }
                     }
                 }
                 StreamViewUpdate::AgentPresenceChanged { changes } => {
@@ -12756,12 +12767,34 @@ impl Workbench {
                 }
             }
         }
-        if repaint {
+        let now = Instant::now();
+        let mut waits_for_update = false;
+        for tab in &mut self.terminals.tabs {
+            waits_for_update |= tab.screen.synchronized_update_pending(now);
+        }
+        waits_for_update &= self.terminal_poll_cadence.may_wait_for_screen_update(now);
+        if repaint || !waits_for_update
+            && self.terminal_poll_cadence.output_paint_wait(now, self.terminal_output_fps()).is_some_and(|wait| wait.is_zero()) {
+            self.terminal_poll_cadence.record_paint(now);
             cx.notify();
         }
         if !self.terminal_key_sending && !self.terminal_key_queue.is_empty() {
             self.flush_terminal_key_queue(cx);
         }
+    }
+
+    fn terminal_output_fps(&self) -> u64 {
+        self.settings_extra_values.get("terminal.outputRefreshFps")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(alera_core::desktop_settings_contract::DEFAULT_OUTPUT_REFRESH_FPS)
+    }
+
+    /// Any pane, split or detached window that can show live terminal output.
+    fn terminal_view_in_front(&self) -> bool {
+        self.center_view == CenterView::Terminal
+            || self.mixed_panes.has_secondary() && [PaneSlot::Primary, PaneSlot::Secondary].into_iter()
+                .any(|pane| matches!(self.mixed_panes.active_in(pane), Some(WorkbenchTabIdentity::Host(_))))
+            || self.detached_index().is_some()
     }
 
     fn start_terminal_polling(&mut self, terminal_window: gpui::AnyWindowHandle, cx: &mut Context<Self>) {
@@ -12788,24 +12821,35 @@ impl Workbench {
         // Idle and hidden views back off; legacy reads keep their adaptive
         // 100/350/1500ms request gate.
         // One lifecycle-bound timer, never one timer per Terminal tab.
+        let output = self.terminal_output_signal.clone();
         cx.spawn(async move |view, cx| {
-            let mut wake = TerminalPollCadence::WAKE_INTERVAL;
+            let mut wake = (TerminalPollCadence::WAKE_INTERVAL, true);
+            let mut last_pump = Instant::now();
             loop {
-                cx.background_executor().timer(wake).await;
+                let timer = cx.background_executor().timer(wake.0);
+                if wake.1 { output.raised_or(timer).await } else { timer.await }
+                // Leave the UI thread time for input and drawing in a flood.
+                let gap = TerminalPollCadence::BACKLOG_INTERVAL.saturating_sub(last_pump.elapsed());
+                if !gap.is_zero() { cx.background_executor().timer(gap).await; }
                 let next = terminal_window.update(cx, |_, window, cx| view.update(cx, |view, cx| {
                     view.pump_native_terminal_stream(window, cx);
-                    let foreground = view.center_view == CenterView::Terminal
-                        || view.mixed_panes.background_host_target().is_some()
-                        || view.detached_index().is_some();
-                    let fps=view.settings_extra_values.get("terminal.outputRefreshFps")
-                        .and_then(serde_json::Value::as_u64).unwrap_or(alera_core::desktop_settings_contract::DEFAULT_OUTPUT_REFRESH_FPS);
-                    let next_wake = view.terminal_poll_cadence.workbench_wake_interval(
-                        Instant::now(),
+                    let foreground = view.terminal_view_in_front();
+                    let fps = view.terminal_output_fps();
+                    let now = Instant::now();
+                    let mut next_wake = view.terminal_poll_cadence.workbench_wake_interval(
+                        now,
                         view.terminal_stream.is_some(),
                         foreground,
                         !view.terminals.tabs.is_empty(),
                         fps,
                     );
+                    let backlog = view.terminal_stream.as_ref().is_some_and(NativeTerminalStreamBridge::has_backlog);
+                    if backlog {
+                        next_wake = TerminalPollCadence::BACKLOG_INTERVAL;
+                    } else if let Some(wait) = view.terminal_poll_cadence.output_paint_wait(now, fps) {
+                        next_wake = next_wake.min(wait.max(TerminalPollCadence::BACKLOG_INTERVAL));
+                    }
+                    let next_wake = (next_wake, foreground && !backlog);
                     if (view.terminals.active_ticket().is_none()
                         && view.mixed_panes.background_host_target().is_none())
                         || !view
@@ -12819,6 +12863,7 @@ impl Workbench {
                     view.refresh_terminal_split_output(cx);
                     next_wake
                 }));
+                last_pump = Instant::now();
                 match next {
                     Ok(Ok(next)) => wake = next,
                     _ => break,
@@ -12934,6 +12979,8 @@ impl Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+        let _render_timer = native_render_metrics::timer(native_render_metrics::Cost::WorkbenchRender);
         self.ensure_management_panel(cx);
         self.sync_bot_tabs(cx);
         self.sync_mixed_tabs(cx);
@@ -13405,6 +13452,8 @@ impl Render for Workbench {
         let terminal_keyboard_focus = self.terminal_keyboard_focus.clone();
         let secondary_terminal_keyboard_focus = self.secondary_terminal_keyboard_focus.clone();
         let terminal_is_vt = self.terminals.view_mode == TerminalViewMode::Screen;
+        #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+        let terminal_rows_timer = native_render_metrics::timer(native_render_metrics::Cost::TerminalRows);
         let terminal_screen_rows = if terminal_is_vt {
             primary_terminal
                 .map(|tab| tab.screen.styled_rows_with_cursor(&terminal_theme, primary_cursor, self.native_settings.terminal_show_code_block_copy_button))
@@ -13413,6 +13462,8 @@ impl Render for Workbench {
         } else {
             Vec::new()
         };
+        #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+        drop(terminal_rows_timer);
         let current_primary_host =
             primary_terminal_index.and_then(|index| self.terminals.context_target_at(index));
         let terminal_search_primary_rows = self.terminal_search_highlights(PaneSlot::Primary, cx);
@@ -16131,6 +16182,7 @@ fn main() {
                             project_tree_request: 0,
                             collapsed_project_roots: HashSet::new(),
                             collapsed_worktree_paths: HashSet::new(),
+                            expanded_sidebar_folds: HashSet::new(),
                             sidebar_view_options: native_sidebar_view_options::SidebarViewOptions::new(
                                 native_settings.sidebar_layout.agents_as_list,
                             ),
@@ -16645,6 +16697,7 @@ fn main() {
                             terminal_split_read_loading: false,
                             terminal_poll: TerminalPollGate::default(),
                             terminal_poll_cadence: TerminalPollCadence::default(),
+                            terminal_output_signal: Arc::default(),
                             terminal_stream: None,
                             terminal_stream_retry: TerminalStreamRetryGate::default(),
                             terminal_stream_view_snapshot: Vec::new(),

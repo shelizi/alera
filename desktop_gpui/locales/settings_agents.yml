@@ -2160,3 +2160,88 @@ _version: 2
   zh-TW: "Devbox"
   zh-CN: "Devbox"
   ja: "Devbox"
+"Reset {section}":
+  en: "Reset {section}"
+  zh-TW: "重設{section}"
+  zh-CN: "重置{section}"
+  ja: "{section}をリセット"
+"Install or update the CLI and Orchestration skills. The extra Agent Profiles skill is separate.":
+  en: "Install or update the CLI and Orchestration skills. The extra Agent Profiles skill is separate."
+  zh-TW: "安裝或更新 CLI 與 Orchestration 技能，額外的 Agent Profiles 技能需另外安裝。"
+  zh-CN: "安装或更新 CLI 与 Orchestration 技能，额外的 Agent Profiles 技能需另行安装。"
+  ja: "CLI と Orchestration のスキルをインストールまたは更新します。追加の Agent Profiles スキルは別です。"
+"Install or update the selected skill in the local user's Codex skill directory.":
+  en: "Install or update the selected skill in the local user's Codex skill directory."
+  zh-TW: "在本機使用者的 Codex 技能目錄安裝或更新這項技能。"
+  zh-CN: "在本机用户的 Codex 技能目录安装或更新此技能。"
+  ja: "このユーザーの Codex スキルフォルダーに、このスキルをインストールまたは更新します。"
+"Install / Update":
+  en: "Install / Update"
+  zh-TW: "安裝／更新"
+  zh-CN: "安装/更新"
+  ja: "インストール／更新"
+"Confirm Install":
+  en: "Confirm Install"
+  zh-TW: "確認安裝"
+  zh-CN: "确认安装"
+  ja: "インストールを確認"
+"Installing…":
+  en: "Installing…"
+  zh-TW: "安裝中…"
+  zh-CN: "正在安装…"
+  ja: "インストール中…"
+"Installed or updated":
+  en: "Installed or updated"
+  zh-TW: "已安裝或更新"
+  zh-CN: "已安装或更新"
+  ja: "インストール済み"
+"Hide Output":
+  en: "Hide Output"
+  zh-TW: "隱藏輸出"
+  zh-CN: "隐藏输出"
+  ja: "出力を隠す"
+"(No output)":
+  en: "(No output)"
+  zh-TW: "（沒有輸出）"
+  zh-CN: "（无输出）"
+  ja: "（出力なし）"
+"Review the command, then confirm to install or update these Codex skills for this user.":
+  en: "Review the command, then confirm to install or update these Codex skills for this user."
+  zh-TW: "請先檢查指令，再確認為這位使用者安裝或更新這些 Codex 技能。"
+  zh-CN: "请先检查命令，再确认为此用户安装或更新这些 Codex 技能。"
+  ja: "コマンドを確認してから、このユーザーの Codex スキルのインストールまたは更新を確定してください。"
+"Local Runtime Host or CLI unavailable.":
+  en: "Local Runtime Host or CLI unavailable."
+  zh-TW: "無法使用本機 Runtime Host 或 CLI。"
+  zh-CN: "无法使用本机 Runtime Host 或 CLI。"
+  ja: "ローカルの Runtime Host または CLI を利用できません。"
+"The installation result is unknown and may still be running. Check the installation before trying again.":
+  en: "The installation result is unknown and may still be running. Check the installation before trying again."
+  zh-TW: "不確定安裝結果，安裝可能仍在進行。請先檢查安裝狀態再重試。"
+  zh-CN: "安装结果未知，安装可能仍在进行。请先检查安装状态再重试。"
+  ja: "インストール結果を確認できません。まだ実行中の可能性があります。再試行の前に状態を確認してください。"
+"Installation finished.":
+  en: "Installation finished."
+  zh-TW: "安裝已結束。"
+  zh-CN: "安装已结束。"
+  ja: "インストールが終了しました。"
+"An installation result is unknown, so installing again is off until Alera restarts.":
+  en: "An installation result is unknown, so installing again is off until Alera restarts."
+  zh-TW: "有一次安裝結果不明，重新啟動 Alera 前無法再次安裝。"
+  zh-CN: "有一次安装结果未知，重启 Alera 前无法再次安装。"
+  ja: "インストール結果が不明なため、Alera を再起動するまで再インストールできません。"
+"Status hooks were reapplied.":
+  en: "Status hooks were reapplied."
+  zh-TW: "已重新套用狀態 Hook。"
+  zh-CN: "已重新应用状态 Hook。"
+  ja: "ステータスフックを再適用しました。"
+"Status hooks were reapplied with warnings. Check the Host logs.":
+  en: "Status hooks were reapplied with warnings. Check the Host logs."
+  zh-TW: "已重新套用狀態 Hook，但有警告，請查看 Host 記錄。"
+  zh-CN: "已重新应用状态 Hook，但有警告，请查看 Host 日志。"
+  ja: "ステータスフックを再適用しましたが、警告があります。Host のログを確認してください。"
+"It is not confirmed that status hooks were reapplied.":
+  en: "It is not confirmed that status hooks were reapplied."
+  zh-TW: "無法確認狀態 Hook 是否已重新套用。"
+  zh-CN: "无法确认状态 Hook 是否已重新应用。"
+  ja: "ステータスフックが再適用されたか確認できません。"

@@ -518,7 +518,7 @@ impl Workbench {
                 )
         });
         if sent {
-            self.terminal_poll_cadence.record_activity(Instant::now());
+            self.terminal_poll_cadence.record_input(Instant::now());
         }
         sent
     }

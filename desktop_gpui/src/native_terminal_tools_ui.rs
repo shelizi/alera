@@ -150,11 +150,11 @@ impl Workbench {
         {
             return;
         }
-        if let Some((ticket, input)) = self
+        let open = self
             .terminal_tools()
             .find(|tool| tool.target == target && tool.pane == pane && tool.kind == kind)
-            .map(|tool| (tool.ticket, tool.input.clone()))
-        {
+            .map(|tool| (tool.ticket, tool.input.clone()));
+        if let Some((ticket, input)) = open {
             if kind == TerminalToolKind::Composer {
                 self.close_terminal_tool(ticket, window, cx);
             } else {

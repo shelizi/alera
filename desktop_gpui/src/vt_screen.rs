@@ -9,6 +9,7 @@ use std::ops::Range;
 #[cfg(feature = "ghostty-vt-experiment")]
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 
 use crate::terminal_theme::TerminalTheme;
 use alacritty_terminal::event::VoidListener;
@@ -683,6 +684,21 @@ impl VtScreen {
         }
         self.processor.advance(&mut self.terminal, &bytes[start..]);
         clipboard
+    }
+
+    /// A program is between the start and end marks of one screen update
+    /// (DEC mode 2026), so the grid still shows the previous picture. An
+    /// update without its end mark is shown when its time is over.
+    pub fn synchronized_update_pending(&mut self, now: Instant) -> bool {
+        match self.processor.sync_timeout().sync_timeout() {
+            None => false,
+            Some(end) if now < end => true,
+            Some(_) => {
+                self.processor.stop_sync(&mut self.terminal);
+                self.search_revision.store(next_search_revision(), Ordering::Relaxed);
+                false
+            }
+        }
     }
 
     pub fn reset(&mut self) {
@@ -1361,6 +1377,19 @@ mod search_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unfinished_screen_update_is_held_and_then_shown() {
+        let mut screen = VtScreen::new(4, 20);
+        screen.feed("old\x1b[?2026h\rnew");
+        assert!(screen.synchronized_update_pending(Instant::now()));
+        assert!(screen.contents().contains("old"));
+        assert!(!screen.synchronized_update_pending(Instant::now() + std::time::Duration::from_secs(1)));
+        assert!(screen.contents().contains("new"));
+        screen.feed("\x1b[?2026h\rend\x1b[?2026l");
+        assert!(!screen.synchronized_update_pending(Instant::now()));
+        assert!(screen.contents().contains("end"));
+    }
 
     #[test]
     fn scrollback_lines_are_real_bounded_history_not_just_a_ui_preference() {

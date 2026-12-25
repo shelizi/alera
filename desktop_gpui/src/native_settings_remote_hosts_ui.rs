@@ -114,7 +114,7 @@ impl Workbench {
                     .on_click(cx.listener(|view, _, _, cx| view.refresh_remote_hosts(cx))),
             )
             .child(
-                icon_button("remote-host-new", UiIcon::Plus, tr(locale, "New Host"), false)
+                icon_button("remote-host-new", UiIcon::Add, tr(locale, "New Host"), false)
                     .disabled(!ready)
                     .on_click(cx.listener(|view, _, window, cx| {
                         view.choose_remote_host(None, window, cx)

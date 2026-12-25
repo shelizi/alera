@@ -2,7 +2,7 @@
 use super::*;
 use gpui_kit::component::resizable::{h_resizable,resizable_panel};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::spinner::Spinner;
+use crate::native_spinner::Spinner;
 
 pub(super) fn state_label(state:&str)->&str{
     match state{"draft"=>"Draft","active"=>"Active","paused"=>"Paused","blocked"=>"Blocked","archived"=>"Archived","trashed"=>"Trashed",other=>other}

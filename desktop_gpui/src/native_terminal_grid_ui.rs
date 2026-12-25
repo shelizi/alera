@@ -147,6 +147,8 @@ fn shape(window: &mut Window, style: &TextStyle, cell_style: CellStyle, font_siz
 }
 
 fn plan(row: &StyledRow, window: &mut Window, font_size: f32, cell_width: f32, background: u32, selected: bool, appearance: TerminalGridAppearance) -> Vec<Draw> {
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    let _timer = crate::native_render_metrics::timer(crate::native_render_metrics::Cost::RowPlan);
     let mut text_style = window.text_style();
     text_style.font_weight = FontWeight(appearance.font_weight as f32);
     let mut draws = Vec::new();

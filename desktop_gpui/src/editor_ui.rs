@@ -44,7 +44,7 @@ mod editor_find_ui;
 use editor_find_ui::EditorFindUi;
 #[path = "editor_go_to_line_ui.rs"]
 mod editor_go_to_line_ui;
-use editor_go_to_line_ui::{GoToLineUi, ShowGoToLine};
+use editor_go_to_line_ui::GoToLineUi;
 #[path = "editor_outline_ui.rs"]
 mod editor_outline_ui;
 use editor_outline_ui::OutlineUi;

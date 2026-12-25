@@ -2846,6 +2846,10 @@ impl TerminalCreateFlow {
 pub struct TerminalPollCadence {
     last_poll: Instant,
     interactive_until: Instant,
+    echo_until: Instant,
+    last_output_paint: Instant,
+    /// When the oldest output that is not drawn yet was parsed.
+    unpainted_since: Option<Instant>,
 }
 
 impl Default for TerminalPollCadence {
@@ -2863,6 +2867,11 @@ impl TerminalPollCadence {
     const IDLE_INTERVAL: Duration = Duration::from_millis(350);
     const HIDDEN_INTERVAL: Duration = Duration::from_millis(1500);
     const ACTIVITY_WINDOW: Duration = Duration::from_secs(3);
+    const ECHO_WINDOW: Duration = Duration::from_millis(250);
+    const ECHO_INTERVAL: Duration = Duration::from_millis(8);
+    /// Delay between two parse steps of output that is already here.
+    pub const BACKLOG_INTERVAL: Duration = Duration::from_millis(4);
+    const MAX_SYNCHRONIZED_WAIT: Duration = Duration::from_millis(150);
 
     pub fn wake_interval(stream_active: bool, terminal_visible: bool) -> Duration {
         if stream_active && terminal_visible {
@@ -2905,11 +2914,45 @@ impl TerminalPollCadence {
         Self {
             last_poll: now.checked_sub(Self::HIDDEN_INTERVAL).unwrap_or(now),
             interactive_until: now,
+            echo_until: now,
+            last_output_paint: now.checked_sub(Self::HIDDEN_INTERVAL).unwrap_or(now),
+            unpainted_since: None,
         }
     }
 
     pub fn record_activity(&mut self, now: Instant) {
         self.interactive_until = now + Self::ACTIVITY_WINDOW;
+    }
+
+    /// Typed or pasted input. Its echo ignores the output frame rate.
+    pub fn record_input(&mut self, now: Instant) {
+        self.record_activity(now);
+        self.echo_until = now + Self::ECHO_WINDOW;
+    }
+
+    pub fn record_visible_output(&mut self, now: Instant) {
+        self.unpainted_since.get_or_insert(now);
+    }
+
+    pub fn record_paint(&mut self, now: Instant) {
+        self.unpainted_since = None;
+        self.last_output_paint = now;
+    }
+
+    /// Keep the last complete picture while a program is inside a screen
+    /// update, but never hide output for longer than one such update may take.
+    pub fn may_wait_for_screen_update(&self, now: Instant) -> bool {
+        self.unpainted_since.is_some_and(|since| now.saturating_duration_since(since) < Self::MAX_SYNCHRONIZED_WAIT)
+    }
+
+    /// Time until parsed output may be drawn. Like Classic, the first output
+    /// after a pause is drawn at once and only a sustained stream is paced.
+    pub fn output_paint_wait(&self, now: Instant, fps: u64) -> Option<Duration> {
+        self.unpainted_since.map(|_| {
+            let interval = if now < self.echo_until { Self::ECHO_INTERVAL }
+                else { Self::wake_interval_with_fps(true, true, fps) };
+            interval.saturating_sub(now.saturating_duration_since(self.last_output_paint))
+        })
     }
 
     pub fn is_due(&mut self, now: Instant, foreground: bool) -> bool {
@@ -2944,6 +2987,29 @@ mod terminal_poll_cadence_tests {
         cadence.record_activity(now);
         assert_eq!(cadence.workbench_wake_interval(now, true, true, true, 120), Duration::from_nanos(8_333_334));
         assert_eq!(cadence.workbench_wake_interval(now + Duration::from_secs(3), true, true, true, 120), Duration::from_millis(50));
+    }
+
+    #[test]
+    fn first_output_and_typed_echo_are_immediate_and_a_stream_is_paced() {
+        let start = Instant::now();
+        let ms = Duration::from_millis;
+        let mut cadence = TerminalPollCadence::new(start);
+        assert_eq!(cadence.output_paint_wait(start, 20), None);
+        cadence.record_visible_output(start);
+        assert_eq!(cadence.output_paint_wait(start, 20), Some(ms(0)));
+        assert!(cadence.may_wait_for_screen_update(start + ms(149)));
+        cadence.record_visible_output(start + ms(100));
+        assert!(!cadence.may_wait_for_screen_update(start + ms(150)));
+        cadence.record_paint(start);
+        assert_eq!(cadence.output_paint_wait(start, 20), None);
+        cadence.record_visible_output(start + ms(5));
+        assert_eq!(cadence.output_paint_wait(start + ms(10), 20), Some(ms(40)));
+        assert_eq!(cadence.output_paint_wait(start + ms(60), 20), Some(ms(0)));
+        cadence.record_input(start + ms(10));
+        assert_eq!(cadence.output_paint_wait(start + ms(10), 20), Some(ms(0)));
+        cadence.record_paint(start + ms(255));
+        cadence.record_visible_output(start + ms(260));
+        assert_eq!(cadence.output_paint_wait(start + ms(265), 20), Some(ms(40)));
     }
 
     #[test]
@@ -3047,6 +3113,8 @@ pub struct TerminalDock {
     pub status: String,
     pub view_mode: TerminalViewMode,
     session_list_stale: bool,
+    /// Set by the first inventory; until then an empty list proves nothing.
+    session_list_loaded: bool,
     next_generation: u64,
     workspace_generation: u64,
     scrollback_lines: usize,
@@ -3067,6 +3135,7 @@ impl Default for TerminalDock {
             status: String::new(),
             view_mode: TerminalViewMode::default(),
             session_list_stale: false,
+            session_list_loaded: false,
             next_generation: 0,
             workspace_generation: 0,
             scrollback_lines: DEFAULT_SCROLLBACK_LINES,
@@ -3251,6 +3320,10 @@ impl TerminalDock {
     /// but reject new identity-sensitive actions until the Host confirms it.
     pub fn note_session_list_failure(&mut self) {
         self.session_list_stale = true;
+    }
+
+    pub fn session_list_is_loaded(&self) -> bool {
+        self.session_list_loaded
     }
 
     pub fn session_list_is_stale(&self) -> bool {
@@ -3622,6 +3695,7 @@ impl TerminalDock {
             }
         }
         self.session_list_stale = false;
+        self.session_list_loaded = true;
         for tab in &mut self.tabs {
             if let Some(session) = sessions.iter().find(|item| {
                 item.handle == tab.handle

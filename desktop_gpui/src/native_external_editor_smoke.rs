@@ -1,7 +1,7 @@
 //! Real Workbench settings interactions in an isolated native state store.
 //! The installed editor is only queried with --version, never opened.
 use super::*;
-use crate::native_semantic_navigation_ui::smoke::click_settings_action;
+use crate::native_semantic_navigation_ui::smoke::{choose_settings_option, click_settings_action};
 
 fn require(ok: bool, message: impl Into<String>) -> Result<(), String> {
     if ok {
@@ -44,7 +44,7 @@ pub(crate) fn advance(
             });
         }
         1 => {
-            if !click_settings_action("external-editor-configure-zed", entity, window, cx) {
+            if !click_settings_action("external-editor-custom", entity, window, cx) {
                 return Ok(false);
             }
         }
@@ -167,7 +167,7 @@ pub(crate) fn advance(
                 "Use automatic did not preserve window mode",
             )?;
             println!("EXTERNAL_EDITOR_WORKBENCH_PASS reset override to automatic detection preserves other preference");
-            if !click_settings_action("external-editor-code-target", entity, window, cx) {
+            if !choose_settings_option("external-editor-code-target", 1, entity, window, cx) {
                 return Ok(false);
             }
         }
@@ -183,7 +183,7 @@ pub(crate) fn advance(
                 format!("default code target did not persist: {}", state.status),
             )?;
             println!("EXTERNAL_EDITOR_WORKBENCH_PASS external code target persists via real settings action");
-            if !click_settings_action("external-editor-code-target", entity, window, cx) {
+            if !choose_settings_option("external-editor-code-target", 0, entity, window, cx) {
                 return Ok(false);
             }
         }

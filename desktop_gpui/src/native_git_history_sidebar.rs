@@ -3,7 +3,8 @@
 use super::*;
 use alera_gpui_desktop::visual_tokens::{ACCENT, FAINT};
 use gpui_kit::component::IconName as LucideIcon;
-use gpui_kit::component::{spinner::Spinner, Sizable as _};
+use gpui_kit::component::Sizable as _;
+use crate::native_spinner::Spinner;
 use std::cell::RefCell;
 
 /// Requests of the panel carry this bit, so a menu, badge or dialog target
@@ -225,7 +226,7 @@ impl Workbench {
                     view.open_center_git_graph(cx);
                 })))
             .child(header_button("git-history-refresh", tr(locale, "Refresh Commits"), if loading {
-                Spinner::new().icon(LucideIcon::RefreshCw).ease(gpui::linear).with_size(px(15.)).color(rgb(MUTED).into()).into_any_element()
+                Spinner::new().icon(LucideIcon::RefreshCw).with_size(px(15.)).color(rgb(MUTED).into()).into_any_element()
             } else {
                 icon(UiIcon::Refresh, 15., MUTED).into_any_element()
             }).disabled(loading).on_click(cx.listener(|view, _, _, cx| {

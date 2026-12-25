@@ -115,7 +115,7 @@ impl Workbench {
             .when(compact, |sidebar| {
                 sidebar
                     .w_full()
-                    .h(px(175.0))
+                    .h(px(108.0))
                     .border_b_1()
                     .border_color(rgb(BORDER))
             })
@@ -274,7 +274,7 @@ impl Workbench {
                                         actions.child(
                                             native_components::compact_action(
                                                 "native-settings-reset-section",
-                                                format!("{} {heading}", tr(locale, "Reset")),
+                                                tr(locale, "Reset {section}").replace("{section}", &heading),
                                                 ready,
                                             )
                                             .on_click(cx.listener(move |view, _, _, cx| {
@@ -368,11 +368,10 @@ impl Workbench {
         let body = div()
             .id("native-settings-panel")
             .flex()
-            .flex_1()
-            // The Kit shell owns the remaining height (header and margins).
-            // Only the bounded rows viewport may scroll within these bounds.
+            // A definite height, never a flexible one: the Kit shell grows with
+            // its content, so a flexible body would leave the rows no viewport.
+            .flex_none()
             .h(px(modal_body_height))
-            .min_h_0()
             .overflow_hidden()
             .key_context("AleraNativeModal")
             .track_focus(&self.settings_modal_focus)

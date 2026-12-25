@@ -410,6 +410,7 @@ mod tests {
             tab_id: "t".into(),
             running: true,
             agent_type: Some("codex".into()),
+            display_agent_type: None,
             agent_state: Some(state),
             interrupted: false,
             agent_state_started_at: None,

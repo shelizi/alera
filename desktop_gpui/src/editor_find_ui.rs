@@ -74,7 +74,7 @@ struct FindSnapshot {
 pub(super) struct EditorFindUi {
     query: Entity<QuickOpenInput>,
     replacement: Entity<QuickOpenInput>,
-    visible: bool,
+    pub(super) visible: bool,
     replace_visible: bool,
     options: ContentSearchOptions,
     snapshot: Option<FindSnapshot>,

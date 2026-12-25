@@ -5,13 +5,15 @@ use alera_gpui_desktop::markdown_preview as rules;
 use alera_gpui_desktop::markdown_preview::MarkdownReference;
 use alera_gpui_desktop::visual_tokens::{ACTIVE, AGENT_BLOCKED, SECTION_HEADER_HEIGHT};
 use alera_gpui_desktop::workbench_tabs::WorkbenchTabKind;
-use gpui::{img, EventEmitter, Image, ImageFormat, ImageSource, ObjectFit, StyledImage as _};
+use alera_gpui_desktop::editor::same_editor_path;
+use gpui::{img, ClipboardItem, EventEmitter, FocusHandle, Image, ImageFormat, ImageSource, ObjectFit, StyledImage as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::text::{
     markdown_ast, MarkdownExtensions, MarkdownNode, RangeHighlight, TextView, TextViewState,
 };
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _};
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Mutex;
 
 actions!(alera_markdown_preview, [FindInPreview, CloseFind, FindNextInPreview, FindPreviousInPreview, CopyPreviewFormatted]);
@@ -469,7 +471,7 @@ impl MarkdownPreview {
                 None => missing_image(),
             })
             .on_link_click(move |url, event, window, cx| {
-                let new_tab = event.modifiers().secondary();
+                let new_tab = event.modifiers().secondary(cx);
                 let _ = owner.update(cx, |this, cx| this.open_link(url, new_tab, window, cx));
             })
             .code_block_actions(move |block, _, _| {

@@ -566,7 +566,10 @@ mod tests {
         assert_eq!(
             workbench
                 .matches(".dropdown_menu(Self::kit_new_tab_menu(")
-                .count(),
+                .count()
+                + include_str!("native_terminal_tab_strip_ui.rs")
+                    .matches(".dropdown_menu(Self::kit_new_tab_menu(")
+                    .count(),
             3
         );
         assert!(!workbench.contains(r#".id("runtime-host-recovery-actions")"#));

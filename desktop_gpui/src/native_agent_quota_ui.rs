@@ -11,7 +11,8 @@ use alera_gpui_desktop::native_i18n::tr;
 use alera_gpui_desktop::usage_profiles::{parse_usage_profiles, UsageProfilePanelState, UsageProfileStatus};
 use alera_gpui_desktop::visual_tokens::{AGENT_WORKING, FAINT};
 use gpui_kit::component::IconName as LucideIcon;
-use gpui_kit::component::{hover_card::HoverCard, popover::Popover, progress::Progress, spinner::Spinner, Sizable as _};
+use gpui_kit::component::{hover_card::HoverCard, popover::Popover, progress::Progress, Sizable as _};
+use crate::native_spinner::Spinner;
 use std::io;
 use std::sync::OnceLock;
 
@@ -85,8 +86,8 @@ pub(super) fn classic_agent_display_name(provider: &str) -> &str {
 }
 
 /// Classic uses one animated glyph for a working Agent and colored static
-/// status dots for other states. GPUI Kit's spinner animates its own element
-/// (not the entire Workbench) and follows OS reduced-motion preferences.
+/// status dots for other states. Every step redraws the whole Workbench, which
+/// is why `native_spinner` limits how often it turns.
 pub(super) fn agent_run_indicator(state: AgentVisualState, size: f32) -> gpui::AnyElement {
     if state == AgentVisualState::Working {
         div()
@@ -410,10 +411,10 @@ mod quota_ui_tests {
         // The Classic-compatible + menu only lists installed Agents.
         // Managed Profiles retain the same provider artwork in Runtime / Agents.
         assert!(!popup.contains("Host Agent Profiles"));
-        let settings = include_str!("native_settings_ui.rs");
-        assert!(settings.contains(".id((\"native-profile-row\", index))"));
-        assert!(settings.contains("canonical_agent_id(&profile.agent_type)"));
-        assert!(settings.contains("native_agent_quota_ui::quota_provider_icon(brand, 16.0)"));
+        let settings = include_str!("native_settings_agent_profiles_render.rs");
+        assert!(settings.contains("(\"agent-profile-row\", index)"));
+        assert!(settings.contains("agent_descriptor(&row.agent_type)"));
+        assert!(settings.contains("native_agent_quota_ui::quota_provider_icon("));
         assert!(popup.contains("PopupMenuItem::new(label).icon(Icon::default().data(svg))"));
         assert!(popup.contains("PopupMenuItem::element"));
         // GPUI Kit inserts a blank xsmall icon in ElementItem rows:
@@ -1271,7 +1272,7 @@ impl Workbench {
             })
             .child(if self.quota_loading {
                 // Classic spins the refresh glyph itself.
-                Spinner::new().icon(LucideIcon::RefreshCw).ease(gpui::linear)
+                Spinner::new().icon(LucideIcon::RefreshCw)
                     .with_size(px(13.0)).color(rgb(FAINT).into()).into_any_element()
             } else {
                 icon(UiIcon::Refresh, 13.0, MUTED).into_any_element()

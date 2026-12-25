@@ -2,7 +2,7 @@
 //! a tab with unsaved text closes.
 use super::*;
 use crate::editor_ui::{EditorFileAction, EditorFileRequest};
-use alera_gpui_desktop::git_inspect_selection::GitChangeArea;
+use alera_gpui_desktop::git_inspect::GitChangeArea;
 use alera_gpui_desktop::git_working_diff_tabs::WorkingDiffTarget;
 
 impl Workbench {

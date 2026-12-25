@@ -13,7 +13,7 @@ fn saved_reasoning(action: &TextActionConfig) -> Option<&str> {
 }
 
 impl Workbench {
-    fn text_action_draft_changed(&self, cx: &App) -> bool {
+    pub(super) fn text_action_draft_changed(&self, cx: &App) -> bool {
         let state = &self.text_action_settings;
         state.draft.as_ref().is_some_and(|draft| {
             let (name, prompt, enabled) = &draft.original;

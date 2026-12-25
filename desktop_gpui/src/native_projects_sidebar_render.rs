@@ -29,6 +29,15 @@ impl Workbench {
             .filter(|session| session.running && !self.terminals.session_list_is_stale())
             .map(|session| session.workspace_id.as_str())
             .collect();
+        // Like Classic, a terminal keeps its workspace listed even after its
+        // process ended. Before the first inventory nothing is folded.
+        let sidebar_terminals_known = self.terminals.session_list_is_loaded();
+        let sidebar_terminal_workspaces: HashSet<_> = self.terminals.sessions.iter()
+            .map(|session| session.workspace_id.as_str())
+            .chain(self.host_pin_snapshots.values()
+                .filter(|tab| tab.terminal_session_id.is_some())
+                .map(|tab| tab.workspace_id.as_str()))
+            .collect();
         let sidebar_filters = &self.sidebar_view_options;
         let sidebar_filtered = sidebar_filters.is_filtered();
         let sidebar_sort_active = self.sidebar_order_prefs.as_ref().is_some_and(|prefs|
@@ -364,6 +373,9 @@ impl Workbench {
                                 append_sidebar_virtual_group, sidebar_agent_icons_per_line, sidebar_agent_indent,
                                 sidebar_section_title, SidebarAgentLayout, SidebarVirtualKind,
                             };
+                            use alera_gpui_desktop::workspace_sidebar_activity::{
+                                fold_sidebar_rows, SidebarFoldedRows, SidebarRowState,
+                            };
                             let mut virtual_rows = Vec::new();
                             let mut project_metadata_by_root = HashMap::new();
                             let mut workspace_metadata_by_path = HashMap::new();
@@ -378,15 +390,31 @@ impl Workbench {
                                         .filter_map(|row| sidebar_catalog_index.workspaces_at(&row.entry.path).first()
                                             .map(|workspace| workspace.id.clone()))
                                         .collect();
-                                    let workspaces: Vec<_> = if collapsed {
-                                        Vec::new()
+                                    let folded = if collapsed {
+                                        SidebarFoldedRows::default()
                                     } else {
-                                        visible_worktree_rows(rows, if sidebar_search_active {
+                                        fold_sidebar_rows(rows, if sidebar_search_active {
                                             &empty_worktree_collapses
                                         } else {
                                             &self.collapsed_worktree_paths
-                                        }).collect()
+                                        }, |fold| sidebar_search_active
+                                            || self.expanded_sidebar_folds.contains(&(group.root.clone(), fold)),
+                                        |row| {
+                                            let registered = sidebar_catalog_index.workspaces_at(&row.entry.path);
+                                            if registered.first().is_some_and(|workspace| workspace.is_archived) {
+                                                SidebarRowState::Archived
+                                            } else if !sidebar_terminals_known
+                                                || row.entry.path == workspace_root
+                                                || registered.iter().any(|workspace| workspace.is_pinned
+                                                    || sidebar_terminal_workspaces.contains(workspace.id.as_str()))
+                                            {
+                                                SidebarRowState::Active
+                                            } else {
+                                                SidebarRowState::Idle
+                                            }
+                                        })
                                     };
+                                    let SidebarFoldedRows { rows: workspaces, headers: folds } = folded;
                                     if !collapsed {
                                         for (row, _) in &workspaces {
                                             if let Some(workspace) = sidebar_catalog_index.workspaces_at(&row.entry.path).first() {
@@ -403,7 +431,7 @@ impl Workbench {
                                     }
                                     append_sidebar_virtual_group(
                                         &mut virtual_rows, group_pos, collapsed, group.error.is_some(),
-                                        &workspaces, |row| SidebarAgentLayout {
+                                        &workspaces, &folds, |row| SidebarAgentLayout {
                                             summaries: sidebar_agents_by_workspace.get(&row.entry.path).into_iter().flatten()
                                                 .map(|(_, _, _, _, _, _, task)| task.has_inline_progress(show_agent_task_summaries))
                                                 .collect(),
@@ -413,7 +441,7 @@ impl Workbench {
                                                 || sidebar_filters.expanded_agents.contains(&row.entry.path),
                                         },
                                     );
-                                    (index, group, collapsed, workspace_count, visible_worktree_ids, workspaces)
+                                    (index, group, collapsed, workspace_count, visible_worktree_ids, workspaces, folds)
                                 }).collect();
                             let sizes = std::rc::Rc::new(virtual_rows.iter().map(|row| {
                                 gpui::size(px(0.), px(row.height as f32))
@@ -427,7 +455,7 @@ impl Workbench {
                                         let height = virtual_row.height as f32;
                                         match virtual_row.kind {
                                             SidebarVirtualKind::Project { group: group_pos } => {
-                                                let (index, group, collapsed, workspace_count, _, _) = &groups[group_pos];
+                                                let (index, group, collapsed, workspace_count, _, _, _) = &groups[group_pos];
                                                 let index = *index;
                                                 let fold_root = group.root.clone();
                                                 let current = group.is_active;
@@ -541,8 +569,14 @@ impl Workbench {
                                                     .child(div().flex_1().min_w_0().truncate().child(sidebar_section_title(row).unwrap_or_default().to_owned()))
                                                     .into_any_element()
                                             }
+                                            SidebarVirtualKind::Fold { group: group_pos, header } => {
+                                                let (index, group, _, _, _, _, folds) = &groups[group_pos];
+                                                this.render_sidebar_fold_header(
+                                                    *index, &group.root, folds[header], height, sidebar_search_active, cx,
+                                                )
+                                            }
                                             SidebarVirtualKind::Workspace { group: group_pos, workspace: child_index } => {
-                                                let (index, group, _, _, visible_worktree_ids, workspaces) = &groups[group_pos];
+                                                let (index, group, _, _, visible_worktree_ids, workspaces, _) = &groups[group_pos];
                                                 let index = *index;
                                                 let (row, has_children) = &workspaces[child_index];
                                                 let entry = row.entry.clone();
@@ -693,7 +727,7 @@ impl Workbench {
                                                 )).into_any_element()
                                             }
                                             SidebarVirtualKind::AgentIcons { group: group_pos, workspace, start, end } => {
-                                                let (index, _, _, _, _, workspaces) = &groups[group_pos];
+                                                let (index, _, _, _, _, workspaces, _) = &groups[group_pos];
                                                 let (row, _) = &workspaces[workspace];
                                                 this.render_sidebar_agent_icon_line(
                                                     *index, &row.entry.path, &sidebar_agents_by_workspace[&row.entry.path],
@@ -702,7 +736,7 @@ impl Workbench {
                                                 )
                                             }
                                             SidebarVirtualKind::Agent { group: group_pos, workspace, agent } => {
-                                                let (index, _, _, _, _, workspaces) = &groups[group_pos];
+                                                let (index, _, _, _, _, workspaces, _) = &groups[group_pos];
                                                 let (row, _) = &workspaces[workspace];
                                                 let depth = row.depth;
                                                 let (handle, workspace_id, tab_id, agent_type, visual_state, done_unread, task) =

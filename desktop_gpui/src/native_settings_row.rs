@@ -162,15 +162,20 @@ pub(super) fn setting_switch_row(
     on_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
 ) -> gpui::Div {
     let title = title.into();
+    let id = id.into();
     setting_row(
         title.clone(),
         detail,
         CONTROL_WIDTH,
-        Switch::new(id)
-            .accessibility_label(title)
-            .checked(checked)
-            .disabled(!enabled)
-            .on_change(on_change),
+        native_components::settings_control(
+            &id,
+            enabled,
+            Switch::new(id.clone())
+                .accessibility_label(title)
+                .checked(checked)
+                .disabled(!enabled)
+                .on_change(on_change),
+        ),
     )
 }
 
@@ -210,7 +215,8 @@ pub(super) fn setting_dropdown(
         .map(|(_, label)| label.clone())
         .unwrap_or_else(|| selected.clone().into());
     let on_select = Rc::new(on_select);
-    native_components::select_trigger(id, caption, false)
+    let id = id.into();
+    let trigger = native_components::select_trigger(id.clone(), caption, false)
         .w_full()
         .disabled(!enabled)
         .dropdown_menu(move |mut menu, _, _| {
@@ -229,8 +235,8 @@ pub(super) fn setting_dropdown(
                 );
             }
             menu.scrollable(true).max_h(px(320.0))
-        })
-        .into_any_element()
+        });
+    native_components::settings_control(&id, enabled, trigger)
 }
 
 type CommitText = Rc<dyn Fn(String, &mut Window, &mut App)>;

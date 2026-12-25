@@ -114,6 +114,7 @@ pub enum UiIcon {
     StashPop,
     Tag,
     Archive,
+    Inactive,
     Stop,
     Reset,
     Worktree,
@@ -192,7 +193,7 @@ impl UiIcon {
             Self::SaveAs => '\u{eb4a}',
             // Drawn from the bundled Lucide files below.
             Self::Cut | Self::Paste | Self::Link | Self::External | Self::Publish
-            | Self::Stash | Self::StashPop | Self::Tag | Self::Archive | Self::Stop | Self::Reset
+            | Self::Stash | Self::StashPop | Self::Tag | Self::Archive | Self::Inactive | Self::Stop | Self::Reset
             | Self::Worktree | Self::Star | Self::Checks | Self::Secure | Self::Download
             | Self::Warning | Self::Success | Self::Error | Self::Blocked | Self::Loading
             | Self::Composer | Self::PanelTop | Self::PanelBottom => '\u{eab2}',
@@ -319,6 +320,7 @@ fn lucide_name(kind: UiIcon) -> Option<LucideIcon> {
         | UiIcon::StashPop
         | UiIcon::Tag
         | UiIcon::Archive
+        | UiIcon::Inactive
         | UiIcon::Stop
         | UiIcon::Reset
         | UiIcon::Worktree
@@ -472,6 +474,7 @@ fn lucide_file(kind: UiIcon) -> Option<&'static [u8]> {
         UiIcon::StashPop => lucide!("archive-restore"),
         UiIcon::Tag => lucide!("tag"),
         UiIcon::Stop => lucide!("circle-stop"),
+        UiIcon::Inactive => lucide!("circle-dashed"),
         UiIcon::Reset => lucide!("rotate-ccw"),
         UiIcon::Worktree => lucide!("folder-git-2"),
         UiIcon::Star => lucide!("star"),

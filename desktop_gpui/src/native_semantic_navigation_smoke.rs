@@ -822,6 +822,8 @@ pub(crate) fn click_settings_action(
     if viewport.size.height <= px(20.) {
         return false;
     }
+    // A viewport as tall as its content can never scroll.
+    assert!(viewport.bottom() <= window.viewport_size().height, "settings rows are not bounded");
     let center = gpui::point(
         bounds.left() + bounds.size.width / 2.,
         bounds.top() + bounds.size.height / 2.,
@@ -837,6 +839,31 @@ pub(crate) fn click_settings_action(
         return false;
     }
     click_result(center, window, cx);
+    true
+}
+
+/// Open a settings dropdown with the pointer, then pick its option by
+/// keyboard once the menu has taken focus.
+pub(crate) fn choose_settings_option(
+    id: &'static str,
+    index: usize,
+    entity: &Entity<Workbench>,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    thread_local! {
+        static OPENED: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+    }
+    if OPENED.get() != Some(id) {
+        if click_settings_action(id, entity, window, cx) {
+            OPENED.set(Some(id));
+        }
+        return false;
+    }
+    OPENED.set(None);
+    for key in std::iter::repeat_n("down", index + 1).chain(["enter"]) {
+        window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+    }
     true
 }
 

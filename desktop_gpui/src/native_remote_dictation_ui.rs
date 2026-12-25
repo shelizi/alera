@@ -26,6 +26,9 @@ impl RemoteDictationUi{
         }
         Self{snapshot:None,base:None,busy:false,ticket:0,status:String::new(),endpoint,model,codex_model,credential_input:None,confirm_remove:false}
     }
+    fn shown_fields(&self,uses_codex:bool)->Vec<&Entity<QuickOpenInput>>{
+        if uses_codex{vec![&self.codex_model]}else{vec![&self.endpoint,&self.model]}
+    }
     fn draft(&self,cx:&App)->RemoteDictationConfig{
         let read=|input:&Entity<QuickOpenInput>|{
             let text=input.read(cx).query().trim();
@@ -206,11 +209,16 @@ impl Workbench{
             });
         }).detach();
     }
+    fn dictation_uses_codex(&self)->bool{
+        self.settings_extra_values.get("aiDictation.transcriptionEngine").and_then(serde_json::Value::as_str)==Some("codexSubscription")
+    }
     fn save_remote_dictation(&mut self,window:&mut Window,cx:&mut Context<Self>){
+        let uses_codex=self.dictation_uses_codex();
         let state=&mut self.remote_dictation;
         if state.busy||state.credential_input.is_some()||state.confirm_remove
             ||self.settings_section.as_deref()!=Some("aiDictation"){return;}
-        for input in [&state.endpoint,&state.model,&state.codex_model]{
+        // Only the fields of the selected engine are on screen.
+        for input in state.shown_fields(uses_codex){
             if !input.update(cx,|input,cx|input.form_action_ready(window,cx)){return;}
         }
         let Some(expected)=state.base.clone()else{return;};
@@ -280,9 +288,10 @@ impl Workbench{
                     .child(native_components::graph_review_action("remote-dictation-reset",undo,
                         native_components::compact_action("remote-dictation-reset",tr(locale,"Undo"),undo)
                             .on_click(cx.listener(|view,_,window,cx|{
+                                let uses_codex=view.dictation_uses_codex();
                                 let state=&mut view.remote_dictation;
                                 if state.busy||state.credential_input.is_some()||state.confirm_remove{return;}
-                                for input in [&state.endpoint,&state.model,&state.codex_model]{
+                                for input in state.shown_fields(uses_codex){
                                     if !input.update(cx,|input,cx|input.form_action_ready(window,cx)){return;}
                                 }
                                 if let Some(config)=state.snapshot.as_ref().map(|s|s.config.clone()){state.reset(&config,cx);}

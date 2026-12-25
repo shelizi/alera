@@ -105,6 +105,8 @@ Bots and their schedules are kept by the Host and shared with Classic and paired
 
 Each running session shows as one icon below its worktree, with no limit: icons wrap onto further lines as the sidebar narrows. A badge marks working, waiting, blocked, interrupted and unread completed agents. Click an icon to open that session, hover it for the title and state, and use the chevron to open the detailed rows. **Projects → View Options → Show Agents As List** keeps one row per agent instead; that choice is saved with the GPUI sidebar layout.
 
+Each project keeps the open workspace, pinned workspaces and every workspace with a terminal in its main list, together with their parents. The rest fold into **Not Active**, and archived workspaces fold into **Archived**, as in Classic. Both start folded, keep their state until GPUI closes, and open while a sidebar search is active. Nothing folds until the first terminal list arrives. GPUI goes by the terminals the Runtime Host lists, so a tab saved only in the database, without a Host session, does not keep its workspace in the main list.
+
 The sidebar and the tab strip draw the agent as soon as it is known, before its first Hook. A tab created for an agent shows that agent from the start. An agent command typed into a plain terminal, such as `claude` or `codex`, is recognized from the processes running below the shell, usually within a few seconds, and the terminal icon returns when it exits unless a Hook still reports the agent. This identity is for icons only: state badges, notifications and agent controls still wait for the Hook. It needs a Runtime Host that sends `displayAgentType`; an older running Host keeps the previous behavior until it is restarted. An agent started inside an SSH session is not visible to the local process table.
 
 ## Host-backed Project Settings editing (S07/S08)
@@ -180,6 +182,10 @@ disarms any pending override-removal confirmation; stale async Host
 read responses cannot populate a different project's form. When the
 active Workspace itself changes, the Settings selection resets.
 Deleted/unknown project IDs never become Host mutation targets.
+
+## Terminal output pacing and redraws
+
+The Host stream reader wakes the Workbench as soon as output arrives. The first output after a pause and the echo of typed input are drawn on the next frame, and only a sustained stream is limited to **Settings → Terminal → Output Refresh FPS**. Output behind an Editor tab does not redraw the window, and an unfinished DEC 2026 screen update is held for at most 150 ms. Any animation redraws the whole Workbench, so new spinners must use `native_spinner`, which turns in ten steps per second from one shared timer. The isolated smoke suites `terminal-perf` and `terminal-latency` print redraw cost, processor use, echo latency, and flood time. Run them with a visible window, because a minimized window is not drawn.
 
 ## Native terminal scrollback (Windows / macOS / Linux)
 
