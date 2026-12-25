@@ -410,7 +410,7 @@ on the GPUI thread, which requires profiling before full-scale adoption.
 - Bounded, read-only file browsing with explicit root containment; no shell spawning.
 - Read-only UTF-8 file preview, limited to 256 KiB / 600 lines.
 - Editor text encodings: detected or chosen from the file bar (UTF-8, UTF-16, Big5, GBK, Shift JIS and others) and kept on save; a save that would lose characters is refused.
-- Markdown and Mermaid preview inside the editor tab: formulas, diagrams, local images, search, links to other documents (click shows the section, Ctrl/Cmd+click opens the file) and copying with formatting. Formatted HTML copy is Windows only; other systems copy plain text.
+- Markdown and Mermaid preview in its own tab, following unsaved edits: formulas, diagrams, local images, search, links to other documents (click shows the section, Ctrl/Cmd+click opens the file) and copying with formatting. Formatted HTML copy is Windows only; other systems copy plain text.
 - Opt-in native GPUI file editor with all-lines virtualized display,
   guarded disk saves, Unicode/IME input and local crash-recovery drafts
   (experimental, not production).
