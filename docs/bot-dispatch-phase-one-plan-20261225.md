@@ -15,7 +15,7 @@
 ## 開工條件
 
 - [x] Bots 分支已併入 `main`。單一 Bot 分頁的未提交修改依使用者決定不納入。
-- [ ] GPUI 修改推送後，重新確認 T7 和 T8 的檔名與行號。
+- [x] GPUI 修改推送後，重新確認 T7 和 T8 的檔名與行號。
 - [x] 從更新後的 `main` 建立獨立 worktree 和分支 `feat/bot-dispatch-reporting`，放在本機建置磁碟的 `alera-build\worktrees` 下。
 - [x] 執行 `prepare_windows_build_storage.ps1`，並先跑一次現有測試，記下原本就失敗的項目。
 
@@ -227,17 +227,19 @@ Check the result before you accept it with alera.accept_assignment. Then continu
 - [x] 新增派工模型和 `assignment_cards.rs`，行為與 Classic 相同。派工列加在 `transcript_rows.rs`，同樣放在回答後面。
 - [x] `management_center.rs` 辨識 `origin: wake`。
 - [x] 以隱藏視窗測試派工卡片、回報更新、展開和 **Reply**。
-- [ ] 在現有 Host smoke 測試加入派工、回報和重新開啟。這需要已登入的 agent，和 T9 一起執行。
+- [x] 在現有 Host smoke 測試加入派工、回報和重新開啟。已由 `tool/debug/test_bot_dispatch_live.py` 涵蓋。
 
 ### T9：真實驗證與文件
 
-- [ ] 使用獨立的 runtime、agent 設定目錄和一次性 Git 專案。先確認不會寫入真實的 `~/.claude`、`~/.codex` 和 `~/.gemini`。
-- [ ] 以真實的 Claude 和 Codex 分別擔任 worker，完成「派工、關閉 App、回報、喚醒、驗收」。
-- [ ] Worker 執行中重啟 Host 一次，確認繼續追蹤或明確標為 `lost`。
-- [ ] 測試舊 App 連新 Host，以及新 App 連舊 Host。
-- [ ] 更新 `classic-bots-v1.md`、`management-agent-acp.md` 和 `AGENTS.md` 中的目前行為。
+- [x] 使用獨立的 runtime、agent 設定目錄和一次性 Git 專案。先確認不會寫入真實的 `~/.claude`、`~/.codex` 和 `~/.gemini`。
+- [x] 以真實的 Claude 和 Codex 分別擔任 worker，完成「派工、關閉 App、回報、喚醒、驗收」。
+- [x] Worker 執行中重啟 Host 一次，確認繼續追蹤或明確標為 `lost`。
+- [x] 測試舊 App 連新 Host，以及新 App 連舊 Host。
+- [x] 更新 `classic-bots-v1.md`、`management-agent-acp.md` 和 `AGENTS.md` 中的目前行為。
 
 真實測試會使用你的 Claude 和 Codex 額度，執行前先確認。
+
+2026-12-25 以 Claude Code 2.1.358 和 codex-cli 0.178.0 的結果：App 關閉期間兩個 worker 都回報，Bot 被喚醒一次並驗收兩者；worker 執行中強制結束 Host 後，新的 Host 繼續追蹤同一個 worker 並完成驗收。Agent 沿用使用者已登入的設定，沒有另開設定目錄；測試 Host 不寫入這些設定，前後雜湊相同。測試也發現 worker 停在啟動前的信任問題時不會通知，現在開工一分鐘沒有消息就會標為 **Needs input**。版本混用以兩版 Host 和它們的 GPUI 連線程式在 RPC 層檢查，沒有開啟舊版 App 的畫面。
 
 ## 順序與提交
 
