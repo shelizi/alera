@@ -263,7 +263,7 @@ impl ServerActor {
                 && project.is_none_or(|project| item.project_id == project)
                 && can_be_told(item)
         }));
-        found.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        found.sort_by_key(|item| std::cmp::Reverse(item.created_at));
         Ok(found
             .iter()
             .map(|item| {

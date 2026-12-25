@@ -1,7 +1,7 @@
 use super::bot_worker_dispatch_tests::Fixture;
 use super::bot_worker_tracking_tests::{hook, working};
 use super::room_delivery::ROOM_GENERATION;
-use alera_core::runtime::{BotAssignmentEvent, ManagementStoredEvent, RoomDelivery};
+use alera_core::runtime::{ManagementStoredEvent, RoomDelivery};
 use chrono::Utc;
 use serde_json::{json, Value};
 
@@ -362,7 +362,7 @@ async fn a_person_starts_a_worker_that_reports_to_the_room_only() {
 
     let store = fixture.actor.runtime_store.clone();
     let work = message["target"]["id"].as_str().unwrap();
-    let report = BotAssignmentEvent::Reported {
+    let report = alera_core::runtime::BotAssignmentEvent::Reported {
         report: Some("Fixed".into()),
     };
     store
