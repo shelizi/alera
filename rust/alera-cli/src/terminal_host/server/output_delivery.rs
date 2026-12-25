@@ -7,6 +7,7 @@
 //! client, so neither costs a replay of the whole scrollback.
 
 use super::*;
+use crate::terminal_host::client_budget::RELAY_RAW_SNAPSHOT_BYTES;
 
 impl ServerActor {
     pub(super) fn flush_output_batch(&mut self, session_id: &str) {
@@ -125,7 +126,12 @@ impl ServerActor {
                 _ => None,
             }
         });
-        let Some(data) = missed else {
+        let is_relay = self
+            .clients
+            .get(&client_id)
+            .is_some_and(|client| client.relay_client_id.is_some());
+        let Some(data) = missed.filter(|data| !is_relay || data.len() <= RELAY_RAW_SNAPSHOT_BYTES)
+        else {
             return self.resend_output_snapshot(session_id, client_id);
         };
         let accepted = data.is_empty()
@@ -147,8 +153,21 @@ impl ServerActor {
         json!({ "delta": true, "resumed": accepted })
     }
 
+    /// How much raw history one reply may carry to this client. A Relay peer
+    /// whose reply exceeds one message is disconnected, and would then ask for
+    /// the same oversized snapshot on every reconnect.
+    pub(super) fn raw_snapshot_bytes(&self, client_id: u64) -> usize {
+        let configured = self.config.restore_snapshot_bytes as usize;
+        match self.clients.get(&client_id) {
+            Some(client) if client.relay_client_id.is_some() => {
+                configured.min(RELAY_RAW_SNAPSHOT_BYTES)
+            }
+            _ => configured,
+        }
+    }
+
     fn resend_output_snapshot(&mut self, session_id: &str, client_id: u64) -> Value {
-        let restore_bytes = self.config.restore_snapshot_bytes as usize;
+        let restore_bytes = self.raw_snapshot_bytes(client_id);
         let Some(session) = self.sessions.get_mut(session_id) else {
             return json!({});
         };

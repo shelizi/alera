@@ -307,6 +307,7 @@ impl ServerActor {
                 }
             }
         }
+        let raw_bytes = self.raw_snapshot_bytes(client_id);
         let session = self.sessions.get_mut(session_id).expect("live PTY checked");
         session.release_portable_history(client_id,view_lease_id,false);
         session.attach(client_id);
@@ -332,9 +333,9 @@ impl ServerActor {
             }
         }
         Ok(if snapshot_prefix.is_some() {
-            session.attachment_payload_with_snapshot_prefix(restore_bytes, snapshot_prefix)
+            session.attachment_payload_with_snapshot_prefix(raw_bytes, snapshot_prefix)
         } else {
-            session.attachment_payload(false, restore_bytes)
+            session.attachment_payload(false, raw_bytes)
         })
     }
 
@@ -456,7 +457,7 @@ impl ServerActor {
         self.note_terminal_human_takeover(client_id, &tab_id).await;
 
         let max_bytes = self.config.scrollback_bytes as usize;
-        let restore_bytes = self.config.restore_snapshot_bytes as usize;
+        let restore_bytes = self.raw_snapshot_bytes(client_id);
 
         // Live session: attach only. Dead session: remint with the same handle so
         // ALERA_TERMINAL_HANDLE / orchestration dispatch targets stay valid.
@@ -625,7 +626,7 @@ impl ServerActor {
         .await;
         self.flush_all_output(&session_id);
         let max_bytes = self.config.scrollback_bytes as usize;
-        let restore_bytes = self.config.restore_snapshot_bytes as usize;
+        let restore_bytes = self.raw_snapshot_bytes(client_id);
         let (initial_scrollback, initial_output_stream_bytes) = self
             .take_terminal_restart_state(&session_id, &workspace_id, &tab_id, max_bytes)
             .await;

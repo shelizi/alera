@@ -4,6 +4,9 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 pub const RELAY_PEER_BYTES: usize = 4 * 1024 * 1024;
 pub const RELAY_RUNTIME_BYTES: usize = 32 * 1024 * 1024;
+/// Raw terminal bytes that still fit one encrypted Relay message, which is
+/// limited to 1 MiB, once they are base64 inside a JSON reply.
+pub const RELAY_RAW_SNAPSHOT_BYTES: usize = 512 * 1024;
 
 #[derive(Clone, Debug)]
 pub struct ClientBudget {

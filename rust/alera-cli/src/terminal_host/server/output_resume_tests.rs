@@ -294,6 +294,40 @@ async fn a_snapshot_resend_is_capped_to_the_configured_restore_budget() {
 }
 
 #[tokio::test]
+async fn a_relay_snapshot_fits_one_message_and_a_local_one_is_not_reduced() {
+    use crate::terminal_host::client_budget::{ClientBudget, RELAY_RUNTIME_BYTES};
+    use crate::terminal_host::relay_wire;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, _terminal_rx) = ClientHandle::test_terminal_channels();
+    let mut actor = actor_with_client(&dir, handle, 10_000_000).await;
+    let history = "0123456789abcdef\r\n".repeat(200_000);
+    let session = actor.sessions.get_mut("s1").unwrap();
+    session.append_output(history.as_bytes());
+
+    let local = actor.sessions["s1"].attachment_payload(false, actor.raw_snapshot_bytes(2));
+    assert_eq!(
+        decode_bytes(local.get("snapshotBase64")).unwrap().len(),
+        history.len()
+    );
+
+    actor.clients.get_mut(&2).unwrap().relay_client_id = Some("browser".into());
+    let attached = actor.sessions["s1"].attachment_payload(false, actor.raw_snapshot_bytes(2));
+    // The gap since cursor 0 is as large as the history, so it is replaced too.
+    let resumed = actor.resume_output_for_client("s1", 2);
+    assert_eq!(resumed["delta"], false);
+    for payload in [attached, resumed] {
+        let snapshot = decode_bytes(payload.get("snapshotBase64")).unwrap();
+        assert!(history.as_bytes().ends_with(&snapshot));
+        assert!(relay_wire::fragment(&serde_json::to_vec(&payload).unwrap()).is_ok());
+        let runtime = std::sync::Arc::new(tokio::sync::Semaphore::new(RELAY_RUNTIME_BYTES));
+        assert!(ClientBudget::new(runtime)
+            .reserve(ClientFrame::Json(payload))
+            .is_ok());
+    }
+}
+
+#[tokio::test]
 async fn detaching_forgets_the_delivery_cursor() {
     let dir = tempfile::tempdir().unwrap();
     let (handle, _terminal_rx) = ClientHandle::test_terminal_channels();
