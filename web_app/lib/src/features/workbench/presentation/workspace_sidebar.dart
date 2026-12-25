@@ -68,7 +68,7 @@ class const WorkspaceSidebar({
             title: 'Archive ${workspace.name}?',
             message:
                 'Its files and branch are kept. '
-                'Restore it from the desktop app.',
+                'Restore it from the desktop or mobile app.',
             action: 'Archive',
           );
           if (!confirmed) return;

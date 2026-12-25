@@ -30,7 +30,7 @@ The script prints the address, a generated password and the command that approve
 - Search, read and edit text files. A save is refused when the file changed on the Host, until you choose to overwrite it. Line breaks and a byte order mark are kept.
 - Create, rename and delete files and folders. Unsaved edits follow a rename. Deleted items can be restored from Recently Deleted.
 - Stage, unstage, discard, commit, fetch, pull and push. A commit is refused when other files were staged in the meantime.
-- Create, rename and archive workspaces. Restoring an archived one needs the desktop app.
+- Create, rename and archive workspaces. Restoring an archived one needs the desktop or mobile app.
 - Changes made on the Host appear on their own.
 
 ## Managing devices
