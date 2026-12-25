@@ -206,6 +206,40 @@ async fn forget_failures(
     Ok(())
 }
 
+async fn refuse_dispatch(
+    connection: &mut SqliteConnection,
+    bot: &str,
+    workspace: &str,
+) -> Result<()> {
+    if dispatch_state(connection, bot)
+        .await?
+        .paused_reason
+        .is_some()
+    {
+        bail!(BOT_WORK_PAUSED);
+    }
+    let active: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT COUNT(*) FROM botAssignments WHERE botId=? AND state IN {ACTIVE}"
+    )))
+    .bind(bot)
+    .fetch_one(&mut *connection)
+    .await?;
+    if active >= MAX_ACTIVE_BOT_ASSIGNMENTS as i64 {
+        bail!(BOT_ASSIGNMENT_LIMIT);
+    }
+    // Another Bot's worker would edit the same files just as well.
+    let busy: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT COUNT(*) FROM botAssignments WHERE workspaceId=? AND state IN {ACTIVE}"
+    )))
+    .bind(workspace)
+    .fetch_one(connection)
+    .await?;
+    if busy > 0 {
+        bail!(BOT_WORKTREE_BUSY);
+    }
+    Ok(())
+}
+
 /// Work that holds a slot, or whose wake has not been sent, always stays.
 async fn prune(connection: &mut SqliteConnection, bot: &str, now: DateTime<Utc>) -> Result<()> {
     let removable = format!(
@@ -257,6 +291,13 @@ pub(super) async fn forget_bots(
 }
 
 impl RuntimeStore {
+    /// Whether a worker could start now, so a Bot hears about a limit before
+    /// anyone reviews its proposal. `create_bot_assignment` checks again.
+    pub async fn check_bot_dispatch(&self, bot: &str, workspace: &str) -> Result<()> {
+        let mut connection = self.pool().acquire().await?;
+        refuse_dispatch(&mut connection, bot, workspace).await
+    }
+
     /// Must commit before the worker starts. The limits are checked in the
     /// same transaction, so two approvals cannot both take the last slot.
     pub async fn create_bot_assignment(
@@ -279,32 +320,7 @@ impl RuntimeStore {
         {
             bail!("Bot not found");
         }
-        if dispatch_state(&mut tx, &new.bot_id)
-            .await?
-            .paused_reason
-            .is_some()
-        {
-            bail!(BOT_WORK_PAUSED);
-        }
-        let active: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT COUNT(*) FROM botAssignments WHERE botId=? AND state IN {ACTIVE}"
-        )))
-        .bind(&new.bot_id)
-        .fetch_one(&mut *tx)
-        .await?;
-        if active >= MAX_ACTIVE_BOT_ASSIGNMENTS as i64 {
-            bail!(BOT_ASSIGNMENT_LIMIT);
-        }
-        // Another Bot's worker would edit the same files just as well.
-        let busy: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT COUNT(*) FROM botAssignments WHERE workspaceId=? AND state IN {ACTIVE}"
-        )))
-        .bind(&new.workspace_id)
-        .fetch_one(&mut *tx)
-        .await?;
-        if busy > 0 {
-            bail!(BOT_WORKTREE_BUSY);
-        }
+        refuse_dispatch(&mut tx, &new.bot_id, &new.workspace_id).await?;
         prune(&mut tx, &new.bot_id, now).await?;
         let at = format_timestamp(now);
         sqlx::query("INSERT INTO botAssignments(id,botId,chatId,title,task,projectId,workspaceId,workspaceInstanceId,workspaceName,profileId,profileName,agentType,state,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'preparing',?,?)")

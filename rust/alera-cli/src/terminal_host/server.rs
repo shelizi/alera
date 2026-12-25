@@ -157,6 +157,9 @@ mod management_session_requests;
 mod management_bot_requests;
 mod management_branch_requests;
 mod management_action_requests;
+mod bot_worker_dispatch;
+#[cfg(test)]
+mod bot_worker_dispatch_tests;
 mod management_mcp_requests;
 #[cfg(test)]
 mod mcp_cross_project_navigation_tests;

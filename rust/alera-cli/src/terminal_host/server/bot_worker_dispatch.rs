@@ -1,0 +1,246 @@
+//! Starts the workers a management Agent hands tasks to. A worker of a Bot is
+//! recorded before it starts, so its Bot can be told about it later. Other
+//! management chats start workers without a record.
+use super::management_action_requests::{action_error, failed, uncertain};
+use super::ServerActor;
+use crate::management_actions::{ManagementAction, Outcome, WorkerTarget};
+use crate::terminal_host::host_error::{HostError, HostResult};
+use alera_core::agent_descriptor::{agent_descriptor, AgentHookStrategy};
+use alera_core::runtime::{
+    BotAssignmentEvent, NewBotAssignment, BOT_ASSIGNMENT_LIMIT, BOT_WORKTREE_BUSY, BOT_WORK_PAUSED,
+    MAX_ACTIVE_BOT_ASSIGNMENTS,
+};
+use chrono::Utc;
+use serde_json::{json, Value};
+use std::collections::HashSet;
+
+/// What a Bot is told when its worker may not start.
+fn refusal(error: &anyhow::Error) -> String {
+    match error.to_string().as_str() {
+        BOT_ASSIGNMENT_LIMIT => format!(
+            "This Bot already has {MAX_ACTIVE_BOT_ASSIGNMENTS} workers. Wait until one of them reports."
+        ),
+        BOT_WORK_PAUSED => {
+            "This Bot is paused after several workers failed in a row. The user must resume it."
+                .into()
+        }
+        BOT_WORKTREE_BUSY => {
+            "Another worker is active in this workspace. Choose another one or wait.".into()
+        }
+        _ => "The assignment could not be recorded, so no worker was started.".into(),
+    }
+}
+
+impl ServerActor {
+    async fn bot_of_chat(&self, chat: Option<&str>) -> HostResult<Option<String>> {
+        let Some(chat) = chat else { return Ok(None) };
+        Ok(self
+            .bots()
+            .await?
+            .bots
+            .into_iter()
+            .find(|bot| bot.session_ids.iter().any(|id| id == chat))
+            .map(|bot| bot.id))
+    }
+
+    pub(super) async fn propose_worker(
+        &mut self,
+        generation: &str,
+        workspace_id: &str,
+        profile_id: String,
+        title: Option<String>,
+        text: String,
+    ) -> HostResult<Value> {
+        let workspace = self.management_workspace_target(workspace_id).await?;
+        let profile = self
+            .runtime_store
+            .find_agent_profile(&profile_id)
+            .await
+            .map_err(|_| HostError::state("Agent profile unavailable."))?
+            .ok_or_else(|| HostError::state("Configured Agent profile not found."))?;
+        let chat = self
+            .management_agent
+            .mcp_session_owner(generation)
+            .map_err(action_error)?;
+        if let Some(bot) = self.bot_of_chat(chat.as_deref()).await? {
+            self.runtime_store
+                .check_bot_dispatch(&bot, workspace_id)
+                .await
+                .map_err(|error| HostError::state(refusal(&error)))?;
+        }
+        let target = WorkerTarget {
+            workspace,
+            provider: profile.agent_type,
+            profile_id,
+            profile_revision: profile.revision,
+            profile_name: profile.name,
+        };
+        self.management_agent
+            .propose_action(
+                generation,
+                ManagementAction::StartWorker {
+                    target,
+                    title,
+                    text,
+                },
+            )
+            .map_err(action_error)
+    }
+
+    pub(super) async fn start_management_worker(
+        &mut self,
+        client_id: u64,
+        chat: Option<&str>,
+        id: &str,
+        target: &WorkerTarget,
+        title: Option<String>,
+        text: String,
+    ) -> Outcome {
+        let workspace = &target.workspace;
+        if !self.management_workspace_still_matches(workspace).await
+            || !self
+                .mutation_queue
+                .permits_workspace_execution(&self.runtime_store, &workspace.workspace_id, None)
+                .await
+        {
+            return failed("Workspace changed or is currently being mutated.");
+        }
+        let profile = self
+            .runtime_store
+            .find_agent_profile(&target.profile_id)
+            .await
+            .ok()
+            .flatten();
+        if !profile.is_some_and(|profile| profile.revision == target.profile_revision) {
+            return failed("Agent profile changed since review; request a new proposal.");
+        }
+        let bot = match self.bot_of_chat(chat).await {
+            Ok(bot) => bot,
+            Err(_) => return failed("The Bots are unavailable, so no worker was started."),
+        };
+        // The action ID makes the launch idempotent.
+        let request = json!({"workspaceId":workspace.workspace_id,"profileId":target.profile_id,
+            "prompt":text,"clientMutationId":id});
+        let (Some(bot), Some(chat)) = (bot, chat) else {
+            return match self.launch_agent_profile(Some(client_id), &request).await {
+                Ok(result) => self.started_worker(&workspace.workspace_id, &result),
+                Err(_) => uncertain("Agent launch did not return a verified receipt; inspect the workspace before retrying."),
+            };
+        };
+        let new = NewBotAssignment {
+            id: id.to_owned(),
+            bot_id: bot,
+            chat_id: chat.to_owned(),
+            title,
+            task: text,
+            project_id: workspace.project_id.clone(),
+            workspace_id: workspace.workspace_id.clone(),
+            workspace_instance_id: workspace.instance_id.clone(),
+            workspace_name: workspace.name.clone(),
+            profile_id: target.profile_id.clone(),
+            profile_name: target.profile_name.clone(),
+            agent_type: target.provider.clone(),
+        };
+        if let Err(error) = self
+            .runtime_store
+            .create_bot_assignment(new, Utc::now())
+            .await
+        {
+            return failed(&refusal(&error));
+        }
+        let before = self.workspace_tab_ids(&workspace.workspace_id).await;
+        let mut outcome = match self.launch_agent_profile(Some(client_id), &request).await {
+            Ok(result) => self.started_worker(&workspace.workspace_id, &result),
+            // A launch stores its tab before the Agent starts and removes it
+            // when that fails. Without a new tab there is no Agent either.
+            Err(error) => {
+                let after = self.workspace_tab_ids(&workspace.workspace_id).await;
+                if before
+                    .zip(after)
+                    .is_some_and(|(before, after)| after.is_subset(&before))
+                {
+                    tracing::warn!("a worker did not start: {error}");
+                    failed("The Agent could not start. No Terminal was left behind.")
+                } else {
+                    uncertain("Agent launch did not return a verified receipt; inspect the workspace before retrying.")
+                }
+            }
+        };
+        let message = |receipt: &Value| receipt["message"].as_str().unwrap_or("Unknown").to_owned();
+        let event = match &outcome {
+            Outcome::Applied(receipt) => match self.started_event(receipt) {
+                Some(event) => event,
+                None => BotAssignmentEvent::Uncertain {
+                    error: "The Terminal closed while the Agent started.".into(),
+                },
+            },
+            Outcome::Failed(receipt) => BotAssignmentEvent::Failed {
+                error: message(receipt),
+            },
+            Outcome::Uncertain(receipt) => BotAssignmentEvent::Uncertain {
+                error: message(receipt),
+            },
+            // A worker launch never waits for a Terminal write.
+            Outcome::Queued(_) | Outcome::Delivered(_) => return outcome,
+        };
+        if let Err(error) = self
+            .runtime_store
+            .advance_bot_assignment(id, event, Utc::now())
+            .await
+        {
+            // It stays in preparation, which the next Host start resolves.
+            tracing::warn!("a worker start was not recorded: {error}");
+        }
+        let reports = self.reports_automatically(&target.provider).await;
+        if let Outcome::Applied(receipt) | Outcome::Failed(receipt) | Outcome::Uncertain(receipt) =
+            &mut outcome
+        {
+            receipt["assignmentId"] = json!(id);
+            receipt["reportsAutomatically"] = json!(reports);
+            if !reports {
+                receipt["reportNote"] = json!("Status Hooks are off for this Agent, so its progress is not recorded. Read its Terminal to follow it.");
+            }
+        }
+        outcome
+    }
+
+    fn started_worker(&self, workspace: &str, result: &Value) -> Outcome {
+        match self.management_terminal_receipt(workspace, result, false) {
+            Outcome::Applied(mut receipt) => {
+                receipt["kind"] = json!("workerStarted");
+                receipt["initialPromptSent"] = json!(true);
+                receipt["note"] = json!("The Agent is starting with the task. Follow its Terminal; this does not mean the task is complete.");
+                Outcome::Applied(receipt)
+            }
+            other => other,
+        }
+    }
+
+    fn started_event(&self, receipt: &Value) -> Option<BotAssignmentEvent> {
+        let session = self.sessions.get(receipt["sessionId"].as_str()?)?;
+        Some(BotAssignmentEvent::Started {
+            tab_id: session.tab_id.clone(),
+            session_id: session.id.clone(),
+            session_instance: session.instance_id(),
+        })
+    }
+
+    async fn workspace_tab_ids(&self, workspace: &str) -> Option<HashSet<String>> {
+        let tabs = self
+            .runtime_store
+            .list_workspace_tabs(workspace)
+            .await
+            .ok()?;
+        Some(tabs.into_iter().map(|tab| tab.id).collect())
+    }
+
+    /// Whether the Agent tells Alera when it finishes a turn.
+    async fn reports_automatically(&self, agent: &str) -> bool {
+        agent_descriptor(agent).is_some_and(|agent| agent.hook_strategy != AgentHookStrategy::None)
+            && self
+                .runtime_store
+                .agent_status_hook_settings()
+                .await
+                .is_ok_and(|settings| settings.is_enabled(agent))
+    }
+}

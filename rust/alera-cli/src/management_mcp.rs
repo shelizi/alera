@@ -187,6 +187,7 @@ pub(crate) enum ExtraRequest {
     StartWorker {
         workspace_id: String,
         profile_id: String,
+        title: Option<String>,
         text: String,
     },
     ResumeSession {
@@ -227,8 +228,8 @@ fn extra_catalog() -> Vec<Value> {
                 "required":["path","value"],"additionalProperties":false}}}),&["changes"],false),
         schema("alera.propose_open_terminal","Open a real Terminal in the exact active registered workspace using Host shell defaults. No command execution. Direct mode applies automatically; manual mode returns a pending proposal.",
             json!({"workspaceId":string()}),&["workspaceId"],false),
-        schema("alera.propose_worker","Hand one task to a new Agent of a configured profile in the exact active registered workspace. It opens in its own Terminal tab and starts with exactly this text, so include everything it needs. Direct mode applies automatically; manual mode returns a pending proposal. The receipt has the tab and session to follow with alera.read_terminal_output; it never means the task is complete.",
-            json!({"workspaceId":string(),"profileId":string(),"text":{"type":"string","minLength":1,"maxLength":4096}}),
+        schema("alera.propose_worker","Hand one task to a new Agent of a configured profile in the exact active registered workspace. The optional title names the task for the user in a few words. It opens in its own Terminal tab and starts with exactly this text, so include everything it needs. Direct mode applies automatically; manual mode returns a pending proposal. The receipt has the tab and session to follow with alera.read_terminal_output; it never means the task is complete.",
+            json!({"workspaceId":string(),"profileId":string(),"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096}}),
             &["workspaceId","profileId","text"],false),
         schema("alera.propose_agent_message","Send an exact text instruction to a verified idle Agent conversation in a running Terminal. Direct mode applies automatically; manual mode returns a pending proposal. No raw shell input, automatic retries or answering approval prompts. A delivered receipt only means the PTY write completed, not Agent task completion.",
             json!({"workspaceId":string(),"tabId":string(),"handle":string(),"text":{"type":"string","minLength":1,"maxLength":4096}}),
@@ -267,7 +268,7 @@ impl ExtraRequest {
             "alera.propose_settings" => &["changes"],
             "alera.propose_open_terminal" => &["workspaceId"],
             "alera.propose_agent_message" => &["workspaceId", "tabId", "handle", "text"],
-            "alera.propose_worker" => &["workspaceId", "profileId", "text"],
+            "alera.propose_worker" => &["workspaceId", "profileId", "title", "text"],
             "alera.propose_terminal_input" => &["workspaceId", "tabId", "handle", "mode", "text"],
             "alera.read_terminal_output" => &["workspaceId", "tabId", "handle", "cursor", "maxBytes"],
             "alera.propose_resume_session" => &[
@@ -398,6 +399,21 @@ impl ExtraRequest {
                     return Ok(Self::StartWorker {
                         workspace_id: required("workspaceId")?,
                         profile_id: required("profileId")?,
+                        title: match args.get("title") {
+                            None => None,
+                            Some(title) => Some(
+                                title
+                                    .as_str()
+                                    .map(str::trim)
+                                    .filter(|title| {
+                                        !title.is_empty()
+                                            && title.chars().count() <= 80
+                                            && !title.chars().any(char::is_control)
+                                    })
+                                    .ok_or("Expected a title of 1-80 characters on one line")?
+                                    .to_owned(),
+                            ),
+                        },
                         text,
                     });
                 }
@@ -853,7 +869,13 @@ mod tests {
             ExtraRequest::parse("alera.propose_worker",&json!({"workspaceId":"w","profileId":"p","text":"Fix CI"})),
             Ok(ExtraRequest::StartWorker { ref text, .. }) if text == "Fix CI"
         ));
-        for bad in [json!({"workspaceId":"w","profileId":"p"}),json!({"workspaceId":"w","profileId":"p","text":"x","command":"rm"})] {
+        assert!(matches!(
+            ExtraRequest::parse("alera.propose_worker",&json!({"workspaceId":"w","profileId":"p","title":" CI ","text":"Fix CI"})),
+            Ok(ExtraRequest::StartWorker { title: Some(ref title), .. }) if title == "CI"
+        ));
+        for bad in [json!({"workspaceId":"w","profileId":"p"}),json!({"workspaceId":"w","profileId":"p","text":"x","command":"rm"}),
+            json!({"workspaceId":"w","profileId":"p","text":"x","title":""}),json!({"workspaceId":"w","profileId":"p","text":"x","title":"a\nb"}),
+            json!({"workspaceId":"w","profileId":"p","text":"x","title":"a".repeat(81)})] {
             assert!(ExtraRequest::parse("alera.propose_worker", &bad).is_err());
         }
         assert!(InventoryQuery::parse(InventoryKind::Projects, &json!({"command":"dir"})).is_err());
