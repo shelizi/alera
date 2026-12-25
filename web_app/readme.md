@@ -24,6 +24,10 @@ node tool/local_stack.mjs start <alera-cloud> <alera> <new-empty-dir>
 
 The script prints the address, a generated password and the command that approves a browser. Stop it with Ctrl+C or the printed stop command, which signs the Host out and removes its credential from the system keyring.
 
+## Deploy
+
+The private cloud's own proxy can serve `build/web` over HTTPS from the same origin as the API. It is an opt-in Compose file, described under "Browser client" in `cloud/deploy/private/README.md`. `node tool/check_gateway.mjs <caddy>` checks the real gateway configuration on loopback, without containers.
+
 ## What it can do
 
 - Open terminals and start the Agents installed on the Host. The sidebar shows what each Agent is doing.
@@ -46,7 +50,7 @@ An approved browser can approve, rename, turn off and remove the devices of its 
 - The browser generates the device key itself (X25519 in WebCrypto) and keeps it in IndexedDB without ever revealing it. Script on the same origin could use the key while the page is open, but not copy it: tokens taken from session storage do not open a Host elsewhere. This needs HTTPS or loopback and Chrome 133, Firefox 130, Safari 17 or later. Clearing the site data makes a new device that needs approval.
 - Someone who only knows the password can sign in as a new device, which reaches nothing until it is approved: no Hosts, no device list and no synchronized configuration. There is no other second factor, and an approved browser needs only the password. Keep the server behind a VPN or an IP allowlist.
 - Configure the TLS proxy not to log `Sec-WebSocket-Protocol`. Private grants are single use and expire after 120 seconds.
-- `tool/serve_web.mjs` is for loopback only. A deployment serves `build/web` and proxies `/v1` from the same HTTPS origin, with the same security headers.
+- `tool/serve_web.mjs` is for loopback only. See Deploy for a real server.
 
 ## Known gaps
 

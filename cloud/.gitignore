@@ -2,6 +2,7 @@
 .env.private
 .env.private.local
 private-secrets/
+private-web/
 private-backups/
 private-postgres-backups/
 *.dump
