@@ -190,6 +190,11 @@ impl ServerActor {
         }
         self.notice_bot_work(&bot);
         let reports = self.reports_automatically(&target.provider).await;
+        if reports && matches!(outcome, Outcome::Applied(_)) {
+            if let Err(error) = self.expect_bot_worker(id, Utc::now()).await {
+                tracing::warn!("a new worker is not watched: {error}");
+            }
+        }
         if let Outcome::Applied(receipt) | Outcome::Failed(receipt) | Outcome::Uncertain(receipt) =
             &mut outcome
         {

@@ -62,14 +62,7 @@ impl ServerActor {
             AgentPresenceState::Working => BotAssignmentEvent::Resumed,
             AgentPresenceState::Waiting | AgentPresenceState::Blocked => {
                 if item.state == State::Running && item.waiting_since.is_none() {
-                    store
-                        .set_bot_assignment_waiting(&item.id, Some(now))
-                        .await?;
-                    let (inbox, id) = (self.inbox.clone(), item.id);
-                    tokio::spawn(async move {
-                        tokio::time::sleep(ASK_AFTER).await;
-                        let _ = inbox.send(ServerCommand::BotWorkerStillWaiting(id));
-                    });
+                    self.expect_bot_worker(&item.id, now).await?;
                 }
                 return Ok(());
             }
@@ -85,6 +78,25 @@ impl ServerActor {
         store.advance_bot_assignment(&item.id, event, now).await?;
         self.notice_bot_work(&item.bot_id);
         Ok(())
+    }
+
+    /// Counts the worker as waiting until its Agent says that it works. A new
+    /// worker starts like this, because a question before the first turn, such
+    /// as whether to trust the folder, reaches no Hook.
+    pub(super) async fn expect_bot_worker(&self, id: &str, now: DateTime<Utc>) -> Result<()> {
+        self.runtime_store
+            .set_bot_assignment_waiting(id, Some(now))
+            .await?;
+        self.check_waiting_bot_worker(id.to_owned());
+        Ok(())
+    }
+
+    pub(super) fn check_waiting_bot_worker(&self, id: String) {
+        let inbox = self.inbox.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(ASK_AFTER).await;
+            let _ = inbox.send(ServerCommand::BotWorkerStillWaiting(id));
+        });
     }
 
     pub(super) async fn handle_bot_worker_still_waiting(&self, id: &str, now: DateTime<Utc>) {

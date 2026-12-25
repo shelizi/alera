@@ -164,6 +164,32 @@ async fn another_conversation_in_the_terminal_is_not_this_work() {
 }
 
 #[tokio::test]
+async fn a_worker_that_never_begins_needs_input() {
+    let native = uuid::Uuid::new_v4().to_string();
+    let mut fixture = working("claude").await;
+    let start = Utc::now();
+    let actor = &fixture.actor;
+    actor.expect_bot_worker(WORKER, start).await.unwrap();
+    let later = start + Duration::seconds(61);
+    actor.handle_bot_worker_still_waiting(WORKER, later).await;
+    assert_eq!(item(&fixture).await.state, State::NeedsInput);
+    assert_eq!(wakes(&fixture).await, 1);
+    // The user answers the question before the first turn.
+    hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
+    assert_eq!(item(&fixture).await.state, State::Running);
+
+    let mut fixture = working("claude").await;
+    let start = Utc::now();
+    let actor = &fixture.actor;
+    actor.expect_bot_worker(WORKER, start).await.unwrap();
+    hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
+    let later = start + Duration::seconds(61);
+    let actor = &fixture.actor;
+    actor.handle_bot_worker_still_waiting(WORKER, later).await;
+    assert_eq!(item(&fixture).await.state, State::Running);
+}
+
+#[tokio::test]
 async fn only_a_long_wait_needs_input() {
     let native = uuid::Uuid::new_v4().to_string();
     let mut fixture = working("claude").await;

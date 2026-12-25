@@ -38,6 +38,9 @@ fn section(update: &Update) -> String {
     let item = &update.assignment;
     let status = match update.cause {
         BotWakeCause::Reported => "reported",
+        BotWakeCause::NeedsInput if item.conversation_id.is_none() => {
+            "nothing heard since it started; its Terminal may show a question that only the user can answer"
+        }
         BotWakeCause::NeedsInput => "waiting for an answer in its Terminal",
         BotWakeCause::Failed => "could not start",
         BotWakeCause::Lost => "its Terminal closed before it reported",

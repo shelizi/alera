@@ -291,6 +291,9 @@ impl ServerActor {
                 store
                     .rebind_bot_assignment(&item.id, session.instance_id())
                     .await?;
+                if item.state == State::Running && item.waiting_since.is_some() {
+                    self.check_waiting_bot_worker(item.id);
+                }
                 continue;
             }
             let event = match item.state {
