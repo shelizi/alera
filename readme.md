@@ -91,7 +91,7 @@ Group workspaces by project, keep a flat list, or organize them into custom **Se
 
 Every workspace is a worktree. Less branch juggling, fewer "wait, what was I working on?" moments. Switching contexts is instant, and your agents never collide on the same files.
 
-Worktrees created outside Alera (from the Git CLI or another tool) are detected and imported as workspaces automatically, and branch or path changes stay in sync. Idle workspaces can be put to sleep to release their terminals, and workspaces with no open tabs, no running agent, and no activity for 30 days (configurable, or off) are archived into a per-project **Archived** section. Pinned and default workspaces are never archived.
+Worktrees created outside Alera (from the Git CLI or another tool) are detected and imported as workspaces automatically, and branch or path changes stay in sync. The open workspace and any workspace with a terminal stay in the expanded list. Other workspaces fold into a per-project **Not Active** section, and workspaces with no open tabs, no running agent, and no activity for 30 days (configurable, or off) move into a per-project **Archived** section. Pinned and default workspaces are never archived.
 
 ### 🤖 Multi-agent terminals
 

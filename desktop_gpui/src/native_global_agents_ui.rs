@@ -343,6 +343,7 @@ mod exact_history_resume_retry_tests {
             agent_updated_at: None,
             agent_context: None,
             builtin_mcp_status: None,
+            display_agent_type: None,
         };
         assert!(verified_running_history_session(
             &[live.clone()],
@@ -619,6 +620,7 @@ mod gpui_dashboard_parity_tests {
             agent_updated_at: Some(updated.into()),
             agent_context: None,
             builtin_mcp_status: None,
+            display_agent_type: None,
         }
     }
 
@@ -1662,9 +1664,23 @@ impl Workbench {
         handle: String,
         workspace_id: String,
         tab_id: String,
-        agent_type: String,
         cx: &mut Context<Self>,
     ) {
+        // The row may be branded before any Hook reports. Navigation still
+        // follows the Hook identity, and an unreported Agent opens as the
+        // plain Terminal the Host knows it to be.
+        let agent_type = self
+            .terminals
+            .sessions
+            .iter()
+            .find(|session| {
+                session.running
+                    && session.handle == handle
+                    && session.workspace_id == workspace_id
+                    && session.tab_id == tab_id
+            })
+            .and_then(|session| session.agent_type.clone())
+            .unwrap_or_else(|| "terminal".into());
         let target = AgentNavigationTarget {
             session_id: handle,
             workspace_id,

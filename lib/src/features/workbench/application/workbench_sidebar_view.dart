@@ -101,6 +101,10 @@ class WorkbenchSidebarViewCache {
         identical(a.section, b.section) &&
             a.workspaceCount == b.workspaceCount &&
             a.collapsed == b.collapsed,
+      (WorkbenchInactiveHeaderRow a, WorkbenchInactiveHeaderRow b) =>
+        a.scopeId == b.scopeId &&
+            a.workspaceCount == b.workspaceCount &&
+            a.indent == b.indent,
       (WorkbenchArchivedHeaderRow a, WorkbenchArchivedHeaderRow b) =>
         a.scopeId == b.scopeId &&
             a.workspaceCount == b.workspaceCount &&

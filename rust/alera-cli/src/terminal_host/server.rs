@@ -52,6 +52,7 @@ mod agent_history_resume;
 mod agent_history_transcript;
 mod agent_hook_events;
 mod agent_hook_settings;
+mod agent_identity_probe;
 mod agent_profile_catalog_requests;
 mod agent_profile_launch_requests;
 mod agent_prompt_composition;
@@ -390,6 +391,7 @@ struct ServerActor {
     pending_drift_probes: HashSet<String>,
     coordinators: HashMap<String, CoordinatorHandle>,
     resources: ResourceMonitorState,
+    agent_identity_probe: agent_identity_probe::AgentIdentityProbe,
     terminal_pulses: terminal_pulse::TerminalPulseManager,
     codex: Option<codex_app_server::CodexAppServer>,
     codex_starting: Option<codex_server_startup::CodexServerStartup>,
@@ -751,6 +753,10 @@ impl ServerActor {
             ServerCommand::ResourceSampleTick => self.handle_resource_sample_tick(),
             ServerCommand::ResourceSampleReady { snapshot } => {
                 self.handle_resource_sample_ready(snapshot)
+            }
+            ServerCommand::AgentIdentityProbeTick => self.handle_agent_identity_probe_tick(),
+            ServerCommand::AgentIdentityProbeReady { observed } => {
+                self.handle_agent_identity_probe_ready(observed)
             }
             ServerCommand::AutomationTick { completed } => {
                 self.handle_automation_tick().await;

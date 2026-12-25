@@ -960,6 +960,7 @@ mod tests {
             agent_updated_at: None,
             agent_context: None,
             builtin_mcp_status: None,
+            display_agent_type: None,
         }]);
         dock.open(handle);
         WorkbenchTabIdentity::Host(dock.context_target_at(0).unwrap())
@@ -1074,6 +1075,7 @@ mod tests {
                 agent_updated_at: None,
                 agent_context: None,
                 builtin_mcp_status: None,
+                display_agent_type: None,
             },
             TerminalSession {
                 handle: "right".into(),
@@ -1087,6 +1089,7 @@ mod tests {
                 agent_updated_at: None,
                 agent_context: None,
                 builtin_mcp_status: None,
+                display_agent_type: None,
             },
         ];
         assert_eq!(

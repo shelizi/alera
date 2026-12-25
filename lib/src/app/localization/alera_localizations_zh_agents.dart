@@ -178,6 +178,7 @@ const Map<String, String> _traditionalChineseAgents = <String, String>{
   'Open Commit Graph': '開啟 Commit 圖譜',
   'Output Path': '輸出路徑',
   'Archived': '已封存',
+  'Not Active': '不活躍',
   'Open Project Settings': '開啟專案設定',
   'Remove Project': '移除專案',
   'Archive': '封存',

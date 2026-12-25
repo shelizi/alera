@@ -21,7 +21,7 @@ pub(super) fn advance_transcript_workbench(
                 tab_id: format!("tab-{handle}"), running: true,
                 agent_type: Some("codex".into()), agent_state: None, interrupted: false,
                 agent_state_started_at: None, agent_updated_at: None,
-                agent_context: None, builtin_mcp_status: None,
+                agent_context: None, builtin_mcp_status: None, display_agent_type: None,
             };
             let old = format!("OLD_AGENT_ANCHOR\r\n{}", "甲🙂 ordinary transcript row\r\n".repeat(2500));
             let second = format!("SECOND_AGENT_OLD\r\n{}SECOND_AGENT_LATEST\r\n", "乙🙂 SECOND transcript row\r\n".repeat(2500));

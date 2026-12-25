@@ -13,6 +13,10 @@ final class _DiffChangeNavigator extends ChangeNotifier {
   String? _identity;
   List<_DiffNavigationTarget> _targets = const [];
   int _selected = 0;
+  int? _heldSelection;
+  bool _restorePlace = false;
+  bool _reveal = false;
+  var _closed = false;
 
   int get count => _targets.length;
   int get selected => _selected;
@@ -21,7 +25,15 @@ final class _DiffChangeNavigator extends ChangeNotifier {
   _DiffNavigationTarget? get target =>
       _targets.isEmpty ? null : _targets[_selected];
 
-  void update(String identity, List<_DiffNavigationTarget> targets) {
+  /// True only while listeners are handling a request to scroll to [target].
+  bool get shouldReveal => _reveal;
+
+  void update(
+    String identity,
+    List<_DiffNavigationTarget> targets, {
+    int? restoredSelection,
+  }) {
+    if (_closed) return;
     final same =
         _identity == identity &&
         _targets.length == targets.length &&
@@ -31,26 +43,232 @@ final class _DiffChangeNavigator extends ChangeNotifier {
     final newDiff = _identity != identity;
     _identity = identity;
     _targets = List<_DiffNavigationTarget>.unmodifiable(targets);
-    _selected = newDiff
-        ? 0
-        : _selected.clamp(0, targets.isEmpty ? 0 : targets.length - 1);
-    notifyListeners();
+    if (newDiff) {
+      // Null means this tab has not been shown before. Zero is a real index
+      // from a previous visit and must not reveal the first difference again.
+      _restorePlace = restoredSelection != null;
+      _heldSelection = restoredSelection;
+    }
+    final maxIndex = _targets.isEmpty ? 0 : _targets.length - 1;
+    if (_heldSelection != null) {
+      _selected = _heldSelection!.clamp(0, maxIndex);
+      if (_targets.isNotEmpty) _heldSelection = null;
+    } else if (newDiff) {
+      _selected = 0;
+    } else {
+      _selected = _selected.clamp(0, maxIndex);
+    }
+    // A returning tab keeps the stored scroll offset. A new visit still
+    // follows the selected difference when the rendered targets change.
+    _emit(reveal: !_restorePlace && _targets.isNotEmpty);
   }
 
   void reset() {
-    if (_targets.isEmpty && _identity == null) return;
+    if (_closed) return;
+    if (_targets.isEmpty &&
+        _identity == null &&
+        _heldSelection == null &&
+        !_restorePlace) {
+      return;
+    }
     _identity = null;
     _targets = const [];
     _selected = 0;
-    notifyListeners();
+    _heldSelection = null;
+    _restorePlace = false;
+    _emit(reveal: false);
   }
 
   void navigate(int direction) {
-    if (_targets.isEmpty) return;
+    if (_closed || _targets.isEmpty) return;
     final next = (_selected + direction).clamp(0, _targets.length - 1);
     if (next == _selected) return;
     _selected = next;
+    _restorePlace = false;
+    _emit(reveal: true);
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    super.dispose();
+  }
+
+  void _emit({required bool reveal}) {
+    _reveal = reveal;
     notifyListeners();
+    _reveal = false;
+  }
+}
+
+/// Scroll offset and selected difference for one diff tab layout.
+///
+/// The diff surface is disposed when its tab is hidden. This record lives in
+/// the route [PageStorage] so the next visit can return to the same place
+/// instead of jumping to the first difference.
+final class _DiffViewportMemory {
+  const _DiffViewportMemory({required this.offset, required this.selected});
+
+  final double offset;
+  final int selected;
+}
+
+const int _diffPlaceRestoreAttempts = 30;
+
+String _diffViewportMemoryId(String scrollStorageKey) =>
+    '$scrollStorageKey:place';
+
+_DiffViewportMemory? _readDiffViewportMemory(
+  BuildContext context,
+  String scrollStorageKey,
+) {
+  final saved = PageStorage.maybeOf(context)
+      ?.readState(context, identifier: _diffViewportMemoryId(scrollStorageKey));
+  return saved is _DiffViewportMemory ? saved : null;
+}
+
+void _writeDiffViewportMemory(
+  PageStorageBucket bucket,
+  BuildContext context, {
+  required String scrollStorageKey,
+  required double offset,
+  required int selected,
+}) {
+  bucket.writeState(
+    context,
+    _DiffViewportMemory(offset: offset, selected: selected),
+    identifier: _diffViewportMemoryId(scrollStorageKey),
+  );
+}
+
+/// True when [offset] fits in the current extent. A lazy list grows over
+/// later frames, so a false result should be retried.
+bool _jumpDiffScrollOffset(ScrollController controller, double offset) {
+  if (!controller.hasClients || !controller.position.hasContentDimensions) {
+    return false;
+  }
+  final position = controller.position;
+  final target = offset
+      .clamp(position.minScrollExtent, position.maxScrollExtent)
+      .toDouble();
+  if ((position.pixels - target).abs() > 0.5) controller.jumpTo(target);
+  return offset <= position.maxScrollExtent + 0.5;
+}
+
+void _scheduleDiffOffsetRestore({
+  required bool Function() isMounted,
+  required bool Function() apply,
+  required int attempt,
+  required void Function(int attempt) retry,
+  required VoidCallback onExhausted,
+}) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!isMounted()) return;
+    if (apply()) return;
+    if (attempt < _diffPlaceRestoreAttempts) {
+      retry(attempt + 1);
+      WidgetsBinding.instance.scheduleFrame();
+      return;
+    }
+    onExhausted();
+  });
+}
+
+void _revealDiffRow({
+  required bool Function() isMounted,
+  required AutoScrollController controller,
+  required int row,
+  required VoidCallback onPositioned,
+}) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!isMounted() || !controller.hasClients) return;
+    unawaited(
+      controller
+          .scrollToIndex(
+            row,
+            preferPosition: AutoScrollPosition.begin,
+            duration: const Duration(milliseconds: 80),
+          )
+          .whenComplete(() {
+            if (isMounted()) onPositioned();
+          }),
+    );
+  });
+}
+
+/// Loads, restores, and saves one diff viewport's place across tab switches.
+final class _DiffPlaceMemory {
+  _DiffPlaceMemory(this.scrollStorageKey);
+
+  final String scrollStorageKey;
+  var _loaded = false;
+  var _restoreStarted = false;
+  var _positioned = false;
+  _DiffViewportMemory? _saved;
+
+  /// Taken while this element is still linked. [State.deactivate] runs after
+  /// the parent pointer is cleared, so a lookup from there cannot see the
+  /// route [PageStorage].
+  PageStorageBucket? _bucket;
+
+  void loadOnce(BuildContext context) {
+    _bucket ??= PageStorage.maybeOf(context);
+    if (_loaded) return;
+    _loaded = true;
+    _saved = _readDiffViewportMemory(context, scrollStorageKey);
+  }
+
+  void restore(
+    ScrollController controller, {
+    ScrollController? linked,
+    required bool Function() isMounted,
+    int attempt = 0,
+  }) {
+    final offset = _saved?.offset;
+    if (offset == null) return;
+    if (attempt == 0) {
+      if (_restoreStarted) return;
+      _restoreStarted = true;
+    }
+    _scheduleDiffOffsetRestore(
+      isMounted: isMounted,
+      attempt: attempt,
+      apply: () {
+        final reached = _jumpDiffScrollOffset(controller, offset);
+        if (linked != null && linked.hasClients) {
+          _jumpDiffScrollOffset(linked, offset);
+        }
+        if (reached) _positioned = true;
+        return reached;
+      },
+      retry: (next) => restore(
+        controller,
+        linked: linked,
+        isMounted: isMounted,
+        attempt: next,
+      ),
+      onExhausted: () {
+        if (controller.hasClients) _positioned = true;
+      },
+    );
+  }
+
+  void markPositioned() => _positioned = true;
+
+  void save(
+    BuildContext context, {
+    required ScrollController controller,
+    required int selected,
+  }) {
+    final bucket = _bucket;
+    if (bucket == null || !_positioned || !controller.hasClients) return;
+    _writeDiffViewportMemory(
+      bucket,
+      context,
+      scrollStorageKey: scrollStorageKey,
+      offset: controller.offset,
+      selected: selected,
+    );
   }
 }
 

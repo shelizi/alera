@@ -98,7 +98,7 @@ fn advance_ghostty_ime(
     match step{
         0=>{
             require(view.runtime_bridge.is_none()&&view.session_store.is_none()&&view.native_settings_store.is_none(),"IME fixture not isolated")?;
-            let session=|handle:&str|TerminalSession{handle:handle.into(),workspace_id:"ghostty-ime-fixture".into(),tab_id:format!("tab-{handle}"),running:true,agent_type:None,agent_state:None,interrupted:false,agent_state_started_at:None,agent_updated_at:None,agent_context:None,builtin_mcp_status:None};
+            let session=|handle:&str|TerminalSession{handle:handle.into(),workspace_id:"ghostty-ime-fixture".into(),tab_id:format!("tab-{handle}"),running:true,agent_type:None,agent_state:None,interrupted:false,agent_state_started_at:None,agent_updated_at:None,agent_context:None,builtin_mcp_status:None,display_agent_type:None};
             entity.update(cx,|view,cx|{
                 view.terminals.update_sessions(vec![session(FIRST),session(SECOND)]);
                 for (handle,label) in [(FIRST,"IME PRIMARY"),(SECOND,"IME SECONDARY")]{

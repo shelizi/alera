@@ -251,6 +251,7 @@ mod tests {
             agent_updated_at: None,
             agent_context: None,
             builtin_mcp_status: None,
+            display_agent_type: None,
         }]);
         assert!(dock.open("s"));
         dock

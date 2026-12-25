@@ -133,6 +133,7 @@ List<WorkbenchSidebarRow> workbenchSidebarRows(Ref ref) {
   final state = ref.watch(
     workbenchControllerProvider.select(
       (state) => (
+        activeWorkspaceId: state.activeWorkspaceId,
         sections: state.sections,
         projects: state.projects,
         searchQuery: state.searchQuery,
@@ -144,6 +145,7 @@ List<WorkbenchSidebarRow> workbenchSidebarRows(Ref ref) {
   );
   return buildSidebarRows(
     WorkbenchState(
+      activeWorkspaceId: state.activeWorkspaceId,
       sections: state.sections,
       projects: state.projects,
       workspacesByProject: state.workspacesByProject,

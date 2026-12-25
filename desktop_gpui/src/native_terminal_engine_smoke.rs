@@ -69,7 +69,7 @@ fn advance_terminal_engine_settings(
                 view.terminals.update_sessions(vec![TerminalSession {
                     handle: HANDLE.into(), workspace_id: WORKSPACE.into(), tab_id: TAB.into(),
                     running: true, agent_type: None, agent_state: None, interrupted: false,
-                    agent_state_started_at: None, agent_updated_at: None, agent_context: None, builtin_mcp_status: None,
+                    agent_state_started_at: None, agent_updated_at: None, agent_context: None, builtin_mcp_status: None, display_agent_type: None,
                 }]);
                 view.select_terminal(HANDLE.into(), cx);
                 assert!(view.terminals.apply_stream_snapshot(HANDLE, WORKSPACE, TAB, 5, 12, 80, b"hello"));

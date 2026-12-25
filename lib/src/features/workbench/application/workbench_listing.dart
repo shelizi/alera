@@ -271,24 +271,74 @@ int countVisibleWorkspaces(WorkbenchState state) {
   return count;
 }
 
-/// Archived groups are collapsed on first render. Only the headers the user
-/// explicitly expands during this session are omitted from this set.
+/// Splits an already-sorted workspace list into the expanded active list and
+/// the Not Active section.
+///
+/// A workspace stays expanded when it is the open workspace or it has a
+/// terminal. Ancestors of those stay with them so a running child keeps its
+/// tree. Every other workspace in [workspaces] belongs to Not Active.
+({List<Workspace> active, List<Workspace> inactive})
+partitionSidebarWorkspacesByActivity(
+  List<Workspace> workspaces, {
+  required String? selectedWorkspaceId,
+  required bool Function(String workspaceId) hasTerminal,
+}) {
+  final byId = <String, Workspace>{
+    for (final workspace in workspaces) workspace.id: workspace,
+  };
+  final activeIds = <String>{};
+
+  void includeWithAncestors(Workspace workspace) {
+    var current = workspace;
+    final seen = <String>{};
+    while (seen.add(current.id)) {
+      activeIds.add(current.id);
+      final parentId = current.parentWorkspaceId;
+      if (parentId == null || parentId == current.id) {
+        return;
+      }
+      final parent = byId[parentId];
+      if (parent == null) {
+        return;
+      }
+      current = parent;
+    }
+  }
+
+  for (final workspace in workspaces) {
+    if (workspace.id == selectedWorkspaceId || hasTerminal(workspace.id)) {
+      includeWithAncestors(workspace);
+    }
+  }
+  final active = <Workspace>[];
+  final inactive = <Workspace>[];
+  for (final workspace in workspaces) {
+    (activeIds.contains(workspace.id) ? active : inactive).add(workspace);
+  }
+  return (active: active, inactive: inactive);
+}
+
+bool _isSidebarBucketHeader(WorkbenchSidebarRow row) =>
+    row is WorkbenchInactiveHeaderRow || row is WorkbenchArchivedHeaderRow;
+
+/// Not Active and Archived groups are collapsed on first render. Only the
+/// headers the user explicitly expands during this session are omitted.
 Set<String> defaultCollapsedArchivedSidebarKeys(
   List<WorkbenchSidebarRow> rows,
   Set<String> expandedKeys,
 ) => <String>{
   for (final row in rows)
-    if (row is WorkbenchArchivedHeaderRow && !expandedKeys.contains(row.key))
-      row.key,
+    if (_isSidebarBucketHeader(row) && !expandedKeys.contains(row.key)) row.key,
 };
 
-/// New sessions collapse Archived groups until they are explicitly expanded.
-/// A named key alongside this marker represents one expanded exception.
-/// Existing explicit collapsed sets without the marker stay compatible.
+/// New sessions collapse Not Active and Archived groups until they are
+/// explicitly expanded. A named key alongside this marker represents one
+/// expanded exception. Existing explicit collapsed sets without the marker
+/// stay compatible.
 const String workbenchArchivedInitiallyCollapsedMarker = 'archived:*';
 
-/// Search temporarily reveals archived matches; it must not mutate the
-/// user's per-session expanded/collapsed Archived groups.
+/// Search temporarily reveals Not Active and Archived matches; it must not
+/// mutate the user's per-session expanded groups.
 Set<String> archivedSidebarCollapseKeysForQuery(
   Set<String> collapsedKeys,
   String searchQuery,
@@ -299,9 +349,9 @@ bool archivedSidebarSectionIsCollapsed(String key, Set<String> keys) =>
     ? !keys.contains(key)
     : keys.contains(key);
 
-/// Drops the workspace rows owned by collapsed Archived group headers.
-/// [collapsedKeys] holds [WorkbenchArchivedHeaderRow.key] values; the keys are
-/// session-local, which is why this runs outside [buildSidebarRows].
+/// Drops the workspace rows owned by collapsed Not Active and Archived
+/// headers. [collapsedKeys] holds those header keys; they are session-local,
+/// which is why this runs outside [buildSidebarRows].
 List<WorkbenchSidebarRow> collapseArchivedSidebarRows(
   List<WorkbenchSidebarRow> rows,
   Set<String> collapsedKeys,
@@ -309,20 +359,46 @@ List<WorkbenchSidebarRow> collapseArchivedSidebarRows(
   if (collapsedKeys.isEmpty) {
     return rows;
   }
-  var hiding = false;
+  var hidingInactive = false;
+  var hidingArchived = false;
   final result = <WorkbenchSidebarRow>[];
   for (final row in rows) {
-    if (row is WorkbenchArchivedHeaderRow) {
-      hiding = archivedSidebarSectionIsCollapsed(row.key, collapsedKeys);
+    if (row is WorkbenchInactiveHeaderRow) {
+      hidingArchived = false;
+      hidingInactive = archivedSidebarSectionIsCollapsed(
+        row.key,
+        collapsedKeys,
+      );
       result.add(row);
       continue;
     }
-    if (row is! WorkbenchWorkspaceRow || !row.workspace.isArchived) {
-      hiding = false;
-    }
-    if (!hiding) {
+    if (row is WorkbenchArchivedHeaderRow) {
+      hidingInactive = false;
+      hidingArchived = archivedSidebarSectionIsCollapsed(
+        row.key,
+        collapsedKeys,
+      );
       result.add(row);
+      continue;
     }
+    if (row is WorkbenchWorkspaceRow) {
+      if (hidingInactive && !row.workspace.isArchived) {
+        continue;
+      }
+      if (hidingArchived && row.workspace.isArchived) {
+        continue;
+      }
+      if (hidingInactive && row.workspace.isArchived) {
+        hidingInactive = false;
+      }
+      if (hidingArchived && !row.workspace.isArchived) {
+        hidingArchived = false;
+      }
+    } else {
+      hidingInactive = false;
+      hidingArchived = false;
+    }
+    result.add(row);
   }
   return result;
 }

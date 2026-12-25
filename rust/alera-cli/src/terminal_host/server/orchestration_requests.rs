@@ -56,7 +56,10 @@ impl ServerActor {
             "orchestration.inbox" => self.orchestration_inbox(payload).await.map(Some),
             "orchestration.ask" => self.orchestration_ask(client_id, request_id, payload).await,
             "orchestration.agentStatus" => self.orchestration_agent_status(payload).await.map(Some),
-            "orchestration.terminals" => Ok(Some(self.orchestration_terminals(payload))),
+            "orchestration.terminals" => {
+                self.note_agent_identity_request();
+                Ok(Some(self.orchestration_terminals(payload)))
+            }
             "orchestration.terminalShow" => {
                 self.orchestration_terminal_show(payload).await.map(Some)
             }

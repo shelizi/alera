@@ -44,6 +44,7 @@ impl Session {
             workspace_id,
             tab_id,
             verified_history_provider: None,
+            agent_identity: Default::default(),
             working_directory: checkpoint.working_directory,
             clients: HashSet::new(),
             view_leases: HashMap::new(),
