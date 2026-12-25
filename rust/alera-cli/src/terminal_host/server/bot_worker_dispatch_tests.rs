@@ -141,7 +141,7 @@ impl Fixture {
     }
 
     /// The launch stops at the project configuration, before any Terminal.
-    fn break_launch(&self) {
+    pub(super) fn break_launch(&self) {
         std::fs::write(self.dir.path().join("project/alera.toml"), "[").unwrap();
     }
 }

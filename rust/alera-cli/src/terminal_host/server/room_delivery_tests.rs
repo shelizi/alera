@@ -1,7 +1,7 @@
 use super::bot_worker_dispatch_tests::Fixture;
 use super::bot_worker_tracking_tests::{hook, working};
 use super::room_delivery::ROOM_GENERATION;
-use alera_core::runtime::{ManagementStoredEvent, RoomDelivery};
+use alera_core::runtime::{BotAssignmentEvent, ManagementStoredEvent, RoomDelivery};
 use chrono::Utc;
 use serde_json::{json, Value};
 
@@ -328,4 +328,104 @@ async fn a_phone_writes_only_as_far_as_the_desktop_allows() {
         }
     }
     assert_eq!(page(&mut fixture).await["messages"][0]["text"], "Hello");
+}
+
+async fn start(fixture: &mut Fixture, message: &str) -> Result<Value, String> {
+    let request = json!({"messageId":message,"projectId":"project","workspaceId":"workspace",
+        "profileId":"worker","text":"Fix the failing build"});
+    let started = call(fixture, "startRoomWorker", request).await?;
+    Ok(started["message"].clone())
+}
+
+/// Opens a real Terminal, so it only runs where the Agent hooks of the
+/// current user are left alone.
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn a_person_starts_a_worker_that_reports_to_the_room_only() {
+    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    fixture.actor.rooms.enabled = true;
+    let choices = page(&mut fixture).await["start"].clone();
+    assert_eq!(choices["agents"][0]["name"], "Worker");
+    assert_eq!(choices["workspaces"][0]["busy"], false);
+
+    let first = id();
+    let message = start(&mut fixture, &first).await.unwrap();
+    assert_eq!(message["delivery"], "delivered", "{message}");
+    assert_eq!(message["target"]["name"], "Worker");
+    // The app may ask again when it missed the answer.
+    let again = start(&mut fixture, &first).await.unwrap();
+    assert_eq!(again["target"], message["target"]);
+    assert_eq!(fixture.actor.sessions.len(), 1);
+    let refused = start(&mut fixture, &id()).await.unwrap_err();
+    assert!(refused.contains("Another worker"), "{refused}");
+
+    let store = fixture.actor.runtime_store.clone();
+    let work = message["target"]["id"].as_str().unwrap();
+    let report = BotAssignmentEvent::Reported {
+        report: Some("Fixed".into()),
+    };
+    store
+        .advance_bot_assignment(work, report, Utc::now())
+        .await
+        .unwrap();
+    assert!(store.queued_bot_wakes().await.unwrap().is_empty());
+    let page = page(&mut fixture).await;
+    let messages = page["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 3);
+    assert_eq!(messages[0]["delivery"], "answered");
+    assert_eq!(messages[2]["replyTo"], json!(first));
+    assert_eq!(page["start"]["workspaces"][0]["busy"], false);
+    let accept = json!({"assignmentId":work,"evidence":"Looks good"});
+    call(&mut fixture, "acceptAssignment", accept)
+        .await
+        .unwrap();
+    for (_, mut session) in fixture.actor.sessions.drain() {
+        let _ = session.terminate(true, &fixture.actor.history, 1024);
+    }
+}
+
+#[tokio::test]
+async fn a_worker_that_does_not_start_leaves_a_failed_message() {
+    let mut fixture = Fixture::new(true).await;
+    fixture.break_launch();
+    let message = start(&mut fixture, &id()).await.unwrap();
+    assert_eq!(message["delivery"], "failed", "{message}");
+    assert!(message["problem"].is_string());
+    assert!(fixture.actor.sessions.is_empty());
+    let state = fixture
+        .actor
+        .runtime_store
+        .bot_dispatch_state("user")
+        .await
+        .unwrap();
+    assert_eq!(state.consecutive_failures, 0);
+}
+
+#[tokio::test]
+async fn send_now_interrupts_a_busy_worker_and_then_types() {
+    let native = id();
+    let mut fixture = working("claude").await;
+    fixture.actor.rooms.enabled = true;
+    hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    let mut typed = session.capture_test_input();
+    let worker = json!({"target":{"kind":"assignment","id":"assignment"}});
+    let message = post(&mut fixture, "Do this first", worker).await.unwrap();
+    assert!(typed().is_none());
+    let now = json!({"messageId":message["id"]});
+    call(&mut fixture, "sendRoomMessageNow", now.clone())
+        .await
+        .unwrap();
+    assert_eq!(typed().unwrap().0, b"\x03");
+    assert!(typed().is_none());
+    assert!(call(&mut fixture, "sendRoomMessageNow", now).await.is_err());
+
+    // Claude reports no interrupt, so nothing else says that it is free.
+    let id = message["id"].as_str().unwrap();
+    fixture.actor.handle_room_worker_interrupted(id).await;
+    let (text, _) = typed().unwrap();
+    assert!(String::from_utf8(text).unwrap().contains("Do this first"));
+    assert!(typed().is_none());
+    assert_eq!(state(&fixture, &message).await, Some(RoomDelivery::Sending));
 }

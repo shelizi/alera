@@ -1,0 +1,318 @@
+//! Workers a person starts from a group chat, and messages that do not wait
+//! until a worker is free.
+use super::bot_worker_dispatch::refusal;
+use super::room_delivery::ROOM_GENERATION;
+use super::room_requests::{check_text, stored};
+use super::{ServerActor, ServerCommand};
+use crate::management_actions::{Outcome, WorkerTarget};
+use crate::terminal_host::host_error::{HostError, HostResult};
+use crate::terminal_host::orchestration::agent_prompt_injection::{
+    build_agent_prompt_paste_bytes, AGENT_PROMPT_SUBMIT,
+};
+use crate::terminal_host::orchestration::message_delivery::DEFERRED_ENTER_DELAY_MS;
+use crate::terminal_host::session::{PtyWriteCompletion, SessionDriver};
+use alera_core::agent_descriptor::agent_descriptor;
+use alera_core::runtime::{
+    BotAssignment, NewBotAssignment, NewRoomMessage, RoomDelivery, RoomMessage, RoomTarget,
+    RoomTargetKind, USER_ASSIGNMENTS,
+};
+use anyhow::Result;
+use chrono::Utc;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::time::Duration;
+
+/// An Agent needs a moment after its interrupt before it takes text again.
+pub(super) const AFTER_INTERRUPT: Duration = Duration::from_millis(1500);
+const GONE: &str = "The worker is no longer there.";
+const NO_REPORTS: &str = "Status Hooks are off for this Agent, so its reports do not appear here.";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Start {
+    message_id: String,
+    project_id: String,
+    workspace_id: String,
+    profile_id: String,
+    text: String,
+}
+
+impl ServerActor {
+    /// Agents and worktrees a new worker can have in this room.
+    pub(super) async fn room_start_choices(&self, project: &str) -> HostResult<Value> {
+        let store = &self.runtime_store;
+        let busy: Vec<String> = store.busy_assignment_workspaces().await.map_err(stored)?;
+        let agents: Vec<Value> = store
+            .list_agent_profiles()
+            .await
+            .map_err(stored)?
+            .into_iter()
+            .map(|agent| json!({"id":agent.id,"name":agent.name,"agentType":agent.agent_type}))
+            .collect();
+        let worktrees: Vec<Value> = store
+            .list_workspaces(project)
+            .await
+            .map_err(stored)?
+            .into_iter()
+            .filter(|item| item.archived_at.is_none())
+            .map(|item| json!({"id":item.id,"name":item.name,"busy":busy.contains(&item.id)}))
+            .collect();
+        Ok(json!({"agents":agents,"workspaces":worktrees}))
+    }
+
+    /// The message is the task of the new worker. Sending the same request
+    /// again only returns what was stored.
+    pub(super) async fn start_room_worker(&mut self, request: Start) -> HostResult<RoomMessage> {
+        let text = check_text(&request.message_id, &request.text)?;
+        let store = self.runtime_store.clone();
+        let workspace = self
+            .management_workspace_target(&request.workspace_id)
+            .await?;
+        if workspace.project_id != request.project_id {
+            return Err(HostError::state("Workspace not found in this project."));
+        }
+        let profile = store
+            .find_agent_profile(&request.profile_id)
+            .await
+            .map_err(stored)?
+            .ok_or_else(|| HostError::state("Configured Agent profile not found."))?;
+        let free = self
+            .mutation_queue
+            .permits_workspace_execution(&store, &request.workspace_id, None)
+            .await;
+        if !free {
+            return Err(HostError::state("The worktree is being changed."));
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        let new = NewBotAssignment {
+            id: id.clone(),
+            bot_id: USER_ASSIGNMENTS.into(),
+            chat_id: String::new(),
+            title: None,
+            task: text.clone(),
+            project_id: request.project_id.clone(),
+            workspace_id: request.workspace_id.clone(),
+            workspace_instance_id: workspace.instance_id.clone(),
+            workspace_name: workspace.name.clone(),
+            profile_id: profile.id.clone(),
+            profile_name: profile.name.clone(),
+            agent_type: profile.agent_type.clone(),
+        };
+        let message = NewRoomMessage {
+            id: request.message_id.clone(),
+            project_id: request.project_id,
+            workspace_id: Some(request.workspace_id),
+            text: text.clone(),
+            reply_to: None,
+            target: Some(RoomTarget {
+                kind: RoomTargetKind::Assignment,
+                id: id.clone(),
+                name: profile.name.clone(),
+            }),
+        };
+        let created = store
+            .create_user_assignment(new, message, Utc::now())
+            .await
+            .map_err(|error| HostError::state(refusal(&error)))?;
+        if created.is_some() {
+            let target = WorkerTarget {
+                workspace,
+                provider: profile.agent_type,
+                profile_id: profile.id,
+                profile_revision: profile.revision,
+                profile_name: profile.name,
+            };
+            let launch = json!({"workspaceId":target.workspace.workspace_id,
+                "profileId":target.profile_id,"prompt":text});
+            let outcome = self
+                .launch_recorded_worker(None, USER_ASSIGNMENTS, &id, &target, &launch)
+                .await;
+            let reason = |receipt: &Value| receipt["message"].as_str().map(str::to_owned);
+            let (state, problem) = match &outcome {
+                Outcome::Failed(receipt) => (RoomDelivery::Failed, reason(receipt)),
+                Outcome::Uncertain(receipt) => (RoomDelivery::Uncertain, reason(receipt)),
+                Outcome::Applied(receipt)
+                | Outcome::Queued(receipt)
+                | Outcome::Delivered(receipt) => (
+                    RoomDelivery::Delivered,
+                    (receipt["reportsAutomatically"] == false).then(|| NO_REPORTS.to_owned()),
+                ),
+            };
+            store
+                .move_room_message(
+                    &request.message_id,
+                    RoomDelivery::Sending,
+                    state,
+                    problem.as_deref(),
+                )
+                .await
+                .map_err(stored)?;
+        }
+        let message = store
+            .room_message(&request.message_id)
+            .await
+            .map_err(stored)?
+            .ok_or_else(|| HostError::state("Message not found."))?;
+        self.notice_room(&message.project_id);
+        Ok(message)
+    }
+
+    /// Interrupts a busy worker, so a waiting message reaches it now.
+    pub(super) async fn send_room_message_now(&mut self, id: &str) -> HostResult<RoomMessage> {
+        use RoomDelivery::{Queued, Sending};
+        let store = self.runtime_store.clone();
+        let message = store
+            .room_message(id)
+            .await
+            .map_err(stored)?
+            .filter(|message| message.delivery == Some(Queued))
+            .ok_or_else(|| HostError::state("The message is no longer in that state."))?;
+        let item = match &message.target {
+            Some(target) if target.kind == RoomTargetKind::Assignment => {
+                self.live_room_worker(&target.id).await.map_err(stored)?
+            }
+            _ => return Err(HostError::state("Only a worker can be interrupted.")),
+        };
+        let item = item.ok_or_else(|| HostError::state(GONE))?;
+        let session = self.room_worker_input(&item).await?;
+        if !store
+            .move_room_message(id, Queued, Sending, None)
+            .await
+            .map_err(stored)?
+        {
+            return Err(HostError::state("The message is no longer in that state."));
+        }
+        // In an idle Agent the same key could close it.
+        let busy = self
+            .agent_presence
+            .get(&session)
+            .filter(|seen| !seen.state.accepts_injection())
+            .and_then(|seen| agent_descriptor(&seen.agent_type));
+        if let Some(agent) = busy {
+            self.agent_presence.invalidate_management_input(&session);
+            if let Err(error) = self.queue_orchestration_control(&session, agent.interrupt_bytes) {
+                store
+                    .move_room_message(id, Sending, Queued, None)
+                    .await
+                    .map_err(stored)?;
+                return Err(error);
+            }
+            let (inbox, id) = (self.inbox.clone(), id.to_owned());
+            tokio::spawn(async move {
+                tokio::time::sleep(AFTER_INTERRUPT).await;
+                let _ = inbox.send(ServerCommand::RoomWorkerInterrupted(id));
+            });
+        } else {
+            self.type_to_room_worker(&message, &item)
+                .await
+                .map_err(stored)?;
+        }
+        self.notice_room(&message.project_id);
+        store
+            .room_message(id)
+            .await
+            .map_err(stored)?
+            .ok_or_else(|| HostError::state("Message not found."))
+    }
+
+    pub(super) async fn handle_room_worker_interrupted(&mut self, id: &str) {
+        let result: Result<()> = async {
+            let message = self.runtime_store.room_message(id).await?;
+            let Some(message) =
+                message.filter(|message| message.delivery == Some(RoomDelivery::Sending))
+            else {
+                return Ok(());
+            };
+            let worker = match &message.target {
+                Some(target) => self.live_room_worker(&target.id).await?,
+                None => None,
+            };
+            match worker {
+                Some(item) => self.type_to_room_worker(&message, &item).await,
+                None => {
+                    self.settle_room_message(
+                        &message,
+                        RoomDelivery::Sending,
+                        RoomDelivery::Failed,
+                        GONE,
+                    )
+                    .await
+                }
+            }
+        }
+        .await;
+        if let Err(error) = result {
+            tracing::warn!("a message to an interrupted worker was not sent: {error}");
+        }
+    }
+
+    /// The Terminal of the worker, as long as nothing else writes to it.
+    async fn room_worker_input(&self, item: &BotAssignment) -> HostResult<String> {
+        let (Some(tab), Some(session)) = (&item.tab_id, &item.session_id) else {
+            return Err(HostError::state(GONE));
+        };
+        self.verify_global_agent_control_target(
+            session,
+            &json!({"expectedWorkspaceId":item.workspace_id,"expectedTabId":tab}),
+        )?;
+        let other = self.sessions.get(session).is_none_or(|live| {
+            live.portable_prepare.is_some() || matches!(live.driver, SessionDriver::Mobile { .. })
+        });
+        let free = self
+            .mutation_queue
+            .permits_workspace_execution(&self.runtime_store, &item.workspace_id, None)
+            .await;
+        if other || !free {
+            return Err(HostError::state("The Terminal is in use."));
+        }
+        Ok(session.clone())
+    }
+
+    /// Writes a message that is marked as `sending`, without asking whether
+    /// the Agent says it is idle: not every Agent reports its interrupt.
+    pub(super) async fn type_to_room_worker(
+        &mut self,
+        message: &RoomMessage,
+        item: &BotAssignment,
+    ) -> Result<()> {
+        let sent = match self.room_worker_input(item).await {
+            Ok(session) => self.queue_room_text(&session, &message.id, &message.text),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = sent {
+            // Nothing was written yet.
+            let error = error.to_string();
+            self.settle_room_message(message, RoomDelivery::Sending, RoomDelivery::Failed, &error)
+                .await?;
+        }
+        Ok(())
+    }
+
+    fn queue_room_text(&mut self, session: &str, id: &str, text: &str) -> HostResult<()> {
+        let permit = self
+            .agent_presence
+            .terminal_management_input_permit(session)
+            .ok_or_else(|| HostError::state("Another message is on its way."))?;
+        let live = self
+            .sessions
+            .get_mut(session)
+            .ok_or_else(|| HostError::state(GONE))?;
+        let completion = PtyWriteCompletion::ManagementAgentMessage {
+            generation: ROOM_GENERATION.into(),
+            action_id: id.to_owned(),
+            session_instance_id: live.instance_id(),
+            permit: permit.clone(),
+        };
+        let queued = live.queue_write_deferred(
+            completion,
+            &build_agent_prompt_paste_bytes(text),
+            Duration::from_millis(DEFERRED_ENTER_DELAY_MS),
+            AGENT_PROMPT_SUBMIT,
+        );
+        if queued.is_err() {
+            permit.revoke();
+            self.agent_presence.revoke_management_input(session);
+        }
+        queued.map(|_| ())
+    }
+}

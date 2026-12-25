@@ -411,6 +411,8 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.saveBots"
         | "mobile.management.postRoomMessage"
         | "mobile.management.cancelRoomMessage"
+        | "mobile.management.startRoomWorker"
+        | "mobile.management.sendRoomMessageNow"
         | "mobile.management.retryRoomMessage"
         | "mobile.management.setRoomLead"
         | "mobile.management.createBotSession"

@@ -283,6 +283,57 @@ pub(super) async fn post_assignment_event(
     prune(connection, &item.project_id).await
 }
 
+/// Stores what the user wrote. False when it was stored before.
+async fn post(
+    connection: &mut SqliteConnection,
+    new: &NewRoomMessage,
+    delivery: Option<RoomDelivery>,
+    now: DateTime<Utc>,
+) -> Result<(RoomMessage, bool)> {
+    if let Some(known) = find(connection, &new.id).await? {
+        if known.author == RoomAuthor::User
+            && known.project_id == new.project_id
+            && known.text == new.text
+        {
+            return Ok((known, false));
+        }
+        bail!("The message ID is already used");
+    }
+    if let Some(reply) = &new.reply_to {
+        let same_room = find(connection, reply)
+            .await?
+            .is_some_and(|known| known.project_id == new.project_id);
+        if !same_room {
+            bail!("The answered message is not in this room");
+        }
+    }
+    let target = new.target.as_ref();
+    sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorName,text,replyTo,targetKind,targetId,targetName,delivery,createdAt) VALUES(?,?,?,'user','You',?,?,?,?,?,?,?)")
+        .bind(&new.id).bind(&new.project_id).bind(&new.workspace_id).bind(&new.text)
+        .bind(&new.reply_to)
+        .bind(target.map(|target| to_column(target.kind)).transpose()?)
+        .bind(target.map(|target| &target.id)).bind(target.map(|target| &target.name))
+        .bind(delivery.map(to_column).transpose()?).bind(format_timestamp(now))
+        .execute(&mut *connection).await?;
+    prune(connection, &new.project_id).await?;
+    let stored = find(connection, &new.id)
+        .await?
+        .context("Room message was not stored")?;
+    Ok((stored, true))
+}
+
+/// Runs in the transaction that records the worker the message starts. The
+/// worker gets it at launch, so it is on its way from the beginning.
+pub(super) async fn post_start(
+    connection: &mut SqliteConnection,
+    new: &NewRoomMessage,
+    now: DateTime<Utc>,
+) -> Result<bool> {
+    Ok(post(connection, new, Some(RoomDelivery::Sending), now)
+        .await?
+        .1)
+}
+
 /// Runs in the transaction that removes the Bots. What they said stays.
 pub(super) async fn forget_bot(connection: &mut SqliteConnection, bot: &str) -> Result<()> {
     for statement in [
@@ -379,35 +430,8 @@ impl RuntimeStore {
         now: DateTime<Utc>,
     ) -> Result<RoomMessage> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        if let Some(known) = find(&mut tx, &new.id).await? {
-            if known.author == RoomAuthor::User
-                && known.project_id == new.project_id
-                && known.text == new.text
-            {
-                return Ok(known);
-            }
-            bail!("The message ID is already used");
-        }
-        if let Some(reply) = &new.reply_to {
-            let same_room = find(&mut tx, reply)
-                .await?
-                .is_some_and(|known| known.project_id == new.project_id);
-            if !same_room {
-                bail!("The answered message is not in this room");
-            }
-        }
-        let target = new.target.as_ref();
-        sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorName,text,replyTo,targetKind,targetId,targetName,delivery,createdAt) VALUES(?,?,?,'user','You',?,?,?,?,?,?,?)")
-            .bind(&new.id).bind(&new.project_id).bind(&new.workspace_id).bind(&new.text)
-            .bind(&new.reply_to)
-            .bind(target.map(|target| to_column(target.kind)).transpose()?)
-            .bind(target.map(|target| &target.id)).bind(target.map(|target| &target.name))
-            .bind(target.map(|_| "queued")).bind(format_timestamp(now))
-            .execute(&mut *tx).await?;
-        prune(&mut tx, &new.project_id).await?;
-        let stored = find(&mut tx, &new.id)
-            .await?
-            .context("Room message was not stored")?;
+        let delivery = new.target.as_ref().map(|_| RoomDelivery::Queued);
+        let (stored, _) = post(&mut tx, &new, delivery, now).await?;
         tx.commit().await?;
         Ok(stored)
     }

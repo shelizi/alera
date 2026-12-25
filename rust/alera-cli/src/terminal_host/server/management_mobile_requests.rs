@@ -39,7 +39,14 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             false,
             false,
         ),
-        "cancelRoomMessage" | "retryRoomMessage" => (&["messageId"], false, false),
+        "startRoomWorker" => (
+            &["messageId", "projectId", "workspaceId", "profileId", "text"],
+            false,
+            false,
+        ),
+        "cancelRoomMessage" | "retryRoomMessage" | "sendRoomMessageNow" => {
+            (&["messageId"], false, false)
+        }
         "markRoomRead" => (&["projectId", "sequence"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
         "sessions" => (&["includeArchived"], false, false),
@@ -178,7 +185,8 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
         | "flushHistory" | "setConfigOption" | "saveBots" | "createBotSession"
         | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "switchAgent"
         | "rewindSession" | "forkBotSession" | "uploadAttachment" | "postRoomMessage"
-        | "cancelRoomMessage" | "retryRoomMessage" | "markRoomRead" | "setRoomLead" => matches!(mode, Control | Review),
+        | "startRoomWorker" | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
+        | "markRoomRead" | "setRoomLead" => matches!(mode, Control | Review),
         _ => false,
     }
 }

@@ -14,8 +14,8 @@ use chrono::Utc;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
-/// What a Bot is told when its worker may not start.
-fn refusal(error: &anyhow::Error) -> String {
+/// What a Bot or the user is told when a worker may not start.
+pub(super) fn refusal(error: &anyhow::Error) -> String {
     match error.to_string().as_str() {
         BOT_ASSIGNMENT_LIMIT => format!(
             "This Bot already has {MAX_ACTIVE_BOT_ASSIGNMENTS} workers. Wait until one of them reports."
@@ -145,8 +145,22 @@ impl ServerActor {
         {
             return failed(&refusal(&error));
         }
+        self.launch_recorded_worker(Some(client_id), &bot, id, target, &request)
+            .await
+    }
+
+    /// Starts a worker whose record exists, and records how that went.
+    pub(super) async fn launch_recorded_worker(
+        &mut self,
+        client_id: Option<u64>,
+        bot: &str,
+        id: &str,
+        target: &WorkerTarget,
+        request: &Value,
+    ) -> Outcome {
+        let workspace = &target.workspace;
         let before = self.workspace_tab_ids(&workspace.workspace_id).await;
-        let mut outcome = match self.launch_agent_profile(Some(client_id), &request).await {
+        let mut outcome = match self.launch_agent_profile(client_id, request).await {
             Ok(result) => self.started_worker(&workspace.workspace_id, &result),
             // A launch stores its tab before the Agent starts and removes it
             // when that fails. Without a new tab there is no Agent either.
@@ -188,7 +202,7 @@ impl ServerActor {
             // It stays in preparation, which the next Host start resolves.
             tracing::warn!("a worker start was not recorded: {error}");
         }
-        self.notice_bot_work(&bot);
+        self.notice_bot_work(bot);
         let reports = self.reports_automatically(&target.provider).await;
         if reports && matches!(outcome, Outcome::Applied(_)) {
             if let Err(error) = self.expect_bot_worker(id, Utc::now()).await {

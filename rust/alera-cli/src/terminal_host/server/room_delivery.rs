@@ -5,10 +5,12 @@ use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
 use super::management_bot_requests::can_continue;
 use super::room_prompt::{compose, TurnReader};
 use super::room_requests::can_be_told;
+use super::room_worker_start::AFTER_INTERRUPT;
 use super::{ServerActor, ServerCommand};
 use crate::management_actions::Outcome;
 use alera_core::runtime::{
-    BotAssignment, ManagementBots, RoomAnswer, RoomChat, RoomDelivery, RoomMessage, RoomTargetKind,
+    BotAssignment, BotAssignmentState, ManagementBots, RoomAnswer, RoomChat, RoomDelivery,
+    RoomMessage, RoomTargetKind,
 };
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
@@ -149,7 +151,7 @@ impl ServerActor {
         })
     }
 
-    async fn live_room_worker(&self, assignment: &str) -> Result<Option<BotAssignment>> {
+    pub(super) async fn live_room_worker(&self, assignment: &str) -> Result<Option<BotAssignment>> {
         let item = self.runtime_store.bot_assignment(assignment).await?;
         Ok(item.filter(|item| {
             let live = item
@@ -449,6 +451,21 @@ impl ServerActor {
         if !free {
             return self.explain_room_message(message, BUSY_WORKER).await;
         }
+        // Not every Agent reports that it was stopped.
+        if item.state == BotAssignmentState::Stopped {
+            let since = (Utc::now() - item.updated_at).to_std().unwrap_or_default();
+            if since < AFTER_INTERRUPT {
+                return Ok(());
+            }
+            if store
+                .move_room_message(&message.id, Queued, Sending, None)
+                .await?
+            {
+                self.type_to_room_worker(message, &item).await?;
+                self.notice_room(&message.project_id);
+            }
+            return Ok(());
+        }
         // Refused while the Agent works or shows a question of its own.
         let Ok(target) = self.capture_management_agent_input(workspace, tab, session) else {
             return self.explain_room_message(message, BUSY_WORKER).await;
@@ -495,7 +512,7 @@ impl ServerActor {
         self.look_at_rooms();
     }
 
-    async fn settle_room_message(
+    pub(super) async fn settle_room_message(
         &self,
         message: &RoomMessage,
         from: RoomDelivery,

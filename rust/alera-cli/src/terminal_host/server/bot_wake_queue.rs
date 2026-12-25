@@ -5,7 +5,9 @@ use super::bot_wake_message::{compose, Update};
 use super::management_bot_requests::can_continue;
 use super::{ServerActor, ServerCommand};
 use crate::terminal_host::protocol::event;
-use alera_core::runtime::{BotWake, ManagementBot, ManagementBots, BOT_PAUSED_BY_USER};
+use alera_core::runtime::{
+    BotWake, ManagementBot, ManagementBots, BOT_PAUSED_BY_USER, USER_ASSIGNMENTS,
+};
 use anyhow::Result;
 use chrono::{DateTime, Duration, Local, Utc};
 use serde_json::json;
@@ -76,7 +78,9 @@ pub(super) fn today(now: DateTime<Utc>) -> DateTime<Utc> {
 impl ServerActor {
     /// Call after the state of a worker changed.
     pub(super) fn notice_bot_work(&self, bot: &str) {
-        self.broadcast_authenticated_local(event("botWorkChanged", json!({"botId":bot})));
+        if bot != USER_ASSIGNMENTS {
+            self.broadcast_authenticated_local(event("botWorkChanged", json!({"botId":bot})));
+        }
         // Its room shows the same news. Without an ID, every room is read again.
         self.notice_rooms(json!({}));
         self.look_at_rooms();

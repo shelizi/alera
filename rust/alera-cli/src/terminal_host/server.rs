@@ -165,6 +165,7 @@ mod room_delivery;
 mod room_delivery_tests;
 mod room_prompt;
 mod room_requests;
+mod room_worker_start;
 mod bot_work_requests;
 #[cfg(test)]
 mod bot_work_requests_tests;
@@ -455,6 +456,9 @@ impl ServerActor {
             ServerCommand::BotScheduleTick => self.handle_bot_schedule_tick().await,
             ServerCommand::BotWakeTick => self.handle_bot_wake_tick(chrono::Utc::now()).await,
             ServerCommand::RoomTick => self.handle_room_tick(chrono::Utc::now()).await,
+            ServerCommand::RoomWorkerInterrupted(id) => {
+                self.handle_room_worker_interrupted(&id).await
+            }
             ServerCommand::BotWorkerStillWaiting(id) => {
                 self.handle_bot_worker_still_waiting(&id, chrono::Utc::now()).await
             }

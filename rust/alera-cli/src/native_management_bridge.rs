@@ -113,7 +113,14 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
             false,
             false,
         ),
-        "cancelRoomMessage" | "retryRoomMessage" => (&["messageId"], false, false),
+        "startRoomWorker" => (
+            &["messageId", "projectId", "workspaceId", "profileId", "text"],
+            false,
+            false,
+        ),
+        "cancelRoomMessage" | "retryRoomMessage" | "sendRoomMessageNow" => {
+            (&["messageId"], false, false)
+        }
         "markRoomRead" => (&["projectId", "sequence"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
         "botWork" => (&["botId"], false, false),

@@ -23,6 +23,8 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.postRoomMessage"
             | "managementAgent.cancelRoomMessage"
             | "managementAgent.retryRoomMessage"
+            | "managementAgent.startRoomWorker"
+            | "managementAgent.sendRoomMessageNow"
             | "managementAgent.markRoomRead"
             | "managementAgent.setRoomLead"
     )
@@ -76,6 +78,20 @@ fn parse<T: serde::de::DeserializeOwned>(payload: &Value) -> HostResult<T> {
 }
 pub(super) fn stored(error: anyhow::Error) -> HostError {
     HostError::state(error.to_string())
+}
+
+pub(super) fn check_text(id: &str, text: &str) -> HostResult<String> {
+    let text = text.trim();
+    if !uuid::Uuid::parse_str(id).is_ok_and(|known| known.to_string() == id)
+        || text.is_empty()
+        || text.len() > MAX_ROOM_TEXT_BYTES
+        || text
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        return Err(HostError::format("Invalid room message."));
+    }
+    Ok(text.to_owned())
 }
 
 /// Whether the worker can still be given another instruction.
@@ -162,10 +178,24 @@ impl ServerActor {
                             "chatId":chat.chat_id})
                     })
                     .collect();
-                Ok(json!({"messages":messages,"hasMore":more,"assignments":work,"chats":chats}))
+                let mut page = json!({"messages":messages,"hasMore":more,"assignments":work,
+                    "chats":chats});
+                if let (Some(project), None) = (&request.project_id, request.before_sequence) {
+                    page["start"] = self.room_start_choices(project).await?;
+                }
+                Ok(page)
             }
             "managementAgent.postRoomMessage" => {
                 let message = self.post_room_message(parse(payload)?).await?;
+                Ok(json!({"message":message}))
+            }
+            "managementAgent.startRoomWorker" => {
+                let message = self.start_room_worker(parse(payload)?).await?;
+                Ok(json!({"message":message}))
+            }
+            "managementAgent.sendRoomMessageNow" => {
+                let request: OfMessage = parse(payload)?;
+                let message = self.send_room_message_now(&request.message_id).await?;
                 Ok(json!({"message":message}))
             }
             "managementAgent.cancelRoomMessage" => {
@@ -256,17 +286,7 @@ impl ServerActor {
     }
 
     async fn post_room_message(&mut self, request: Post) -> HostResult<RoomMessage> {
-        let text = request.text.trim().to_owned();
-        if !uuid::Uuid::parse_str(&request.message_id)
-            .is_ok_and(|id| id.to_string() == request.message_id)
-            || text.is_empty()
-            || text.len() > MAX_ROOM_TEXT_BYTES
-            || text
-                .chars()
-                .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
-        {
-            return Err(HostError::format("Invalid room message."));
-        }
+        let text = check_text(&request.message_id, &request.text)?;
         let store = self.runtime_store.clone();
         if store
             .find_project(&request.project_id)

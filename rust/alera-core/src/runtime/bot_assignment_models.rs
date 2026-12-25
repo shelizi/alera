@@ -109,6 +109,10 @@ impl BotAssignmentEvent {
     }
 }
 
+/// Owns the workers a person starts from a group chat. Only that person is
+/// told about them, so no Bot wakes, and the limits of Bots do not apply.
+pub const USER_ASSIGNMENTS: &str = "user";
+
 #[derive(Clone, Debug)]
 pub struct NewBotAssignment {
     /// The approved action that starts the worker, which makes a repeated

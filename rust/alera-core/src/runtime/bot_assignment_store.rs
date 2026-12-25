@@ -5,7 +5,7 @@ use super::{
     bot_assignment_models::*,
     bot_wake_store::{enqueue, from_column, to_column, BotWakeCause},
     management_bot_store::bots_in,
-    room_store::{forget_bot, post_assignment_event},
+    room_store::{forget_bot, post_assignment_event, post_start, NewRoomMessage},
     store::{format_timestamp, parse_timestamp},
     RuntimeStore,
 };
@@ -234,7 +234,11 @@ async fn refuse_dispatch(
     if active >= MAX_ACTIVE_BOT_ASSIGNMENTS as i64 {
         bail!(BOT_ASSIGNMENT_LIMIT);
     }
-    // Another Bot's worker would edit the same files just as well.
+    refuse_busy_worktree(connection, workspace).await
+}
+
+/// Another worker would edit the same files just as well, whoever started it.
+async fn refuse_busy_worktree(connection: &mut SqliteConnection, workspace: &str) -> Result<()> {
     let busy: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT COUNT(*) FROM botAssignments WHERE workspaceId=? AND state IN {ACTIVE}"
     )))
@@ -245,6 +249,28 @@ async fn refuse_dispatch(
         bail!(BOT_WORKTREE_BUSY);
     }
     Ok(())
+}
+
+async fn insert(
+    connection: &mut SqliteConnection,
+    new: &NewBotAssignment,
+    now: DateTime<Utc>,
+) -> Result<BotAssignment> {
+    let title = title(new.title.as_deref(), &new.task);
+    if title.is_empty() || new.task.len() > MAX_TASK_BYTES {
+        bail!("Invalid assignment task");
+    }
+    prune(connection, &new.bot_id, now).await?;
+    let at = format_timestamp(now);
+    sqlx::query("INSERT INTO botAssignments(id,botId,chatId,title,task,projectId,workspaceId,workspaceInstanceId,workspaceName,profileId,profileName,agentType,state,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'preparing',?,?)")
+        .bind(&new.id).bind(&new.bot_id).bind(&new.chat_id).bind(title).bind(&new.task)
+        .bind(&new.project_id).bind(&new.workspace_id).bind(&new.workspace_instance_id)
+        .bind(&new.workspace_name).bind(&new.profile_id).bind(&new.profile_name)
+        .bind(&new.agent_type).bind(&at).bind(&at)
+        .execute(&mut *connection).await?;
+    find(connection, &new.id)
+        .await?
+        .context("Assignment was not stored")
 }
 
 /// Work that holds a slot, or whose wake has not been sent, always stays.
@@ -313,10 +339,6 @@ impl RuntimeStore {
         new: NewBotAssignment,
         now: DateTime<Utc>,
     ) -> Result<BotAssignment> {
-        let title = title(new.title.as_deref(), &new.task);
-        if title.is_empty() || new.task.len() > MAX_TASK_BYTES {
-            bail!("Invalid assignment task");
-        }
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
         if find(&mut tx, &new.id).await?.is_some() {
             bail!("The assignment already exists");
@@ -329,19 +351,31 @@ impl RuntimeStore {
             bail!("Bot not found");
         }
         refuse_dispatch(&mut tx, &new.bot_id, &new.workspace_id).await?;
-        prune(&mut tx, &new.bot_id, now).await?;
-        let at = format_timestamp(now);
-        sqlx::query("INSERT INTO botAssignments(id,botId,chatId,title,task,projectId,workspaceId,workspaceInstanceId,workspaceName,profileId,profileName,agentType,state,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'preparing',?,?)")
-            .bind(&new.id).bind(&new.bot_id).bind(&new.chat_id).bind(title).bind(&new.task)
-            .bind(&new.project_id).bind(&new.workspace_id).bind(&new.workspace_instance_id)
-            .bind(&new.workspace_name).bind(&new.profile_id).bind(&new.profile_name)
-            .bind(&new.agent_type).bind(&at).bind(&at)
-            .execute(&mut *tx).await?;
-        let created = find(&mut tx, &new.id)
-            .await?
-            .context("Assignment was not stored")?;
+        let created = insert(&mut tx, &new, now).await?;
         tx.commit().await?;
         Ok(created)
+    }
+
+    /// Records a worker a person starts from a group chat, together with the
+    /// message that asks for it. Must commit before the worker starts. None
+    /// when the message is already stored, so its worker never starts twice.
+    pub async fn create_user_assignment(
+        &self,
+        new: NewBotAssignment,
+        message: NewRoomMessage,
+        now: DateTime<Utc>,
+    ) -> Result<Option<BotAssignment>> {
+        if new.bot_id != USER_ASSIGNMENTS {
+            bail!("The assignment belongs to a Bot");
+        }
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        if !post_start(&mut tx, &message, now).await? {
+            return Ok(None);
+        }
+        refuse_busy_worktree(&mut tx, &new.workspace_id).await?;
+        let created = insert(&mut tx, &new, now).await?;
+        tx.commit().await?;
+        Ok(Some(created))
     }
 
     /// Applies one event, together with the wake it causes. The flag is false
@@ -392,13 +426,17 @@ impl RuntimeStore {
                 }
                 item.accepted_by = Some(by);
                 item.accepted_evidence = Some(evidence.to_owned());
-                forget_failures(&mut tx, &item.bot_id, false, now).await?;
+                if item.bot_id != USER_ASSIGNMENTS {
+                    forget_failures(&mut tx, &item.bot_id, false, now).await?;
+                }
             }
             BotAssignmentEvent::Failed { error }
             | BotAssignmentEvent::Lost { error }
             | BotAssignmentEvent::Uncertain { error } => {
                 item.last_error = Some(short(&error));
-                count_failure(&mut tx, &item.bot_id).await?;
+                if item.bot_id != USER_ASSIGNMENTS {
+                    count_failure(&mut tx, &item.bot_id).await?;
+                }
             }
             BotAssignmentEvent::NeedsInput
             | BotAssignmentEvent::Resumed
@@ -419,7 +457,7 @@ impl RuntimeStore {
             .bind(&item.accepted_evidence).bind(&item.last_error)
             .bind(format_timestamp(now)).bind(item.ended_at.map(format_timestamp)).bind(id)
             .execute(&mut *tx).await?;
-        if let Some(cause) = BotWakeCause::after(next) {
+        if let Some(cause) = BotWakeCause::after(next).filter(|_| item.bot_id != USER_ASSIGNMENTS) {
             enqueue(&mut tx, &item, cause, now).await?;
         }
         post_assignment_event(&mut tx, &item, before, now).await?;
@@ -427,6 +465,15 @@ impl RuntimeStore {
         let stored = find(&mut tx, id).await?.context("Assignment not found")?;
         tx.commit().await?;
         Ok((stored, true))
+    }
+
+    /// Worktrees in which a new worker is refused.
+    pub async fn busy_assignment_workspaces(&self) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT DISTINCT workspaceId FROM botAssignments WHERE state IN {ACTIVE}"
+        )))
+        .fetch_all(self.pool())
+        .await?)
     }
 
     pub async fn bot_assignment(&self, id: &str) -> Result<Option<BotAssignment>> {
