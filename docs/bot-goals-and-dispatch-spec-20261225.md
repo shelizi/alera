@@ -257,10 +257,43 @@ Orca 的現況（2026-12-25 查證）：回覆中可內嵌 agent 自己寫的網
 
 **第三層：MCP Apps。** 顯示第三方 MCP server 提供的介面，採用公開標準：工具以 `_meta.ui.resourceUri` 指向 `ui://` 資源，內容是在沙箱中執行的 HTML。
 
-- 由 Alera Host 代理第三方 MCP server，在代理層取得介面和工具結果，不依賴各 agent 的 adapter 傳遞。Agent 自行連接的 server 不經過 Alera，因此只顯示文字。
+- Claude 和 Codex 使用原生連線（見「Agent 連線方式」），直接向 agent 取得介面和工具結果。其他 ACP agent 之後再由 Alera Host 代理第三方 MCP server，代理前只顯示文字。
 - 聊天保存當時的介面和結果，agent 結束後仍可開啟，單一快照有大小上限。
 - 只開放該介面宣告而且使用者同意的網域，不允許 localhost。它不能讀取 Alera 的檔案、憑證或其他對話。
 - 介面要求呼叫工具時，除了標示為唯讀的工具，都要使用者確認。結果不明時不自動重試。
+
+## Agent 連線方式
+
+使用者決定：agent 有原生介面時優先使用，沒有才走 ACP，**前提是不違反原廠條款**。2026-12-25 在本機查證的技術支援：
+
+| Agent | 連線 | 查證結果 |
+|---|---|---|
+| Codex | `codex app-server`（JSON-RPC） | 0.178.0 的協定包含 `mcpServer/resource/read`、`mcpServer/tool/call`、`thread/fork` 和各種核准要求 |
+| Claude | `claude` 的 `stream-json` 雙向模式 | 2.1.358 支援輸入、輸出和權限詢問。Claude Agent SDK 也是控制同一個 CLI，Host 以 Rust 直接連接，不加入 Node 執行環境 |
+| 其他 | ACP | 不變 |
+
+- 聊天介面、派工、排程、喚醒和核准只依賴 Host 的共同介面，不直接依賴連線方式。
+- 先抽出共同介面，再接 Codex，最後接 Claude。每一步的既有行為和測試都要維持。
+- 原生連線不可用或版本過舊時，沿用 ACP，並在設定中顯示目前使用哪一種。同一個對話不會在中途切換。
+- 動工前要驗證：既有 ACP 對話能否以原生方式繼續、Claude 的權限詢問格式，以及 Alera MCP 的注入方式。不能繼續的舊對話維持 ACP。
+- 原生連線由 CLI 自己處理登入，Alera 不讀取或保存憑證。
+
+### 原廠條款
+
+使用者決定：所有請求都由使用者自己安裝、自己登入的官方 `claude` 和 `codex` 執行，Alera 不直接呼叫模型 API，也不取用它們的登入憑證去呼叫。
+
+2026-12-25 查閱官方文件的結果。這是開發判斷，不是法律意見，條款可能變動，動工前要重新確認。
+
+| 原廠 | 文件內容 | 目前處理 |
+|---|---|---|
+| Anthropic | 使用 Agent SDK 的產品應採用 API key，未經核准不得在產品中提供 claude.ai 登入或訂閱額度，也不得代使用者以訂閱憑證轉送請求。使用者可以自行登入未修改的 Claude Code | 只啟動使用者安裝的官方 `claude`，沿用它自己的登入。由第三方桌面 App 控制它並使用訂閱是否允許，文件沒有明說，列為已知風險 |
+| OpenAI | app-server 登入從未允許用於商業或代管服務。已有的本機或開源 App 可以繼續使用，但建議改用 Sign in with ChatGPT | 只啟動使用者安裝的官方 `codex app-server`，沿用它自己的登入。Alera 若改為商業或代管服務，必須重新確認 |
+
+- 換成 ACP 不會改變條款。`claude-agent-acp` 同樣以 Agent SDK 控制 Claude，因此**現有**管理對話以訂閱登入使用時，也有同樣的疑問。
+- 自動喚醒和排程屬於自動化使用，原廠可能與互動使用分開看待。維持每日上限，並可由使用者關閉。
+- 不修改 CLI、不偽裝成原廠用戶端、不保存或轉送登入憑證，連線時據實標示為 Alera。
+- 產品名稱和標誌不使用原廠品牌，也不暗示由原廠製作或背書。
+- 設定中要顯示目前使用的登入類型，讓使用者知道費用由哪裡計算。
 
 ## Host 資料與 API
 
@@ -331,11 +364,18 @@ Orca 的現況（2026-12-25 查證）：回覆中可內嵌 agent 自己寫的網
 
 階段四的背景巡查必須真的唯讀。只移除 Alera 的寫入工具並不足夠，還要確認各 agent 能以唯讀模式執行。做不到的 agent 不提供此功能。
 
+**階段一之後：原生連線**
+
+- [ ] 動工前重新確認原廠條款
+- [ ] 從 `management_agent.rs` 抽出不含協定的連線介面
+- [ ] Codex app-server
+- [ ] Claude stream-json
+
 **階段五：聊天中的互動介面**
 
 - [ ] 原生卡片的格式、Host 儲存和三個 App 的繪製
 - [ ] 內嵌網頁的沙箱和網頁元件
-- [ ] MCP server 代理、MCP Apps 快照、網域同意和工具確認
+- [ ] Claude 和 Codex 的 MCP Apps 快照、網域同意和工具確認
 
 原生卡片不依賴群組，可在階段一完成後提前進行。
 
@@ -359,6 +399,9 @@ Orca 的現況（2026-12-25 查證）：回覆中可內嵌 agent 自己寫的網
 
 ## 參考
 
+- [Anthropic：Claude Code 條款與合規](https://code.claude.com/docs/en/legal-and-compliance)
+- [Anthropic：Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview)
+- [OpenAI：Codex app-server](https://developers.openai.com/codex/app-server)
 - [OpenAI：Introducing dots](https://openai.com/index/introducing-dots/)
 - [OpenAI：Dots 隱私與安全 FAQ](http://help.openai.com/articles/20001529)
 - [MCP Apps 規格](https://modelcontextprotocol.io/seps/1865-mcp-apps-interactive-user-interfaces-for-mcp)
