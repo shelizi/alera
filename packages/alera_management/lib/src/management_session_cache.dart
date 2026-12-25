@@ -158,6 +158,7 @@ class ManagementMessage {
     this.turnEnd,
     this.turnElapsed,
     this.attachments = const [],
+    this.actionId,
   });
   final String kind;
   final String text;
@@ -173,6 +174,13 @@ class ManagementMessage {
   /// How long that turn ran. Older Hosts do not report it.
   final Duration? turnElapsed;
   final List<ManagementAttachment> attachments;
+
+  /// The reviewed action whose outcome this line tells. A worker that an
+  /// action started has the same ID.
+  final String? actionId;
+
+  /// A message of a person, or a notice of the Host in its place.
+  bool get startsTurn => kind == 'user' || kind == 'notice';
 
   /// Where this message is in the history of the Host.
   ({String generation, int cursor})? get place {
@@ -679,7 +687,11 @@ class ManagementSessionCache {
             event['attachments'],
           );
           if (attachments.isEmpty) {
-            add(e, 'user', event['text']);
+            add(
+              e,
+              event['origin'] == 'wake' ? 'notice' : 'user',
+              event['text'],
+            );
           } else {
             flush();
             messages.add(
@@ -726,7 +738,15 @@ class ManagementSessionCache {
             'interrupted',
           );
         case 'managementActionResult':
-          add(e, 'status', 'Management action: ${event['status']}');
+          flush();
+          messages.add(
+            ManagementMessage(
+              'status',
+              'Management action: ${event['status']}',
+              key: '${e.generation}:${e.cursor}',
+              actionId: event['actionId'] as String?,
+            ),
+          );
         case 'historyGap':
         case 'omitted':
           add(e, 'status', 'Part of the conversation is unavailable.');

@@ -1,6 +1,6 @@
 import 'package:alera_management/alera_management.dart';
 
-enum ManagementRowKind { message, tools, turn, changes }
+enum ManagementRowKind { message, tools, turn, changes, workers }
 
 /// How a turn is going, or how it ended.
 enum ManagementTurnState { running, done, interrupted, failed }
@@ -101,13 +101,32 @@ int managementLiveThoughts(List<ManagementMessage> messages) {
 
 /// Display-only rows. Consecutive tool calls and the thoughts between them
 /// share one row. A turn that is over shows its last words, and the bar of the
-/// turn opens the rest. With [live], the last turn is still running.
+/// turn opens the rest. With [live], the last turn is still running. The lines
+/// of actions in [workers] become one row below the answer.
 List<ManagementTranscriptRow> managementTranscriptRows(
   List<ManagementMessage> messages, {
   Set<String> openTurns = const {},
   bool live = false,
+  Set<String> workers = const {},
 }) {
   final rows = <ManagementTranscriptRow>[];
+
+  bool isWorker(int index) => workers.contains(messages[index].actionId);
+
+  void addWorkers(int start, int end) {
+    for (var i = start; i < end; i++) {
+      if (!isWorker(i)) continue;
+      rows.add(
+        ManagementTranscriptRow(
+          ManagementRowKind.workers,
+          start,
+          end,
+          key: 'workers-${_messageKey(messages[i], i)}',
+        ),
+      );
+      return;
+    }
+  }
 
   void addMessage(int index, {bool endsAnswer = false}) => rows.add(
     ManagementTranscriptRow(
@@ -121,6 +140,10 @@ List<ManagementTranscriptRow> managementTranscriptRows(
 
   void addWork(int start, int end, {int last = -1, bool growing = false}) {
     while (start < end) {
+      if (isWorker(start)) {
+        start++;
+        continue;
+      }
       if (messages[start].tool == null) {
         addMessage(start, endsAnswer: start == last);
         start++;
@@ -174,10 +197,16 @@ List<ManagementTranscriptRow> managementTranscriptRows(
     final (first, tail) = answer(start, finish);
     final shown = [
       for (var i = start; i < finish; i++)
-        if (i >= first && i < tail || messages[i].kind == 'status') i,
+        if (i >= first && i < tail ||
+            messages[i].kind == 'status' && !isWorker(i))
+          i,
     ];
     final state = managementTurnState(end.turnEnd!);
-    final hasWork = shown.length < finish - start;
+    final hidden = [
+      for (var i = start; i < finish; i++)
+        if (isWorker(i)) i,
+    ].length;
+    final hasWork = shown.length + hidden < finish - start;
     final key = 'turn-${_messageKey(end, finish)}';
     final open = hasWork && openTurns.contains(key);
     if (hasWork ||
@@ -215,18 +244,21 @@ List<ManagementTranscriptRow> managementTranscriptRows(
       );
       break;
     }
+    addWorkers(start, finish);
     // The bar already says that a turn ended or was stopped by a person.
     if (end.turnEnd != 'end_turn' && end.turnEnd != 'cancelled') {
       addMessage(finish);
     }
   }
 
-  void addOpenEnd(int start, int end) =>
-      addWork(start, end, last: answer(start, end).$2 - 1);
+  void addOpenEnd(int start, int end) {
+    addWork(start, end, last: answer(start, end).$2 - 1);
+    addWorkers(start, end);
+  }
 
   var start = 0;
   for (var i = 0; i < messages.length; i++) {
-    if (messages[i].kind == 'user') {
+    if (messages[i].startsTurn) {
       addOpenEnd(start, i);
       addMessage(i);
       start = i + 1;
@@ -237,7 +269,7 @@ List<ManagementTranscriptRow> managementTranscriptRows(
   }
   if (live) {
     final user = start > 0 ? messages[start - 1] : null;
-    if (user?.kind == 'user' || start < messages.length) {
+    if (user?.startsTurn == true || start < messages.length) {
       rows.add(
         ManagementTranscriptRow(
           ManagementRowKind.turn,
@@ -250,6 +282,7 @@ List<ManagementTranscriptRow> managementTranscriptRows(
     }
     final end = managementLiveThoughts(messages);
     addWork(start, end < start ? start : end, growing: true);
+    addWorkers(start, messages.length);
   } else {
     addOpenEnd(start, messages.length);
   }
@@ -257,7 +290,7 @@ List<ManagementTranscriptRow> managementTranscriptRows(
   bool step(ManagementTranscriptRow row) =>
       row.kind == ManagementRowKind.tools ||
       row.kind == ManagementRowKind.message &&
-          messages[row.start].kind != 'user' &&
+          !messages[row.start].startsTurn &&
           messages[row.start].kind != 'status';
   for (var i = 0; i + 1 < rows.length; i++) {
     final row = rows[i];

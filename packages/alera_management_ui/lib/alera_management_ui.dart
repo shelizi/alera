@@ -8,6 +8,8 @@ import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
+import 'src/management_assignment_card.dart';
+import 'src/management_bot_work_controller.dart';
 import 'src/management_agent_options.dart';
 import 'src/management_agent_picker.dart';
 import 'src/management_attachments.dart';
@@ -29,6 +31,7 @@ import 'src/management_transcript_rows.dart';
 import 'src/management_turn_bar.dart';
 import 'src/management_turn_status.dart';
 
+export 'src/management_bot_work_controller.dart';
 export 'src/management_chat_platform.dart';
 export 'src/management_empty_chat.dart' show ManagementChatIdentity;
 export 'src/management_suggestions.dart' show ManagementSuggestion;
@@ -539,6 +542,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   final _toolDetails = <String, ManagementToolDetail>{};
   final _suggestions = ManagementSuggestionModel();
   final _openChanges = <String>{};
+  final _openReports = <String>{};
+  ManagementBotWorkController? _work;
   bool _tasksOpen = false;
   bool _queueOpen = true;
 
@@ -665,6 +670,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _draft.text = _memory.draft(_sessionId!);
       _restoreOffset = true;
     }
+    if (widget.platform.workChanges case final changes?) {
+      _work = ManagementBotWorkController(widget.client, changes)
+        ..addListener(_workChanged);
+    }
     _draft
       ..addListener(_rememberDraft)
       ..addListener(_suggest);
@@ -673,6 +682,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (widget.navigationTarget != null) _focusComposer();
     _scroll.addListener(_rememberScroll);
     unawaited(_refresh());
+  }
+
+  void _workChanged() {
+    if (mounted) setState(() {});
   }
 
   /// Opening a chat on purpose is a request to write in it.
@@ -793,6 +806,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   @override
   void dispose() {
     _disposed = true;
+    _work?.dispose();
     _rememberScroll();
     _timer?.cancel();
     _probeEpoch++;
@@ -1017,7 +1031,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (at < 0) return;
     final next = own
         ? message
-        : messages.skip(at).where((m) => m.kind == 'user').firstOrNull;
+        : messages.skip(at).where((m) => m.startsTurn).firstOrNull;
     final title = managementText(context, '{title} (Fork)', {
       'title': (_record!['title'] as String).characters.take(100).toString(),
     });
@@ -1567,6 +1581,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   Future<void> _refresh() async {
     if (_disposed || !_canRead) return;
+    unawaited(_work?.showChat(_sessionId));
     var requestEpoch = _selectionEpoch;
     if (_refreshing || _loadingOlder || _busy) {
       _refreshAgain = true;
@@ -1826,7 +1841,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   Future<void> _readWholeTurns(String id, int epoch) async {
     final cache = _memory.cache(id);
     for (var pages = 0; pages < 4 && cache.hasOlder; pages++) {
-      if (cache.messages.firstOrNull?.kind == 'user') return;
+      if (cache.messages.firstOrNull?.startsTurn == true) return;
       final before = cache.beforeSequence!;
       final page = await widget.client.history(id, before: before, limit: 128);
       if (!_isCurrent(id, epoch)) return;
@@ -3424,6 +3439,60 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     );
   }
 
+  Widget _workerCards(
+    ManagementBotWork work,
+    Iterable<ManagementAssignment> items,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: ManagementTranscriptRow.stepGap,
+    children: [
+      for (final item in items)
+        ManagementAssignmentCard(
+          key: ValueKey('worker-${item.id}'),
+          item: item,
+          waitingReason: work.waitingReasons[item.id],
+          expanded: _openReports.contains(item.id),
+          onExpanded: (open) => _toggleRow(open, () {
+            open
+                ? _remember(_openReports, item.id)
+                : _openReports.remove(item.id);
+          }),
+          actions: (
+            open: widget.platform.openWorker == null || item.tabId == null
+                ? null
+                : () => unawaited(_openWorker(item)),
+            reply: _canControl ? () => _replyAbout(item) : null,
+            accept:
+                _canControl && item.state == ManagementAssignmentState.reported
+                ? () => unawaited(_work!.accept(item))
+                : null,
+            stop: _canControl && item.state.active
+                ? () => unawaited(_work!.stop(item))
+                : null,
+          ),
+        ),
+    ],
+  );
+
+  Future<void> _openWorker(ManagementAssignment item) async {
+    if (await widget.platform.openWorker!(item) || !mounted) return;
+    setState(() => _error = 'The Terminal of this worker is gone.');
+  }
+
+  /// The Bot passes it on, so it knows what its worker was told.
+  void _replyAbout(ManagementAssignment item) {
+    final start = managementText(context, 'About "{title}": ', {
+      'title': item.title,
+    });
+    edit((draft) {
+      final text = draft.text.isEmpty ? start : '${draft.text}\n$start';
+      return TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    });
+  }
+
   Widget _changedFiles(String id, ManagementTranscriptRow row) {
     final files = managementChangedFiles(
       _cache!.messages.getRange(row.start, row.end),
@@ -3485,6 +3554,30 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 ? _openThoughts.remove(message.key)
                 : _remember(_openThoughts, message.key!);
           }),
+        );
+      case 'notice':
+        final open = _openPrompts.contains(key);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ManagementTranscriptLine(
+              label: managementText(context, 'Alera reported about workers'),
+              icon: Icons.notifications_none,
+              touch: _mobile,
+              open: open,
+              onTap: () => _toggleRow(!open, () {
+                open ? _openPrompts.remove(key) : _remember(_openPrompts, key);
+              }),
+            ),
+            if (open)
+              Padding(
+                padding: const EdgeInsets.only(left: 20, top: 4),
+                child: SelectableText(
+                  message.text,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+          ],
         );
       case 'user':
         final open = _openPrompts.contains(key);
@@ -3845,9 +3938,15 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     final recoveryRequired = _view['recoveryRequired'] == true;
     final canResume = _view['canResume'] == true;
     final messages = cache.messages;
+    final work = _work?.ofChat(id);
+    final workers = {
+      for (final item in work?.assignments ?? const <ManagementAssignment>[])
+        if (item.chatId == id) item.id: item,
+    };
     final historyRows = managementTranscriptRows(
       messages,
       openTurns: _openTurns,
+      workers: {...workers.keys},
       live: _working && _fresh,
     );
     final sent = _memory.outgoing(id);
@@ -3863,12 +3962,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         ? _reviewRows(_view['recentActionReceipts'])
               .where(
                 (saved) =>
-                    saved['taskStatus'] is String ||
-                    !actions.any(
-                      (live) =>
-                          live['actionId'] == saved['actionId'] &&
-                          live['status'] == saved['status'],
-                    ),
+                    !workers.containsKey(saved['actionId']) &&
+                    (saved['taskStatus'] is String ||
+                        !actions.any(
+                          (live) =>
+                              live['actionId'] == saved['actionId'] &&
+                              live['status'] == saved['status'],
+                        )),
               )
               .toList()
         : <ManagementJson>[];
@@ -3901,9 +4001,33 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           ),
         ),
       ?activity,
+      if (work != null && (work.paused || _work?.error != null))
+        ManagementColumn(
+          key: ValueKey('management-work-$id'),
+          child: Row(
+            children: [
+              Expanded(
+                child: ManagementText(
+                  _work?.error ??
+                      (work.pausedByUser
+                          ? 'The user paused this Bot.'
+                          : 'This Bot is paused after several workers failed in a row.'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              if (work.paused)
+                TextButton(
+                  onPressed: () =>
+                      unawaited(_work!.setPaused(work.botId, paused: false)),
+                  child: const ManagementText('Resume'),
+                ),
+            ],
+          ),
+        ),
       if (scope != null)
         for (final receipt in actions.reversed)
-          if (receipt['status'] != 'pendingApproval')
+          if (receipt['status'] != 'pendingApproval' &&
+              !workers.containsKey(receipt['actionId']))
             _reviewCard(receipt, scope),
       if (savedReceipts.isNotEmpty)
         ExpansionTile(
@@ -4037,6 +4161,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             live: row.live,
           ),
           ManagementRowKind.changes => _changedFiles(id, row),
+          ManagementRowKind.workers => _workerCards(
+            work!,
+            messages
+                .getRange(row.start, row.end)
+                .map((message) => workers[message.actionId])
+                .nonNulls,
+          ),
           ManagementRowKind.message => _messageRow(
             messages[row.start],
             historyKey(index),
@@ -4062,6 +4193,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                   _found != null &&
                   row.kind != ManagementRowKind.turn &&
                   row.kind != ManagementRowKind.changes &&
+                  row.kind != ManagementRowKind.workers &&
                   messages
                       .getRange(row.start, row.end)
                       .any((message) => message.key == _found),

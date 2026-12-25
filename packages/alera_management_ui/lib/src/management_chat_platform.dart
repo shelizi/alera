@@ -14,6 +14,8 @@ class ManagementChatPlatform {
     this.removeChat,
     this.identity,
     this.agentIcon,
+    this.workChanges,
+    this.openWorker,
   });
 
   final Future<List<ManagementAttachment>> Function()? pickFiles;
@@ -40,4 +42,11 @@ class ManagementChatPlatform {
 
   /// The logo of an Agent.
   final Widget Function(String provider, double size)? agentIcon;
+
+  /// Names a Bot whose workers changed, or null when any may have. Without it
+  /// a chat does not show workers. Read once, when the chat is built.
+  final Stream<String?>? workChanges;
+
+  /// Shows the Terminal of a worker. False when it is gone.
+  final Future<bool> Function(ManagementAssignment worker)? openWorker;
 }

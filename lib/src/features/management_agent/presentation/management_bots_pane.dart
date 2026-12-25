@@ -18,6 +18,7 @@ import 'package:alera/src/features/management_agent/presentation/management_bot_
 import 'package:alera/src/features/management_agent/presentation/management_bot_worktree_picker.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bots_empty_card.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bots_header.dart';
+import 'package:alera/src/features/management_agent/presentation/management_chat_platform.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -50,6 +51,7 @@ class ManagementBotsPane extends ConsumerWidget {
         ),
       ),
       client: ManagementAgentClient(host.runtimeRequest),
+      workChanges: managementWorkChanges(host),
       maxListHeight: maxListHeight,
       worktrees: worktrees,
       isCurrentWorktree: (target) =>
@@ -72,6 +74,8 @@ class ManagementBotsPane extends ConsumerWidget {
 enum _BotAction {
   newChat,
   schedules,
+  pauseWorkers,
+  resumeWorkers,
   edit,
   pin,
   unpin,
@@ -86,6 +90,7 @@ class _ManagementBotsSection extends StatefulWidget {
   const _ManagementBotsSection({
     super.key,
     required this.client,
+    required this.workChanges,
     required this.visibleChat,
     required this.maxListHeight,
     required this.worktrees,
@@ -97,6 +102,7 @@ class _ManagementBotsSection extends StatefulWidget {
   });
 
   final ManagementAgentClient client;
+  final Stream<String?> workChanges;
   final String? visibleChat;
   final double maxListHeight;
   final List<ManagementBotWorktreeChoice> worktrees;
@@ -116,6 +122,10 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
 
   late final _controller = ManagementBotsController(widget.client)
     ..addListener(_changed);
+  late final _work = ManagementBotWorkController(
+    widget.client,
+    widget.workChanges,
+  )..addListener(_workChanged);
   Timer? _presence;
   bool _expanded = true;
   bool _searching = false;
@@ -140,6 +150,7 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _presence?.cancel();
+    _work.dispose();
     _controller
       ..removeListener(_changed)
       ..dispose();
@@ -163,8 +174,17 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
     _unplacedChat = null;
   }
 
+  void _workChanged() {
+    if (_work.error case final error?) _controller.report(error);
+    if (mounted) setState(() {});
+  }
+
   void _changed() {
     if (!mounted) return;
+    _work.watch({
+      for (final bot in _controller.bots)
+        if (!bot.archived) bot.id,
+    });
     setState(_placeVisibleChat);
     widget.onNamed({
       for (final bot in _controller.bots)
@@ -323,6 +343,11 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
           bot,
         );
         if (chat != null) await _openChat(bot, chat);
+      case _BotAction.pauseWorkers || _BotAction.resumeWorkers:
+        await _work.setPaused(
+          bot.id,
+          paused: action == _BotAction.pauseWorkers,
+        );
       case _BotAction.edit:
         await _editBot(original: bot);
       case _BotAction.pin || _BotAction.unpin:
@@ -404,6 +429,7 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
 
   Widget _botRow(ManagementBot bot) {
     final presence = managementBotPresence(bot, _controller.chats);
+    final work = _work.ofBot(bot.id);
     final row = ManagementBotRow<_BotAction>(
       key: ValueKey('management-bot-${bot.id}'),
       leading: ManagementBotAvatar(
@@ -417,13 +443,41 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
       selected: bot.id == _selectedBot,
       muted: bot.archived,
       busy: bot.id == _controller.busyBotId,
-      trailing: bot.pinned
-          ? const Icon(
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (work != null && (work.paused || work.running > 0))
+            Tooltip(
+              message: context.tr(
+                work.paused ? 'Workers Paused' : 'Active Workers',
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    work.paused
+                        ? Icons.pause_circle_outline
+                        : Icons.engineering_outlined,
+                    size: AleraTokens.iconSm,
+                    color: work.paused
+                        ? AleraTokens.warning
+                        : AleraTokens.foregroundMuted,
+                  ),
+                  if (work.running > 0)
+                    Text(
+                      '${work.running}',
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                ],
+              ),
+            ),
+          if (bot.pinned)
+            const Icon(
               AleraIcons.pin,
               size: AleraTokens.iconSm,
               color: AleraTokens.foregroundFaint,
-            )
-          : null,
+            ),
+        ],
+      ),
       onTap: () => unawaited(_openBot(bot)),
       onAction: (action) => unawaited(_botAction(bot, action)),
       actions: [
@@ -440,6 +494,17 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
             icon: Icons.schedule,
             enabled: true,
           ),
+          if (work != null)
+            (
+              value: work.paused
+                  ? _BotAction.resumeWorkers
+                  : _BotAction.pauseWorkers,
+              label: work.paused ? 'Resume Workers' : 'Pause Workers',
+              icon: work.paused
+                  ? Icons.play_circle_outline
+                  : Icons.pause_circle_outline,
+              enabled: true,
+            ),
           (
             value: _BotAction.edit,
             label: 'Edit Bot',

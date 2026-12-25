@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
@@ -57,6 +58,10 @@ final class _Host implements RuntimeHostClient {
   final live = <String, Map<String, Object?>>{};
   List<String> providers = ['codex', 'claude'];
   bool failNextCreate = false;
+  final events = StreamController<RuntimeHostEvent>.broadcast();
+
+  /// Null as on a Host that does not record workers.
+  Map<String, Object?>? work;
   _MemoryStore store = _MemoryStore();
   bool olderThanApp = false;
   void Function()? beforeSave;
@@ -72,7 +77,7 @@ final class _Host implements RuntimeHostClient {
   };
 
   @override
-  Stream<RuntimeHostEvent> get runtimeEvents => const Stream.empty();
+  Stream<RuntimeHostEvent> get runtimeEvents => events.stream;
 
   @override
   Future<Object?> runtimeRequest(
@@ -102,6 +107,17 @@ final class _Host implements RuntimeHostClient {
           throw StateError('Unknown management agent request.');
         }
         return store.document;
+      case 'managementAgent.botWork' when work != null:
+        return work;
+      case 'managementAgent.botWork':
+        throw StateError('Unknown management agent request.');
+      case 'managementAgent.setBotWorkPaused':
+        return work = {
+          ...work!,
+          'dispatch': {
+            'pausedReason': payload['paused'] == true ? 'user' : null,
+          },
+        };
       case 'managementAgent.saveBots':
         beforeSave?.call();
         beforeSave = null;
@@ -310,6 +326,33 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a Bot row counts its workers and can pause them', (
+    tester,
+  ) async {
+    final host = _Host();
+    final navigation = ManagementBotNavigation();
+    await _pumpSection(tester, host, _MemoryStore(), navigation);
+    expect(find.byTooltip('Active Workers'), findsNothing);
+
+    host.work = {
+      'botId': botId,
+      'dispatch': {'pausedReason': null},
+      'assignments': [
+        {'id': 'a', 'state': 'running'},
+        {'id': 'b', 'state': 'reported'},
+      ],
+    };
+    host.events.add(const RuntimeHostEvent(aleraRuntimeHostConnectedEvent, {}));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Active Workers'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+
+    await _menu(tester, _botRow, 'Pause Workers');
+    expect(find.byTooltip('Workers Paused'), findsOneWidget);
+    await _menu(tester, _botRow, 'Resume Workers');
+    expect(find.byTooltip('Active Workers'), findsOneWidget);
+  });
+
   testWidgets('a new Bot gets its own chat without starting anything', (
     tester,
   ) async {
@@ -362,9 +405,8 @@ void main() {
         )
         .selected;
     expect(selected(chat), isTrue);
-    final tabs = ProviderScope.containerOf(
-      tester.element(_botRow),
-    ).read(managementBotTabsProvider.notifier);
+    final tabs = ProviderScope.containerOf(tester.element(_botRow))
+        .read(managementBotTabsProvider.notifier);
     tabs.open(oldId);
     await tester.pumpAndSettle();
     expect((selected(oldId), selected(chat)), (true, false));
