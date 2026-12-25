@@ -53,6 +53,7 @@ mod native_external_terminal_ui;
 mod native_detached_terminal_ui;
 mod native_terminal_grid_ui;
 mod native_detached_editor_ui;
+mod native_terminal_driver_ui;
 mod native_mcp_editor_ui;
 mod native_popup_ui;
 mod native_projects_sidebar_chrome;
@@ -1542,6 +1543,7 @@ struct Workbench {
     terminal_output_signal: Arc<alera_gpui_desktop::terminal_output_signal::TerminalOutputSignal>,
     terminal_stream: Option<NativeTerminalStreamBridge>,
     terminal_stream_retry: TerminalStreamRetryGate,
+    terminal_drivers: alera_gpui_desktop::terminal_driver_presence::TerminalDriverPresence,
     terminal_stream_view_snapshot: Vec<(String, u64)>,
     terminal_tick: u64,
 }
@@ -9544,7 +9546,7 @@ impl Workbench {
         if self.host_tab_is_detached(&target) || !self.terminals.context_target_is_live(&target) {
             return false;
         }
-        if encoded.is_empty() {
+        if encoded.is_empty() || self.terminal_is_mobile_driven(&target) {
             return false;
         }
         if self.terminal_key_queue.len() >= 512
@@ -9875,7 +9877,9 @@ impl Workbench {
         if !tab.running
             || !active_target
                 .as_ref()
-                .is_some_and(|target| !self.host_tab_is_detached(target) && self.terminals.context_target_is_live(target))
+                .is_some_and(|target| !self.host_tab_is_detached(target)
+                    && !self.terminal_is_mobile_driven(target)
+                    && self.terminals.context_target_is_live(target))
             || self.terminal_key_queue_target.as_ref() != active_target.as_ref()
         {
             self.terminal_key_queue.clear();
@@ -12652,6 +12656,19 @@ impl Workbench {
                 StreamViewUpdate::ViewportResize { request_id, identity, outcome } => {
                     repaint |= self.apply_detached_viewport_receipt(request_id, &identity, outcome);
                 }
+                StreamViewUpdate::DriverChanged { session_id, mobile_device, dims } => {
+                    self.apply_terminal_driver_change(&session_id, mobile_device, dims);
+                    repaint = true;
+                }
+                StreamViewUpdate::DriverList(drivers) => {
+                    self.terminal_drivers.replace_all(drivers);
+                    repaint = true;
+                }
+                StreamViewUpdate::ReclaimReceipt { session_id, accepted } => {
+                    if !accepted && self.terminal_drivers.is_mobile_driven(&session_id) {
+                        self.report_reclaim_failure(cx);
+                    }
+                }
                 StreamViewUpdate::Failed(reason) => {
                     // A resync, failed lease, or refused input invalidates
                     // incremental output. Rehydrate from retained Host
@@ -12678,6 +12695,7 @@ impl Workbench {
             self.detached_resize_stream_lost();
             self.composer_stream_lost(cx);
             self.terminal_stream = None;
+            self.terminal_drivers.clear();
             if unsafe_delta {
                 self.terminals.invalidate_stream_observers();
                 self.terminals.status = "Terminal stream could not safely resume; using existing CLI polling".into();
@@ -15279,7 +15297,14 @@ impl Render for Workbench {
                                                 cx,
                                             ))
                                             .children(self.render_terminal_corner_tools(PaneSlot::Primary, cx))
-                                            .children(self.render_terminal_session_state(PaneSlot::Primary, cx)),
+                                            .children(self.render_terminal_session_state(PaneSlot::Primary, cx))
+                                            .children(self.render_mobile_driver_overlay(PaneSlot::Primary, 12.0, cx).map(|overlay| {
+                                                // An inner split shares this container; stay over the first half.
+                                                div().absolute().top_0().left_0()
+                                                    .when(terminal_split_horizontal && self.terminal_panes.secondary.is_some(), |slot| slot.w(gpui::relative(0.5)))
+                                                    .when(!(terminal_split_horizontal && self.terminal_panes.secondary.is_some()), |slot| slot.w_full())
+                                                    .child(overlay)
+                                            })),
                                     )
                                     .into_any_element()
                             } else {
@@ -15635,6 +15660,7 @@ impl Render for Workbench {
                                                     .into_any_element())
                                                     .children(self.render_terminal_corner_tools(PaneSlot::Secondary, cx))
                                                     .children(self.render_terminal_session_state(PaneSlot::Secondary, cx))
+                                                    .children(self.render_mobile_driver_overlay(PaneSlot::Secondary, 12.0, cx))
                                                     .into_any_element()
                                             })
                                             .children(self.render_terminal_tool(PaneSlot::Secondary, cx))
@@ -16701,6 +16727,7 @@ fn main() {
                             terminal_output_signal: Arc::default(),
                             terminal_stream: None,
                             terminal_stream_retry: TerminalStreamRetryGate::default(),
+                            terminal_drivers: Default::default(),
                             terminal_stream_view_snapshot: Vec::new(),
                             terminal_tick: 0,
                         };

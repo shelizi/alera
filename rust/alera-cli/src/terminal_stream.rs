@@ -23,6 +23,8 @@ enum StreamCommandKind {
     Recover,
     Write,
     Resize,
+    DriverList,
+    Reclaim,
 }
 
 struct StreamCommand {
@@ -62,6 +64,14 @@ impl StreamSessions {
 
     fn forward(&self, message: &Value) -> bool {
         let event = message.get("event").and_then(Value::as_str);
+        // Presence carries no terminal content, and "take back all" has to
+        // know about phone-driven terminals this window is not showing.
+        if event == Some("terminalDriverChanged") {
+            return message
+                .pointer("/payload/sessionId")
+                .and_then(Value::as_str)
+                .is_some_and(|id| valid_identity(id, 128));
+        }
         if !matches!(
             event,
             Some(
@@ -69,7 +79,6 @@ impl StreamSessions {
                     | "outputResyncRequired"
                     | "exit"
                     | "error"
-                    | "terminalDriverChanged"
                     | "terminalPulseChanged"
             )
         ) {
@@ -204,6 +213,15 @@ fn parse_command(value: &Value) -> Result<StreamCommand> {
         .get("payload")
         .filter(|payload| payload.is_object())
         .ok_or_else(|| anyhow!("Terminal stream request payload must be an object"))?;
+    if name == "driverList" {
+        return Ok(StreamCommand {
+            request_id,
+            host_verb: "terminal.driver.list",
+            session_id: String::new(),
+            payload: json!({}),
+            kind: StreamCommandKind::DriverList,
+        });
+    }
     let session_id = field(payload, "sessionId", 128)?.to_owned();
     let (kind, host_verb) = match name {
         "observe" => {
@@ -241,6 +259,9 @@ fn parse_command(value: &Value) -> Result<StreamCommand> {
             }
             (StreamCommandKind::Resize, "terminal.resizeObserved")
         }
+        // No view lease: a phone may drive a terminal no window is showing.
+        // The Host only restores the desktop viewport, and only for desktops.
+        "reclaim" => (StreamCommandKind::Reclaim, "terminal.reclaim"),
         "write" | "submit" => {
             field(payload, "workspaceId", 256)?;
             field(payload, "tabId", 256)?;
@@ -279,6 +300,8 @@ fn parse_command(value: &Value) -> Result<StreamCommand> {
     // Never forward arbitrary flags. Only the explicit submit command may
     // request the existing Host-owned atomic paste + deferred Enter.
     let sanitized_payload = match kind {
+        StreamCommandKind::DriverList => json!({}),
+        StreamCommandKind::Reclaim => json!({ "sessionId": session_id }),
         StreamCommandKind::Observe => json!({
             "sessionId": session_id,
             "workspaceId": field(payload, "workspaceId", 256)?,
@@ -556,6 +579,39 @@ mod tests {
             value["payload"][key] = bad;
             assert!(parse_command(&value).is_err(), "{key}");
         }
+    }
+
+    #[test]
+    fn driver_presence_commands_carry_only_the_session() {
+        let list =
+            parse_command(&json!({"id": 1, "type": "driverList", "payload": {"x": 1}})).unwrap();
+        assert_eq!(list.kind, StreamCommandKind::DriverList);
+        assert_eq!(list.host_verb, "terminal.driver.list");
+        assert_eq!(list.payload, json!({}));
+        let reclaim = parse_command(&json!({"id": 2, "type": "reclaim", "payload": {
+            "sessionId": "pty-1", "force": true
+        }}))
+        .unwrap();
+        assert_eq!(reclaim.kind, StreamCommandKind::Reclaim);
+        assert_eq!(reclaim.host_verb, "terminal.reclaim");
+        assert_eq!(reclaim.payload, json!({"sessionId": "pty-1"}));
+        for payload in [json!({}), json!({"sessionId": "bad\nid"})] {
+            assert!(
+                parse_command(&json!({"id": 3, "type": "reclaim", "payload": payload})).is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn driver_presence_is_forwarded_for_unobserved_sessions() {
+        let sessions = StreamSessions::default();
+        assert!(sessions.forward(&json!({
+            "event": "terminalDriverChanged",
+            "payload": {"sessionId": "pty-b", "driver": {"kind": "mobile"}, "cols": 48, "rows": 22}
+        })));
+        assert!(!sessions.forward(&json!({
+            "event": "terminalDriverChanged", "payload": {"sessionId": "bad\nid"}
+        })));
     }
 
     #[test]

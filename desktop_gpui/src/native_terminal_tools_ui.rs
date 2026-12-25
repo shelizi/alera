@@ -511,6 +511,13 @@ impl Workbench {
         if self.local_dictation.busy_for(ticket) || draft.pending.is_some() || draft.uncertain || draft.input.read(cx).composing() {
             return;
         }
+        if self.terminal_is_mobile_driven(&target) {
+            if let Some(draft) = self.composer_drafts.iter_mut().find(|draft| draft.target == target) {
+                draft.message = Some("Desktop keyboard is paused");
+                cx.notify();
+            }
+            return;
+        }
         let text = draft.input.read(cx).query().to_owned();
         let Some(index) = self.terminals.index_for_context(&target) else {
             return;
