@@ -5,7 +5,8 @@
 use super::*;
 use crate::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, FavoriteBranchRow, render_favorite_branch_picker_results};
 use alera_gpui_desktop::visual_tokens::{ACCENT, FAINT};
-use gpui_kit::component::{spinner::Spinner, Sizable as _};
+use gpui_kit::component::Sizable as _;
+use crate::native_spinner::Spinner;
 use std::rc::Rc;
 
 #[path = "native_status_branch_create_ui.rs"]
@@ -78,6 +79,7 @@ impl Workbench {
         self.active_git_compare_tab = None;
         self.active_branch_range_tab = None;
         self.active_working_diff = None;
+        self.markdown_previews.active = None;
         self.active_pinned_conflict = None;
         self.git_history_open = true;
         self.sync_mixed_tabs(cx);

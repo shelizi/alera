@@ -175,6 +175,7 @@ impl Workbench {
         self.mixed_tabs.select(&id);
         self.active_git_compare_tab = (kind == NativeContentKind::FileDiff && working.is_none()).then_some(instance);
         self.active_working_diff = working;
+        self.markdown_previews.active = None;
         self.active_branch_range_tab = (kind == NativeContentKind::BranchDiff).then_some(instance);
         if let Some(working) = working { self.refresh_working_diff(working, cx); }
         self.clear_terminal_text_inputs(cx);
@@ -211,6 +212,7 @@ impl Workbench {
         self.active_git_compare_tab = None;
         self.active_branch_range_tab = None;
         self.active_working_diff = None;
+        self.markdown_previews.active = None;
         self.focus_git_original_tab(instance, cx);
         if !self.git_original_active
             || self

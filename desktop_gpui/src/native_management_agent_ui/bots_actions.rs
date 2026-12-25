@@ -1,6 +1,6 @@
 use super::*;
 use alera_gpui_desktop::management_bot_chats::{
-    archive_chats, available_agents, prepare_chat, read_chats, CHAT_NOT_READY,
+    agent_choices, archive_chats, prepare_chat, read_chats, CHAT_NOT_READY,
 };
 use alera_gpui_desktop::management_bots::{BotDocument, BotStore, BotWorktree};
 
@@ -593,9 +593,10 @@ impl NativeManagementPanel {
         });
         self.show_bots();
         self.bots_task(
-            |relay| available_agents(&|method, payload| relay.request(method, payload)),
+            |relay| agent_choices(&|method, payload| relay.request(method, payload)),
             |view, agents, _| {
-                let agents = agents.unwrap_or_default();
+                let (agents, missing) = agents.unwrap_or_default();
+                view.remember_missing(missing);
                 if let Some(editor) = view.bots.editor.as_mut() {
                     if editor.id.is_none() && editor.provider.is_none() {
                         editor.provider = agents.first().cloned();

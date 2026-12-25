@@ -10,7 +10,7 @@ const MAX_FILE: usize = 18 * 1024 * 1024;
 const MAX_BITMAP: usize = 128 * 1024 * 1024 + 1024;
 const MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
-type SavedPicture = Result<String, &'static str>;
+type SavedPicture = Result<PathBuf, &'static str>;
 
 /// Windows hands screenshots over as bitmaps, which no Agent reads.
 pub(super) fn as_png(picture: &gpui::Image) -> Option<Vec<u8>> {
@@ -55,9 +55,12 @@ fn save(picture: &gpui::Image, folder: &std::path::Path) -> SavedPicture {
         .tempfile_in(folder)
         .map_err(|_| UNSAVED)?;
     file.write_all(bytes).map_err(|_| UNSAVED)?;
-    let path = file.into_temp_path().keep().map_err(|_| UNSAVED)?;
-    // An escape in a path would be read as a control sequence.
-    Ok(path.to_string_lossy().replace('\x1b', "\u{241b}"))
+    file.into_temp_path().keep().map_err(|_| UNSAVED)
+}
+
+/// Blocking. The Agent reads the file later, so it outlives this window.
+pub(super) fn save_clipboard_image(picture: &gpui::Image) -> SavedPicture {
+    save(picture, &std::env::temp_dir())
 }
 
 fn remove_expired(folder: &std::path::Path, now: SystemTime) {
@@ -85,7 +88,7 @@ fn remove_expired(folder: &std::path::Path, now: SystemTime) {
 /// copied files win: only a clipboard without either pastes its picture.
 pub(super) fn paste_into_terminal<V: 'static>(
     cx: &mut Context<V>,
-    done: impl FnOnce(&mut V, SavedPicture, &mut Context<V>) + 'static,
+    done: impl FnOnce(&mut V, Result<String, &'static str>, &mut Context<V>) + 'static,
 ) -> Option<String> {
     let item = cx.read_from_clipboard()?;
     if let Some(text) = item.text() {
@@ -94,62 +97,14 @@ pub(super) fn paste_into_terminal<V: 'static>(
     let picture = picture_in(item)?;
     cx.spawn(async move |view, cx| {
         let saved = cx
-            .background_spawn(async move { save(&picture, &std::env::temp_dir()) })
-            .await;
+            .background_spawn(async move { save_clipboard_image(&picture) })
+            .await
+            // An escape in a path would be read as a control sequence.
+            .map(|path| path.to_string_lossy().replace('\x1b', "\u{241b}"));
         let _ = view.update(cx, |view, cx| done(view, saved, cx));
     })
     .detach();
     None
-}
-
-impl Workbench {
-    pub(super) fn paste_clipboard_into_terminal_pane(
-        &mut self,
-        pane: PaneSlot,
-        cx: &mut Context<Self>,
-    ) {
-        let target = self.terminal_target_in_pane(pane);
-        let text = paste_into_terminal(cx, move |view, saved, cx| match saved {
-            // Never put the path into a terminal selected in the meantime.
-            Ok(path) if target.is_some() && view.terminal_target_in_pane(pane) == target => {
-                view.paste_text_into_terminal_pane(pane, &path, cx)
-            }
-            Ok(_) => view.report_terminal_paste("Picture not pasted: the terminal changed", cx),
-            Err(message) => view.report_terminal_paste(message, cx),
-        });
-        if let Some(text) = text {
-            self.paste_text_into_terminal_pane(pane, &text, cx);
-        }
-    }
-
-    fn terminal_target_in_pane(&self, pane: PaneSlot) -> Option<TerminalTabContextTarget> {
-        self.terminals
-            .context_target_at(self.terminal_index_in_pane(pane)?)
-    }
-
-    fn report_terminal_paste(&mut self, message: &str, cx: &mut Context<Self>) {
-        self.terminals.status = message.into();
-        cx.notify();
-    }
-
-    fn paste_text_into_terminal_pane(
-        &mut self,
-        pane: PaneSlot,
-        text: &str,
-        cx: &mut Context<Self>,
-    ) {
-        let result = self.terminal_index_in_pane(pane).and_then(|index| {
-            let screen = &self.terminals.tabs.get(index)?.screen;
-            Some(terminal_clipboard_payload_on_screen(screen, text))
-        });
-        match result {
-            Some(Ok(payload)) => {
-                self.enqueue_terminal_text_for_pane(pane, payload, cx);
-            }
-            Some(Err(message)) => self.report_terminal_paste(message, cx),
-            None => {}
-        }
-    }
 }
 
 #[cfg(test)]
@@ -168,8 +123,8 @@ mod tests {
     fn a_screenshot_is_saved_as_a_png_file() {
         let folder = tempfile::tempdir().unwrap();
         let path = save(&bitmap(), folder.path()).unwrap();
-        assert!(path.ends_with(".png"));
-        assert!(path.contains(PREFIX));
+        let name = path.file_name().unwrap().to_str().unwrap();
+        assert!(name.starts_with(PREFIX) && name.ends_with(".png"));
         let saved = image::load_from_memory(&std::fs::read(path).unwrap()).unwrap();
         assert_eq!((saved.width(), saved.height()), (2, 3));
     }
@@ -179,7 +134,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let picture = gpui::Image::from_bytes(gpui::ImageFormat::Jpeg, vec![1, 2, 3]);
         let path = save(&picture, folder.path()).unwrap();
-        assert!(path.ends_with(".jpg"));
+        assert_eq!(path.extension().unwrap(), "jpg");
         assert_eq!(std::fs::read(path).unwrap(), [1, 2, 3]);
     }
 

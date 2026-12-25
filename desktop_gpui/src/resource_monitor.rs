@@ -111,6 +111,31 @@ pub fn parse(bytes: &[u8], pid: u32) -> io::Result<Snapshot> {
     Ok(snapshot)
 }
 
+/// How long an earlier complete reading may stand in for one the Host cannot
+/// give right now. It covers the slow poll of a closed panel plus a retry.
+pub const SAMPLE_GRACE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Whether the reading on screen should outlive this answer.
+///
+/// The Host keeps one snapshot for one frontend, so a poll from another
+/// frontend drops it and the next answer here is a warming placeholder. That
+/// gap, or one slow request, is no reason to blank the panel. A Host that is
+/// gone is.
+pub fn keep_previous(
+    previous: Option<(&Snapshot, std::time::Duration)>,
+    next: &io::Result<Snapshot>,
+) -> bool {
+    let Some((previous, age)) = previous else {
+        return false;
+    };
+    age < SAMPLE_GRACE
+        && previous.processes.app.is_some()
+        && match next {
+            Ok(next) => next.processes.app.is_none() || (next.warming && !previous.warming),
+            Err(error) => error.kind() != io::ErrorKind::NotConnected,
+        }
+}
+
 #[cfg(windows)]
 pub fn creation() -> Option<u64> {
     use windows::Win32::{
@@ -504,6 +529,37 @@ mod tests {
         assert_eq!(memory(5 * (1 << 20)), "5.0 MiB");
         assert_eq!(memory(2 * (1 << 30)), "2.00 GiB");
     }
+    #[test]
+    fn a_gap_in_host_samples_keeps_the_last_complete_reading() {
+        use std::time::Duration;
+        let previous = read(&fixture()).unwrap();
+        let recent = Some((&previous, Duration::from_secs(16)));
+        let mut placeholder = fixture();
+        placeholder["warming"] = json!(true);
+        placeholder["processes"]["app"] = Value::Null;
+        placeholder["sessions"] = json!([]);
+        assert!(keep_previous(recent, &read(&placeholder)));
+        assert!(!keep_previous(None, &read(&placeholder)));
+        assert!(!keep_previous(Some((&previous, SAMPLE_GRACE)), &read(&placeholder)));
+
+        let mut other_app = fixture();
+        other_app["processes"]["app"]["pid"] = json!(12);
+        assert!(keep_previous(recent, &read(&other_app)));
+        assert!(keep_previous(recent, &Err(io::ErrorKind::TimedOut.into())));
+        assert!(!keep_previous(recent, &Err(io::ErrorKind::NotConnected.into())));
+        assert!(!keep_previous(recent, &read(&fixture())));
+
+        // While CPU is still warming up, newer memory readings are better.
+        let mut warming = fixture();
+        warming["warming"] = json!(true);
+        assert!(keep_previous(recent, &read(&warming)));
+        let warming_previous = read(&warming).unwrap();
+        assert!(!keep_previous(
+            Some((&warming_previous, Duration::ZERO)),
+            &read(&warming)
+        ));
+    }
+
     #[test]
     fn missing_cpu_is_not_zero() {
         for field in ["warming", "cores"] {

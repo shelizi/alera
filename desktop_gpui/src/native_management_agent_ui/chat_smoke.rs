@@ -266,6 +266,53 @@ fn native_bot_chat_hidden_window() {
     run_steps("chat", 9, view("running"), transcript(), check_step);
 }
 
+fn picker_step(
+    step: usize,
+    page: &Entity<NativeManagementPanel>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Vec<&'static str> {
+    let mut failures = Vec::new();
+    page.update(cx, |page, cx| {
+        match step {
+            0 => {
+                page.config_menu = Some(model_menu::ConfigMenu::Model);
+                page.quick_agent_choices = Some(vec!["codex".into(), "devin".into()]);
+                page.remember_missing(
+                    alera_gpui_desktop::management_bot_chats::missing_adapters(&json!({"items":[{
+                        "provider":"claude","available":false,"discovery":{"status":"cliOnly",
+                        "cliAvailable":true,"adapterPackage":"@agentclientprotocol/claude-agent-acp"}}]})),
+                );
+            }
+            1 => {
+                if page.missing_agents(cx).is_none() {
+                    failures.push("an Agent without its adapter is not offered");
+                }
+                page.quick_agent_choices = None;
+                page.remember_missing(Vec::new());
+            }
+            _ => {
+                if page.config_menu.is_none() {
+                    failures.push("the model menu closed by itself");
+                }
+            }
+        }
+        cx.notify();
+    });
+    window.draw(cx).clear(cx);
+    failures
+}
+
+#[test]
+#[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
+fn native_bot_menus_hidden_window() {
+    let mut view = view("ready");
+    view["live"]["configOptions"] = json!([{"id":"model","category":"model","name":"Model",
+        "currentValue":"m2","options":[{"value":"m1","name":"Small"},{"value":"m2","name":"Medium"},
+        {"value":"m3","name":"Large"}]}]);
+    run_steps("menus", 3, view, transcript(), picker_step);
+}
+
 pub(super) type Check =
     fn(usize, &Entity<NativeManagementPanel>, &mut Window, &mut gpui::App) -> Vec<&'static str>;
 

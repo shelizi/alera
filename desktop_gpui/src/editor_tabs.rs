@@ -278,11 +278,12 @@ impl EditorTabs {
         instance: u64,
         expected_path: &Path,
         confirmed_content: Option<&str>,
+        encoding: Option<Option<crate::editor_text_encoding::TextEncoding>>,
     ) -> io::Result<()> {
         let index = self.index_for_instance(instance).ok_or_else(|| {
             io::Error::new(io::ErrorKind::NotFound, "Editor tab no longer exists")
         })?;
-        self.tabs[index].reload_file(expected_path, confirmed_content)?;
+        self.tabs[index].reload_file(expected_path, confirmed_content, encoding)?;
         self.revision = self.revision.wrapping_add(1);
         Ok(())
     }
@@ -876,7 +877,7 @@ mod tests {
             .unwrap();
         let content = tabs.content_for_instance(id).unwrap().to_owned();
         assert!(tabs
-            .reload_file_instance(id, &path, Some(&content))
+            .reload_file_instance(id, &path, Some(&content), None)
             .is_err());
         assert_eq!(tabs.content_for_instance(id), Some(content.as_str()));
         assert!(tabs.document().unwrap().marked().is_some());
@@ -901,7 +902,7 @@ mod tests {
             .unwrap();
         let dirty = tabs.document().unwrap().content().to_owned();
         std::fs::write(&a, "after").unwrap();
-        tabs.reload_file_instance(first, &path, None).unwrap();
+        tabs.reload_file_instance(first, &path, None, None).unwrap();
         assert_eq!(tabs.content_for_instance(first), Some("after"));
         assert_eq!(tabs.tab_instance_at(0), Some(first));
         assert_eq!(
@@ -929,27 +930,27 @@ mod tests {
             .unwrap();
         tabs.persist_draft().unwrap();
         let old = tabs.content_for_instance(id).unwrap().to_owned();
-        assert!(tabs.reload_file_instance(id, &path, None).is_err());
+        assert!(tabs.reload_file_instance(id, &path, None, None).is_err());
         tabs.document_mut()
             .unwrap()
             .replace(None, " newer")
             .unwrap();
         tabs.persist_draft().unwrap();
         let confirmed = tabs.dirty_content_for_instance(id).unwrap().to_owned();
-        assert!(tabs.reload_file_instance(id, &path, Some(&old)).is_err());
+        assert!(tabs.reload_file_instance(id, &path, Some(&old), None).is_err());
         assert!(tabs
-            .reload_file_instance(id, &root.path().join("other.txt"), Some(&confirmed))
+            .reload_file_instance(id, &root.path().join("other.txt"), Some(&confirmed), None)
             .is_err());
         std::fs::remove_file(&file).unwrap();
         assert!(tabs
-            .reload_file_instance(id, &path, Some(&confirmed))
+            .reload_file_instance(id, &path, Some(&confirmed), None)
             .is_err());
         assert_eq!(tabs.content_for_instance(id), Some(confirmed.as_str()));
         std::fs::write(&file, "new disk").unwrap();
         let mut recovered = EditorTabs::new(Some(store.clone()));
         recovered.open_file(root.path(), &file).unwrap();
         assert_eq!(recovered.document().unwrap().content(), confirmed);
-        tabs.reload_file_instance(id, &path, Some(&confirmed))
+        tabs.reload_file_instance(id, &path, Some(&confirmed), None)
             .unwrap();
         assert_eq!(tabs.content_for_instance(id), Some("new disk"));
         assert!(!tabs.document().unwrap().is_dirty());
@@ -957,7 +958,7 @@ mod tests {
         reopened.open_file(root.path(), &file).unwrap();
         assert_eq!(reopened.document().unwrap().content(), "new disk");
         assert!(tabs.close_tab(0, false).closed());
-        assert!(tabs.reload_file_instance(id, &path, None).is_err());
+        assert!(tabs.reload_file_instance(id, &path, None, None).is_err());
     }
 
     #[test]

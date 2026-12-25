@@ -1,14 +1,18 @@
 use super::*;
 use alera_gpui_desktop::native_i18n::tr;
 use alera_gpui_desktop::resource_monitor::{
-    memory, PersistedTerminalCheck, PersistedTerminalCounts, Snapshot, Usage,
+    keep_previous, memory, PersistedTerminalCheck, PersistedTerminalCounts, Snapshot, Usage,
 };
 use alera_gpui_desktop::resource_navigation::{ProjectDisclosure, ResourceTabFocus, ResourceWorkspaceTarget};
 use alera_gpui_desktop::visual_tokens::FAINT;
 use gpui::{canvas, point, PathBuilder, SharedString};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{hover_card::HoverCard, popover::Popover};
+use gpui_kit::component::{hover_card::HoverCard, popover::Popover, scroll::ScrollableElement as _};
 use std::time::Instant;
+
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+#[path = "native_resource_smoke.rs"]
+pub(super) mod smoke;
 
 const RESOURCE_PANEL_WIDTH: f32 = 500.0;
 const RESOURCE_PANEL_MAX_HEIGHT: f32 = 480.0;
@@ -29,6 +33,9 @@ pub(super) struct Monitor {
     by_cpu: bool,
     failed: bool,
     sample: Option<Snapshot>,
+    sampled_at: Option<Instant>,
+    /// Owned here so the position survives a panel that had nothing to draw.
+    scroll: gpui::ScrollHandle,
     ticket: u64,
     assessment_epoch: u64,
     assessment_scope: Option<(u64, String)>,
@@ -314,15 +321,23 @@ impl Workbench {
                     } else {
                         None
                     };
-                    m.failed = result
+                    let failed = result
                         .as_ref()
                         .is_err_and(|e| e.kind() != std::io::ErrorKind::WouldBlock);
-                    m.sample = result.ok();
+                    let incomplete = !failed && result.as_ref().map_or(true, |s| s.warming);
+                    let previous = m.sample.as_ref()
+                        .zip(m.sampled_at.map(|at| at.elapsed()));
+                    if keep_previous(previous, &result) {
+                        m.failed = false;
+                    } else {
+                        m.failed = failed;
+                        m.sample = result.ok();
+                        m.sampled_at = m.sample.is_some().then(Instant::now);
+                    }
                     cx.notify();
                     if m.open != expanded {
                         0
-                    } else if expanded || (!m.failed && m.sample.as_ref().is_none_or(|s| s.warming))
-                    {
+                    } else if expanded || incomplete {
                         2
                     } else {
                         15
@@ -404,6 +419,9 @@ impl Workbench {
             return;
         }
         self.monitor.open = open;
+        if open {
+            self.monitor.scroll.set_offset(point(px(0.0), px(0.0)));
+        }
         self.monitor.assessment_epoch = self.monitor.assessment_epoch.wrapping_add(1);
         self.monitor.assessment_scope = None;
         self.monitor.persisted.reset();
@@ -990,8 +1008,10 @@ impl Workbench {
             .filter(|scope| m.assessment_scope.as_ref() == Some(*scope));
         let mut body = div()
             .id("resource-rows")
+            .w_full()
             .flex_1()
             .min_h_0()
+            .track_scroll(&m.scroll)
             .overflow_y_scroll();
         let sorted_projects = tree.sorted(by_cpu);
         if sorted_projects.is_empty() {
@@ -1351,7 +1371,16 @@ impl Workbench {
                     ),
             );
         panel
-            .child(body.child(alera_section).child(diagnostics))
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .child(body.child(alera_section).child(diagnostics))
+                    .vertical_scrollbar(&m.scroll),
+            )
             .into_any_element()
     }
 }

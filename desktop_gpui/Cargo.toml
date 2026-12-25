@@ -83,6 +83,10 @@ dunce = "=1.0.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 markdown = "=1.0.0"
+# Mermaid drawing and text encodings, the same crates as Classic's Rust layer.
+merman = { version = "0.7.0", default-features = false, features = ["render"] }
+chardetng = "0.1.17"
+encoding_rs = "0.8.35"
 rusqlite = { version = "=0.37.0", features = ["bundled"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 uuid = { version = "1", features = ["v4"] }

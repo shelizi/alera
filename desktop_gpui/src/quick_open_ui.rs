@@ -384,13 +384,13 @@ impl QuickOpenInput {
         input.multiline_mode = true;
         input.composer_mode = true;
         input.max_input_bytes = 4096;
+        input.frameless = true;
         input
     }
 
     pub fn management_composer(cx: &mut Context<Self>) -> Self {
         let mut input = Self::terminal_composer("Ask Management Agent...", cx);
         input.max_input_bytes = 64 * 1024;
-        input.frameless = true;
         input
     }
 
@@ -526,7 +526,12 @@ impl QuickOpenInput {
     /// a completed edit, but reject this action if it saw a different value:
     /// a result list or confirmation ticket must first be rebuilt for it.
     pub(super) fn form_action_ready(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.terminal_mode || self.marked.is_some() || self.native_value_dirty {
+        if self.terminal_mode || self.marked.is_some() {
+            return false;
+        }
+        // A field that was never on screen has no widget to disagree with.
+        // Waiting for one would block the form's visible fields forever.
+        if self.native_form.is_some() && self.native_value_dirty {
             return false;
         }
         let (composing, value) = match self.native_form.as_ref() {

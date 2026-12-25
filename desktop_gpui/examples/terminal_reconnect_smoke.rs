@@ -85,7 +85,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     dock.set_scrollback_lines(10_000);
     dock.update_sessions(vec![TerminalSession {
         handle: SESSION.into(), workspace_id: WS.into(), tab_id: TAB.into(),
-        running: true, agent_type: None, agent_state: None, interrupted: false,
+        running: true, agent_type: None, display_agent_type: None, agent_state: None, interrupted: false,
         agent_state_started_at: None, agent_updated_at: None, agent_context: None,
         builtin_mcp_status: None,
     }]);

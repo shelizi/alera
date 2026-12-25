@@ -1,5 +1,6 @@
 //! In-document Find/Replace. Keep the ordinary Find bar compact, and
 //! compile advanced patterns only when the active text/query/options change.
+use alera_gpui_desktop::native_i18n::tr;
 use super::*;
 use crate::quick_open_ui::QuickOpenInput;
 use alera_gpui_desktop::{editor_search::EditorFindPattern, project_search::ContentSearchOptions};
@@ -73,7 +74,7 @@ struct FindSnapshot {
 pub(super) struct EditorFindUi {
     query: Entity<QuickOpenInput>,
     replacement: Entity<QuickOpenInput>,
-    visible: bool,
+    pub(super) visible: bool,
     replace_visible: bool,
     options: ContentSearchOptions,
     snapshot: Option<FindSnapshot>,
@@ -358,6 +359,13 @@ impl NativeEditor {
         true
     }
 
+    pub(super) fn localize_find(&mut self, cx: &mut Context<Self>) {
+        let locale = self.locale;
+        for (input, hint) in [(&self.find.query, "Find in File"), (&self.find.replacement, "Replace with")] {
+            input.update(cx, |input, cx| input.set_placeholder(tr(locale, hint), cx));
+        }
+    }
+
     pub(super) fn render_find_toolbar(
         &mut self,
         window: &mut Window,
@@ -376,6 +384,7 @@ impl NativeEditor {
         let Some(doc) = self.tabs.document() else {
             return div().h(px(0.)).into_any_element();
         };
+        let locale = self.locale;
         let selection = doc.selection();
         let snapshot = self.find.refresh(instance, doc.content(), cx);
         let current = snapshot
@@ -388,11 +397,11 @@ impl NativeEditor {
         let label = if !has_query {
             String::new()
         } else if error.is_some() {
-            "Invalid pattern".into()
+            tr(locale, "Invalid pattern")
         } else if count == 0 {
-            "No results".into()
+            tr(locale, "No results")
         } else {
-            current.map_or_else(|| format!("{count} matches"), |index| format!("{} / {count}", index + 1))
+            current.map_or_else(|| format!("0/{count}"), |index| format!("{}/{count}", index + 1))
         };
         let ready = self.find_ready(window, cx);
         let navigable = ready && error.is_none() && count > 0;
@@ -424,7 +433,7 @@ impl NativeEditor {
                             } else {
                                 UiIcon::ChevronRight
                             },
-                            "Toggle Replace (Ctrl+H)",
+                            tr(locale, "Toggle Replace (Ctrl+H)"),
                             replace_visible,
                         )
                         .on_click(
@@ -441,7 +450,7 @@ impl NativeEditor {
                             .child(crate::native_ui_icons::icon(UiIcon::Search, 14.0, MUTED_TEXT))
                             .child(div().min_w_0().flex_1().child(self.find.query.clone()))
                             .child(
-                                icon_button("find-clear", UiIcon::Close, "Clear Search", false)
+                                icon_button("find-clear", UiIcon::Close, tr(locale, "Clear Search"), false)
                                     .disabled(!has_query || !ready)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.clear_find_query(window, cx);
@@ -452,21 +461,21 @@ impl NativeEditor {
                         div().flex().items_center().gap_1().flex_shrink_0()
                             .child(
                                 native_components::choice_button("find-case", "Aa", options.case_sensitive, ready)
-                                    .tooltip("Match case")
+                                    .tooltip(tr(locale, "Match case"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.toggle_find_option(0, window, cx)
                                     })),
                             )
                             .child(
                                 native_components::choice_button("find-word", "Ab", options.whole_word, ready)
-                                    .tooltip("Match whole word")
+                                    .tooltip(tr(locale, "Match whole word"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.toggle_find_option(1, window, cx)
                                     })),
                             )
                             .child(
                                 native_components::choice_button("find-regex", ".*", options.regex, ready)
-                                    .tooltip("Use regular expression")
+                                    .tooltip(tr(locale, "Use regular expression"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.toggle_find_option(2, window, cx)
                                     })),
@@ -479,7 +488,7 @@ impl NativeEditor {
                                 icon_button(
                                     "find-previous",
                                     UiIcon::ChevronUp,
-                                    "Previous Match (Shift+F3)",
+                                    tr(locale, "Previous Match (Shift+F3)"),
                                     false,
                                 )
                                 .disabled(!navigable)
@@ -488,14 +497,14 @@ impl NativeEditor {
                                 })),
                             )
                             .child(
-                                icon_button("find-next", UiIcon::ChevronDown, "Next Match (F3)", false)
+                                icon_button("find-next", UiIcon::ChevronDown, tr(locale, "Next Match (F3)"), false)
                                     .disabled(!navigable)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.navigate_match(false, window, cx)
                                     })),
                             )
                             .child(
-                                icon_button("find-close", UiIcon::Close, "Close Search", false)
+                                icon_button("find-close", UiIcon::Close, tr(locale, "Close Search"), false)
                                     .disabled(!ready)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.hide_find(&HideFind, window, cx)
@@ -519,15 +528,15 @@ impl NativeEditor {
                         .child(
                             div().flex().items_center().gap_1().flex_shrink_0()
                                 .child(
-                                    find_button("find-replace", "Replace Current", replaceable)
-                                        .tooltip("Replace selected match")
+                                    find_button("find-replace", tr(locale, "Replace Current"), replaceable)
+                                        .tooltip(tr(locale, "Replace selected match"))
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.replace_match(false, window, cx)
                                         })),
                                 )
                                 .child(
-                                    find_button("find-replace-all", "Replace All", navigable)
-                                        .tooltip("Replace all matches in this file")
+                                    find_button("find-replace-all", tr(locale, "Replace All"), navigable)
+                                        .tooltip(tr(locale, "Replace all matches in this file"))
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.replace_match(true, window, cx)
                                         })),
@@ -605,7 +614,7 @@ fn replace_document(
     }
 }
 
-fn find_button(id: &'static str, label: &'static str, enabled: bool) -> Button {
+fn find_button(id: &'static str, label: String, enabled: bool) -> Button {
     Button::new(id)
         .outline()
         .small()

@@ -71,6 +71,15 @@ fn advance_terminal_search_ui(
             if !click_replace_control(&format!("terminal-search-actions-{}", state.ticket),
                 "next", window, cx)? { return Ok(false); }
         }
+        // A screenshot run stays on the requested tool.
+        5 if std::env::var_os("ALERA_GPUI_GRAPH_SMOKE_CAPTURE_WAIT").is_some() => {
+            if std::env::var("ALERA_GPUI_AUTOMATION_SMOKE_VIEW").as_deref() == Ok("composer") {
+                entity.update(cx, |view, cx| if !view.terminal_composer_open(PaneSlot::Primary) {
+                    view.open_terminal_tool(TerminalToolKind::Composer, window, cx);
+                });
+            }
+            return Ok(false);
+        }
         5 => {
             let state = state.ok_or("search disappeared after Next")?;
             require(state.selected == 1 && state.highlight.is_some(),
@@ -104,18 +113,13 @@ fn advance_terminal_search_ui(
             if !state.fresh || state.scanned_query != "middle" { return Ok(false); }
             require(state.hits == 1 && state.highlight.is_some(),
                 "committed search must discard the old two-match result")?;
-            if !click_replace_control(&format!("terminal-search-input-{}", state.ticket),
-                "clear", window, cx)? { return Ok(false); }
+            require(state.input.update(cx, |input, cx| input.set_query("", cx)), "clearing rejected")?;
         }
         9 => {
-            let state = state.ok_or("Clear closed search overlay")?;
-            let input = state.input.read(cx);
-            require(input.query().is_empty() && state.hits == 0
-                && state.highlight.is_none() && input.focus_handle(cx).is_focused(window),
-                &format!("painted Clear must reset results and restore search focus: query={:?} scanned={:?} hits={} highlight={:?} focused={} fresh={} composing={}",
-                    input.query(), state.scanned_query, state.hits, state.highlight,
-                    input.focus_handle(cx).is_focused(window), state.fresh, input.composing()))?;
-            println!("TERMINAL_SEARCH_UI_PASS Clear retains overlay and restores input focus");
+            let state = state.ok_or("an empty query closed the search")?;
+            if !state.scanned_query.is_empty() { return Ok(false); }
+            require(state.hits == 0 && state.highlight.is_none(), "an empty query must drop its results")?;
+            println!("TERMINAL_SEARCH_UI_PASS empty query retains overlay without results");
             require(state.input.update(cx, |input, cx| input.set_query("needle", cx)),
                 "repeat search rejected")?;
             let pending = entity.read(cx).terminal_search_smoke_state(cx).ok_or("pending search absent")?;
@@ -136,21 +140,16 @@ fn advance_terminal_search_ui(
             let state = state.ok_or("search disappeared on live output")?;
             require(!state.fresh && state.highlight.is_none() && state.hits == 2,
                 "live output must invalidate old coordinates")?;
+            // The first step after new output searches again.
             if !click_replace_control(&format!("terminal-search-actions-{}", state.ticket),
                 "previous", window, cx)? { return Ok(false); }
         }
-        12 => {
-            let state = state.ok_or("search disappeared after stale navigation")?;
-            require(!state.fresh && state.selected == 1 && state.hits == 2,
-                "stale Previous must remain disabled")?;
-            if !click_replace_control(&format!("terminal-search-actions-{}", state.ticket),
-                "refresh", window, cx)? { return Ok(false); }
-        }
+        12 => {}
         13 => {
-            let state = state.ok_or("search disappeared after Refresh")?;
+            let state = state.ok_or("search disappeared after stale navigation")?;
             require(state.fresh && state.hits == 3 && state.selected == 2 && state.highlight.is_some(),
-                "painted Refresh must rebuild coordinates from live output")?;
-            println!("TERMINAL_SEARCH_UI_PASS live output invalidates old highlight; Refresh finds new match");
+                "stale navigation must rebuild coordinates from live output")?;
+            println!("TERMINAL_SEARCH_UI_PASS live output invalidates old highlight; navigation finds the new match");
             if !click_replace_control(&format!("terminal-search-actions-{}", state.ticket),
                 "close", window, cx)? { return Ok(false); }
         }

@@ -1,0 +1,897 @@
+# Automations dialog and policy switches. Classic wording where Classic has it.
+_version: 2
+"Active":
+  en: "Active"
+  zh-TW: "啟用中"
+  zh-CN: "启用中"
+  ja: "有効"
+"Active Run":
+  en: "Active Run"
+  zh-TW: "執行中工作"
+  zh-CN: "运行中工作"
+  ja: "実行中のジョブ"
+"Add an automation declaration to alera.toml before execution.":
+  en: "Add an automation declaration to alera.toml before execution."
+  zh-TW: "執行前請先在 alera.toml 新增自動化宣告。"
+  zh-CN: "执行前请先在 alera.toml 新增自动化声明。"
+  ja: "実行する前に alera.toml へオートメーションの宣言を追加してください。"
+"Agent Conversation ID":
+  en: "Agent Conversation ID"
+  zh-TW: "Agent 對話 ID"
+  zh-CN: "Agent 对话 ID"
+  ja: "Agent の会話 ID"
+"Agent Profile":
+  en: "Agent Profile"
+  zh-TW: "Agent 設定檔"
+  zh-CN: "Agent 配置文件"
+  ja: "Agent プロファイル"
+"All Profile":
+  en: "All Profile"
+  zh-TW: "所有設定檔"
+  zh-CN: "所有配置文件"
+  ja: "すべてのプロファイル"
+"All Project":
+  en: "All Project"
+  zh-TW: "所有專案"
+  zh-CN: "所有项目"
+  ja: "すべてのプロジェクト"
+"All State":
+  en: "All State"
+  zh-TW: "所有狀態"
+  zh-CN: "所有状态"
+  ja: "すべての状態"
+"All Tag":
+  en: "All Tag"
+  zh-TW: "所有標籤"
+  zh-CN: "所有标签"
+  ja: "すべてのタグ"
+"Allow a managed agent using this profile to activate or edit an active definition.":
+  en: "Allow a managed agent using this profile to activate or edit an active definition."
+  zh-TW: "允許使用此設定檔的受管理 Agent 啟用或編輯作用中的自動化定義。"
+  zh-CN: "允许使用此配置文件的受管理 Agent 启用或编辑作用中的自动化定义。"
+  ja: "このプロファイルを使う管理対象 Agent に、有効な定義の有効化と編集を許可します。"
+"Approve Exact Revision":
+  en: "Approve Exact Revision"
+  zh-TW: "核准指定版本"
+  zh-CN: "批准指定版本"
+  ja: "指定リビジョンを承認"
+"Archived":
+  en: "Archived"
+  zh-TW: "已封存"
+  zh-CN: "已归档"
+  ja: "アーカイブ済み"
+"Audit":
+  en: "Audit"
+  zh-TW: "稽核"
+  zh-CN: "审计"
+  ja: "監査"
+"Audited Draft Test":
+  en: "Audited Draft Test"
+  zh-TW: "稽核草稿測試"
+  zh-CN: "审计草稿测试"
+  ja: "監査付きドラフトテスト"
+"Automation Permissions":
+  en: "Automation Permissions"
+  zh-TW: "自動化權限"
+  zh-CN: "自动化权限"
+  ja: "オートメーションの権限"
+"Automation Policy":
+  en: "Automation Policy"
+  zh-TW: "自動化政策"
+  zh-CN: "自动化策略"
+  ja: "オートメーションポリシー"
+"Automation Policy Unavailable":
+  en: "Automation Policy Unavailable"
+  zh-TW: "無法取得自動化政策"
+  zh-CN: "无法取得自动化策略"
+  ja: "オートメーションポリシーを取得できません"
+"Automation approved":
+  en: "Automation approved"
+  zh-TW: "已核准自動化"
+  zh-CN: "已批准自动化"
+  ja: "オートメーションを承認しました"
+"Automation cancellation requested":
+  en: "Automation cancellation requested"
+  zh-TW: "已要求取消自動化"
+  zh-CN: "已要求取消自动化"
+  ja: "オートメーションのキャンセルを要求しました"
+"Automation catalog copied to clipboard":
+  en: "Automation catalog copied to clipboard"
+  zh-TW: "自動化 Catalog 已複製到剪貼簿"
+  zh-CN: "自动化 Catalog 已复制到剪贴板"
+  ja: "オートメーションカタログをクリップボードにコピーしました"
+"Automation catalog imported as drafts":
+  en: "Automation catalog imported as drafts"
+  zh-TW: "自動化 Catalog 已以草稿匯入"
+  zh-CN: "自动化 Catalog 已以草稿导入"
+  ja: "オートメーションカタログをドラフトとしてインポートしました"
+"Automation created":
+  en: "Automation created"
+  zh-TW: "已建立自動化"
+  zh-CN: "已创建自动化"
+  ja: "オートメーションを作成しました"
+"Automation moved to trash":
+  en: "Automation moved to trash"
+  zh-TW: "自動化已移至垃圾桶"
+  zh-CN: "自动化已移至回收站"
+  ja: "自動化をゴミ箱に移動しました"
+"Automation paused":
+  en: "Automation paused"
+  zh-TW: "自動化已暫停"
+  zh-CN: "自动化已暂停"
+  ja: "オートメーションを一時停止しました"
+"Automation policy was not saved. Try again.":
+  en: "Automation policy was not saved. Try again."
+  zh-TW: "自動化政策未儲存。請再試一次。"
+  zh-CN: "自动化策略未保存。请重试。"
+  ja: "自動化ポリシーを保存できませんでした。もう一度お試しください。"
+"Automation restored as a draft":
+  en: "Automation restored as a draft"
+  zh-TW: "自動化已還原為草稿"
+  zh-CN: "自动化已还原为草稿"
+  ja: "自動化を下書きとして復元しました"
+"Automation resumed":
+  en: "Automation resumed"
+  zh-TW: "自動化已繼續"
+  zh-CN: "自动化已继续"
+  ja: "オートメーションを再開しました"
+"Automation run started":
+  en: "Automation run started"
+  zh-TW: "自動化執行已開始"
+  zh-CN: "自动化执行已开始"
+  ja: "オートメーションの実行を開始しました"
+"Automation saved":
+  en: "Automation saved"
+  zh-TW: "已儲存自動化"
+  zh-CN: "已保存自动化"
+  ja: "オートメーションを保存しました"
+"Automation unavailable":
+  en: "Automation unavailable"
+  zh-TW: "無法取得自動化"
+  zh-CN: "无法取得自动化"
+  ja: "オートメーションを取得できません"
+"Automations":
+  en: "Automations"
+  zh-TW: "自動化"
+  zh-CN: "自动化"
+  ja: "オートメーション"
+"Automations unavailable":
+  en: "Automations unavailable"
+  zh-TW: "無法取得自動化"
+  zh-CN: "无法取得自动化"
+  ja: "オートメーションを取得できません"
+"Cancel Active":
+  en: "Cancel Active"
+  zh-TW: "取消目前執行"
+  zh-CN: "取消当前执行"
+  ja: "実行中のものをキャンセル"
+"Cancellation requested":
+  en: "Cancellation requested"
+  zh-TW: "已要求取消"
+  zh-CN: "已请求取消"
+  ja: "キャンセルを要求しました"
+"Catalog JSON must be an object.":
+  en: "Catalog JSON must be an object."
+  zh-TW: "目錄 JSON 必須是物件。"
+  zh-CN: "目录 JSON 必须是对象。"
+  ja: "カタログ JSON はオブジェクトである必要があります。"
+"Choose an automation to inspect its schedule, target, and runs.":
+  en: "Choose an automation to inspect its schedule, target, and runs."
+  zh-TW: "選擇自動化以檢視排程、目標與執行紀錄。"
+  zh-CN: "选择自动化以查看计划、目标与执行记录。"
+  ja: "オートメーションを選択すると、スケジュール、ターゲット、実行記録を確認できます。"
+"Choose what to do with active runs.":
+  en: "Choose what to do with active runs."
+  zh-TW: "選擇如何處理目前執行中的工作。"
+  zh-CN: "选择如何处理当前运行中的工作。"
+  ja: "実行中のジョブの扱いを選択してください。"
+"Choose whether this profile may administer active definitions and whether it may execute them.":
+  en: "Choose whether this profile may administer active definitions and whether it may execute them."
+  zh-TW: "選擇此設定檔是否可管理作用中的自動化定義，以及是否可執行它們。"
+  zh-CN: "选择此配置文件是否可管理作用中的自动化定义，以及是否可执行它们。"
+  ja: "このプロファイルが有効な定義を管理できるか、また実行できるかを選択します。"
+"Circuit Failure Threshold":
+  en: "Circuit Failure Threshold"
+  zh-TW: "Circuit 失敗門檻"
+  zh-CN: "Circuit 失败阈值"
+  ja: "Circuit の失敗しきい値"
+"Circuit Open (Seconds)":
+  en: "Circuit Open (Seconds)"
+  zh-TW: "Circuit 開啟時間（秒）"
+  zh-CN: "Circuit 打开时间（秒）"
+  ja: "Circuit を開いておく時間（秒）"
+"Cleanup":
+  en: "Cleanup"
+  zh-TW: "清理"
+  zh-CN: "清理"
+  ja: "クリーンアップ"
+"Clone":
+  en: "Clone"
+  zh-TW: "建立副本"
+  zh-CN: "创建副本"
+  ja: "複製"
+"Continue":
+  en: "Continue"
+  zh-TW: "繼續"
+  zh-CN: "继续"
+  ja: "続行"
+"Continue Active":
+  en: "Continue Active"
+  zh-TW: "繼續目前執行"
+  zh-CN: "继续当前执行"
+  ja: "実行中のものを継続"
+"Create a schedule to run approved work in a runtime-owned target.":
+  en: "Create a schedule to run approved work in a runtime-owned target."
+  zh-TW: "建立排程，在執行環境管理的目標上執行已核准工作。"
+  zh-CN: "创建计划，在运行时管理的目标上执行已批准工作。"
+  ja: "承認済みの処理を Runtime 管理下のターゲットで実行するスケジュールを作成します。"
+"Cron / time":
+  en: "Cron / time"
+  zh-TW: "Cron / 時間"
+  zh-CN: "Cron / 时间"
+  ja: "Cron / 時刻"
+"Dispatched":
+  en: "Dispatched"
+  zh-TW: "已派送"
+  zh-CN: "已派发"
+  ja: "送信済み"
+"Dispatching":
+  en: "Dispatching"
+  zh-TW: "派送中"
+  zh-CN: "派发中"
+  ja: "送信中"
+"Edit":
+  en: "Edit"
+  zh-TW: "編輯"
+  zh-CN: "编辑"
+  ja: "編集"
+"Edit Automation":
+  en: "Edit Automation"
+  zh-TW: "編輯自動化"
+  zh-CN: "编辑自动化"
+  ja: "オートメーションを編集"
+"Effective Policy":
+  en: "Effective Policy"
+  zh-TW: "生效政策"
+  zh-CN: "生效策略"
+  ja: "有効なポリシー"
+"End At (Optional ISO-8601 UTC)":
+  en: "End At (Optional ISO-8601 UTC)"
+  zh-TW: "結束時間（選填，ISO-8601 UTC）"
+  zh-CN: "结束时间（可选，ISO-8601 UTC）"
+  ja: "終了日時（任意、ISO-8601 UTC）"
+"Enter a whole number.":
+  en: "Enter a whole number."
+  zh-TW: "請輸入整數。"
+  zh-CN: "请输入整数。"
+  ja: "整数を入力してください。"
+"Existing Tab":
+  en: "Existing Tab"
+  zh-TW: "現有分頁"
+  zh-CN: "现有标签页"
+  ja: "既存のタブ"
+"Export":
+  en: "Export"
+  zh-TW: "匯出"
+  zh-CN: "导出"
+  ja: "エクスポート"
+"Extend":
+  en: "Extend"
+  zh-TW: "延長"
+  zh-CN: "延长"
+  ja: "延長"
+"Five-field Cron":
+  en: "Five-field Cron"
+  zh-TW: "五欄 Cron"
+  zh-CN: "五段 Cron"
+  ja: "5 フィールドの Cron"
+"Force Parallel":
+  en: "Force Parallel"
+  zh-TW: "強制平行執行"
+  zh-CN: "强制并行执行"
+  ja: "並列実行を強制"
+"Fresh Tab":
+  en: "Fresh Tab"
+  zh-TW: "新分頁"
+  zh-CN: "新标签页"
+  ja: "新しいタブ"
+"Grant the local approval required by a restrictive project policy.":
+  en: "Grant the local approval required by a restrictive project policy."
+  zh-TW: "授予限制性專案政策所要求的本機核准。"
+  zh-CN: "授予限制性项目策略所要求的本地批准。"
+  ja: "制限の厳しいプロジェクトポリシーが求めるローカルの承認を与えます。"
+"Heartbeat":
+  en: "Heartbeat"
+  zh-TW: "心跳"
+  zh-CN: "心跳"
+  ja: "ハートビート"
+"Heartbeat Interval (Seconds)":
+  en: "Heartbeat Interval (Seconds)"
+  zh-TW: "Heartbeat 間隔（秒）"
+  zh-CN: "Heartbeat 间隔（秒）"
+  ja: "Heartbeat の間隔（秒）"
+"IANA Timezone":
+  en: "IANA Timezone"
+  zh-TW: "IANA 時區"
+  zh-CN: "IANA 时区"
+  ja: "IANA タイムゾーン"
+"Import":
+  en: "Import"
+  zh-TW: "匯入"
+  zh-CN: "导入"
+  ja: "インポート"
+"Import Automations":
+  en: "Import Automations"
+  zh-TW: "匯入自動化"
+  zh-CN: "导入自动化"
+  ja: "オートメーションをインポート"
+"Inactivity":
+  en: "Inactivity"
+  zh-TW: "閒置"
+  zh-CN: "闲置"
+  ja: "無操作"
+"Inactivity Timeout (Seconds)":
+  en: "Inactivity Timeout (Seconds)"
+  zh-TW: "閒置逾時（秒）"
+  zh-CN: "空闲超时（秒）"
+  ja: "無操作タイムアウト（秒）"
+"Its details could not be confirmed with the Runtime Host.":
+  en: "Its details could not be confirmed with the Runtime Host."
+  zh-TW: "無法向 Runtime Host 確認詳細資料。"
+  zh-CN: "无法向 Runtime Host 确认详细信息。"
+  ja: "Runtime Host で詳細を確認できませんでした。"
+"Limits":
+  en: "Limits"
+  zh-TW: "限制"
+  zh-CN: "限制"
+  ja: "上限"
+"Loading automation policy...":
+  en: "Loading automation policy..."
+  zh-TW: "正在載入自動化政策…"
+  zh-CN: "正在加载自动化策略…"
+  ja: "オートメーションポリシーを読み込んでいます…"
+"Local Approval Granted":
+  en: "Local Approval Granted"
+  zh-TW: "已授予本機核准"
+  zh-CN: "已授予本地批准"
+  ja: "ローカルの承認済み"
+"Managed Workspace":
+  en: "Managed Workspace"
+  zh-TW: "受管理工作區"
+  zh-CN: "受管理工作区"
+  ja: "管理対象ワークスペース"
+"Map Imported Targets":
+  en: "Map Imported Targets"
+  zh-TW: "對應匯入目標"
+  zh-CN: "对应导入目标"
+  ja: "インポートしたターゲットを対応付け"
+"Map every source key to an existing local id.":
+  en: "Map every source key to an existing local id."
+  zh-TW: "將每個來源 Key 對應到既有的本機 ID。"
+  zh-CN: "将每个来源 Key 对应到现有的本地 ID。"
+  ja: "すべてのソースキーを既存のローカル ID に対応付けてください。"
+"Maximum Scheduled Runs (Optional)":
+  en: "Maximum Scheduled Runs (Optional)"
+  zh-TW: "最大排程執行次數（選填）"
+  zh-CN: "最大计划执行次数（可选）"
+  ja: "スケジュール実行の最大回数（任意）"
+"May Activate Or Edit Active Automations":
+  en: "May Activate Or Edit Active Automations"
+  zh-TW: "可啟用或編輯作用中的自動化"
+  zh-CN: "可启用或编辑作用中的自动化"
+  ja: "有効なオートメーションの有効化・編集を許可"
+"May Execute Automations":
+  en: "May Execute Automations"
+  zh-TW: "可執行自動化"
+  zh-CN: "可执行自动化"
+  ja: "オートメーションの実行を許可"
+"Misfire":
+  en: "Misfire"
+  zh-TW: "錯過排程"
+  zh-CN: "错过计划"
+  ja: "実行漏れ時の動作"
+"Name, slug, and prompt template are required.":
+  en: "Name, slug, and prompt template are required."
+  zh-TW: "名稱、slug 與提示詞範本為必填。"
+  zh-CN: "名称、slug 与提示词模板为必填。"
+  ja: "名前、slug、プロンプトテンプレートは必須です。"
+"New Automation":
+  en: "New Automation"
+  zh-TW: "新增自動化"
+  zh-CN: "新建自动化"
+  ja: "新規オートメーション"
+"No":
+  en: "No"
+  zh-TW: "否"
+  zh-CN: "否"
+  ja: "いいえ"
+"No active run or upcoming occurrence.":
+  en: "No active run or upcoming occurrence."
+  zh-TW: "目前沒有執行中或即將開始的工作。"
+  zh-CN: "当前没有运行中或即将开始的工作。"
+  ja: "実行中のジョブも予定されている実行もありません。"
+"No audit events yet.":
+  en: "No audit events yet."
+  zh-TW: "尚無稽核事件。"
+  zh-CN: "尚无审计事件。"
+  ja: "監査イベントはまだありません。"
+"No automations":
+  en: "No automations"
+  zh-TW: "沒有自動化"
+  zh-CN: "没有自动化"
+  ja: "オートメーションがありません"
+"No runs yet.":
+  en: "No runs yet."
+  zh-TW: "尚無執行紀錄。"
+  zh-CN: "尚无执行记录。"
+  ja: "実行記録はまだありません。"
+"None":
+  en: "None"
+  zh-TW: "無"
+  zh-CN: "无"
+  ja: "なし"
+"Not set":
+  en: "Not set"
+  zh-TW: "未設定"
+  zh-CN: "未设置"
+  ja: "未設定"
+"Notify On Success":
+  en: "Notify On Success"
+  zh-TW: "成功時通知"
+  zh-CN: "成功时通知"
+  ja: "成功時に通知"
+"On Success":
+  en: "On Success"
+  zh-TW: "成功時"
+  zh-CN: "成功时"
+  ja: "成功時"
+"One-time":
+  en: "One-time"
+  zh-TW: "單次"
+  zh-CN: "单次"
+  ja: "1 回のみ"
+"Opt this profile into scheduled and manual automation execution.":
+  en: "Opt this profile into scheduled and manual automation execution."
+  zh-TW: "允許此設定檔執行排程與手動自動化。"
+  zh-CN: "允许此配置文件执行计划与手动自动化。"
+  ja: "このプロファイルでスケジュール実行と手動実行を許可します。"
+"Overlap":
+  en: "Overlap"
+  zh-TW: "重疊處理"
+  zh-CN: "重叠处理"
+  ja: "重複時の動作"
+"Overview":
+  en: "Overview"
+  zh-TW: "總覽"
+  zh-CN: "概览"
+  ja: "概要"
+"Parallel":
+  en: "Parallel"
+  zh-TW: "平行"
+  zh-CN: "并行"
+  ja: "並列"
+"Pause":
+  en: "Pause"
+  zh-TW: "暫停"
+  zh-CN: "暂停"
+  ja: "一時停止"
+"Pause Automation":
+  en: "Pause Automation"
+  zh-TW: "暫停自動化"
+  zh-CN: "暂停自动化"
+  ja: "オートメーションを一時停止"
+"Paused":
+  en: "Paused"
+  zh-TW: "已暫停"
+  zh-CN: "已暂停"
+  ja: "一時停止"
+"Policies":
+  en: "Policies"
+  zh-TW: "政策"
+  zh-CN: "策略"
+  ja: "ポリシー"
+"Precheck Command (Optional)":
+  en: "Precheck Command (Optional)"
+  zh-TW: "前置檢查指令（選填）"
+  zh-CN: "前置检查命令（可选）"
+  ja: "事前チェックコマンド（任意）"
+"Precheck Timeout (Seconds)":
+  en: "Precheck Timeout (Seconds)"
+  zh-TW: "前置檢查逾時（秒）"
+  zh-CN: "前置检查超时（秒）"
+  ja: "事前チェックのタイムアウト（秒）"
+"Preserve":
+  en: "Preserve"
+  zh-TW: "保留"
+  zh-CN: "保留"
+  ja: "保持"
+"Profile":
+  en: "Profile"
+  zh-TW: "設定檔"
+  zh-CN: "配置文件"
+  ja: "プロファイル"
+"Project":
+  en: "Project"
+  zh-TW: "專案"
+  zh-CN: "项目"
+  ja: "プロジェクト"
+"Project (Optional)":
+  en: "Project (Optional)"
+  zh-TW: "專案（選填）"
+  zh-CN: "项目（可选）"
+  ja: "プロジェクト（任意）"
+"Project Automation Policy Unavailable":
+  en: "Project Automation Policy Unavailable"
+  zh-TW: "無法取得專案自動化政策"
+  zh-CN: "无法取得项目自动化策略"
+  ja: "プロジェクトのオートメーションポリシーを取得できません"
+"Prompt":
+  en: "Prompt"
+  zh-TW: "提示詞"
+  zh-CN: "提示词"
+  ja: "プロンプト"
+"Prompt Preview":
+  en: "Prompt Preview"
+  zh-TW: "提示詞預覽"
+  zh-CN: "提示词预览"
+  ja: "プロンプトのプレビュー"
+"Prompt Template":
+  en: "Prompt Template"
+  zh-TW: "提示詞範本"
+  zh-CN: "提示词模板"
+  ja: "プロンプトテンプレート"
+"Prompt template contains an unmatched closing delimiter.":
+  en: "Prompt template contains an unmatched closing delimiter."
+  zh-TW: "提示範本包含未配對的結尾分隔符。"
+  zh-CN: "提示模板包含未配对的结束分隔符。"
+  ja: "プロンプトテンプレートに対応しない終了区切りがあります。"
+"Prompt template contains an unterminated variable.":
+  en: "Prompt template contains an unterminated variable."
+  zh-TW: "提示範本包含未結束的變數。"
+  zh-CN: "提示模板包含未结束的变量。"
+  ja: "プロンプトテンプレートに閉じられていない変数があります。"
+"Queue":
+  en: "Queue"
+  zh-TW: "排入佇列"
+  zh-CN: "排入队列"
+  ja: "キューに追加"
+"Queue Cap (Maximum 10)":
+  en: "Queue Cap (Maximum 10)"
+  zh-TW: "佇列上限（最多 10）"
+  zh-CN: "队列上限（最多 10）"
+  ja: "キューの上限（最大 10）"
+"Recurring":
+  en: "Recurring"
+  zh-TW: "週期性"
+  zh-CN: "周期性"
+  ja: "定期"
+"Repository Declares Automations":
+  en: "Repository Declares Automations"
+  zh-TW: "Repository 宣告自動化"
+  zh-CN: "Repository 声明自动化"
+  ja: "Repository がオートメーションを宣言"
+"Repository declaration is read from alera.toml. Local approval can only restrict execution.":
+  en: "Repository declaration is read from alera.toml. Local approval can only restrict execution."
+  zh-TW: "Repository 宣告會從 alera.toml 讀取；本機核准只能進一步限制執行。"
+  zh-CN: "Repository 声明会从 alera.toml 读取；本地批准只能进一步限制执行。"
+  ja: "Repository の宣言は alera.toml から読み込まれます。ローカルの承認は実行をさらに制限することしかできません。"
+"Require Local Approval":
+  en: "Require Local Approval"
+  zh-TW: "需要本機核准"
+  zh-CN: "需要本地批准"
+  ja: "ローカルの承認を必須にする"
+"Require an explicit human approval in addition to the repository declaration.":
+  en: "Require an explicit human approval in addition to the repository declaration."
+  zh-TW: "除了 Repository 宣告外，還需要明確的人工作業核准。"
+  zh-CN: "除了 Repository 声明外，还需要明确的人工批准。"
+  ja: "Repository の宣言に加えて、人による明示的な承認を必須にします。"
+"Restore":
+  en: "Restore"
+  zh-TW: "還原"
+  zh-CN: "恢复"
+  ja: "復元"
+"Resume":
+  en: "Resume"
+  zh-TW: "繼續執行"
+  zh-CN: "继续执行"
+  ja: "再開"
+"Retries":
+  en: "Retries"
+  zh-TW: "重試"
+  zh-CN: "重试"
+  ja: "再試行"
+"Retry Attempts (Maximum 3)":
+  en: "Retry Attempts (Maximum 3)"
+  zh-TW: "重試次數（最多 3）"
+  zh-CN: "重试次数（最多 3）"
+  ja: "再試行回数（最大 3）"
+"Retry Backoff (Seconds)":
+  en: "Retry Backoff (Seconds)"
+  zh-TW: "重試退避（秒）"
+  zh-CN: "重试退避（秒）"
+  ja: "再試行のバックオフ（秒）"
+"Revision":
+  en: "Revision"
+  zh-TW: "版本"
+  zh-CN: "版本"
+  ja: "リビジョン"
+"Run":
+  en: "Run"
+  zh-TW: "執行"
+  zh-CN: "执行"
+  ja: "実行"
+"Run At (UTC)":
+  en: "Run At (UTC)"
+  zh-TW: "執行時間（UTC）"
+  zh-CN: "执行时间（UTC）"
+  ja: "実行時刻（UTC）"
+"Run Latest Once":
+  en: "Run Latest Once"
+  zh-TW: "執行最新版本一次"
+  zh-CN: "执行最新版本一次"
+  ja: "最新版を 1 回実行"
+"Run Now":
+  en: "Run Now"
+  zh-TW: "立即執行"
+  zh-CN: "立即执行"
+  ja: "今すぐ実行"
+"Run Precheck":
+  en: "Run Precheck"
+  zh-TW: "執行前置檢查"
+  zh-CN: "执行前置检查"
+  ja: "事前チェックを実行"
+"Runs":
+  en: "Runs"
+  zh-TW: "執行紀錄"
+  zh-CN: "执行记录"
+  ja: "実行記録"
+"Runtime Host is unavailable.":
+  en: "Runtime Host is unavailable."
+  zh-TW: "Runtime Host 無法使用。"
+  zh-CN: "Runtime Host 不可用。"
+  ja: "Runtime Host を利用できません。"
+"Save Automation":
+  en: "Save Automation"
+  zh-TW: "儲存自動化"
+  zh-CN: "保存自动化"
+  ja: "オートメーションを保存"
+"Schedule":
+  en: "Schedule"
+  zh-TW: "排程"
+  zh-CN: "计划"
+  ja: "スケジュール"
+"Scheduled occurrence":
+  en: "Scheduled occurrence"
+  zh-TW: "排程執行"
+  zh-CN: "计划执行"
+  ja: "スケジュールされた実行"
+"Search":
+  en: "Search"
+  zh-TW: "搜尋"
+  zh-CN: "搜索"
+  ja: "検索"
+"Select an automation":
+  en: "Select an automation"
+  zh-TW: "選擇自動化"
+  zh-CN: "选择自动化"
+  ja: "オートメーションを選択"
+"Select...":
+  en: "Select..."
+  zh-TW: "請選擇…"
+  zh-CN: "请选择…"
+  ja: "選択してください…"
+"Setup":
+  en: "Setup"
+  zh-TW: "設定"
+  zh-CN: "设置"
+  ja: "セットアップ"
+"Signature Timeline":
+  en: "Signature Timeline"
+  zh-TW: "簽章時間軸"
+  zh-CN: "签名时间轴"
+  ja: "署名のタイムライン"
+"Skip":
+  en: "Skip"
+  zh-TW: "略過"
+  zh-CN: "跳过"
+  ja: "スキップ"
+"Skipped After Misfire":
+  en: "Skipped After Misfire"
+  zh-TW: "錯過時間而略過"
+  zh-CN: "错过时间而跳过"
+  ja: "時刻超過でスキップ"
+"Skipped By Overlap":
+  en: "Skipped By Overlap"
+  zh-TW: "因重疊略過"
+  zh-CN: "因重叠跳过"
+  ja: "重複によりスキップ"
+"Skipped By Precheck":
+  en: "Skipped By Precheck"
+  zh-TW: "前置檢查略過"
+  zh-CN: "预检跳过"
+  ja: "事前チェックでスキップ"
+"Skipped By Queue Limit":
+  en: "Skipped By Queue Limit"
+  zh-TW: "因佇列上限略過"
+  zh-CN: "因队列上限跳过"
+  ja: "キュー上限によりスキップ"
+"Slug":
+  en: "Slug"
+  zh-TW: "Slug"
+  zh-CN: "Slug"
+  ja: "Slug"
+"Source Branch":
+  en: "Source Branch"
+  zh-TW: "來源 Branch"
+  zh-CN: "来源 Branch"
+  ja: "ソース Branch"
+"Source Key To Local Id JSON":
+  en: "Source Key To Local Id JSON"
+  zh-TW: "來源 Key 到本機 ID 的 JSON"
+  zh-CN: "来源 Key 到本地 ID 的 JSON"
+  ja: "ソースキーとローカル ID の対応 JSON"
+"Source Workspace":
+  en: "Source Workspace"
+  zh-TW: "來源工作區"
+  zh-CN: "来源工作区"
+  ja: "ソースワークスペース"
+"Start At (Optional ISO-8601 UTC)":
+  en: "Start At (Optional ISO-8601 UTC)"
+  zh-TW: "開始時間（選填，ISO-8601 UTC）"
+  zh-CN: "开始时间（可选，ISO-8601 UTC）"
+  ja: "開始日時（任意、ISO-8601 UTC）"
+"State":
+  en: "State"
+  zh-TW: "狀態"
+  zh-CN: "状态"
+  ja: "状態"
+"Tab":
+  en: "Tab"
+  zh-TW: "分頁"
+  zh-CN: "标签页"
+  ja: "タブ"
+"Tag Ids (Comma-separated)":
+  en: "Tag Ids (Comma-separated)"
+  zh-TW: "標籤 ID（以逗號分隔）"
+  zh-CN: "标签 ID（以逗号分隔）"
+  ja: "タグ ID（カンマ区切り）"
+"Tags":
+  en: "Tags"
+  zh-TW: "標籤"
+  zh-CN: "标签"
+  ja: "タグ"
+"Target":
+  en: "Target"
+  zh-TW: "目標"
+  zh-CN: "目标"
+  ja: "ターゲット"
+"The Runtime Host did not answer. Check that it is running and try again.":
+  en: "The Runtime Host did not answer. Check that it is running and try again."
+  zh-TW: "Runtime Host 沒有回應。請確認它正在執行後再試。"
+  zh-CN: "Runtime Host 没有响应。请确认它正在运行后再试。"
+  ja: "Runtime Host が応答しませんでした。実行中か確認して再試行してください。"
+"The automation catalog could not be exported.":
+  en: "The automation catalog could not be exported."
+  zh-TW: "無法匯出自動化目錄。"
+  zh-CN: "无法导出自动化目录。"
+  ja: "自動化カタログをエクスポートできませんでした。"
+"The automation changed. Review it and run it again.":
+  en: "The automation changed. Review it and run it again."
+  zh-TW: "自動化內容已變更。請檢查後再執行。"
+  zh-CN: "自动化内容已更改。请检查后再运行。"
+  ja: "自動化が変更されました。確認してからもう一度実行してください。"
+"The existing tab requires workspace, tab, and conversation ids.":
+  en: "The existing tab requires workspace, tab, and conversation ids."
+  zh-TW: "現有分頁需要 workspace、tab 與 conversation ID。"
+  zh-CN: "现有标签页需要 workspace、tab 与 conversation ID。"
+  ja: "既存のタブには workspace、tab、conversation の ID が必要です。"
+"The import was not confirmed and some entries may exist. Close this dialog and check the list before trying again.":
+  en: "The import was not confirmed and some entries may exist. Close this dialog and check the list before trying again."
+  zh-TW: "匯入未獲確認，部分項目可能已建立。請關閉此對話框並檢查清單後再試。"
+  zh-CN: "导入未获确认，部分条目可能已创建。请关闭此对话框并检查列表后再试。"
+  ja: "インポートを確認できず、一部の項目が作成された可能性があります。閉じて一覧を確認してから再試行してください。"
+"The operation was not confirmed. Refresh before trying again.":
+  en: "The operation was not confirmed. Refresh before trying again."
+  zh-TW: "操作未獲確認。請先重新整理再試。"
+  zh-CN: "操作未获确认。请先刷新再试。"
+  ja: "操作を確認できませんでした。更新してから再試行してください。"
+"The repository declares automation use in alera.toml.":
+  en: "The repository declares automation use in alera.toml."
+  zh-TW: "Repository 已在 alera.toml 宣告使用自動化。"
+  zh-CN: "Repository 已在 alera.toml 声明使用自动化。"
+  ja: "このリポジトリは alera.toml でオートメーションの使用を宣言しています。"
+"The run was not confirmed. Refresh the run history before trying again.":
+  en: "The run was not confirmed. Refresh the run history before trying again."
+  zh-TW: "執行未獲確認。請先重新整理執行紀錄再試。"
+  zh-CN: "运行未获确认。请先刷新运行记录再试。"
+  ja: "実行を確認できませんでした。実行履歴を更新してから再試行してください。"
+"The save was not confirmed. Copy what you need, close this form and refresh before trying again.":
+  en: "The save was not confirmed. Copy what you need, close this form and refresh before trying again."
+  zh-TW: "儲存未獲確認。請先複製需要的內容，關閉此表單並重新整理後再試。"
+  zh-CN: "保存未获确认。请先复制需要的内容，关闭此表单并刷新后再试。"
+  ja: "保存を確認できませんでした。必要な内容をコピーし、フォームを閉じて更新してから再試行してください。"
+"The selected target requires its ids.":
+  en: "The selected target requires its ids."
+  zh-TW: "所選目標需要填寫對應 ID。"
+  zh-CN: "所选目标需要填写对应 ID。"
+  ja: "選択したターゲットには対応する ID が必要です。"
+"This automation is too large for the editor.":
+  en: "This automation is too large for the editor."
+  zh-TW: "這個自動化過大，無法在編輯器中開啟。"
+  zh-CN: "此自动化过大，无法在编辑器中打开。"
+  ja: "この自動化は大きすぎるためエディターで開けません。"
+"This field is required.":
+  en: "This field is required."
+  zh-TW: "此欄位為必填。"
+  zh-CN: "此字段为必填。"
+  ja: "この項目は必須です。"
+"This is not a supported automation catalog.":
+  en: "This is not a supported automation catalog."
+  zh-TW: "這不是支援的自動化目錄。"
+  zh-CN: "这不是受支持的自动化目录。"
+  ja: "対応していない自動化カタログです。"
+"Timeout":
+  en: "Timeout"
+  zh-TW: "逾時"
+  zh-CN: "超时"
+  ja: "タイムアウト"
+"Trash":
+  en: "Trash"
+  zh-TW: "移至垃圾桶"
+  zh-CN: "移至回收站"
+  ja: "ゴミ箱に移動"
+"Trashed":
+  en: "Trashed"
+  zh-TW: "已移至垃圾桶"
+  zh-CN: "已移至回收站"
+  ja: "ゴミ箱"
+"Unknown prompt variable":
+  en: "Unknown prompt variable"
+  zh-TW: "未知的提示變數"
+  zh-CN: "未知的提示变量"
+  ja: "不明なプロンプト変数"
+"Versioned JSON Catalog":
+  en: "Versioned JSON Catalog"
+  zh-TW: "版本化 JSON Catalog"
+  zh-CN: "版本化 JSON Catalog"
+  ja: "バージョン管理された JSON カタログ"
+"Wait":
+  en: "Wait"
+  zh-TW: "等待"
+  zh-CN: "等待"
+  ja: "待機"
+"Waiting For User":
+  en: "Waiting For User"
+  zh-TW: "等待使用者"
+  zh-CN: "等待用户"
+  ja: "ユーザー待ち"
+"Waiting run extended":
+  en: "Waiting run extended"
+  zh-TW: "已延長等待中的執行"
+  zh-CN: "已延长等待中的执行"
+  ja: "待機中の実行を延長しました"
+"Waiting run resumed":
+  en: "Waiting run resumed"
+  zh-TW: "等待中的執行已繼續"
+  zh-CN: "等待中的执行已继续"
+  ja: "待機中の実行を再開しました"
+"Workspace Name Template":
+  en: "Workspace Name Template"
+  zh-TW: "工作區名稱範本"
+  zh-CN: "工作区名称模板"
+  ja: "ワークスペース名のテンプレート"
+"Yes":
+  en: "Yes"
+  zh-TW: "是"
+  zh-CN: "是"
+  ja: "はい"
+"approved":
+  en: "approved"
+  zh-TW: "已核准"
+  zh-CN: "已批准"
+  ja: "承認済み"
+"draft changes":
+  en: "draft changes"
+  zh-TW: "草稿變更"
+  zh-CN: "草稿更改"
+  ja: "下書きの変更"

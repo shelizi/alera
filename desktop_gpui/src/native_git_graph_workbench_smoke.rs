@@ -11,6 +11,8 @@ include!("native_ghostty_legacy_preview_smoke.rs");
 include!("native_ghostty_ime_smoke.rs");
 include!("native_terminal_search_smoke.rs");
 include!("native_terminal_engine_smoke.rs");
+include!("native_terminal_perf_smoke.rs");
+include!("native_terminal_latency_smoke.rs");
 
 #[path = "native_git_graph_smoke_editor.rs"]
 mod native_git_graph_smoke_editor;
@@ -835,6 +837,8 @@ fn native_remote_speech_fixture(root:&Path)->Result<u16,String>{
                 Err(e) if e.kind()==std::io::ErrorKind::WouldBlock=>{std::thread::sleep(Duration::from_millis(10));continue;}
                 Err(_)=>break,
             };
+            // Windows accepts sockets in the mode of the listener.
+            let _=socket.set_nonblocking(false);
             let _=socket.set_read_timeout(Some(Duration::from_secs(5)));
             let result=(||->Result<(),String>{
                 let mut reader=BufReader::new(&socket);
@@ -1034,7 +1038,7 @@ fn advance_speech_processing(
             require(view.runtime_bridge.is_none()&&view.session_store.is_none()&&view.native_settings_store.is_none(),"speech fixture not isolated")?;
             let peer=host.peer.as_mut().ok_or("isolated peer unavailable")?;
             peer.request("configuration.settings.seed",json!({"settings":{"aiDictation":{
-                "enabled":true,"transcriptionEngine":"localWhisper","language":"zh-TW","rewriteMode":"cleanUp","timeoutSeconds":60,
+                "enabled":true,"transcriptionEngine":"openAiCompatible","language":"zh-TW","rewriteMode":"cleanUp","timeoutSeconds":60,
                 "remoteBaseUrl":"http://127.0.0.1:49153/v1","remoteModel":"speech-fixture"
             }}}))?;
             peer.request("desktopSettings.seedLocal",json!({"values":{"aiDictation.localModelId":"whisper-base"}}))?;
@@ -1085,7 +1089,12 @@ fn advance_speech_processing(
             let status=host.peer.as_mut().ok_or("isolated peer unavailable")?.request("aiDictation.credentials.status",json!({"baseUrl":"http://127.0.0.1:49153/v1"}))?;
             require(status["configured"]==false,"Classic credential still configured")?;
             println!("SPEECH_CREDENTIAL_PASS masked Kit save, origin-bound Classic status, no portable token, confirmed removal");
+            // The token row belongs to the remote engine only.
+            host.peer.as_mut().ok_or("isolated peer unavailable")?.request("desktopSettings.compareAndSet",json!({
+                "path":"aiDictation.transcriptionEngine","expectedValue":"openAiCompatible","value":"localWhisper"
+            }))?;
             show_dictation_preference(entity,"Test AI Dictation",cx);
+            entity.update(cx,|view,cx|view.refresh_shared_desktop_settings(cx));
         }
         6|12=>{
             if view.settings_shared_busy{return Ok(false);}
@@ -1668,17 +1677,17 @@ fn advance_dictation_settings(
         1=>{
             if !ready()? {return Ok(false);}
             check("aiDictation.transcriptionEngine",json!("localWhisper"))?;
-            if !click_settings_action("dictation-engine-on-device",entity,window,cx){return Ok(false);}
+            if !crate::native_semantic_navigation_ui::smoke::choose_settings_option("setting-aiDictation.transcriptionEngine",1,entity,window,cx){return Ok(false);}
         }
         2=>{
             if !ready()? {return Ok(false);}
-            check("aiDictation.transcriptionEngine",json!("systemOnDevice"))?;
+            check("aiDictation.transcriptionEngine",json!("codexSubscription"))?;
             println!("DICTATION_GUI_PASS actual engine selection and Host readback");
             show_dictation_preference(entity,"Automatic Processing",cx);
         }
         3=>{
             if !ready()? {return Ok(false);}
-            if !click_settings_action("dictation-processing-cleanup",entity,window,cx){return Ok(false);}
+            if !crate::native_semantic_navigation_ui::smoke::choose_settings_option("setting-aiDictation.rewriteMode",1,entity,window,cx){return Ok(false);}
         }
         4=>{
             if !ready()? {return Ok(false);}
@@ -1688,7 +1697,7 @@ fn advance_dictation_settings(
         5=>{
             if !ready()? {return Ok(false);}
             check("aiDictation.enabled",json!(false))?;
-            if !click_settings_action("dictation-toggle",entity,window,cx){return Ok(false);}
+            if !click_settings_action("aiDictation.enabled",entity,window,cx){return Ok(false);}
         }
         6=>{
             if !ready()? {return Ok(false);}
@@ -1760,7 +1769,7 @@ fn advance_dictation_settings(
             check("aiDictation.timeoutSeconds",json!(100))?;
             let saved=host.peer.as_mut().ok_or("isolated Classic peer unavailable")?.request("configuration.settings.get",json!({}))?;
             let dictation=&saved["aiDictation"];
-            require(dictation["enabled"]==true && dictation["transcriptionEngine"]=="systemOnDevice"
+            require(dictation["enabled"]==true && dictation["transcriptionEngine"]=="codexSubscription"
                 && dictation["rewriteMode"]=="cleanUp" && dictation["language"].is_null() && dictation["timeoutSeconds"]==100
                 && dictation["remoteBaseUrl"]=="https://fixture.invalid/v1"
                 && dictation["remoteModel"]=="fixture-transcription" && dictation["providerPolicy"]=="localOnly"
@@ -2028,6 +2037,49 @@ impl Scenario {
             }
             return Ok(false);
         }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("sidebar-folds") {
+            use crate::native_sidebar_fold_ui::smoke;
+            match smoke::advance(self.step, entity, window, cx) {
+                Ok(true) => { self.step += 1; self.waited = 0; }
+                Ok(false) => { self.waited += 1; if self.waited > 100 && std::env::var_os("ALERA_GPUI_GRAPH_SMOKE_CAPTURE_WAIT").is_none() { return Err(format!("sidebar folds step {} timed out", self.step)); } }
+                Err(error) => return Err(format!("sidebar folds step {}: {error}", self.step)),
+            }
+            return Ok(self.step >= smoke::STEPS);
+        }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("resource-manager") {
+            use crate::native_resource_ui::smoke;
+            match smoke::advance(self.step, entity, window, cx) {
+                Ok(true) => { self.step += 1; self.waited = 0; }
+                Ok(false) => { self.waited += 1; if self.waited > 100 && std::env::var_os("ALERA_GPUI_GRAPH_SMOKE_CAPTURE_WAIT").is_none() { return Err(format!("resource manager step {} timed out", self.step)); } }
+                Err(error) => return Err(format!("resource manager step {}: {error}", self.step)),
+            }
+            return Ok(self.step >= smoke::STEPS);
+        }
+        // Shows `section` or `section/search` until the screenshot run ends it.
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("settings-view") {
+            if self.step == 0 {
+                self.step = 1;
+                let wanted = std::env::var("ALERA_GPUI_AUTOMATION_SMOKE_VIEW").unwrap_or_default();
+                let (section, query) = wanted.split_once('/').unwrap_or((&wanted, ""));
+                let directory = fixture.root.join(".git/settings-view-smoke");
+                std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+                entity.update(cx, |view, cx| {
+                    view.native_settings_store = Some(alera_gpui_desktop::native_settings::NativeSettingsStore::new(&directory));
+                    view.settings_menu_search.update(cx, |input, cx| input.set_query(query, cx));
+                    view.show_native_settings_section(section, cx).map(|_| ())
+                })?;
+            }
+            return Ok(false);
+        }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("automations") {
+            use crate::native_automations_ui::smoke;
+            match smoke::advance(self.step, entity, window, cx) {
+                Ok(true) => { self.step += 1; self.waited = 0; }
+                Ok(false) => { self.waited += 1; if self.waited > 100 && std::env::var_os("ALERA_GPUI_GRAPH_SMOKE_CAPTURE_WAIT").is_none() { return Err(format!("automations step {} timed out", self.step)); } }
+                Err(error) => return Err(format!("automations step {}: {error}", self.step)),
+            }
+            return Ok(self.step >= smoke::STEPS);
+        }
         if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("terminal-engine-settings") {
             match advance_terminal_engine_settings(self.step, fixture, entity, window, cx) {
                 Ok(true) => { self.step += 1; self.waited = 0; }
@@ -2035,6 +2087,27 @@ impl Scenario {
                 Err(error) => return Err(format!("terminal engine settings step {}: {error}", self.step)),
             }
             return Ok(self.step >= 7);
+        }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("terminal-perf") {
+            match advance_terminal_perf(self.step, fixture, entity, window, cx) {
+                Ok(true) => { self.step += 1; self.waited = 0; }
+                Ok(false) => { self.waited += 1; if self.waited > 100 { return Err(format!("terminal perf step {} timed out", self.step)); } }
+                Err(error) => return Err(format!("terminal perf step {}: {error}", self.step)),
+            }
+            return Ok(self.step >= 11);
+        }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("terminal-latency") {
+            if self.favorite_host.is_none() {
+                let cli = self.live_favorites.as_deref().ok_or("ALERA_TEST_CLI_PATH required for isolated terminal Host")?;
+                self.favorite_host = Some(FavoriteHost::start(cli, fixture)?);
+            }
+            let host = self.favorite_host.as_mut().ok_or("isolated terminal Host absent")?;
+            match advance_terminal_latency(self.step, fixture, host, entity, window, cx) {
+                Ok(true) => { self.step += 1; self.waited = 0; }
+                Ok(false) => { self.waited += 1; if self.waited > 400 { return Err(format!("terminal latency step {} timed out", self.step)); } }
+                Err(error) => return Err(format!("terminal latency step {}: {error}", self.step)),
+            }
+            return Ok(self.step >= 5);
         }
         if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("terminal-search-ui") {
             match advance_terminal_search_ui(self.step, fixture, entity, window, cx) {

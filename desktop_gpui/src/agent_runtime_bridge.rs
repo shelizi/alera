@@ -19,6 +19,10 @@ use std::process::{Child, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[path = "agent_profile_editing.rs"]
+mod agent_profile_editing;
+pub use agent_profile_editing::{AgentProfileDocument, AgentProfileDraft, AgentProfileSave};
+
 const MAX_RESPONSE_BYTES: u64 = 512 * 1024;
 const MAX_PROMPT_BYTES: usize = 8 * 1024;
 const MAX_EDIT_COMMAND_BYTES: usize = 4 * 1024;
@@ -50,6 +54,8 @@ enum AllowedAgentRequest<'a> {
         expected_revision: i64,
         content: &'a str,
     },
+    /// The full editor's first write; Managed options travel on stdin.
+    SaveStructure(&'a agent_profile_editing::ProfileStructure<'a>),
     CreateCommand {
         name: &'a str,
         agent_type: &'a str,
@@ -143,6 +149,7 @@ fn args_for(runtime: &Path, request: &AllowedAgentRequest<'_>) -> Vec<OsString> 
             )));
             args.push(OsString::from("--edit-managed-selection-stdin"));
         }
+        AllowedAgentRequest::SaveStructure(structure) => structure.push_args(&mut args),
         AllowedAgentRequest::CreateCommand {
             name,
             agent_type,
@@ -889,6 +896,7 @@ impl RuntimeCliBridge {
             | AllowedAgentRequest::RemovalImpact { .. }
             | AllowedAgentRequest::RemoveConfirmed { .. } => None,
             AllowedAgentRequest::Launch { prompt, .. } => Some(prompt.as_bytes()),
+            AllowedAgentRequest::SaveStructure(structure) => structure.stdin(),
             AllowedAgentRequest::UpdateCommandPrompt { content, .. }
             | AllowedAgentRequest::UpdateManagedSelection { content, .. } => {
                 Some(content.as_bytes())

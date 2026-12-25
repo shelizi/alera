@@ -574,6 +574,7 @@ impl Workbench {
                         | WorkbenchTabIdentity::GitWorkingDiff(_)
                         | WorkbenchTabIdentity::GitBranchCompare(_)
                         | WorkbenchTabIdentity::GitConflictCompare(_)
+                | WorkbenchTabIdentity::MarkdownPreview(_)
                 )
             );
             if !mixed_git_view {

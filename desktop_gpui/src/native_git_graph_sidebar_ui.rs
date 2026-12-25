@@ -4,7 +4,8 @@ use alera_gpui_desktop::git_branch_compare::{
     compare_commit_files_with_stats, range_comparison_root, CommitFileLineStats,
 };
 use alera_gpui_desktop::visual_tokens::{ACCENT, FAINT};
-use gpui_kit::component::{spinner::Spinner, Sizable as _};
+use gpui_kit::component::Sizable as _;
+use crate::native_spinner::Spinner;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool as CancelFlag, Ordering as CancelOrdering};
 

@@ -5,6 +5,7 @@ mod native_agent_context_ui;
 mod native_agent_quota_ui;
 mod native_resource_ui;
 mod native_working_diff_ui;
+mod native_markdown_preview_ui;
 mod native_components;
 mod native_file_icons;
 mod native_explorer_files_ui;
@@ -24,6 +25,8 @@ mod native_branch_picker_ui;
 mod native_git_graph_compare_ui;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 mod native_git_graph_workbench_smoke;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+mod native_render_metrics;
 mod native_branch_range_ui;
 mod native_compared_file_ui;
 mod native_git_graph_rows_ui;
@@ -53,6 +56,7 @@ mod native_detached_editor_ui;
 mod native_mcp_editor_ui;
 mod native_popup_ui;
 mod native_projects_sidebar_chrome;
+mod native_sidebar_fold_ui;
 mod native_projects_sidebar_render;
 mod native_workbench_terminal_render;
 mod native_workbench_search_render;
@@ -60,6 +64,7 @@ mod native_workbench_window_setup;
 mod native_project_sidebar_ui;
 mod native_project_sidebar_modal_ui;
 mod native_sidebar_agent_icons;
+mod native_spinner;
 mod native_sidebar_view_options;
 mod native_review_links;
 mod native_settings_catalog_ui;
@@ -68,6 +73,11 @@ mod native_ai_assist_settings_ui;
 mod native_semantic_navigation_ui;
 mod native_external_editor_ui;
 mod native_powershell_ui;
+mod native_settings_reset_ui;
+mod native_settings_row;
+mod native_settings_resource_layout;
+mod native_settings_agents_ui;
+mod native_settings_agent_profiles_ui;
 mod native_settings_ui;
 mod native_terminal_engine_ui;
 mod native_workspace_directory_ui;
@@ -98,12 +108,19 @@ mod native_tray;
 mod native_document_preview_ui;
 mod native_text_references;
 mod native_tab_file_actions;
+mod native_editor_requests_ui;
 mod native_ui_icons;
 mod native_ui_theme;
 mod native_workbench_shortcuts;
 mod native_keyboard_settings_ui;
 mod native_command_palette_ui;
 mod native_terminal_tools_ui;
+mod native_terminal_toolbar_ui;
+mod native_terminal_paste_ui;
+mod native_terminal_attachments_ui;
+mod native_terminal_links_ui;
+mod native_terminal_session_state_ui;
+mod native_terminal_tab_strip_ui;
 mod native_microphone;
 mod pasted_picture;
 mod native_local_dictation_ui;
@@ -127,8 +144,7 @@ use alera_gpui_desktop::agent_navigation_queue::{
     exact_navigation_focus_matches, AgentNavigationQueue, AgentNavigationSource,
 };
 use alera_gpui_desktop::agent_profiles::{
-    matching_agent_handle, AgentProfileContentFields, AgentProfileManagedSelectionFields,
-    AgentProfileRemovalImpact, AgentProfileRow, LaunchedAgentTab,
+    matching_agent_handle, AgentProfileRow, LaunchedAgentTab,
 };
 use alera_gpui_desktop::agent_quota::{AgentUsageSummary, QuotaSnapshot};
 use alera_gpui_desktop::agent_status_notifications::{
@@ -220,7 +236,7 @@ use alera_gpui_desktop::session::{
 use alera_gpui_desktop::sidebar_manual_order::{order_project_groups, SidebarOrderPrefs, SidebarSortContext};
 use alera_gpui_desktop::terminal::{
     encode_terminal_key, encode_terminal_key_event_on_screen, encode_terminal_key_release_on_screen,
-    is_terminal_selection_copy_shortcut, raw_key_reply_may_drain,
+    is_terminal_select_all_shortcut, is_terminal_selection_copy_shortcut, raw_key_reply_may_drain,
     terminal_focus_payload, TerminalKeyReleaseGate,
     resolve_registered_host_workspace_path, select_registered_host_workspace,
     terminal_clipboard_payload_on_screen, terminal_key_dispatch,
@@ -256,7 +272,7 @@ use alera_gpui_desktop::workbench_tabs::{
     WorkbenchTab, WorkbenchTabIdentity, WorkbenchTabKind, WorkbenchTabs,
 };
 use alera_gpui_desktop::workspace_sidebar_order::{
-    order_worktree_rows_indexed, visible_worktree_rows,
+    order_worktree_rows_indexed,
 };
 use alera_gpui_desktop::workspace_tree::WorkspaceTree;
 use alera_gpui_desktop::project_search::{ContentSearchOptions, SearchPathFilters};
@@ -863,6 +879,8 @@ struct PendingTerminalPane {
     target: PaneAttachGuard,
     expected_agent_id: Option<String>,
     split_focus_window: Option<gpui::AnyWindowHandle>,
+    /// Reviewed text typed once this exact terminal is attached.
+    initial_command: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -966,14 +984,12 @@ struct Workbench {
     project_settings_project_id: Option<String>,
     /// Explicit Settings-only selection; never changes the active workspace.
     project_settings_selected_project_id: Option<String>,
-    project_settings_rows: Vec<(String, String)>,
     project_settings_loading: bool,
     project_settings_error: Option<String>,
     project_settings_request: u64,
     project_settings_config: Option<serde_json::Value>,
     project_settings_source: Option<HostProjectConfigOrigin>,
     project_settings_repo_error: bool,
-    project_settings_use_repo_confirmed: bool,
     project_settings_editing: bool,
     project_settings_draft_provider: Option<String>,
     project_settings_prompt_input: Entity<QuickOpenInput>,
@@ -993,6 +1009,8 @@ struct Workbench {
     sidebar_options_modal_open: bool,
     collapsed_project_roots: HashSet<PathBuf>,
     collapsed_worktree_paths: HashSet<PathBuf>,
+    /// Not Active and Archived groups opened this session, by project root.
+    expanded_sidebar_folds: HashSet<(PathBuf, alera_gpui_desktop::workspace_sidebar_activity::SidebarFold)>,
     sidebar_view_options: native_sidebar_view_options::SidebarViewOptions,
     sidebar_back: VecDeque<PathBuf>,
     sidebar_forward: VecDeque<PathBuf>,
@@ -1117,7 +1135,7 @@ struct Workbench {
     git_action_progress: Option<&'static str>,
     git_open_resolver_pending: bool,
     /// Branch deletion that ran without force, and whether Git refused it.
-    git_force_delete_pending: Option<(GraphCommitTarget, String, bool)>,
+    git_force_delete_pending: Option<(native_git_graph_operations_ui::BranchDeletionOrigin, String, bool)>,
     git_context_item: Option<GitSidebarSelectionItem>,
     git_clicked_diff: Option<u64>,
     /// Scroll position of each pane's tab strip and the tab it last revealed.
@@ -1201,6 +1219,7 @@ struct Workbench {
     /// or Host PTY ownership is delegated to this view-only store.
     git_compare_tabs: GitFileCompareTabs,
     working_diffs: WorkingDiffTabs<native_working_diff_ui::WorkingDiffView>,
+    markdown_previews: native_markdown_preview_ui::MarkdownPreviews,
     active_working_diff: Option<u64>,
     working_diff_request: u64,
     git_compare_find: HashMap<native_git_compare_viewport::CompareViewportOwner, native_git_compare_find_ui::CompareFindUi>,
@@ -1355,10 +1374,7 @@ struct Workbench {
     /// Saved locale and explicit draft for shared AI Dictation preferences.
     settings_dictation_language_input: Entity<QuickOpenInput>,
     settings_dictation_language_base: Option<serde_json::Value>,
-    settings_word_separators_input: Entity<QuickOpenInput>,
-    settings_word_separators_base: Option<serde_json::Value>,
-    settings_terminal_color_inputs: [Entity<QuickOpenInput>;4],
-    settings_terminal_color_base: Option<serde_json::Value>,
+    settings_reset: native_settings_reset_ui::SettingsResetUi,
     workspace_directory_ui: native_workspace_directory_ui::WorkspaceDirectoryUi,
     remote_dictation:native_remote_dictation_ui::RemoteDictationUi,
     whisper_models: native_whisper_models_ui::WhisperModelsUi,
@@ -1373,35 +1389,9 @@ struct Workbench {
     agent_profiles_loading: bool,
     agent_profiles_request: u64,
     agent_selected_profile: Option<String>,
-    agent_profile_name_input: Entity<QuickOpenInput>,
-    agent_profile_description_input: Entity<QuickOpenInput>,
-    agent_profile_quota_group_input: Entity<QuickOpenInput>,
-    /// Loaded Host identity/revision; no routing values in shared settings.
-    agent_profile_routing_loaded: Option<(String, i64)>,
-    /// Temporary edit-only values; never persisted in shared desktop settings.
-    agent_profile_content_loaded: Option<AgentProfileContentFields>,
-    /// Transient Host-owned Model/Persona selection; no other Managed config.
-    agent_profile_managed_loaded: Option<AgentProfileManagedSelectionFields>,
-    agent_profile_model_input: Entity<QuickOpenInput>,
-    agent_profile_persona_input: Entity<QuickOpenInput>,
-    agent_profile_discovered_models: Vec<String>,
-    agent_profile_discovered_personas: Vec<String>,
-    agent_profile_discovery_busy: bool,
-    agent_profile_discovery_request: u64,
-    agent_profile_discovery_status: String,
-    agent_profile_command_input: Entity<QuickOpenInput>,
-    agent_profile_custom_prompt_input: Entity<QuickOpenInput>,
-    agent_profile_new_adapter: String,
-    agent_profile_mutation_busy: bool,
-    agent_profile_mutation_request: u64,
-    agent_profile_mutation_status: String,
-    agent_profile_removal_preview: Option<AgentProfileRemovalImpact>,
+    agent_profiles_ui: native_settings_agent_profiles_ui::AgentProfilesUi,
+    agents_settings_ui: native_settings_agents_ui::AgentsSettingsUi,
     agent_prompt_input: Entity<QuickOpenInput>,
-    agent_override_selected_id: Option<String>,
-    agent_override_input: Entity<QuickOpenInput>,
-    agent_override_busy: bool,
-    agent_override_request: u64,
-    agent_override_status: String,
     agent_launch_busy: bool,
     agent_launch_request: u64,
     agent_pending_tab: Option<LaunchedAgentTab>,
@@ -1493,8 +1483,12 @@ struct Workbench {
     terminal_panes: TerminalPaneLayout,
     terminal_input: Entity<QuickOpenInput>,
     terminal_tool: Option<native_terminal_tools_ui::NativeTerminalTool>,
+    terminal_composer_tool: Option<native_terminal_tools_ui::NativeTerminalTool>,
+    terminal_links: [native_terminal_links_ui::TerminalLinkPointer; 2],
+    terminal_session_state: native_terminal_session_state_ui::TerminalSessionState,
     local_dictation: native_local_dictation_ui::LocalDictationUi,
     terminal_tool_ticket: u64,
+    terminal_toolbar_moving: Option<native_terminal_toolbar_ui::ToolbarCorner>,
     terminal_cursor_blink: native_terminal_grid_ui::CursorBlinkClock,
     composer_drafts: Vec<native_terminal_tools_ui::NativeComposerDraft>,
     secondary_terminal_input: Entity<QuickOpenInput>,
@@ -1545,6 +1539,7 @@ struct Workbench {
     terminal_split_read_loading: bool,
     terminal_poll: TerminalPollGate,
     terminal_poll_cadence: TerminalPollCadence,
+    terminal_output_signal: Arc<alera_gpui_desktop::terminal_output_signal::TerminalOutputSignal>,
     terminal_stream: Option<NativeTerminalStreamBridge>,
     terminal_stream_retry: TerminalStreamRetryGate,
     terminal_stream_view_snapshot: Vec<(String, u64)>,
@@ -1628,6 +1623,12 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.prepare_explorer_file_open(path);
+        // A Markdown file has its own preview, so it never goes to an
+        // external editor on its own.
+        if self.open_markdown_file(path, false, window, cx) {
+            self.cancel_implicit_code_open();
+            return;
+        }
         if self.request_explorer_code_open(path, permanent, window, cx) {
             return;
         }
@@ -1659,6 +1660,9 @@ impl Workbench {
     ) {
         self.cancel_implicit_code_open();
         self.prepare_explorer_file_open(path);
+        if self.open_markdown_file(path, true, window, cx) {
+            return;
+        }
         if self.open_file_beside(path, window, cx) {
             self.persist_session();
         }
@@ -1671,6 +1675,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.open_markdown_file(path, false, window, cx) {
+            return;
+        }
         // Classic's ordinary file activation is editable. Keep existing dirty
         // buffers and pane ownership; never create a read-only duplicate.
         if self.focus_detached_editor_path(path, None, cx).is_some() {
@@ -2088,6 +2095,7 @@ impl Workbench {
         self.active_git_compare_tab = None;
         self.active_branch_range_tab = None;
         self.active_working_diff = None;
+        self.markdown_previews.active = None;
         self.mixed_panes.activate(&WorkbenchTabIdentity::Editor {
             editor_epoch: self.editor_epoch,
             instance,
@@ -2383,6 +2391,7 @@ impl Workbench {
                         self.active_git_compare_tab = None;
                         self.active_branch_range_tab = None;
                         self.active_working_diff = None;
+                        self.markdown_previews.active = None;
                         self.git_original_active = false;
                         self.git_graph_center_open = false;
                         self.explorer_preview_active = false;
@@ -2431,6 +2440,20 @@ impl Workbench {
 
     fn observe_native_editor(&mut self, editor: &Entity<NativeEditor>, cx: &mut Context<Self>) {
         let workspace_generation = self.workspace_generation;
+        cx.subscribe(editor, move |workbench, _, request: &editor_ui::EditorFileRequest, cx| {
+            if workbench.workspace_generation != workspace_generation {
+                return;
+            }
+            // The editor is still being updated; run after its lease ends.
+            let request = *request;
+            let owner = cx.entity().downgrade();
+            cx.defer(move |cx| {
+                let _ = request.window.update(cx, |_, window, cx| {
+                    let _ = owner.update(cx, |view, cx| view.run_editor_file_request(request, window, cx));
+                });
+            });
+        })
+        .detach();
         cx.observe(editor, move |workbench, _, cx| {
             if workbench.workspace_generation != workspace_generation
                 || workbench.editor_transfer_in_progress
@@ -2451,6 +2474,7 @@ impl Workbench {
             {
                 workbench.secondary_editor = None;
             }
+            workbench.sync_markdown_previews(false, cx);
             let (files, active) = workbench.all_editor_files_and_active(cx);
             let files_changed = files != workbench.editor_file_layout_snapshot;
             let changed = files_changed || active != workbench.editor_active_layout_snapshot;
@@ -2484,10 +2508,12 @@ impl Workbench {
             .to_owned();
         let editor = cx.new(|cx| NativeEditor::new(tabs, cx));
         self.configure_editor_owner(&editor, cx);
+        let locale = self.settings_menu_locale;
         editor.update(cx, |editor, cx| {
             editor.set_local_tab_strip_visible(false, cx);
             editor.set_tab_size(self.native_settings.editor_tab_size, cx);
             editor.set_syntax_theme(&syntax_theme, cx);
+            editor.set_locale(locale, cx);
         });
         self.editor = Some(editor.clone());
         (
@@ -2511,10 +2537,12 @@ impl Workbench {
             .to_owned();
         let editor = cx.new(|cx| NativeEditor::new(tabs, cx));
         self.configure_editor_owner(&editor, cx);
+        let locale = self.settings_menu_locale;
         editor.update(cx, |editor, cx| {
             editor.set_local_tab_strip_visible(false, cx);
             editor.set_tab_size(self.native_settings.editor_tab_size, cx);
             editor.set_syntax_theme(&syntax_theme, cx);
+            editor.set_locale(locale, cx);
         });
         self.secondary_editor = Some(editor.clone());
         (
@@ -2940,6 +2968,9 @@ impl Workbench {
         }
         if changes.contents {
             self.content_watch_pending = true;
+        }
+        if changes.contents || changes.files {
+            self.sync_markdown_previews(true, cx);
         }
         if self.explorer_watch_pending && !self.explorer_watch_loading {
             self.refresh_watched_explorer(cx);
@@ -4668,6 +4699,7 @@ impl Workbench {
                         view.active_git_compare_tab = None;
                         view.active_branch_range_tab = None;
                         view.active_working_diff = None;
+                        view.markdown_previews.active = None;
                         view.git_original_active = true;
                         view.explorer_preview_active = false;
                         view.center_view = CenterView::Editor;
@@ -5992,6 +6024,7 @@ impl Workbench {
         self.active_git_compare_tab = None;
         self.active_branch_range_tab = None;
         self.active_working_diff = None;
+        self.markdown_previews.active = None;
         self.git_original_active = false;
         self.git_graph_center_open = false;
         let Some(path) = self.model.selected_path().map(PathBuf::from) else {
@@ -6122,6 +6155,7 @@ impl Workbench {
         self.active_git_compare_tab = None;
         self.active_branch_range_tab = None;
         self.active_working_diff = None;
+        self.markdown_previews.active = None;
         self.explorer_preview_active = false;
         let root = self.model.root().to_path_buf();
         let mut opened = false;
@@ -6165,53 +6199,6 @@ impl Workbench {
 
     fn new_editor(&mut self, cx: &mut Context<Self>) {
         self.new_editor_in_pane(self.mixed_panes.focused_pane(), cx);
-    }
-
-    fn pick_save_as(&mut self, cx: &mut Context<Self>) {
-        let Some(editor) = self.focused_editor() else {
-            return;
-        };
-        editor.update(cx, |editor, cx| editor.prompt_save_as(cx));
-        self.model
-            .set_status("Save As: choose a workspace filename");
-        cx.notify();
-    }
-
-    fn close_editor(&mut self, discard: bool, cx: &mut Context<Self>) {
-        let Some(editor) = self.focused_editor() else {
-            return;
-        };
-        let secondary = self.secondary_editor.as_ref() == Some(&editor);
-        if editor.read(cx).tabs_empty() {
-            if secondary {
-                self.secondary_editor = None;
-            } else {
-                self.editor = None;
-            }
-            self.model.set_status("Editor closed");
-            cx.notify();
-            return;
-        }
-        let path = editor.read(cx).document().path().map(PathBuf::from);
-        let effect = editor.update(cx, |editor, cx| editor.close_editor(discard, cx));
-        if effect.closed() {
-            if self.model.selected_path() == path.as_deref() {
-                self.model.reload_active();
-            }
-            if editor.read(cx).tabs_empty() {
-                if secondary {
-                    self.secondary_editor = None;
-                } else {
-                    self.editor = None;
-                }
-            }
-        }
-        self.model.set_status(effect.status());
-        if effect.closed() {
-            self.sync_mixed_tabs(cx);
-            self.save_mixed_pane_layout(cx);
-        }
-        cx.notify();
     }
 
     fn persist_preview_selection_change(&mut self, closed: bool, cx: &mut Context<Self>) {
@@ -6691,6 +6678,7 @@ impl Workbench {
         self.git_compare_tabs.reset();
         self.working_diffs.reset();
         self.active_working_diff = None;
+        self.markdown_previews.active = None;
         self.git_compare_viewports.clear();
         self.git_compare_page_restore.clear();
         for find in self.git_compare_find.values() { find.retire(); }
@@ -6704,7 +6692,9 @@ impl Workbench {
         self.active_git_compare_tab = None;
         self.active_branch_range_tab = None;
         self.active_working_diff = None;
+        self.markdown_previews.active = None;
         self.pinned_conflict_tabs.reset();
+        self.markdown_previews.reset();
         self.active_pinned_conflict = None;
         self.git_branch_picker_mode = None;
         if let Some(viewport) = self.git_status_branch_picker_viewport.take() {
@@ -6878,10 +6868,8 @@ impl Workbench {
         self.project_settings_config = None;
         self.project_settings_selected_project_id = None;
 
-        self.project_settings_rows.clear();
         self.project_settings_source = None;
         self.project_settings_repo_error = false;
-        self.project_settings_use_repo_confirmed = false;
 
         self.project_settings_editing = false;
         self.project_settings_loading = false;
@@ -6918,6 +6906,7 @@ impl Workbench {
         // Existing Host sessions remain alive and under Host ownership.
         self.cancel_local_dictation(cx);
         self.terminal_tool = None;
+        self.terminal_composer_tool = None;
         self.composer_drafts.clear();
         self.terminals = TerminalDock::for_workspace_with_backend(
             self.workspace_generation,
@@ -7936,7 +7925,6 @@ impl Workbench {
         if self.agent_profiles_loading {
             return;
         }
-        self.agent_profile_removal_preview = None;
         if self.runtime_bridge.is_none() {
             self.runtime_bridge = RuntimeCliBridge::discover().ok();
         }
@@ -7978,95 +7966,13 @@ impl Workbench {
                                 .or_else(|| profiles.first().map(|profile| profile.id.clone()));
                         }
                         view.agent_profiles = profiles;
-                        let routing_is_current =
-                            view.agent_profile_routing_loaded.as_ref().is_some_and(
-                                |(id, revision)| {
-                                    view.agent_selected_profile.as_deref() == Some(id.as_str())
-                                        && view.agent_profiles.iter().any(|row| {
-                                            row.id == *id && row.revision == Some(*revision)
-                                        })
-                                },
-                            );
-                        if !routing_is_current {
-                            view.agent_profile_routing_loaded = None;
-                            view.agent_profile_description_input
-                                .update(cx, |input, cx| input.clear(cx));
-                            view.agent_profile_quota_group_input
-                                .update(cx, |input, cx| input.clear(cx));
-                            if view.settings_section.as_deref() == Some("agentProfiles")
-                                && !view.agent_profile_mutation_busy
-                            {
-                                view.load_selected_agent_profile_routing(cx);
-                            }
-                        }
-                        let content_is_current = view
-                            .agent_profile_content_loaded
-                            .as_ref()
-                            .is_some_and(|fields| {
-                                view.agent_selected_profile.as_deref() == Some(fields.id.as_str())
-                                    && view.agent_profiles.iter().any(|row| {
-                                        row.id == fields.id
-                                            && row.revision == Some(fields.revision)
-                                            && row.managed == fields.managed
-                                    })
-                            });
-                        let managed_is_current = view
-                            .agent_profile_managed_loaded
-                            .as_ref()
-                            .is_some_and(|fields| {
-                                view.agent_selected_profile.as_deref() == Some(fields.id.as_str())
-                                    && view.agent_profiles.iter().any(|row| {
-                                        row.id == fields.id
-                                            && row.revision == Some(fields.revision)
-                                            && row.managed
-                                    })
-                            });
-                        if !managed_is_current {
-                            view.agent_profile_discovery_request =
-                                view.agent_profile_discovery_request.wrapping_add(1);
-                            view.agent_profile_discovery_busy = false;
-                            view.agent_profile_discovered_models.clear();
-                            view.agent_profile_discovered_personas.clear();
-                            view.agent_profile_discovery_status.clear();
-                            view.agent_profile_managed_loaded = None;
-                            view.agent_profile_model_input
-                                .update(cx, |input, cx| input.clear(cx));
-                            view.agent_profile_persona_input
-                                .update(cx, |input, cx| input.clear(cx));
-                        }
-                        if !content_is_current {
-                            view.agent_profile_content_loaded = None;
-                            view.agent_profile_command_input
-                                .update(cx, |input, cx| input.clear(cx));
-                            view.agent_profile_custom_prompt_input
-                                .update(cx, |input, cx| input.clear(cx));
-                        }
+                        view.sync_agent_profile_editor(cx);
                     }
                     Err(error) => {
                         view.agent_profiles.clear();
                         view.agent_selected_profile = None;
-                        view.agent_profile_routing_loaded = None;
-                        view.agent_profile_content_loaded = None;
-                        view.agent_profile_managed_loaded = None;
-                        view.agent_profile_discovery_request =
-                            view.agent_profile_discovery_request.wrapping_add(1);
-                        view.agent_profile_discovery_busy = false;
-                        view.agent_profile_discovered_models.clear();
-                        view.agent_profile_discovered_personas.clear();
-                        view.agent_profile_discovery_status.clear();
-                        view.agent_profile_model_input
-                            .update(cx, |input, cx| input.clear(cx));
-                        view.agent_profile_persona_input
-                            .update(cx, |input, cx| input.clear(cx));
-                        view.agent_profile_command_input
-                            .update(cx, |input, cx| input.clear(cx));
-                        view.agent_profile_custom_prompt_input
-                            .update(cx, |input, cx| input.clear(cx));
-                        view.agent_profile_description_input
-                            .update(cx, |input, cx| input.clear(cx));
-                        view.agent_profile_quota_group_input
-                            .update(cx, |input, cx| input.clear(cx));
                         view.agent_status = format!("Agent Profiles unavailable: {error}");
+                        view.note_agent_profiles_unavailable(&error);
                     }
                 }
                 cx.notify();
@@ -8399,6 +8305,7 @@ impl Workbench {
             target,
             expected_agent_id: agent_id.clone(),
             split_focus_window,
+            initial_command: None,
         });
         self.terminals.status = if is_agent {
             "Checking registered Host workspace before launching Agent…"
@@ -8700,6 +8607,8 @@ impl Workbench {
                                     ).is_none() {
                                         view.terminals.status =
                                             "Host terminal created but Native attach was refused; use the registered Workspace or the New Tab recovery menu".into();
+                                    } else if let Some(command) = pending.initial_command {
+                                        view.run_command_in_new_terminal(session.handle.clone(), command, cx);
                                     } else if let Some(window) = pending.split_focus_window {
                                         // The create flow already verified the exact new
                                         // Host triple. Focus only its still-current view,
@@ -9069,6 +8978,7 @@ impl Workbench {
             self.active_git_compare_tab = None;
             self.active_branch_range_tab = None;
             self.active_working_diff = None;
+            self.markdown_previews.active = None;
             self.explorer_preview_active = false;
             self.terminal_line_selection = None;
             self.center_view = CenterView::Terminal;
@@ -9281,6 +9191,7 @@ impl Workbench {
     }
 
     fn terminal_pointer_press(&mut self,pane:PaneSlot,sample:TerminalPointerSample,clicks:usize,modifiers:gpui::Modifiers,button:TerminalPointerButton,cx:&mut Context<Self>)->bool{
+        if button==TerminalPointerButton::Left&&self.press_terminal_link(pane,&sample,modifiers){return true;}
         self.terminal_drag_edge_pane=None;
         if let Some(selection)=self.terminal_line_selection.as_mut(){selection.clear_drag_edge();}
         // GPUI supplies one pressed button per motion; don't replace a live
@@ -9334,6 +9245,7 @@ impl Workbench {
     }
 
     fn terminal_pointer_move(&mut self,pane:PaneSlot,sample:TerminalPointerSample,button:Option<TerminalPointerButton>,modifiers:gpui::Modifiers,cx:&mut Context<Self>){
+        self.hover_terminal_link(pane,&sample,button.is_some(),cx);
         self.terminal_drag_edge_pane=None;
         if let Some(selection)=self.terminal_line_selection.as_mut(){selection.clear_drag_edge();}
         let Some(index)=self.terminal_index_in_pane(pane)else{return;};
@@ -9389,7 +9301,8 @@ impl Workbench {
         match route {
             TerminalPointerRoute::Report(payload)=>{
                 if self.terminals.active_tab==Some(index)&&self.terminals.observed_screen_ready(&target){
-                    self.enqueue_terminal_text_for_pane(pane,payload,cx);
+                    let repeat=self.settings_extra_values.get("terminal.tuiScrollSensitivity").and_then(serde_json::Value::as_u64).unwrap_or(1).clamp(1,10);
+                    self.enqueue_terminal_text_for_pane(pane,payload.repeat(repeat as usize),cx);
                 }
                 true
             }
@@ -9403,7 +9316,7 @@ impl Workbench {
                         selection.is_native_pointer()&&selection.is_dragging()
                             && selection.extend_pointer(&target,tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column)
                     });
-                    if !keep&&self.terminal_line_selection.as_ref().is_some_and(|selection|selection.belongs_to_target(&target)){
+                    if !keep&&self.terminal_line_selection.as_ref().is_some_and(|selection|selection.belongs_to_target(&target)&&!selection.is_whole_buffer()){
                         self.terminal_line_selection=None;
                     }
                     cx.notify();
@@ -9418,6 +9331,7 @@ impl Workbench {
     }
 
     fn terminal_pointer_release(&mut self,pane:PaneSlot,sample:Option<TerminalPointerSample>,button:TerminalPointerButton,cx:&mut Context<Self>)->bool{
+        if button==TerminalPointerButton::Left&&self.release_terminal_link(pane,sample.as_ref(),cx){return true;}
         if self.terminal_pointer_capture.as_ref().is_some_and(|(origin,capture)|*origin==pane&&capture.button==button){
             let (_,capture)=self.terminal_pointer_capture.take().unwrap();
             if let Some(index)=self.terminal_index_in_pane(pane).filter(|i|self.terminals.context_target_at(*i).as_ref()==Some(&capture.target)){
@@ -9651,7 +9565,7 @@ impl Workbench {
             self.terminal_key_queue_target = Some(target);
         }
         self.terminal_key_queue.push_back(encoded);
-        self.terminal_poll_cadence.record_activity(Instant::now());
+        self.terminal_poll_cadence.record_input(Instant::now());
         self.flush_terminal_key_queue(cx);
         true
     }
@@ -9714,7 +9628,11 @@ impl Workbench {
                 return false;
             }
         }
-        self.enqueue_terminal_text_for_pane(pane, encoded, cx)
+        let sent = self.enqueue_terminal_text_for_pane(pane, encoded, cx);
+        if sent {
+            self.follow_terminal_input(pane);
+        }
+        sent
     }
 
     fn send_terminal_key(
@@ -9738,6 +9656,7 @@ impl Workbench {
             && self.terminal_key_queue.iter().map(String::len).sum::<usize>()+encoded.payload.len()<=4096;
         let sent=self.enqueue_terminal_text_for_pane(pane,encoded.payload,cx);
         if sent {
+            self.follow_terminal_input(pane);
             if let Some(epoch)=encoded.release_epoch.filter(|_|can_record){
                 self.terminal_key_release_gate.record(&target,epoch,&event.keystroke.key);
             }
@@ -9877,6 +9796,18 @@ impl Workbench {
             return true;
         }
         if !composing
+            && is_terminal_select_all_shortcut(
+                &event.keystroke.key,
+                event.keystroke.modifiers.control,
+                event.keystroke.modifiers.shift,
+                event.keystroke.modifiers.alt,
+                event.keystroke.modifiers.platform,
+            )
+            && self.select_all_terminal_text(pane, cx)
+        {
+            return true;
+        }
+        if !composing
             && !win_ime::focused_native_text_mode()
             && event.keystroke.modifiers.shift
             && !event.keystroke.modifiers.control
@@ -9900,7 +9831,7 @@ impl Workbench {
             TerminalKeyDispatch::Composing => return true,
             TerminalKeyDispatch::NativeText => return false,
             TerminalKeyDispatch::Clipboard(TerminalClipboardShortcut::Copy) => {
-                self.copy_terminal_text_for_pane(pane, false, cx);
+                self.copy_terminal_text_for_pane(pane, true, cx);
                 return true;
             }
             TerminalKeyDispatch::Clipboard(TerminalClipboardShortcut::Paste) => {
@@ -10789,7 +10720,7 @@ impl Workbench {
             WorkbenchTabKind::GitFileCompare | WorkbenchTabKind::GitConflictCompare
         ) {
             icon(UiIcon::FileCode, 12.0, if selected { TEXT } else { MUTED }).into_any_element()
-        } else if tab.kind == WorkbenchTabKind::Editor {
+        } else if matches!(tab.kind, WorkbenchTabKind::Editor | WorkbenchTabKind::MarkdownPreview) {
             explorer_file_icon_element(
                 &tab.title,
                 false,
@@ -11083,6 +11014,7 @@ impl Workbench {
         for tab in &self.git_branch_range_tabs {
             observed.push(WorkbenchTab { identity: WorkbenchTabIdentity::GitBranchCompare(tab.instance), kind: WorkbenchTabKind::GitFileCompare, title: tab.title(self.settings_menu_locale), dirty: false, running: true, agent_state: None, interrupted: false });
         }
+        observed.extend(self.markdown_previews.observed(cx));
         for tab in self.pinned_conflict_tabs.entries() {
             observed.push(WorkbenchTab {
                 identity: WorkbenchTabIdentity::GitConflictCompare(tab.instance),
@@ -11101,6 +11033,7 @@ impl Workbench {
                 self.active_git_compare_tab = None;
                 self.active_branch_range_tab = None;
                 self.active_working_diff = None;
+                self.markdown_previews.active = None;
             }
         }
         if let Some(instance) = self.active_branch_range_tab {
@@ -11113,7 +11046,11 @@ impl Workbench {
                 preferred = Some(WorkbenchTabIdentity::GitWorkingDiff(instance));
             } else {
                 self.active_working_diff = None;
+                self.markdown_previews.active = None;
             }
+        }
+        if let Some(preview) = self.markdown_previews.preferred() {
+            preferred = Some(preview);
         }
         if let Some(instance) = self.active_pinned_conflict {
             if self.pinned_conflict_tabs.get(instance).is_some() {
@@ -11287,6 +11224,7 @@ impl Workbench {
             WorkbenchTabIdentity::GitConflictCompare(instance) => {
                 self.pinned_conflict_tabs.get(*instance).is_some()
             }
+            WorkbenchTabIdentity::MarkdownPreview(instance) => self.markdown_previews.get(*instance).is_some(),
             WorkbenchTabIdentity::Editor {
                 editor_epoch,
                 instance,
@@ -11350,6 +11288,7 @@ impl Workbench {
         self.active_git_compare_tab = None;
         self.active_branch_range_tab = None;
         self.active_working_diff = None;
+        self.markdown_previews.active = None;
         self.active_pinned_conflict = None;
         // A Secondary selection must not dismiss the read-only Primary preview.
         if self.mixed_panes.tabs_in(PaneSlot::Primary).contains(id) {
@@ -11401,6 +11340,13 @@ impl Workbench {
                 self.active_pinned_conflict = Some(*instance);
                 self.clear_terminal_text_inputs(cx);
             }
+            WorkbenchTabIdentity::MarkdownPreview(instance) => {
+                self.markdown_previews.active = Some(*instance);
+                self.clear_terminal_text_inputs(cx);
+                if let Some(preview) = self.markdown_previews.get(*instance) {
+                    window.focus(&preview.read(cx).focus_handle(cx), cx);
+                }
+            }
             WorkbenchTabIdentity::Editor { instance, .. } => {
                 // A focused Editor has a different native text input owner;
                 // cancel any leftover Terminal phonetic composition first.
@@ -11435,6 +11381,7 @@ impl Workbench {
         self.explorer_preview_active=false;
         self.active_git_compare_tab=None;
         self.active_branch_range_tab=None;
+        self.markdown_previews.active=None;
         self.center_view=CenterView::Terminal;
         if is_live {
             self.refresh_terminal_output(cx);
@@ -11446,12 +11393,12 @@ impl Workbench {
 
     /// One review covers the exact requested tabs, including Close Others
     /// and Close to Right. All process inspection is off the UI thread.
-    fn request_close_tabs_with_terminal_review(&mut self,ids:Vec<WorkbenchTabIdentity>,window:&mut Window,cx:&mut Context<Self>){
+    fn review_and_close_tabs(&mut self,ids:Vec<WorkbenchTabIdentity>,confirmed:Vec<WorkbenchTabIdentity>,window:&mut Window,cx:&mut Context<Self>){
         use alera_gpui_desktop::terminal::TerminalCloseInspection;
-        if ids.is_empty() || self.host_tab_close_review_pending || window.has_active_dialog(cx){return;}
+        if ids.is_empty() || self.host_tab_close_review_pending{return;}
         let targets=ids.iter().filter_map(|id|if let WorkbenchTabIdentity::Host(target)=id{Some(target.clone())}else{None}).collect::<Vec<_>>();
         if targets.is_empty() || !self.native_settings.terminal_confirm_close_running_processes {
-            for id in &ids{self.close_mixed_tab(id,cx);}
+            for id in &ids{self.close_mixed_tab_with_discard(id,confirmed.contains(id),cx);}
             return;
         }
         if self.terminals.session_list_is_stale() || !ids.iter().all(|id|self.mixed_tab_is_current(id,cx)){
@@ -11480,7 +11427,7 @@ impl Workbench {
                 cx.defer(move|cx|{
                     let _=window_handle.update(cx,|_,window,cx|{
                         let _=owner.update(cx,|view,cx|{
-                            view.finish_terminal_close_review(ids,reports,window,cx);
+                            view.finish_terminal_close_review(ids,confirmed,reports,window,cx);
                         });
                     });
                 });
@@ -11489,7 +11436,7 @@ impl Workbench {
         cx.notify();
     }
 
-    fn finish_terminal_close_review(&mut self,ids:Vec<WorkbenchTabIdentity>,reports:Vec<(TerminalTabContextTarget,alera_gpui_desktop::terminal::TerminalCloseInspection)>,window:&mut Window,cx:&mut Context<Self>){
+    fn finish_terminal_close_review(&mut self,ids:Vec<WorkbenchTabIdentity>,confirmed:Vec<WorkbenchTabIdentity>,reports:Vec<(TerminalTabContextTarget,alera_gpui_desktop::terminal::TerminalCloseInspection)>,window:&mut Window,cx:&mut Context<Self>){
         use alera_gpui_desktop::terminal::TerminalCloseInspection;
         if !self.workbench_shortcut_ready(window,cx) || self.terminals.session_list_is_stale()
             || !ids.iter().all(|id|self.mixed_tab_is_current(id,cx)){
@@ -11511,13 +11458,14 @@ impl Workbench {
             };
             if let Some(description)=description{warnings.push(format!("{}: {description}",target.handle));}
         }
-        if warnings.is_empty(){self.close_reviewed_tabs(&ids,cx);return;}
+        if warnings.is_empty(){self.close_reviewed_tabs(&ids,&confirmed,cx);return;}
         let owner=cx.entity().downgrade();
         let locale=self.settings_menu_locale;
         self.terminals.status="Waiting for busy terminal close confirmation".into();
         window.open_alert_dialog(cx,move|dialog,_,_|{
             let owner=owner.clone();
             let ids=ids.clone();
+            let confirmed=confirmed.clone();
             dialog.title(tr(locale,"Close Busy Terminals?")).width(px(480.)).confirm()
                 .ok_text(tr(locale,"Stop And Close"))
                 .description(div().flex().flex_col().gap_2()
@@ -11525,14 +11473,14 @@ impl Workbench {
                     .children(warnings.iter().take(12).cloned().map(|warning|div().text_sm().child(warning)))
                     .children((warnings.len()>12).then(||div().text_sm().child(format!("{} more busy or unverified terminal(s)",warnings.len()-12)))))
                 .on_ok(move|_,_,cx|{
-                    let _=owner.update(cx,|view,cx|view.close_reviewed_tabs(&ids,cx));
+                    let _=owner.update(cx,|view,cx|view.close_reviewed_tabs(&ids,&confirmed,cx));
                     true
                 })
         });
         cx.notify();
     }
 
-    fn close_reviewed_tabs(&mut self,ids:&[WorkbenchTabIdentity],cx:&mut Context<Self>){
+    fn close_reviewed_tabs(&mut self,ids:&[WorkbenchTabIdentity],confirmed:&[WorkbenchTabIdentity],cx:&mut Context<Self>){
         if self.terminals.session_list_is_stale() || !ids.iter().all(|id|self.mixed_tab_is_current(id,cx)){
             self.terminals.status="Close review no longer matches the current tabs".into();cx.notify();return;
         }
@@ -11540,8 +11488,8 @@ impl Workbench {
             if let WorkbenchTabIdentity::Host(target)=id{
                 self.close_verified_host_tab(target.clone(),true,cx);
             }else{
-                // Existing Editor owner still refuses dirty-buffer discard.
-                self.close_mixed_tab(id,cx);
+                // An editor edited after the confirmation still refuses to close.
+                self.close_mixed_tab_with_discard(id,confirmed.contains(id),cx);
             }
         }
     }
@@ -11552,44 +11500,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.mixed_tab_is_current(id, cx) {
-            return;
+        if self.mixed_tab_is_current(id, cx) {
+            self.request_close_tabs(vec![id.clone()], window, cx);
         }
-        if matches!(id,WorkbenchTabIdentity::Host(_)){
-            self.request_close_tabs_with_terminal_review(vec![id.clone()],window,cx);
-            return;
-        }
-        let dirty = match id {
-            WorkbenchTabIdentity::Editor { instance, .. } => self
-                .editor_for_instance(*instance, cx)
-                .and_then(|(_, editor)| editor.read(cx).tab_instances().into_iter()
-                    .find(|(candidate, _)| candidate == instance))
-                .map(|(_, label)| label.dirty)
-                .unwrap_or(false),
-            _ => false,
-        };
-        if !dirty {
-            self.close_mixed_tab(id, cx);
-            return;
-        }
-        let owner = cx.entity().downgrade();
-        let target = id.clone();
-        let locale = self.settings_menu_locale;
-        window.open_dialog(cx, move |dialog, _, _| {
-            let for_submit = owner.clone();
-            let target = target.clone();
-            dialog
-                .title(tr(locale, "Discard unsaved changes (confirmation required)"))
-                .w(px(440.))
-                .centered()
-                .on_ok(move |_, _, cx| {
-                    for_submit.update(cx, |view, cx| {
-                        view.close_mixed_tab_with_discard(&target, true, cx);
-                        !view.mixed_tab_is_current(&target, cx)
-                    }).unwrap_or(true)
-                })
-                .child(div().child(tr(locale, "Discard unsaved changes (confirmation required)")))
-        });
     }
 
     fn close_mixed_tab(&mut self, id: &WorkbenchTabIdentity, cx: &mut Context<Self>) {
@@ -11645,6 +11558,7 @@ impl Workbench {
                     self.active_git_compare_tab = None;
                     self.active_branch_range_tab = None;
                     self.active_working_diff = None;
+                    self.markdown_previews.active = None;
                 }
             }
             WorkbenchTabIdentity::GitWorkingDiff(instance) => self.close_working_diff(*instance),
@@ -11653,6 +11567,7 @@ impl Workbench {
                 self.git_branch_range_tabs.retain(|tab| tab.instance != *instance);
                 if self.active_branch_range_tab == Some(*instance) { self.active_branch_range_tab = None; }
             }
+            WorkbenchTabIdentity::MarkdownPreview(instance) => self.markdown_previews.close(*instance),
             WorkbenchTabIdentity::GitConflictCompare(instance) => {
                 self.pinned_conflict_tabs.close(*instance);
                 if self.active_pinned_conflict == Some(*instance) {
@@ -11758,7 +11673,7 @@ impl Workbench {
                     | WorkbenchTabIdentity::GitFileCompare(_)
                     | WorkbenchTabIdentity::GitWorkingDiff(_)
                     | WorkbenchTabIdentity::GitBranchCompare(_)
-                    | WorkbenchTabIdentity::GitConflictCompare(_)
+                    | WorkbenchTabIdentity::GitConflictCompare(_) | WorkbenchTabIdentity::MarkdownPreview(_)
             ) {
                 self.mixed_panes.move_to(&drag.identity, destination)
             } else {
@@ -11858,7 +11773,7 @@ impl Workbench {
                 | WorkbenchTabIdentity::GitFileCompare(_)
                 | WorkbenchTabIdentity::GitWorkingDiff(_)
                 | WorkbenchTabIdentity::GitBranchCompare(_)
-                | WorkbenchTabIdentity::GitConflictCompare(_) => {
+                | WorkbenchTabIdentity::GitConflictCompare(_) | WorkbenchTabIdentity::MarkdownPreview(_) => {
                     let next = !self.mixed_tabs.is_pinned(&id);
                     if next { self.keep_preview_tab(&id, cx); }
                     if self.mixed_tabs.set_pinned(&id, next) {
@@ -11870,7 +11785,7 @@ impl Workbench {
             MixedContextAction::CloseOthers | MixedContextAction::CloseToRight => {
                 let targets=self.mixed_panes.close_unpinned_candidates(
                     &id,matches!(action,MixedContextAction::CloseToRight),self.mixed_tabs.pinned());
-                self.request_close_tabs_with_terminal_review(targets,window,cx);
+                self.request_close_tabs(targets,window,cx);
             }
             MixedContextAction::MoveLeft | MixedContextAction::MoveRight => {
                 if let Some(other) = self
@@ -11890,7 +11805,7 @@ impl Workbench {
                         | WorkbenchTabIdentity::GitFileCompare(_)
                         | WorkbenchTabIdentity::GitWorkingDiff(_)
                         | WorkbenchTabIdentity::GitBranchCompare(_)
-                        | WorkbenchTabIdentity::GitConflictCompare(_)
+                        | WorkbenchTabIdentity::GitConflictCompare(_) | WorkbenchTabIdentity::MarkdownPreview(_)
                 ) {
                     self.mixed_panes.move_to(&id, PaneSlot::Secondary)
                 } else {
@@ -11908,7 +11823,7 @@ impl Workbench {
                         | WorkbenchTabIdentity::GitFileCompare(_)
                         | WorkbenchTabIdentity::GitWorkingDiff(_)
                         | WorkbenchTabIdentity::GitBranchCompare(_)
-                        | WorkbenchTabIdentity::GitConflictCompare(_)
+                        | WorkbenchTabIdentity::GitConflictCompare(_) | WorkbenchTabIdentity::MarkdownPreview(_)
                 ) {
                     self.mixed_panes.move_to(&id, PaneSlot::Primary)
                 } else {
@@ -12242,6 +12157,7 @@ impl Workbench {
     }
 
     fn flush_agent_notification_delivery(&mut self, cx: &mut Context<Self>) {
+        self.sync_agent_awake(cx);
         self.observe_agent_notification_status();
         let policy = self.native_agent_notification_policy();
         let now_ms = self.agent_notification_clock.elapsed().as_millis() as u64;
@@ -12577,7 +12493,7 @@ impl Workbench {
             && self.terminal_stream_retry.can_attempt(Instant::now())
         {
             if let Some(cli) = self.runtime_bridge.as_ref() {
-                match NativeTerminalStreamBridge::start(cli) {
+                match NativeTerminalStreamBridge::start_with_signal(cli, self.terminal_output_signal.clone()) {
                     Ok(bridge) => self.terminal_stream = Some(bridge),
                     Err(_) => self.terminal_stream_retry.failed(Instant::now()),
                 }
@@ -12685,7 +12601,11 @@ impl Workbench {
                         }
                         parsed_bytes += bytes.len();
                         self.terminal_poll_cadence.record_activity(Instant::now());
-                        repaint = true;
+                        // Output behind an Editor tab changes nothing on
+                        // screen; opening the terminal draws its latest grid.
+                        if self.terminal_view_in_front() {
+                            self.terminal_poll_cadence.record_visible_output(Instant::now());
+                        }
                     }
                 }
                 StreamViewUpdate::AgentPresenceChanged { changes } => {
@@ -12848,12 +12768,34 @@ impl Workbench {
                 }
             }
         }
-        if repaint {
+        let now = Instant::now();
+        let mut waits_for_update = false;
+        for tab in &mut self.terminals.tabs {
+            waits_for_update |= tab.screen.synchronized_update_pending(now);
+        }
+        waits_for_update &= self.terminal_poll_cadence.may_wait_for_screen_update(now);
+        if repaint || !waits_for_update
+            && self.terminal_poll_cadence.output_paint_wait(now, self.terminal_output_fps()).is_some_and(|wait| wait.is_zero()) {
+            self.terminal_poll_cadence.record_paint(now);
             cx.notify();
         }
         if !self.terminal_key_sending && !self.terminal_key_queue.is_empty() {
             self.flush_terminal_key_queue(cx);
         }
+    }
+
+    fn terminal_output_fps(&self) -> u64 {
+        self.settings_extra_values.get("terminal.outputRefreshFps")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(alera_core::desktop_settings_contract::DEFAULT_OUTPUT_REFRESH_FPS)
+    }
+
+    /// Any pane, split or detached window that can show live terminal output.
+    fn terminal_view_in_front(&self) -> bool {
+        self.center_view == CenterView::Terminal
+            || self.mixed_panes.has_secondary() && [PaneSlot::Primary, PaneSlot::Secondary].into_iter()
+                .any(|pane| matches!(self.mixed_panes.active_in(pane), Some(WorkbenchTabIdentity::Host(_))))
+            || self.detached_index().is_some()
     }
 
     fn start_terminal_polling(&mut self, terminal_window: gpui::AnyWindowHandle, cx: &mut Context<Self>) {
@@ -12880,24 +12822,35 @@ impl Workbench {
         // Idle and hidden views back off; legacy reads keep their adaptive
         // 100/350/1500ms request gate.
         // One lifecycle-bound timer, never one timer per Terminal tab.
+        let output = self.terminal_output_signal.clone();
         cx.spawn(async move |view, cx| {
-            let mut wake = TerminalPollCadence::WAKE_INTERVAL;
+            let mut wake = (TerminalPollCadence::WAKE_INTERVAL, true);
+            let mut last_pump = Instant::now();
             loop {
-                cx.background_executor().timer(wake).await;
+                let timer = cx.background_executor().timer(wake.0);
+                if wake.1 { output.raised_or(timer).await } else { timer.await }
+                // Leave the UI thread time for input and drawing in a flood.
+                let gap = TerminalPollCadence::BACKLOG_INTERVAL.saturating_sub(last_pump.elapsed());
+                if !gap.is_zero() { cx.background_executor().timer(gap).await; }
                 let next = terminal_window.update(cx, |_, window, cx| view.update(cx, |view, cx| {
                     view.pump_native_terminal_stream(window, cx);
-                    let foreground = view.center_view == CenterView::Terminal
-                        || view.mixed_panes.background_host_target().is_some()
-                        || view.detached_index().is_some();
-                    let fps=view.settings_extra_values.get("terminal.outputRefreshFps")
-                        .and_then(serde_json::Value::as_u64).unwrap_or(alera_core::desktop_settings_contract::DEFAULT_OUTPUT_REFRESH_FPS);
-                    let next_wake = view.terminal_poll_cadence.workbench_wake_interval(
-                        Instant::now(),
+                    let foreground = view.terminal_view_in_front();
+                    let fps = view.terminal_output_fps();
+                    let now = Instant::now();
+                    let mut next_wake = view.terminal_poll_cadence.workbench_wake_interval(
+                        now,
                         view.terminal_stream.is_some(),
                         foreground,
                         !view.terminals.tabs.is_empty(),
                         fps,
                     );
+                    let backlog = view.terminal_stream.as_ref().is_some_and(NativeTerminalStreamBridge::has_backlog);
+                    if backlog {
+                        next_wake = TerminalPollCadence::BACKLOG_INTERVAL;
+                    } else if let Some(wait) = view.terminal_poll_cadence.output_paint_wait(now, fps) {
+                        next_wake = next_wake.min(wait.max(TerminalPollCadence::BACKLOG_INTERVAL));
+                    }
+                    let next_wake = (next_wake, foreground && !backlog);
                     if (view.terminals.active_ticket().is_none()
                         && view.mixed_panes.background_host_target().is_none())
                         || !view
@@ -12911,6 +12864,7 @@ impl Workbench {
                     view.refresh_terminal_split_output(cx);
                     next_wake
                 }));
+                last_pump = Instant::now();
                 match next {
                     Ok(Ok(next)) => wake = next,
                     _ => break,
@@ -13026,6 +12980,8 @@ impl Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+        let _render_timer = native_render_metrics::timer(native_render_metrics::Cost::WorkbenchRender);
         self.ensure_management_panel(cx);
         self.sync_bot_tabs(cx);
         self.sync_mixed_tabs(cx);
@@ -13152,6 +13108,13 @@ impl Render for Workbench {
             Some(WorkbenchTabIdentity::GitConflictCompare(instance)) => Some(*instance),
             _ => None,
         };
+        let markdown_in = |active: &Option<WorkbenchTabIdentity>| match active {
+            Some(WorkbenchTabIdentity::MarkdownPreview(instance)) => self.markdown_previews.get(*instance).cloned(),
+            _ => None,
+        };
+        let markdown_in_primary = markdown_in(&mixed_primary_active)
+            .filter(|_| !git_original_is_active && !preview_in_primary);
+        let markdown_in_secondary = markdown_in(&mixed_secondary_active);
         let mixed_has_secondary = self.mixed_panes.has_secondary();
         // Classic shows one independent mixed Tab strip per visible pane.
         // The old single shared strip remains the unsplit fallback only.
@@ -13224,7 +13187,7 @@ impl Render for Workbench {
             | WorkbenchTabIdentity::GitFileCompare(_)
             | WorkbenchTabIdentity::GitWorkingDiff(_)
             | WorkbenchTabIdentity::GitBranchCompare(_)
-            | WorkbenchTabIdentity::GitConflictCompare(_) => None,
+            | WorkbenchTabIdentity::GitConflictCompare(_) | WorkbenchTabIdentity::MarkdownPreview(_) => None,
         });
         let mixed_secondary_key_target = mixed_secondary_host.clone();
         let mixed_secondary_transcript_target = mixed_secondary_host.clone().filter(|_| self.terminals.view_mode == TerminalViewMode::Transcript);
@@ -13235,6 +13198,7 @@ impl Render for Workbench {
                     .and_then(|target| self.terminals.index_for_context(target))
                     .and_then(|index| self.terminals.tabs.get(index))
                     .map(|terminal| terminal.screen.styled_rows_with_cursor(&terminal_theme, secondary_cursor, self.native_settings.terminal_show_code_block_copy_button))
+                    .map(|rows| self.underline_terminal_link(PaneSlot::Secondary, rows))
             } else {
                 None
             };
@@ -13258,7 +13222,7 @@ impl Render for Workbench {
                 | WorkbenchTabIdentity::GitFileCompare(_)
                 | WorkbenchTabIdentity::GitWorkingDiff(_)
                 | WorkbenchTabIdentity::GitBranchCompare(_)
-                | WorkbenchTabIdentity::GitConflictCompare(_) => String::new(),
+                | WorkbenchTabIdentity::GitConflictCompare(_) | WorkbenchTabIdentity::MarkdownPreview(_) => String::new(),
                 WorkbenchTabIdentity::Editor {
                     editor_epoch,
                     instance,
@@ -13364,7 +13328,7 @@ impl Render for Workbench {
             && (self.explorer_preview_active || self.mixed_tabs.entries().is_empty())
             && self.model.active_document().is_some();
         let native_document_selected = cfg!(windows) && showing_explorer_preview && self.model.active_native_document().is_some();
-        let center_is_editor = if compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() {
+        let center_is_editor = if compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() || markdown_in_primary.is_some() {
             false
         } else if git_original_is_active {
             true
@@ -13376,32 +13340,15 @@ impl Render for Workbench {
             // Empty workbench fallback only; a real tab selection owns mode.
             self.center_view == CenterView::Editor
         };
-        let show_editor_toolbar =
-            (center_is_editor || mixed_editor_in_secondary) && !git_original_is_active;
         let editor = self.editor.clone();
-        let toolbar_editor = self.focused_editor();
-        let has_native_editor =
-            toolbar_editor.is_some() && !showing_explorer_preview && !git_original_is_active;
+        // A native editor draws its own file bar, in either pane.
+        let show_editor_toolbar = center_is_editor && !git_original_is_active
+            && (editor.is_none() || showing_explorer_preview);
         let secondary_native_editor = if mixed_editor_in_secondary {
             self.secondary_editor.clone()
         } else {
             None
         };
-        let editor_dirty = toolbar_editor
-            .as_ref()
-            .is_some_and(|editor| editor.read(cx).document().is_dirty());
-        let discard_pending = toolbar_editor
-            .as_ref()
-            .is_some_and(|editor| editor.read(cx).discard_armed());
-        let editor_title = toolbar_editor
-            .as_ref()
-            .and_then(|editor| {
-                editor.read(cx).document().path().and_then(|path| {
-                    path.file_name()
-                        .map(|name| name.to_string_lossy().into_owned())
-                })
-            })
-            .unwrap_or_else(|| filename.clone());
         let branch = self.model.branch().to_owned();
         let workspace_root = self.model.root().to_path_buf();
 
@@ -13467,7 +13414,7 @@ impl Render for Workbench {
                     | WorkbenchTabIdentity::GitFileCompare(_)
                     | WorkbenchTabIdentity::GitWorkingDiff(_)
                     | WorkbenchTabIdentity::GitBranchCompare(_)
-                    | WorkbenchTabIdentity::GitConflictCompare(_) => None,
+                    | WorkbenchTabIdentity::GitConflictCompare(_) | WorkbenchTabIdentity::MarkdownPreview(_) => None,
                 })
         } else {
             self.terminals.active_tab
@@ -13506,17 +13453,23 @@ impl Render for Workbench {
         let terminal_keyboard_focus = self.terminal_keyboard_focus.clone();
         let secondary_terminal_keyboard_focus = self.secondary_terminal_keyboard_focus.clone();
         let terminal_is_vt = self.terminals.view_mode == TerminalViewMode::Screen;
+        #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+        let terminal_rows_timer = native_render_metrics::timer(native_render_metrics::Cost::TerminalRows);
         let terminal_screen_rows = if terminal_is_vt {
             primary_terminal
                 .map(|tab| tab.screen.styled_rows_with_cursor(&terminal_theme, primary_cursor, self.native_settings.terminal_show_code_block_copy_button))
+                .map(|rows| self.underline_terminal_link(PaneSlot::Primary, rows))
                 .unwrap_or_default()
         } else {
             Vec::new()
         };
+        #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+        drop(terminal_rows_timer);
         let current_primary_host =
             primary_terminal_index.and_then(|index| self.terminals.context_target_at(index));
-        let terminal_search_primary_row = self.terminal_search_highlight_row(PaneSlot::Primary, cx);
-        let terminal_search_secondary_row = self.terminal_search_highlight_row(PaneSlot::Secondary, cx);
+        let terminal_search_primary_rows = self.terminal_search_highlights(PaneSlot::Primary, cx);
+        let terminal_search_secondary_rows = self.terminal_search_highlights(PaneSlot::Secondary, cx);
+        let terminal_search_current = terminal_theme.search_current();
         let terminal_selected_rows = current_primary_host
             .as_ref()
             .zip(primary_terminal)
@@ -13585,10 +13538,10 @@ impl Render for Workbench {
         let show_center_git_conflict = !git_original_is_active && self.center_git_conflict_visible();
         #[cfg(windows)]
         self.prepare_native_document_preview(native_document_selected && !self.global_agent_maximized && !self.bot_chat_visible()
-            && !graph_in_primary && compare_in_primary.is_none() && branch_range_in_primary.is_none() && working_diff_in_primary.is_none()
+            && !graph_in_primary && compare_in_primary.is_none() && branch_range_in_primary.is_none() && working_diff_in_primary.is_none() && markdown_in_primary.is_none()
             && conflict_in_primary.is_none() && !show_center_git_conflict, window, cx);
         let editor_toolbar_visible = show_editor_toolbar && !graph_in_primary
-            && compare_in_primary.is_none() && branch_range_in_primary.is_none() && working_diff_in_primary.is_none() && conflict_in_primary.is_none()
+            && compare_in_primary.is_none() && branch_range_in_primary.is_none() && working_diff_in_primary.is_none() && markdown_in_primary.is_none() && conflict_in_primary.is_none()
             && !show_center_git_conflict;
         let (primary_height, secondary_workbench_height) = mixed_pane_content_heights(
             f32::from(viewport.height), split_height, shared_pinned_row, secondary_two_rows,
@@ -13639,7 +13592,7 @@ impl Render for Workbench {
         self.terminal_viewport_observations = viewport_observations.clone();
         let primary_fit_visible = self.settings_section.is_none()
             && !center_is_editor && !graph_in_primary && compare_in_primary.is_none()
-            && branch_range_in_primary.is_none() && working_diff_in_primary.is_none() && conflict_in_primary.is_none()
+            && branch_range_in_primary.is_none() && working_diff_in_primary.is_none() && markdown_in_primary.is_none() && conflict_in_primary.is_none()
             && !show_center_git_conflict;
         let primary_fit_target = current_primary_host.as_ref().zip(primary_terminal)
             .filter(|(target, tab)| primary_fit_visible && tab.running && self.terminals.context_target_is_live(target))
@@ -14744,34 +14697,7 @@ impl Render for Workbench {
                                                             })),
                                                     )
                                             }))
-                                            .child({
-                                                // Classic's + opens one New Tab
-                                                // menu after all real content tabs.
-                                                let owner = cx.entity().downgrade();
-                                                let refresh_owner = owner.clone();
-                                                let target = PaneAttachGuard::capture(
-                                                    self.workspace_generation,
-                                                    PaneSlot::Primary,
-                                                    &self.mixed_panes,
-                                                );
-                                                let installed = self.installed_agent_clis.clone();
-                                                icon_button("mixed-new-tab", UiIcon::Add, tr(self.settings_menu_locale, "New Tab"), terminal_creating
-                                                    && self.terminal_create_pane.as_ref().is_some_and(|pending| pending.target.pane() == PaneSlot::Primary))
-                                                    .w(px(28.0))
-                                                    .h(px(28.0))
-                                                    .dropdown_menu(Self::kit_new_tab_menu(
-                                                        owner,
-                                                        target,
-                                                        installed,
-                                                    ))
-                                                    .on_open_change(move |open, _, cx| {
-                                                        if *open {
-                                                            let _ = refresh_owner.update(cx, |view, cx| {
-                                                                view.refresh_installed_agent_clis(cx);
-                                                            });
-                                                        }
-                                                    })
-                                            })
+                                            .children((!self.tab_strip_overflows(PaneSlot::Primary)).then(|| self.render_primary_new_tab(terminal_creating, cx)))
                                             .when(self.detached_editor_window.is_some(), |strip| {
                                                 strip.child(native_components::action_button(
                                                     "return-detached-editor",
@@ -14797,30 +14723,13 @@ impl Render for Workbench {
                                                     })),
                                             ),
                                     )
-                                    .child(
-                                        icon_button("native-terminal-history-up-primary", UiIcon::ChevronUp,
-                                            tr(self.settings_menu_locale, "Scroll terminal history up one page (Shift+PageUp)"), false)
-                                            .when(!terminal_is_vt || !mixed_primary_active.as_ref().is_some_and(|id|
-                                                matches!(id, WorkbenchTabIdentity::Host(_))), |button| button.hidden())
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.scroll_native_terminal_page(PaneSlot::Primary, true, cx);
-                                            })),
-                                    )
-                                    .child(
-                                        icon_button("native-terminal-history-down-primary", UiIcon::ChevronDown,
-                                            tr(self.settings_menu_locale, "Scroll terminal history down one page (Shift+PageDown)"), false)
-                                            .when(!terminal_is_vt || !mixed_primary_active.as_ref().is_some_and(|id|
-                                                matches!(id, WorkbenchTabIdentity::Host(_))), |button| button.hidden())
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.scroll_native_terminal_page(PaneSlot::Primary, false, cx);
-                                            })),
-                                    )
+                                    .child(self.render_tab_strip_chevrons(PaneSlot::Primary, cx))
+                                    .children(self.tab_strip_overflows(PaneSlot::Primary).then(|| self.render_primary_new_tab(terminal_creating, cx)))
                                     .child(
                                         icon_button("mixed-pane-actions", UiIcon::More, tr(self.settings_menu_locale, "Pane actions"), false)
                                             .dropdown_menu(Self::kit_pane_actions_menu(
                                                 cx.entity().downgrade(),
                                                 mixed_primary_active.clone(),
-                                                false,
                                                 mixed_has_secondary,
                                             )),
                                     ),
@@ -14915,6 +14824,7 @@ impl Render for Workbench {
                                                             )
 
                                                     )
+                                                    .child(self.render_tab_strip_chevrons(PaneSlot::Secondary, cx))
                                                     .child({
                                                         let owner = cx.entity().downgrade();
                                                         let refresh_owner = owner.clone();
@@ -14942,27 +14852,10 @@ impl Render for Workbench {
                                                             })
                                                     })
                                                     .child(
-                                                        icon_button("native-terminal-history-up-secondary", UiIcon::ChevronUp,
-                                                            tr(self.settings_menu_locale, "Scroll second-pane terminal history up (Shift+PageUp)"), false)
-                                                            .when(!terminal_is_vt || mixed_secondary_host.is_none(), |button| button.hidden())
-                                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                                this.scroll_native_terminal_page(PaneSlot::Secondary, true, cx);
-                                                            })),
-                                                    )
-                                                    .child(
-                                                        icon_button("native-terminal-history-down-secondary", UiIcon::ChevronDown,
-                                                            tr(self.settings_menu_locale, "Scroll second-pane terminal history down (Shift+PageDown)"), false)
-                                                            .when(!terminal_is_vt || mixed_secondary_host.is_none(), |button| button.hidden())
-                                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                                this.scroll_native_terminal_page(PaneSlot::Secondary, false, cx);
-                                                            })),
-                                                    )
-                                                    .child(
                                                         icon_button("mixed-secondary-pane-actions", UiIcon::More, tr(self.settings_menu_locale, "Second pane actions"), false)
                                                             .dropdown_menu(Self::kit_pane_actions_menu(
                                                                 cx.entity().downgrade(),
                                                                 mixed_secondary_active.clone(),
-                                                                true,
                                                                 mixed_has_secondary,
                                                             )),
                                                     ),
@@ -14982,17 +14875,13 @@ impl Render for Workbench {
                                     .justify_between()
                                     .text_sm()
                                     .text_color(rgb(MUTED))
-                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() || conflict_in_primary.is_some() || !show_editor_toolbar || show_center_git_conflict, |panel| panel.hidden())
+                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() || markdown_in_primary.is_some() || conflict_in_primary.is_some() || !show_editor_toolbar || show_center_git_conflict, |panel| panel.hidden())
                                     .child(
                                         div()
                                             .flex_1()
                                             .min_w_0()
                                             .overflow_hidden()
-                                            .child(if has_native_editor {
-                                                format!("{}: {}{}", tr(self.settings_menu_locale, "Editing"), editor_title, if editor_dirty { " ●" } else { "" })
-                                            } else {
-                                                format!("{} · {}", filename, tr(self.settings_menu_locale, "read-only preview"))
-                                            }),
+                                            .child(format!("{} · {}", filename, tr(self.settings_menu_locale, "read-only preview"))),
                                     )
                                     .child(
                                         div()
@@ -15003,15 +14892,14 @@ impl Render for Workbench {
                                                 icon_button("native-editor-new", UiIcon::NewFile, tr(self.settings_menu_locale, "Create new untitled editor"), false)
                                                     .on_click(cx.listener(|this, _, _, cx| {
                                                         this.new_editor(cx);
-                                                    }))
-                                                    .when(has_native_editor, |button| button.hidden()),
+                                                    })),
                                             )
                                             .child(
                                                 icon_button("native-editor-edit", UiIcon::Edit, tr(self.settings_menu_locale, "Edit currently selected file"), false)
                                                     .on_click(cx.listener(|this, _, _, cx| {
                                                         this.open_editor(cx);
                                                     }))
-                                                    .when(has_native_editor || native_document_selected, |button| button.hidden()),
+                                                    .when(native_document_selected, |button| button.hidden()),
                                             )
                                             .when(native_document_selected, |toolbar| toolbar.child(
                                                 native_components::compact_action("native-document-open-default",
@@ -15021,35 +14909,7 @@ impl Render for Workbench {
                                                             this.open_default_workspace_file(&path, cx);
                                                         }
                                                     }))
-                                            ))
-                                            .when(editor.is_some() && !showing_explorer_preview, |toolbar| {
-                                                toolbar
-                                                    .child(
-                                                        icon_button("native-editor-save", UiIcon::Save, tr(self.settings_menu_locale, "Save current editor file (Ctrl+S)"), false)
-                                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                                this.save_editor(cx);
-                                                            })),
-                                                    )
-                                                    .child(
-                                                        icon_button("native-editor-save-as", UiIcon::SaveAs, tr(self.settings_menu_locale, "Save current editor as a different file"), false)
-                                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                                this.pick_save_as(cx);
-                                                            })),
-                                                    )
-                                                    .child(
-                                                        icon_button("native-editor-close", UiIcon::Close, tr(self.settings_menu_locale, "Close current editor tab"), false)
-                                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                                this.close_editor(false, cx);
-                                                            })),
-                                                    )
-                                                    .child(
-                                                        icon_button("native-editor-discard", if discard_pending { UiIcon::Check } else { UiIcon::Delete }, tr(self.settings_menu_locale, "Discard unsaved changes (confirmation required)"), discard_pending)
-                                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                                this.close_editor(true, cx);
-                                                            }))
-                                                            .when(!editor_dirty && !discard_pending, |button| button.hidden()),
-                                                    )
-                                            }),
+                                            )),
                                     ),
                             )
                             .into_any_element();
@@ -15104,6 +14964,8 @@ impl Render for Workbench {
                                     self.render_pinned_git_conflict(instance, window, cx)
                                 } else if graph_in_primary {
                                     self.render_center_git_graph((primary_width-4.).max(0.), primary_height, window, cx)
+                                } else if let Some(preview) = markdown_in_primary.clone() {
+                                    div().flex_1().min_h_0().min_w_0().child(preview).into_any_element()
                                 } else if let Some(instance) = working_diff_in_primary {
                                     self.render_working_diff(instance, cx)
                                 } else if let Some(instance) = branch_range_in_primary {
@@ -15145,6 +15007,7 @@ impl Render for Workbench {
                                                 this.active_git_compare_tab = None;
                                                 this.active_branch_range_tab = None;
                                                 this.active_working_diff = None;
+                                                this.markdown_previews.active = None;
                                                 this.center_view = CenterView::Editor;
                                                 this.save_mixed_pane_layout(cx);
                                                 cx.notify();
@@ -15173,7 +15036,7 @@ impl Render for Workbench {
                                     .min_h_0()
                                     .flex()
                                     .flex_col()
-                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() || conflict_in_primary.is_some() || center_is_editor || show_center_git_conflict, |panel| panel.hidden())
+                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() || markdown_in_primary.is_some() || conflict_in_primary.is_some() || center_is_editor || show_center_git_conflict, |panel| panel.hidden())
                                     .border_t_1()
                                     .border_color(rgb(BORDER))
                                     // Match the VT viewport, including the 12px text inset,
@@ -15194,6 +15057,7 @@ impl Render for Workbench {
                                             .child(if terminal_is_vt {
                                         div()
                                             .id("terminal-colored-grid")
+                                            .on_hover(cx.listener(|this, hovered: &bool, _, cx| if !*hovered { this.leave_terminal_link(PaneSlot::Primary, cx); }))
                                             .relative()
                                             .child(native_terminal_grid_ui::probe(primary_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance))
                                             .min_w_0()
@@ -15205,6 +15069,9 @@ impl Render for Workbench {
                                             }))
                                             .on_drop(cx.listener(|this, drag: &ExplorerDragBatch, window, cx| {
                                                 this.drop_file_paths(drag, PaneSlot::Primary, false, window, cx);
+                                            }))
+                                            .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
+                                                this.drop_external_paths(paths.paths(), PaneSlot::Primary, false, window, cx);
                                             }))
                                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
                                                 if !this.focus_mixed_terminal_pane(PaneSlot::Primary,cx){
@@ -15256,8 +15123,11 @@ impl Render for Workbench {
                                             .children(terminal_screen_rows.into_iter().enumerate().map(
                                                 |(row_index, row)| {
                                                     let (line_selected,word)=terminal_selected_rows.get(row_index).cloned().unwrap_or_default();
-                                                    let selected=line_selected || terminal_search_primary_row==Some(row_index);
-                                                    let hit=native_terminal_grid_ui::RowHit::default();
+                                                    let selected=line_selected;
+                                                    let highlights=terminal_search_primary_rows.get(&row_index).into_iter().flatten()
+                                                        .filter_map(|(bytes,current)|Some((native_terminal_grid_ui::columns_of(&row,bytes)?,if *current {terminal_search_current} else {terminal_theme_selection})))
+                                                        .chain(word.map(|range|(range,terminal_theme_selection))).collect::<Vec<_>>();
+                                                    let hit=native_terminal_grid_ui::RowHit::localized(self.settings_menu_locale);
                                                     let mouse_hit=hit.clone();
                                                     let move_hit=hit.clone();
                                                     let up_hit=hit.clone();
@@ -15269,6 +15139,7 @@ impl Render for Workbench {
                                                     let columns=row.columns;
                                                     div()
                                                         .id(("terminal-colored-row", row_index))
+                                                        .when(self.terminal_link_hovered(PaneSlot::Primary), |row| row.cursor_pointer())
                                                         .whitespace_nowrap()
                                                         .flex_shrink_0()
                                                         .h(px(terminal_font_size * terminal_line_height))
@@ -15323,7 +15194,7 @@ impl Render for Workbench {
                                                         .child(
                                                             native_terminal_grid_ui::row_with_hit(
                                                                 row, terminal_cell_width_px, terminal_row_height_px,
-                                                                terminal_font_size, terminal_theme_bg, selected, terminal_appearance,Some(hit),word.map(|range|(range,terminal_theme_selection)),
+                                                                terminal_font_size, terminal_theme_bg, selected, terminal_appearance,Some(hit),highlights,
                                                             ),
                                                         )
                                                 },
@@ -15348,6 +15219,9 @@ impl Render for Workbench {
                                             }))
                                             .on_drop(cx.listener(|this, drag: &ExplorerDragBatch, window, cx| {
                                                 this.drop_file_paths(drag, PaneSlot::Primary, false, window, cx);
+                                            }))
+                                            .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
+                                                this.drop_external_paths(paths.paths(), PaneSlot::Primary, false, window, cx);
                                             }))
                                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
                                                 if !this.focus_mixed_terminal_pane(PaneSlot::Primary,cx){
@@ -15404,7 +15278,8 @@ impl Render for Workbench {
                                                 },
                                                 cx,
                                             ))
-                                            .children(self.render_terminal_corner_tools(PaneSlot::Primary, cx)),
+                                            .children(self.render_terminal_corner_tools(PaneSlot::Primary, cx))
+                                            .children(self.render_terminal_session_state(PaneSlot::Primary, cx)),
                                     )
                                     .into_any_element()
                             } else {
@@ -15413,7 +15288,7 @@ impl Render for Workbench {
                                     .min_h_0()
                                     .flex()
                                     // Last, because a later flex() would show the panel again.
-                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() || conflict_in_primary.is_some() || center_is_editor || show_center_git_conflict, |panel| panel.hidden())
+                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() || markdown_in_primary.is_some() || conflict_in_primary.is_some() || center_is_editor || show_center_git_conflict, |panel| panel.hidden())
                                     .items_center()
                                     .justify_center()
                                     .bg(rgb(BG))
@@ -15530,6 +15405,7 @@ impl Render for Workbench {
                                                             )
 
                                                     )
+                                                    .child(self.render_tab_strip_chevrons(PaneSlot::Secondary, cx))
                                                     .child({
                                                         let owner = cx.entity().downgrade();
                                                         let refresh_owner = owner.clone();
@@ -15557,27 +15433,10 @@ impl Render for Workbench {
                                                             })
                                                     })
                                                     .child(
-                                                        icon_button("native-terminal-history-up-secondary", UiIcon::ChevronUp,
-                                                            tr(self.settings_menu_locale, "Scroll second-pane terminal history up (Shift+PageUp)"), false)
-                                                            .when(!terminal_is_vt || mixed_secondary_host.is_none(), |button| button.hidden())
-                                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                                this.scroll_native_terminal_page(PaneSlot::Secondary, true, cx);
-                                                            })),
-                                                    )
-                                                    .child(
-                                                        icon_button("native-terminal-history-down-secondary", UiIcon::ChevronDown,
-                                                            tr(self.settings_menu_locale, "Scroll second-pane terminal history down (Shift+PageDown)"), false)
-                                                            .when(!terminal_is_vt || mixed_secondary_host.is_none(), |button| button.hidden())
-                                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                                this.scroll_native_terminal_page(PaneSlot::Secondary, false, cx);
-                                                            })),
-                                                    )
-                                                    .child(
                                                         icon_button("mixed-secondary-pane-actions", UiIcon::More, tr(self.settings_menu_locale, "Second pane actions"), false)
                                                             .dropdown_menu(Self::kit_pane_actions_menu(
                                                                 cx.entity().downgrade(),
                                                                 mixed_secondary_active.clone(),
-                                                                true,
                                                                 mixed_has_secondary,
                                                             )),
                                                     ),
@@ -15588,6 +15447,8 @@ impl Render for Workbench {
                                                 self.render_center_git_graph((primary_width-4.).max(0.), secondary_workbench_height, window, cx)
                                             } else if let Some(instance) = conflict_in_secondary {
                                                 self.render_pinned_git_conflict(instance, window, cx)
+                                            } else if let Some(preview) = markdown_in_secondary.clone() {
+                                                div().flex_1().min_h_0().min_w_0().child(preview).into_any_element()
                                             } else if let Some(instance) = working_diff_in_secondary {
                                                 self.render_working_diff(instance, cx)
                                             } else if let Some(instance) = branch_range_in_secondary {
@@ -15604,6 +15465,7 @@ impl Render for Workbench {
                                                             this.active_git_compare_tab = None;
                                                             this.active_branch_range_tab = None;
                                                             this.active_working_diff = None;
+                                                            this.markdown_previews.active = None;
                                                             this.center_view = CenterView::Editor;
                                                             this.save_mixed_pane_layout(cx);
                                                             cx.notify();
@@ -15631,6 +15493,9 @@ impl Render for Workbench {
                                                     }))
                                                     .on_drop(cx.listener(|this, drag: &ExplorerDragBatch, window, cx| {
                                                         this.drop_file_paths(drag, PaneSlot::Secondary, false, window, cx);
+                                                    }))
+                                                    .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
+                                                        this.drop_external_paths(paths.paths(), PaneSlot::Secondary, false, window, cx);
                                                     }))
                                                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, window, cx| {
                                                         if !mixed_secondary_host.as_ref().is_some_and(|t|this.mixed_panes.active_in(PaneSlot::Secondary)==Some(&WorkbenchTabIdentity::Host(t.clone()))&&this.terminals.index_for_context(t).is_some())
@@ -15676,13 +15541,17 @@ impl Render for Workbench {
                                                     .child(if let Some(rows) = mixed_secondary_vt_rows {
                                                         div()
                                                             .id("mixed-secondary-colored-grid")
+                                                            .on_hover(cx.listener(|this, hovered: &bool, _, cx| if !*hovered { this.leave_terminal_link(PaneSlot::Secondary, cx); }))
                                                             .flex()
                                                             .flex_col()
                                                             .whitespace_nowrap()
                                                             .children(rows.into_iter().enumerate().map(|(index, row)| {
                                                                 let (line_selected,word)=terminal_secondary_selected_rows.get(index).cloned().unwrap_or_default();
-                                                                let selected=line_selected || terminal_search_secondary_row==Some(index);
-                                                                let hit=native_terminal_grid_ui::RowHit::default();
+                                                                let selected=line_selected;
+                                                    let highlights=terminal_search_secondary_rows.get(&index).into_iter().flatten()
+                                                        .filter_map(|(bytes,current)|Some((native_terminal_grid_ui::columns_of(&row,bytes)?,if *current {terminal_search_current} else {terminal_theme_selection})))
+                                                        .chain(word.map(|range|(range,terminal_theme_selection))).collect::<Vec<_>>();
+                                                                let hit=native_terminal_grid_ui::RowHit::localized(self.settings_menu_locale);
                                                                 let mouse_hit=hit.clone();
                                                                 let move_hit=hit.clone();
                                                                 let up_hit=hit.clone();
@@ -15694,6 +15563,7 @@ impl Render for Workbench {
                                                                 let columns=row.columns;
                                                                 div()
                                                                     .id(("mixed-secondary-colored-row", index))
+                                                                    .when(self.terminal_link_hovered(PaneSlot::Secondary), |row| row.cursor_pointer())
                                                                     .whitespace_nowrap()
                                                                     .flex_shrink_0()
                                                                     .h(px(terminal_font_size * terminal_line_height))
@@ -15745,7 +15615,7 @@ impl Render for Workbench {
                                                                     .child(
                                                                         native_terminal_grid_ui::row_with_hit(
                                                                             row, terminal_cell_width_px, terminal_row_height_px,
-                                                                            terminal_font_size, terminal_theme_bg, selected, terminal_appearance,Some(hit),word.map(|range|(range,terminal_theme_selection)),
+                                                                            terminal_font_size, terminal_theme_bg, selected, terminal_appearance,Some(hit),highlights,
                                                                         ),
                                                                     )
                                                             }))
@@ -15764,6 +15634,7 @@ impl Render for Workbench {
                                                     ))
                                                     .into_any_element())
                                                     .children(self.render_terminal_corner_tools(PaneSlot::Secondary, cx))
+                                                    .children(self.render_terminal_session_state(PaneSlot::Secondary, cx))
                                                     .into_any_element()
                                             })
                                             .children(self.render_terminal_tool(PaneSlot::Secondary, cx))
@@ -16158,6 +16029,14 @@ fn main() {
                                 .and_then(alera_gpui_desktop::settings_menu_catalog::section)
                                 .filter(|entry| visible.iter().any(|item| item.id == entry.id))
                                 .or_else(|| visible.first().copied());
+                            let shown = view.settings_section.as_deref();
+                            if let Some(next) = selected
+                                .map(|entry| entry.id)
+                                .filter(|id| shown.is_some_and(|shown| shown != *id))
+                            {
+                                // The search moved to another page: load its data too.
+                                let _ = view.show_native_settings_section(next, cx);
+                            }
                             let target = selected
                                 .and_then(|entry| {
                                     alera_gpui_desktop::settings_menu_catalog::first_matching_group_index_localized(
@@ -16166,7 +16045,7 @@ fn main() {
                                         view.settings_menu_locale,
                                     )
                                 })
-                                .map_or(0, |index| index + 1);
+                                .unwrap_or(0);
                             view.settings_catalog_scroll.scroll_to_item(target);
                             cx.notify();
                         })
@@ -16193,13 +16072,6 @@ fn main() {
                             QuickOpenInput::with_placeholder("en-US · blank = automatic", cx)
                         });
                         cx.observe(&settings_dictation_language_input, |_, _, cx| cx.notify()).detach();
-                        let settings_word_separators_input=cx.new(|cx|QuickOpenInput::with_placeholder("Blank = Classic defaults",cx));
-                        cx.observe(&settings_word_separators_input,|_,_,cx|cx.notify()).detach();
-                        let settings_terminal_color_inputs=std::array::from_fn(|_|{
-                            let input=cx.new(|cx|QuickOpenInput::with_placeholder("Theme default / #RRGGBB",cx));
-                            cx.observe(&input,|_,_,cx|cx.notify()).detach();
-                            input
-                        });
                         // GPUI only repaints an observed child by default. The
                         // Classic primary action label depends on message text:
                         // refresh the parent whenever the commit input changes.
@@ -16284,14 +16156,12 @@ fn main() {
                             runtime_catalog_error: None,
                             project_settings_project_id: None,
                             project_settings_selected_project_id: None,
-                            project_settings_rows: Vec::new(),
                             project_settings_loading: false,
                             project_settings_error: None,
                             project_settings_request: 0,
                             project_settings_config: None,
                             project_settings_source: None,
                             project_settings_repo_error: false,
-                            project_settings_use_repo_confirmed: false,
                             project_settings_editing: false,
                             project_settings_draft_provider: None,
                             project_settings_prompt_input: cx.new(|cx| QuickOpenInput::profile_multiline(cx)),
@@ -16313,6 +16183,7 @@ fn main() {
                             project_tree_request: 0,
                             collapsed_project_roots: HashSet::new(),
                             collapsed_worktree_paths: HashSet::new(),
+                            expanded_sidebar_folds: HashSet::new(),
                             sidebar_view_options: native_sidebar_view_options::SidebarViewOptions::new(
                                 native_settings.sidebar_layout.agents_as_list,
                             ),
@@ -16502,6 +16373,7 @@ fn main() {
                             git_file_compare_clipped: false,
                             git_compare_tabs: GitFileCompareTabs::default(),
                             working_diffs: WorkingDiffTabs::default(),
+                            markdown_previews: Default::default(),
                             active_working_diff: None,
                             working_diff_request: 0,
                             git_compare_viewports: HashMap::new(),
@@ -16667,10 +16539,7 @@ fn main() {
                             settings_font_family_last_synced: String::new(),
                             settings_dictation_language_input,
                             settings_dictation_language_base: None,
-                            settings_word_separators_input,
-                            settings_word_separators_base: None,
-                            settings_terminal_color_inputs,
-                            settings_terminal_color_base: None,
+                            settings_reset: Default::default(),
                             workspace_directory_ui: native_workspace_directory_ui::WorkspaceDirectoryUi::new(cx),
                             remote_dictation:native_remote_dictation_ui::RemoteDictationUi::new(cx),
                             whisper_models: Default::default(),
@@ -16683,53 +16552,11 @@ fn main() {
                             agent_profiles_loading: false,
                             agent_profiles_request: 0,
                             agent_selected_profile: None,
-                            agent_profile_name_input: cx.new(|cx| {
-                                QuickOpenInput::with_placeholder("New Profile name / Rename selected Profile…", cx)
-                            }),
-                            agent_profile_description_input: cx.new(|cx| {
-                                QuickOpenInput::with_placeholder("Description (empty clears)", cx)
-                            }),
-                            agent_profile_quota_group_input: cx.new(|cx| {
-                                QuickOpenInput::with_placeholder("Quota Group (empty clears)", cx)
-                            }),
-                            agent_profile_routing_loaded: None,
-                            agent_profile_content_loaded: None,
-                            agent_profile_managed_loaded: None,
-                            agent_profile_model_input: cx.new(|cx| {
-                                QuickOpenInput::with_placeholder("Exact Model ID (empty = default)…", cx)
-                            }),
-                            agent_profile_persona_input: cx.new(|cx| {
-                                QuickOpenInput::with_placeholder("Exact Persona / Agent name (empty = default)…", cx)
-                            }),
-                            agent_profile_discovered_models: Vec::new(),
-                            agent_profile_discovered_personas: Vec::new(),
-                            agent_profile_discovery_busy: false,
-                            agent_profile_discovery_request: 0,
-                            agent_profile_discovery_status: String::new(),
-                            agent_profile_command_input: cx.new(|cx| {
-                                QuickOpenInput::profile_command(cx)
-                            }),
-                            agent_profile_custom_prompt_input: cx.new(|cx| {
-                                QuickOpenInput::profile_multiline(cx)
-                            }),
-                            agent_profile_new_adapter: "codex".into(),
-                            agent_profile_mutation_busy: false,
-                            agent_profile_mutation_request: 0,
-                            agent_profile_mutation_status: "Create a standard command profile, or rename the selected Host profile".into(),
-                            agent_profile_removal_preview: None,
+                            agent_profiles_ui: Default::default(),
+                            agents_settings_ui: Default::default(),
                             agent_prompt_input: cx.new(|cx| {
                                 QuickOpenInput::with_placeholder("Task for selected Agent…", cx)
                             }),
-                            agent_override_selected_id: Some("codex".into()),
-                            agent_override_input: cx.new(|cx| {
-                                QuickOpenInput::with_placeholder(
-                                    "Absolute Agent executable path…",
-                                    cx,
-                                )
-                            }),
-                            agent_override_busy: false,
-                            agent_override_request: 0,
-                            agent_override_status: String::new(),
                             agent_launch_busy: false,
                             agent_launch_request: 0,
                             agent_pending_tab: None,
@@ -16822,8 +16649,12 @@ fn main() {
                             terminal_panes: TerminalPaneLayout::default(),
                             terminal_input,
                             terminal_tool: None,
+                            terminal_composer_tool: None,
+                            terminal_links: Default::default(),
+                            terminal_session_state: Default::default(),
                             local_dictation: Default::default(),
                             terminal_tool_ticket: 0,
+                            terminal_toolbar_moving: None,
                             terminal_cursor_blink: Default::default(),
                             composer_drafts: Vec::new(),
                             secondary_terminal_input,
@@ -16867,6 +16698,7 @@ fn main() {
                             terminal_split_read_loading: false,
                             terminal_poll: TerminalPollGate::default(),
                             terminal_poll_cadence: TerminalPollCadence::default(),
+                            terminal_output_signal: Arc::default(),
                             terminal_stream: None,
                             terminal_stream_retry: TerminalStreamRetryGate::default(),
                             terminal_stream_view_snapshot: Vec::new(),

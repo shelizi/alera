@@ -9,6 +9,21 @@ pub(super) fn chat_text(locale: UiLocale, source: &str) -> String {
         UiLocale::Japanese => 2,
     };
     let translations = match source {
+        "Needs an ACP Adapter" => [
+            "需要 ACP 轉接器",
+            "需要 ACP 适配器",
+            "ACP アダプターが必要",
+        ],
+        "Click to copy the install command." => [
+            "點一下複製安裝指令。",
+            "点击复制安装命令。",
+            "クリックでインストールコマンドをコピーします。",
+        ],
+        "Copied. Run it in a terminal, then open this list again." => [
+            "已複製。請在終端機執行，再重新開啟這個選單。",
+            "已复制。请在终端运行，再重新打开此菜单。",
+            "コピーしました。ターミナルで実行し、この一覧を開き直してください。",
+        ],
         "Copy Message" => ["複製訊息", "复制消息", "メッセージをコピー"],
         "Jump to Latest Message" => ["跳到最新訊息", "跳到最新消息", "最新のメッセージへ移動"],
         "Send Message" => ["傳送訊息", "发送消息", "メッセージを送信"],

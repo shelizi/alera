@@ -231,7 +231,7 @@ impl Workbench {
                         .bg(gpui::rgba(0x00000099)).flex().items_center().justify_center()
                         .child(div().px_3().py_2().rounded_md().border_1().border_color(rgb(BORDER)).bg(rgb(ELEVATED))
                             .flex().items_center().gap_2().text_xs().text_color(rgb(MUTED))
-                            .child(gpui_kit::component::spinner::Spinner::new().small())
+                            .child(crate::native_spinner::Spinner::new().small())
                             .child(tr(locale, "Generating with AI")))
                 )))
             .children(self.render_local_dictation(native_local_dictation_ui::DictationOwner::CommitMessage, cx))

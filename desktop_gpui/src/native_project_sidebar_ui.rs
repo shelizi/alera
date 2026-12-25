@@ -44,6 +44,10 @@ fn sidebar_terminal_path_text(path: &Path, root: &Path) -> Option<String> {
     }
 }
 
+pub(super) fn terminal_paths_text(paths: &[PathBuf], root: &Path) -> String {
+    paths.iter().filter_map(|path| sidebar_terminal_path_text(path, root)).collect()
+}
+
 #[cfg(test)]
 mod sidebar_terminal_path_tests {
     use super::sidebar_terminal_path_text;
@@ -139,6 +143,21 @@ impl Workbench {
         }
     }
 
+    /// Files from the system file manager, relative inside the workspace.
+    pub(super) fn drop_external_paths(
+        &mut self,
+        paths: &[PathBuf],
+        pane: PaneSlot,
+        inner_split: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let text = terminal_paths_text(paths, self.model.root());
+        if !text.is_empty() {
+            self.drop_terminal_text(text, pane, inner_split, window, cx);
+        }
+    }
+
     fn drop_terminal_text(
         &mut self,
         text: String,
@@ -210,6 +229,7 @@ impl Workbench {
         if let Some(Ok(payload)) = result {
             let input_pane = if inner_split { PaneSlot::Primary } else { pane };
             if self.enqueue_terminal_text_for_pane(input_pane, payload, cx) {
+                self.follow_terminal_input(input_pane);
                 let focus = match input_pane {
                     PaneSlot::Primary => self.terminal_input.read(cx).focus_handle(cx),
                     PaneSlot::Secondary => self.secondary_terminal_input.read(cx).focus_handle(cx),

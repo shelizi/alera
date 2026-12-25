@@ -44,10 +44,13 @@ mod editor_find_ui;
 use editor_find_ui::EditorFindUi;
 #[path = "editor_go_to_line_ui.rs"]
 mod editor_go_to_line_ui;
-use editor_go_to_line_ui::{GoToLineUi, ShowGoToLine};
+use editor_go_to_line_ui::GoToLineUi;
 #[path = "editor_outline_ui.rs"]
 mod editor_outline_ui;
 use editor_outline_ui::OutlineUi;
+#[path = "editor_file_bar_ui.rs"]
+mod editor_file_bar_ui;
+pub(super) use editor_file_bar_ui::{EditorFileAction, EditorFileRequest};
 #[path = "editor_text_actions_ui.rs"]
 mod editor_text_actions_ui;
 use editor_text_actions_ui::TextActionsUi;
@@ -314,6 +317,7 @@ fn kit_language(path: Option<&Path>) -> Option<&'static str> {
 
 pub struct NativeEditor {
     kit_editor_enabled: bool,
+    locale: alera_gpui_desktop::native_i18n::UiLocale,
     kit_editor: Option<KitFileEditor>,
     find: EditorFindUi,
     go_to_line: GoToLineUi,
@@ -408,6 +412,7 @@ impl NativeEditor {
             workspace_root,
             picking_save_as: false,
             single_window_tab: false,
+            locale: Default::default(),
             input_mount_epoch: 0,
             workspace_save_as_guard: None,
             focus: cx.focus_handle(),
@@ -650,8 +655,10 @@ impl NativeEditor {
             let widget = eol.to_widget(&text).into_owned();
             let widget_selection = eol.to_widget_range(&text, selection.clone())?;
             let initial = widget.clone();
+            let rich = editor_file_bar_ui::rich_editing(&widget);
             let state = cx.new(|cx| {
-                let input = KitEditorState::new(window, cx).line_number(true).soft_wrap(false)
+                let input = KitEditorState::new(window, cx).line_number(true)
+                    .soft_wrap(rich).folding(rich).indent_guides(rich)
                     .tab_size(gpui_kit::component::input::TabSize { tab_size: self.tab_size, hard_tabs: false })
                     .default_value(initial);
                 if let Some(language) = language { input.language(language) } else { input }
@@ -866,13 +873,14 @@ impl NativeEditor {
         instance: u64,
         expected_path: &Path,
         confirmed_content: Option<&str>,
+        encoding: Option<Option<alera_gpui_desktop::editor_text_encoding::TextEncoding>>,
         cx: &mut Context<Self>,
     ) -> io::Result<()> {
         if self.kit_has_pending_input(cx) {
             return Err(io::Error::new(io::ErrorKind::WouldBlock, "Finish editor composition before reload"));
         }
         self.tabs
-            .reload_file_instance(instance, expected_path, confirmed_content)?;
+            .reload_file_instance(instance, expected_path, confirmed_content, encoding)?;
         self.line_geometry.clear();
         self.mouse_selecting = false;
         if self.active_tab_instance() == Some(instance) {
@@ -895,10 +903,6 @@ impl NativeEditor {
         self.tabs
             .content_for_instance(instance)
             .map(ToOwned::to_owned)
-    }
-
-    pub fn discard_armed(&self) -> bool {
-        self.tabs.discard_armed()
     }
 
     pub fn open_in_place(
@@ -1102,7 +1106,7 @@ impl NativeEditor {
     fn close_current_tab_action(
         &mut self,
         _: &CloseCurrentEditorTab,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.single_window_tab {
@@ -1110,11 +1114,8 @@ impl NativeEditor {
             cx.notify();
             return;
         }
-        if let Some(index) = self.tabs.active_index() {
-            // Ctrl+W closes clean tabs. Dirty drafts are never discarded by
-            // a shortcut; the tab's explicit Close / Confirm remains required.
-            self.close_editor_tab(index, false, cx);
-        }
+        // The Workbench asks before it drops unsaved edits.
+        self.request_file_action(EditorFileAction::Close, window, cx);
     }
 
     fn next_editor_tab(&mut self, _: &NextEditorTab, _: &mut Window, cx: &mut Context<Self>) {
@@ -1177,17 +1178,20 @@ impl NativeEditor {
         owner: gpui::WeakEntity<Self>,
         guard: Option<EditorSaveGuard>,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu {
-        move |mut menu, _, _| {
+        move |mut menu, _, cx| {
             for (label, action) in [
                 ("Close", 0),
                 ("Close Others", 1),
-                ("Close to Right", 2),
+                ("Close Tabs to the Right", 2),
             ] {
                 let owner = owner.clone();
                 let guard = guard.clone();
+                let label = owner.upgrade().map_or_else(|| label.to_owned(), |editor| {
+                    alera_gpui_desktop::native_i18n::tr(editor.read(cx).locale, label)
+                });
                 menu = menu.item(PopupMenuItem::new(label)
                     .disabled(guard.is_none())
-                    .on_click(move |_, _, cx| {
+                    .on_click(move |_, window, cx| {
                         let _ = owner.update(cx, |editor, cx| {
                             let index = guard.as_ref().and_then(|guard| editor.tabs.index_for_guard(guard));
                             let Some(index) = index else {
@@ -1196,7 +1200,7 @@ impl NativeEditor {
                                 return;
                             };
                             match action {
-                                0 => editor.close_editor_tab(index, false, cx),
+                                0 => editor.request_close_at(index, window, cx),
                                 1 | 2 => {
                                     if editor.kit_has_pending_input(cx) { return; }
                                     if editor.single_window_tab {
@@ -1298,20 +1302,6 @@ impl NativeEditor {
             }
         }
         cx.notify();
-    }
-
-    pub fn close_editor(
-        &mut self,
-        discard: bool,
-        cx: &App,
-    ) -> alera_gpui_desktop::editor_session::CloseEffect {
-        if self.kit_has_pending_input(cx) { return alera_gpui_desktop::editor_session::CloseEffect::RefusedUnsaved; }
-        let effect = self.tabs.close_active(discard);
-        if effect.closed() {
-            self.line_geometry.clear();
-            self.mouse_selecting = false;
-        }
-        effect
     }
 
     pub fn switch_allowed(&self, cx: &App) -> Result<(), &'static str> {
@@ -2052,7 +2042,7 @@ impl Render for NativeEditor {
                 .on_action(cx.listener(Self::new_untitled_action))
                 .child(self.status.clone())
                 .child(
-                    native_components::action_button("editor-empty-new-file", "+ New File", true, false)
+                    native_components::action_button("editor-empty-new-file", alera_gpui_desktop::native_i18n::tr(self.locale, "New File"), true, false)
                         .mt_3()
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.new_untitled_tab(window, cx);
@@ -2099,36 +2089,20 @@ impl Render for NativeEditor {
             if composing { " · composing" } else { "" },
             recovery
         );
-        // Classic puts persistent editing metadata in compact chrome. Keep
-        // important recovery/errors visible, with full diagnostics in Tooltip.
-        let status_needs_attention = self.status.starts_with("Recovered")
-            || self.status.to_ascii_lowercase().contains("failed")
-            || self.status.to_ascii_lowercase().contains("blocked");
-        let compact_status = if status_needs_attention {
-            format!(
-                "{} · Ln {}/{} Col {}",
-                self.status,
-                line_index + 1,
-                line_count,
-                column_index + 1,
-            )
-        } else {
-            format!(
-                "Ln {}/{} Col {} · {}",
-                line_index + 1,
-                line_count,
-                column_index + 1,
-                if dirty { "Modified" } else { "Saved" },
-            )
-        };
-        let has_draft_store = self.tabs.has_draft_store();
+        // Classic's bar shows the path only. Recovery notices and failures
+        // stay visible beside it, everything else is in its tooltip.
+        let lower = self.status.to_ascii_lowercase();
+        let attention = (self.status.starts_with("Recovered")
+            || ["failed", "blocked", "refused", "error", "could not", "cannot"].iter().any(|word| lower.contains(word)))
+            .then(|| self.status.clone());
         let find_toolbar = self.render_find_toolbar(window, cx);
         let go_to_line = self.render_go_to_line(line_count, window, cx);
         self.prepare_outline(cx);
         let outline = self.outline_visible().then(|| self.render_outline(cx));
         let outline_open = outline.is_some();
-        let text_actions_enabled = self.text_actions_available(cx);
         let text_actions = self.render_text_actions(cx);
+        let file_bar = self.render_file_bar(status, attention, outline_open, cx);
+        let context_menu = self.editor_context_menu(cx);
         div()
             .size_full()
             .flex()
@@ -2180,9 +2154,13 @@ impl Render for NativeEditor {
             .on_action(cx.listener(Self::previous_editor_tab))
             .on_action(cx.listener(Self::new_untitled_action))
             .on_action(cx.listener(Self::close_current_tab_action))
+            .on_action(cx.listener(Self::compare_with_latest_action))
+            .on_action(cx.listener(Self::compare_with_branch_action))
+            .on_action(cx.listener(Self::open_text_actions_action))
             .children(Self::render_editor_local_tabs(
                 show_local_tab_strip, local_tab_snapshot, cx,
             ))
+            .child(file_bar)
             .child(find_toolbar)
             .child(go_to_line)
             .child(text_actions)
@@ -2197,100 +2175,11 @@ impl Render for NativeEditor {
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| this.stop_drag()),
             )
-            .child(
-                div()
-                    .px_3()
-                    .py_1()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .text_sm()
-                    .text_color(rgb(MUTED_TEXT))
-                    .child(
-                        div()
-                            .id("editor-compact-status")
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, window, cx| this.show_go_to_line(&ShowGoToLine, window, cx)))
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .truncate()
-                            .tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(format!("{} · Go to Line (Ctrl+G)", status))
-                                    .build(window, cx)
-                            })
-                            .child(compact_status),
-                    )
-                    // The security warning remains visible, but no longer
-                    // repeats a long plaintext-recovery paragraph every frame.
-                    .child(
-                        div()
-                            .id("editor-draft-plaintext-warning")
-                            .text_xs()
-                            .text_color(rgb(MUTED_TEXT))
-                            .whitespace_nowrap()
-                            .when(!has_draft_store, |hint| hint.hidden())
-                            .tooltip(|window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(
-                                    RECOVERY_PLAINTEXT_NOTICE,
-                                )
-                                .build(window, cx)
-                            })
-                            .child("Drafts: plaintext"),
-                    )
-                    .child(
-                        icon_button(
-                            "editor-show-find",
-                            UiIcon::Search,
-                            "Find / Replace (Ctrl+F)",
-                            false,
-                        )
-                        .w(px(24.0))
-                        .h(px(24.0))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.show_find(&ShowFind, window, cx);
-                        })),
-                    )
-                    .when(text_actions_enabled, |bar| bar.child(icon_button("editor-text-actions-open", UiIcon::Sparkles, "Text Actions · selected text", false)
-                        .w(px(24.)).h(px(24.))
-                        .on_click(cx.listener(|this, _, window, cx| this.open_text_actions(window, cx)))))
-                    .child(icon_button("editor-toggle-outline", UiIcon::Outline, "Show / Hide Outline (Ctrl+Shift+O)", outline_open)
-                        .w(px(24.)).h(px(24.))
-                        .on_click(cx.listener(|this, _, window, cx| this.toggle_outline(&ToggleOutline, window, cx))))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .child(
-                                native_components::compact_action("editor-undo-click", "↶ Undo", undo_count > 0 && !composing)
-                                    .tab_stop(false)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        if this.doc().marked().is_none() {
-                                            this.undo_edit(&UndoEdit, window, cx);
-                                        }
-                                        window.focus(&this.focus_handle(cx), cx);
-                                    })),
-                            )
-                            .child(
-                                native_components::compact_action("editor-redo-click", "↷ Redo", redo_count > 0 && !composing)
-                                    .tab_stop(false)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        if this.doc().marked().is_none() {
-                                            this.redo_edit(&RedoEdit, window, cx);
-                                        }
-                                        window.focus(&this.focus_handle(cx), cx);
-                                    })),
-                            ),
-                    ),
-            )
             .child(div().flex().flex_1().min_h_0().min_w_0().overflow_hidden().child(if let Some(state) = kit_editor {
                 let surface = div().id("kit-file-editor").key_context("AleraKitEditor").track_focus(&self.focus)
                     .flex_1().min_h_0().min_w_0().overflow_hidden().font_family("JetBrains Mono").text_sm()
                     .child(gpui_kit::component::input::Editor::new(&state)
-                        .h(relative(1.)).appearance(false).bordered(false));
+                        .h(relative(1.)).appearance(false).bordered(false).context_menu(context_menu));
                 surface.into_any_element()
             } else {
                 let line_offsets = legacy_offsets.expect("legacy surface requires its line index");

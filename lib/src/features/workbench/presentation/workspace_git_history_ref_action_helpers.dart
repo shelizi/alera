@@ -8,47 +8,25 @@ Future<void> _deleteBranch({
   required Future<void> Function() onMutationSuccess,
   required String Function(Object error) errorMessage,
 }) async {
-  final confirmed = await showGitHistoryDeleteBranchConfirmation(
-    context,
-    branch,
-  );
-  if (!confirmed || !context.mounted) {
-    return;
-  }
+  final bool deleted;
   try {
-    await backend.deleteBranch(repoPath: path, branch: branch, force: false);
-  } catch (error) {
-    if (!context.mounted) {
-      return;
-    }
-    final force = await showGitHistoryForceDeleteBranchConfirmation(
-      context,
-      branch,
+    deleted = await confirmAndDeleteLocalBranch(
+      context: context,
+      backend: backend,
+      path: path,
+      branch: branch,
     );
-    if (!context.mounted) {
-      return;
-    }
-    if (!force) {
+  } catch (error) {
+    if (context.mounted) {
       AleraToast.show(
         context,
         message: context.tr(errorMessage(error)),
         tone: .error,
       );
-      return;
     }
-    await _runGitHistoryMutation(
-      context: context,
-      operation: () =>
-          backend.deleteBranch(repoPath: path, branch: branch, force: true),
-      successMessage: context.trTemplate('Deleted branch {branch}', {
-        'branch': branch,
-      }),
-      onMutationSuccess: onMutationSuccess,
-      errorMessage: errorMessage,
-    );
     return;
   }
-  if (!context.mounted) {
+  if (!deleted || !context.mounted) {
     return;
   }
   await _completeGitHistoryMutation(
@@ -160,7 +138,9 @@ Future<void> _runMergeIntoCurrentBranch({
       onMutationSuccess: onMutationSuccess,
     );
   } on GitConflictException catch (error) {
-    final inProgress = await backend.mergeInProgress(path).catchError((_) => false);
+    final inProgress = await backend
+        .mergeInProgress(path)
+        .catchError((_) => false);
     if (!context.mounted) {
       return;
     }

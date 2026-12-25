@@ -72,6 +72,7 @@ impl NativeManagementPanel {
 
     fn load_agent_choices(&mut self, cx: &mut Context<Self>) {
         self.quick_agent_choices = None;
+        self.remember_missing(Vec::new());
         let source = self.selected.clone();
         let relay = self.relay.clone();
         cx.spawn(async move |owner, cx| {
@@ -93,12 +94,16 @@ impl NativeManagementPanel {
                         .collect::<Vec<_>>();
                     choices.sort();
                     choices.dedup();
-                    Ok(choices)
+                    let missing =
+                        alera_gpui_desktop::management_bot_chats::missing_adapters(&snapshot);
+                    Ok((choices, missing))
                 })
                 .await;
             let _ = owner.update(cx, |panel, cx| {
                 if panel.selected == source && panel.config_menu == Some(ConfigMenu::Model) {
-                    panel.quick_agent_choices = Some(result.unwrap_or_default());
+                    let (choices, missing) = result.unwrap_or_default();
+                    panel.quick_agent_choices = Some(choices);
+                    panel.remember_missing(missing);
                     cx.notify();
                 }
             });
@@ -214,7 +219,8 @@ impl NativeManagementPanel {
             .min_w_0()
             .when(searchable, |menu| menu.child(self.model_search.clone()))
             .child(caption(self.t("Agent")))
-            .child(self.agent_choices(cx));
+            .child(self.agent_choices(cx))
+            .children(self.missing_agents(cx));
         if let Some(model) = model {
             let query = self.model_search.read(cx).query().to_owned();
             let query = if searchable { query.as_str() } else { "" };
@@ -301,7 +307,7 @@ impl NativeManagementPanel {
                 })),
             );
         }
-        if known.is_some_and(<[String]>::is_empty) {
+        if known.is_some_and(<[String]>::is_empty) && self.missing_adapters.is_empty() {
             row = row.child(
                 div()
                     .text_xs()

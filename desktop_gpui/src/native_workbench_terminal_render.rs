@@ -143,6 +143,9 @@ impl Workbench {
                 .on_drop(cx.listener(|this, drag: &ExplorerDragBatch, window, cx| {
                     this.drop_file_paths(drag, PaneSlot::Primary, true, window, cx);
                 }))
+                .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
+                    this.drop_external_paths(paths.paths(), PaneSlot::Primary, true, window, cx);
+                }))
                 .relative()
                 .child(native_terminal_grid_ui::probe(inner_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance))
                 .flex_1()
@@ -166,7 +169,7 @@ impl Workbench {
                         .children(rows.into_iter().enumerate().map(|(row_index, row)| {
                             let (line_selected,word)=preview_selected_rows.get(row_index).cloned().unwrap_or_default();
                             let selected=line_selected;
-                            let hit=native_terminal_grid_ui::RowHit::default();
+                            let hit=native_terminal_grid_ui::RowHit::localized(self.settings_menu_locale);
                             #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
                             native_git_graph_workbench_smoke::record_legacy_preview_row(row_index,hit.clone(),terminal_cell_width_px,terminal_row_height_px);
                             let down_hit=hit.clone();
@@ -222,7 +225,7 @@ impl Workbench {
                                 .child(
                                     native_terminal_grid_ui::row_with_hit(
                                         row, terminal_cell_width_px, terminal_row_height_px,
-                                        terminal_font_size, terminal_theme_bg, selected, terminal_appearance,Some(hit),word.map(|range|(range,terminal_theme_selection)),
+                                        terminal_font_size, terminal_theme_bg, selected, terminal_appearance,Some(hit),word.map(|range|(range,terminal_theme_selection)).into_iter().collect(),
                                     ),
                                 )
                         }))

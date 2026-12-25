@@ -14,6 +14,7 @@ use std::{
     collections::BTreeSet,
     hash::{Hash, Hasher},
 };
+mod agent_picker;
 mod bots;
 use bots::{bot_text, BotWorktreeNavigation, NativeBots};
 mod center_tabs;
@@ -222,6 +223,8 @@ pub(super) struct NativeManagementPanel {
     /// The message that was just copied.
     copied: Option<String>,
     quick_agent_choices: Option<Vec<String>>,
+    missing_adapters: Vec<alera_gpui_desktop::management_bot_chats::MissingAdapter>,
+    copied_adapter: Option<String>,
     session_options_open: bool,
     rename: Option<Value>,
     error: Option<String>,
@@ -493,6 +496,8 @@ impl NativeManagementPanel {
             page_bot: None,
             copied: None,
             quick_agent_choices: None,
+            missing_adapters: Vec::new(),
+            copied_adapter: None,
             session_options_open: false,
             rename: None,
             error: None,
