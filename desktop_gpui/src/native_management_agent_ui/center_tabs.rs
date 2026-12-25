@@ -2,7 +2,7 @@
 //! switching or closing one never disturbs a draft or a message being sent.
 use super::{prompt_queue::Prompt, *};
 use crate::native_project_sidebar_ui::SidebarPathDrag;
-use alera_gpui_desktop::management_bot_tabs::{dropped_path_text, BotTab, BotTabs};
+use alera_gpui_desktop::management_bot_tabs::{dropped_path_text, room_of_tab, BotTab, BotTabs};
 use std::collections::HashSet;
 
 /// What the dock and the Bots section ask the main work area to do.
@@ -57,6 +57,13 @@ impl NativeManagementPanel {
         });
         cx.notify();
         true
+    }
+
+    fn tab_label(&self, tab: &str) -> Option<String> {
+        match room_of_tab(tab) {
+            Some(project) => self.room_name(project),
+            None => self.bot_tab_label(tab),
+        }
     }
 
     fn set_elsewhere(&mut self, chats: HashSet<String>, cx: &mut Context<Self>) {
@@ -165,7 +172,7 @@ impl Workbench {
         let label = self
             .management_panel
             .as_ref()
-            .and_then(|panel| panel.read(cx).bot_tab_label(chat))
+            .and_then(|panel| panel.read(cx).tab_label(chat))
             .unwrap_or_default();
         if !self.bot_tabs.state.open(chat, &label) {
             self.model.set_status(bot_text(
@@ -181,6 +188,10 @@ impl Workbench {
         self.sync_bot_tabs(cx);
         if let (true, Some(page)) = (focus, self.bot_tabs.panels.get(chat)) {
             page.update(cx, |page, _| {
+                if page.in_room() {
+                    page.rooms.focus = true;
+                    return;
+                }
                 page.warm_start_due = Some(chat.to_owned());
                 page.focus_new_draft = Some(chat.to_owned());
             });
@@ -238,7 +249,7 @@ impl Workbench {
         }
         let mut renamed = false;
         for tab in &mut self.bot_tabs.state.tabs {
-            if let Some(label) = dock.read(cx).bot_tab_label(&tab.chat) {
+            if let Some(label) = dock.read(cx).tab_label(&tab.chat) {
                 renamed |= label != tab.label;
                 tab.label = label;
             }
@@ -259,6 +270,10 @@ impl Workbench {
                 let page = cx.new(|cx| {
                     let mut page = NativeManagementPanel::new(relay, locale, cx);
                     page.center = true;
+                    if let Some(project) = room_of_tab(&target) {
+                        page.open_room(Some(project.to_owned()), cx);
+                        return page;
+                    }
                     page.select_with_policy(Some(target.clone()), true, cx);
                     if let (Some(draft), Some(local)) = (draft, page.local.get_mut(&target)) {
                         local.fill_draft(draft, cx);
@@ -277,12 +292,17 @@ impl Workbench {
             let worktree = dock.read(cx).bot_worktree(chat);
             let bot = dock.read(cx).page_bot_of(chat);
             let work = dock.read(cx).work_of_chat(chat).cloned();
+            let bots = room_of_tab(chat).map(|_| dock.read(cx).bots.profiles.clone());
             page.update(cx, |page, cx| {
                 page.set_page_open(open, cx);
                 page.drag_generation = generation;
                 page.files.source = worktree;
                 page.page_bot = bot;
                 page.follow_work(work, cx);
+                if let Some(bots) = bots.filter(|bots| *bots != page.bots.profiles) {
+                    page.bots.profiles = bots;
+                    cx.notify();
+                }
                 page.set_locale(locale, cx);
             });
         }
@@ -349,7 +369,11 @@ impl Workbench {
             strip = strip.child(
                 bot_tab(
                     format!("native-bot-tab-{chat}").into(),
-                    UiIcon::Bot,
+                    if room_of_tab(chat).is_some() {
+                        UiIcon::Composer
+                    } else {
+                        UiIcon::Bot
+                    },
                     label,
                     selected,
                 )

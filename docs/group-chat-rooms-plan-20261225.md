@@ -38,11 +38,11 @@ RPC（`managementAgent.` 前綴，能力 `roomsV1`）：`rooms`、`roomMessages`
 
 ## 任務
 
-- [ ] R1 儲存：訊息、已讀、組長、專用對話，以及派工事件
-- [ ] R2 Host：RPC、送給 Bot、貼回答案、重啟復原
-- [ ] R3 Host：送給 worker、排隊與確認
-- [ ] R4 Classic：右下角面板的群組清單、聊天畫面、`@` 選單
-- [ ] R5 GPUI：相同的畫面
-- [ ] R6 手機與工作區分頁入口
+- [x] R1 儲存：訊息、已讀、組長、專用對話，以及派工事件
+- [x] R2 Host：RPC、送給 Bot、貼回答案、重啟復原
+- [x] R3 Host：送給 worker、排隊與確認
+- [x] R4 Classic：右下角面板的群組清單、聊天畫面、`@` 選單
+- [x] R5 GPUI：相同的畫面
+- [x] R6 手機與工作區分頁入口
 - [ ] R7 從群組啟動 agent、**Send Now**
 - [ ] R8 以真實 Claude 和 Codex 驗證，更新說明文件

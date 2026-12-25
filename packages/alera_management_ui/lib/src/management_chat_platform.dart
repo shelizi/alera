@@ -16,6 +16,7 @@ class ManagementChatPlatform {
     this.agentIcon,
     this.workChanges,
     this.roomChanges,
+    this.openRoom,
     this.openWorker,
   });
 
@@ -51,6 +52,9 @@ class ManagementChatPlatform {
   /// Names a project whose group changed, or null when any may have. Without
   /// it there are no groups. Read once, when the panel is built.
   final Stream<String?>? roomChanges;
+
+  /// Shows the group of a project on a page of its own.
+  final void Function(String projectId, String name)? openRoom;
 
   /// Shows the Terminal of a worker. False when it is gone.
   final Future<bool> Function(ManagementAssignment worker)? openWorker;

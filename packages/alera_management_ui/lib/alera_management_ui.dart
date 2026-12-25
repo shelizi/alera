@@ -37,6 +37,7 @@ import 'src/management_turn_status.dart';
 export 'src/management_bot_work_controller.dart';
 export 'src/management_chat_platform.dart';
 export 'src/management_empty_chat.dart' show ManagementChatIdentity;
+export 'src/management_room_tab.dart';
 export 'src/management_room_view.dart';
 export 'src/management_rooms_controller.dart';
 export 'src/management_suggestions.dart' show ManagementSuggestion;
@@ -3082,6 +3083,16 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
               ),
             ),
             if (status != null) status,
+            if ((widget.platform.openRoom, _inRoom ? _rooms!.room : null) case (
+              final open?,
+              final room?,
+            ))
+              IconButton(
+                key: const Key('management-room-open-tab'),
+                tooltip: managementText(context, 'Open in a Tab'),
+                onPressed: () => open(room.projectId, room.name),
+                icon: const Icon(Icons.open_in_new, size: 18),
+              ),
             IconButton(
               tooltip: managementText(
                 context,

@@ -203,6 +203,17 @@ impl NativeManagementPanel {
         let Some(room) = self.room() else {
             return header;
         };
+        let header = header.when(!self.center, |row| {
+            row.child(
+                icon_button(
+                    "management-room-open-tab",
+                    UiIcon::External,
+                    self.t("Open in a Tab"),
+                    false,
+                )
+                .on_click(cx.listener(|panel, _, _, cx| panel.show_room_as_page(cx))),
+            )
+        });
         let nobody = self.t("Nobody");
         let lead = room.lead.clone();
         let bots = self
@@ -467,6 +478,13 @@ impl NativeManagementPanel {
         if let Some(chat) = chat {
             buttons.push(
                 button("Open Chat").on_click(cx.listener(move |panel, _, _, cx| {
+                    if panel.center {
+                        cx.emit(BotChatEvent::Open {
+                            chat: chat.clone(),
+                            focus: true,
+                        });
+                        return;
+                    }
                     panel.open_room(None, cx);
                     panel.select(Some(chat.clone()), cx);
                 })),

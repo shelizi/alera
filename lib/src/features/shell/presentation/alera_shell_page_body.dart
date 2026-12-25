@@ -32,6 +32,9 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
     ref.read(managementBotTabsProvider.notifier).open(id, label: label);
   }
 
+  void _showRoom(String project, String name) =>
+      _showBotChat(ManagementBotTab.roomId(project), name);
+
   void _showWorkspace() {
     ref.read(globalAgentDashboardNavigationProvider.notifier).close();
     ref.read(managementBotTabsProvider.notifier).showWorkspace();
@@ -290,9 +293,7 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
                     child: Row(
                       crossAxisAlignment: .stretch,
                       children: <Widget>[
-                        ProjectWorkbenchSidebar(
-                          botNavigation: _botNavigation,
-                        ),
+                        ProjectWorkbenchSidebar(botNavigation: _botNavigation),
                         Expanded(
                           child: Column(
                             children: [
@@ -712,7 +713,10 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
                         const ResourceStatusBarControl(),
                         const KeepAliveStatusBarControl(),
                         const RuntimeHostStatusBarControl(),
-                        ManagementAgentDock(onShowChat: _showBotChat),
+                        ManagementAgentDock(
+                          onShowChat: _showBotChat,
+                          onShowRoom: _showRoom,
+                        ),
                       ],
                     ),
                   ),

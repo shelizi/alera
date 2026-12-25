@@ -30,6 +30,7 @@ final class _Host implements RuntimeHostClient {
   final requests = <String>[];
   final ids = [first, second, other];
   final archived = <String>{};
+  final projects = ['app', 'site'];
 
   Map<String, Object?> _row(Object? id) => {
     'record': {
@@ -62,6 +63,19 @@ final class _Host implements RuntimeHostClient {
         'pendingCount': 0,
         'pendingSessions': [],
         'results': [],
+      },
+      'managementAgent.bots' => {'revision': 1, 'bots': [], 'schedules': []},
+      'managementAgent.rooms' => {
+        'rooms': [
+          for (final id in projects)
+            {'projectId': id, 'name': id.toUpperCase()},
+        ],
+      },
+      'managementAgent.roomMessages' => {
+        'messages': [],
+        'hasMore': false,
+        'assignments': [],
+        'chats': [],
       },
       _ => throw StateError('Unexpected $type'),
     };
@@ -108,7 +122,11 @@ class _WorkArea extends ConsumerWidget {
                 ? const ManagementBotChatPage()
                 : const Text('workspace'),
           ),
-          ManagementAgentDock(onShowChat: tabs.open),
+          ManagementAgentDock(
+            onShowChat: tabs.open,
+            onShowRoom: (project, name) =>
+                tabs.open(ManagementBotTab.roomId(project), label: name),
+          ),
         ],
       ),
     );
@@ -239,6 +257,37 @@ void main() {
     expect(container.read(managementBotTabsProvider).visible, isTrue);
     expect(_input(first), findsOneWidget);
     expect(_input(second), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a group moves from the dock to a tab with its draft', (
+    tester,
+  ) async {
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('management-agent-dock')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-session-selector')));
+    await settle(tester);
+    await tester.tap(find.text('APP'));
+    await settle(tester);
+    final input = find.byKey(const Key('management-room-input'));
+    await tester.enterText(input, 'half written');
+    await tester.tap(find.byKey(const Key('management-room-open-tab')));
+    await settle(tester);
+    final id = ManagementBotTab.roomId('app');
+    expect(find.byType(ManagementAgentPanel), findsNothing);
+    expect(_tab(id), findsOneWidget);
+    expect(find.text('APP'), findsOneWidget);
+    expect(tester.widget<TextField>(input).controller!.text, 'half written');
+    expect(store.record.activeId, id);
+
+    // Without its project there is no group.
+    host.projects.remove('app');
+    tabs().showWorkspace();
+    await settle(tester);
+    await tester.tap(_tab(id));
+    await settle(tester);
+    expect(_tab(id), findsNothing);
     await close(tester);
   });
 

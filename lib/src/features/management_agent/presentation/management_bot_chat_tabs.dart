@@ -6,6 +6,7 @@ import 'package:alera/src/design_system/buttons/alera_icon_button.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
+import 'package:alera/src/features/management_agent/application/management_bot_tabs_store.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bot_avatar.dart';
 import 'package:alera/src/features/management_agent/presentation/management_chat_platform.dart';
 import 'package:alera/src/features/management_agent/presentation/management_composer_drop_target.dart';
@@ -61,7 +62,9 @@ class ManagementBotTabStrip extends ConsumerWidget {
                 _Tab(
                   key: ValueKey('management-bot-tab-${tab.sessionId}'),
                   label: tab.label.isEmpty ? context.tr('Bot Chat') : tab.label,
-                  icon: AleraIcons.agent,
+                  icon: ManagementBotTab.projectOf(tab.sessionId) == null
+                      ? AleraIcons.agent
+                      : AleraIcons.groupChat,
                   selected:
                       !covered &&
                       state.visible &&
@@ -171,6 +174,19 @@ class ManagementBotChatPage extends ConsumerWidget {
     final tabs = ref.read(managementBotTabsProvider.notifier);
     final id = state.activeId;
     if (id == null) return const SizedBox.shrink();
+    if (ManagementBotTab.projectOf(id) case final project?) {
+      return ManagementRoomTab(
+        key: ValueKey((host, id)),
+        client: ManagementAgentClient(host.runtimeRequest),
+        changes: managementRoomChanges(host),
+        projectId: project,
+        memory: tabs.memory,
+        onNamed: (name) => tabs.rename({id: name}),
+        onGone: () => tabs.close(id),
+        onOpenChat: tabs.open,
+        openWorker: (worker) => openManagementWorker(ref, worker),
+      );
+    }
     return _BotChat(
       key: ValueKey((host, id)),
       client: ManagementAgentClient(host.runtimeRequest),

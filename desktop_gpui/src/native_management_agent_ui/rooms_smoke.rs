@@ -115,8 +115,21 @@ fn check_step(
             panel.expanded = false;
             cx.notify();
         }),
-        _ => page_view.update(cx, |panel, cx| {
+        6 => page_view.update(cx, |panel, cx| {
             check(panel.in_room(), "the room closed by itself");
+            // The same room as a page of the main work area.
+            panel.center = true;
+            panel.rooms.focus = true;
+            panel.rooms.error = None;
+            cx.notify();
+        }),
+        _ => page_view.update(cx, |panel, cx| {
+            let focus = panel.room_draft().unwrap().read(cx).focus_handle(cx);
+            check(
+                focus.is_focused(window),
+                "the page is not ready to write in",
+            );
+            panel.center = false;
             panel.open_room(None, cx);
             check(!panel.in_room(), "no way back to the chat");
         }),
@@ -128,5 +141,5 @@ fn check_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_chat_hidden_window() {
-    run_steps("rooms", 7, view("ready"), transcript(), check_step);
+    run_steps("rooms", 8, view("ready"), transcript(), check_step);
 }

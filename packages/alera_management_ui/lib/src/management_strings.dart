@@ -1492,4 +1492,5 @@ const managementStrings = <String, List<String>>{
   'The worker is no longer there.': ['Worker 已不存在。', 'Worker 已不存在。', 'ワーカーはもう存在しません。'],
   'Alera closed while it was sent.': ['送出途中 Alera 已關閉。', '发送途中 Alera 已关闭。', '送信中に Alera が終了しました。'],
   'The Terminal closed while it was sent.': ['送出途中終端機已關閉。', '发送途中终端已关闭。', '送信中にターミナルが閉じました。'],
+  'Open in a Tab': ['在分頁中開啟', '在标签页中打开', 'タブで開く'],
 };

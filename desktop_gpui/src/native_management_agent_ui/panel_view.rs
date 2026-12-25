@@ -365,6 +365,7 @@ impl Render for NativeManagementPanel {
                 .child(self.form(cx))
                 .into_any_element();
         }
+        self.focus_room(window, cx);
         if self.mode == Mode::Chat || self.expanded && w >= 680. {
             if let Some(target) = self.focus_new_draft.take() {
                 let owner = cx.entity().downgrade();
@@ -451,7 +452,7 @@ impl Render for NativeManagementPanel {
             panel = panel.child(if sessions {
                 self.session_list(cx)
             } else if self.in_room() {
-                self.room_view(true, cx)
+                self.room_view(!self.center, cx)
             } else {
                 self.chat(!self.center, cx)
             });

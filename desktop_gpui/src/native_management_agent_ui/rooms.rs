@@ -1,7 +1,8 @@
 //! What the dock knows about the group chats, and what it asks the Host.
-use super::{chat_completion::*, *};
-use alera_gpui_desktop::management_rooms::{
-    changed_rows, read_rooms, Room, RoomDraft, RoomPage, RoomTarget,
+use super::{center_tabs::BotChatEvent, chat_completion::*, *};
+use alera_gpui_desktop::{
+    management_bot_tabs::room_tab,
+    management_rooms::{changed_rows, read_rooms, Room, RoomDraft, RoomPage, RoomTarget},
 };
 
 const SHOWN_INTERVAL: Duration = Duration::from_millis(1200);
@@ -29,6 +30,8 @@ pub(super) struct NativeRooms {
     pub(super) markdown: HashMap<String, Vec<MarkdownBlock>>,
     layout: Vec<u64>,
     pub choice: CompletionChoice,
+    /// Writing starts as soon as the room is drawn.
+    pub focus: bool,
     unsent: Option<RoomDraft>,
     /// Grows with every change, so an answer that started before is dropped.
     epoch: u64,
@@ -54,6 +57,7 @@ impl Default for NativeRooms {
             markdown: HashMap::new(),
             layout: Vec::new(),
             choice: CompletionChoice::default(),
+            focus: false,
             unsent: None,
             epoch: 0,
             polling: false,
@@ -96,7 +100,7 @@ fn read_page(
 
 impl NativeManagementPanel {
     pub(super) fn in_room(&self) -> bool {
-        !self.center && self.rooms.open.is_some()
+        self.rooms.open.is_some()
     }
 
     pub(super) fn is_lobby(&self) -> bool {
@@ -136,6 +140,43 @@ impl NativeManagementPanel {
         self.restart_room(cx);
     }
 
+    /// A page that shows only this room goes with it.
+    pub(super) fn leave_room(&mut self, cx: &mut Context<Self>) {
+        match self.rooms.open.as_deref().filter(|_| self.center) {
+            Some(room) => cx.emit(BotChatEvent::Closed(vec![room_tab(room)])),
+            None => self.open_room(None, cx),
+        }
+    }
+
+    pub(super) fn room_name(&self, project: &str) -> Option<String> {
+        let room = self
+            .rooms
+            .list
+            .iter()
+            .find(|room| room.project_id == project)?;
+        Some(room.name.clone())
+    }
+
+    /// Hands the room over to the main work area.
+    pub(super) fn show_room_as_page(&mut self, cx: &mut Context<Self>) {
+        let Some(chat) = self.rooms.open.as_deref().map(room_tab) else {
+            return;
+        };
+        self.open_room(None, cx);
+        self.open = false;
+        cx.emit(BotChatEvent::Open { chat, focus: true });
+    }
+
+    pub(super) fn focus_room(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.rooms.focus) {
+            return;
+        }
+        if let Some(draft) = self.room_draft() {
+            let focus = draft.read(cx).focus_handle(cx);
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        }
+    }
+
     pub(super) fn filter_room(&mut self, worktree: Option<String>, cx: &mut Context<Self>) {
         if self.rooms.worktree != worktree {
             self.rooms.worktree = worktree;
@@ -162,7 +203,7 @@ impl NativeManagementPanel {
         let shown = self.in_room() && self.mode == Mode::Chat;
         let interval = if shown { SHOWN_INTERVAL } else { LIST_INTERVAL };
         let recent = |at: Option<Instant>, time| at.is_some_and(|at| at.elapsed() < time);
-        if self.center
+        if self.center && !shown
             || !self.open
             || self.mode == Mode::Bots
             || !(listed || shown)
@@ -239,7 +280,7 @@ impl NativeManagementPanel {
         }
         // The project of the room may be gone.
         if self.in_room() && !self.is_lobby() && self.room().is_none() {
-            return self.open_room(None, cx);
+            return self.leave_room(cx);
         }
         self.mark_room_read(cx);
         self.load_older(cx);

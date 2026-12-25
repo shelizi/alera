@@ -130,7 +130,7 @@ class Rooms {
     },
   );
 
-  Widget panel({bool expanded = true}) => MaterialApp(
+  Widget panel({bool expanded = true, bool phone = false}) => MaterialApp(
     home: Scaffold(
       body: SizedBox(
         width: expanded ? 760 : 400,
@@ -139,6 +139,14 @@ class Rooms {
           client: host.client,
           memory: host.memory,
           expanded: expanded,
+          mobileAccess: phone
+              ? const {
+                  'enabled': true,
+                  'mode': 'control',
+                  'canControl': true,
+                  'canReview': false,
+                }
+              : null,
           onClose: () {},
           platform: ManagementChatPlatform(roomChanges: changes.stream),
         ),
@@ -214,6 +222,18 @@ void main() {
     expect(rooms.posted.single['replyTo'], 'message-2');
     await tester.tap(find.text('Accept'));
     await settle(tester);
+    expect(find.text('Accept'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a phone answers workers but does not decide about them', (
+    tester,
+  ) async {
+    final rooms = Rooms()..report('**Fixed**');
+    rooms.host.memory.selectedRoom = 'app';
+    await tester.pumpWidget(rooms.panel(expanded: false, phone: true));
+    await settle(tester);
+    expect(find.text('Reply'), findsOneWidget);
     expect(find.text('Accept'), findsNothing);
     await close(tester);
   });

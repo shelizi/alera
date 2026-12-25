@@ -16,8 +16,13 @@ export 'package:alera_management_ui/alera_management_ui.dart'
 /// timer, not the Host process. Cached conversation, selection and draft
 /// survive collapse. A chat open in the main work area is shown there instead.
 class ManagementAgentDock extends ConsumerStatefulWidget {
-  const ManagementAgentDock({super.key, required this.onShowChat});
+  const ManagementAgentDock({
+    super.key,
+    required this.onShowChat,
+    required this.onShowRoom,
+  });
   final ValueChanged<String> onShowChat;
+  final void Function(String projectId, String name) onShowRoom;
   @override
   ConsumerState<ManagementAgentDock> createState() =>
       _ManagementAgentDockState();
@@ -76,6 +81,11 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
             platform: managementDesktopChatPlatform(
               ref,
               ManagementAgentClient(host.runtimeRequest),
+              openRoom: (project, name) {
+                memory.selectedRoom = null;
+                if (_open) _toggle();
+                widget.onShowRoom(project, name);
+              },
             ),
           ),
         );

@@ -7,6 +7,19 @@ use uuid::Uuid;
 const FILE: &str = "management-bot-tabs-gpui-v1.json";
 const MAX_BYTES: u64 = 65_536;
 const MAX_TABS: usize = 50;
+const ROOM: &str = "room:";
+const MAX_ROOM_ID: usize = 200;
+
+/// The group chat of a project, which takes part as a tab like any other.
+pub fn room_tab(project: &str) -> String {
+    format!("{ROOM}{project}")
+}
+
+/// None for a chat.
+pub fn room_of_tab(tab: &str) -> Option<&str> {
+    tab.strip_prefix(ROOM)
+        .filter(|id| !id.is_empty() && tab.len() <= MAX_ROOM_ID)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BotTab {
@@ -98,7 +111,8 @@ impl BotTabs {
             .flatten()
             .filter_map(|row| {
                 let chat = row["id"].as_str()?;
-                let valid = Uuid::parse_str(chat).is_ok_and(|id| id.to_string() == chat);
+                let valid = room_of_tab(chat).is_some()
+                    || Uuid::parse_str(chat).is_ok_and(|id| id.to_string() == chat);
                 (valid && seen.insert(chat.to_owned())).then(|| BotTab {
                     chat: chat.to_owned(),
                     label: row["label"].as_str().unwrap_or_default().to_owned(),
@@ -194,6 +208,7 @@ mod tests {
         let mut tabs = BotTabs::default();
         tabs.open(A, "偵察");
         tabs.open(B, "Helper");
+        tabs.open(&room_tab("app"), "App");
         tabs.save(root.path()).unwrap();
         tabs.visible = false;
         assert_eq!(BotTabs::load(root.path()).unwrap(), tabs);

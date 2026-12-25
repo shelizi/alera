@@ -11,6 +11,22 @@ import 'package:uuid/uuid.dart';
 final class ManagementBotTab {
   const ManagementBotTab(this.sessionId, this.label);
 
+  /// The group chat of a project, which takes part as a tab like any other.
+  ManagementBotTab.room(String projectId, String label)
+    : this(roomId(projectId), label);
+
+  static const _room = 'room:';
+  static const _maxRoomId = 200;
+  static String roomId(String projectId) => '$_room$projectId';
+
+  /// Null for a chat.
+  static String? projectOf(String id) =>
+      id.length > _room.length &&
+          id.length <= _maxRoomId &&
+          id.startsWith(_room)
+      ? id.substring(_room.length)
+      : null;
+
   final String sessionId;
   final String label;
 }
@@ -54,7 +70,8 @@ final class ManagementBotTabsStore implements ManagementBotTabsRepository {
       for (final row in value['tabs'] as List)
         if (row is Map &&
             row['id'] is String &&
-            ManagementBot.validId(row['id']) &&
+            (ManagementBot.validId(row['id']) ||
+                ManagementBotTab.projectOf(row['id'] as String) != null) &&
             seen.add(row['id'] as String))
           ManagementBotTab(row['id'] as String, row['label']?.toString() ?? ''),
     ].take(maxTabs).toList();

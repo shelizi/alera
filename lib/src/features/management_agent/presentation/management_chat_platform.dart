@@ -18,6 +18,7 @@ ManagementChatPlatform managementDesktopChatPlatform(
   WidgetRef ref,
   ManagementAgentClient client, {
   void Function(String sessionId, String title)? openChat,
+  void Function(String projectId, String name)? openRoom,
   ManagementChatIdentity? identity,
 }) => ManagementChatPlatform(
   pickFiles: () async => [
@@ -40,7 +41,8 @@ ManagementChatPlatform managementDesktopChatPlatform(
   agentIcon: _agentIcon,
   workChanges: managementWorkChanges(ref.read(runtimeHostClientProvider)),
   roomChanges: managementRoomChanges(ref.read(runtimeHostClientProvider)),
-  openWorker: (worker) => _openWorker(ref, worker),
+  openRoom: openRoom,
+  openWorker: (worker) => openManagementWorker(ref, worker),
 );
 
 /// Bots whose workers changed, and null once a Host is connected again.
@@ -63,7 +65,10 @@ Stream<String?> managementRoomChanges(RuntimeHostClient host) => host
     )
     .map((event) => event.payload['projectId'] as String?);
 
-Future<bool> _openWorker(WidgetRef ref, ManagementAssignment worker) async {
+Future<bool> openManagementWorker(
+  WidgetRef ref,
+  ManagementAssignment worker,
+) async {
   final tab = worker.tabId;
   final choice =
       managementBotWorktreeChoices(ref.read(workbenchControllerProvider))
