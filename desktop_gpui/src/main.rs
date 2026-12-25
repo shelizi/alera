@@ -6,8 +6,11 @@ mod native_agent_quota_ui;
 mod native_resource_ui;
 mod native_working_diff_ui;
 mod native_markdown_preview_ui;
+mod native_markdown_view;
+mod native_diagram_preview_ui;
 mod native_components;
 mod native_file_icons;
+mod native_editor_host_ui;
 mod native_explorer_files_ui;
 mod native_explorer_list_ui;
 mod native_explorer_menu_ui;
@@ -52,7 +55,12 @@ mod native_host_title_ui;
 mod native_external_terminal_ui;
 mod native_detached_terminal_ui;
 mod native_terminal_grid_ui;
+mod native_terminal_create_queue_ui;
+mod native_workspace_unsaved_files_ui;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+mod native_workspace_switch_smoke;
 mod native_detached_editor_ui;
+mod native_terminal_driver_ui;
 mod native_mcp_editor_ui;
 mod native_popup_ui;
 mod native_projects_sidebar_chrome;
@@ -65,6 +73,7 @@ mod native_project_sidebar_ui;
 mod native_project_sidebar_modal_ui;
 mod native_sidebar_agent_icons;
 mod native_spinner;
+mod native_sidebar_tab_order_ui;
 mod native_sidebar_view_options;
 mod native_review_links;
 mod native_settings_catalog_ui;
@@ -1060,6 +1069,7 @@ struct Workbench {
     content_worktrees_skipped: usize,
     content_loading: bool,
     content_watch_pending: bool,
+    open_file_refresh: native_editor_host_ui::OpenFileRefresh,
     content_matches: Arc<Vec<WorktreeContentMatch>>,
     content_results_scroll: UniformListScrollHandle,
     content_truncated: bool,
@@ -1254,6 +1264,7 @@ struct Workbench {
     host_pins_error: Option<String>,
     mixed_panes: WorkbenchPaneLayout,
     mixed_layout_restore: Option<SavedWorkbenchLayoutV1>,
+    sidebar_tab_orders: native_sidebar_tab_order_ui::SidebarTabOrders,
     /// Guard deferred file-backed Editor hydration against early Host layout reconciliation.
     startup_editor_restore_pending: bool,
     /// The saved read-only preview is still being read off the UI thread.
@@ -1514,6 +1525,8 @@ struct Workbench {
     terminal_create_journal: Option<PendingHostCreate>,
     terminal_create_inventory_verified: bool,
     terminal_create_pane: Option<PendingTerminalPane>,
+    queued_terminal_creates: VecDeque<native_terminal_create_queue_ui::QueuedTerminalCreate>,
+    unsaved_workspace_files: native_workspace_unsaved_files_ui::UnsavedWorkspaceFiles,
     terminal_layout_restore: Option<TerminalLayout>,
     terminal_restore_loading: bool,
     terminal_list_loading: bool,
@@ -1542,6 +1555,7 @@ struct Workbench {
     terminal_output_signal: Arc<alera_gpui_desktop::terminal_output_signal::TerminalOutputSignal>,
     terminal_stream: Option<NativeTerminalStreamBridge>,
     terminal_stream_retry: TerminalStreamRetryGate,
+    terminal_drivers: alera_gpui_desktop::terminal_driver_presence::TerminalDriverPresence,
     terminal_stream_view_snapshot: Vec<(String, u64)>,
     terminal_tick: u64,
 }
@@ -2372,7 +2386,7 @@ impl Workbench {
                         .map(|effect| effect.status().to_owned())
                 } else {
                     let mut tabs = EditorTabs::new(self.draft_store());
-                    match tabs.open_file(&root, &path) {
+                    match tabs.open_file_at_start(&root, &path) {
                         Ok(effect) => {
                             let status = effect.status().to_owned();
                             match destination {
@@ -2968,10 +2982,12 @@ impl Workbench {
         }
         if changes.contents {
             self.content_watch_pending = true;
+            self.open_file_refresh.pending = true;
         }
         if changes.contents || changes.files {
             self.sync_markdown_previews(true, cx);
         }
+        self.refresh_open_files(cx);
         if self.explorer_watch_pending && !self.explorer_watch_loading {
             self.refresh_watched_explorer(cx);
         }
@@ -6045,7 +6061,7 @@ impl Workbench {
         }
         if self.editor.is_none() {
             let mut tabs = EditorTabs::new(self.draft_store());
-            match tabs.open_file(&root, &path) {
+            match tabs.open_file_at_start(&root, &path) {
                 Ok(effect) => {
                     self.model.set_status(effect.status());
                     self.install_editor(tabs, cx);
@@ -6363,9 +6379,9 @@ impl Workbench {
     }
 
     fn submit_worktree_creation(&mut self, dialog: Option<gpui::AnyWindowHandle>, cx: &mut Context<Self>) {
-        if self.worktree_busy || self.mcp_workspace_create_busy || self.editor_dirty(cx) {
+        if self.worktree_busy || self.mcp_workspace_create_busy {
             self.model
-                .set_status("Save editor changes and finish other worktree operations first");
+                .set_status("Finish other worktree operations first");
             cx.notify();
             return;
         }
@@ -6560,15 +6576,6 @@ impl Workbench {
             cx.notify();
             return;
         }
-        for pane in [PaneSlot::Primary, PaneSlot::Secondary] {
-            if let Some(editor) = self.editor_for_pane(pane) {
-                if let Err(status) = editor.read(cx).switch_allowed(cx) {
-                    self.model.set_status(status);
-                    cx.notify();
-                    return;
-                }
-            }
-        }
         let canonical = match dunce::canonicalize(&root) {
             Ok(root) => root,
             Err(error) => {
@@ -6591,6 +6598,14 @@ impl Workbench {
             cx.notify();
             return;
         }
+        let unsaved_files = match self.keep_unsaved_editors(cx) {
+            Ok(files) => files,
+            Err(error) => {
+                self.model.set_status(error);
+                cx.notify();
+                return;
+            }
+        };
         let keep_saved_preview = self.startup_preview_restore_pending;
         let result = if let Some(store) = &self.session_store {
             if keep_saved_preview {
@@ -6616,12 +6631,19 @@ impl Workbench {
         // credentials. Other workspaces never inherit this local layout.
         self.save_mixed_pane_layout(cx);
         self.save_terminal_layout();
+        self.remember_departing_tab_order();
         self.startup_editor_restore_pending = false;
         // Explicit workspace switches retire any queued or already-deferred
         // navigation into the old workspace. A navigation-triggered switch
         // requeues its exact verified target after the switch succeeds.
         self.agent_navigation.cancel();
+        self.settle_terminal_creates_before_switch();
         let previous = self.model.root().to_path_buf();
+        if !unsaved_files.is_empty() {
+            let kept = self.unsaved_workspace_files.entry(previous.clone()).or_default();
+            kept.retain(|path| !unsaved_files.contains(path));
+            kept.extend(unsaved_files);
+        }
         let history = match forward {
             Some(true) => {
                 self.sidebar_forward.pop_back();
@@ -6731,7 +6753,14 @@ impl Workbench {
         self.editor_active_layout_snapshot = None;
         self.restore_scratch_tabs(cx);
         self.load_mixed_pane_layout(cx);
+        let unopened_files = self.reopen_unsaved_files(cx);
         self.restore_file_tabs_from_pane_layout(cx);
+        if unopened_files > 0 {
+            self.model.set_error_status(tr(
+                self.settings_menu_locale,
+                "Could not reopen {count} unsaved files. Their recovery drafts were kept.",
+            ).replace("{count}", &unopened_files.to_string()));
+        }
         self.quick_open = None;
         self.file_index = warm_index;
         self.file_index_loading = false;
@@ -6860,6 +6889,10 @@ impl Workbench {
         self.mcp_host_workspaces_request = self.mcp_host_workspaces_request.wrapping_add(1);
         self.execution_plans.close();
         self.workspace_generation = self.workspace_generation.wrapping_add(1);
+        // Editors restored above were observed under the retired generation.
+        for editor in self.all_editor_owners() {
+            self.observe_native_editor(&editor, cx);
+        }
         self.git_reading_reopen.clear();
         self.project_settings_request = self.project_settings_request.wrapping_add(1);
         self.project_settings_mutation_request =
@@ -7050,9 +7083,18 @@ impl Workbench {
         self.mcp_host_workspaces_request = self.mcp_host_workspaces_request.wrapping_add(1);
         let request = self.mcp_host_workspaces_request;
         let generation = self.workspace_generation;
+        let store = self.session_store.clone();
+        let known_orders = self.sidebar_tab_orders.known_ids();
         cx.spawn(async move |view, cx| {
             let result = cx
-                .background_spawn(async move { bridge.list_registered_workspaces() })
+                .background_spawn(async move {
+                    bridge.list_registered_workspaces().map(|workspaces| {
+                        let orders = store.map(|store| {
+                            native_sidebar_tab_order_ui::load_saved_tab_orders(&store, &workspaces, &known_orders)
+                        });
+                        (workspaces, orders.unwrap_or_default())
+                    })
+                })
                 .await;
             view.update(cx, |view, cx| {
                 if view.workspace_generation != generation
@@ -7062,7 +7104,8 @@ impl Workbench {
                 }
                 view.mcp_host_workspaces_loading = false;
                 match result {
-                    Ok(workspaces) => {
+                    Ok((workspaces, orders)) => {
+                        view.sidebar_tab_orders.add_saved(orders);
                         view.mcp_host_workspaces = workspaces;
                         view.reconcile_current_workspace_sessions(cx);
                     },
@@ -7553,8 +7596,7 @@ impl Workbench {
             || self.worktree_busy
             || self.git_action_busy
             || self.agent_launch_busy
-            || self.terminal_create_flow.is_creating()
-            || self.editor_dirty(cx);
+            || self.terminal_create_flow.is_creating();
         let Some(bridge) = self.runtime_bridge.clone() else {
             if let Some(mcp) = self.mcp_ui_bridge.as_mut() {
                 let _ = mcp.complete(&command.request_id, false, None, Some("ui_not_ready"));
@@ -7591,8 +7633,8 @@ impl Workbench {
                 view.mcp_workspace_create_busy = false;
                 match result {
                     Ok(created) => {
-                        // This can fail when the user edited a buffer during
-                        // creation: never discard it, never report success.
+                        // The switch can still be refused, so never report
+                        // success from the creation alone.
                         view.switch_workspace(created.path.clone(), cx);
                         let visible = view.model.root() == created.path;
                         if visible {
@@ -8230,6 +8272,9 @@ impl Workbench {
             return;
         }
         if self.terminal_create_flow.is_active() {
+            if self.queue_terminal_create(&target, agent_id.as_deref(), cx) {
+                return;
+            }
             self.terminals.status =
                 "A Host terminal request is pending; confirm, retry its listing, or cancel first"
                     .into();
@@ -8524,6 +8569,7 @@ impl Workbench {
                     view.refresh_terminals(cx);
                     return;
                 }
+                let host_offline = matches!(&result, Err(error) if error.kind() == std::io::ErrorKind::NotConnected);
                 match result {
                     Ok(sessions) => {
                         let was_disconnected = view.terminals.session_list_is_stale()
@@ -8730,6 +8776,7 @@ impl Workbench {
                         };
                     }
                 }
+                view.drain_queued_terminal_creates(host_offline, cx);
                 cx.notify();
             })
             .ok();
@@ -8889,6 +8936,7 @@ impl Workbench {
         let Ok(workspace) = select_registered_host_workspace(self.model.root(), &self.mcp_host_workspaces) else {
             return;
         };
+        self.sidebar_tab_orders.set_current(&workspace);
         if self.terminals.reconcile_workspace_sessions(&workspace) {
             self.sync_mixed_tabs(cx);
             self.save_terminal_layout();
@@ -9544,7 +9592,7 @@ impl Workbench {
         if self.host_tab_is_detached(&target) || !self.terminals.context_target_is_live(&target) {
             return false;
         }
-        if encoded.is_empty() {
+        if encoded.is_empty() || self.terminal_is_mobile_driven(&target) {
             return false;
         }
         if self.terminal_key_queue.len() >= 512
@@ -9875,7 +9923,9 @@ impl Workbench {
         if !tab.running
             || !active_target
                 .as_ref()
-                .is_some_and(|target| !self.host_tab_is_detached(target) && self.terminals.context_target_is_live(target))
+                .is_some_and(|target| !self.host_tab_is_detached(target)
+                    && !self.terminal_is_mobile_driven(target)
+                    && self.terminals.context_target_is_live(target))
             || self.terminal_key_queue_target.as_ref() != active_target.as_ref()
         {
             self.terminal_key_queue.clear();
@@ -10170,10 +10220,9 @@ impl Workbench {
             _ => None,
         };
         let host_keys = |slot: PaneSlot| {
-            self.mixed_panes
-                .tabs_in(slot)
-                .iter()
-                .filter_map(&host_for)
+            self.strip_host_targets(slot)
+                .into_iter()
+                .filter_map(|target| host_for(&WorkbenchTabIdentity::Host(target)))
                 .collect::<Vec<_>>()
         };
         // Independent windows are transient presentation, not a new
@@ -10402,21 +10451,9 @@ impl Workbench {
                 continue;
             }
             let path = root.join(relative);
-            if let Some(editor) = self.editor.clone() {
-                if editor
-                    .update(cx, |editor, cx| editor.open_in_place(&root, &path, cx))
-                    .is_ok()
-                {
-                    restored += 1;
-                    restored_files.push(path);
-                }
-            } else {
-                let mut tabs = EditorTabs::new(self.draft_store());
-                if tabs.open_file(&root, &path).is_ok() {
-                    self.install_editor(tabs, cx);
-                    restored += 1;
-                    restored_files.push(path);
-                }
+            if self.open_restored_file(&root, &path, cx).is_ok() {
+                restored += 1;
+                restored_files.push(path);
             }
         }
         // A file restored into a real editor buffer is owned by that tab;
@@ -10498,6 +10535,9 @@ impl Workbench {
                 &saved.secondary_hosts,
                 &self.terminals.sessions,
             );
+            self.mixed_panes.restore_host_order(PaneSlot::Primary, &saved.primary_hosts);
+            self.mixed_panes.restore_host_order(PaneSlot::Secondary, &saved.secondary_hosts);
+            self.mixed_tabs.restore_host_order(saved.primary_hosts.iter().chain(&saved.secondary_hosts));
         }
         // Scratch drafts are discovered before file-backed Editors. Reorder
         // both the visible strip and the native Ctrl+Tab sequence only after
@@ -12652,6 +12692,19 @@ impl Workbench {
                 StreamViewUpdate::ViewportResize { request_id, identity, outcome } => {
                     repaint |= self.apply_detached_viewport_receipt(request_id, &identity, outcome);
                 }
+                StreamViewUpdate::DriverChanged { session_id, mobile_device, dims } => {
+                    self.apply_terminal_driver_change(&session_id, mobile_device, dims);
+                    repaint = true;
+                }
+                StreamViewUpdate::DriverList(drivers) => {
+                    self.terminal_drivers.replace_all(drivers);
+                    repaint = true;
+                }
+                StreamViewUpdate::ReclaimReceipt { session_id, accepted } => {
+                    if !accepted && self.terminal_drivers.is_mobile_driven(&session_id) {
+                        self.report_reclaim_failure(cx);
+                    }
+                }
                 StreamViewUpdate::Failed(reason) => {
                     // A resync, failed lease, or refused input invalidates
                     // incremental output. Rehydrate from retained Host
@@ -12678,6 +12731,7 @@ impl Workbench {
             self.detached_resize_stream_lost();
             self.composer_stream_lost(cx);
             self.terminal_stream = None;
+            self.terminal_drivers.clear();
             if unsafe_delta {
                 self.terminals.invalidate_stream_observers();
                 self.terminals.status = "Terminal stream could not safely resume; using existing CLI polling".into();
@@ -12961,6 +13015,7 @@ impl Workbench {
                         }
                         TerminalCreateTick::None => {}
                     }
+                    view.drain_queued_terminal_creates(false, cx);
                     if alera_gpui_desktop::terminal::agent_presence_refresh_due(
                         view.terminal_tick,
                         &view.terminals.sessions,
@@ -15279,7 +15334,14 @@ impl Render for Workbench {
                                                 cx,
                                             ))
                                             .children(self.render_terminal_corner_tools(PaneSlot::Primary, cx))
-                                            .children(self.render_terminal_session_state(PaneSlot::Primary, cx)),
+                                            .children(self.render_terminal_session_state(PaneSlot::Primary, cx))
+                                            .children(self.render_mobile_driver_overlay(PaneSlot::Primary, 12.0, cx).map(|overlay| {
+                                                // An inner split shares this container; stay over the first half.
+                                                div().absolute().top_0().left_0()
+                                                    .when(terminal_split_horizontal && self.terminal_panes.secondary.is_some(), |slot| slot.w(gpui::relative(0.5)))
+                                                    .when(!(terminal_split_horizontal && self.terminal_panes.secondary.is_some()), |slot| slot.w_full())
+                                                    .child(overlay)
+                                            })),
                                     )
                                     .into_any_element()
                             } else {
@@ -15635,6 +15697,7 @@ impl Render for Workbench {
                                                     .into_any_element())
                                                     .children(self.render_terminal_corner_tools(PaneSlot::Secondary, cx))
                                                     .children(self.render_terminal_session_state(PaneSlot::Secondary, cx))
+                                                    .children(self.render_mobile_driver_overlay(PaneSlot::Secondary, 12.0, cx))
                                                     .into_any_element()
                                             })
                                             .children(self.render_terminal_tool(PaneSlot::Secondary, cx))
@@ -16234,6 +16297,7 @@ fn main() {
                             content_worktrees_skipped: 0,
                             content_loading: false,
                             content_watch_pending: false,
+                            open_file_refresh: Default::default(),
                             content_matches: Arc::default(),
                             content_results_scroll: UniformListScrollHandle::new(),
                             content_truncated: false,
@@ -16405,6 +16469,7 @@ fn main() {
                             host_pins_error: None,
                             mixed_panes: WorkbenchPaneLayout::default(),
                             mixed_layout_restore: None,
+                            sidebar_tab_orders: Default::default(),
                             startup_editor_restore_pending: false,
                             startup_preview_restore_pending: false,
                             mixed_layout_read_only: false,
@@ -16677,6 +16742,8 @@ fn main() {
                             terminal_create_journal: None,
                             terminal_create_inventory_verified: false,
                             terminal_create_pane: None,
+                            queued_terminal_creates: VecDeque::new(),
+                            unsaved_workspace_files: HashMap::new(),
                             terminal_layout_restore: None,
                             terminal_restore_loading: false,
                             terminal_list_loading: false,
@@ -16701,6 +16768,7 @@ fn main() {
                             terminal_output_signal: Arc::default(),
                             terminal_stream: None,
                             terminal_stream_retry: TerminalStreamRetryGate::default(),
+                            terminal_drivers: Default::default(),
                             terminal_stream_view_snapshot: Vec::new(),
                             terminal_tick: 0,
                         };

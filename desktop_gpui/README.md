@@ -55,6 +55,8 @@ success.
 
 **Explorer and Git (2026-12-24):** the Explorer, the Git changes list and the Git Graph follow Classic, including Git write actions. See the last section of the [Source Control and Git Graph parity notes](../docs/gpui-source-control-git-graph-parity-20261109.md) for the current rules and the remaining differences.
 
+**Phone-driven terminals (2026-12-25):** while a phone drives a terminal, Native shows Classic's banner over it, pauses desktop input to it and follows the phone's grid. **Take Back This Terminal** and **Take Back All Terminals** send `terminal.reclaim` through the CLI `stream` bridge, so `AleraNative.exe` and its bundled `alera.exe` must come from the same build. With an older CLI, taking back fails with an error message and the terminal stream keeps working.
+
 **Latest active work and verified integration status (2026-11-07):** [GPUI active work ledger](../docs/gpui-active-work-ledger-20261107.md). It records the reconciled Git inspector, per-tab close, Explorer tree, native Find/Replace and project content-search panels, scratch recovery, verified Rust tests, and remaining real-GUI acceptance gates. Earlier test counts below are historical snapshots, not the latest merged baseline.
 
 This is an **experimental, independent Rust UI frontend**, not a replacement of the shipping Flutter desktop app. It is limited to Windows/macOS/Linux and does not affect the existing mobile application.
@@ -407,6 +409,8 @@ on the GPUI thread, which requires profiling before full-scale adoption.
 - Native GPUI window with dark workbench layout.
 - Bounded, read-only file browsing with explicit root containment; no shell spawning.
 - Read-only UTF-8 file preview, limited to 256 KiB / 600 lines.
+- Editor text encodings: detected or chosen from the file bar (UTF-8, UTF-16, Big5, GBK, Shift JIS and others) and kept on save; a save that would lose characters is refused.
+- Markdown and Mermaid preview in its own tab, following unsaved edits: formulas, diagrams, local images, search, links to other documents (click shows the section, Ctrl/Cmd+click opens the file) and copying with formatting. Formatted HTML copy is Windows only; other systems copy plain text.
 - Opt-in native GPUI file editor with all-lines virtualized display,
   guarded disk saves, Unicode/IME input and local crash-recovery drafts
   (experimental, not production).

@@ -6,6 +6,7 @@
 //! another file instead of showing one path and saving another.
 
 use crate::editor::{EditorDocument, EditorDraftStore};
+use crate::text_encoding::TextEncoding;
 use std::io;
 use std::path::Path;
 
@@ -217,7 +218,17 @@ impl EditorSession {
         &mut self,
         expected_path: &Path,
         confirmed_content: Option<&str>,
-        encoding: Option<Option<crate::editor_text_encoding::TextEncoding>>,
+    ) -> io::Result<()> {
+        let requested = self.document.as_ref().and_then(EditorDocument::requested_encoding);
+        self.reload_file_as(expected_path, confirmed_content, requested)
+    }
+
+    /// Reload with an explicit encoding, or `None` to detect it again.
+    pub fn reload_file_as(
+        &mut self,
+        expected_path: &Path,
+        confirmed_content: Option<&str>,
+        requested: Option<TextEncoding>,
     ) -> io::Result<()> {
         let document = self.document.as_ref().ok_or_else(|| {
             io::Error::new(io::ErrorKind::NotFound, "Editor tab no longer exists")
@@ -236,8 +247,7 @@ impl EditorSession {
                 "Unsaved edits changed; confirm reload again",
             ));
         }
-        let encoding = encoding.unwrap_or_else(|| document.requested_encoding());
-        let replacement = EditorDocument::open_with_encoding(document.root(), expected_path, encoding)?;
+        let replacement = EditorDocument::open_with_encoding(document.root(), expected_path, requested)?;
         if replacement.path() != Some(expected_path) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,

@@ -81,3 +81,18 @@ _version: 2
   zh-TW: "沒有執行中的 Host 工作階段"
   zh-CN: "没有运行中的 Host 会话"
   ja: "実行中の Host セッションはありません"
+"Opening as soon as the previous terminal is ready":
+  en: "Opening as soon as the previous terminal is ready"
+  zh-TW: "前一個終端機就緒後會立即開啟"
+  zh-CN: "前一个终端就绪后会立即打开"
+  ja: "前のターミナルの準備ができ次第開きます"
+"Too many terminals are waiting to open":
+  en: "Too many terminals are waiting to open"
+  zh-TW: "等待開啟的終端機過多"
+  zh-CN: "等待打开的终端过多"
+  ja: "開くのを待っているターミナルが多すぎます"
+"Could not reopen {count} unsaved files. Their recovery drafts were kept.":
+  en: "Could not reopen {count} unsaved files. Their recovery drafts were kept."
+  zh-TW: "無法重新開啟 {count} 個未儲存的檔案，復原草稿已保留。"
+  zh-CN: "无法重新打开 {count} 个未保存的文件，恢复草稿已保留。"
+  ja: "未保存のファイル {count} 件を再度開けませんでした。復元用の下書きは保持されています。"

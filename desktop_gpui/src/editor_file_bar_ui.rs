@@ -1,11 +1,11 @@
 //! Classic's editor file bar: path, encoding, outline, diff, save, discard and
-//! preview, plus the editor's right-click menu.
+//! preview.
 use super::*;
-use alera_gpui_desktop::editor_text_encoding::TextEncoding;
-use alera_gpui_desktop::markdown_preview::is_previewable;
+use alera_gpui_desktop::text_encoding::TextEncoding;
+use alera_gpui_desktop::markdown_references::is_previewable;
 use alera_gpui_desktop::native_i18n::{tr, UiLocale};
 use gpui::{AnyWindowHandle, EventEmitter};
-use gpui_kit::component::{button::{ButtonVariant, ButtonVariants as _}, menu::DropdownMenu as _, native_menu::NativeMenu, WindowExt as _};
+use gpui_kit::component::{button::{ButtonVariant, ButtonVariants as _}, menu::DropdownMenu as _, WindowExt as _};
 
 /// Beyond these sizes wrapping, folding and guides cost more than they help.
 const RICH_EDITOR_MAX_LINES: usize = 5_000;
@@ -73,33 +73,6 @@ impl NativeEditor {
 
     pub(super) fn open_text_actions_action(&mut self, _: &OpenEditorTextActions, window: &mut Window, cx: &mut Context<Self>) {
         self.open_text_actions(window, cx);
-    }
-
-    /// The order of Classic's editor menu, followed by the clipboard items.
-    pub(super) fn editor_context_menu(&self, cx: &App) -> impl Fn(NativeMenu, &mut Window, &mut App) -> NativeMenu + 'static {
-        use gpui_kit::component::input::{Copy, Cut, Paste, SelectAll};
-        let locale = self.locale;
-        let file = self.doc().path().is_some() && !self.single_window_tab;
-        let selected = self.text_actions_available(cx);
-        move |menu, _, _| {
-            let menu = if file {
-                menu.menu(tr(locale, "Go to Definition"), Box::new(crate::GoToDefinition))
-                    .menu(tr(locale, "Go to Implementation"), Box::new(crate::GoToImplementation))
-                    .menu(tr(locale, "Find References"), Box::new(crate::FindTextReferences))
-                    .separator()
-                    .menu(tr(locale, "Compare With Latest Git Revision"), Box::new(CompareFileWithLatest))
-                    .menu(tr(locale, "Compare With Branch..."), Box::new(CompareFileWithBranch))
-                    .separator()
-            } else {
-                menu
-            };
-            menu.menu_with_disabled(tr(locale, "Text Actions"), !selected, Box::new(OpenEditorTextActions))
-                .separator()
-                .menu(tr(locale, "Cut"), Box::new(Cut))
-                .menu(tr(locale, "Copy"), Box::new(Copy))
-                .menu(tr(locale, "Paste"), Box::new(Paste))
-                .menu(tr(locale, "Select All"), Box::new(SelectAll))
-        }
     }
 
     fn save_from_bar(&mut self, cx: &mut Context<Self>) {

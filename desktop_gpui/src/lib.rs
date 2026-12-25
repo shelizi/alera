@@ -27,9 +27,9 @@ pub mod mobile_pairing;
 pub mod skill_install;
 pub mod github_star;
 pub mod editor;
+pub mod editor_occurrences;
 pub mod editor_search;
 pub mod editor_session;
-pub mod editor_text_encoding;
 pub mod editor_syntax_theme;
 pub mod editor_tabs;
 pub mod editor_text_runs;
@@ -70,10 +70,16 @@ pub mod history_sync_bridge;
 pub mod host_tab_pins;
 pub mod local_agent_detection;
 pub mod managed_choice_discovery;
-pub mod markdown_preview;
 pub mod mcp_ui_bridge;
 pub mod mcp_workspace_creation;
 pub mod model;
+pub mod text_encoding;
+#[cfg(feature = "native-ui")]
+pub mod markdown_graphics;
+pub mod markdown_references;
+pub mod markdown_rich_text;
+#[cfg(all(windows, feature = "native-ui"))]
+pub mod native_rich_clipboard;
 #[cfg(windows)]
 pub mod native_file_clipboard;
 pub mod native_i18n;
@@ -114,6 +120,7 @@ pub mod runtime_host_status;
 pub mod session;
 pub mod settings_menu_catalog;
 pub mod sidebar_manual_order;
+pub mod sidebar_tab_order;
 pub mod syntax_highlighting;
 pub mod terminal;
 pub mod terminal_bootstrap;
@@ -129,6 +136,7 @@ pub mod visible_line_hit;
 pub mod visual_tokens;
 pub mod vt_screen;
 pub mod ghostty_backend_policy;
+pub mod terminal_driver_presence;
 pub mod terminal_engine_preference;
 #[cfg(feature = "ghostty-vt-experiment")]
 pub mod ghostty_vt;

@@ -458,11 +458,11 @@ class _WorkbenchSidebarRowBuilder(
       () =>
           agentRunCache?.project(
             workspaceId: workspaceId,
-            tabs: state.tabsFor(workspaceId),
+            tabs: state.tabsInStripOrder(workspaceId),
             agentStatuses: agentStatuses,
           ) ??
           visibleWorkspaceAgentRuns(
-            tabs: state.tabsFor(workspaceId),
+            tabs: state.tabsInStripOrder(workspaceId),
             agentStatuses: agentStatuses,
           ),
     );

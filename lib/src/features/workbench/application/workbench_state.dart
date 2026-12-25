@@ -134,6 +134,30 @@ class const WorkbenchState({
     ];
   }
 
+  /// Every tab in the order the tab strips show them: panes from first to
+  /// last, pinned tabs leading each pane. Tabs no pane holds yet go last.
+  List<WorkspaceTabRecord> tabsInStripOrder(String workspaceId) {
+    final tabs = tabsFor(workspaceId);
+    final layout = layoutFor(workspaceId);
+    if (layout == null || tabs.length < 2) {
+      return tabs;
+    }
+    final remaining = <String, WorkspaceTabRecord>{
+      for (final tab in tabs) tab.id: tab,
+    };
+    final ordered = <WorkspaceTabRecord>[];
+    for (final groupId in layout.root.leafGroupIds()) {
+      final paneTabs = <WorkspaceTabRecord>[
+        for (final tabId in layout.groups[groupId]?.tabIds ?? const <String>[])
+          ?remaining.remove(tabId),
+      ];
+      ordered
+        ..addAll(paneTabs.where((tab) => tab.isPinned))
+        ..addAll(paneTabs.where((tab) => !tab.isPinned));
+    }
+    return ordered..addAll(remaining.values);
+  }
+
   bool hasSearchQuery() => searchQuery.trim().isNotEmpty;
 
   bool workspaceMatches(Workspace workspace) {
