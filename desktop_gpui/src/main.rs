@@ -52,6 +52,10 @@ mod native_host_title_ui;
 mod native_external_terminal_ui;
 mod native_detached_terminal_ui;
 mod native_terminal_grid_ui;
+mod native_terminal_create_queue_ui;
+mod native_workspace_unsaved_files_ui;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+mod native_workspace_switch_smoke;
 mod native_detached_editor_ui;
 mod native_mcp_editor_ui;
 mod native_popup_ui;
@@ -1514,6 +1518,8 @@ struct Workbench {
     terminal_create_journal: Option<PendingHostCreate>,
     terminal_create_inventory_verified: bool,
     terminal_create_pane: Option<PendingTerminalPane>,
+    queued_terminal_creates: VecDeque<native_terminal_create_queue_ui::QueuedTerminalCreate>,
+    unsaved_workspace_files: native_workspace_unsaved_files_ui::UnsavedWorkspaceFiles,
     terminal_layout_restore: Option<TerminalLayout>,
     terminal_restore_loading: bool,
     terminal_list_loading: bool,
@@ -6363,9 +6369,9 @@ impl Workbench {
     }
 
     fn submit_worktree_creation(&mut self, dialog: Option<gpui::AnyWindowHandle>, cx: &mut Context<Self>) {
-        if self.worktree_busy || self.mcp_workspace_create_busy || self.editor_dirty(cx) {
+        if self.worktree_busy || self.mcp_workspace_create_busy {
             self.model
-                .set_status("Save editor changes and finish other worktree operations first");
+                .set_status("Finish other worktree operations first");
             cx.notify();
             return;
         }
@@ -6560,15 +6566,6 @@ impl Workbench {
             cx.notify();
             return;
         }
-        for pane in [PaneSlot::Primary, PaneSlot::Secondary] {
-            if let Some(editor) = self.editor_for_pane(pane) {
-                if let Err(status) = editor.read(cx).switch_allowed(cx) {
-                    self.model.set_status(status);
-                    cx.notify();
-                    return;
-                }
-            }
-        }
         let canonical = match dunce::canonicalize(&root) {
             Ok(root) => root,
             Err(error) => {
@@ -6591,6 +6588,14 @@ impl Workbench {
             cx.notify();
             return;
         }
+        let unsaved_files = match self.keep_unsaved_editors(cx) {
+            Ok(files) => files,
+            Err(error) => {
+                self.model.set_status(error);
+                cx.notify();
+                return;
+            }
+        };
         let keep_saved_preview = self.startup_preview_restore_pending;
         let result = if let Some(store) = &self.session_store {
             if keep_saved_preview {
@@ -6621,7 +6626,13 @@ impl Workbench {
         // navigation into the old workspace. A navigation-triggered switch
         // requeues its exact verified target after the switch succeeds.
         self.agent_navigation.cancel();
+        self.settle_terminal_creates_before_switch();
         let previous = self.model.root().to_path_buf();
+        if !unsaved_files.is_empty() {
+            let kept = self.unsaved_workspace_files.entry(previous.clone()).or_default();
+            kept.retain(|path| !unsaved_files.contains(path));
+            kept.extend(unsaved_files);
+        }
         let history = match forward {
             Some(true) => {
                 self.sidebar_forward.pop_back();
@@ -6731,7 +6742,14 @@ impl Workbench {
         self.editor_active_layout_snapshot = None;
         self.restore_scratch_tabs(cx);
         self.load_mixed_pane_layout(cx);
+        let unopened_files = self.reopen_unsaved_files(cx);
         self.restore_file_tabs_from_pane_layout(cx);
+        if unopened_files > 0 {
+            self.model.set_error_status(tr(
+                self.settings_menu_locale,
+                "Could not reopen {count} unsaved files. Their recovery drafts were kept.",
+            ).replace("{count}", &unopened_files.to_string()));
+        }
         self.quick_open = None;
         self.file_index = warm_index;
         self.file_index_loading = false;
@@ -6860,6 +6878,10 @@ impl Workbench {
         self.mcp_host_workspaces_request = self.mcp_host_workspaces_request.wrapping_add(1);
         self.execution_plans.close();
         self.workspace_generation = self.workspace_generation.wrapping_add(1);
+        // Editors restored above were observed under the retired generation.
+        for editor in self.all_editor_owners() {
+            self.observe_native_editor(&editor, cx);
+        }
         self.git_reading_reopen.clear();
         self.project_settings_request = self.project_settings_request.wrapping_add(1);
         self.project_settings_mutation_request =
@@ -7553,8 +7575,7 @@ impl Workbench {
             || self.worktree_busy
             || self.git_action_busy
             || self.agent_launch_busy
-            || self.terminal_create_flow.is_creating()
-            || self.editor_dirty(cx);
+            || self.terminal_create_flow.is_creating();
         let Some(bridge) = self.runtime_bridge.clone() else {
             if let Some(mcp) = self.mcp_ui_bridge.as_mut() {
                 let _ = mcp.complete(&command.request_id, false, None, Some("ui_not_ready"));
@@ -7591,8 +7612,8 @@ impl Workbench {
                 view.mcp_workspace_create_busy = false;
                 match result {
                     Ok(created) => {
-                        // This can fail when the user edited a buffer during
-                        // creation: never discard it, never report success.
+                        // The switch can still be refused, so never report
+                        // success from the creation alone.
                         view.switch_workspace(created.path.clone(), cx);
                         let visible = view.model.root() == created.path;
                         if visible {
@@ -8230,6 +8251,9 @@ impl Workbench {
             return;
         }
         if self.terminal_create_flow.is_active() {
+            if self.queue_terminal_create(&target, agent_id.as_deref(), cx) {
+                return;
+            }
             self.terminals.status =
                 "A Host terminal request is pending; confirm, retry its listing, or cancel first"
                     .into();
@@ -8524,6 +8548,7 @@ impl Workbench {
                     view.refresh_terminals(cx);
                     return;
                 }
+                let host_offline = matches!(&result, Err(error) if error.kind() == std::io::ErrorKind::NotConnected);
                 match result {
                     Ok(sessions) => {
                         let was_disconnected = view.terminals.session_list_is_stale()
@@ -8730,6 +8755,7 @@ impl Workbench {
                         };
                     }
                 }
+                view.drain_queued_terminal_creates(host_offline, cx);
                 cx.notify();
             })
             .ok();
@@ -10402,21 +10428,9 @@ impl Workbench {
                 continue;
             }
             let path = root.join(relative);
-            if let Some(editor) = self.editor.clone() {
-                if editor
-                    .update(cx, |editor, cx| editor.open_in_place(&root, &path, cx))
-                    .is_ok()
-                {
-                    restored += 1;
-                    restored_files.push(path);
-                }
-            } else {
-                let mut tabs = EditorTabs::new(self.draft_store());
-                if tabs.open_file(&root, &path).is_ok() {
-                    self.install_editor(tabs, cx);
-                    restored += 1;
-                    restored_files.push(path);
-                }
+            if self.open_restored_file(&root, &path, cx).is_ok() {
+                restored += 1;
+                restored_files.push(path);
             }
         }
         // A file restored into a real editor buffer is owned by that tab;
@@ -12961,6 +12975,7 @@ impl Workbench {
                         }
                         TerminalCreateTick::None => {}
                     }
+                    view.drain_queued_terminal_creates(false, cx);
                     if alera_gpui_desktop::terminal::agent_presence_refresh_due(
                         view.terminal_tick,
                         &view.terminals.sessions,
@@ -16677,6 +16692,8 @@ fn main() {
                             terminal_create_journal: None,
                             terminal_create_inventory_verified: false,
                             terminal_create_pane: None,
+                            queued_terminal_creates: VecDeque::new(),
+                            unsaved_workspace_files: HashMap::new(),
                             terminal_layout_restore: None,
                             terminal_restore_loading: false,
                             terminal_list_loading: false,

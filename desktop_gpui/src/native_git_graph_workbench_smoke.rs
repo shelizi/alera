@@ -2007,6 +2007,11 @@ impl Scenario {
             if self.step >= if workspace_suite { 12 } else { 14 } { fixture.verify_untouched()?; return Ok(true); }
             return Ok(false);
         }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("workspace-switch") {
+            crate::native_workspace_switch_smoke::run(&fixture.root, entity, cx)?;
+            fixture.verify_untouched()?;
+            return Ok(true);
+        }
         if self.external_editor_settings_suite {
             match crate::native_external_editor_ui::smoke::advance(self.step,entity,window,cx) {
                 Ok(true)=>{self.step+=1;self.waited=0;}

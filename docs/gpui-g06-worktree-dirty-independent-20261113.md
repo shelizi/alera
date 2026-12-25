@@ -14,7 +14,7 @@
 
 1. **Git Graph 從指定 Commit 建立獨立 Worktree**：這個動作只在另一個 managed 目錄 checkout 新分支，原 `run_git_action` 卻因目前 Native Editor 任一未存資料而拒絕。將 `GitUiAction::CreateWorktreeAtCommit` 加到「不影響目前 Workspace／Editor」分類，允許目前 Editor 有草稿時建立；建立成功只刷新 Worktree 清單，仍要使用者自行切換。
 2. **清理另一個乾淨 Worktree**：`remove_worktree` 原本在二次確認後，仍用目前 Primary Editor 的 `switch_allowed()` 阻擋刪除；這既會阻止安全清理與目前 Editor 無關的 checkout，也漏考慮其他 Pane 一致性。現在改成以**欲移除目標是否為目前 Workspace**作 UI 判斷，底層 `WorktreeManager::preflight_remove` 再真正檢查目標 Git 狀態與受管身分；不需清空目前不相關的 Editor 草稿。
-3. **保留需要切換 Workspace 的建立模式限制**：Project panel 的 Create Worktree 會自動 `switch_workspace` 到新目標，仍要求目前 Editor 儲存；Merge、Branch Switch、Stash／當前 Pull 的 Dirty Editor 防護不放寬。
+3. **保留需要切換 Workspace 的建立模式限制**：Project panel 的 Create Worktree 會自動 `switch_workspace` 到新目標，2026-12-25 起不再要求目前 Editor 儲存，未儲存內容會寫入復原草稿並在切回時重新開啟；Merge、Branch Switch、Stash／當前 Pull 的 Dirty Editor 防護不放寬。
 
 ## TDD 與隔離真 Worktree 證據
 

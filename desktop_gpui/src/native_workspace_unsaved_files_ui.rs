@@ -1,0 +1,54 @@
+//! Unsaved editor buffers across workspace switches.
+//!
+//! Like Classic, switching never asks to save first. Recovery drafts hold the
+//! text while another workspace is shown, and returning reopens those files.
+use super::*;
+
+/// Files with unsaved edits, by the workspace they were left in. The saved tab
+/// layout may miss one that was opened before that layout finished restoring.
+pub(super) type UnsavedWorkspaceFiles = HashMap<PathBuf, Vec<PathBuf>>;
+
+impl Workbench {
+    /// Write every unsaved buffer to its recovery draft. Any failure must stop
+    /// the switch, because the in-memory text is dropped afterwards.
+    pub(super) fn keep_unsaved_editors(&self, cx: &App) -> Result<Vec<PathBuf>, String> {
+        let mut files = Vec::new();
+        for editor in self.all_editor_owners() {
+            files.extend(editor.read(cx).keep_unsaved_for_switch(cx)?);
+        }
+        Ok(files)
+    }
+
+    pub(super) fn open_restored_file(
+        &mut self,
+        root: &Path,
+        path: &Path,
+        cx: &mut Context<Self>,
+    ) -> std::io::Result<()> {
+        if let Some(editor) = self.editor.clone() {
+            return editor.update(cx, |editor, cx| editor.open_in_place(root, path, cx)).map(drop);
+        }
+        let mut tabs = EditorTabs::new(self.draft_store());
+        tabs.open_file(root, path)?;
+        self.install_editor(tabs, cx);
+        Ok(())
+    }
+
+    /// Reopen before the saved layout so unsaved files win the tab limit.
+    /// A file that cannot open keeps its draft and is tried again next time.
+    pub(super) fn reopen_unsaved_files(&mut self, cx: &mut Context<Self>) -> usize {
+        let root = self.model.root().to_path_buf();
+        let mut failed = Vec::new();
+        for path in self.unsaved_workspace_files.remove(&root).unwrap_or_default() {
+            match self.open_restored_file(&root, &path, cx) {
+                Ok(()) => { self.model.release_path(&path); }
+                Err(_) => failed.push(path),
+            }
+        }
+        let count = failed.len();
+        if count > 0 {
+            self.unsaved_workspace_files.insert(root, failed);
+        }
+        count
+    }
+}

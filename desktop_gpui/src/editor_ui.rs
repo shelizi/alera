@@ -434,6 +434,12 @@ impl NativeEditor {
     }
 
     #[cfg(feature = "kit-interaction-smoke")]
+    pub fn smoke_type(&mut self, text: &str, cx: &mut Context<Self>) {
+        let result = self.doc_mut().replace(None, text);
+        self.edit_result(result, cx);
+    }
+
+    #[cfg(feature = "kit-interaction-smoke")]
     pub fn smoke_scroll_to_row(&mut self, row: usize, cx: &mut Context<Self>) {
         if let Some(kit) = self.kit_editor.as_ref() {
             kit.state.update(cx, |state, cx| {
@@ -1304,9 +1310,10 @@ impl NativeEditor {
         cx.notify();
     }
 
-    pub fn switch_allowed(&self, cx: &App) -> Result<(), &'static str> {
-        if self.kit_has_pending_input(cx) { return Err("Finish IME composition before switching workspace"); }
-        self.tabs.can_switch_workspace()
+    /// Write unsaved text to recovery drafts so this editor can be dropped.
+    pub fn keep_unsaved_for_switch(&self, cx: &App) -> Result<Vec<PathBuf>, String> {
+        if self.kit_has_pending_input(cx) { return Err("Finish IME composition before switching workspace".into()); }
+        self.tabs.keep_unsaved_for_switch()
     }
 
     fn doc(&self) -> &EditorDocument {
