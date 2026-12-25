@@ -85,6 +85,10 @@ abstract final class const AleraIcons._() {
   static const IconData archive = LucideIcons.archive;
   static const IconData unarchive = LucideIcons.archiveRestore;
 
+  /// Sidebar group for worktrees that are not the open workspace and have no
+  /// terminal. Distinct from [archive], which is the long-idle section.
+  static const IconData inactive = LucideIcons.circleDashed;
+
   // Workspace graph
   static const IconData host = LucideIcons.server;
   static const IconData tag = LucideIcons.tag;

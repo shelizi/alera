@@ -8,6 +8,7 @@ const Map<String, String> _japaneseParity2 = <String, String>{
   "Never Ask": "常に確認しない",
   "No NetBird IP": "NetBird の IP がありません",
   "No Tailnet IP": "Tailnet の IP がありません",
+  "Not Active": "非アクティブ",
   "Not Connected": "未接続",
   "Not Detected": "検出されていません",
   "Not Now": "後で",

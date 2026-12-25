@@ -298,7 +298,7 @@ void main() {
 
   group('collapsible sections', () {
     test(
-      'group by none adds a collapsible all section after the pinned copies',
+      'group by none puts idle workspaces in Not Active after pinned copies',
       () {
         final prefs = WorkbenchViewPrefs.defaults.copyWith(groupBy: .none);
         final rows = buildSidebarRows(_state(prefs: prefs));
@@ -307,21 +307,21 @@ void main() {
         expect(pinnedHeader.workspaceCount, 1);
         expect(pinnedHeader.collapsed, isFalse);
 
-        final allHeader = rows.whereType<WorkbenchAllHeaderRow>().single;
-        expect(allHeader.workspaceCount, 3);
-        expect(allHeader.collapsed, isFalse);
+        expect(rows.whereType<WorkbenchAllHeaderRow>(), isEmpty);
+        final inactive = rows.whereType<WorkbenchInactiveHeaderRow>().single;
+        expect(inactive.workspaceCount, 3);
 
         final pinnedIndex = rows.indexOf(pinnedHeader);
-        final allIndex = rows.indexOf(allHeader);
+        final inactiveIndex = rows.indexOf(inactive);
         final copies = rows
-            .sublist(pinnedIndex + 1, allIndex)
+            .sublist(pinnedIndex + 1, inactiveIndex)
             .whereType<WorkbenchWorkspaceRow>()
             .toList();
         expect(copies, hasLength(1));
         expect(copies.single.isPinnedCopy, isTrue);
 
         final regular = rows
-            .sublist(allIndex + 1)
+            .sublist(inactiveIndex + 1)
             .whereType<WorkbenchWorkspaceRow>()
             .toList();
         expect(regular, hasLength(3));
@@ -329,7 +329,7 @@ void main() {
       },
     );
 
-    test('flat list can exclude pinned workspaces from All', () {
+    test('flat list can exclude pinned workspaces from Not Active', () {
       final prefs = WorkbenchViewPrefs.defaults.copyWith(
         groupBy: .none,
         showPinnedWorkspacesBelow: false,
@@ -340,7 +340,11 @@ void main() {
         rows.whereType<WorkbenchPinnedHeaderRow>().single.workspaceCount,
         1,
       );
-      expect(rows.whereType<WorkbenchAllHeaderRow>().single.workspaceCount, 2);
+      expect(rows.whereType<WorkbenchAllHeaderRow>(), isEmpty);
+      expect(
+        rows.whereType<WorkbenchInactiveHeaderRow>().single.workspaceCount,
+        2,
+      );
       final entries = rows.whereType<WorkbenchWorkspaceRow>().toList();
       expect(
         entries.where((row) => row.workspace.id == 'feature'),
@@ -390,30 +394,31 @@ void main() {
         rows.whereType<WorkbenchPinnedHeaderRow>().single.collapsed,
         isTrue,
       );
-      expect(rows.whereType<WorkbenchAllHeaderRow>(), hasLength(1));
+      expect(rows.whereType<WorkbenchAllHeaderRow>(), isEmpty);
+      expect(rows.whereType<WorkbenchInactiveHeaderRow>(), hasLength(1));
       final workspaces = rows.whereType<WorkbenchWorkspaceRow>().toList();
       expect(workspaces, hasLength(3));
       expect(workspaces.every((row) => !row.isPinnedCopy), isTrue);
     });
 
-    test(
-      'collapsed all section keeps pinned copies and drops the flat list',
-      () {
-        final prefs = WorkbenchViewPrefs.defaults.copyWith(
-          groupBy: .none,
-          allSectionCollapsed: true,
-        );
-        final rows = buildSidebarRows(_state(prefs: prefs));
+    test('collapsed All is absent when every regular workspace is idle', () {
+      final prefs = WorkbenchViewPrefs.defaults.copyWith(
+        groupBy: .none,
+        allSectionCollapsed: true,
+      );
+      final rows = buildSidebarRows(_state(prefs: prefs));
 
-        expect(
-          rows.whereType<WorkbenchAllHeaderRow>().single.collapsed,
-          isTrue,
-        );
-        final workspaces = rows.whereType<WorkbenchWorkspaceRow>().toList();
-        expect(workspaces, hasLength(1));
-        expect(workspaces.single.isPinnedCopy, isTrue);
-      },
-    );
+      expect(rows.whereType<WorkbenchAllHeaderRow>(), isEmpty);
+      expect(
+        rows.whereType<WorkbenchInactiveHeaderRow>().single.workspaceCount,
+        3,
+      );
+      final copies = rows
+          .whereType<WorkbenchWorkspaceRow>()
+          .where((row) => row.isPinnedCopy)
+          .toList();
+      expect(copies, hasLength(1));
+    });
 
     test(
       'group by project has no all section but still collapses pinned copies',

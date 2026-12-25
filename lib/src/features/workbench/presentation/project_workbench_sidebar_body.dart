@@ -238,12 +238,30 @@ class const _SidebarBody({
         onToggle: commands.toggleAllSectionCollapsed,
       );
     }
+    if (row is WorkbenchInactiveHeaderRow) {
+      return Padding(
+        padding: EdgeInsets.only(left: AleraTokens.space12 * row.indent),
+        child: _SidebarSectionTile(
+          leadingIcon: AleraIcons.inactive,
+          label: context.tr('Not Active'),
+          count: row.workspaceCount,
+          expanded: !archivedSidebarSectionIsCollapsed(
+            row.key,
+            layout.collapsedArchivedKeys,
+          ),
+          showTopDivider: row.indent == 0 && layout.previousIsWorkspace(index),
+          onToggle: () => ref
+              .read(workbenchArchivedSectionsCollapseProvider.notifier)
+              .toggle(row.key),
+        ),
+      );
+    }
     if (row is WorkbenchArchivedHeaderRow) {
       return Padding(
         padding: EdgeInsets.only(left: AleraTokens.space12 * row.indent),
         child: _SidebarSectionTile(
           leadingIcon: AleraIcons.archive,
-          label: 'Archived',
+          label: context.tr('Archived'),
           count: row.workspaceCount,
           expanded: !archivedSidebarSectionIsCollapsed(
             row.key,

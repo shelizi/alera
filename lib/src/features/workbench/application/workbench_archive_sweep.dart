@@ -15,7 +15,7 @@ part 'workbench_archive_sweep.g.dart';
 
 const Duration workbenchArchiveSweepInterval = Duration(hours: 1);
 
-/// Session-local *expanded* Archived group keys (empty means collapsed).
+/// Session-local expanded Not Active and Archived group keys.
 /// Kept under the historical provider name for compatibility, and out of
 /// [WorkbenchViewPrefs] so it never persists or syncs to other clients.
 @Riverpod(keepAlive: true)
