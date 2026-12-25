@@ -16,10 +16,13 @@ use super::terminal_startup_commands::{tab_agent_type, user_agent_recovery_allow
 mod grok_route;
 #[path = "grok_native_terminal_source.rs"]
 mod grok_source;
+#[path = "native_conversation_path.rs"]
+mod native_conversation_path;
 use grok_route::grok_terminal_route;
 pub(super) use grok_route::grok_terminal_route_for_tab;
 use grok_source::verify_grok;
 pub(super) use grok_source::{grok_hook_id, grok_terminal_hook_checkpoint};
+use native_conversation_path::{canonical_path, plain_path};
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -116,7 +119,7 @@ fn grok_home(values: &BTreeMap<String, String>) -> Option<PathBuf> {
 }
 
 fn local_path(path: &Path) -> bool {
-    let path = dunce::simplified(path);
+    let path = plain_path(path);
     path.is_absolute()
         && !path.to_string_lossy().starts_with(r"\\")
         && !path.to_string_lossy().starts_with("//")
@@ -303,11 +306,9 @@ fn verify_agy(root: &Path, native_id: &str, transcript: &str) -> Option<()> {
         .join(".system_generated")
         .join("logs")
         .join("transcript.jsonl");
-    let canonical = dunce::canonicalize(&expected).ok()?;
-    (canonical == expected
-        && canonical == dunce::simplified(Path::new(transcript))
-        && canonical.is_file())
-    .then_some(())
+    let canonical = canonical_path(&expected).ok()?;
+    (canonical == expected && canonical == plain_path(Path::new(transcript)) && canonical.is_file())
+        .then_some(())
 }
 
 pub(super) fn pin_native_grok_environment(
