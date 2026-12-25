@@ -66,6 +66,7 @@ mod native_project_sidebar_ui;
 mod native_project_sidebar_modal_ui;
 mod native_sidebar_agent_icons;
 mod native_spinner;
+mod native_sidebar_tab_order_ui;
 mod native_sidebar_view_options;
 mod native_review_links;
 mod native_settings_catalog_ui;
@@ -1255,6 +1256,7 @@ struct Workbench {
     host_pins_error: Option<String>,
     mixed_panes: WorkbenchPaneLayout,
     mixed_layout_restore: Option<SavedWorkbenchLayoutV1>,
+    sidebar_tab_orders: native_sidebar_tab_order_ui::SidebarTabOrders,
     /// Guard deferred file-backed Editor hydration against early Host layout reconciliation.
     startup_editor_restore_pending: bool,
     /// The saved read-only preview is still being read off the UI thread.
@@ -6618,6 +6620,7 @@ impl Workbench {
         // credentials. Other workspaces never inherit this local layout.
         self.save_mixed_pane_layout(cx);
         self.save_terminal_layout();
+        self.remember_departing_tab_order();
         self.startup_editor_restore_pending = false;
         // Explicit workspace switches retire any queued or already-deferred
         // navigation into the old workspace. A navigation-triggered switch
@@ -7052,9 +7055,18 @@ impl Workbench {
         self.mcp_host_workspaces_request = self.mcp_host_workspaces_request.wrapping_add(1);
         let request = self.mcp_host_workspaces_request;
         let generation = self.workspace_generation;
+        let store = self.session_store.clone();
+        let known_orders = self.sidebar_tab_orders.known_ids();
         cx.spawn(async move |view, cx| {
             let result = cx
-                .background_spawn(async move { bridge.list_registered_workspaces() })
+                .background_spawn(async move {
+                    bridge.list_registered_workspaces().map(|workspaces| {
+                        let orders = store.map(|store| {
+                            native_sidebar_tab_order_ui::load_saved_tab_orders(&store, &workspaces, &known_orders)
+                        });
+                        (workspaces, orders.unwrap_or_default())
+                    })
+                })
                 .await;
             view.update(cx, |view, cx| {
                 if view.workspace_generation != generation
@@ -7064,7 +7076,8 @@ impl Workbench {
                 }
                 view.mcp_host_workspaces_loading = false;
                 match result {
-                    Ok(workspaces) => {
+                    Ok((workspaces, orders)) => {
+                        view.sidebar_tab_orders.add_saved(orders);
                         view.mcp_host_workspaces = workspaces;
                         view.reconcile_current_workspace_sessions(cx);
                     },
@@ -8891,6 +8904,7 @@ impl Workbench {
         let Ok(workspace) = select_registered_host_workspace(self.model.root(), &self.mcp_host_workspaces) else {
             return;
         };
+        self.sidebar_tab_orders.set_current(&workspace);
         if self.terminals.reconcile_workspace_sessions(&workspace) {
             self.sync_mixed_tabs(cx);
             self.save_terminal_layout();
@@ -10174,10 +10188,9 @@ impl Workbench {
             _ => None,
         };
         let host_keys = |slot: PaneSlot| {
-            self.mixed_panes
-                .tabs_in(slot)
-                .iter()
-                .filter_map(&host_for)
+            self.strip_host_targets(slot)
+                .into_iter()
+                .filter_map(|target| host_for(&WorkbenchTabIdentity::Host(target)))
                 .collect::<Vec<_>>()
         };
         // Independent windows are transient presentation, not a new
@@ -10502,6 +10515,9 @@ impl Workbench {
                 &saved.secondary_hosts,
                 &self.terminals.sessions,
             );
+            self.mixed_panes.restore_host_order(PaneSlot::Primary, &saved.primary_hosts);
+            self.mixed_panes.restore_host_order(PaneSlot::Secondary, &saved.secondary_hosts);
+            self.mixed_tabs.restore_host_order(saved.primary_hosts.iter().chain(&saved.secondary_hosts));
         }
         // Scratch drafts are discovered before file-backed Editors. Reorder
         // both the visible strip and the native Ctrl+Tab sequence only after
@@ -16431,6 +16447,7 @@ fn main() {
                             host_pins_error: None,
                             mixed_panes: WorkbenchPaneLayout::default(),
                             mixed_layout_restore: None,
+                            sidebar_tab_orders: Default::default(),
                             startup_editor_restore_pending: false,
                             startup_preview_restore_pending: false,
                             mixed_layout_read_only: false,

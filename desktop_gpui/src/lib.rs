@@ -114,6 +114,7 @@ pub mod runtime_host_status;
 pub mod session;
 pub mod settings_menu_catalog;
 pub mod sidebar_manual_order;
+pub mod sidebar_tab_order;
 pub mod syntax_highlighting;
 pub mod terminal;
 pub mod terminal_bootstrap;

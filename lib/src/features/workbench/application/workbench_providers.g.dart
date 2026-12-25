@@ -208,7 +208,7 @@ final class WorkbenchSidebarRowsProvider
 }
 
 String _$workbenchSidebarRowsHash() =>
-    r'34a68293fc4a8643a171518694f5b4db37abe4c8';
+    r'cc546fc275fdb81a85d003d248538e270c96d1bf';
 
 /// Rechecks the terminal memory budget when the active workspace changes.
 
