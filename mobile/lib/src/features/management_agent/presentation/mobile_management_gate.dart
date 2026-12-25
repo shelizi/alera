@@ -144,7 +144,10 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
   void _followRooms(MobileRuntimeClient client) {
     if (!identical(_followed, client)) {
       unawaited(_events?.cancel());
+      _events = null;
       _followed = client;
+      // An older Host has no groups to follow.
+      if (!client.runtimeCapabilities.contains(mobileRoomsCapability)) return;
       _events = client.events.listen((event) {
         if (event.name == 'roomsChanged') {
           _roomChanges.add(event.payload['projectId'] as String?);

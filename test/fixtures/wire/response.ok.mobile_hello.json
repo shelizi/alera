@@ -8,6 +8,7 @@
       "mobileManagementAgentV1",
       "mobileManagementAttentionV1",
       "mobileManagementBotsV1",
+      "mobileManagementRoomsV1",
       "configurationSyncV1",
       "relayAuthorizationRenewalV1",
       "runtimeStore",
