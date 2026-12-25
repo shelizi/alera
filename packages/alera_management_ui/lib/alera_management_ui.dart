@@ -745,6 +745,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   @override
   void didUpdateWidget(covariant ManagementAgentPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _rooms?.client = widget.client;
     final target = widget.navigationTarget;
     if (target != null &&
         !identical(target.request, oldWidget.navigationTarget?.request)) {
@@ -3919,6 +3920,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     controller: _rooms!,
     drafts: _memory.roomDrafts,
     canControl: _canControl,
+    canDecide: !_mobile,
     touch: _mobile,
     onOpenRoom: _openRoom,
     onOpenChat: _select,

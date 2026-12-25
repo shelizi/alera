@@ -78,7 +78,7 @@ impl ServerActor {
     pub(super) fn notice_bot_work(&self, bot: &str) {
         self.broadcast_authenticated_local(event("botWorkChanged", json!({"botId":bot})));
         // Its room shows the same news. Without an ID, every room is read again.
-        self.broadcast_authenticated_local(event("roomsChanged", json!({})));
+        self.notice_rooms(json!({}));
         self.look_at_rooms();
         if self.bot_wakes.enabled {
             let _ = self.inbox.send(ServerCommand::BotWakeTick);

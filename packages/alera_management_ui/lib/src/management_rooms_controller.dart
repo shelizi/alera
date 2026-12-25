@@ -8,7 +8,7 @@ import 'package:uuid/uuid.dart';
 /// change, so nothing is polled.
 class ManagementRoomsController extends ChangeNotifier {
   /// [changes] names a project whose group changed, or null when any may have.
-  ManagementRoomsController(this._client, Stream<String?> changes) {
+  ManagementRoomsController(this.client, Stream<String?> changes) {
     _changes = changes.listen((project) {
       _supported = true;
       unawaited(_loadRooms());
@@ -19,7 +19,8 @@ class ManagementRoomsController extends ChangeNotifier {
     unawaited(_loadRooms());
   }
 
-  final ManagementAgentClient _client;
+  /// A phone gets a new one with every connection.
+  ManagementAgentClient client;
   late final StreamSubscription<String?> _changes;
   List<ManagementRoom> _rooms = const [];
   List<ManagementBot> _bots = const [];
@@ -119,7 +120,7 @@ class ManagementRoomsController extends ChangeNotifier {
     try {
       do {
         _roomsAgain = false;
-        final (rooms, bots) = await (_client.rooms(), _client.bots()).wait;
+        final (rooms, bots) = await (client.rooms(), client.bots()).wait;
         _rooms = rooms;
         _bots = bots.bots;
         _notify();
@@ -132,7 +133,7 @@ class ManagementRoomsController extends ChangeNotifier {
     }
   }
 
-  Future<ManagementRoomPage> _page([int? before]) => _client.roomMessages(
+  Future<ManagementRoomPage> _page([int? before]) => client.roomMessages(
     projectId: isLobby ? null : _room,
     workspaceId: _worktree,
     before: before,
@@ -212,7 +213,7 @@ class ManagementRoomsController extends ChangeNotifier {
     if (room == null || last == null || _worktree != null) return;
     if (room.unread == 0 || last.sequence <= room.readSequence) return;
     unawaited(
-      _client
+      client
           .markRoomRead(room.projectId, last.sequence)
           .then<void>((_) {}, onError: (Object _) {}),
     );
@@ -233,7 +234,7 @@ class ManagementRoomsController extends ChangeNotifier {
         : const Uuid().v4();
     _unsent = (id: id, text: text, target: target?.id, replyTo: replyTo);
     return _act(() async {
-      await _client.postRoomMessage(
+      await client.postRoomMessage(
         id: id,
         projectId: _room!,
         workspaceId: _worktree,
@@ -246,23 +247,23 @@ class ManagementRoomsController extends ChangeNotifier {
   }
 
   Future<bool> cancel(ManagementRoomMessage message) => _act(
-    () => _client.cancelRoomMessage(message.id),
+    () => client.cancelRoomMessage(message.id),
     'The message is already on its way.',
   );
   Future<bool> retry(ManagementRoomMessage message) => _act(
-    () => _client.retryRoomMessage(message.id),
+    () => client.retryRoomMessage(message.id),
     'The message could not be sent. The recipient may be gone.',
   );
   Future<bool> setLead(String? bot) => _act(
-    () => _client.setRoomLead(_room!, bot),
+    () => client.setRoomLead(_room!, bot),
     'The Bot could not be changed. Try again.',
   );
   Future<bool> accept(ManagementAssignment item) => _act(
-    () => _client.acceptAssignment(item.id, 'Accepted by the user in Alera.'),
+    () => client.acceptAssignment(item.id, 'Accepted by the user in Alera.'),
     'The result could not be accepted. Its state may have changed.',
   );
   Future<bool> stop(ManagementAssignment item) => _act(
-    () => _client.stopAssignment(item.id),
+    () => client.stopAssignment(item.id),
     'The worker could not be stopped. Open its Terminal to check it.',
   );
 

@@ -17,6 +17,7 @@ class ManagementRoomView extends StatefulWidget {
     required this.controller,
     required this.drafts,
     this.canControl = true,
+    this.canDecide = true,
     this.touch = false,
     this.onOpenRoom,
     this.onOpenChat,
@@ -27,6 +28,9 @@ class ManagementRoomView extends StatefulWidget {
   /// Unsent text by project, kept while the view is closed.
   final Map<String, String> drafts;
   final bool canControl;
+
+  /// Whether results can be accepted and workers stopped from here.
+  final bool canDecide;
   final bool touch;
   final ValueChanged<String>? onOpenRoom;
 
@@ -226,6 +230,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
           ManagementRoomDelivery.answering,
           ManagementRoomDelivery.interrupted,
         }.contains(message.delivery);
+    final decide = control && widget.canDecide && newest;
     final fromBot = message.author == ManagementRoomAuthor.bot;
     return (
       reply:
@@ -249,10 +254,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
               widget.openWorker != null
           ? () => unawaited(_openWorker(worker!))
           : null,
-      accept: control && newest && state == ManagementAssignmentState.reported
+      accept: decide && state == ManagementAssignmentState.reported
           ? () => unawaited(_rooms.accept(worker!))
           : null,
-      stop: control && newest && (state?.active ?? false)
+      stop: decide && (state?.active ?? false)
           ? () => unawaited(_rooms.stop(worker!))
           : null,
       openRoom: _rooms.isLobby && widget.onOpenRoom != null

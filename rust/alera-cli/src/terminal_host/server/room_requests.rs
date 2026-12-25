@@ -1,4 +1,4 @@
-//! What the desktop apps read and write in the group chats of projects.
+//! What the apps read and write in the group chats of projects.
 use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::event;
@@ -90,7 +90,14 @@ pub(super) fn can_be_told(item: &BotAssignment) -> bool {
 
 impl ServerActor {
     pub(super) fn notice_room(&self, project: &str) {
-        self.broadcast_authenticated_local(event("roomsChanged", json!({"projectId":project})));
+        self.notice_rooms(json!({"projectId":project}));
+    }
+
+    /// Without a project, any room may have changed.
+    pub(super) fn notice_rooms(&self, payload: Value) {
+        let changed = event("roomsChanged", payload);
+        self.broadcast_authenticated_local(changed.clone());
+        self.broadcast_authenticated_mobile(changed);
     }
 
     pub(super) async fn handle_room_request(

@@ -61,6 +61,7 @@ class _MobileManagementAgentSheetState
                 platform: ManagementChatPlatform(
                   pickFiles: () => pickMobileChatFiles(context),
                   agentIcon: mobileAgentIcon,
+                  roomChanges: scope.roomChanges,
                 ),
                 onClose: () => Navigator.of(context).pop(),
                 onToggleSize: () => setState(() => _expanded = !_expanded),

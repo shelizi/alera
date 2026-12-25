@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 const mobileManagementCapability = 'mobileManagementAgentV1';
+const mobileRoomsCapability = 'mobileManagementRoomsV1';
 
 /// What pages may ask for, by the access it needs. The Host decides the same
 /// again; a method missing here fails before it leaves the phone.
@@ -21,6 +22,8 @@ const mobileManagementReads = {
   'actionReceipts',
   'events',
   'bots',
+  'rooms',
+  'roomMessages',
   'toolDetail',
 };
 const mobileManagementReviews = {'permission', 'actionDecision'};
@@ -42,6 +45,11 @@ const mobileManagementControls = {
   'uploadAttachment',
   'rewindSession',
   'forkBotSession',
+  'postRoomMessage',
+  'cancelRoomMessage',
+  'retryRoomMessage',
+  'markRoomRead',
+  'setRoomLead',
 };
 
 /// The identity is independent of a WebSocket object; direct reconnects retain
@@ -80,6 +88,10 @@ typedef MobileManagementScope = ({
 
   /// Bound to [connection]. It stops working once that connection is gone.
   ManagementAgentClient client,
+
+  /// Projects whose group changed, and null when any may have. It is null for
+  /// a Host without groups.
+  Stream<String?>? roomChanges,
   bool checking,
 
   /// Explains a missing [access].
@@ -122,6 +134,26 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
   String? _error;
   int _epoch = 0;
   final _disconnectedIdentity = Object();
+  final _roomChanges = StreamController<String?>.broadcast();
+  StreamSubscription<MobileRuntimeEvent>? _events;
+  MobileRuntimeClient? _followed;
+
+  /// The groups outlive a connection, so they follow whichever is authorized.
+  void _followRooms(MobileRuntimeClient client) {
+    if (!identical(_followed, client)) {
+      unawaited(_events?.cancel());
+      _followed = client;
+      _events = client.events.listen((event) {
+        if (event.name == 'roomsChanged') {
+          _roomChanges.add(event.payload['projectId'] as String?);
+        }
+      }, onError: (Object _) {});
+    }
+    // Whatever happened in the meantime was missed.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _roomChanges.add(null);
+    });
+  }
 
   @override
   void initState() {
@@ -232,6 +264,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
           access['canReview'] != (mode == 'review')) {
         throw const FormatException('Invalid management access policy');
       }
+      if (!identical(_authorizedClient, client)) _followRooms(client);
       setState(() {
         _access = access;
         _authorizedClient = client;
@@ -314,6 +347,8 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
   void dispose() {
     _epoch++;
     _timer?.cancel();
+    unawaited(_events?.cancel());
+    unawaited(_roomChanges.close());
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -359,6 +394,11 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
         (type, payload, timeout) =>
             _request(connection, type, payload, timeout),
       ),
+      roomChanges:
+          _followed?.runtimeCapabilities.contains(mobileRoomsCapability) ??
+              false
+          ? _roomChanges.stream
+          : null,
       checking: _checking,
       message: _unsupported
           ? widget.unsupportedMessage

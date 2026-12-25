@@ -266,3 +266,66 @@ async fn a_worker_gets_a_message_when_it_is_free_and_answers_with_its_report() {
     assert_eq!(page["assignments"][0]["state"], "reported");
     assert_eq!(page["assignments"][0]["canBeTold"], true);
 }
+
+#[tokio::test]
+async fn a_phone_writes_only_as_far_as_the_desktop_allows() {
+    use crate::terminal_host::client::ClientHandle;
+    use alera_core::runtime::{ManagementMobileAccess, MobileDevice, MobileDevicePermission};
+    let mut fixture = room().await;
+    let (phone, _) = ClientHandle::test_channels();
+    fixture
+        .actor
+        .clients
+        .insert(3, super::actor_test_harness::mobile_client(phone, "phone"));
+    let store = fixture.actor.runtime_store.clone();
+    store
+        .upsert_mobile_device(MobileDevice {
+            id: "phone".into(),
+            display_name: "Phone".into(),
+            token_hash: "hash".into(),
+            public_key_b64: None,
+            permission: MobileDevicePermission::FullControl,
+            paired_at: Utc::now(),
+            last_seen_at: None,
+            revoked_at: None,
+        })
+        .await
+        .unwrap();
+    for (access, reads, writes) in [
+        (ManagementMobileAccess::Disabled, false, false),
+        (ManagementMobileAccess::ReadOnly, true, false),
+        (ManagementMobileAccess::Control, true, true),
+    ] {
+        let mut stored = store.management_preferences().await.unwrap();
+        stored.preferences.mobile_access = access;
+        store
+            .compare_and_set_management_preferences(stored.revision, stored.preferences)
+            .await
+            .unwrap();
+        for (method, payload, allowed) in [
+            ("rooms", json!({}), reads),
+            ("roomMessages", json!({"projectId":"project"}), reads),
+            (
+                "postRoomMessage",
+                json!({"messageId":id(),"projectId":"project","text":"Hello"}),
+                writes,
+            ),
+            (
+                "markRoomRead",
+                json!({"projectId":"project","sequence":1}),
+                writes,
+            ),
+        ] {
+            let result = fixture
+                .actor
+                .handle_mobile_management_request(
+                    3,
+                    &format!("mobile.management.{method}"),
+                    &payload,
+                )
+                .await;
+            assert_eq!(result.is_ok(), allowed, "{access:?} {method} {result:?}");
+        }
+    }
+    assert_eq!(page(&mut fixture).await["messages"][0]["text"], "Hello");
+}

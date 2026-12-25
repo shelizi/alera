@@ -28,6 +28,20 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             false,
         ),
         "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
+        "rooms" => (&[], false, false),
+        "roomMessages" => (
+            &["projectId", "workspaceId", "beforeSequence", "limit"],
+            false,
+            false,
+        ),
+        "postRoomMessage" => (
+            &["messageId", "projectId", "workspaceId", "text", "replyTo", "target"],
+            false,
+            false,
+        ),
+        "cancelRoomMessage" | "retryRoomMessage" => (&["messageId"], false, false),
+        "markRoomRead" => (&["projectId", "sequence"], false, false),
+        "setRoomLead" => (&["projectId", "botId"], false, false),
         "sessions" => (&["includeArchived"], false, false),
         "sessionStatus" | "startSession" | "flushHistory" => {
             (&["managementSessionId"], true, false)
@@ -155,13 +169,16 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
         "access" => true,
         "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
         | "bots"
+        | "rooms"
+        | "roomMessages"
         | "toolDetail"
         | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
         "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stop"
         | "flushHistory" | "setConfigOption" | "saveBots" | "createBotSession"
         | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "switchAgent"
-        | "rewindSession" | "forkBotSession" | "uploadAttachment" => matches!(mode, Control | Review),
+        | "rewindSession" | "forkBotSession" | "uploadAttachment" | "postRoomMessage"
+        | "cancelRoomMessage" | "retryRoomMessage" | "markRoomRead" | "setRoomLead" => matches!(mode, Control | Review),
         _ => false,
     }
 }
