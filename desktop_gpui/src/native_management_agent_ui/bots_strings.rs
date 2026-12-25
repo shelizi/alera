@@ -169,6 +169,11 @@ pub(in crate::native_management_agent_ui) fn bot_text(locale: UiLocale, source: 
         "The schedule could not be deleted. Try again." => ["無法刪除排程，請再試一次。", "无法删除计划，请重试。", "スケジュールを削除できませんでした。再試行してください。"],
         "The schedule could not be started. It may already be running." => ["無法啟動排程，可能已在執行中。", "无法启动计划，可能已在运行。", "スケジュールを開始できませんでした。すでに実行中の可能性があります。"],
         "The task no longer runs on its own. Its chat stays." => ["任務不再自動執行，對話會保留。", "任务不再自动执行，对话会保留。", "タスクは自動実行されなくなります。チャットは残ります。"],
+        "Active Workers" => ["進行中的 Worker", "进行中的 Worker", "稼働中のワーカー"],
+        "Workers Paused" => ["派工已暫停", "派工已暂停", "ワーカー一時停止中"],
+        "Pause Workers" => ["暫停派工", "暂停派工", "ワーカーを一時停止"],
+        "Resume Workers" => ["繼續派工", "继续派工", "ワーカーを再開"],
+        "The Bot could not be changed. Try again." => ["無法變更 Bot，請再試一次。", "无法更改 Bot，请重试。", "Bot を変更できませんでした。もう一度お試しください。"],
         _ => return tr(locale, source),
     };
     translations[index].to_owned()

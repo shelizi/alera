@@ -17,6 +17,12 @@ pub(super) enum BotChatEvent {
         chat: String,
         prompt: Prompt,
     },
+    /// What the Host answered to a change of the workers of a Bot.
+    WorkChanged(BotWork),
+    OpenWorker {
+        workspace: String,
+        tab: String,
+    },
 }
 impl gpui::EventEmitter<BotChatEvent> for NativeManagementPanel {}
 
@@ -130,6 +136,15 @@ impl Workbench {
         match event {
             BotChatEvent::Open { chat, focus } => self.open_bot_chat(chat, *focus, cx),
             BotChatEvent::Closed(chats) => self.close_bot_chats(chats, cx),
+            BotChatEvent::WorkChanged(work) => {
+                if let Some(dock) = &self.management_panel {
+                    dock.update(cx, |dock, cx| {
+                        dock.take_bot_work(work.clone());
+                        cx.notify();
+                    });
+                }
+            }
+            BotChatEvent::OpenWorker { workspace, tab } => self.open_worker(workspace, tab, cx),
             BotChatEvent::Branched { chat, prompt } => {
                 if let Some(dock) = &self.management_panel {
                     // The Host already lists it under its Bot.
@@ -261,11 +276,13 @@ impl Workbench {
             let open = shown.as_ref() == Some(chat);
             let worktree = dock.read(cx).bot_worktree(chat);
             let bot = dock.read(cx).page_bot_of(chat);
+            let work = dock.read(cx).work_of_chat(chat).cloned();
             page.update(cx, |page, cx| {
                 page.set_page_open(open, cx);
                 page.drag_generation = generation;
                 page.files.source = worktree;
                 page.page_bot = bot;
+                page.follow_work(work, cx);
                 page.set_locale(locale, cx);
             });
         }

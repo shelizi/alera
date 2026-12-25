@@ -1,5 +1,6 @@
 //! App-global native ACP management panel. Host owns all processes and grants.
 use super::*;
+use alera_gpui_desktop::management_bot_work::BotWork;
 use alera_gpui_desktop::management_center::{
     self, ManagementAttention, ManagementCache, ManagementCaches, ManagementHistoryRow,
     ManagementMessage, ManagementScope,
@@ -15,6 +16,7 @@ use std::{
     hash::{Hash, Hasher},
 };
 mod agent_picker;
+mod assignment_cards;
 mod bots;
 use bots::{bot_text, BotWorktreeNavigation, NativeBots};
 mod center_tabs;
@@ -36,6 +38,8 @@ mod chat_host_smoke;
 mod chat_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod chat_states_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod chat_workers_smoke;
 pub(super) use chat_find::{bind_chat_keys, ShowChatFind};
 mod chat_header;
 mod chat_queue;
@@ -97,6 +101,8 @@ struct LocalSession {
     expanded_tools: std::collections::HashSet<String>,
     expanded_tool_groups: std::collections::HashSet<String>,
     chat: chat_sending::ChatState,
+    /// What the cards in the rows were measured with.
+    history_work: Option<std::sync::Arc<BotWork>>,
 }
 impl LocalSession {
     fn dirty_tool(&mut self, key: &str) {
@@ -220,6 +226,8 @@ pub(super) struct NativeManagementPanel {
     model_search: Entity<QuickOpenInput>,
     /// The Bot this page belongs to, as far as the dock knows it.
     page_bot: Option<chat_header::PageBot>,
+    /// The workers of that Bot, which the dock follows for every page.
+    work: Option<std::sync::Arc<BotWork>>,
     /// The message that was just copied.
     copied: Option<String>,
     quick_agent_choices: Option<Vec<String>>,
@@ -494,6 +502,7 @@ impl NativeManagementPanel {
             config_menu: None,
             model_search,
             page_bot: None,
+            work: None,
             copied: None,
             quick_agent_choices: None,
             missing_adapters: Vec::new(),
@@ -651,6 +660,7 @@ impl NativeManagementPanel {
                 expanded_tools: Default::default(),
                 expanded_tool_groups: Default::default(),
                 chat: Default::default(),
+                history_work: None,
             },
         );
     }
@@ -1662,6 +1672,7 @@ impl NativeManagementPanel {
         let content = match row.kind {
             transcript_rows::RowKind::Turn { .. } => 0,
             transcript_rows::RowKind::Changes => local.changes_layout(&row.key, items),
+            transcript_rows::RowKind::Workers => local.workers_layout(items),
             _ => Self::history_message_layout(items, local, markdown),
         };
         history_hash(&(content, row.ends_answer, row.gap.to_bits()))
@@ -1681,12 +1692,21 @@ impl NativeManagementPanel {
             });
             open.then(|| history_hash(thoughts))
         });
+        let work = self.chat_work().cloned();
         let Some(id) = self.selected.as_ref() else {
             return;
         };
         let Some(local) = self.local.get_mut(id) else {
             return;
         };
+        let same = |a: &std::sync::Arc<BotWork>, b| std::sync::Arc::ptr_eq(a, b);
+        if match (&local.history_work, &work) {
+            (Some(shown), Some(known)) => !same(shown, known),
+            (shown, known) => shown.is_some() != known.is_some(),
+        } {
+            local.history_work = work.clone();
+            local.history_revision = None;
+        }
         let cache = self.caches.get(id);
         let header = history_hash(&(
             self.fresh,
@@ -1698,6 +1718,10 @@ impl NativeManagementPanel {
             self.busy,
             self.history_footer_content,
             busy_line,
+            work.as_ref().map(|work| {
+                let ids = work.assignments.iter().map(|item| &item.id);
+                (&work.paused, ids.collect::<Vec<_>>())
+            }),
             local
                 .chat
                 .outgoing
@@ -1722,9 +1746,15 @@ impl NativeManagementPanel {
             });
             local.history_tool_rows.clear();
             local.history_code_rows.clear();
-            let rows = transcript_rows::transcript_rows(&self.messages, live, &|key| {
-                local.chat.open_turns.contains(key)
-            });
+            let rows = transcript_rows::transcript_rows(
+                &self.messages,
+                live,
+                &|key| local.chat.open_turns.contains(key),
+                &|action| {
+                    work.as_ref()
+                        .is_some_and(|work| work.of_action(id, action).is_some())
+                },
+            );
             let mut covered = vec![false; self.messages.len()];
             for row in &rows {
                 for index in row.range.clone().filter(|index| row.covers(*index)) {
@@ -1735,12 +1765,9 @@ impl NativeManagementPanel {
                 let items = &self.messages[row.range.clone()];
                 let index = next.len();
                 let layout = Self::history_row_layout(row, &self.messages, local, &self.markdown);
-                if matches!(
-                    row.kind,
-                    transcript_rows::RowKind::Turn { .. } | transcript_rows::RowKind::Changes
-                ) {
+                if row.kind.is_summary() {
                     // The bar stands for the messages that no row shows.
-                    let bar = row.kind != transcript_rows::RowKind::Changes;
+                    let bar = matches!(row.kind, transcript_rows::RowKind::Turn { .. });
                     next.push(ManagementHistoryRow {
                         key: row.key.clone(),
                         members: row

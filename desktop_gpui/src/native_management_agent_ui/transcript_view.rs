@@ -83,10 +83,12 @@ impl NativeManagementPanel {
             RowKind::Tools => self.tool_run(id, messages, row.live, cx),
             RowKind::Thought => self.thought(messages, local, cx).into_any_element(),
             RowKind::Changes => self.changes_card(local, &row.key, messages, cx),
+            RowKind::Workers => self.worker_cards(id, local, &row.key, messages, cx),
             RowKind::Message => {
                 let message = &messages[0];
                 match message.kind {
                     "You" => self.prompt_bubble(id, message, cx),
+                    "Notice" => self.notice(message, local, cx),
                     "Agent" => self.answer(id, message, row, index, cx),
                     _ => div()
                         .text_xs()
@@ -96,7 +98,7 @@ impl NativeManagementPanel {
                 }
             }
         };
-        let shows = !matches!(row.kind, RowKind::Turn { .. } | RowKind::Changes);
+        let shows = !row.kind.is_summary();
         self.marked(column(content), if shows { messages } else { &[] })
             .pb(px(row.gap))
             .into_any_element()

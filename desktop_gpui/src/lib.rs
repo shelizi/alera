@@ -113,6 +113,7 @@ pub mod management_center;
 pub mod management_bot_chats;
 pub mod management_bot_tabs;
 pub mod management_bot_schedules;
+pub mod management_bot_work;
 pub mod management_bots;
 pub mod management_markdown;
 pub mod runtime_catalog;

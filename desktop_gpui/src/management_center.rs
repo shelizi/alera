@@ -234,8 +234,14 @@ pub struct ManagementMessage {
     /// report it.
     pub elapsed_ms: Option<u64>,
     pub attachments: Vec<ManagementAttachment>,
+    /// The action a status line is about.
+    pub action_id: Option<String>,
 }
 impl ManagementMessage {
+    /// Written by a person, or by Alera to tell a Bot about its workers.
+    pub fn starts_turn(&self) -> bool {
+        matches!(self.kind, "You" | "Notice")
+    }
     /// Generation and cursor of the event it began with.
     pub fn place(&self) -> Option<(&str, u64)> {
         let (generation, cursor) = self.key.split_once(':')?;
@@ -633,7 +639,11 @@ impl ManagementCache {
                         .filter_map(ManagementAttachment::from_value)
                         .collect();
                     (
-                        "You",
+                        if value["origin"] == "wake" {
+                            "Notice"
+                        } else {
+                            "You"
+                        },
                         value["text"].as_str().unwrap_or_default().to_owned(),
                         false,
                     )
@@ -776,6 +786,10 @@ impl ManagementCache {
                         .as_u64()
                         .filter(|_| value["kind"] == "promptFinished"),
                     attachments,
+                    action_id: value["actionId"]
+                        .as_str()
+                        .filter(|_| value["kind"] == "managementActionResult")
+                        .map(str::to_owned),
                 });
             }
             prior_generation = Some(&event.generation);

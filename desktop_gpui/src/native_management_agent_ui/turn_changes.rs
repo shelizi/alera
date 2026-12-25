@@ -103,7 +103,7 @@ impl LocalSession {
         history_hash(&(opened, self.chat.all_changes.contains(row)))
     }
 
-    fn dirty_row(&mut self, key: &str) {
+    pub(super) fn dirty_row(&mut self, key: &str) {
         self.history_dirty
             .extend(self.history_rows.iter().position(|row| row.key == key));
     }
@@ -255,7 +255,7 @@ impl NativeManagementPanel {
             .when(open, |row| row.child(self.file_diffs(local, file)))
     }
 
-    fn selected_local(&mut self) -> Option<&mut LocalSession> {
+    pub(super) fn selected_local(&mut self) -> Option<&mut LocalSession> {
         self.local.get_mut(self.selected.as_ref()?)
     }
 }

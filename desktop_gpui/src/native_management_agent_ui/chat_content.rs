@@ -21,10 +21,12 @@ impl NativeManagementPanel {
         {
             messages = messages.child(self.sending_bubble(id, &outgoing.prompt));
         }
+        messages = messages.children(self.paused_work_line(cx));
         messages = messages.children(self.action_cards(false, cx));
         if let Some(saved) = self.view["recentActionReceipts"].as_array() {
             let recent = saved
                 .iter()
+                .filter(|receipt| !self.has_worker_card(receipt))
                 .filter(|receipt| {
                     receipt["taskStatus"].is_string()
                         || !live["actions"].as_array().is_some_and(|rows| {

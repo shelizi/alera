@@ -60,7 +60,11 @@ impl NativeManagementPanel {
                         .child(bot.purpose.clone()),
                 )
             })
-            .child(self.bot_actions(&bot.id, bot_menu_items(bot), cx));
+            .child(self.bot_actions(
+                &bot.id,
+                bot_menu_items(bot, self.bots.work.get(&bot.id).map(|work| &**work)),
+                cx,
+            ));
         for chat in &bot.session_ids {
             let title = self.bot_chat_title(chat).unwrap_or_else(|| t("New Chat"));
             let is_home = bot.home() == Some(chat.as_str());

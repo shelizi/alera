@@ -30,7 +30,9 @@ impl NativeManagementPanel {
         let enabled = !self.busy && self.scope().as_ref() == Some(&scope);
         if let Some(actions) = self.view["live"]["actions"].as_array() {
             for item in actions.iter().rev() {
-                if (item["status"] == "pendingApproval") != pending {
+                if (item["status"] == "pendingApproval") != pending
+                    || !pending && self.has_worker_card(item)
+                {
                     continue;
                 }
                 let id = field(item, "actionId");

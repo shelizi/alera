@@ -198,7 +198,7 @@ Check the result before you accept it with alera.accept_assignment. Then continu
 - [x] 進行中的派工或可傳送的喚醒阻止 Host 因閒置結束。因上限而停住的喚醒不阻止。
 - [x] 新增工具 `alera.list_assignments`、`alera.get_assignment` 和 `alera.accept_assignment`。Bot 只能存取自己的派工，驗收必須提供 1 到 2,000 字的依據。
 - [x] `alera.propose_agent_message` 的目標是派工中的 worker 時，回傳 `assignmentId`。狀態仍只由 Hook 更新。
-- [x] 新增桌面 RPC：`botWork`、`acceptAssignment`、`stopAssignment` 和 `resumeBotWork`。`stopAssignment` 沿用已驗證身分的中斷流程，不關閉 terminal。
+- [x] 新增桌面 RPC：`botWork`、`acceptAssignment`、`stopAssignment` 和 `setBotWorkPaused`。`stopAssignment` 沿用已驗證身分的中斷流程，不關閉 terminal。
 - [x] 廣播 `botWorkChanged`，只含 Bot ID。宣告能力 `botWorkV1`，不變更協定版本。
 - [x] 手機 RPC 清單不加入新方法，並以測試確認會被拒絕。
 - [x] 更新 `management_bot_instructions.rs`：派工後可以結束回合，Alera 會在有結果時通知，不要反覆讀取 terminal。
@@ -207,26 +207,27 @@ Check the result before you accept it with alera.accept_assignment. Then continu
 
 ### T7：Classic 介面
 
-- [ ] 在 `packages/alera_management` 新增派工模型和 client 方法，未知狀態必須安全顯示。
-- [ ] 在 `packages/alera_management_ui` 新增 `management_assignment_card.dart`，使用既有 token 和元件。
-- [ ] 在 `management_transcript_rows.dart` 新增派工列，像現有的 changes 列一樣放在該回合的回答後面。不能放在工具呼叫的位置，因為回合結束後那裡會被摺疊。
-- [ ] 卡片依 `assignmentId` 原地更新，不隨回報重複出現。
-- [ ] 待核准的 `startWorker` 維持在輸入框上方的現有卡片，決定後才顯示派工列，並避免與動作收據重複。
-- [ ] 動作：**Open Agent**、**Reply**、**Accept**、**Stop**。**View Diff** 只在能精確開啟該 worktree 的既有變更畫面時加入，否則留到階段二。
-- [ ] **Reply** 將文字交給 Bot，不直接寫入 worker。
-- [ ] `origin: wake` 的訊息顯示為可展開的系統事件，不用使用者訊息的樣式，也不進入「上一則訊息」和編輯重送功能。
-- [ ] Bot 列顯示執行中的 worker 數，以及暫停或達到上限的原因和 **Resume**。
-- [ ] 收到 `botWorkChanged` 時更新。連線恢復時重新讀取。
-- [ ] Host 沒有 `botWorkV1` 時隱藏卡片和動作。
-- [ ] 補齊繁體中文、簡體中文、日文和英文文字。
+- [x] 在 `packages/alera_management` 新增派工模型和 client 方法，未知狀態必須安全顯示。
+- [x] 在 `packages/alera_management_ui` 新增 `management_assignment_card.dart`，使用既有 token 和元件。
+- [x] 在 `management_transcript_rows.dart` 新增派工列，像現有的 changes 列一樣放在該回合的回答後面。不能放在工具呼叫的位置，因為回合結束後那裡會被摺疊。
+- [x] 卡片依 `assignmentId` 原地更新，不隨回報重複出現。
+- [x] 待核准的 `startWorker` 維持在輸入框上方的現有卡片，決定後才顯示派工列，並避免與動作收據重複。
+- [x] 動作：**Open Agent**、**Reply**、**Accept**、**Stop**。**View Diff** 只在能精確開啟該 worktree 的既有變更畫面時加入，否則留到階段二。結果：留到階段二。
+- [x] **Reply** 將文字交給 Bot，不直接寫入 worker。
+- [x] `origin: wake` 的訊息顯示為可展開的系統事件，不用使用者訊息的樣式，也不進入「上一則訊息」和編輯重送功能。
+- [x] Bot 列顯示執行中的 worker 數，以及暫停或達到上限的原因和 **Resume**。
+- [x] 收到 `botWorkChanged` 時更新。連線恢復時重新讀取。
+- [x] Host 沒有 `botWorkV1` 時隱藏卡片和動作。
+- [x] 補齊繁體中文、簡體中文、日文和英文文字。
 
 `alera_management_ui.dart` 約 5,000 行，只加入呼叫點，不把卡片實作放進去。
 
 ### T8：GPUI 介面
 
-- [ ] 新增派工模型和 `assignment_cards.rs`，行為與 Classic 相同。派工列加在 `transcript_rows.rs`，同樣放在回答後面。
-- [ ] `management_center.rs` 辨識 `origin: wake`。
-- [ ] 在現有 Host smoke 測試加入派工、回報和重新開啟。
+- [x] 新增派工模型和 `assignment_cards.rs`，行為與 Classic 相同。派工列加在 `transcript_rows.rs`，同樣放在回答後面。
+- [x] `management_center.rs` 辨識 `origin: wake`。
+- [x] 以隱藏視窗測試派工卡片、回報更新、展開和 **Reply**。
+- [ ] 在現有 Host smoke 測試加入派工、回報和重新開啟。這需要已登入的 agent，和 T9 一起執行。
 
 ### T9：真實驗證與文件
 

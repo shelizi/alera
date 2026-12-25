@@ -19,9 +19,44 @@ struct ProjectsBotRow {
     bot: BotProfile,
     selected: bool,
     presence: BotPresence,
+    work: Option<std::sync::Arc<BotWork>>,
     /// Chat ID, title and whether it is the one on screen. Listed for the
     /// selected Bot once it has more than its Home.
     chats: Vec<(String, String, bool)>,
+}
+
+/// How many workers a Bot has, or that it may not start any.
+fn worker_count(work: &BotWork, locale: UiLocale) -> Option<impl IntoElement> {
+    let (active, paused) = (work.active(), work.paused.is_some());
+    let label = if paused {
+        "Workers Paused"
+    } else {
+        "Active Workers"
+    };
+    let (glyph, color) = if paused {
+        (UiIcon::Stop, AGENT_WAITING)
+    } else {
+        (UiIcon::Tool, MUTED)
+    };
+    (paused || active > 0).then(|| {
+        div()
+            .id(gpui::SharedString::from(format!(
+                "projects-bot-workers-{}",
+                work.bot_id
+            )))
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(px(2.))
+            .text_xs()
+            .text_color(rgb(color))
+            .child(icon(glyph, 12., color))
+            .when(active > 0, |count| count.child(active.to_string()))
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(bot_text(locale, label))
+                    .build(window, cx)
+            })
+    })
 }
 
 impl NativeManagementPanel {
@@ -65,6 +100,7 @@ impl NativeManagementPanel {
                 bot: bot.clone(),
                 selected,
                 presence: bot.presence(&self.bots.sessions),
+                work: self.bots.work.get(&bot.id).cloned(),
                 chats: bot
                     .session_ids
                     .iter()
@@ -143,7 +179,7 @@ impl Workbench {
         let empty = snapshot.rows.is_empty();
         for row in snapshot.rows {
             let id = row.bot.id.clone();
-            let menu = bot_menu_items(&row.bot);
+            let menu = bot_menu_items(&row.bot, row.work.as_deref());
             let (open, menu_run) = (run.clone(), run.clone());
             let note = if row.bot.archived {
                 Some("Archived")
@@ -186,6 +222,11 @@ impl Workbench {
                                 .child(t(note)),
                         )
                     })
+                    .children(
+                        row.work
+                            .as_deref()
+                            .and_then(|work| worker_count(work, locale)),
+                    )
                     .when(row.bot.pinned, |item| {
                         item.child(icon(UiIcon::Pin, 12., MUTED))
                     })

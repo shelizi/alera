@@ -5,7 +5,7 @@ use super::{center_tabs::BotChatEvent, chat_sending::turn_active, prompt_queue::
 /// `answer`. None stands for the whole chat.
 fn fork_end<'a>(messages: &'a [ManagementMessage], answer: &str) -> Option<&'a ManagementMessage> {
     let at = messages.iter().position(|message| message.key == answer)?;
-    messages[at..].iter().find(|message| message.kind == "You")
+    messages[at..].iter().find(|message| message.starts_turn())
 }
 
 fn quoted(draft: &str, text: &str) -> String {

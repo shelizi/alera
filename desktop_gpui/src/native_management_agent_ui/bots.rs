@@ -49,6 +49,10 @@ pub(super) struct NativeBots {
     sessions: Vec<BotSession>,
     presence_polling: bool,
     last_presence: Option<Instant>,
+    /// Workers by Bot, as far as the Host records them.
+    work: HashMap<String, std::sync::Arc<BotWork>>,
+    /// An older Host does not answer, and every failure restarts the relay.
+    last_work_failure: Option<Instant>,
     catalog: Option<RuntimeCatalog>,
     schedules: Vec<BotSchedule>,
     /// Counts jobs, so an answer from before one is not used after it.

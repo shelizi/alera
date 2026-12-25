@@ -24,6 +24,7 @@ pub(super) enum BotCommand {
     ClearWorktree(String, String),
     Schedules(String),
     ChangeAgent(String),
+    PauseWorkers(String, bool),
     Sort(BotSort),
     ToggleArchived,
     Refresh,
@@ -31,8 +32,8 @@ pub(super) enum BotCommand {
 
 pub(super) type BotMenuItem = Option<(&'static str, BotCommand)>;
 
-/// `None` separates groups.
-pub(super) fn bot_menu_items(bot: &BotProfile) -> Vec<BotMenuItem> {
+/// `None` separates groups. Without `work` the Host does not record workers.
+pub(super) fn bot_menu_items(bot: &BotProfile, work: Option<&BotWork>) -> Vec<BotMenuItem> {
     let id = || bot.id.clone();
     if bot.archived {
         return vec![
@@ -41,11 +42,24 @@ pub(super) fn bot_menu_items(bot: &BotProfile) -> Vec<BotMenuItem> {
             Some(("Delete Bot", BotCommand::Delete(id()))),
         ];
     }
-    vec![
+    let mut items = vec![
         Some(("New Chat", BotCommand::NewChat(id()))),
         Some(("Bot Details", BotCommand::Details(id()))),
         Some(("Edit Bot", BotCommand::Edit(id()))),
         Some(("Schedules", BotCommand::Schedules(id()))),
+    ];
+    if let Some(work) = work {
+        let paused = work.paused.is_some();
+        items.push(Some((
+            if paused {
+                "Resume Workers"
+            } else {
+                "Pause Workers"
+            },
+            BotCommand::PauseWorkers(id(), !paused),
+        )));
+    }
+    items.extend([
         None,
         Some((
             if bot.pinned { "Unpin Bot" } else { "Pin Bot" },
@@ -56,7 +70,8 @@ pub(super) fn bot_menu_items(bot: &BotProfile) -> Vec<BotMenuItem> {
         None,
         Some(("Archive Bot", BotCommand::Archive(id()))),
         Some(("Delete Bot", BotCommand::Delete(id()))),
-    ]
+    ]);
+    items
 }
 
 pub(super) fn chat_menu_items(bot: &BotProfile, chat: &str) -> Vec<BotMenuItem> {
