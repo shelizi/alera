@@ -27,6 +27,7 @@ export 'package:alera_mobile/src/features/runtime/infra/relay_crypto.dart';
 export 'package:alera_mobile/src/features/workbench/application/deferred_workspace_setup_launcher.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_list_refresh_gate.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_workspace_change_observer.dart';
+export 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_workspace_syntax.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
 export 'package:alera_mobile/src/features/workbench/presentation/agent_identity_icon.dart';
