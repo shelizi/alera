@@ -158,6 +158,9 @@ mod management_bot_requests;
 mod management_branch_requests;
 mod management_action_requests;
 mod bot_worker_dispatch;
+mod bot_worker_tracking;
+#[cfg(test)]
+mod bot_worker_tracking_tests;
 #[cfg(test)]
 mod bot_worker_dispatch_tests;
 mod management_mcp_requests;
@@ -435,6 +438,9 @@ impl ServerActor {
             }
             ServerCommand::ClientLine { id, line } => self.handle_line(id, line).await,
             ServerCommand::BotScheduleTick => self.handle_bot_schedule_tick().await,
+            ServerCommand::BotWorkerStillWaiting(id) => {
+                self.handle_bot_worker_still_waiting(&id, chrono::Utc::now()).await
+            }
             ServerCommand::ManagementAgentFinished => self.schedule_shutdown_if_idle(),
             ServerCommand::AdmittedClientLine {
                 id,

@@ -1,0 +1,233 @@
+use super::bot_worker_dispatch_tests::Fixture;
+use crate::agent_status::AgentHookEvent;
+use crate::terminal_host::session::Session;
+use alera_core::runtime::{
+    BotAssignment, BotAssignmentEvent, BotAssignmentState as State, NewBotAssignment,
+    WorkspaceTabRecord,
+};
+use chrono::{Duration, Utc};
+use serde_json::json;
+
+const WORKER: &str = "assignment";
+
+/// A worker that is already at work in the Terminal `recipient`.
+async fn working(agent: &str) -> Fixture {
+    let mut fixture = Fixture::new(true).await;
+    let session = Session::driver_test_stub("recipient", 80, 24);
+    let now = Utc::now();
+    let store = fixture.actor.runtime_store.clone();
+    store
+        .set_metadata(
+            "settings.agents.agentStatusHooks",
+            r#"{"claude":true,"codex":true,"copilot":true}"#,
+        )
+        .await
+        .unwrap();
+    store
+        .upsert_workspace_tab(WorkspaceTabRecord {
+            id: session.tab_id.clone(),
+            workspace_id: "workspace".into(),
+            kind: "terminal".into(),
+            title: "Worker".into(),
+            created_at: now,
+            updated_at: now,
+            payload: json!({"terminalSessionId":"recipient"}),
+        })
+        .await
+        .unwrap();
+    store
+        .create_bot_assignment(
+            NewBotAssignment {
+                id: WORKER.into(),
+                bot_id: fixture.bot.clone(),
+                chat_id: fixture.chat.clone(),
+                title: None,
+                task: "Fix CI".into(),
+                project_id: "project".into(),
+                workspace_id: "workspace".into(),
+                workspace_instance_id: "workspace-instance".into(),
+                workspace_name: "Main".into(),
+                profile_id: "worker".into(),
+                profile_name: "Worker".into(),
+                agent_type: agent.into(),
+            },
+            now,
+        )
+        .await
+        .unwrap();
+    store
+        .advance_bot_assignment(
+            WORKER,
+            BotAssignmentEvent::Started {
+                tab_id: session.tab_id.clone(),
+                session_id: session.id.clone(),
+                session_instance: session.instance_id(),
+            },
+            now,
+        )
+        .await
+        .unwrap();
+    fixture.actor.sessions.insert("recipient".into(), session);
+    fixture
+}
+
+async fn hook(fixture: &mut Fixture, agent: &str, conversation: &str, name: &str, report: &str) {
+    let mut payload =
+        json!({"hook_event_name":name,"session_id":conversation,"cwd":fixture.dir.path()});
+    if name == "UserPromptSubmit" {
+        payload["prompt"] = json!("Fix CI");
+    }
+    if !report.is_empty() {
+        payload["lastAssistantMessage"] = json!(report);
+    }
+    fixture
+        .actor
+        .handle_agent_hook_event(AgentHookEvent {
+            terminal_session_id: "recipient".into(),
+            workspace_id: "workspace".into(),
+            tab_id: "tab-recipient".into(),
+            agent_type: agent.into(),
+            event_name: Some(name.into()),
+            payload,
+        })
+        .await;
+}
+
+async fn item(fixture: &Fixture) -> BotAssignment {
+    let store = &fixture.actor.runtime_store;
+    store.bot_assignment(WORKER).await.unwrap().unwrap()
+}
+
+async fn wakes(fixture: &Fixture) -> usize {
+    let store = &fixture.actor.runtime_store;
+    store.queued_bot_wakes().await.unwrap().len()
+}
+
+#[tokio::test]
+async fn a_finished_turn_is_reported_once_and_new_work_continues_it() {
+    for agent in ["claude", "codex", "copilot"] {
+        let native = uuid::Uuid::new_v4().to_string();
+        let mut fixture = working(agent).await;
+        hook(&mut fixture, agent, &native, "UserPromptSubmit", "").await;
+        assert_eq!(item(&fixture).await.state, State::Running, "{agent}");
+        hook(&mut fixture, agent, &native, "SubagentStop", "Part").await;
+        assert_eq!(item(&fixture).await.state, State::Running, "{agent}");
+        hook(&mut fixture, agent, &native, "Stop", "All green").await;
+        hook(&mut fixture, agent, &native, "Stop", "All green").await;
+        let reported = item(&fixture).await;
+        assert_eq!(reported.state, State::Reported, "{agent}");
+        assert_eq!(reported.turn_sequence, 1, "{agent}");
+        assert_eq!(reported.report.as_deref(), Some("All green"), "{agent}");
+        assert_eq!(wakes(&fixture).await, 1, "{agent}");
+
+        hook(&mut fixture, agent, &native, "UserPromptSubmit", "").await;
+        assert_eq!(item(&fixture).await.state, State::Running, "{agent}");
+        hook(&mut fixture, agent, &native, "Stop", "").await;
+        assert_eq!(item(&fixture).await.turn_sequence, 2, "{agent}");
+    }
+}
+
+#[tokio::test]
+async fn an_agent_that_is_idle_before_its_task_has_not_reported() {
+    let mut fixture = working("copilot").await;
+    hook(&mut fixture, "copilot", "native", "Stop", "").await;
+    assert_eq!(item(&fixture).await.state, State::Running);
+}
+
+#[tokio::test]
+async fn another_conversation_in_the_terminal_is_not_this_work() {
+    let (first, second) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+    let mut fixture = working("claude").await;
+    hook(
+        &mut fixture,
+        "claude",
+        &first.to_string(),
+        "SessionStart",
+        "",
+    )
+    .await;
+    hook(
+        &mut fixture,
+        "claude",
+        &first.to_string(),
+        "UserPromptSubmit",
+        "",
+    )
+    .await;
+    assert!(item(&fixture).await.conversation_id.is_some());
+    let second = second.to_string();
+    hook(&mut fixture, "claude", &second, "SessionStart", "").await;
+    hook(&mut fixture, "claude", &second, "UserPromptSubmit", "").await;
+    hook(&mut fixture, "claude", &second, "Stop", "Something else").await;
+    let item = item(&fixture).await;
+    assert_eq!((item.state, item.report), (State::Running, None));
+}
+
+#[tokio::test]
+async fn only_a_long_wait_needs_input() {
+    let native = uuid::Uuid::new_v4().to_string();
+    let mut fixture = working("claude").await;
+    hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
+    hook(&mut fixture, "claude", &native, "PermissionRequest", "").await;
+    let since = item(&fixture).await.waiting_since.unwrap();
+    let after = |seconds| since + Duration::seconds(seconds);
+    let actor = &fixture.actor;
+    actor
+        .handle_bot_worker_still_waiting(WORKER, after(58))
+        .await;
+    assert_eq!(item(&fixture).await.state, State::Running);
+
+    hook(&mut fixture, "claude", &native, "PostToolUse", "").await;
+    assert_eq!(item(&fixture).await.waiting_since, None);
+    let actor = &fixture.actor;
+    actor
+        .handle_bot_worker_still_waiting(WORKER, after(61))
+        .await;
+    assert_eq!(item(&fixture).await.state, State::Running);
+
+    hook(&mut fixture, "claude", &native, "PermissionRequest", "").await;
+    let since = item(&fixture).await.waiting_since.unwrap();
+    let actor = &fixture.actor;
+    actor
+        .handle_bot_worker_still_waiting(WORKER, since + Duration::seconds(61))
+        .await;
+    assert_eq!(item(&fixture).await.state, State::NeedsInput);
+    assert_eq!(wakes(&fixture).await, 1);
+    hook(&mut fixture, "claude", &native, "PostToolUse", "").await;
+    assert_eq!(item(&fixture).await.state, State::Running);
+}
+
+#[tokio::test]
+async fn a_closed_terminal_loses_only_work_that_was_not_reported() {
+    for reported in [false, true] {
+        let native = uuid::Uuid::new_v4().to_string();
+        let mut fixture = working("claude").await;
+        hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
+        if reported {
+            hook(&mut fixture, "claude", &native, "Stop", "Done").await;
+        }
+        fixture
+            .actor
+            .handle_session_exit("recipient".into(), 1)
+            .await;
+        let state = item(&fixture).await.state;
+        assert_eq!(
+            state,
+            if reported {
+                State::Reported
+            } else {
+                State::Lost
+            }
+        );
+        assert_eq!(wakes(&fixture).await, 1);
+    }
+}
+
+#[tokio::test]
+async fn an_ended_agent_with_an_open_terminal_is_not_lost() {
+    let native = uuid::Uuid::new_v4().to_string();
+    let mut fixture = working("claude").await;
+    hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
+    hook(&mut fixture, "claude", &native, "SessionEnd", "").await;
+    assert_eq!(item(&fixture).await.state, State::Running);
+}

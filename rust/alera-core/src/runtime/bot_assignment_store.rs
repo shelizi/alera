@@ -424,6 +424,50 @@ impl RuntimeStore {
         find(&mut connection, id).await
     }
 
+    /// The work of one exact Terminal process. A later process may reuse the
+    /// session ID, so the instance has to match as well.
+    pub async fn bot_assignment_of_session(
+        &self,
+        session: &str,
+        instance: u64,
+    ) -> Result<Option<BotAssignment>> {
+        sqlx::query("SELECT * FROM botAssignments WHERE sessionId=? AND sessionInstance=?")
+            .bind(session)
+            .bind(instance as i64)
+            .fetch_optional(self.pool())
+            .await?
+            .as_ref()
+            .map(assignment)
+            .transpose()
+    }
+
+    /// The first conversation stays, because later ones are other work.
+    pub async fn bind_bot_assignment(&self, id: &str, conversation: &str) -> Result<()> {
+        sqlx::query(
+            "UPDATE botAssignments SET conversationId=? WHERE id=? AND conversationId IS NULL",
+        )
+        .bind(conversation)
+        .bind(id)
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
+    /// Since when a running worker waits for an answer. It only needs input
+    /// once that has lasted a while.
+    pub async fn set_bot_assignment_waiting(
+        &self,
+        id: &str,
+        since: Option<DateTime<Utc>>,
+    ) -> Result<()> {
+        sqlx::query("UPDATE botAssignments SET waitingSince=? WHERE id=? AND state='running'")
+            .bind(since.map(format_timestamp))
+            .bind(id)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
     /// Newest first.
     pub async fn bot_assignments(&self, bot: &str) -> Result<Vec<BotAssignment>> {
         sqlx::query("SELECT * FROM botAssignments WHERE botId=? ORDER BY createdAt DESC,id DESC")
