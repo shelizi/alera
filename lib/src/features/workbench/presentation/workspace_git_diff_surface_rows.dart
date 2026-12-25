@@ -319,12 +319,14 @@ class _ReadOnlySideBySideDiffListState
   late final ScrollController _rightHorizontalController;
   late final AutoScrollController _leftVerticalController;
   late final AutoScrollController _rightVerticalController;
+  late final _DiffPlaceMemory _place;
   var _syncingHorizontal = false;
   var _syncingVertical = false;
 
   @override
   void initState() {
     super.initState();
+    _place = _DiffPlaceMemory(widget.scrollStorageKey);
     _leftHorizontalController = ScrollController(keepScrollOffset: false);
     _rightHorizontalController = ScrollController(keepScrollOffset: false);
     _leftVerticalController = AutoScrollController(
@@ -343,6 +345,17 @@ class _ReadOnlySideBySideDiffListState
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _place.loadOnce(context);
+    _place.restore(
+      _leftVerticalController,
+      linked: _rightVerticalController,
+      isMounted: () => mounted,
+    );
+  }
+
+  @override
   void didUpdateWidget(covariant _ReadOnlySideBySideDiffList oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.navigation != widget.navigation) {
@@ -353,18 +366,25 @@ class _ReadOnlySideBySideDiffListState
   }
 
   void _navigateToSelectedChange() {
+    if (!widget.navigation.shouldReveal) return;
     final target = widget.navigation.target;
     if (target == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_leftVerticalController.hasClients) return;
-      unawaited(
-        _leftVerticalController.scrollToIndex(
-          target.row,
-          preferPosition: AutoScrollPosition.begin,
-          duration: const Duration(milliseconds: 80),
-        ),
-      );
-    });
+    _revealDiffRow(
+      isMounted: () => mounted,
+      controller: _leftVerticalController,
+      row: target.row,
+      onPositioned: _place.markPositioned,
+    );
+  }
+
+  @override
+  void deactivate() {
+    _place.save(
+      context,
+      controller: _leftVerticalController,
+      selected: widget.navigation.selected,
+    );
+    super.deactivate();
   }
 
   @override
@@ -579,15 +599,24 @@ class _SingleColumnDiffList extends StatefulWidget {
 
 class _SingleColumnDiffListState extends State<_SingleColumnDiffList> {
   late final AutoScrollController _scrollController;
+  late final _DiffPlaceMemory _place;
 
   @override
   void initState() {
     super.initState();
+    _place = _DiffPlaceMemory(widget.scrollStorageKey);
     _scrollController = AutoScrollController(
       suggestedRowHeight: _readOnlyDiffSourceRowHeight,
       keepScrollOffset: false,
     );
     widget.navigation.addListener(_navigateToSelectedChange);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _place.loadOnce(context);
+    _place.restore(_scrollController, isMounted: () => mounted);
   }
 
   @override
@@ -601,18 +630,25 @@ class _SingleColumnDiffListState extends State<_SingleColumnDiffList> {
   }
 
   void _navigateToSelectedChange() {
+    if (!widget.navigation.shouldReveal) return;
     final target = widget.navigation.target;
     if (target == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      unawaited(
-        _scrollController.scrollToIndex(
-          target.row,
-          preferPosition: AutoScrollPosition.begin,
-          duration: const Duration(milliseconds: 80),
-        ),
-      );
-    });
+    _revealDiffRow(
+      isMounted: () => mounted,
+      controller: _scrollController,
+      row: target.row,
+      onPositioned: _place.markPositioned,
+    );
+  }
+
+  @override
+  void deactivate() {
+    _place.save(
+      context,
+      controller: _scrollController,
+      selected: widget.navigation.selected,
+    );
+    super.deactivate();
   }
 
   @override
@@ -731,10 +767,18 @@ class const _DiffFileList({
     final effectiveWrap = wordWrap && !hasEditableSideBySide;
     final scrollStorageKey =
         '$scrollStorageId:${presentationMode.name}:${contentMode.name}:wrap$effectiveWrap';
+    final restoredSelection = _readDiffViewportMemory(
+      context,
+      scrollStorageKey,
+    )?.selected;
     void registerTargets(_DiffRows rows) {
       final targets = rows.navigationTargets;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        navigation.update(scrollStorageKey, targets);
+        navigation.update(
+          scrollStorageKey,
+          targets,
+          restoredSelection: restoredSelection,
+        );
       });
     }
 
@@ -775,6 +819,7 @@ class const _DiffFileList({
               key: ValueKey<String>(scrollStorageKey),
               navigation: navigation,
               rows: rows,
+              scrollStorageKey: scrollStorageKey,
               contentWidth: math.max(constraints.maxWidth, 720.0),
             );
           }
