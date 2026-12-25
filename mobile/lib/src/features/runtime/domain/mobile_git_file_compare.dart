@@ -7,6 +7,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_git_file_history
 const mobileWorkspaceGitFileCompareCapability =
     'mobileWorkspaceGitFileCompareV1';
 const mobileWorkspaceGitFileLatestCapability = 'mobileWorkspaceGitFileLatestV1';
+const _maxBranches = 4096;
 const _maxFileBytes = 512 * 1024;
 
 class MobileGitFileCompareBranch {
@@ -75,7 +76,7 @@ class MobileGitFileCompareCatalog {
         instance.isEmpty ||
         !isMobileGitFileHistoryPath(relativePath) ||
         raw is! List ||
-        raw.length > 512 ||
+        raw.length > _maxBranches ||
         (current != null && current is! String)) {
       throw const FormatException('Invalid file comparison catalog.');
     }
