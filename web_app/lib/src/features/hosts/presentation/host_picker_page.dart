@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/account/application/web_account_session.dart';
 import 'package:alera_web/src/features/devices/presentation/devices_page.dart';
+import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
 import 'package:alera_web/src/features/workbench/presentation/workbench_page.dart';
 import 'package:flutter/material.dart';
@@ -40,6 +42,21 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
           )
           .then((_) => place.close()),
     );
+  }
+
+  Future<void> _signOut() async {
+    if (ref.read(documentDraftsProvider.notifier).hasUnsaved &&
+        !await confirmAction(
+          context,
+          title: 'Discard Edits?',
+          message: 'You have unsaved edits. Signing out discards them.',
+          action: 'Sign Out',
+        )) {
+      return;
+    }
+    if (mounted) {
+      await ref.read(webAccountControllerProvider.notifier).signOut();
+    }
   }
 
   @override
@@ -94,8 +111,7 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
             icon: const Icon(LucideIcons.refreshCw),
           ),
           TextButton(
-            onPressed: () =>
-                ref.read(webAccountControllerProvider.notifier).signOut(),
+            onPressed: () => unawaited(_signOut()),
             child: const Text('Sign Out'),
           ),
           const SizedBox(width: AleraTokens.space8),

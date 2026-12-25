@@ -28,10 +28,21 @@ class WorkbenchPlaceController extends _$WorkbenchPlaceController {
     if (state?.runtimeId != runtimeId) _go(.new(runtimeId: runtimeId));
   }
 
-  void openWorkspace(String workspaceId) {
+  /// [documents] are the files there that still hold unsaved edits.
+  void openWorkspace(
+    String workspaceId, {
+    List<WorkbenchDocument> documents = const [],
+  }) {
     final place = state;
     if (place == null || place.workspaceId == workspaceId) return;
-    _go(.new(runtimeId: place.runtimeId, workspaceId: workspaceId));
+    _go(
+      .new(
+        runtimeId: place.runtimeId,
+        workspaceId: workspaceId,
+        documents: documents,
+        document: documents.lastOrNull,
+      ),
+    );
   }
 
   void openTerminal(String workspaceId, String tabId) {
@@ -43,34 +54,60 @@ class WorkbenchPlaceController extends _$WorkbenchPlaceController {
         runtimeId: place.runtimeId,
         workspaceId: workspaceId,
         tabId: tabId,
+        documents: place.documents,
         document: place.document,
       ),
     );
   }
 
-  /// Replaces the document that is already open, as a preview tab does.
-  void openDocument(String workspaceId, WorkbenchDocument document) {
+  /// Browsing replaces the file shown last, as a preview tab does, unless
+  /// [keepCurrent] says it is being edited.
+  void openDocument(
+    String workspaceId,
+    WorkbenchDocument document, {
+    bool keepCurrent = false,
+  }) {
     final place = state;
     if (place == null || place.workspaceId != workspaceId) return;
+    final documents = [...place.documents];
+    if (!documents.contains(document)) {
+      final current = place.document == null
+          ? -1
+          : documents.indexOf(place.document!);
+      if (keepCurrent || current < 0) {
+        documents.add(document);
+      } else {
+        documents[current] = document;
+      }
+    }
     _go(
       .new(
         runtimeId: place.runtimeId,
         workspaceId: workspaceId,
         tabId: place.tabId,
+        documents: documents,
         document: document,
         showDocument: true,
       ),
     );
   }
 
-  void closeDocument() {
+  void closeDocument(WorkbenchDocument document) {
     final place = state;
-    if (place == null || place.document == null) return;
+    if (place == null || !place.documents.contains(document)) return;
+    final documents = [
+      for (final open in place.documents)
+        if (open != document) open,
+    ];
+    final wasCurrent = place.document == document;
     _go(
       .new(
         runtimeId: place.runtimeId,
         workspaceId: place.workspaceId,
         tabId: place.tabId,
+        documents: documents,
+        document: wasCurrent ? documents.lastOrNull : place.document,
+        showDocument: place.showDocument && !wasCurrent,
       ),
     );
   }

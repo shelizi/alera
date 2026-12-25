@@ -7,11 +7,17 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'host_connection.g.dart';
 
-/// Projects and workspaces of a Host, in the order the Host returned them.
+/// Projects, workspaces and running Agents of a Host, in the Host's order.
 class const HostCatalog({
   required final List<ProjectSummary> projects,
   required final List<WorkspaceSummary> workspaces,
+  final List<AgentPresenceSummary> agents = const [],
 }) {
+  List<AgentPresenceSummary> agentsOf(String workspaceId) => [
+    for (final agent in agents)
+      if (agent.workspaceId == workspaceId) agent,
+  ];
+
   List<WorkspaceSummary> workspacesOf(String projectId) => [
     for (final workspace in workspaces)
       if (workspace.projectId == projectId && !workspace.isArchived) workspace,
@@ -62,14 +68,67 @@ class HostConnection extends _$HostConnection {
   }
 }
 
+/// Runs [read], and again whenever the Host reports one of [events].
+Future<T> _live<T>(
+  Ref ref,
+  MobileRuntimeClient client,
+  Set<String> events,
+  Future<T> Function() read, {
+  String? workspaceId,
+}) async {
+  if (!ref.mounted) throw const RuntimeConnectionLost();
+  final gate = MobileListRefreshGate(() {
+    if (ref.mounted) ref.invalidateSelf();
+  });
+  final subscription = client.events.listen((event) {
+    final scope = event.payload['workspaceId'];
+    // An event without a scope concerns every workspace.
+    final concerned =
+        workspaceId == null ||
+        scope is! String ||
+        scope.isEmpty ||
+        scope == workspaceId;
+    if (concerned && events.contains(event.name)) gate.changed(coalesce: true);
+  });
+  ref.onDispose(() {
+    gate.dispose();
+    unawaited(subscription.cancel());
+  });
+  try {
+    return await read();
+  } finally {
+    gate.settled();
+  }
+}
+
 @Riverpod(retry: neverRetry)
 Future<HostCatalog> hostCatalog(Ref ref, String runtimeId) async {
   final client = await ref.watch(hostConnectionProvider(runtimeId).future);
-  final (projects, workspaces) = await (
-    client.listProjects(),
-    client.listWorkspaces(),
-  ).wait;
-  return HostCatalog(projects: projects, workspaces: workspaces);
+  return _live(
+    ref,
+    client,
+    const {
+      'projectsChanged',
+      'workspacesChanged',
+      'workspaceRelationsChanged',
+      'agentPresenceChanged',
+    },
+    () async {
+      if (client.supportsWorkspaceSidebarParity) {
+        final snapshot = await client.workspaceSidebarSnapshot();
+        return HostCatalog(
+          projects: snapshot.projects,
+          workspaces: snapshot.workspaces,
+          agents: snapshot.agentPresence,
+        );
+      }
+      final (projects, workspaces) = await (
+        client.listProjects(),
+        client.listWorkspaces(),
+      ).wait;
+      return HostCatalog(projects: projects, workspaces: workspaces);
+    },
+  );
 }
 
 @Riverpod(retry: neverRetry)
@@ -79,11 +138,28 @@ Future<List<WorkspaceTabSummary>> terminalTabs(
   String workspaceId,
 ) async {
   final client = await ref.watch(hostConnectionProvider(runtimeId).future);
-  final tabs = await client.listTabs(workspaceId);
-  return [
-    for (final tab in tabs)
-      if (tab.isTerminal) tab,
-  ];
+  return _live(
+    ref,
+    client,
+    const {'workspaceTabsChanged', 'terminalTitleChanged'},
+    workspaceId: workspaceId,
+    () async => [
+      for (final tab in await client.listTabs(workspaceId))
+        if (tab.isTerminal) tab,
+    ],
+  );
+}
+
+/// Agents this Host can start, or null when it cannot start any.
+@Riverpod(retry: neverRetry)
+Future<MobileAgentTerminalCatalog?> agentChoices(
+  Ref ref,
+  String runtimeId,
+) async {
+  final client = await ref.watch(hostConnectionProvider(runtimeId).future);
+  return client.supportsAgentTerminals
+      ? await client.listAgentTerminalChoices()
+      : null;
 }
 
 @Riverpod(retry: neverRetry)
@@ -94,6 +170,19 @@ Future<MobileWorkspaceGitStatus> workspaceGitStatus(
 ) async {
   final client = await ref.watch(hostConnectionProvider(runtimeId).future);
   return client.loadWorkspaceGitStatus(workspaceId);
+}
+
+/// Null when the Host cannot synchronize this workspace.
+@Riverpod(retry: neverRetry)
+Future<MobileGitSyncState?> workspaceSyncState(
+  Ref ref,
+  String runtimeId,
+  String workspaceId,
+) async {
+  final client = await ref.watch(hostConnectionProvider(runtimeId).future);
+  return client.supportsWorkspaceGitSync
+      ? await client.loadWorkspaceGitSyncState(workspaceId)
+      : null;
 }
 
 /// One folder of the workspace, folders first.
@@ -161,4 +250,56 @@ Future<MobileWorkspaceFileDiff> workspaceFileChanges(
           workspaceId: workspaceId,
           relativePath: document.path,
         );
+}
+
+/// The Host's list of file names, kept while a search is open.
+@Riverpod(retry: neverRetry)
+Future<MobileWorkspaceQuickOpenSession> workspaceFileIndex(
+  Ref ref,
+  String runtimeId,
+  String workspaceId,
+) async {
+  final client = await ref.watch(hostConnectionProvider(runtimeId).future);
+  final index = await client.startWorkspaceQuickOpen(workspaceId);
+  void stop() => client.stopWorkspaceQuickOpen(index).ignore();
+  if (!ref.mounted) {
+    stop();
+    throw const RuntimeConnectionLost();
+  }
+  ref.onDispose(stop);
+  return index;
+}
+
+@Riverpod(retry: neverRetry)
+Future<List<MobileWorkspaceQuickOpenMatch>> workspaceFileSearch(
+  Ref ref,
+  String runtimeId,
+  String workspaceId,
+  String query,
+) async {
+  final client = await ref.watch(hostConnectionProvider(runtimeId).future);
+  final index = await ref.watch(
+    workspaceFileIndexProvider(runtimeId, workspaceId).future,
+  );
+  return client.searchWorkspaceQuickOpen(index, query, limit: 50);
+}
+
+/// Re-reads what is on screen when files of the workspace change on the Host.
+/// Watch it for as long as the workspace is shown.
+@riverpod
+void workspaceFileWatch(Ref ref, String runtimeId, String workspaceId) {
+  final client = ref.watch(hostConnectionProvider(runtimeId)).value;
+  final observer = MobileWorkspaceChangeObserver(
+    onChanged: () => refreshWorkspaceFiles(ref.invalidate),
+  )..bind(client, workspaceId);
+  ref.onDispose(observer.dispose);
+}
+
+/// Only the workspace on screen has live providers, so whole families will do.
+void refreshWorkspaceFiles(void Function(ProviderOrFamily) invalidate) {
+  invalidate(workspaceGitStatusProvider);
+  invalidate(workspaceSyncStateProvider);
+  invalidate(workspaceDirectoryProvider);
+  invalidate(workspaceFileTextProvider);
+  invalidate(workspaceFileChangesProvider);
 }

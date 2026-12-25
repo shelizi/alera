@@ -163,7 +163,7 @@ final class HostCatalogProvider
   }
 }
 
-String _$hostCatalogHash() => r'8cd52f3a6b57b23ffa68944620b51bf744fc6a0b';
+String _$hostCatalogHash() => r'27a73557e43f1fe425904d8ac14f2f94a35b8051';
 
 final class HostCatalogFamily extends $Family
     with $FunctionalFamilyOverride<FutureOr<HostCatalog>, String> {
@@ -240,7 +240,7 @@ final class TerminalTabsProvider
   }
 }
 
-String _$terminalTabsHash() => r'306bcd3d8b54915c902e6b7983c24ed62183dcd8';
+String _$terminalTabsHash() => r'3790845d3a76918098baa49694792946cbef8bfc';
 
 final class TerminalTabsFamily extends $Family
     with
@@ -262,6 +262,96 @@ final class TerminalTabsFamily extends $Family
 
   @override
   String toString() => r'terminalTabsProvider';
+}
+
+/// Agents this Host can start, or null when it cannot start any.
+
+@ProviderFor(agentChoices)
+final agentChoicesProvider = AgentChoicesFamily._();
+
+/// Agents this Host can start, or null when it cannot start any.
+
+final class AgentChoicesProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<MobileAgentTerminalCatalog?>,
+          MobileAgentTerminalCatalog?,
+          FutureOr<MobileAgentTerminalCatalog?>
+        >
+    with
+        $FutureModifier<MobileAgentTerminalCatalog?>,
+        $FutureProvider<MobileAgentTerminalCatalog?> {
+  /// Agents this Host can start, or null when it cannot start any.
+  AgentChoicesProvider._({
+    required AgentChoicesFamily super.from,
+    required String super.argument,
+  }) : super(
+         retry: neverRetry,
+         name: r'agentChoicesProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$agentChoicesHash();
+
+  @override
+  String toString() {
+    return r'agentChoicesProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<MobileAgentTerminalCatalog?> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<MobileAgentTerminalCatalog?> create(Ref ref) {
+    final argument = this.argument as String;
+    return agentChoices(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is AgentChoicesProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$agentChoicesHash() => r'f55b66293da075a2bf9b582896af18f0475a8b62';
+
+/// Agents this Host can start, or null when it cannot start any.
+
+final class AgentChoicesFamily extends $Family
+    with
+        $FunctionalFamilyOverride<
+          FutureOr<MobileAgentTerminalCatalog?>,
+          String
+        > {
+  AgentChoicesFamily._()
+    : super(
+        retry: neverRetry,
+        name: r'agentChoicesProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// Agents this Host can start, or null when it cannot start any.
+
+  AgentChoicesProvider call(String runtimeId) =>
+      AgentChoicesProvider._(argument: runtimeId, from: this);
+
+  @override
+  String toString() => r'agentChoicesProvider';
 }
 
 @ProviderFor(workspaceGitStatus)
@@ -347,6 +437,100 @@ final class WorkspaceGitStatusFamily extends $Family
 
   @override
   String toString() => r'workspaceGitStatusProvider';
+}
+
+/// Null when the Host cannot synchronize this workspace.
+
+@ProviderFor(workspaceSyncState)
+final workspaceSyncStateProvider = WorkspaceSyncStateFamily._();
+
+/// Null when the Host cannot synchronize this workspace.
+
+final class WorkspaceSyncStateProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<MobileGitSyncState?>,
+          MobileGitSyncState?,
+          FutureOr<MobileGitSyncState?>
+        >
+    with
+        $FutureModifier<MobileGitSyncState?>,
+        $FutureProvider<MobileGitSyncState?> {
+  /// Null when the Host cannot synchronize this workspace.
+  WorkspaceSyncStateProvider._({
+    required WorkspaceSyncStateFamily super.from,
+    required (String, String) super.argument,
+  }) : super(
+         retry: neverRetry,
+         name: r'workspaceSyncStateProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$workspaceSyncStateHash();
+
+  @override
+  String toString() {
+    return r'workspaceSyncStateProvider'
+        ''
+        '$argument';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<MobileGitSyncState?> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<MobileGitSyncState?> create(Ref ref) {
+    final argument = this.argument as (String, String);
+    return workspaceSyncState(ref, argument.$1, argument.$2);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is WorkspaceSyncStateProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$workspaceSyncStateHash() =>
+    r'7780301b908a4e0d8f0921a2706308f2b6732b9c';
+
+/// Null when the Host cannot synchronize this workspace.
+
+final class WorkspaceSyncStateFamily extends $Family
+    with
+        $FunctionalFamilyOverride<
+          FutureOr<MobileGitSyncState?>,
+          (String, String)
+        > {
+  WorkspaceSyncStateFamily._()
+    : super(
+        retry: neverRetry,
+        name: r'workspaceSyncStateProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// Null when the Host cannot synchronize this workspace.
+
+  WorkspaceSyncStateProvider call(String runtimeId, String workspaceId) =>
+      WorkspaceSyncStateProvider._(
+        argument: (runtimeId, workspaceId),
+        from: this,
+      );
+
+  @override
+  String toString() => r'workspaceSyncStateProvider';
 }
 
 /// One folder of the workspace, folders first.
@@ -619,4 +803,281 @@ final class WorkspaceFileChangesFamily extends $Family
 
   @override
   String toString() => r'workspaceFileChangesProvider';
+}
+
+/// The Host's list of file names, kept while a search is open.
+
+@ProviderFor(workspaceFileIndex)
+final workspaceFileIndexProvider = WorkspaceFileIndexFamily._();
+
+/// The Host's list of file names, kept while a search is open.
+
+final class WorkspaceFileIndexProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<MobileWorkspaceQuickOpenSession>,
+          MobileWorkspaceQuickOpenSession,
+          FutureOr<MobileWorkspaceQuickOpenSession>
+        >
+    with
+        $FutureModifier<MobileWorkspaceQuickOpenSession>,
+        $FutureProvider<MobileWorkspaceQuickOpenSession> {
+  /// The Host's list of file names, kept while a search is open.
+  WorkspaceFileIndexProvider._({
+    required WorkspaceFileIndexFamily super.from,
+    required (String, String) super.argument,
+  }) : super(
+         retry: neverRetry,
+         name: r'workspaceFileIndexProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$workspaceFileIndexHash();
+
+  @override
+  String toString() {
+    return r'workspaceFileIndexProvider'
+        ''
+        '$argument';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<MobileWorkspaceQuickOpenSession> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<MobileWorkspaceQuickOpenSession> create(Ref ref) {
+    final argument = this.argument as (String, String);
+    return workspaceFileIndex(ref, argument.$1, argument.$2);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is WorkspaceFileIndexProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$workspaceFileIndexHash() =>
+    r'c0f7fbc855e68c66e6a4b5403d7924467c3aa57c';
+
+/// The Host's list of file names, kept while a search is open.
+
+final class WorkspaceFileIndexFamily extends $Family
+    with
+        $FunctionalFamilyOverride<
+          FutureOr<MobileWorkspaceQuickOpenSession>,
+          (String, String)
+        > {
+  WorkspaceFileIndexFamily._()
+    : super(
+        retry: neverRetry,
+        name: r'workspaceFileIndexProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// The Host's list of file names, kept while a search is open.
+
+  WorkspaceFileIndexProvider call(String runtimeId, String workspaceId) =>
+      WorkspaceFileIndexProvider._(
+        argument: (runtimeId, workspaceId),
+        from: this,
+      );
+
+  @override
+  String toString() => r'workspaceFileIndexProvider';
+}
+
+@ProviderFor(workspaceFileSearch)
+final workspaceFileSearchProvider = WorkspaceFileSearchFamily._();
+
+final class WorkspaceFileSearchProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<List<MobileWorkspaceQuickOpenMatch>>,
+          List<MobileWorkspaceQuickOpenMatch>,
+          FutureOr<List<MobileWorkspaceQuickOpenMatch>>
+        >
+    with
+        $FutureModifier<List<MobileWorkspaceQuickOpenMatch>>,
+        $FutureProvider<List<MobileWorkspaceQuickOpenMatch>> {
+  WorkspaceFileSearchProvider._({
+    required WorkspaceFileSearchFamily super.from,
+    required (String, String, String) super.argument,
+  }) : super(
+         retry: neverRetry,
+         name: r'workspaceFileSearchProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$workspaceFileSearchHash();
+
+  @override
+  String toString() {
+    return r'workspaceFileSearchProvider'
+        ''
+        '$argument';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<List<MobileWorkspaceQuickOpenMatch>> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<List<MobileWorkspaceQuickOpenMatch>> create(Ref ref) {
+    final argument = this.argument as (String, String, String);
+    return workspaceFileSearch(ref, argument.$1, argument.$2, argument.$3);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is WorkspaceFileSearchProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$workspaceFileSearchHash() =>
+    r'fc36427bedd9af2a34ffe1273185ed8e090ec831';
+
+final class WorkspaceFileSearchFamily extends $Family
+    with
+        $FunctionalFamilyOverride<
+          FutureOr<List<MobileWorkspaceQuickOpenMatch>>,
+          (String, String, String)
+        > {
+  WorkspaceFileSearchFamily._()
+    : super(
+        retry: neverRetry,
+        name: r'workspaceFileSearchProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  WorkspaceFileSearchProvider call(
+    String runtimeId,
+    String workspaceId,
+    String query,
+  ) => WorkspaceFileSearchProvider._(
+    argument: (runtimeId, workspaceId, query),
+    from: this,
+  );
+
+  @override
+  String toString() => r'workspaceFileSearchProvider';
+}
+
+/// Re-reads what is on screen when files of the workspace change on the Host.
+/// Watch it for as long as the workspace is shown.
+
+@ProviderFor(workspaceFileWatch)
+final workspaceFileWatchProvider = WorkspaceFileWatchFamily._();
+
+/// Re-reads what is on screen when files of the workspace change on the Host.
+/// Watch it for as long as the workspace is shown.
+
+final class WorkspaceFileWatchProvider
+    extends $FunctionalProvider<void, void, void>
+    with $Provider<void> {
+  /// Re-reads what is on screen when files of the workspace change on the Host.
+  /// Watch it for as long as the workspace is shown.
+  WorkspaceFileWatchProvider._({
+    required WorkspaceFileWatchFamily super.from,
+    required (String, String) super.argument,
+  }) : super(
+         retry: null,
+         name: r'workspaceFileWatchProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$workspaceFileWatchHash();
+
+  @override
+  String toString() {
+    return r'workspaceFileWatchProvider'
+        ''
+        '$argument';
+  }
+
+  @$internal
+  @override
+  $ProviderElement<void> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  void create(Ref ref) {
+    final argument = this.argument as (String, String);
+    return workspaceFileWatch(ref, argument.$1, argument.$2);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(void value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<void>(value),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is WorkspaceFileWatchProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$workspaceFileWatchHash() =>
+    r'03f24de71883d1058698024fce79702d5a11dcdd';
+
+/// Re-reads what is on screen when files of the workspace change on the Host.
+/// Watch it for as long as the workspace is shown.
+
+final class WorkspaceFileWatchFamily extends $Family
+    with $FunctionalFamilyOverride<void, (String, String)> {
+  WorkspaceFileWatchFamily._()
+    : super(
+        retry: null,
+        name: r'workspaceFileWatchProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// Re-reads what is on screen when files of the workspace change on the Host.
+  /// Watch it for as long as the workspace is shown.
+
+  WorkspaceFileWatchProvider call(String runtimeId, String workspaceId) =>
+      WorkspaceFileWatchProvider._(
+        argument: (runtimeId, workspaceId),
+        from: this,
+      );
+
+  @override
+  String toString() => r'workspaceFileWatchProvider';
 }

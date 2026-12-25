@@ -81,9 +81,40 @@ void main() {
     controller.openTerminal('workspace', 'tab');
     expect(place().document, file);
     expect(place().showDocument, isFalse);
-    controller.closeDocument();
+    controller.closeDocument(file);
     expect(place().document, isNull);
     expect(ids(), ['host', 'workspace', 'tab']);
+  });
+
+  test('browsing files reuses one tab, except for a file being edited', () {
+    const a = WorkbenchDocument(path: 'a');
+    const b = WorkbenchDocument(path: 'b');
+    const c = WorkbenchDocument(path: 'c');
+    List<String> open() => [
+      for (final document in WorkbenchPlace.fromJson(
+        jsonDecode(store.saved!),
+      ).documents)
+        document.path,
+    ];
+    final (controller, _) = load();
+    controller
+      ..openHost('host')
+      ..openWorkspace('workspace')
+      ..openDocument('workspace', a)
+      ..openDocument('workspace', b);
+    expect(open(), ['b']);
+    controller.openDocument('workspace', c, keepCurrent: true);
+    expect(open(), ['b', 'c']);
+    controller
+      ..openDocument('workspace', b)
+      ..closeDocument(c);
+    expect(open(), ['b']);
+    expect(WorkbenchPlace.fromJson(jsonDecode(store.saved!)).document, b);
+    controller.closeDocument(b);
+    expect(open(), isEmpty);
+    // Unsaved files come back with their workspace.
+    controller.openWorkspace('other', documents: [a]);
+    expect(open(), ['a']);
   });
 
   test('a damaged record is ignored', () {

@@ -1,11 +1,14 @@
+import 'dart:async';
+
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
+import 'package:alera_web/src/features/workbench/presentation/file_search_results.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-/// Read-only file tree. A folder is read from the Host when it is expanded.
+/// File tree with search by name. A folder is read from the Host when it is expanded.
 class const FileTreePanel({
   super.key,
   required final String runtimeId,
@@ -18,7 +21,30 @@ class const FileTreePanel({
 
 class _FileTreePanelState extends ConsumerState<FileTreePanel>
     with AutomaticKeepAliveClientMixin {
+  static const _typingPause = Duration(milliseconds: 150);
+
   final _expanded = <String>{};
+  final _search = TextEditingController();
+  Timer? _typing;
+  String _query = '';
+
+  @override
+  void dispose() {
+    _typing?.cancel();
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _searchLater(String text) {
+    _typing?.cancel();
+    _typing = Timer(_typingPause, () => setState(() => _query = text.trim()));
+  }
+
+  void _clearSearch() {
+    _typing?.cancel();
+    _search.clear();
+    setState(() => _query = '');
+  }
 
   // Switching to Changes and back must not collapse the tree.
   @override
@@ -71,21 +97,56 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final rows = _rows('', 0).toList();
+    final rows = _query.isEmpty ? _rows('', 0).toList() : const <Widget>[];
     return Column(
       crossAxisAlignment: .stretch,
       children: [
-        Align(
-          alignment: .centerRight,
-          child: IconButton(
-            tooltip: 'Refresh Files',
-            onPressed: () => ref.invalidate(workspaceDirectoryProvider),
-            icon: const Icon(LucideIcons.refreshCw, size: AleraTokens.space16),
+        Padding(
+          padding: const EdgeInsets.all(AleraTokens.space8),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _search,
+                  onChanged: _searchLater,
+                  decoration: InputDecoration(
+                    hintText: 'Search files',
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear Search',
+                            onPressed: _clearSearch,
+                            icon: const Icon(
+                              LucideIcons.x,
+                              size: AleraTokens.space16,
+                            ),
+                          ),
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Refresh Files',
+                onPressed: () => ref
+                  ..invalidate(workspaceDirectoryProvider)
+                  ..invalidate(workspaceFileIndexProvider),
+                icon: const Icon(
+                  LucideIcons.refreshCw,
+                  size: AleraTokens.space16,
+                ),
+              ),
+            ],
           ),
         ),
         const Divider(height: 1),
         Expanded(
-          child: rows.isEmpty
+          child: _query.isNotEmpty
+              ? FileSearchResults(
+                  runtimeId: widget.runtimeId,
+                  workspaceId: widget.workspaceId,
+                  query: _query,
+                  onOpen: widget.onOpen,
+                )
+              : rows.isEmpty
               ? const AleraEmptyState(message: 'This folder is empty.')
               : ListView.builder(
                   itemCount: rows.length,

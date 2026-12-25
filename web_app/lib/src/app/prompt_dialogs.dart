@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-Future<bool> confirmDeviceChange(
+Future<bool> confirmAction(
   BuildContext context, {
   required String title,
   required String message,
@@ -26,24 +26,44 @@ Future<bool> confirmDeviceChange(
     false;
 
 /// The new name, or null when cancelled or left unchanged.
-Future<String?> askDeviceName(BuildContext context, String current) async {
+Future<String?> askName(
+  BuildContext context, {
+  required String title,
+  required String current,
+  String action = 'Rename',
+  int? maxLength,
+}) async {
   final name = await showDialog<String>(
     context: context,
-    builder: (_) => _DeviceNameDialog(current: current),
+    builder: (_) => _NameDialog(
+      title: title,
+      current: current,
+      action: action,
+      maxLength: maxLength,
+    ),
   );
   return name == null || name.isEmpty || name == current ? null : name;
 }
 
-class const _DeviceNameDialog({required final String current})
-    extends StatefulWidget {
-  @override
-  State<_DeviceNameDialog> createState() => _DeviceNameDialogState();
+void showError(BuildContext context, Object error) {
+  final text = '$error'.replaceFirst(
+    RegExp(r'^(Bad state|Unsupported operation|Exception): '),
+    '',
+  );
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 }
 
-class _DeviceNameDialogState extends State<_DeviceNameDialog> {
-  // Matches the limit in `cloud/src/relay/devices.rs`.
-  static const _maxLength = 64;
+class const _NameDialog({
+  required final String title,
+  required final String current,
+  required final String action,
+  required final int? maxLength,
+}) extends StatefulWidget {
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
 
+class _NameDialogState extends State<_NameDialog> {
   late final _name = TextEditingController(text: widget.current);
 
   @override
@@ -56,11 +76,11 @@ class _DeviceNameDialogState extends State<_DeviceNameDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Rename Device'),
+    title: Text(widget.title),
     content: TextField(
       controller: _name,
       autofocus: true,
-      maxLength: _maxLength,
+      maxLength: widget.maxLength,
       decoration: const InputDecoration(labelText: 'Name'),
       onSubmitted: (_) => _submit(),
     ),
@@ -69,7 +89,7 @@ class _DeviceNameDialogState extends State<_DeviceNameDialog> {
         onPressed: () => Navigator.of(context).pop(),
         child: const Text('Cancel'),
       ),
-      FilledButton(onPressed: _submit, child: const Text('Rename')),
+      FilledButton(onPressed: _submit, child: Text(widget.action)),
     ],
   );
 }

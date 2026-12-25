@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/account/infra/browser_device_identity_store.dart';
-import 'package:alera_web/src/features/devices/presentation/device_dialogs.dart';
+import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -22,7 +22,15 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
 
   /// The value to send with [action], or null when the user cancels.
   Future<String?> _ask(CloudDevice device, CloudDeviceAction action) async {
-    if (action == .rename) return askDeviceName(context, device.name);
+    if (action == .rename) {
+      return askName(
+        context,
+        title: 'Rename Device',
+        current: device.name,
+        // Matches the limit in `cloud/src/relay/devices.rs`.
+        maxLength: 64,
+      );
+    }
     final (title, message, label) = switch (action) {
       .approve => (
         'Approve ${device.name}?',
@@ -43,7 +51,7 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
         'Turn Off Access',
       ),
     };
-    final confirmed = await confirmDeviceChange(
+    final confirmed = await confirmAction(
       context,
       title: title,
       message: message,

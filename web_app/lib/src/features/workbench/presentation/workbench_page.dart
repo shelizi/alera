@@ -1,7 +1,9 @@
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
+import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
+import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/presentation/workspace_side_panel.dart';
 import 'package:alera_web/src/features/workbench/presentation/terminal_area.dart';
 import 'package:alera_web/src/features/workbench/presentation/workspace_sidebar.dart';
@@ -44,18 +46,21 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     );
     final catalog = ref.watch(hostCatalogProvider(_host.id));
     final workspace = catalog.value?.workspaces
-        .where((workspace) => workspace.id == workspaceId)
+        .where(
+          (workspace) => workspace.id == workspaceId && !workspace.isArchived,
+        )
         .firstOrNull;
     final sidebar = WorkspaceSidebar(
       runtimeId: _host.id,
       selectedId: workspace?.id,
-      onSelected: (selected) {
-        ref
-            .read(workbenchPlaceControllerProvider.notifier)
-            .openWorkspace(selected.id);
+      onSelected: (selected, {tabId}) {
+        _openWorkspace(selected, tabId: tabId);
         if (!showSidebar) Navigator.of(context).pop();
       },
     );
+    if (workspace != null) {
+      ref.watch(workspaceFileWatchProvider(_host.id, workspace.id));
+    }
     final changes = workspace == null
         ? const AleraEmptyState(message: 'Select a workspace.')
         : WorkspaceSidePanel(
@@ -63,9 +68,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
             runtimeId: _host.id,
             workspace: workspace,
             onOpen: (document) {
-              ref
-                  .read(workbenchPlaceControllerProvider.notifier)
-                  .openDocument(workspace.id, document);
+              _openDocument(workspace.id, document);
               if (!showChanges) Navigator.of(context).pop();
             },
           );
@@ -74,6 +77,8 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
       endDrawer: showChanges ? null : Drawer(child: SafeArea(child: changes)),
       appBar: AppBar(
         automaticallyImplyLeading: false,
+        // Panels scroll below the bar, not under it.
+        scrolledUnderElevation: 0,
         leading: showSidebar
             ? IconButton(
                 tooltip: 'My Hosts',
@@ -118,6 +123,37 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
         ],
       ),
     );
+  }
+
+  void _openWorkspace(String workspaceId, {String? tabId}) {
+    final place = ref.read(workbenchPlaceControllerProvider.notifier)
+      ..openWorkspace(
+        workspaceId,
+        documents: [
+          for (final key in ref.read(documentDraftsProvider).keys)
+            if (key.runtimeId == _host.id && key.workspaceId == workspaceId)
+              .new(path: key.path),
+        ],
+      );
+    if (tabId != null) place.openTerminal(workspaceId, tabId);
+  }
+
+  void _openDocument(String workspaceId, WorkbenchDocument document) {
+    final current = ref.read(workbenchPlaceControllerProvider)?.document;
+    ref
+        .read(workbenchPlaceControllerProvider.notifier)
+        .openDocument(
+          workspaceId,
+          document,
+          keepCurrent:
+              current != null &&
+              current.area == null &&
+              ref.read(documentDraftsProvider).containsKey((
+                runtimeId: _host.id,
+                workspaceId: workspaceId,
+                path: current.path,
+              )),
+        );
   }
 
   Widget _center(

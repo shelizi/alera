@@ -1,6 +1,6 @@
 # Alera Web (prototype)
 
-A browser client for a self-hosted Alera private cloud. Sign in with a local account, pick one of your Hosts, use its terminals and read its files and changes in a desktop-style layout.
+A browser client for a self-hosted Alera private cloud. Sign in with a local account, pick one of your Hosts, and work in a desktop-style layout: terminals and Agents, files, Git changes and workspaces.
 
 The package lives in `web_app/`, not `web/`: Flutter reserves `web/` at the repository root as the web platform folder of the desktop package.
 
@@ -24,6 +24,14 @@ node tool/local_stack.mjs start <alera-cloud> <alera> <new-empty-dir>
 
 The script prints the address, a generated password and the command that approves a browser. Stop it with Ctrl+C or the printed stop command, which signs the Host out and removes its credential from the system keyring.
 
+## What it can do
+
+- Open terminals and start the Agents installed on the Host. The sidebar shows what each Agent is doing.
+- Search, read and edit text files. A save is refused when the file changed on the Host, until you choose to overwrite it. Line breaks and a byte order mark are kept.
+- Stage, unstage, discard, commit, fetch, pull and push. A commit is refused when other files were staged in the meantime.
+- Create, rename and archive workspaces. Restoring an archived one needs the desktop app.
+- Changes made on the Host appear on their own.
+
 ## Managing devices
 
 An approved browser can approve, rename, turn off and remove the devices of its own account under Manage Devices. A password alone is not enough: device ids are visible to every session of the account, so the server also asks the browser to prove that it holds its approved key, once per change (`/v1/devices` in `cloud/src/relay/devices.rs`). Hosts can be turned off but not removed, because removal is permanent for a device id and a Host keeps its id. A removed browser signs in again as a new device.
@@ -41,5 +49,7 @@ An approved browser can approve, rename, turn off and remove the devices of its 
 - Two tabs of one browser share a device id, so opening the same Host in the second replaces the first.
 - The first browser of an account still needs an administrator. Phones do not show their key fingerprint yet, so approving one relies on recognizing the sign-in.
 - Flutter downloads fallback glyphs, including Chinese, from `fonts.gstatic.com`.
-- Files and changes are read-only and are refreshed by hand. Code is not highlighted in the file view.
+- Files over 256 KiB, files that are not UTF-8 and files that mix line breaks are read-only. Unsaved edits are lost on reload; the browser asks first.
+- Code is highlighted on the page's own thread, so opening a file near the 64 KiB highlighting limit can pause it briefly.
+- Creating, renaming and deleting files, stashes, merges and conflict resolution need a terminal or another Alera app.
 - Hosts older than this change disconnect a browser that opens a terminal with a long history. Update the Host together with the web app.

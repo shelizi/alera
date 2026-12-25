@@ -5,15 +5,22 @@ class const WorkbenchPlace({
   required final String runtimeId,
   final String? workspaceId,
   final String? tabId,
-  final WorkbenchDocument? document,
 
-  /// Whether the open document covers the terminal.
+  /// Files opened beside the terminals, in tab order.
+  final List<WorkbenchDocument> documents = const [],
+
+  /// The open file used last. It covers the terminal while [showDocument].
+  final WorkbenchDocument? document,
   final bool showDocument = false,
 }) {
   factory fromJson(Map<String, Object?> json) => WorkbenchPlace(
     runtimeId: json['runtimeId']! as String,
     workspaceId: json['workspaceId'] as String?,
     tabId: json['tabId'] as String?,
+    documents: [
+      for (final document in json['documents'] as List<Object?>? ?? const [])
+        .fromJson(document! as Map<String, Object?>),
+    ],
     document: switch (json['document']) {
       final Map<String, Object?> document => .fromJson(document),
       _ => null,
@@ -25,6 +32,8 @@ class const WorkbenchPlace({
     'runtimeId': runtimeId,
     'workspaceId': ?workspaceId,
     'tabId': ?tabId,
+    if (documents.isNotEmpty)
+      'documents': [for (final document in documents) document.toJson()],
     'document': ?document?.toJson(),
     if (showDocument) 'showDocument': true,
   };
