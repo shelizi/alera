@@ -12,6 +12,15 @@ A Bot is a persistent assistant with its own name, picture, purpose, Agent and c
 * The Management Agent dock remains for quick questions. Selecting a chat there that is open in a tab switches to the tab, so a conversation never has two composers.
 * Archiving or deleting a Bot archives the conversations made for it and closes their tabs. Conversations that an earlier version had linked to a Bot stay untouched.
 
+## Group chats
+
+Each project has a group in the session list of Management Agent, and **All Groups** shows all of them. **Open in a Tab** moves a group to the main work area. Paired phones show the same groups when the desktop gives them access to Management Agent.
+
+* `@` lists the Bots, the workers that can go on, and the Agent profiles. A profile starts a new Agent with the message as its task. If several worktrees are free, one has to be chosen first.
+* **Reply** writes to the author of a message. A message that names nobody goes to the **Lead**, or stays a note when the group has none.
+* A message to a busy worker waits. **Send Now** interrupts the worker and gives it the message.
+* A worker that reports shows **Accept**, because a report is not yet a checked result.
+
 ## Purpose and memory
 
 The purpose is given to the Agent as its instructions. The Host writes it to `AGENTS.md` (and a `CLAUDE.md` that refers to it) in the folder of the Bot, next to a `MEMORY.md` that all chats of the Bot share and that the Agent may update. A changed purpose reaches an open chat by itself: an idle Agent is closed and loads the instructions with the next message, and a running turn finishes first.

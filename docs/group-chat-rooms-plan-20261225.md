@@ -9,8 +9,10 @@
 與規格的差異：
 
 - Bot 目前沒有專案範圍設定（屬於階段二），因此每個群組都能 `@` 任何未封存的 Bot。
-- `@worker` 第一版只能選派工紀錄中仍可接續的 worker。直接從群組啟動新 agent 放在 R7，在那之前由 Bot 派工。
-- **Send Now**（中斷忙碌的 worker）放在 R7。第一版的訊息排隊等 worker 空閒。
+- `@worker` 只能選派工紀錄中仍可接續的 worker，或以 Agent profile 啟動新的 worker。在 Alera 其他地方自行開啟的 agent 不在清單中。
+- 使用者從群組啟動的 worker 只向使用者回報，不喚醒任何 Bot，也不受每個 Bot 兩個 worker 的上限和連續失敗暫停的限制。同一個 worktree 同時只有一個 worker 的規則仍然適用。
+- **Send Now** 先送出 agent 自己的中斷鍵，1.5 秒後輸入訊息，不等 agent 回報空閒，因為不是每個 agent 都會回報中斷。
+- 手機可以讀寫訊息、啟動 worker 和使用 **Send Now**，但不能驗收結果或停止 worker。這沿用先前「工作由桌面決定」的規則。
 
 ## 設計
 
@@ -34,7 +36,7 @@
 | `uncertain` | 不知道是否送達，不會重送 |
 | `cancelled` | 使用者取消 |
 
-RPC（`managementAgent.` 前綴，能力 `roomsV1`）：`rooms`、`roomMessages`、`postRoomMessage`、`cancelRoomMessage`、`retryRoomMessage`、`markRoomRead`、`setRoomLead`。變更時廣播 `roomsChanged`，只帶專案 ID。協定版本不變。
+RPC（`managementAgent.` 前綴，能力 `roomsV1`）：`rooms`、`roomMessages`、`postRoomMessage`、`cancelRoomMessage`、`retryRoomMessage`、`startRoomWorker`、`sendRoomMessageNow`、`markRoomRead`、`setRoomLead`。變更時廣播 `roomsChanged`，只帶專案 ID。協定版本不變。
 
 ## 任務
 
@@ -44,5 +46,5 @@ RPC（`managementAgent.` 前綴，能力 `roomsV1`）：`rooms`、`roomMessages`
 - [x] R4 Classic：右下角面板的群組清單、聊天畫面、`@` 選單
 - [x] R5 GPUI：相同的畫面
 - [x] R6 手機與工作區分頁入口
-- [ ] R7 從群組啟動 agent、**Send Now**
+- [x] R7 從群組啟動 agent、**Send Now**
 - [ ] R8 以真實 Claude 和 Codex 驗證，更新說明文件

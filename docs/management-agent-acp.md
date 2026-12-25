@@ -42,6 +42,18 @@ The Host alone decides when a Bot is told. It collects the updates of a Bot into
 
 `tool/debug/test_bot_dispatch_live.py` checks the whole path with the installed Claude and Codex and uses their quota. Its header lists what it needs.
 
+### Group chats
+
+Every project has one group chat, and **All Groups** shows them together. The Host stores the messages. It posts what happens to a worker in the transaction that changes its assignment, so the group is never the source of a state. A message goes to a Bot, to a worker, to the lead Bot of the group, or to nobody, which makes it a note. An `@` in text written by an Agent addresses nobody.
+
+A Bot answers in a chat of its own for each group, and the last words of each turn there are posted. A worker gets only the message itself, waits until its Agent is idle, and answers with its next report. A message is marked `sending` before it leaves, and becomes `uncertain` when the Host ends meanwhile. It is then never sent again by itself.
+
+`startRoomWorker` stores the message and an assignment with the owner `user` before the Agent starts. The same message ID never starts a second one. Nobody is woken by such a worker. `sendRoomMessageNow` sends the interrupt key of the Agent, waits 1.5 seconds and types the message.
+
+The other requests are `rooms`, `roomMessages`, `postRoomMessage`, `cancelRoomMessage`, `retryRoomMessage`, `markRoomRead` and `setRoomLead`. `roomsChanged` carries only the project ID. The Host lists `roomsV1`, and `mobileManagementRoomsV1` for phones, which may not accept results or stop workers.
+
+`tool/debug/test_rooms_live.py` checks this with the installed Claude and Codex and uses their quota.
+
 ## Providers
 
 | Provider | Stored ID | ACP executable / arguments |
