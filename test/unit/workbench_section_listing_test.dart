@@ -216,11 +216,11 @@ void main() {
           .toList();
       expect(
         workspaces.singleWhere((row) => row.workspace.id == 'same').indent,
-        2,
+        3,
       );
       expect(
         workspaces.singleWhere((row) => row.workspace.id == 'different').indent,
-        1,
+        2,
       );
       expect(workspaces.every((row) => row.showProjectChip), isTrue);
       expect(workspaces.map((row) => row.workspace.id).toSet().length, 5);

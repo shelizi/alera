@@ -54,6 +54,17 @@ class const WorkbenchProjectHeaderRow({
   String get key => 'project:${project.id}';
 }
 
+/// Header for worktrees that are not the open workspace and have no terminal.
+/// Collapse state is session-local, shared with [WorkbenchArchivedHeaderRow].
+class const WorkbenchInactiveHeaderRow({
+  required final String scopeId,
+  required final int workspaceCount,
+  required final int indent,
+}) extends WorkbenchSidebarRow {
+  @override
+  String get key => 'inactive:$scopeId';
+}
+
 /// Header for the Archived group. Collapse state is session-local (see
 /// `workbenchArchivedSectionsCollapseProvider`), so the row carries no
 /// `collapsed` flag - the sidebar body resolves it at build time.

@@ -182,7 +182,7 @@ void _registerAleraShellSidebarStateTests() {
 
     await _pumpShell(tester, state: state);
 
-    final dots = tester
+    List<AleraStatusDot> sidebarDots() => tester
         .widgetList<AleraStatusDot>(
           find.descendant(
             of: find.byType(ProjectWorkbenchSidebar),
@@ -191,8 +191,12 @@ void _registerAleraShellSidebarStateTests() {
         )
         .toList();
 
-    expect(dots, hasLength(2));
-    expect(dots.map((dot) => dot.active), <bool>[true, false]);
+    // Not Active starts folded, so only the open workspace is listed.
+    expect(sidebarDots().map((dot) => dot.active), <bool>[true]);
+
+    await tester.tap(find.text('Not Active'));
+    await tester.pumpAndSettle();
+    expect(sidebarDots().map((dot) => dot.active), <bool>[true, false]);
   });
 
   testWidgets('workspace agent icons toggle expanded rows', (tester) async {

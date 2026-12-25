@@ -791,6 +791,10 @@ void _registerAleraShellWorkbenchTests() {
     expect(files.cancelled, containsAll(editorWatchers));
     expect(files.stopped, containsAll(editorWatchers));
     expect(find.text('Terminal 1'), findsNothing);
+    // Without a terminal the slept workspace folds into Not Active.
+    expect(find.text('Main'), findsNothing);
+    await tester.tap(find.text('Not Active'));
+    await tester.pumpAndSettle();
     expect(find.text('Main'), findsAtLeastNWidgets(1));
   });
 

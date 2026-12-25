@@ -153,19 +153,22 @@ void main() {
         state,
         agentStatuses: _agentStatuses(state, <String>['t-1', 't-2']),
       );
-      // alera header → Main + feature, orca header → Main
-      expect(rows, hasLength(5));
+      // alera: open Main, then Not Active feature. orca: Not Active Main.
+      expect(rows, hasLength(7));
       expect(rows[0], isA<WorkbenchProjectHeaderRow>());
       expect((rows[0] as WorkbenchProjectHeaderRow).project.name, 'alera');
       expect(rows[1], isA<WorkbenchWorkspaceRow>());
       expect((rows[1] as WorkbenchWorkspaceRow).workspace.name, 'Main');
       expect((rows[1] as WorkbenchWorkspaceRow).showProjectChip, isFalse);
-      expect(rows[2], isA<WorkbenchWorkspaceRow>());
-      expect((rows[2] as WorkbenchWorkspaceRow).workspace.name, 'feature');
-      expect(rows[3], isA<WorkbenchProjectHeaderRow>());
-      expect((rows[3] as WorkbenchProjectHeaderRow).project.name, 'orca');
-      expect(rows[4], isA<WorkbenchWorkspaceRow>());
-      expect((rows[4] as WorkbenchWorkspaceRow).workspace.name, 'Main');
+      expect(rows[2], isA<WorkbenchInactiveHeaderRow>());
+      expect((rows[2] as WorkbenchInactiveHeaderRow).workspaceCount, 1);
+      expect(rows[3], isA<WorkbenchWorkspaceRow>());
+      expect((rows[3] as WorkbenchWorkspaceRow).workspace.name, 'feature');
+      expect(rows[4], isA<WorkbenchProjectHeaderRow>());
+      expect((rows[4] as WorkbenchProjectHeaderRow).project.name, 'orca');
+      expect(rows[5], isA<WorkbenchInactiveHeaderRow>());
+      expect(rows[6], isA<WorkbenchWorkspaceRow>());
+      expect((rows[6] as WorkbenchWorkspaceRow).workspace.name, 'Main');
     });
 
     test('main worktree is pinned to the top regardless of name sort', () {
@@ -348,8 +351,9 @@ void main() {
           .whereType<WorkbenchWorkspaceRow>()
           .map((r) => r.workspace.id)
           .toList();
-      // alera-feature (offset 4) > orca-main (3) > alera-main (1)
-      expect(ids, <String>['w-alera-feature', 'w-orca-main', 'w-alera-main']);
+      // The open workspace stays in the expanded list. Not Active keeps
+      // recent order: feature (offset 4) then orca-main (offset 3).
+      expect(ids, <String>['w-alera-main', 'w-alera-feature', 'w-orca-main']);
     });
 
     test('recent sort prefers recorded activity over updatedAt', () {
@@ -493,10 +497,10 @@ void main() {
       final child = workspaceRows.firstWhere(
         (r) => r.workspace.id == 'w-child',
       );
-      expect(parent.indent, 1);
+      expect(parent.indent, 2);
       expect(parent.visibleChildCount, 1);
       expect(parent.hasVisibleChildren, isTrue);
-      expect(child.indent, 2);
+      expect(child.indent, 3);
       expect(child.visibleChildCount, 0);
     });
 
@@ -505,7 +509,7 @@ void main() {
       final cross = rows.whereType<WorkbenchWorkspaceRow>().firstWhere(
         (r) => r.workspace.id == 'w-cross',
       );
-      expect(cross.indent, 1);
+      expect(cross.indent, 2);
     });
 
     test('collapsing the parent hides its children', () {
@@ -532,7 +536,7 @@ void main() {
       final child = rows.whereType<WorkbenchWorkspaceRow>().firstWhere(
         (r) => r.workspace.id == 'w-child',
       );
-      expect(child.indent, 1);
+      expect(child.indent, 2);
     });
 
     test('children nest in flat mode too', () {

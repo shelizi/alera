@@ -253,11 +253,14 @@ class _WorkbenchSidebarRowBuilder(
       if (collapsed) {
         continue;
       }
-      _appendWorkspaceTreeRows(
+      _appendLiveWorkspaceGroups(
         rows,
         workspaces: workspaces,
+        inactiveScopeId: project.id,
         projectOf: (_) => project,
         baseIndent: 1,
+        headerIndent: 1,
+        inactiveIndent: 2,
         showProjectChip: false,
       );
       _appendArchivedRows(
@@ -296,13 +299,15 @@ class _WorkbenchSidebarRowBuilder(
         workspaces.add(workspace);
       }
     }
+    final sorted = _sortWorkspaces(workspaces, pinMainOnRecent: false);
+    final split = _splitBySidebarActivity(sorted);
     // The flat list only gets an "All" header when a pinned section sits
-    // above it - without pins there is nothing to separate it from.
-    final showAllSection = hasPinnedSection && workspaces.isNotEmpty;
+    // above the expanded active list. Not Active is its own block below.
+    final showAllSection = hasPinnedSection && split.active.isNotEmpty;
     if (showAllSection) {
       rows.add(
         WorkbenchAllHeaderRow(
-          workspaceCount: workspaces.length,
+          workspaceCount: split.active.length,
           collapsed: prefs.allSectionCollapsed,
         ),
       );
@@ -310,12 +315,21 @@ class _WorkbenchSidebarRowBuilder(
     if (!showAllSection || !prefs.allSectionCollapsed) {
       _appendWorkspaceTreeRows(
         rows,
-        workspaces: _sortWorkspaces(workspaces, pinMainOnRecent: false),
+        workspaces: split.active,
         projectOf: (workspace) => projectByWorkspaceId[workspace.id]!,
         baseIndent: 0,
         showProjectChip: true,
       );
     }
+    _appendInactiveRows(
+      rows,
+      scopeId: 'global',
+      workspaces: split.inactive,
+      projectOf: (workspace) => projectByWorkspaceId[workspace.id]!,
+      headerIndent: 0,
+      baseIndent: 0,
+      showProjectChip: true,
+    );
     _appendArchivedRows(
       rows,
       scopeId: 'global',

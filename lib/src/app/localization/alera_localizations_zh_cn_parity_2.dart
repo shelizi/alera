@@ -8,6 +8,7 @@ const Map<String, String> _simplifiedChineseParity2 = <String, String>{
   "Never Ask": "永不询问",
   "No NetBird IP": "没有 NetBird IP",
   "No Tailnet IP": "没有 Tailnet IP",
+  "Not Active": "不活跃",
   "Not Connected": "未连接",
   "Not Detected": "未检测到",
   "Not Now": "暂不",
