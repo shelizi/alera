@@ -1,0 +1,71 @@
+import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
+import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+class _MemoryPlaces implements WorkbenchPlaceStore {
+  String? saved;
+
+  @override
+  String? read() => saved;
+
+  @override
+  void write(String? place) => saved = place;
+}
+
+void main() {
+  late _MemoryPlaces store;
+  setUp(() => store = _MemoryPlaces());
+
+  /// A page load: a new container over the storage the last one left.
+  (WorkbenchPlaceController, List<String?>? Function()) load() {
+    final container = ProviderContainer(
+      overrides: [workbenchPlaceStoreProvider.overrideWithValue(store)],
+    );
+    addTearDown(container.dispose);
+    return (
+      container.read(workbenchPlaceControllerProvider.notifier),
+      () => switch (container.read(workbenchPlaceControllerProvider)) {
+        final place? => [place.runtimeId, place.workspaceId, place.tabId],
+        null => null,
+      },
+    );
+  }
+
+  test('a reload returns to the same Host, workspace and terminal', () {
+    load().$1
+      ..openHost('host')
+      ..openWorkspace('workspace')
+      ..openTerminal('workspace', 'tab');
+    final (controller, place) = load();
+    expect(place(), ['host', 'workspace', 'tab']);
+    // Reopening the restored Host must not reset it.
+    controller.openHost('host');
+    expect(place(), ['host', 'workspace', 'tab']);
+  });
+
+  test('moving elsewhere drops the deeper levels', () {
+    final (controller, place) = load();
+    controller
+      ..openHost('host')
+      ..openWorkspace('workspace')
+      ..openTerminal('workspace', 'tab')
+      ..openWorkspace('other')
+      ..openTerminal('workspace', 'late');
+    expect(place(), ['host', 'other', null]);
+    controller.openHost('second');
+    expect(place(), ['second', null, null]);
+  });
+
+  test('going back to the Host list leaves nothing to return to', () {
+    load().$1
+      ..openHost('host')
+      ..close();
+    expect(load().$2(), isNull);
+  });
+
+  test('a damaged record is ignored', () {
+    store.saved = '{"runtimeId":1}';
+    expect(load().$2(), isNull);
+  });
+}

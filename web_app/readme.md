@@ -1,0 +1,41 @@
+# Alera Web (prototype)
+
+A browser client for a self-hosted Alera private cloud. Sign in with a local account, pick one of your online Hosts and use its terminals in a desktop-style layout.
+
+The package lives in `web_app/`, not `web/`: Flutter reserves `web/` at the repository root as the web platform folder of the desktop package.
+
+## What it reuses
+
+- `package:alera_mobile/remote_client.dart` is the only library imported from `mobile/`. It exports the account API, relay encryption, runtime RPC client and theme.
+- A browser cannot set `Authorization` on a WebSocket. The relay grant travels as an extra subprotocol, `alera-relay-grant.<grant>`, that the server never echoes. Only mobile-role grants are accepted this way. The private server supports it; the hosted `edge/` Worker does not yet.
+- The server sees a browser as a `mobile` device, so it uses the existing approval, revocation and Host allowlist.
+
+## Run locally
+
+Build the server, the isolated test Host and the web app, then start the disposable stack. The Host must be built with `isolated-host-conformance`, because a normal Host edits the agent hooks in your real user profile.
+
+```sh
+cargo build --locked --manifest-path cloud/Cargo.toml
+cargo build --locked --manifest-path rust/Cargo.toml -p alera-cli --features alera-cli/isolated-host-conformance
+cd web_app
+flutter build web --release --no-web-resources-cdn
+node tool/local_stack.mjs start <alera-cloud> <alera> <new-empty-dir>
+```
+
+The script prints the address, a generated password and the command that approves a browser. Stop it with Ctrl+C or the printed stop command, which signs the Host out and removes its credential from the system keyring.
+
+## Security limits
+
+- The session and the open page are in the tab's session storage: reloading keeps them, closing the tab ends it, and script on the same origin could read it. A duplicated tab signs in again, because two tabs sharing one rotating refresh token would have it revoked.
+- The device key is in local storage and is readable by script on the same origin. It is useless without a signed-in session. Move it to a non-extractable WebCrypto key before public exposure.
+- There is no second factor. Keep the server behind a VPN or an IP allowlist.
+- Configure the TLS proxy not to log `Sec-WebSocket-Protocol`. Private grants are single use and expire after 120 seconds.
+- `tool/serve_web.mjs` is for loopback only. A deployment serves `build/web` and proxies `/v1` from the same HTTPS origin, with the same content security policy.
+
+## Known gaps
+
+- Two tabs of one browser share a device id, so opening the same Host in the second replaces the first.
+- An administrator approves browsers. Users cannot yet approve, rename or remove their own devices, and offline Hosts are not listed.
+- Flutter downloads fallback glyphs, including Chinese, from `fonts.gstatic.com`.
+- The changes panel is read-only.
+- Hosts older than this change disconnect a browser that opens a terminal with a long history. Update the Host together with the web app.
