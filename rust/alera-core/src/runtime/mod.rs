@@ -33,6 +33,9 @@ mod bot_assignment_store;
 #[cfg(test)]
 mod bot_assignment_store_tests;
 mod bot_wake_store;
+mod room_store;
+#[cfg(test)]
+mod room_store_tests;
 mod management_bot_store;
 mod management_preferences;
 mod management_action_receipt_store;
@@ -114,6 +117,10 @@ pub use bot_assignment_store::{
     MAX_BOT_FAILURES_IN_A_ROW,
 };
 pub use bot_wake_store::{BotWake, BotWakeCause, BotWakeState};
+pub use room_store::{
+    NewRoomMessage, RoomAnswer, RoomAuthor, RoomChat, RoomDelivery, RoomMessage, RoomPage, RoomSummary,
+    RoomTarget, RoomTargetKind, MAX_ROOM_TEXT_BYTES,
+};
 pub use management_session_store::{ManagementSessionRecord, ManagementStoredEvent};
 pub use models::*;
 pub use orchestration_dispatch_store::{

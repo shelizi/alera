@@ -3,15 +3,15 @@ use chrono::{DateTime, Duration, Utc};
 use BotAssignmentEvent as Event;
 use BotAssignmentState as State;
 
-fn id(n: u32) -> String {
+pub(super) fn id(n: u32) -> String {
     format!("{n:08}-0000-4000-8000-000000000001")
 }
 
-fn start() -> DateTime<Utc> {
+pub(super) fn start() -> DateTime<Utc> {
     "2026-12-25T00:00:00Z".parse().unwrap()
 }
 
-async fn store() -> (tempfile::TempDir, RuntimeStore) {
+pub(super) async fn store() -> (tempfile::TempDir, RuntimeStore) {
     let dir = tempfile::tempdir().unwrap();
     let store = RuntimeStore::open(dir.path()).await.unwrap();
     store
@@ -78,7 +78,7 @@ fn event(from: State, to: State) -> Event {
 }
 
 /// Creates an assignment and moves it along `path`.
-async fn reach(store: &RuntimeStore, bot: u32, n: u32, path: &[State]) -> BotAssignment {
+pub(super) async fn reach(store: &RuntimeStore, bot: u32, n: u32, path: &[State]) -> BotAssignment {
     let mut item = store
         .create_bot_assignment(new(bot, n), start())
         .await

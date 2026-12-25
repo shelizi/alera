@@ -1,0 +1,539 @@
+//! The group chat of each project. A room is its project, so only messages,
+//! what the user has read and the chats of its Bots are stored here. The state
+//! of a worker is never copied: an event names the assignment.
+use super::{
+    bot_assignment_models::{BotAssignment, BotAssignmentState},
+    bot_wake_store::{from_column, to_column},
+    store::{format_timestamp, parse_timestamp},
+    RuntimeStore,
+};
+use anyhow::{bail, Context, Result};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::{sqlite::SqliteRow, Row, SqliteConnection};
+
+const KEEP_PER_ROOM: i64 = 2000;
+pub const MAX_ROOM_TEXT_BYTES: usize = 16 * 1024;
+
+pub(super) const ROOM_SCHEMA: &[&str] = &[
+    "CREATE TABLE IF NOT EXISTS roomMessages (
+        sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT NOT NULL UNIQUE,
+        projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        workspaceId TEXT,
+        author TEXT NOT NULL,
+        authorId TEXT,
+        authorName TEXT NOT NULL,
+        text TEXT NOT NULL,
+        replyTo TEXT,
+        event TEXT,
+        assignmentId TEXT,
+        turnSequence INTEGER,
+        targetKind TEXT,
+        targetId TEXT,
+        targetName TEXT,
+        delivery TEXT,
+        problem TEXT,
+        createdAt TEXT NOT NULL,
+        UNIQUE(assignmentId,event,turnSequence)
+    );",
+    "CREATE INDEX IF NOT EXISTS roomMessageProjectIdx ON roomMessages(projectId,sequence);",
+    "CREATE INDEX IF NOT EXISTS roomMessageDeliveryIdx ON roomMessages(delivery) WHERE delivery IS NOT NULL;",
+    "CREATE TABLE IF NOT EXISTS rooms (
+        projectId TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+        readSequence INTEGER NOT NULL DEFAULT 0,
+        leadBotId TEXT
+    );",
+    "CREATE TABLE IF NOT EXISTS roomChats (
+        chatId TEXT PRIMARY KEY,
+        projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        botId TEXT NOT NULL,
+        postedSequence INTEGER NOT NULL DEFAULT 0,
+        UNIQUE(projectId,botId)
+    );",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RoomAuthor {
+    User,
+    Bot,
+    Worker,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RoomTargetKind {
+    Bot,
+    /// The worker of an assignment.
+    Assignment,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomTarget {
+    pub kind: RoomTargetKind,
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RoomDelivery {
+    Queued,
+    Sending,
+    /// The Bot works on it.
+    Answering,
+    /// The worker received it.
+    Delivered,
+    Answered,
+    /// It never arrived, so it may be sent again.
+    Failed,
+    /// It arrived, but the turn did not finish.
+    Interrupted,
+    /// It is unknown whether it arrived, so it is not sent again.
+    Uncertain,
+    Cancelled,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomMessage {
+    pub sequence: i64,
+    pub id: String,
+    pub project_id: String,
+    pub workspace_id: Option<String>,
+    pub author: RoomAuthor,
+    pub author_id: Option<String>,
+    pub author_name: String,
+    pub text: String,
+    pub reply_to: Option<String>,
+    /// What happened to the assignment. It may be in another state by now.
+    pub event: Option<BotAssignmentState>,
+    pub assignment_id: Option<String>,
+    pub target: Option<RoomTarget>,
+    pub delivery: Option<RoomDelivery>,
+    pub problem: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug)]
+pub struct NewRoomMessage {
+    /// Chosen by the app, which makes a repeated request the same message.
+    pub id: String,
+    pub project_id: String,
+    pub workspace_id: Option<String>,
+    pub text: String,
+    pub reply_to: Option<String>,
+    pub target: Option<RoomTarget>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomSummary {
+    pub project_id: String,
+    pub name: String,
+    pub lead_bot_id: Option<String>,
+    pub unread: i64,
+    pub read_sequence: i64,
+    pub last_message: Option<RoomMessage>,
+}
+
+/// The chat in which a Bot takes part in one room.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RoomChat {
+    pub chat_id: String,
+    pub project_id: String,
+    pub bot_id: String,
+    /// Up to where the history of the chat was posted.
+    pub posted_sequence: i64,
+}
+
+/// A finished turn of a Bot, ready to be posted.
+#[derive(Clone, Debug)]
+pub struct RoomAnswer {
+    pub bot_name: String,
+    pub text: String,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RoomPage<'a> {
+    /// Without one, the messages of all rooms.
+    pub project: Option<&'a str>,
+    pub workspace: Option<&'a str>,
+    pub before: Option<i64>,
+    pub limit: i64,
+}
+
+fn message(row: &SqliteRow) -> Result<RoomMessage> {
+    let target = row
+        .try_get::<Option<String>, _>("targetKind")?
+        .map(|kind| -> Result<_> {
+            Ok(RoomTarget {
+                kind: from_column(kind)?,
+                id: row.try_get("targetId")?,
+                name: row.try_get("targetName")?,
+            })
+        })
+        .transpose()?;
+    Ok(RoomMessage {
+        sequence: row.try_get("sequence")?,
+        id: row.try_get("id")?,
+        project_id: row.try_get("projectId")?,
+        workspace_id: row.try_get("workspaceId")?,
+        author: from_column(row.try_get("author")?)?,
+        author_id: row.try_get("authorId")?,
+        author_name: row.try_get("authorName")?,
+        text: row.try_get("text")?,
+        reply_to: row.try_get("replyTo")?,
+        event: row
+            .try_get::<Option<String>, _>("event")?
+            .map(from_column)
+            .transpose()?,
+        assignment_id: row.try_get("assignmentId")?,
+        target,
+        delivery: row
+            .try_get::<Option<String>, _>("delivery")?
+            .map(from_column)
+            .transpose()?,
+        problem: row.try_get("problem")?,
+        created_at: parse_timestamp(&row.try_get::<String, _>("createdAt")?),
+    })
+}
+
+fn room_chat(row: &SqliteRow) -> Result<RoomChat> {
+    Ok(RoomChat {
+        chat_id: row.try_get("chatId")?,
+        project_id: row.try_get("projectId")?,
+        bot_id: row.try_get("botId")?,
+        posted_sequence: row.try_get("postedSequence")?,
+    })
+}
+
+async fn find(connection: &mut SqliteConnection, id: &str) -> Result<Option<RoomMessage>> {
+    sqlx::query("SELECT * FROM roomMessages WHERE id=?")
+        .bind(id)
+        .fetch_optional(connection)
+        .await?
+        .as_ref()
+        .map(message)
+        .transpose()
+}
+
+fn shorten(text: &str) -> String {
+    let text = text.trim();
+    if text.len() <= MAX_ROOM_TEXT_BYTES {
+        return text.to_owned();
+    }
+    let mut end = MAX_ROOM_TEXT_BYTES - 6;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}\n[...]", &text[..end])
+}
+
+/// A message that is still on its way always stays.
+async fn prune(connection: &mut SqliteConnection, project: &str) -> Result<()> {
+    sqlx::query("DELETE FROM roomMessages WHERE projectId=? AND (delivery IS NULL OR delivery NOT IN ('queued','sending','answering')) AND sequence<=(SELECT sequence FROM roomMessages WHERE projectId=? ORDER BY sequence DESC LIMIT 1 OFFSET ?)")
+        .bind(project).bind(project).bind(KEEP_PER_ROOM)
+        .execute(connection).await?;
+    Ok(())
+}
+
+/// Runs in the transaction that changes the state, so the room can neither
+/// miss a report nor announce one that was not stored.
+pub(super) async fn post_assignment_event(
+    connection: &mut SqliteConnection,
+    item: &BotAssignment,
+    from: BotAssignmentState,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    use BotAssignmentState as State;
+    let text = match item.state {
+        State::Running if from == State::Preparing => item.title.clone(),
+        State::Reported => item.report.clone().unwrap_or_default(),
+        State::Accepted => item.accepted_evidence.clone().unwrap_or_default(),
+        State::Failed | State::Lost | State::Uncertain => {
+            item.last_error.clone().unwrap_or_default()
+        }
+        State::NeedsInput | State::Stopped => String::new(),
+        // Going on after a report is no news of its own.
+        State::Preparing | State::Running => return Ok(()),
+    };
+    let question: Option<String> = match item.state {
+        State::Reported => {
+            sqlx::query_scalar("SELECT id FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND delivery='delivered' ORDER BY sequence DESC LIMIT 1")
+                .bind(&item.id)
+                .fetch_optional(&mut *connection)
+                .await?
+        }
+        _ => None,
+    };
+    if question.is_some() {
+        sqlx::query("UPDATE roomMessages SET delivery='answered' WHERE targetKind='assignment' AND targetId=? AND delivery='delivered'")
+            .bind(&item.id).execute(&mut *connection).await?;
+    }
+    // The project may be gone while its worker still ends.
+    sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,event,assignmentId,turnSequence,createdAt) SELECT ?,?,?,'worker',?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM projects WHERE id=?) ON CONFLICT(assignmentId,event,turnSequence) DO NOTHING")
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(&item.project_id).bind(&item.workspace_id).bind(&item.id).bind(&item.profile_name)
+        .bind(shorten(&text)).bind(question).bind(to_column(item.state)?).bind(&item.id)
+        .bind(item.turn_sequence).bind(format_timestamp(now)).bind(&item.project_id)
+        .execute(&mut *connection).await?;
+    prune(connection, &item.project_id).await
+}
+
+/// Runs in the transaction that removes the Bots. What they said stays.
+pub(super) async fn forget_bot(connection: &mut SqliteConnection, bot: &str) -> Result<()> {
+    for statement in [
+        "DELETE FROM roomChats WHERE botId=?",
+        "UPDATE rooms SET leadBotId=NULL WHERE leadBotId=?",
+        "UPDATE roomMessages SET delivery='failed',problem='The Bot was removed.' WHERE targetKind='bot' AND targetId=? AND delivery='queued'",
+        "UPDATE roomMessages SET delivery='interrupted',problem='The Bot was removed.' WHERE targetKind='bot' AND targetId=? AND delivery='answering'",
+    ] {
+        sqlx::query(statement)
+            .bind(bot)
+            .execute(&mut *connection)
+            .await?;
+    }
+    Ok(())
+}
+
+impl RuntimeStore {
+    /// One room per project, in the order of the project list.
+    pub async fn room_summaries(&self) -> Result<Vec<RoomSummary>> {
+        let mut summaries = Vec::new();
+        for project in self.list_projects().await? {
+            let row = sqlx::query("SELECT readSequence,leadBotId FROM rooms WHERE projectId=?")
+                .bind(&project.id)
+                .fetch_optional(self.pool())
+                .await?;
+            let (read, lead) = match row {
+                Some(row) => (row.try_get("readSequence")?, row.try_get("leadBotId")?),
+                None => (0, None),
+            };
+            let unread = sqlx::query_scalar("SELECT COUNT(*) FROM roomMessages WHERE projectId=? AND sequence>? AND author<>'user'")
+                .bind(&project.id).bind(read).fetch_one(self.pool()).await?;
+            let last_message = sqlx::query(
+                "SELECT * FROM roomMessages WHERE projectId=? ORDER BY sequence DESC LIMIT 1",
+            )
+            .bind(&project.id)
+            .fetch_optional(self.pool())
+            .await?
+            .as_ref()
+            .map(message)
+            .transpose()?;
+            summaries.push(RoomSummary {
+                project_id: project.id,
+                name: project.name,
+                lead_bot_id: lead,
+                unread,
+                read_sequence: read,
+                last_message,
+            });
+        }
+        Ok(summaries)
+    }
+
+    /// The newest messages before a point, oldest first.
+    pub async fn room_messages(&self, page: RoomPage<'_>) -> Result<Vec<RoomMessage>> {
+        let mut messages = sqlx::query("SELECT * FROM roomMessages WHERE (?1 IS NULL OR projectId=?1) AND (?2 IS NULL OR workspaceId=?2) AND (?3 IS NULL OR sequence<?3) ORDER BY sequence DESC LIMIT ?4")
+            .bind(page.project).bind(page.workspace).bind(page.before).bind(page.limit)
+            .fetch_all(self.pool()).await?
+            .iter().map(message).collect::<Result<Vec<_>>>()?;
+        messages.reverse();
+        Ok(messages)
+    }
+
+    pub async fn room_message(&self, id: &str) -> Result<Option<RoomMessage>> {
+        let mut connection = self.pool().acquire().await?;
+        find(&mut connection, id).await
+    }
+
+    /// The message and what it answers, oldest first.
+    pub async fn room_thread(&self, id: &str, limit: usize) -> Result<Vec<RoomMessage>> {
+        let mut connection = self.pool().acquire().await?;
+        let mut thread: Vec<RoomMessage> = Vec::new();
+        let mut next = Some(id.to_owned());
+        while let Some(id) = next.filter(|_| thread.len() < limit) {
+            let Some(found) = find(&mut connection, &id).await? else {
+                break;
+            };
+            // Older messages only, so a broken chain always ends.
+            if thread
+                .last()
+                .is_some_and(|newer| newer.sequence <= found.sequence)
+            {
+                break;
+            }
+            next = found.reply_to.clone();
+            thread.push(found);
+        }
+        thread.reverse();
+        Ok(thread)
+    }
+
+    pub async fn post_room_message(
+        &self,
+        new: NewRoomMessage,
+        now: DateTime<Utc>,
+    ) -> Result<RoomMessage> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        if let Some(known) = find(&mut tx, &new.id).await? {
+            if known.author == RoomAuthor::User
+                && known.project_id == new.project_id
+                && known.text == new.text
+            {
+                return Ok(known);
+            }
+            bail!("The message ID is already used");
+        }
+        if let Some(reply) = &new.reply_to {
+            let same_room = find(&mut tx, reply)
+                .await?
+                .is_some_and(|known| known.project_id == new.project_id);
+            if !same_room {
+                bail!("The answered message is not in this room");
+            }
+        }
+        let target = new.target.as_ref();
+        sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorName,text,replyTo,targetKind,targetId,targetName,delivery,createdAt) VALUES(?,?,?,'user','You',?,?,?,?,?,?,?)")
+            .bind(&new.id).bind(&new.project_id).bind(&new.workspace_id).bind(&new.text)
+            .bind(&new.reply_to)
+            .bind(target.map(|target| to_column(target.kind)).transpose()?)
+            .bind(target.map(|target| &target.id)).bind(target.map(|target| &target.name))
+            .bind(target.map(|_| "queued")).bind(format_timestamp(now))
+            .execute(&mut *tx).await?;
+        prune(&mut tx, &new.project_id).await?;
+        let stored = find(&mut tx, &new.id)
+            .await?
+            .context("Room message was not stored")?;
+        tx.commit().await?;
+        Ok(stored)
+    }
+
+    /// Messages that are waiting or on their way, oldest first.
+    pub async fn open_room_messages(&self) -> Result<Vec<RoomMessage>> {
+        sqlx::query("SELECT * FROM roomMessages WHERE delivery IN ('queued','sending','answering') ORDER BY sequence")
+            .fetch_all(self.pool()).await?.iter().map(message).collect()
+    }
+
+    /// False when the message was in another state by then.
+    pub async fn move_room_message(
+        &self,
+        id: &str,
+        from: RoomDelivery,
+        to: RoomDelivery,
+        problem: Option<&str>,
+    ) -> Result<bool> {
+        let changed =
+            sqlx::query("UPDATE roomMessages SET delivery=?,problem=? WHERE id=? AND delivery=?")
+                .bind(to_column(to)?)
+                .bind(problem)
+                .bind(id)
+                .bind(to_column(from)?)
+                .execute(self.pool())
+                .await?;
+        Ok(changed.rows_affected() == 1)
+    }
+
+    /// A Host that ended while it sent a message cannot know whether it
+    /// arrived.
+    pub async fn settle_interrupted_room_messages(&self) -> Result<()> {
+        sqlx::query("UPDATE roomMessages SET delivery='uncertain',problem='Alera closed while it was sent.' WHERE delivery='sending'")
+            .execute(self.pool()).await?;
+        Ok(())
+    }
+
+    pub async fn mark_room_read(&self, project: &str, sequence: i64) -> Result<()> {
+        // Two apps may report what they showed in any order.
+        sqlx::query("INSERT INTO rooms(projectId,readSequence) VALUES(?,?) ON CONFLICT(projectId) DO UPDATE SET readSequence=MAX(readSequence,excluded.readSequence)")
+            .bind(project).bind(sequence).execute(self.pool()).await?;
+        Ok(())
+    }
+
+    /// The Bot that gets the messages which name nobody.
+    pub async fn set_room_lead(&self, project: &str, bot: Option<&str>) -> Result<()> {
+        sqlx::query("INSERT INTO rooms(projectId,leadBotId) VALUES(?,?) ON CONFLICT(projectId) DO UPDATE SET leadBotId=excluded.leadBotId")
+            .bind(project).bind(bot).execute(self.pool()).await?;
+        Ok(())
+    }
+
+    pub async fn room_lead(&self, project: &str) -> Result<Option<String>> {
+        Ok(
+            sqlx::query_scalar::<_, Option<String>>(
+                "SELECT leadBotId FROM rooms WHERE projectId=?",
+            )
+            .bind(project)
+            .fetch_optional(self.pool())
+            .await?
+            .flatten(),
+        )
+    }
+
+    pub async fn room_chats(&self) -> Result<Vec<RoomChat>> {
+        sqlx::query("SELECT * FROM roomChats")
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(room_chat)
+            .collect()
+    }
+
+    /// Room chats whose history goes on after what was posted.
+    pub async fn room_chats_with_news(&self) -> Result<Vec<RoomChat>> {
+        sqlx::query("SELECT * FROM roomChats WHERE EXISTS(SELECT 1 FROM managementSessionHistory WHERE sessionId=chatId AND sequence>postedSequence)")
+            .fetch_all(self.pool()).await?.iter().map(room_chat).collect()
+    }
+
+    /// Replaces a chat that can no longer continue.
+    pub async fn set_room_chat(&self, project: &str, bot: &str, chat: &str) -> Result<()> {
+        sqlx::query("INSERT INTO roomChats(chatId,projectId,botId) VALUES(?,?,?) ON CONFLICT(projectId,botId) DO UPDATE SET chatId=excluded.chatId,postedSequence=0")
+            .bind(chat).bind(project).bind(bot).execute(self.pool()).await?;
+        Ok(())
+    }
+
+    /// Posts what a turn said and remembers how far the chat was read, both or
+    /// neither. `question` is the message the turn answered.
+    pub async fn post_room_answer(
+        &self,
+        chat: &RoomChat,
+        until: i64,
+        answer: Option<RoomAnswer>,
+        question: Option<(&str, RoomDelivery)>,
+        now: DateTime<Utc>,
+    ) -> Result<bool> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let moved = sqlx::query(
+            "UPDATE roomChats SET postedSequence=? WHERE chatId=? AND postedSequence=?",
+        )
+        .bind(until)
+        .bind(&chat.chat_id)
+        .bind(chat.posted_sequence)
+        .execute(&mut *tx)
+        .await?;
+        if moved.rows_affected() != 1 {
+            return Ok(false);
+        }
+        if let Some((id, state)) = question {
+            sqlx::query("UPDATE roomMessages SET delivery=?,problem=NULL WHERE id=? AND delivery='answering'")
+                .bind(to_column(state)?).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(answer) = answer {
+            let workspace: Option<String> = match question {
+                Some((id, _)) => find(&mut tx, id)
+                    .await?
+                    .and_then(|message| message.workspace_id),
+                None => None,
+            };
+            sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,createdAt) VALUES(?,?,?,'bot',?,?,?,?,?)")
+                .bind(uuid::Uuid::new_v4().to_string()).bind(&chat.project_id).bind(workspace)
+                .bind(&chat.bot_id).bind(answer.bot_name).bind(shorten(&answer.text))
+                .bind(question.map(|(id, _)| id)).bind(format_timestamp(now))
+                .execute(&mut *tx).await?;
+            prune(&mut tx, &chat.project_id).await?;
+        }
+        tx.commit().await?;
+        Ok(true)
+    }
+}

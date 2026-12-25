@@ -198,6 +198,7 @@ impl RuntimeStore {
         for statement in super::bot_assignment_store::BOT_ASSIGNMENT_SCHEMA
             .iter()
             .chain(super::bot_wake_store::BOT_WAKE_SCHEMA)
+            .chain(super::room_store::ROOM_SCHEMA)
         {
             sqlx::query(*statement).execute(&self.pool).await?;
         }

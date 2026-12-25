@@ -5,6 +5,7 @@ use super::{
     bot_assignment_models::*,
     bot_wake_store::{enqueue, from_column, to_column, BotWakeCause},
     management_bot_store::bots_in,
+    room_store::{forget_bot, post_assignment_event},
     store::{format_timestamp, parse_timestamp},
     RuntimeStore,
 };
@@ -282,6 +283,7 @@ pub(super) async fn forget_bots(
     bots: impl IntoIterator<Item = &str>,
 ) -> Result<()> {
     for bot in bots {
+        forget_bot(connection, bot).await?;
         for statement in [
             "DELETE FROM botWakes WHERE botId=?",
             "DELETE FROM botAssignments WHERE botId=?",
@@ -403,6 +405,7 @@ impl RuntimeStore {
             | BotAssignmentEvent::Stopped => {}
         }
         item.waiting_since = (next == State::NeedsInput).then(|| item.waiting_since.unwrap_or(now));
+        let before = item.state;
         item.state = next;
         item.updated_at = now;
         item.ended_at = next.has_ended().then_some(now);
@@ -419,6 +422,7 @@ impl RuntimeStore {
         if let Some(cause) = BotWakeCause::after(next) {
             enqueue(&mut tx, &item, cause, now).await?;
         }
+        post_assignment_event(&mut tx, &item, before, now).await?;
         // Stored times keep milliseconds, so return what a later read shows.
         let stored = find(&mut tx, id).await?.context("Assignment not found")?;
         tx.commit().await?;
