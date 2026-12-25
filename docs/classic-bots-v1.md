@@ -17,6 +17,7 @@ A Bot is a persistent assistant with its own name, picture, purpose, Agent and c
 **Group Chat** above the session list of Management Agent is one chat for all projects: you write, hand out work and get reports in the same place. Choose a project at the top to show only the messages about it. **Open in a Tab** moves the chat to the main work area. Paired phones show the same chat when the desktop gives them access to Management Agent.
 
 * `@` lists the Bots, the workers that can go on, and the Agent profiles, in every project. A profile starts a new Agent with the message as its task. If several worktrees are free, one has to be chosen first.
+* `#` lists the projects and says which one a message is about, whatever the filter shows. It also narrows where a new Agent starts. A worker always stays in the project of its work.
 * **Reply** writes to the author of a message. A message that names nobody goes to the **Lead**, or stays a note when there is none.
 * A message to a busy worker waits. **Send Now** interrupts the worker and gives it the message.
 * A worker that reports shows **Accept**, because a report is not yet a checked result.

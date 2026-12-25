@@ -32,8 +32,10 @@ pub(super) struct NativeRooms {
     /// The recipient is an Agent profile that starts with this message.
     pub starts: bool,
     pub start_in: Option<String>,
-    /// The answered message and how it begins.
-    pub reply: Option<(String, String)>,
+    /// The project chosen after a `#`.
+    pub about: Option<String>,
+    /// The answered message, how it begins, and its project.
+    pub reply: Option<(String, String, String)>,
     pub error: Option<&'static str>,
     pub busy: bool,
     pub rows: gpui::ListState,
@@ -63,6 +65,7 @@ impl Default for NativeRooms {
             target: None,
             starts: false,
             start_in: None,
+            about: None,
             reply: None,
             error: None,
             busy: false,
@@ -151,7 +154,7 @@ impl NativeManagementPanel {
             return;
         }
         if id.is_some() && self.rooms.draft.is_none() {
-            let hint = self.t("Write a message, @ to choose who gets it");
+            let hint = self.t("Write a message, @ for who, # for a project");
             let draft = cx.new(QuickOpenInput::management_composer);
             draft.update(cx, |input, cx| input.set_placeholder(hint, cx));
             cx.observe(&draft, |_, _, cx| cx.notify()).detach();
@@ -462,7 +465,7 @@ impl NativeManagementPanel {
             workspace_id: filter.filter(|_| !to_worker && project == room),
             project_id: project,
             text,
-            reply_to: self.rooms.reply.as_ref().map(|(id, _)| id.clone()),
+            reply_to: self.rooms.reply.as_ref().map(|(id, ..)| id.clone()),
             target: self.rooms.target.clone(),
             start_in: self.rooms.start_in.clone().filter(|_| self.rooms.starts),
         }
@@ -487,6 +490,7 @@ impl NativeManagementPanel {
                     draft.update(cx, |input, cx| input.set_query("", cx));
                 }
                 panel.clear_recipient();
+                panel.rooms.about = None;
                 panel.rooms.rows.set_follow_mode(gpui::FollowMode::Tail);
             },
             cx,

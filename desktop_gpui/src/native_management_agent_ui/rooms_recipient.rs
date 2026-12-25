@@ -1,4 +1,5 @@
-//! Who gets a message: Bots, workers, or an Agent that starts with it.
+//! Who gets a message: Bots, workers, or an Agent that starts with it. And
+//! which project it is about.
 use super::{chat_completion::*, *};
 use alera_gpui_desktop::{
     management_bot_work::Assignment,
@@ -6,13 +7,25 @@ use alera_gpui_desktop::{
 };
 use gpui_kit::component::menu::DropdownMenu as _;
 
-/// Someone who can be written to, with what tells them apart.
+/// The name of a project that is being written after a `#`, with the sign. A
+/// heading has a space there. Chinese and Japanese keyboards also write the
+/// wide sign.
+fn project_trigger(text: &str, caret: usize) -> Option<(&str, &str)> {
+    let word = text.get(..caret)?.rsplit(char::is_whitespace).next()?;
+    let name = word.strip_prefix(['#', '＃'])?;
+    (!name.contains(['#', '＃', '`'])).then_some((word, name))
+}
+
+/// Someone who can be written to, with what tells them apart, or a project to
+/// write about.
 #[derive(Clone)]
 pub(super) struct RoomOffer {
     pub target: RoomTarget,
     pub detail: String,
     /// The target is an Agent profile that has to start first.
     pub starts: bool,
+    /// The target is a project.
+    pub project: bool,
 }
 
 impl NativeManagementPanel {
@@ -43,8 +56,8 @@ impl NativeManagementPanel {
             .find(|worker| worker.id == id)
     }
 
-    /// A worker and an answer bring their project along. Anything else is
-    /// about the project shown.
+    /// A new Agent and a worker bring their project along. Then the chosen one
+    /// counts, then that of the answered message, and last the one shown.
     pub(super) fn project_of_message(&self, shown: &str) -> String {
         let rooms = &self.rooms;
         if let Some(place) = self.start_worktree().filter(|_| rooms.starts) {
@@ -54,9 +67,9 @@ impl NativeManagementPanel {
         if let Some(worker) = target.and_then(|target| self.room_worker(&target.id)) {
             return worker.project_id.clone();
         }
-        let answered = rooms.reply.as_ref();
-        let answered = answered.and_then(|(id, _)| rooms.page.message(id));
-        answered.map_or_else(|| shown.to_owned(), |message| message.project_id.clone())
+        let answered = rooms.reply.as_ref().map(|(_, _, project)| project);
+        let project = rooms.about.as_ref().or(answered);
+        project.map_or_else(|| shown.to_owned(), String::clone)
     }
 
     pub(super) fn needs_worktree(&self) -> bool {
@@ -73,6 +86,7 @@ impl NativeManagementPanel {
             },
             detail: "Bot".to_owned(),
             starts: false,
+            project: false,
         });
         // Everyone, whatever the filter shows.
         let state = self.rooms.state.as_ref();
@@ -91,6 +105,7 @@ impl NativeManagementPanel {
                     self.worktree_label(&worker.project_id, &worker.workspace_name)
                 ),
                 starts: false,
+                project: false,
             })
         });
         let start = state.map(|state| &state.start);
@@ -104,29 +119,54 @@ impl NativeManagementPanel {
             },
             detail: self.t("Start a New Agent"),
             starts: true,
+            project: false,
         });
         bots.chain(workers).chain(agents).collect()
     }
 
-    /// What fits after the `@` before the caret.
+    fn project_offers(&self, wanted: &str) -> Vec<RoomOffer> {
+        let target = self.rooms.target.as_ref();
+        // A worker stays in the project of its work.
+        if !self.rooms.starts && target.is_some_and(|target| !target.bot) {
+            return Vec::new();
+        }
+        let rooms = self.rooms.list.iter();
+        rooms
+            .filter(|room| room.name.to_lowercase().contains(wanted))
+            .map(|room| RoomOffer {
+                target: RoomTarget {
+                    bot: false,
+                    id: room.project_id.clone(),
+                    name: room.name.clone(),
+                },
+                detail: String::new(),
+                starts: false,
+                project: true,
+            })
+            .collect()
+    }
+
+    /// What fits after the `@` or `#` before the caret.
     pub(super) fn room_completion(
         &self,
         cx: &gpui::App,
     ) -> Option<(String, Vec<RoomOffer>, usize)> {
         let input = self.room_draft()?.read(cx);
-        let Trigger::File(name) = trigger(input.query(), input.caret(cx)?)? else {
-            return None;
-        };
-        let wanted = name.to_lowercase();
-        let items = self
-            .room_offers()
-            .into_iter()
-            .filter(|offer| {
+        let (text, caret) = (input.query(), input.caret(cx)?);
+        let (query, items) = if let Some((word, name)) = project_trigger(text, caret) {
+            (word.to_owned(), self.project_offers(&name.to_lowercase()))
+        } else {
+            let Trigger::File(name) = trigger(text, caret)? else {
+                return None;
+            };
+            let wanted = name.to_lowercase();
+            let mut items = self.room_offers();
+            items.retain(|offer| {
                 offer.target.name.to_lowercase().contains(&wanted)
                     || offer.detail.to_lowercase().contains(&wanted)
-            })
-            .collect::<Vec<_>>();
-        let query = format!("@{name}");
+            });
+            (format!("@{name}"), items)
+        };
         let choice = &self.rooms.choice;
         let same = choice.query == query;
         if items.is_empty() || same && choice.dismissed {
@@ -173,16 +213,27 @@ impl NativeManagementPanel {
             items.into_iter().nth(index.unwrap_or(selected)),
             self.room_draft().cloned(),
         ) {
-            // The recipient is shown beside the text, not inside it.
+            // The choice is shown beside the text, not inside it.
             draft.update(cx, |input, cx| {
                 input.replace_before_caret(query.len(), "", window, cx)
             });
-            self.clear_recipient();
-            self.rooms.target = Some(offer.target);
-            self.rooms.starts = offer.starts;
-            if offer.starts {
+            if offer.project {
+                self.rooms.about = Some(offer.target.id);
+            } else {
+                self.clear_recipient();
+                if !offer.starts && !offer.target.bot {
+                    self.rooms.about = None;
+                }
+                self.rooms.target = Some(offer.target);
+                self.rooms.starts = offer.starts;
+            }
+            let about = self.rooms.about.as_deref();
+            let chosen = self.start_worktree().map(|place| place.project_id.as_str());
+            if self.rooms.starts && (chosen.is_none() || chosen != about) {
                 let filter = self.rooms.worktree.as_deref();
-                let project = self.rooms.open.as_deref().unwrap_or_default();
+                let filter =
+                    filter.filter(|_| about.is_none() || about == self.rooms.open.as_deref());
+                let project = about.or(self.rooms.open.as_deref()).unwrap_or_default();
                 let state = self.rooms.state.as_ref();
                 self.rooms.start_in =
                     state.and_then(|state| state.start.only_choice(project, filter));
@@ -190,6 +241,34 @@ impl NativeManagementPanel {
         }
         cx.notify();
         true
+    }
+
+    /// What the message will be about. The worktree of a new Agent already
+    /// names its project.
+    pub(super) fn project_choice(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        if self.rooms.starts && self.start_worktree().is_some() {
+            return None;
+        }
+        let shown = self.rooms.open.as_deref().unwrap_or_default();
+        let name = self.room_name(&self.project_of_message(shown))?;
+        let label = format!("# {name}");
+        if self.rooms.about.is_none() {
+            let label = div()
+                .max_w(px(160.))
+                .truncate()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .child(label);
+            return Some(label.into_any_element());
+        }
+        let button = action("management-room-about", label, !self.rooms.busy)
+            .xsmall()
+            .tooltip(self.t("Remove Project from Message"))
+            .on_click(cx.listener(|panel, _, _, cx| {
+                panel.rooms.about = None;
+                cx.notify();
+            }));
+        Some(button.into_any_element())
     }
 
     /// Where the new Agent starts.
@@ -206,8 +285,9 @@ impl NativeManagementPanel {
         };
         let state = self.rooms.state.as_ref()?;
         let mut worktrees = state.start.worktrees.clone();
-        // Those of the project shown come first.
-        let shown = self.rooms.open.as_deref();
+        // Those of the project chosen or shown come first.
+        let shown = self.rooms.about.as_ref().or(self.rooms.open.as_ref());
+        let shown = shown.map(String::as_str);
         worktrees.sort_by_key(|item| Some(item.project_id.as_str()) != shown);
         for item in &mut worktrees {
             item.name = self.worktree_label(&item.project_id, &item.name);
@@ -228,6 +308,7 @@ impl NativeManagementPanel {
                                 let id = id.clone();
                                 let _ = owner.update(cx, |panel, cx| {
                                     panel.rooms.start_in = Some(id);
+                                    panel.rooms.about = None;
                                     cx.notify();
                                 });
                             }),
@@ -235,5 +316,22 @@ impl NativeManagementPanel {
                 })
             });
         Some(button)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::project_trigger;
+
+    #[test]
+    fn management_room_project_follows_a_sign_without_a_space() {
+        let at_end =
+            |text: &str| project_trigger(text, text.len()).map(|(_, name)| name.to_owned());
+        assert_eq!(at_end("look #si").as_deref(), Some("si"));
+        assert_eq!(at_end("看 ＃網").as_deref(), Some("網"));
+        assert_eq!(at_end("#").as_deref(), Some(""));
+        for other in ["# Plan", "## ", "##", "a#b", "plain", ""] {
+            assert_eq!(at_end(other), None, "{other}");
+        }
     }
 }

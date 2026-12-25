@@ -335,6 +335,77 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a # says which project a message is about', (tester) async {
+    final rooms = Rooms()
+      ..start = {
+        'agents': [
+          {'id': 'claude', 'name': 'Claude', 'agentType': 'claude'},
+        ],
+        'workspaces': [
+          for (final (id, project) in [('main', 'app'), ('docs', 'site')])
+            {'id': id, 'name': id, 'projectId': project, 'busy': false},
+        ],
+      };
+    const about = Key('management-room-about');
+    Future<void> write(String text) async {
+      await tester.enterText(input, text);
+      await settle(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(tester);
+    }
+
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+    await tester.tap(find.byKey(entrance));
+    await settle(tester);
+    expect(find.byKey(about), findsNothing);
+    await write('Look at this #si');
+    expect(rooms.posted, isEmpty);
+    expect(tester.widget<TextField>(input).controller!.text, 'Look at this ');
+    expect(tester.widget<Text>(find.byKey(about)).data, '# SITE');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(rooms.posted.single['projectId'], 'site');
+    expect(find.byKey(about), findsNothing);
+
+    // The wide sign works too, and the project stays when a Bot is chosen.
+    await write('＃app');
+    await write('Go @sco');
+    expect(find.text('To: Scout'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(about)).data, '# APP');
+    await tester.tap(find.byKey(about));
+    await settle(tester);
+    expect(find.byKey(about), findsNothing);
+    expect(find.text('To: Scout'), findsOneWidget);
+
+    // It decides where a new Agent starts, before or after the Agent.
+    await write('Write @cla');
+    expect(find.text('Choose a Worktree'), findsOneWidget);
+    await write('Write #site');
+    expect(find.text('SITE / docs'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(rooms.started.single['projectId'], 'site');
+    expect(rooms.started.single['workspaceId'], 'docs');
+
+    // A worker stays in the project of its work.
+    await write('#site');
+    await write('Go on @cod');
+    expect(tester.widget<Text>(find.byKey(about)).data, '# APP');
+    await write('Go on #site');
+    expect(rooms.posted.last['projectId'], 'app');
+    expect(rooms.posted.last['text'], 'Go on #site');
+
+    // Neither a heading nor a number is a project.
+    await write('# Plan');
+    await write('Fix #12');
+    expect([for (final sent in rooms.posted) sent['text']].sublist(2), [
+      '# Plan',
+      'Fix #12',
+    ]);
+    await close(tester);
+  });
+
   testWidgets('an answer quotes a report that is not loaded', (tester) async {
     final rooms = Rooms()
       ..say(

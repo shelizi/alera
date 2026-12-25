@@ -554,11 +554,16 @@ impl NativeManagementPanel {
             .answer_target()
             .filter(|target| target.bot || reachable)
         {
-            let reply = (message.id.clone(), first_line(&message.text));
+            let reply = (
+                message.id.clone(),
+                first_line(&message.text),
+                message.project_id.clone(),
+            );
             buttons.push(
                 button("Reply").on_click(cx.listener(move |panel, _, window, cx| {
                     panel.clear_recipient();
                     panel.rooms.target = Some(target.clone());
+                    panel.rooms.about = None;
                     panel.rooms.reply = Some(reply.clone());
                     if let Some(draft) = panel.room_draft() {
                         window.focus(&draft.read(cx).focus_handle(cx), cx);
@@ -691,9 +696,13 @@ impl NativeManagementPanel {
             }))
             .capture_action(cx.listener(|panel, _: &Escape, _, cx| {
                 let open = panel.step_room_completion(None, cx);
-                if open || panel.rooms.target.is_some() || panel.rooms.reply.is_some() {
+                let rooms = &panel.rooms;
+                let chosen =
+                    rooms.target.is_some() || rooms.reply.is_some() || rooms.about.is_some();
+                if open || chosen {
                     if !open {
                         panel.clear_recipient();
+                        panel.rooms.about = None;
                         cx.notify();
                     }
                     cx.stop_propagation();
@@ -709,7 +718,7 @@ impl NativeManagementPanel {
             .border_1()
             .border_color(rgb(BORDER_ACTIVE))
             .bg(rgb(ELEVATED))
-            .children(self.rooms.reply.as_ref().map(|(_, text)| {
+            .children(self.rooms.reply.as_ref().map(|(_, text, _)| {
                 div()
                     .px_2()
                     .truncate()
@@ -734,6 +743,7 @@ impl NativeManagementPanel {
                             .child(to),
                     )
                     .children(self.start_worktree_choice(cx))
+                    .children(self.project_choice(cx))
                     .when(chosen, |row| {
                         row.child(
                             icon_button(

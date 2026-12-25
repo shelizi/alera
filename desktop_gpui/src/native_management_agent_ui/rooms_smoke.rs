@@ -2,7 +2,7 @@
 use super::{chat_smoke::*, *};
 use alera_gpui_desktop::{
     management_bots::BotProfile,
-    management_rooms::{read_rooms, RoomPage, RoomState},
+    management_rooms::{read_rooms, RoomPage, RoomState, RoomTarget},
 };
 
 const BOT: &str = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -163,6 +163,7 @@ fn check_step(
             check(panel.rooms.starts, "the choice was lost");
             // A filter only changes what is shown.
             draft
+                .as_ref()
                 .unwrap()
                 .update(cx, |input, cx| input.set_query("half", cx));
             panel.open_room(Some("q".into()), cx);
@@ -175,9 +176,43 @@ fn check_step(
             panel.rooms.loaded = true;
             panel.show_page(page("accepted"));
             panel.clear_recipient();
+            draft
+                .unwrap()
+                .update(cx, |input, cx| input.set_query("", cx));
             cx.notify();
         }),
-        10 => page_view.update(cx, |panel, cx| {
+        10 => {
+            for key in ["g", "o", "space", "#", "s", "i"] {
+                window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+            }
+        }
+        11 => {
+            window.dispatch_keystroke(gpui::Keystroke::parse("enter").unwrap(), cx);
+            page_view.update(cx, |panel, cx| {
+                check(!panel.rooms.busy, "choosing a project sent the message");
+                check(
+                    draft.unwrap().read(cx).query().trim() == "go",
+                    "the project stayed in the text",
+                );
+                check(
+                    panel.project_of_message("p") == "q",
+                    "the project was not chosen",
+                );
+                // Everyone but a worker takes the chosen project.
+                panel.rooms.target = Some(RoomTarget {
+                    bot: false,
+                    id: "a".into(),
+                    name: "Codex".into(),
+                });
+                check(
+                    panel.project_of_message("") == "p",
+                    "a worker left its project",
+                );
+                panel.clear_recipient();
+                cx.notify();
+            });
+        }
+        12 => page_view.update(cx, |panel, cx| {
             check(panel.in_room(), "the room closed by itself");
             // The same room as a page of the main work area.
             panel.center = true;
@@ -203,5 +238,5 @@ fn check_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_chat_hidden_window() {
-    run_steps("rooms", 12, view("ready"), transcript(), check_step);
+    run_steps("rooms", 14, view("ready"), transcript(), check_step);
 }

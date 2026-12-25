@@ -47,7 +47,14 @@ class ManagementRoomsController extends ChangeNotifier {
 
   /// A message whose request failed keeps its ID, so sending it again cannot
   /// store it twice.
-  ({String id, String text, String? target, String? replyTo, String? startIn})?
+  ({
+    String id,
+    String text,
+    String project,
+    String? target,
+    String? replyTo,
+    String? startIn,
+  })?
   _unsent;
 
   /// False for a Host without a group chat.
@@ -268,8 +275,28 @@ class ManagementRoomsController extends ChangeNotifier {
 
   /// With [startIn], a new Agent of the profile [target] starts in that
   /// worktree and gets the text as its task.
+  /// What a message is about. A new Agent and a worker bring their project
+  /// along. Then the [chosen] one counts, then that of the answered message,
+  /// and last the one shown.
+  String projectOf({
+    ManagementRoomTarget? target,
+    ManagementRoomMessage? reply,
+    String? startIn,
+    String? chosen,
+  }) =>
+      startWorktrees
+          .where((worktree) => worktree.id == startIn)
+          .firstOrNull
+          ?.projectId ??
+      (target == null || target.bot ? null : _workers[target.id]?.projectId) ??
+      chosen ??
+      reply?.projectId ??
+      _project ??
+      '';
+
   Future<bool> post(
     String text, {
+    required String project,
     ManagementRoomTarget? target,
     String? replyTo,
     String? startIn,
@@ -278,22 +305,13 @@ class ManagementRoomsController extends ChangeNotifier {
     final id =
         known != null &&
             known.text == text &&
+            known.project == project &&
             known.target == target?.id &&
             known.replyTo == replyTo &&
             known.startIn == startIn
         ? known.id
         : const Uuid().v4();
-    // A worker and an answer bring their project along. Anything else is about
-    // the project shown.
     final worker = target == null || target.bot ? null : _workers[target.id];
-    final project =
-        startWorktrees
-            .where((worktree) => worktree.id == startIn)
-            .firstOrNull
-            ?.projectId ??
-        worker?.projectId ??
-        message(replyTo)?.projectId ??
-        _project!;
     if (project.isEmpty && _state == null && _rooms.isNotEmpty) {
       _error = 'Choose a project first. The Host is older than this app.';
       _notify();
@@ -302,6 +320,7 @@ class ManagementRoomsController extends ChangeNotifier {
     _unsent = (
       id: id,
       text: text,
+      project: project,
       target: target?.id,
       replyTo: replyTo,
       startIn: startIn,

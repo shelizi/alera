@@ -2849,10 +2849,10 @@
     "所有 Worktree",
     "すべての Worktree"
   ],
-  "Write a message, @ to choose who gets it": [
-    "輸入訊息，用 @ 選擇對象",
-    "输入消息，用 @ 选择对象",
-    "メッセージを入力、@ で宛先を選択"
+  "Write a message, @ for who, # for a project": [
+    "輸入訊息，@ 選對象，# 選專案",
+    "输入消息，@ 选对象，# 选项目",
+    "メッセージを入力、@ で宛先、# でプロジェクト"
   ],
   "Note: nobody is asked to act": [
     "備註：不會通知任何人",
@@ -2863,6 +2863,11 @@
     "傳給：{name}",
     "发给：{name}",
     "宛先：{name}"
+  ],
+  "Remove Project from Message": [
+    "移除訊息的專案",
+    "移除消息的项目",
+    "メッセージのプロジェクトを解除"
   ],
   "Remove Recipient": [
     "移除對象",

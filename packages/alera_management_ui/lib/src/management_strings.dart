@@ -1485,13 +1485,14 @@ const managementStrings = <String, List<String>>{
   'Lead: {name}': ['組長：{name}', '组长：{name}', 'リーダー：{name}'],
   'Filter by worktree': ['依 worktree 篩選', '按 worktree 筛选', 'worktree で絞り込む'],
   'All Worktrees': ['所有 Worktree', '所有 Worktree', 'すべての Worktree'],
-  'Write a message, @ to choose who gets it': [
-    '輸入訊息，用 @ 選擇對象',
-    '输入消息，用 @ 选择对象',
-    'メッセージを入力、@ で宛先を選択',
+  'Write a message, @ for who, # for a project': [
+    '輸入訊息，@ 選對象，# 選專案',
+    '输入消息，@ 选对象，# 选项目',
+    'メッセージを入力、@ で宛先、# でプロジェクト',
   ],
   'Note: nobody is asked to act': ['備註：不會通知任何人', '备注：不会通知任何人', 'メモ：誰にも依頼しません'],
   'To: {name}': ['傳給：{name}', '发给：{name}', '宛先：{name}'],
+  'Remove Project from Message': ['移除訊息的專案', '移除消息的项目', 'メッセージのプロジェクトを解除'],
   'Remove Recipient': ['移除對象', '移除对象', '宛先を削除'],
   'The message could not be sent. The recipient may be gone.': [
     '無法送出訊息，對方可能已不存在。',

@@ -56,6 +56,20 @@ List<ManagementCommand> managementFilterCommands(
   );
 }
 
+/// The name of a project that is being written after a `#`. A heading has a
+/// space there. Chinese and Japanese keyboards also write the wide sign.
+({String query, int start})? managementProjectCompletion(
+  TextEditingValue value,
+) {
+  final selection = value.selection;
+  if (!selection.isValid || !selection.isCollapsed) return null;
+  final before = value.text.substring(0, selection.baseOffset);
+  final found = RegExp(r'(?:^|\s)[#＃]([^\s`#＃]*)$').firstMatch(before);
+  if (found == null) return null;
+  final query = found.group(1)!;
+  return (query: query, start: before.length - query.length - 1);
+}
+
 /// Replaces the text from [start] to the caret and leaves one space after it.
 TextEditingValue managementComplete(
   TextEditingValue value,
