@@ -1,6 +1,6 @@
 # Alera Web (prototype)
 
-A browser client for a self-hosted Alera private cloud. Sign in with a local account, pick one of your online Hosts and use its terminals in a desktop-style layout.
+A browser client for a self-hosted Alera private cloud. Sign in with a local account, pick one of your Hosts, use its terminals and read its files and changes in a desktop-style layout.
 
 The package lives in `web_app/`, not `web/`: Flutter reserves `web/` at the repository root as the web platform folder of the desktop package.
 
@@ -24,6 +24,10 @@ node tool/local_stack.mjs start <alera-cloud> <alera> <new-empty-dir>
 
 The script prints the address, a generated password and the command that approves a browser. Stop it with Ctrl+C or the printed stop command, which signs the Host out and removes its credential from the system keyring.
 
+## Managing devices
+
+An approved browser can approve, rename, turn off and remove the devices of its own account under Manage Devices. A password alone is not enough: device ids are visible to every session of the account, so the server also asks the browser to prove that it holds its approved key, once per change (`/v1/devices` in `cloud/src/relay/devices.rs`). Hosts can be turned off but not removed, because removal is permanent for a device id and a Host keeps its id. A removed browser signs in again as a new device.
+
 ## Security limits
 
 - The session and the open page are in the tab's session storage: reloading keeps them, closing the tab ends it, and script on the same origin could read it. A duplicated tab signs in again, because two tabs sharing one rotating refresh token would have it revoked.
@@ -35,7 +39,7 @@ The script prints the address, a generated password and the command that approve
 ## Known gaps
 
 - Two tabs of one browser share a device id, so opening the same Host in the second replaces the first.
-- An administrator approves browsers. Users cannot yet approve, rename or remove their own devices, and offline Hosts are not listed.
+- The first browser of an account still needs an administrator. Phones do not show their key fingerprint yet, so approving one relies on recognizing the sign-in.
 - Flutter downloads fallback glyphs, including Chinese, from `fonts.gstatic.com`.
-- The changes panel is read-only.
+- Files and changes are read-only and are refreshed by hand. Code is not highlighted in the file view.
 - Hosts older than this change disconnect a browser that opens a terminal with a long history. Update the Host together with the web app.

@@ -348,3 +348,275 @@ final class WorkspaceGitStatusFamily extends $Family
   @override
   String toString() => r'workspaceGitStatusProvider';
 }
+
+/// One folder of the workspace, folders first.
+
+@ProviderFor(workspaceDirectory)
+final workspaceDirectoryProvider = WorkspaceDirectoryFamily._();
+
+/// One folder of the workspace, folders first.
+
+final class WorkspaceDirectoryProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<List<MobileWorkspaceDirectoryEntry>>,
+          List<MobileWorkspaceDirectoryEntry>,
+          FutureOr<List<MobileWorkspaceDirectoryEntry>>
+        >
+    with
+        $FutureModifier<List<MobileWorkspaceDirectoryEntry>>,
+        $FutureProvider<List<MobileWorkspaceDirectoryEntry>> {
+  /// One folder of the workspace, folders first.
+  WorkspaceDirectoryProvider._({
+    required WorkspaceDirectoryFamily super.from,
+    required (String, String, String) super.argument,
+  }) : super(
+         retry: neverRetry,
+         name: r'workspaceDirectoryProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$workspaceDirectoryHash();
+
+  @override
+  String toString() {
+    return r'workspaceDirectoryProvider'
+        ''
+        '$argument';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<List<MobileWorkspaceDirectoryEntry>> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<List<MobileWorkspaceDirectoryEntry>> create(Ref ref) {
+    final argument = this.argument as (String, String, String);
+    return workspaceDirectory(ref, argument.$1, argument.$2, argument.$3);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is WorkspaceDirectoryProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$workspaceDirectoryHash() =>
+    r'e47ada28a3551881b12e62d71dc6587428576278';
+
+/// One folder of the workspace, folders first.
+
+final class WorkspaceDirectoryFamily extends $Family
+    with
+        $FunctionalFamilyOverride<
+          FutureOr<List<MobileWorkspaceDirectoryEntry>>,
+          (String, String, String)
+        > {
+  WorkspaceDirectoryFamily._()
+    : super(
+        retry: neverRetry,
+        name: r'workspaceDirectoryProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// One folder of the workspace, folders first.
+
+  WorkspaceDirectoryProvider call(
+    String runtimeId,
+    String workspaceId,
+    String relativePath,
+  ) => WorkspaceDirectoryProvider._(
+    argument: (runtimeId, workspaceId, relativePath),
+    from: this,
+  );
+
+  @override
+  String toString() => r'workspaceDirectoryProvider';
+}
+
+@ProviderFor(workspaceFileText)
+final workspaceFileTextProvider = WorkspaceFileTextFamily._();
+
+final class WorkspaceFileTextProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<MobileWorkspaceTextPreview>,
+          MobileWorkspaceTextPreview,
+          FutureOr<MobileWorkspaceTextPreview>
+        >
+    with
+        $FutureModifier<MobileWorkspaceTextPreview>,
+        $FutureProvider<MobileWorkspaceTextPreview> {
+  WorkspaceFileTextProvider._({
+    required WorkspaceFileTextFamily super.from,
+    required (String, String, String) super.argument,
+  }) : super(
+         retry: neverRetry,
+         name: r'workspaceFileTextProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$workspaceFileTextHash();
+
+  @override
+  String toString() {
+    return r'workspaceFileTextProvider'
+        ''
+        '$argument';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<MobileWorkspaceTextPreview> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<MobileWorkspaceTextPreview> create(Ref ref) {
+    final argument = this.argument as (String, String, String);
+    return workspaceFileText(ref, argument.$1, argument.$2, argument.$3);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is WorkspaceFileTextProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$workspaceFileTextHash() => r'ba015da047a7df498cbbab5e836ee9b47f54a61c';
+
+final class WorkspaceFileTextFamily extends $Family
+    with
+        $FunctionalFamilyOverride<
+          FutureOr<MobileWorkspaceTextPreview>,
+          (String, String, String)
+        > {
+  WorkspaceFileTextFamily._()
+    : super(
+        retry: neverRetry,
+        name: r'workspaceFileTextProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  WorkspaceFileTextProvider call(
+    String runtimeId,
+    String workspaceId,
+    String relativePath,
+  ) => WorkspaceFileTextProvider._(
+    argument: (runtimeId, workspaceId, relativePath),
+    from: this,
+  );
+
+  @override
+  String toString() => r'workspaceFileTextProvider';
+}
+
+@ProviderFor(workspaceFileChanges)
+final workspaceFileChangesProvider = WorkspaceFileChangesFamily._();
+
+final class WorkspaceFileChangesProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<MobileWorkspaceFileDiff>,
+          MobileWorkspaceFileDiff,
+          FutureOr<MobileWorkspaceFileDiff>
+        >
+    with
+        $FutureModifier<MobileWorkspaceFileDiff>,
+        $FutureProvider<MobileWorkspaceFileDiff> {
+  WorkspaceFileChangesProvider._({
+    required WorkspaceFileChangesFamily super.from,
+    required (String, String, WorkbenchDocument) super.argument,
+  }) : super(
+         retry: neverRetry,
+         name: r'workspaceFileChangesProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$workspaceFileChangesHash();
+
+  @override
+  String toString() {
+    return r'workspaceFileChangesProvider'
+        ''
+        '$argument';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<MobileWorkspaceFileDiff> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<MobileWorkspaceFileDiff> create(Ref ref) {
+    final argument = this.argument as (String, String, WorkbenchDocument);
+    return workspaceFileChanges(ref, argument.$1, argument.$2, argument.$3);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is WorkspaceFileChangesProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$workspaceFileChangesHash() =>
+    r'a96647157883c13167da21a9ae12a1621cb9f17d';
+
+final class WorkspaceFileChangesFamily extends $Family
+    with
+        $FunctionalFamilyOverride<
+          FutureOr<MobileWorkspaceFileDiff>,
+          (String, String, WorkbenchDocument)
+        > {
+  WorkspaceFileChangesFamily._()
+    : super(
+        retry: neverRetry,
+        name: r'workspaceFileChangesProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  WorkspaceFileChangesProvider call(
+    String runtimeId,
+    String workspaceId,
+    WorkbenchDocument document,
+  ) => WorkspaceFileChangesProvider._(
+    argument: (runtimeId, workspaceId, document),
+    from: this,
+  );
+
+  @override
+  String toString() => r'workspaceFileChangesProvider';
+}

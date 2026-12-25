@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -62,6 +64,26 @@ void main() {
       ..openHost('host')
       ..close();
     expect(load().$2(), isNull);
+  });
+
+  test('a reload returns to the open file, and closing it to the terminal', () {
+    const file = WorkbenchDocument(path: 'lib/a.dart', area: .staged);
+    load().$1
+      ..openHost('host')
+      ..openWorkspace('workspace')
+      ..openTerminal('workspace', 'tab')
+      ..openDocument('other', const .new(path: 'late'))
+      ..openDocument('workspace', file);
+    WorkbenchPlace place() => .fromJson(jsonDecode(store.saved!));
+    expect(place().document, file);
+    expect(place().showDocument, isTrue);
+    final (controller, ids) = load();
+    controller.openTerminal('workspace', 'tab');
+    expect(place().document, file);
+    expect(place().showDocument, isFalse);
+    controller.closeDocument();
+    expect(place().document, isNull);
+    expect(ids(), ['host', 'workspace', 'tab']);
   });
 
   test('a damaged record is ignored', () {

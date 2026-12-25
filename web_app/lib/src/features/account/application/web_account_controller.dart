@@ -77,3 +77,10 @@ Future<List<CloudRuntimeProfile>> onlineHosts(Ref ref) async {
   final session = ref.watch(webAccountControllerProvider);
   return session == null ? const [] : session.listHosts();
 }
+
+/// Every device of the account, including Hosts that are offline.
+@Riverpod(retry: neverRetry)
+Future<List<CloudDevice>> accountDevices(Ref ref) async {
+  final session = ref.watch(webAccountControllerProvider);
+  return session == null ? const [] : session.listDevices();
+}

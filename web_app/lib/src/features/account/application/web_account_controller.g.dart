@@ -248,3 +248,49 @@ final class OnlineHostsProvider
 }
 
 String _$onlineHostsHash() => r'4bdfec334c57281ebd3e310b2a9a38a19888e1c7';
+
+/// Every device of the account, including Hosts that are offline.
+
+@ProviderFor(accountDevices)
+final accountDevicesProvider = AccountDevicesProvider._();
+
+/// Every device of the account, including Hosts that are offline.
+
+final class AccountDevicesProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<List<CloudDevice>>,
+          List<CloudDevice>,
+          FutureOr<List<CloudDevice>>
+        >
+    with
+        $FutureModifier<List<CloudDevice>>,
+        $FutureProvider<List<CloudDevice>> {
+  /// Every device of the account, including Hosts that are offline.
+  AccountDevicesProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: neverRetry,
+        name: r'accountDevicesProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$accountDevicesHash();
+
+  @$internal
+  @override
+  $FutureProviderElement<List<CloudDevice>> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<List<CloudDevice>> create(Ref ref) {
+    return accountDevices(ref);
+  }
+}
+
+String _$accountDevicesHash() => r'caa6895503c5323641b45bbd9871546e234765d9';

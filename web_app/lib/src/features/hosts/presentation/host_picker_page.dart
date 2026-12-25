@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/account/application/web_account_session.dart';
+import 'package:alera_web/src/features/devices/presentation/devices_page.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
 import 'package:alera_web/src/features/workbench/presentation/workbench_page.dart';
 import 'package:flutter/material.dart';
@@ -54,11 +55,39 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
     final session = ref.watch(webAccountControllerProvider);
     if (session == null) return const SizedBox.shrink();
     final hosts = ref.watch(onlineHostsProvider);
-    void refresh() => ref.invalidate(onlineHostsProvider);
+    final approved = hosts.hasValue && !hosts.isLoading && !hosts.hasError;
+    // Extra detail only: an older server without it still lists online Hosts.
+    final devices = approved
+        ? ref.watch(accountDevicesProvider).value ?? const <CloudDevice>[]
+        : const <CloudDevice>[];
+    final waiting = devices.where((device) => !device.approved).length;
+    final onlineIds = {for (final host in hosts.value ?? const []) host.id};
+    final offline = [
+      for (final device in devices)
+        if (device.isHost && device.approved && !onlineIds.contains(device.id))
+          device,
+    ];
+    void refresh() => ref
+      ..invalidate(onlineHostsProvider)
+      ..invalidate(accountDevicesProvider);
     return Scaffold(
       appBar: AppBar(
         title: const Text('My Hosts'),
         actions: [
+          if (approved)
+            IconButton(
+              tooltip: 'Manage Devices',
+              onPressed: () => unawaited(
+                Navigator.of(context).push<void>(
+                  MaterialPageRoute(builder: (_) => const DevicesPage()),
+                ),
+              ),
+              icon: Badge.count(
+                count: waiting,
+                isLabelVisible: waiting > 0,
+                child: const Icon(LucideIcons.settings2),
+              ),
+            ),
           IconButton(
             tooltip: 'Refresh',
             onPressed: refresh,
@@ -80,8 +109,8 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
           icon: LucideIcons.shieldCheck,
           title: 'Approve This Browser',
           message:
-              'An administrator must approve this browser once. Compare the '
-              'key fingerprint before approving.\n\n'
+              'Approve it from Manage Devices in a browser you already use, or '
+              'ask an administrator. Compare the key fingerprint first.\n\n'
               'Device ${session.identity.deviceId}\n'
               '${session.identity.fingerprint}',
           action: FilledButton(
@@ -94,27 +123,39 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
           message: '$error',
           action: FilledButton(onPressed: refresh, child: const Text('Retry')),
         ),
-        AsyncValue(value: final hosts?) when hosts.isNotEmpty => Align(
-          alignment: .topCenter,
-          child: SizedBox(
-            width: _listWidth,
-            child: ListView(
-              padding: AleraTokens.pagePadding,
-              children: [
-                for (final host in hosts)
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(LucideIcons.monitor),
-                      title: Text(host.name),
-                      subtitle: const Text('Online'),
-                      trailing: const AleraStatusDot(active: true),
-                      onTap: () => _open(host),
+        AsyncValue(value: final hosts?)
+            when hosts.isNotEmpty || offline.isNotEmpty =>
+          Align(
+            alignment: .topCenter,
+            child: SizedBox(
+              width: _listWidth,
+              child: ListView(
+                padding: AleraTokens.pagePadding,
+                children: [
+                  for (final host in hosts)
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(LucideIcons.monitor),
+                        title: Text(host.name),
+                        subtitle: const Text('Online'),
+                        trailing: const AleraStatusDot(active: true),
+                        onTap: () => _open(host),
+                      ),
                     ),
-                  ),
-              ],
+                  for (final host in offline)
+                    Card(
+                      child: ListTile(
+                        enabled: false,
+                        leading: const Icon(LucideIcons.monitorOff),
+                        title: Text(host.name),
+                        subtitle: const Text('Offline'),
+                        trailing: const AleraStatusDot(active: false),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
-        ),
         _ => AleraEmptyState(
           icon: LucideIcons.monitorOff,
           message:

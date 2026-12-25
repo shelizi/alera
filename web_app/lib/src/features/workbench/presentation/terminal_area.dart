@@ -3,12 +3,13 @@ import 'dart:async';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
+import 'package:alera_web/src/features/workbench/presentation/document_pane.dart';
 import 'package:alera_web/src/features/workbench/presentation/terminal_pane.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-/// The terminal tabs of one workspace.
+/// The terminal tabs of one workspace, and the file opened beside them.
 class const TerminalArea({
   super.key,
   required final MobileRuntimeClient client,
@@ -25,9 +26,10 @@ class _TerminalAreaState extends ConsumerState<TerminalArea> {
   TerminalTabsProvider get _provider =>
       terminalTabsProvider(widget.runtimeId, widget.workspaceId);
 
-  void _select(String tabId) => ref
-      .read(workbenchPlaceControllerProvider.notifier)
-      .openTerminal(widget.workspaceId, tabId);
+  WorkbenchPlaceController get _place =>
+      ref.read(workbenchPlaceControllerProvider.notifier);
+
+  void _select(String tabId) => _place.openTerminal(widget.workspaceId, tabId);
 
   Future<void> _create() async {
     setState(() => _creating = true);
@@ -57,6 +59,16 @@ class _TerminalAreaState extends ConsumerState<TerminalArea> {
     final selectedId = ref.watch(
       workbenchPlaceControllerProvider.select((place) => place?.tabId),
     );
+    final document = ref.watch(
+      workbenchPlaceControllerProvider.select((place) => place?.document),
+    );
+    final showDocument =
+        document != null &&
+        ref.watch(
+          workbenchPlaceControllerProvider.select(
+            (place) => place?.showDocument ?? false,
+          ),
+        );
     final items = tabs.value;
     if (items == null) {
       return tabs.hasError
@@ -87,9 +99,26 @@ class _TerminalAreaState extends ConsumerState<TerminalArea> {
                         child: ChoiceChip(
                           showCheckmark: false,
                           label: Text(tab.displayTitle),
-                          selected: tab.id == selected?.id,
+                          selected: !showDocument && tab.id == selected?.id,
                           onSelected: (_) => _select(tab.id),
                         ),
+                      ),
+                    if (document != null)
+                      InputChip(
+                        showCheckmark: false,
+                        avatar: Icon(
+                          document.area == null
+                              ? LucideIcons.fileText
+                              : LucideIcons.fileDiff,
+                          size: AleraTokens.space16,
+                        ),
+                        label: Text(document.name),
+                        tooltip: document.path,
+                        selected: showDocument,
+                        onSelected: (_) =>
+                            _place.openDocument(widget.workspaceId, document),
+                        deleteButtonTooltipMessage: 'Close File',
+                        onDeleted: _place.closeDocument,
                       ),
                   ],
                 ),
@@ -104,7 +133,14 @@ class _TerminalAreaState extends ConsumerState<TerminalArea> {
         ),
         const Divider(height: 1),
         Expanded(
-          child: selected == null
+          child: showDocument
+              ? DocumentPane(
+                  key: ValueKey(document),
+                  runtimeId: widget.runtimeId,
+                  workspaceId: widget.workspaceId,
+                  document: document,
+                )
+              : selected == null
               ? const AleraEmptyState(
                   icon: LucideIcons.squareTerminal,
                   message: 'This workspace has no terminals yet.',

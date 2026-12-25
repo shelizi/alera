@@ -1,19 +1,23 @@
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/domain/changed_files.dart';
+import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-/// Read-only list of changed files in the selected workspace.
+/// Changed files of the selected workspace.
 class const GitChangesPanel({
   super.key,
   required final String runtimeId,
   required final WorkspaceSummary workspace,
+  required final ValueChanged<WorkbenchDocument> onOpen,
 }) extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final provider = workspaceGitStatusProvider(runtimeId, workspace.id);
     final status = ref.watch(provider);
+    final changes = changedFiles(status.value?.items ?? const []);
     return Material(
       color: AleraTokens.surface,
       child: Column(
@@ -23,7 +27,13 @@ class const GitChangesPanel({
             padding: const EdgeInsets.only(left: AleraTokens.space12),
             child: Row(
               children: [
-                const Expanded(child: Text('Changes')),
+                Expanded(
+                  child: Text(
+                    changes.length == 1
+                        ? '1 change'
+                        : '${changes.length} changes',
+                  ),
+                ),
                 IconButton(
                   tooltip: 'Refresh Changes',
                   onPressed: () => ref.invalidate(provider),
@@ -44,19 +54,24 @@ class const GitChangesPanel({
               AsyncValue(error: final error?) => AleraEmptyState(
                 message: '$error',
               ),
-              AsyncValue(value: final status?) when status.items.isNotEmpty =>
-                ListView.builder(
-                  itemCount: status.items.length,
-                  itemBuilder: (_, index) => ListTile(
+              _ when changes.isNotEmpty => ListView.builder(
+                itemCount: changes.length,
+                itemBuilder: (_, index) {
+                  final (item, area) = changes[index];
+                  return ListTile(
                     dense: true,
                     visualDensity: .compact,
-                    title: Text(
-                      status.items[index].relativePath,
-                      overflow: .ellipsis,
+                    title: Text(item.relativePath, overflow: .ellipsis),
+                    subtitle: Text(
+                      area == .untracked
+                          ? area.label
+                          : '${area.label} - ${item.status}',
                     ),
-                    subtitle: Text(status.items[index].status),
-                  ),
-                ),
+                    onTap: () =>
+                        onOpen(.new(path: item.relativePath, area: area)),
+                  );
+                },
+              ),
               _ => const AleraEmptyState(message: 'No changes.'),
             },
           ),

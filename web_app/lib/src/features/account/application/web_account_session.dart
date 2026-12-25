@@ -37,8 +37,7 @@ class WebAccountSession._(
     required String login,
     required String password,
   }) async {
-    final identity = await identities.loadOrCreate();
-    final session = WebAccountSession._(
+    Future<WebAccountSession> open(BrowserDeviceIdentity identity) async => ._(
       api,
       store,
       identity,
@@ -49,6 +48,15 @@ class WebAccountSession._(
         deviceName: 'Alera Web',
       ),
     );
+    WebAccountSession session;
+    try {
+      session = await open(await identities.loadOrCreate());
+    } on AleraCloudException catch (error) {
+      if (error.code != 'private_account_required') rethrow;
+      // The password was accepted but this device was removed, which is final
+      // for its id. A new identity starts over as waiting for approval.
+      session = await open(await identities.replace());
+    }
     try {
       await session._registerIdentity();
     } on Object {
@@ -122,6 +130,38 @@ class WebAccountSession._(
       rethrow;
     }
   }
+
+  Future<List<CloudDevice>> listDevices() => _authorized(_api.listDevices);
+
+  /// The server accepts a change only from an approved device that proves it
+  /// holds its key, so knowing the password is not enough.
+  Future<void> changeDevice(
+    CloudDevice device,
+    CloudDeviceAction action, {
+    String value = '',
+  }) => _authorized((session) async {
+    final challenge = await _api.requestDeviceChallenge(session);
+    await _api.changeDevice(
+      session: session,
+      challenge: challenge,
+      action: action,
+      device: device,
+      value: value,
+      proof: await deviceKeyProof(
+        identity: identity.keyPair,
+        challengeKey: challenge.publicKey,
+        fields: [
+          challenge.id,
+          session.account.id,
+          identity.deviceId,
+          action.name,
+          device.kind,
+          device.id,
+          value,
+        ],
+      ),
+    );
+  });
 
   Future<MobileRuntimeClient> connect(String runtimeId) async {
     final attempt = ConnectionAttempt();

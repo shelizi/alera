@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
+import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'host_connection.g.dart';
@@ -93,4 +94,71 @@ Future<MobileWorkspaceGitStatus> workspaceGitStatus(
 ) async {
   final client = await ref.watch(hostConnectionProvider(runtimeId).future);
   return client.loadWorkspaceGitStatus(workspaceId);
+}
+
+/// One folder of the workspace, folders first.
+@Riverpod(retry: neverRetry)
+Future<List<MobileWorkspaceDirectoryEntry>> workspaceDirectory(
+  Ref ref,
+  String runtimeId,
+  String workspaceId,
+  String relativePath,
+) async {
+  final client = await ref.watch(hostConnectionProvider(runtimeId).future);
+  final entries = <MobileWorkspaceDirectoryEntry>[];
+  // A folder this large cannot be browsed usefully as one list.
+  const limit = 2000;
+  for (var more = true; more && entries.length < limit;) {
+    final page = await client.listWorkspaceDirectory(
+      workspaceId: workspaceId,
+      relativePath: relativePath,
+      offset: entries.length,
+      limit: maxMobileWorkspaceDirectoryPageEntries,
+      showHidden: true,
+    );
+    entries.addAll(page.items);
+    more = page.hasMore && page.items.isNotEmpty;
+  }
+  return [
+    ...entries.where((entry) => entry.isDirectory),
+    ...entries.where((entry) => !entry.isDirectory),
+  ];
+}
+
+@Riverpod(retry: neverRetry)
+Future<MobileWorkspaceTextPreview> workspaceFileText(
+  Ref ref,
+  String runtimeId,
+  String workspaceId,
+  String relativePath,
+) async {
+  final client = await ref.watch(hostConnectionProvider(runtimeId).future);
+  return loadWorkspaceTextPreview(
+    (offset, length) => client.readWorkspaceFile(
+      workspaceId: workspaceId,
+      relativePath: relativePath,
+      offset: offset,
+      length: length,
+    ),
+  );
+}
+
+@Riverpod(retry: neverRetry)
+Future<MobileWorkspaceFileDiff> workspaceFileChanges(
+  Ref ref,
+  String runtimeId,
+  String workspaceId,
+  WorkbenchDocument document,
+) async {
+  final client = await ref.watch(hostConnectionProvider(runtimeId).future);
+  return client.supportsWorkspaceGitDiffArea
+      ? client.diffWorkspaceFileArea(
+          workspaceId: workspaceId,
+          relativePath: document.path,
+          area: document.area!,
+        )
+      : client.diffWorkspaceFile(
+          workspaceId: workspaceId,
+          relativePath: document.path,
+        );
 }

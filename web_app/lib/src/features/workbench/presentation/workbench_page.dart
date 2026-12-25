@@ -2,14 +2,14 @@ import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
-import 'package:alera_web/src/features/workbench/presentation/git_changes_panel.dart';
+import 'package:alera_web/src/features/workbench/presentation/workspace_side_panel.dart';
 import 'package:alera_web/src/features/workbench/presentation/terminal_area.dart';
 import 'package:alera_web/src/features/workbench/presentation/workspace_sidebar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-/// Desktop-style layout: workspaces, terminals, changes. The side panels turn
+/// Desktop-style layout: workspaces, terminals, changes and files. The side panels turn
 /// into drawers when the window is too narrow for them.
 class const WorkbenchPage({
   super.key,
@@ -58,7 +58,17 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     );
     final changes = workspace == null
         ? const AleraEmptyState(message: 'Select a workspace.')
-        : GitChangesPanel(runtimeId: _host.id, workspace: workspace);
+        : WorkspaceSidePanel(
+            key: ValueKey((_host.id, workspace.id)),
+            runtimeId: _host.id,
+            workspace: workspace,
+            onOpen: (document) {
+              ref
+                  .read(workbenchPlaceControllerProvider.notifier)
+                  .openDocument(workspace.id, document);
+              if (!showChanges) Navigator.of(context).pop();
+            },
+          );
     return Scaffold(
       drawer: showSidebar ? null : Drawer(child: SafeArea(child: sidebar)),
       endDrawer: showChanges ? null : Drawer(child: SafeArea(child: changes)),
@@ -82,7 +92,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
           if (!showChanges)
             Builder(
               builder: (context) => IconButton(
-                tooltip: 'Changes',
+                tooltip: 'Changes and Files',
                 onPressed: Scaffold.of(context).openEndDrawer,
                 icon: const Icon(LucideIcons.panelRight),
               ),

@@ -12,6 +12,10 @@ class _MemoryIdentities(final BrowserDeviceIdentity identity)
     implements DeviceIdentityStore {
   @override
   Future<BrowserDeviceIdentity> loadOrCreate() async => identity;
+
+  @override
+  Future<BrowserDeviceIdentity> replace() async =>
+      BrowserDeviceIdentity(deviceId: 'fresh', keyPair: identity.keyPair);
 }
 
 class _MemorySessions implements WebSessionStore {
@@ -31,6 +35,8 @@ class _MemorySessions implements WebSessionStore {
 class _Server {
   int accessTokenSeconds = 900;
   bool approved = true;
+  String? removedDevice;
+  String? challengeKey;
   String validToken = 'access-1';
   int refreshes = 0;
   bool refuseRefresh = false;
@@ -56,6 +62,8 @@ class _Server {
       'error': {'code': code, 'message': code},
     }, status);
     switch (path) {
+      case '/v1/auth/local/login' when body['clientId'] == removedDevice:
+        return error(403, 'private_account_required');
       case '/v1/auth/local/login':
         return json({
           'account': {'id': 'account', 'email': body['login']},
@@ -83,6 +91,11 @@ class _Server {
       }),
       '/v1/mobile/runtimes' when approved => json({'runtimes': <Object>[]}),
       '/v1/mobile/runtimes' => error(403, 'relay_disabled'),
+      '/v1/devices/challenge' => json({
+        'challengeId': 'challenge-1',
+        'publicKey': challengeKey,
+      }),
+      '/v1/devices/change' => http.Response('', 204),
       _ => error(404, 'not_found'),
     };
   }
@@ -199,5 +212,50 @@ void main() {
     expect(server.refreshes, 1);
     await session.listHosts();
     expect(server.refreshes, 1);
+  });
+
+  test('a removed browser signs in again as a new device', () async {
+    server.removedDevice = 'browser-1';
+    final session = await signIn();
+    expect(session.identity.deviceId, 'fresh');
+    expect(
+      server.bodies['/v1/auth/local/login'],
+      containsPair('clientId', 'fresh'),
+    );
+  });
+
+  test('a device change is bound to this browser key and target', () async {
+    final serverKey = await RelayIdentityKeyPair.fromPrivate(.filled(32, 2));
+    server.challengeKey = base64UrlNoPadding(serverKey.publicBytes);
+    final session = await signIn();
+    final phone = CloudDevice(
+      id: 'phone',
+      isHost: false,
+      name: 'Phone',
+      approved: true,
+      online: false,
+      lastSeenAt: .utc(2026),
+    );
+    await session.changeDevice(phone, .rename, value: '手機');
+    expect(server.bodies['/v1/devices/change'], {
+      'challengeId': 'challenge-1',
+      'proof': await deviceKeyProof(
+        identity: identity.keyPair,
+        challengeKey: server.challengeKey!,
+        fields: [
+          'challenge-1',
+          'account',
+          'browser-1',
+          'rename',
+          'mobile',
+          'phone',
+          '手機',
+        ],
+      ),
+      'action': 'rename',
+      'kind': 'mobile',
+      'id': 'phone',
+      'value': '手機',
+    });
   });
 }

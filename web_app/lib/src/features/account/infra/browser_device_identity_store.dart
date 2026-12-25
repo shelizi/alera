@@ -5,17 +5,23 @@ import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
-/// The relay identity of this browser. An operator approves its key once.
+/// The relay identity of this browser. Its key is approved once.
 class const BrowserDeviceIdentity({
   required final String deviceId,
   required final RelayIdentityKeyPair keyPair,
 }) {
   /// Matches `keyFingerprintSha256` in the private server's device list.
-  String get fingerprint => sha256.convert(keyPair.publicBytes).toString();
+  String get fingerprint => keyFingerprint(keyPair.publicBytes);
 }
+
+String keyFingerprint(List<int> publicKey) =>
+    sha256.convert(publicKey).toString();
 
 abstract interface class DeviceIdentityStore {
   Future<BrowserDeviceIdentity> loadOrCreate();
+
+  /// Discards the current identity, which then needs approval again.
+  Future<BrowserDeviceIdentity> replace();
 }
 
 /// Keeps the identity in this browser's local storage, so script running on
@@ -41,6 +47,12 @@ class BrowserDeviceIdentityStore implements DeviceIdentityStore {
         // A damaged record becomes a new device, which needs new approval.
       }
     }
+    return replace();
+  }
+
+  @override
+  Future<BrowserDeviceIdentity> replace() async {
+    final preferences = SharedPreferencesAsync();
     final identity = BrowserDeviceIdentity(
       deviceId: const Uuid().v4(),
       keyPair: await RelayIdentityKeyPair.generate(),

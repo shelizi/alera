@@ -39,7 +39,39 @@ class WorkbenchPlaceController extends _$WorkbenchPlaceController {
     // A terminal can finish opening after the user has moved on.
     if (place == null || place.workspaceId != workspaceId) return;
     _go(
-      .new(runtimeId: place.runtimeId, workspaceId: workspaceId, tabId: tabId),
+      .new(
+        runtimeId: place.runtimeId,
+        workspaceId: workspaceId,
+        tabId: tabId,
+        document: place.document,
+      ),
+    );
+  }
+
+  /// Replaces the document that is already open, as a preview tab does.
+  void openDocument(String workspaceId, WorkbenchDocument document) {
+    final place = state;
+    if (place == null || place.workspaceId != workspaceId) return;
+    _go(
+      .new(
+        runtimeId: place.runtimeId,
+        workspaceId: workspaceId,
+        tabId: place.tabId,
+        document: document,
+        showDocument: true,
+      ),
+    );
+  }
+
+  void closeDocument() {
+    final place = state;
+    if (place == null || place.document == null) return;
+    _go(
+      .new(
+        runtimeId: place.runtimeId,
+        workspaceId: place.workspaceId,
+        tabId: place.tabId,
+      ),
     );
   }
 
