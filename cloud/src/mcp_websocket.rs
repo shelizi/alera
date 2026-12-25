@@ -29,6 +29,9 @@ use tokio::{
 };
 
 const CONTROL_PROTOCOL: &str = "alera-relay-control-v1";
+/// Browsers cannot set `Authorization` on a WebSocket. They offer the grant as
+/// one extra subprotocol, which is never echoed back in the response.
+const GRANT_PROTOCOL_PREFIX: &str = "alera-relay-grant.";
 const MAX_CONTROL_BYTES: usize = 16 * 1024;
 const POLICY_TIMEOUT: Duration = Duration::from_secs(2);
 const POLICY_INTERVAL: Duration = Duration::from_secs(5);
@@ -209,6 +212,25 @@ fn access_rejection(status: StatusCode) -> Rejection {
     }
 }
 
+/// Returns the single presented grant and whether it came from a browser.
+/// Two credentials are ambiguous and rejected rather than ranked.
+fn upgrade_credential(headers: &HeaderMap) -> Option<(&str, bool)> {
+    let mut bearer = headers.get_all(header::AUTHORIZATION).iter();
+    let mut offered = headers
+        .get_all(header::SEC_WEBSOCKET_PROTOCOL)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .filter_map(|value| value.trim().strip_prefix(GRANT_PROTOCOL_PREFIX));
+    let (token, browser) = match (bearer.next(), offered.next()) {
+        (Some(value), None) => (value.to_str().ok()?.strip_prefix("Bearer ")?, false),
+        (None, Some(token)) => (token, true),
+        _ => return None,
+    };
+    (bearer.next().is_none() && offered.next().is_none() && token.len() <= 16 * 1024)
+        .then_some((token, browser))
+}
+
 async fn upgrade(
     State(state): State<RelayState>,
     Path(runtime): Path<String>,
@@ -216,19 +238,10 @@ async fn upgrade(
     ws: WebSocketUpgrade,
 ) -> Response {
     let attempt = state.metrics.attempt();
-    let mut credentials = headers.get_all(header::AUTHORIZATION).iter();
-    let Some(token) = credentials
-        .next()
-        .and_then(|h| h.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-    else {
+    let Some((token, browser)) = upgrade_credential(&headers) else {
         attempt.reject(Rejection::Credential);
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    if credentials.next().is_some() || token.len() > 16 * 1024 {
-        attempt.reject(Rejection::Credential);
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
     let identity = match state.relay.authenticate_peer(token, &runtime) {
         Ok(identity) => identity,
         Err(error) => {
@@ -236,6 +249,11 @@ async fn upgrade(
             return status(error).into_response();
         }
     };
+    // Only a client device connects from a browser, never a Runtime Host.
+    if browser && identity.role != Role::Mobile {
+        attempt.reject(Rejection::Credential);
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
     let Ok(slot) = state.sockets.clone().try_acquire_owned() else {
         attempt.reject(Rejection::Capacity);
         return (

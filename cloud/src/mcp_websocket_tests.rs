@@ -596,3 +596,56 @@ async fn websocket_mobile_only_runtime_denies_mcp_and_supports_mobile_renewal_an
     runtime.close(None).await.unwrap();
     expect_close(&mut replacement, 3).await;
 }
+
+#[tokio::test]
+async fn browser_grant_subprotocol_admits_one_mobile_credential_and_is_not_echoed() {
+    let fixture = Fixture::start().await;
+    fixture.policy.mobile.store(1, Ordering::Release);
+    let connect = |protocols: String, bearer: Option<String>| {
+        let url = format!("{}/v1/relay/runtime", fixture.origin);
+        async move {
+            let mut request = url.into_client_request().unwrap();
+            request
+                .headers_mut()
+                .insert(header::SEC_WEBSOCKET_PROTOCOL, protocols.parse().unwrap());
+            if let Some(bearer) = bearer {
+                request.headers_mut().insert(
+                    header::AUTHORIZATION,
+                    format!("Bearer {bearer}").parse().unwrap(),
+                );
+            }
+            connect_async(request).await
+        }
+    };
+    let offer = |grant: &str| format!("{CONTROL_PROTOCOL}, {GRANT_PROTOCOL_PREFIX}{grant}");
+    let runtime = fixture.lease("runtime", fixture.policy.account, 1).await;
+    let _runtime = fixture.connect(&runtime, "runtime").await.unwrap();
+
+    let mobile = fixture.mobile_lease("mobile-browser").await;
+    let (_socket, response) = connect(offer(&mobile), None).await.unwrap();
+    assert_eq!(
+        response.headers()[header::SEC_WEBSOCKET_PROTOCOL],
+        CONTROL_PROTOCOL
+    );
+
+    let second = fixture.mobile_lease("mobile-second").await;
+    for (protocols, bearer) in [
+        (offer(&second), Some(second.clone())),
+        (
+            format!("{}, {GRANT_PROTOCOL_PREFIX}{second}", offer(&second)),
+            None,
+        ),
+        (offer("invalid"), None),
+        (CONTROL_PROTOCOL.to_owned(), None),
+        // A Runtime Host never authenticates the browser way.
+        (
+            offer(&fixture.lease("runtime", fixture.policy.account, 1).await),
+            None,
+        ),
+    ] {
+        assert_eq!(
+            http_status(connect(protocols, bearer).await.unwrap_err()),
+            401
+        );
+    }
+}
