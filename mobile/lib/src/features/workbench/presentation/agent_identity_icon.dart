@@ -13,6 +13,9 @@ class const AgentIdentityIcon({
   final double size = 14,
   final Color color = AleraTokens.foregroundMuted,
   final bool showTooltip = true,
+
+  /// Set by an app that embeds this package, whose assets carry its name.
+  final String? assetPackage,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -25,12 +28,14 @@ class const AgentIdentityIcon({
           : asset.raster
           ? Image.asset(
               asset.path,
+              package: assetPackage,
               width: size,
               height: size,
               filterQuality: .medium,
             )
           : SvgPicture.asset(
               asset.path,
+              package: assetPackage,
               width: size,
               height: size,
               colorFilter: asset.tintable
