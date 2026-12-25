@@ -117,6 +117,26 @@ void main() {
     expect(open(), ['a']);
   });
 
+  test('open files follow a rename and close when they are deleted', () {
+    const file = WorkbenchDocument(path: 'lib/a');
+    const changes = WorkbenchDocument(path: 'lib/a', area: .unstaged);
+    const moved = WorkbenchDocument(path: 'src/a');
+    WorkbenchPlace place() => .fromJson(jsonDecode(store.saved!));
+    final (controller, _) = load();
+    controller
+      ..openHost('host')
+      ..openWorkspace('workspace')
+      ..openDocument('workspace', changes)
+      ..openDocument('workspace', file, keepCurrent: true)
+      ..follow('other', 'lib', 'late')
+      ..follow('workspace', 'lib', 'src');
+    expect(place().documents, [changes, moved]);
+    expect((place().document, place().showDocument), (moved, true));
+    controller.follow('workspace', 'src', null);
+    expect(place().documents, [changes]);
+    expect(place().showDocument, isFalse);
+  });
+
   test('a damaged record is ignored', () {
     store.saved = '{"runtimeId":1}';
     expect(load().$2(), isNull);

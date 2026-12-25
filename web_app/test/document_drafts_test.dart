@@ -137,4 +137,27 @@ void main() {
     await expectLater(drafts.save(key), throwsStateError);
     expect(draft().modified, isTrue);
   });
+
+  test('edits follow a renamed folder and go with a deleted one', () {
+    final (_, drafts, draft) = edit('a');
+    drafts.edit(key, 'mine');
+    const old = (runtimeId: 'host', workspaceId: 'workspace', path: 'lib/x');
+    const moved = (runtimeId: 'host', workspaceId: 'workspace', path: 'src/x');
+    const other = (runtimeId: 'host', workspaceId: 'other', path: 'lib/x');
+    const folder = (runtimeId: 'host', workspaceId: 'workspace', path: 'lib');
+    const target = (runtimeId: 'host', workspaceId: 'workspace', path: 'src');
+    const similar = (
+      runtimeId: 'host',
+      workspaceId: 'workspace',
+      path: 'library',
+    );
+    for (final place in [old, other, similar]) {
+      drafts.put(place, draft());
+    }
+    drafts.follow(folder, 'src');
+    expect(drafts.state.keys, {key, moved, other, similar});
+    expect(drafts.state[moved]!.text, 'mine');
+    drafts.follow(target, null);
+    expect(drafts.state.keys, {key, other, similar});
+  });
 }

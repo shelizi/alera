@@ -1,6 +1,7 @@
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/domain/moved_path.dart';
 import 'package:alera_web/src/features/workbench/domain/workspace_text_format.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -32,6 +33,14 @@ class const DocumentDraft({
       text: text,
     );
   }
+
+  /// A file that was just created.
+  factory empty(String sha256) => DocumentDraft(
+    original: '',
+    originalSha256: sha256,
+    format: WorkspaceTextFormat.of('', totalBytes: 0)!,
+    text: '',
+  );
 
   bool get modified => text != original;
 
@@ -68,6 +77,22 @@ class DocumentDrafts extends _$DocumentDrafts {
   }
 
   void discard(DocumentKey key) => state = {...state}..remove(key);
+
+  /// Keeps the edits of a file with it when it, or a folder above it, is
+  /// renamed. Drops them when it is deleted, which is a null [to].
+  void follow(DocumentKey from, String? to) => state = {
+    for (final MapEntry(:key, :value) in state.entries)
+      if (key.runtimeId != from.runtimeId ||
+          key.workspaceId != from.workspaceId ||
+          !isPathAtOrIn(key.path, from.path))
+        key: value
+      else if (to != null)
+        (
+          runtimeId: key.runtimeId,
+          workspaceId: key.workspaceId,
+          path: movedPath(key.path, from.path, to)!,
+        ): value,
+  };
 
   /// Refuses to replace a version this draft did not start from, unless
   /// [overwrite] is set.

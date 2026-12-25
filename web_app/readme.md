@@ -28,6 +28,7 @@ The script prints the address, a generated password and the command that approve
 
 - Open terminals and start the Agents installed on the Host. The sidebar shows what each Agent is doing.
 - Search, read and edit text files. A save is refused when the file changed on the Host, until you choose to overwrite it. Line breaks and a byte order mark are kept.
+- Create, rename and delete files and folders. Unsaved edits follow a rename. Deleted items can be restored from Recently Deleted.
 - Stage, unstage, discard, commit, fetch, pull and push. A commit is refused when other files were staged in the meantime.
 - Create, rename and archive workspaces. Restoring an archived one needs the desktop app.
 - Changes made on the Host appear on their own.
@@ -51,5 +52,6 @@ An approved browser can approve, rename, turn off and remove the devices of its 
 - Flutter downloads fallback glyphs, including Chinese, from `fonts.gstatic.com`.
 - Files over 256 KiB, files that are not UTF-8 and files that mix line breaks are read-only. Unsaved edits are lost on reload; the browser asks first.
 - Code is highlighted on the page's own thread, so opening a file near the 64 KiB highlighting limit can pause it briefly.
-- Creating, renaming and deleting files, stashes, merges and conflict resolution need a terminal or another Alera app.
+- Moving files to another folder, stashes, merges and conflict resolution need a terminal or another Alera app.
+- Renaming and deleting are refused for a file over 64 MiB and for a folder with more than 4096 entries, and a rename cannot change only upper and lower case. The Host keeps at most 64 deleted items per workspace, 1 GiB together, and restoring is the only way to free that space here.
 - Hosts older than this change disconnect a browser that opens a terminal with a long history. Update the Host together with the web app.

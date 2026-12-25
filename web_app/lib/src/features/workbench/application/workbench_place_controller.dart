@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:alera_web/src/features/workbench/domain/moved_path.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -108,6 +109,34 @@ class WorkbenchPlaceController extends _$WorkbenchPlaceController {
         documents: documents,
         document: wasCurrent ? documents.lastOrNull : place.document,
         showDocument: place.showDocument && !wasCurrent,
+      ),
+    );
+  }
+
+  /// Keeps open files open when they, or a folder above them, are renamed.
+  /// Closes them when they are deleted, which is a null [to]. A view of changes
+  /// stays, because Git still reports the old path.
+  void follow(String workspaceId, String from, String? to) {
+    final place = state;
+    if (place == null || place.workspaceId != workspaceId) return;
+    for (final open in place.documents) {
+      if (open.area == null && to == null && isPathAtOrIn(open.path, from)) {
+        closeDocument(open);
+      }
+    }
+    if (to == null) return;
+    WorkbenchDocument moved(WorkbenchDocument open) => open.area != null
+        ? open
+        : .new(path: movedPath(open.path, from, to) ?? open.path);
+    final current = place.document;
+    _go(
+      .new(
+        runtimeId: place.runtimeId,
+        workspaceId: workspaceId,
+        tabId: place.tabId,
+        documents: [for (final open in place.documents) moved(open)],
+        document: current == null ? null : moved(current),
+        showDocument: place.showDocument,
       ),
     );
   }
