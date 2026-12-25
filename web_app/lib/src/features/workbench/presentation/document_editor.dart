@@ -34,6 +34,9 @@ class const DocumentEditor({
   super.key,
   required final DocumentKey document,
   required final DocumentDraft draft,
+
+  /// Where to put the cursor, counted from 1.
+  final int? line,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<DocumentEditor> createState() => _DocumentEditorState();
@@ -44,11 +47,13 @@ class _DocumentEditorState extends ConsumerState<DocumentEditor> {
     path: widget.document.path,
     text: widget.draft.text,
   );
+  final _focus = FocusNode();
   late final _indent = widget.draft.text.contains('\n\t') ? '\t' : '  ';
 
   @override
   void initState() {
     super.initState();
+    if (widget.line case final line?) _goTo(line);
     _text.addListener(
       () => ref
           .read(documentDraftsProvider.notifier)
@@ -56,8 +61,19 @@ class _DocumentEditorState extends ConsumerState<DocumentEditor> {
     );
   }
 
+  void _goTo(int line) {
+    final starts = MobileWorkspaceLineIndex(_text.text).starts;
+    if (line > starts.length) return;
+    _text.selection = .collapsed(offset: starts[line - 1]);
+    // The search that led here still has the focus.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
   @override
   void dispose() {
+    _focus.dispose();
     _text.dispose();
     super.dispose();
   }
@@ -82,6 +98,7 @@ class _DocumentEditorState extends ConsumerState<DocumentEditor> {
     },
     child: TextField(
       controller: _text,
+      focusNode: _focus,
       autofocus: true,
       expands: true,
       maxLines: null,

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/presentation/archived_workspaces_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/create_workspace_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -68,7 +69,7 @@ class const WorkspaceSidebar({
             title: 'Archive ${workspace.name}?',
             message:
                 'Its files and branch are kept. '
-                'Restore it from the desktop or mobile app.',
+                'Restore it from Archived Workspaces.',
             action: 'Archive',
           );
           if (!confirmed) return;
@@ -78,6 +79,25 @@ class const WorkspaceSidebar({
     } on Object catch (error) {
       if (context.mounted) showError(context, error);
     }
+  }
+
+  Future<void> _showArchived(
+    BuildContext context,
+    WidgetRef ref,
+    MobileRuntimeClient client,
+    HostCatalog catalog,
+  ) async {
+    final restored = await showDialog<WorkspaceSummary>(
+      context: context,
+      builder: (_) => ArchivedWorkspacesDialog(
+        client: client,
+        projects: catalog.projects,
+        workspaces: catalog.archived,
+      ),
+    );
+    if (restored == null || !context.mounted) return;
+    ref.invalidate(hostCatalogProvider(runtimeId));
+    onSelected(restored.id);
   }
 
   @override
@@ -162,6 +182,23 @@ class const WorkspaceSidebar({
                 ),
             ],
           ],
+          if (canChange &&
+              client!.supportsWorkspaceArchive &&
+              catalog.archived.isNotEmpty)
+            ListTile(
+              dense: true,
+              visualDensity: .compact,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: AleraTokens.space12,
+              ),
+              leading: const Icon(
+                LucideIcons.archive,
+                size: AleraTokens.space16,
+              ),
+              title: Text('Archived Workspaces (${catalog.archived.length})'),
+              onTap: () =>
+                  unawaited(_showArchived(context, ref, client, catalog)),
+            ),
         ],
       ),
     );

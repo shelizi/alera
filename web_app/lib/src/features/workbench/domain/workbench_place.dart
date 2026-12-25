@@ -39,10 +39,18 @@ class const WorkbenchPlace({
   };
 }
 
-/// A file opened beside the terminals: its text, or its changes in one area.
+/// A file opened beside the terminals: its text, its changes in one area, or
+/// its changes in one commit.
 class const WorkbenchDocument({
   required final String path,
   final MobileGitDiffArea? area,
+  final String? commit,
+
+  /// What [commit] is compared with. Null for the first commit.
+  final String? baseCommit,
+
+  /// Where to start reading the text. Not part of which document this is.
+  final int? line,
 }) {
   factory fromJson(Map<String, Object?> json) => WorkbenchDocument(
     path: json['path']! as String,
@@ -50,18 +58,31 @@ class const WorkbenchDocument({
       final String name => MobileGitDiffArea.values.byName(name),
       _ => null,
     },
+    commit: json['commit'] as String?,
+    baseCommit: json['baseCommit'] as String?,
   );
 
-  Map<String, Object?> toJson() => {'path': path, 'area': ?area?.name};
+  Map<String, Object?> toJson() => {
+    'path': path,
+    'area': ?area?.name,
+    'commit': ?commit,
+    'baseCommit': ?baseCommit,
+  };
+
+  bool get isFile => area == null && commit == null;
 
   String get name => path.split('/').last;
 
   @override
   bool operator ==(Object other) =>
-      other is WorkbenchDocument && other.path == path && other.area == area;
+      other is WorkbenchDocument &&
+      other.path == path &&
+      other.area == area &&
+      other.commit == commit &&
+      other.baseCommit == baseCommit;
 
   @override
-  int get hashCode => Object.hash(path, area);
+  int get hashCode => Object.hash(path, area, commit, baseCommit);
 }
 
 /// Keeps the place across a page reload.

@@ -8,6 +8,7 @@ import 'package:alera_web/src/features/workbench/application/workbench_place_con
 import 'package:alera_web/src/features/workbench/application/workspace_file_actions.dart';
 import 'package:alera_web/src/features/workbench/domain/moved_path.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
+import 'package:alera_web/src/features/workbench/presentation/content_search_results.dart';
 import 'package:alera_web/src/features/workbench/presentation/file_menus.dart';
 import 'package:alera_web/src/features/workbench/presentation/file_search_results.dart';
 import 'package:alera_web/src/features/workbench/presentation/recently_deleted_dialog.dart';
@@ -15,8 +16,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-/// File tree with search by name, and menus to create, rename and delete. A
-/// folder is read from the Host when it is expanded.
+/// File tree with search by name or content, and menus to create, rename and
+/// delete. A folder is read from the Host when it is expanded.
 class const FileTreePanel({
   super.key,
   required final String runtimeId,
@@ -35,6 +36,8 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
   final _search = TextEditingController();
   Timer? _typing;
   String _query = '';
+  bool _searchContents = false;
+  bool _matchCase = false;
   bool _busy = false;
 
   @override
@@ -298,6 +301,35 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
     }
   }
 
+  Widget _searchKind() => Padding(
+    padding: const EdgeInsets.fromLTRB(
+      AleraTokens.space8,
+      0,
+      AleraTokens.space8,
+      AleraTokens.space8,
+    ),
+    child: Wrap(
+      spacing: AleraTokens.space8,
+      runSpacing: AleraTokens.space8,
+      children: [
+        for (final (label, contents) in [('Names', false), ('Contents', true)])
+          ChoiceChip(
+            label: Text(label),
+            showCheckmark: false,
+            selected: _searchContents == contents,
+            onSelected: (_) => setState(() => _searchContents = contents),
+          ),
+        if (_searchContents)
+          FilterChip(
+            label: const Text('Aa'),
+            tooltip: 'Match Case',
+            selected: _matchCase,
+            onSelected: (match) => setState(() => _matchCase = match),
+          ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -353,17 +385,28 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
             ],
           ),
         ),
+        if (_query.isNotEmpty &&
+            (client?.supportsWorkspaceContentCursor ?? false))
+          _searchKind(),
         _busy
             ? const LinearProgressIndicator(minHeight: 1)
             : const Divider(height: 1),
         Expanded(
           child: _query.isNotEmpty
-              ? FileSearchResults(
-                  runtimeId: widget.runtimeId,
-                  workspaceId: widget.workspaceId,
-                  query: _query,
-                  onOpen: widget.onOpen,
-                )
+              ? _searchContents
+                    ? ContentSearchResults(
+                        runtimeId: widget.runtimeId,
+                        workspaceId: widget.workspaceId,
+                        query: _query,
+                        caseSensitive: _matchCase,
+                        onOpen: widget.onOpen,
+                      )
+                    : FileSearchResults(
+                        runtimeId: widget.runtimeId,
+                        workspaceId: widget.workspaceId,
+                        query: _query,
+                        onOpen: widget.onOpen,
+                      )
               : rows.isEmpty
               ? const AleraEmptyState(message: 'This folder is empty.')
               : ListView.builder(

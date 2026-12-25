@@ -1,4 +1,5 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/date_text.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/workbench/application/workspace_file_actions.dart';
 import 'package:flutter/material.dart';
@@ -69,7 +70,6 @@ class _RecentlyDeletedDialogState extends State<RecentlyDeletedDialog> {
 
   Widget _row(BuildContext context, MobileWorkspaceTrashEntry item) {
     final time = DateTime.fromMillisecondsSinceEpoch(item.deletedAtMs);
-    final text = MaterialLocalizations.of(context);
     return ListTile(
       key: ValueKey(item.id),
       dense: true,
@@ -79,10 +79,7 @@ class _RecentlyDeletedDialogState extends State<RecentlyDeletedDialog> {
         size: AleraTokens.space16,
       ),
       title: Text(item.relativePath),
-      subtitle: Text(
-        '${text.formatShortDate(time)} '
-        '${text.formatTimeOfDay(.fromDateTime(time))}',
-      ),
+      subtitle: Text(dateTimeText(context, time)),
       trailing: TextButton(
         onPressed: _restoring ? null : () => _restore(item),
         child: const Text('Restore'),

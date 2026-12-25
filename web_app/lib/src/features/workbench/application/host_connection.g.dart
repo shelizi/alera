@@ -723,13 +723,13 @@ final workspaceFileChangesProvider = WorkspaceFileChangesFamily._();
 final class WorkspaceFileChangesProvider
     extends
         $FunctionalProvider<
-          AsyncValue<MobileWorkspaceFileDiff>,
-          MobileWorkspaceFileDiff,
-          FutureOr<MobileWorkspaceFileDiff>
+          AsyncValue<({String patch, bool truncated})>,
+          ({String patch, bool truncated}),
+          FutureOr<({String patch, bool truncated})>
         >
     with
-        $FutureModifier<MobileWorkspaceFileDiff>,
-        $FutureProvider<MobileWorkspaceFileDiff> {
+        $FutureModifier<({String patch, bool truncated})>,
+        $FutureProvider<({String patch, bool truncated})> {
   WorkspaceFileChangesProvider._({
     required WorkspaceFileChangesFamily super.from,
     required (String, String, WorkbenchDocument) super.argument,
@@ -753,12 +753,12 @@ final class WorkspaceFileChangesProvider
 
   @$internal
   @override
-  $FutureProviderElement<MobileWorkspaceFileDiff> $createElement(
+  $FutureProviderElement<({String patch, bool truncated})> $createElement(
     $ProviderPointer pointer,
   ) => $FutureProviderElement(pointer);
 
   @override
-  FutureOr<MobileWorkspaceFileDiff> create(Ref ref) {
+  FutureOr<({String patch, bool truncated})> create(Ref ref) {
     final argument = this.argument as (String, String, WorkbenchDocument);
     return workspaceFileChanges(ref, argument.$1, argument.$2, argument.$3);
   }
@@ -775,12 +775,12 @@ final class WorkspaceFileChangesProvider
 }
 
 String _$workspaceFileChangesHash() =>
-    r'a96647157883c13167da21a9ae12a1621cb9f17d';
+    r'a013e7a5be184f76970c6de98ef85a7b32d5b3eb';
 
 final class WorkspaceFileChangesFamily extends $Family
     with
         $FunctionalFamilyOverride<
-          FutureOr<MobileWorkspaceFileDiff>,
+          FutureOr<({String patch, bool truncated})>,
           (String, String, WorkbenchDocument)
         > {
   WorkspaceFileChangesFamily._()

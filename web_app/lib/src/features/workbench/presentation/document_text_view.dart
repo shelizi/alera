@@ -1,5 +1,6 @@
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/workbench/domain/syntax_line.dart';
+import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/domain/workspace_text_format.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +9,9 @@ import 'package:flutter/material.dart';
 class const DocumentTextView({
   super.key,
   required final MobileWorkspaceTextPreview preview,
+
+  /// Where to start reading. Opening the same line again scrolls back to it.
+  final WorkbenchDocument? document,
 }) extends StatefulWidget {
   @override
   State<DocumentTextView> createState() => _DocumentTextViewState();
@@ -17,6 +21,10 @@ class _DocumentTextViewState extends State<DocumentTextView> {
   static const _gutterWidth = 56.0;
   // Laying out one enormous line, as in minified files, would freeze the page.
   static const _maxLineLength = 5000;
+  // Lines shown above the one that was asked for.
+  static const _linesAbove = 4;
+
+  final _firstLine = GlobalKey();
 
   late String _text;
   late List<int> _starts;
@@ -74,8 +82,39 @@ class _DocumentTextViewState extends State<DocumentTextView> {
     );
   }
 
+  Widget _row(int index, int? target, TextStyle gutter, Brightness brightness) {
+    final row = Row(
+      crossAxisAlignment: .start,
+      children: [
+        SizedBox(
+          width: _gutterWidth,
+          child: SelectionContainer.disabled(
+            child: Text('${index + 1}', style: gutter, textAlign: .right),
+          ),
+        ),
+        const SizedBox(width: AleraTokens.space12),
+        Expanded(
+          child: Text.rich(
+            _line(index, brightness),
+            style: AleraTokens.monoStyle,
+          ),
+        ),
+      ],
+    );
+    return index == target
+        ? ColoredBox(color: AleraTokens.accentSubtle, child: row)
+        : row;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final target = switch (widget.document?.line) {
+      final line? when line <= _lineCount => line - 1,
+      _ => null,
+    };
+    final first = target == null || target < _linesAbove
+        ? 0
+        : target - _linesAbove;
     final gutter = AleraTokens.monoStyle.copyWith(
       color: AleraTokens.foregroundFaint,
     );
@@ -89,31 +128,28 @@ class _DocumentTextViewState extends State<DocumentTextView> {
           ),
         Expanded(
           child: SelectionArea(
-            child: ListView.builder(
-              padding: const EdgeInsets.symmetric(vertical: AleraTokens.space8),
-              itemCount: _lineCount,
-              itemBuilder: (_, index) => Row(
-                crossAxisAlignment: .start,
-                children: [
-                  SizedBox(
-                    width: _gutterWidth,
-                    child: SelectionContainer.disabled(
-                      child: Text(
-                        '${index + 1}',
-                        style: gutter,
-                        textAlign: .right,
-                      ),
-                    ),
+            // Lines wrap, so only a list that starts there can find a line.
+            child: CustomScrollView(
+              key: target == null ? null : ObjectKey(widget.document),
+              center: _firstLine,
+              slivers: [
+                SliverList.builder(
+                  itemCount: first,
+                  itemBuilder: (_, index) =>
+                      _row(first - 1 - index, target, gutter, brightness),
+                ),
+                SliverPadding(
+                  key: _firstLine,
+                  padding: first == 0
+                      ? const EdgeInsets.symmetric(vertical: AleraTokens.space8)
+                      : const EdgeInsets.only(bottom: AleraTokens.space8),
+                  sliver: SliverList.builder(
+                    itemCount: _lineCount - first,
+                    itemBuilder: (_, index) =>
+                        _row(first + index, target, gutter, brightness),
                   ),
-                  const SizedBox(width: AleraTokens.space12),
-                  Expanded(
-                    child: Text.rich(
-                      _line(index, brightness),
-                      style: AleraTokens.monoStyle,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),

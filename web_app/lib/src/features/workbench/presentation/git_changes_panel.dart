@@ -6,6 +6,7 @@ import 'package:alera_web/src/features/workbench/application/host_connection.dar
 import 'package:alera_web/src/features/workbench/application/workspace_git_actions.dart';
 import 'package:alera_web/src/features/workbench/domain/changed_files.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
+import 'package:alera_web/src/features/workbench/presentation/branches_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/commit_box.dart';
 import 'package:alera_web/src/features/workbench/presentation/git_sync_bar.dart';
 import 'package:flutter/material.dart';
@@ -59,6 +60,18 @@ class _GitChangesPanelState extends ConsumerState<GitChangesPanel> {
     }
   }
 
+  Future<void> _showBranches(MobileRuntimeClient client) => showDialog<void>(
+    context: context,
+    builder: (_) => BranchesDialog(
+      actions: .new(client: client, workspaceId: widget.workspace.id),
+      onChanged: () {
+        if (!mounted) return;
+        refreshWorkspaceFiles(ref.invalidate);
+        ref.invalidate(hostCatalogProvider(widget.runtimeId));
+      },
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final provider = workspaceGitStatusProvider(
@@ -91,6 +104,12 @@ class _GitChangesPanelState extends ConsumerState<GitChangesPanel> {
               runtimeId: widget.runtimeId,
               workspaceId: widget.workspace.id,
               enabled: !_busy,
+              branch: widget.workspace.branch,
+              onBranches:
+                  client.supportsWorkspaceGitBranchManage &&
+                      client.supportsWorkspaceBranchSwitch
+                  ? () => unawaited(_showBranches(client))
+                  : null,
               onSync: (state, action) =>
                   unawaited(_run((git) => git.sync(state, action))),
             ),

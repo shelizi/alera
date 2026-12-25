@@ -4,6 +4,7 @@ import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/presentation/document_pane.dart';
@@ -115,7 +116,7 @@ class _TerminalAreaState extends ConsumerState<TerminalArea> {
   );
 
   Future<void> _closeDocument(WorkbenchDocument document) async {
-    if (document.area == null) {
+    if (document.isFile) {
       final key = _key(document);
       final draft = ref.read(documentDraftsProvider)[key];
       if (!await confirmDiscard(context, document.path, draft)) return;
@@ -195,13 +196,13 @@ class _TerminalAreaState extends ConsumerState<TerminalArea> {
                         InputChip(
                           showCheckmark: false,
                           avatar: Icon(
-                            open.area == null
+                            open.isFile
                                 ? LucideIcons.fileText
                                 : LucideIcons.fileDiff,
                             size: AleraTokens.space16,
                           ),
                           label: Text(
-                            open.area == null &&
+                            open.isFile &&
                                     (drafts[_key(open)]?.modified ?? false)
                                 ? '${open.name} *'
                                 : open.name,
@@ -223,6 +224,17 @@ class _TerminalAreaState extends ConsumerState<TerminalArea> {
                 onTerminal: () => unawaited(_create()),
                 onAgent: (choice) => unawaited(_createAgent(choice)),
               ),
+              if (!showDocument &&
+                  selected != null &&
+                  widget.client.supportsPromptFileUpload)
+                IconButton(
+                  tooltip: 'Attach Files',
+                  onPressed: ref.read(terminalTransferProvider).pick,
+                  icon: const Icon(
+                    LucideIcons.paperclip,
+                    size: AleraTokens.space16,
+                  ),
+                ),
               if (!showDocument &&
                   selected != null &&
                   widget.client.supportsTabRename)

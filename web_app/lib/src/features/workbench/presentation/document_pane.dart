@@ -24,7 +24,7 @@ class const DocumentPane({
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final area = document.area;
+    final isFile = document.isFile;
     final changes = workspaceFileChangesProvider(
       runtimeId,
       workspaceId,
@@ -35,10 +35,10 @@ class const DocumentPane({
       workspaceId,
       document.path,
     );
-    final draft = area == null
+    final draft = isFile
         ? ref.watch(documentDraftsProvider.select((drafts) => drafts[_key]))
         : null;
-    final preview = area == null && draft == null ? ref.watch(text) : null;
+    final preview = isFile && draft == null ? ref.watch(text) : null;
     final editable = switch (preview) {
       AsyncValue(value: final value?) => DocumentDraft.of(value),
       _ => null,
@@ -53,12 +53,13 @@ class const DocumentPane({
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  area == null
-                      ? document.path
-                      : '${document.path} (${area.label})',
-                  overflow: .ellipsis,
-                ),
+                child: Text(switch (document) {
+                  WorkbenchDocument(:final area?) =>
+                    '${document.path} (${area.label})',
+                  WorkbenchDocument(:final commit?) =>
+                    '${document.path} (${commit.substring(0, 7)})',
+                  _ => document.path,
+                }, overflow: .ellipsis),
               ),
               if (draft != null) ...[
                 TextButton(
@@ -86,9 +87,8 @@ class const DocumentPane({
                   ),
                 IconButton(
                   tooltip: 'Refresh File',
-                  onPressed: () => area == null
-                      ? ref.invalidate(text)
-                      : ref.invalidate(changes),
+                  onPressed: () =>
+                      isFile ? ref.invalidate(text) : ref.invalidate(changes),
                   icon: const Icon(
                     LucideIcons.refreshCw,
                     size: AleraTokens.space16,
@@ -101,7 +101,12 @@ class const DocumentPane({
         const Divider(height: 1),
         Expanded(
           child: draft != null
-              ? DocumentEditor(document: _key, draft: draft)
+              ? DocumentEditor(
+                  key: document.line == null ? null : ObjectKey(document),
+                  document: _key,
+                  draft: draft,
+                  line: document.line,
+                )
               : preview != null
               ? _content(preview, _text)
               : _content(
@@ -138,7 +143,7 @@ class const DocumentPane({
 
   Widget _text(MobileWorkspaceTextPreview preview) => !preview.isText
       ? const AleraEmptyState(message: 'Only text files can be shown here.')
-      : DocumentTextView(preview: preview);
+      : DocumentTextView(preview: preview, document: document);
 }
 
 /// Whether the edits may be thrown away. Asks only when there are any.

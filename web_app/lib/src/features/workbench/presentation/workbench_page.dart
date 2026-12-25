@@ -147,7 +147,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
           document,
           keepCurrent:
               current != null &&
-              current.area == null &&
+              current.isFile &&
               ref.read(documentDraftsProvider).containsKey((
                 runtimeId: _host.id,
                 workspaceId: workspaceId,

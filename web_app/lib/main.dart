@@ -4,7 +4,9 @@ import 'package:alera_web/src/app/web_app_shell.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/account/infra/tab_session_store.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
+import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
+import 'package:alera_web/src/features/workbench/infra/browser_terminal_transfer.dart';
 import 'package:alera_web/src/features/workbench/infra/tab_place_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +17,7 @@ Future<void> main() async {
     overrides: [
       webSessionStoreProvider.overrideWithValue(TabSessionStore()),
       workbenchPlaceStoreProvider.overrideWithValue(TabPlaceStore()),
+      terminalTransferProvider.overrideWithValue(BrowserTerminalTransfer()),
     ],
   );
   try {

@@ -120,14 +120,14 @@ class WorkbenchPlaceController extends _$WorkbenchPlaceController {
     final place = state;
     if (place == null || place.workspaceId != workspaceId) return;
     for (final open in place.documents) {
-      if (open.area == null && to == null && isPathAtOrIn(open.path, from)) {
+      if (open.isFile && to == null && isPathAtOrIn(open.path, from)) {
         closeDocument(open);
       }
     }
     if (to == null) return;
-    WorkbenchDocument moved(WorkbenchDocument open) => open.area != null
-        ? open
-        : .new(path: movedPath(open.path, from, to) ?? open.path);
+    WorkbenchDocument moved(WorkbenchDocument open) => open.isFile
+        ? .new(path: movedPath(open.path, from, to) ?? open.path)
+        : open;
     final current = place.document;
     _go(
       .new(

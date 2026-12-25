@@ -18,6 +18,11 @@ class const HostCatalog({
       if (agent.workspaceId == workspaceId) agent,
   ];
 
+  List<WorkspaceSummary> get archived => [
+    for (final workspace in workspaces)
+      if (workspace.isArchived && workspace.status == 'active') workspace,
+  ];
+
   List<WorkspaceSummary> workspacesOf(String projectId) => [
     for (final workspace in workspaces)
       if (workspace.projectId == projectId && !workspace.isArchived) workspace,
@@ -233,23 +238,33 @@ Future<MobileWorkspaceTextPreview> workspaceFileText(
 }
 
 @Riverpod(retry: neverRetry)
-Future<MobileWorkspaceFileDiff> workspaceFileChanges(
+Future<({String patch, bool truncated})> workspaceFileChanges(
   Ref ref,
   String runtimeId,
   String workspaceId,
   WorkbenchDocument document,
 ) async {
   final client = await ref.watch(hostConnectionProvider(runtimeId).future);
-  return client.supportsWorkspaceGitDiffArea
-      ? client.diffWorkspaceFileArea(
+  if (document.commit case final commit?) {
+    final diff = await client.loadWorkspaceGitBranchRevisionPatch(
+      workspaceId: workspaceId,
+      baseCommit: document.baseCommit,
+      targetCommit: commit,
+      relativePath: document.path,
+    );
+    return (patch: diff.patch, truncated: diff.truncated);
+  }
+  final diff = client.supportsWorkspaceGitDiffArea
+      ? await client.diffWorkspaceFileArea(
           workspaceId: workspaceId,
           relativePath: document.path,
           area: document.area!,
         )
-      : client.diffWorkspaceFile(
+      : await client.diffWorkspaceFile(
           workspaceId: workspaceId,
           relativePath: document.path,
         );
+  return (patch: diff.patch, truncated: diff.truncated);
 }
 
 /// The Host's list of file names, kept while a search is open.
