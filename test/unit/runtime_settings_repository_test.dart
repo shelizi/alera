@@ -419,6 +419,7 @@ void main() {
           'zai',
           'devin',
           'opencode',
+          'vibe',
         ],
       );
     },

@@ -8,6 +8,7 @@ enum AgentHookStrategy {
   pluginScript,
   runtimeHome,
   sessionOverlay,
+  hostConfig,
   herdrSocket,
 }
 

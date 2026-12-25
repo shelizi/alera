@@ -22,6 +22,8 @@ mod devin_paths;
 mod dispatch;
 #[path = "integration_config_user_hooks.rs"]
 mod user_hooks;
+#[path = "integration_config_vibe.rs"]
+mod vibe;
 
 pub use dispatch::prepare_enabled_integrations;
 pub(super) use dispatch::prepare_enabled_integrations_for_terminal;

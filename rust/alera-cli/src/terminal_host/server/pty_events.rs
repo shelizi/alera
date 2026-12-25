@@ -1,3 +1,4 @@
+use super::vibe_title_interrupt::is_busy_title;
 use super::*;
 use crate::terminal_host::session::PtyEvent;
 
@@ -85,7 +86,7 @@ impl ServerActor {
         }
     }
 
-    async fn handle_pty_output(&mut self, session_id: String, data: Vec<u8>) {
+    pub(super) async fn handle_pty_output(&mut self, session_id: String, data: Vec<u8>) {
         if data.is_empty() {
             return;
         }
@@ -105,10 +106,13 @@ impl ServerActor {
             return;
         }
 
+        let mut title_settled = false;
         let state = self.sessions.get_mut(&session_id).map(|session| {
+            let was_busy = is_busy_title(session.runtime_title());
             let (output_generation, durable_generation, title_change) =
                 session.append_owned_output(data);
             let title_event = title_change.map(|title| {
+                title_settled = was_busy && !is_busy_title(Some(&title));
                 event(
                     "terminalTitleChanged",
                     json!({
@@ -141,6 +145,9 @@ impl ServerActor {
         };
         if let Some(title_event) = title_event {
             self.broadcast_authenticated_mobile(title_event);
+        }
+        if title_settled {
+            self.watch_vibe_interrupt(&session_id);
         }
         self.record_orchestration_output_activity(&session_id);
         // A batch already at its size boundary flushes now. Do not spawn

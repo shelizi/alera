@@ -32,7 +32,7 @@ void main() {
       _catalogFingerprint(catalogs),
       // Audited Settings search metadata/order including merge-conflict
       // resolution and other entries from the integrated main branch.
-      'd30fa345c80ea8e6b9400b18d997173a767c82fb920857125d8cf99abccaedba',
+      '50b65e2c60eecf604b3550859a71d29dd888d6428fb412e8fb29612874057b11',
     );
   });
 

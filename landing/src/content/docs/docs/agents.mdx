@@ -18,6 +18,7 @@ These agents ship with icons, managed lifecycle integrations, and live activity 
 - Copilot
 - Pi
 - Grok Build
+- Mistral Vibe
 - fx
 
 The integrations stream status into Alera so the sidebar can tell you who is working, who is idle, and who is waiting for you. That glanceable state is the point of running several agents at once.
@@ -38,7 +39,7 @@ For a first-class agent, you can also start from the workbench agent controls or
 
 ## Orchestration adapters
 
-If you coordinate agents through [orchestration](/docs/orchestration), profiles bind to a built-in adapter registry (`codex`, `claude`, `copilot`, `cursor`, `agy`, `opencode`, `opencode2`, `pi`, `amp`, `grok`, `fx`, and related defaults). The adapter decides how the host detects readiness and delivers the starting prompt. It is not a second product; it is how a coordinator launches the same CLIs you already use.
+If you coordinate agents through [orchestration](/docs/orchestration), profiles bind to a built-in adapter registry (`codex`, `claude`, `copilot`, `cursor`, `agy`, `opencode`, `opencode2`, `pi`, `amp`, `grok`, `devin`, `fx`, `vibe`, and related defaults). The adapter decides how the host detects readiness and delivers the starting prompt. It is not a second product; it is how a coordinator launches the same CLIs you already use.
 
 :::tip
 Give each long-running agent task its own [linked worktree](/docs/worktrees). Parallel agents sharing one checkout end in stash fights.

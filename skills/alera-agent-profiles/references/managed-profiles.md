@@ -43,6 +43,7 @@ These keys describe Alera's current adapter contract. Confirm the installed CLI 
 | `amp` | `mode`, `fast` |
 | `grok` | `model`, `effort`, `agent`, `permissionMode`, `sandbox`, `disableWebSearch` |
 | `fx` | `resumeLast`, `noAdditionalDirs`, `record` |
+| `vibe` | `model`, `thinking`, `agent`, `approvalPolicy`, `trustWorkspace` |
 
 Use `alera agent-profile create --help` and the profile command preview as the installed-runtime authority. Unknown keys fail closed.
 
@@ -58,6 +59,7 @@ Profiles that introduce the following settings require explicit user approval an
 - OpenCode auto approval.
 - Pi pre-approved project trust.
 - Grok Build bypass or reduced prompting.
+- Mistral Vibe `auto-approve` or `smart-approve`, or workspace trust.
 
 ## Quota-Aware Example
 

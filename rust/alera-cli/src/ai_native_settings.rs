@@ -51,7 +51,7 @@ fn summary_test_error(error: &str) -> TestStatus {
     // include arbitrary RPC messages, model output, stderr or secrets.
     match error {
         "Host summary settings differ from this screen; save or refresh settings and retry" => TestStatus::SettingsChanged,
-        "Enable AI Assist and choose Codex, Claude or Pi for Agent Work Reports" => TestStatus::Unavailable,
+        "Enable AI Assist and choose Codex, Claude, Pi or Vibe for Agent Work Reports" => TestStatus::Unavailable,
         "Agent authentication failed; check login, account and model permissions" => TestStatus::Authentication,
         "Agent quota or rate limit reached" => TestStatus::Quota,
         "Agent CLI could not start; check installation and Runtime Host PATH" => TestStatus::AgentMissing,

@@ -212,9 +212,16 @@ class MobileCommittedAiReviewPreparation {
         timeout < 10 ||
         timeout > 600 ||
         agent is! String ||
-        !const {'codex', 'claude', 'pi', 'copilot', 'grok'}.contains(agent) ||
+        !const {
+          'codex',
+          'claude',
+          'pi',
+          'copilot',
+          'grok',
+          'vibe',
+        }.contains(agent) ||
         model is! String ||
-        (model.isEmpty && agent != 'pi') ||
+        (model.isEmpty && agent != 'pi' && agent != 'vibe') ||
         model.startsWith('-') ||
         model.length > 256 ||
         !RegExp(r'^[a-zA-Z0-9._:/@+\-]*$').hasMatch(model) ||

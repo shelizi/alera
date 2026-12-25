@@ -21,6 +21,7 @@ pub enum ManagementProvider {
     Devin,
     Grok,
     Pi,
+    Vibe,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,13 +32,14 @@ pub struct LaunchPreset {
 }
 
 impl ManagementProvider {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Claude,
         Self::Codex,
         Self::Antigravity,
         Self::Devin,
         Self::Grok,
         Self::Pi,
+        Self::Vibe,
     ];
 
     /// Preferred native mode for newly created management sessions.
@@ -46,6 +48,8 @@ impl ManagementProvider {
         match self {
             Self::Devin => Some("smart"),
             Self::Antigravity => Some("auto"),
+            // vibe-acp starts in a mode that edits files without asking.
+            Self::Vibe => Some("ask"),
             _ => None,
         }
     }
@@ -89,6 +93,8 @@ impl ManagementProvider {
             // Unlike the generic pi-acp adapter, this bridge registers ACP
             // MCP descriptors for the lifetime of the individual Pi session.
             Self::Pi => ("openma-pi-acp", &[], false),
+            // Installed next to `vibe` by the same package.
+            Self::Vibe => ("vibe-acp", &[], false),
         };
         LaunchPreset {
             executable,
@@ -567,6 +573,22 @@ fn management_antigravity_auto_mode_is_native_and_not_a_bypass() {
     assert_eq!(ManagementProvider::Claude.preferred_management_mode(), None);
 }
 
+#[cfg(test)]
+#[test]
+fn management_vibe_asks_before_tools_instead_of_accepting_edits() {
+    let options = json!([{
+        "id":"mode","name":"Session Mode","category":"mode","type":"select",
+        "currentValue":"accept-edits",
+        "options":[{"value":"ask","name":"Ask"},{"value":"accept-edits","name":"Accept Edits"},{"value":"auto-approve","name":"Auto Approve"}]
+    }]);
+    let provider = ManagementProvider::Vibe;
+    assert_eq!(serde_json::to_value(provider).unwrap(), json!("vibe"));
+    assert_eq!(provider.launch_preset().executable, "vibe-acp");
+    assert_eq!(provider.preferred_management_mode(), Some("ask"));
+    let parsed = management_config_options_for_provider(&options, Some(provider));
+    assert!(management_config_allows(&parsed, "mode", "ask"));
+}
+
 /// Decode only a bounded, complete newline-delimited JSON-RPC message.
 /// Stderr/log output must use a different stream; no ANSI interpretation.
 pub fn decode(frame: &[u8]) -> Result<Incoming, ProtocolError> {
@@ -717,7 +739,7 @@ mod tests {
             serde_json::from_value::<ManagementProvider>(json!("pi")).unwrap(),
             ManagementProvider::Pi
         );
-        assert_eq!(ManagementProvider::ALL.len(), 6);
+        assert_eq!(ManagementProvider::ALL.len(), 7);
         assert_eq!(
             ManagementProvider::ALL
                 .iter()

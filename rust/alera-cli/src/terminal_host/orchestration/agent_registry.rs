@@ -26,7 +26,8 @@ mod tests {
                 "amp",
                 "grok",
                 "devin",
-                "fx"
+                "fx",
+                "vibe"
             ]
         );
         assert!(AGENT_DESCRIPTORS
@@ -58,6 +59,7 @@ mod tests {
                 ("grok", AgentStartupPrompt::PositionalAfterTerminator),
                 ("devin", AgentStartupPrompt::PositionalAfterTerminator),
                 ("fx", AgentStartupPrompt::TerminalAfterReady),
+                ("vibe", AgentStartupPrompt::PositionalAfterTerminator),
             ]
         );
     }

@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn claude_and_cursor_take_the_same_terminated_positional() {
-        for agent_type in ["claude", "cursor", "grok", "devin"] {
+        for agent_type in ["claude", "cursor", "grok", "devin", "vibe"] {
             assert_eq!(
                 initial_prompt_arguments(descriptor(agent_type), "- Ship it"),
                 ["--", "- Ship it"],

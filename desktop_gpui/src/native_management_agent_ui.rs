@@ -278,6 +278,7 @@ fn provider_label(provider: &str) -> &str {
         "devin" => "Devin",
         "grok" => "Grok",
         "pi" => "Pi Agent",
+        "vibe" => "Mistral Vibe",
         _ => provider,
     }
 }

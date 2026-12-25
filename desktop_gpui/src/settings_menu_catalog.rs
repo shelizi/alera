@@ -255,6 +255,7 @@ pub const SECTIONS: &[SettingsSection] = &[
                 row!("Grok Build Hooks", "Install Alera-managed Grok build hooks in a dedicated global file.", Toggle),
                 row!("Devin Hooks", "Install Alera-managed Devin lifecycle hooks in its global config.", Toggle),
                 row!("fx Status", "Receive fx lifecycle status through local Herdr integration on macOS and Linux.", Toggle),
+                row!("Mistral Vibe Hooks", "Install Alera-managed Mistral Vibe hooks in its user hooks.toml; disabling removes only managed entries.", Toggle),
             ]),
             group!("Behavior" => [
                 row!("Built-in Alera MCP", "Register alera-workbench for new Managed Codex and Claude sessions. Existing sessions must be restarted; other providers are not supported.", Toggle),
@@ -287,7 +288,7 @@ pub const SECTIONS: &[SettingsSection] = &[
             group!("Reading Diffs" => [row!("Reading Diffs", "Configure diff-only agent, model, reasoning and instructions.", Select)]),
             group!("Workspace Identity" => [row!("Workspace Identity", "Configure identity agent, model, reasoning and instructions.", Select)]),
             group!("Agent Titles" => [row!("Agent Titles", "Configure conversation title agent, model, reasoning and instructions.", Select)]),
-            group!("Agent Work Reports" => [row!("Agent Work Reports", "Opt-in report summaries with Codex, Claude or Pi; configure model, reasoning and instructions.", Select)]),
+            group!("Agent Work Reports" => [row!("Agent Work Reports", "Opt-in report summaries with Codex, Claude, Pi or Vibe; configure model, reasoning and instructions.", Select)]),
             group!("Speech Messages" => [row!("Speech Messages", "Configure built-in agent for speech text processing, model, reasoning and instructions.", Select)]),
         ],
     },
@@ -696,6 +697,7 @@ pub const AGENT_HOOK_ROWS: &[(&str,&str)] = &[
     ("OpenCode 2 Hooks","opencode2"),("Pi Hooks","pi"),
     ("Amp Hooks","amp"),("Grok Build Hooks","grok"),
     ("Devin Hooks","devin"),("fx Status","fx"),
+    ("Mistral Vibe Hooks","vibe"),
 ];
 pub fn agent_hook_row_id(section:&str,title:&str)->Option<&'static str>{
     if section!="agents"{return None;}

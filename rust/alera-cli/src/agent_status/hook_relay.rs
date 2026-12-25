@@ -20,6 +20,8 @@ const COMPLETION_EVENTS: &[&str] = &[
     "session_shutdown",
     "agent.end",
     "ErrorOccurred",
+    "post_agent",
+    "session_end",
 ];
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(1);
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(250);

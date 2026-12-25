@@ -395,6 +395,7 @@ AgentStatusHookSettings _settingsFor(AgentType agentType) {
     AgentType.grok => const AgentStatusHookSettings(values: {'grok': true}),
     AgentType.devin => const AgentStatusHookSettings(values: {'devin': true}),
     AgentType.fx => const AgentStatusHookSettings(values: {'fx': true}),
+    AgentType.vibe => const AgentStatusHookSettings(values: {'vibe': true}),
   };
 }
 

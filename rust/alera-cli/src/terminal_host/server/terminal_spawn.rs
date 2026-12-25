@@ -28,10 +28,10 @@ use super::pty_event_forwarder::forward_pty_event;
 use super::terminal_launch_defaults::default_terminal_launch;
 use super::terminal_startup_commands::{
     agent_profile_id, auto_close_setup_command, auto_closes_on_success,
-    configure_claude_new_session, configure_provider_resume, delivers_initial_command_once,
+    configure_new_native_session, configure_provider_resume, delivers_initial_command_once,
     delivers_initial_prompt_once, initial_command, initial_delivery_mechanism as mechanism,
     initial_managed_agent_launch, initial_prompt, pending_agent_type, provider_resume_id,
-    resume_bare_agent_command_with_settings, saved_pi_resume_id, seed_claude_native_session, tab_agent_type, terminal_session_id,
+    resume_bare_agent_command_with_settings, saved_pi_resume_id, seed_native_session, tab_agent_type, terminal_session_id,
     user_agent_recovery_allowed, uses_exact_local_terminal_recovery, validate_codex_resume_checkpoint,
 };
 use super::workspace_tab_requests::WorkspaceTabStoreHandler;
@@ -252,7 +252,7 @@ impl ServerActor {
                     // Do not erase a recoverable provider conversation just
                     // because its CLI or working directory is temporarily
                     // unavailable on Host restart.
-                    if (matches!(tab_agent_type(&tab), Some("codex" | "claude"))
+                    if (matches!(tab_agent_type(&tab), Some("codex" | "claude" | "vibe"))
                         && user_agent_recovery_allowed(&tab)) || uses_exact_local_terminal_recovery(&tab)
                     {
                         tracing::warn!(tab_id = %tab.id, "preserving Agent tab after failed restore");
@@ -408,7 +408,7 @@ impl ServerActor {
             workspace.path.clone()
         };
 
-        // Claude can start with a caller-selected native session UUID.
+        // Claude and Vibe can start with a caller-selected native session UUID.
         // Persist it BEFORE scheduling the first CLI input, so a quick close
         // or missed SessionStart Hook cannot lose this Tab's conversation.
         let mut managed_launch = initial_managed_agent_launch(tab)?;
@@ -428,10 +428,10 @@ impl ServerActor {
             None
         };
         let mut seeded_record = tab.clone();
-        let seeded_claude = managed_launch
+        let seeded_native = managed_launch
             .as_ref()
-            .and_then(|launch| seed_claude_native_session(&mut seeded_record, launch));
-        let seeded_tab = if seeded_claude.is_some() {
+            .and_then(|launch| seed_native_session(&mut seeded_record, launch));
+        let seeded_tab = if seeded_native.is_some() {
             Some(
                 TerminalSpawnPersistence::new(&self.runtime_store)
                     .upsert_tab(seeded_record)
@@ -631,11 +631,11 @@ impl ServerActor {
             // Use the provider conversation UUID stored per Host tab by
             // its Hook. Never guess another tab's conversation or replay
             // an initial prompt when resuming.
-            if let Some(id) = seeded_claude.as_deref() {
+            if let Some((agent, id)) = seeded_native.as_ref() {
                 // First launch uses --session-id; subsequent launches resume.
-                if !configure_claude_new_session(&mut launch, id) {
+                if !configure_new_native_session(&mut launch, agent, id) {
                     return Err(HostError::state(
-                        "Claude launch changed after its tab session ID was reserved.",
+                        "Agent launch changed after its tab session ID was reserved.",
                     ));
                 }
             } else if provider_resume_id(tab)

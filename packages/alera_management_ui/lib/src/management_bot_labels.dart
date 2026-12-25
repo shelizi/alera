@@ -7,6 +7,7 @@ String managementBotProviderName(String? id) => switch (id) {
   'devin' => 'Devin',
   'grok' => 'Grok',
   'pi' => 'Pi Agent',
+  'vibe' => 'Mistral Vibe',
   _ => id ?? '',
 };
 

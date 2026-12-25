@@ -170,6 +170,7 @@ fn is_http_hook_strategy(strategy: AgentHookStrategy) -> bool {
             | AgentHookStrategy::PluginScript
             | AgentHookStrategy::RuntimeHome
             | AgentHookStrategy::SessionOverlay
+            | AgentHookStrategy::HostConfig
     )
 }
 

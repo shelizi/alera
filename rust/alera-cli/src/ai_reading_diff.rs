@@ -67,6 +67,7 @@ fn plan(s: &NativeAiAssistSnapshot, revision: i64) -> Result<AgentPlan> {
             .get(m)
             .or_else(|| s.selected_thinking_by_model.get(m))
     });
+    let headless: Vec<String>;
     let (program, label, args, prompt_delivery) = match agent {
         "codex" => (
             "codex",
@@ -145,6 +146,16 @@ fn plan(s: &NativeAiAssistSnapshot, revision: i64) -> Result<AgentPlan> {
             ],
             PromptDelivery::Stdin,
         ),
+        // The model and effort flags are appended below, as for every agent.
+        "vibe" => {
+            headless = alera_core::native_ai_assist_contract::vibe_headless_arguments(None, None);
+            (
+                "vibe",
+                "Mistral Vibe",
+                headless.iter().map(String::as_str).collect(),
+                PromptDelivery::Stdin,
+            )
+        }
         "grok" => (
             "grok",
             "Grok Build",
@@ -221,7 +232,7 @@ fn plan(s: &NativeAiAssistSnapshot, revision: i64) -> Result<AgentPlan> {
             "codex" => args.extend(["-c".into(), format!("model_reasoning_effort={t}")]),
             "claude" | "copilot" => args.extend(["--effort".into(), t.clone()]),
             "grok" if t != "default" => args.extend(["--effort".into(), t.clone()]),
-            "pi" => args.extend(["--thinking".into(), t.clone()]),
+            "pi" | "vibe" => args.extend(["--thinking".into(), t.clone()]),
             _ => {}
         }
     }
@@ -278,6 +289,7 @@ mod tests {
             ("codex", "--strict-config"),
             ("copilot", "--disable-builtin-mcps"),
             ("grok", "--prompt-file"),
+            ("vibe", "--disabled-tools"),
         ] {
             let p = plan(&settings(agent), 9).unwrap();
             assert_eq!(p.program, agent);

@@ -199,6 +199,13 @@ class const AgentsSettingsPane({
                 onChanged: (value) =>
                     controller.setAgentStatusHookEnabled(.fx, value),
               ),
+              SettingsSwitchRow(
+                title: 'Mistral Vibe Hooks',
+                description: 'Install Alera-managed Mistral Vibe hooks in its user hooks.toml; disabling removes only managed entries.',
+                value: agents.agentStatusHooks.isEnabled('vibe'),
+                onChanged: (value) =>
+                    controller.setAgentStatusHookEnabled(.vibe, value),
+              ),
             ],
           ),
         ),

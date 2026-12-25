@@ -109,6 +109,10 @@ pub enum ServerCommand {
         session_id: String,
         generation: u64,
     },
+    VibeInterruptTick {
+        session_id: String,
+        instance_id: u64,
+    },
     CheckpointTick {
         session_id: String,
         generation: u64,

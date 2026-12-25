@@ -80,6 +80,7 @@ pub(super) fn classic_agent_display_name(provider: &str) -> &str {
         "zai" => "Z.ai",
         "pi" => "Pi",
         "amp" => "Amp",
+        "vibe" => "Mistral Vibe",
         _ => provider,
     }
 }
@@ -168,6 +169,7 @@ pub(super) fn classic_agent_svg_bytes(provider: &str) -> Option<&'static [u8]> {
         "minimax" => Some(include_bytes!("../../assets/agents/minimax.svg")),
         "zai" => Some(include_bytes!("../../assets/agents/zai.svg")),
         "devin" => Some(include_bytes!("../../assets/agents/devin.svg")),
+        "vibe" => Some(include_bytes!("../../assets/agents/vibe.svg")),
         _ => None,
     }
 }
@@ -277,7 +279,7 @@ pub(super) fn sidebar_agent_identity_icon(provider: &str, selected: bool) -> gpu
         .unwrap_or(normalized.as_str());
     let artwork = if let Some(svg) = classic_agent_svg_bytes(brand) {
         gpui_kit::component::Icon::default().data(svg).with_size(px(size))
-            .text_color(rgb(if brand == "claude" { 0xd97757 } else { color }))
+            .text_color(rgb(match brand { "claude" => 0xd97757, "vibe" => 0xfa520f, _ => color }))
             .into_any_element()
     } else if matches!(brand, "cursor" | "agy" | "opencode" | "opencode2" | "amp") {
         quota_provider_icon(brand, size)
@@ -437,7 +439,7 @@ mod quota_ui_tests {
             assert!(artwork.contains(asset), "missing Classic artwork: {asset}");
         }
         assert!(artwork.contains("\"opencode\" | \"opencode2\""));
-        for agent_id in ["codex", "claude", "copilot", "grok", "devin", "pi", "fx"] {
+        for agent_id in ["codex", "claude", "copilot", "grok", "devin", "pi", "fx", "vibe"] {
             let svg = classic_agent_svg_bytes(agent_id)
                 .unwrap_or_else(|| panic!("missing native SVG logo for {agent_id}"));
             assert!(svg.starts_with(b"<svg"), "{agent_id} not a standalone SVG");
@@ -872,7 +874,7 @@ impl Workbench {
         self.quota_enabled_order = Some(
             [
                 "claude", "codex", "kimi", "grok", "cursor", "agy", "minimax", "zai", "devin",
-                "opencode",
+                "opencode", "vibe",
             ]
             .iter()
             .map(|id| id.to_string())
@@ -1766,7 +1768,7 @@ impl Workbench {
                 .or_else(|| {
                     [
                         "claude", "codex", "kimi", "grok", "cursor", "agy", "minimax", "zai",
-                        "devin", "opencode",
+                        "devin", "opencode", "vibe",
                     ]
                     .iter()
                     .position(|id| *id == row.provider)

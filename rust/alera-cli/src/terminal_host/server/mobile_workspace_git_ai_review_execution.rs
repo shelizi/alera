@@ -261,7 +261,8 @@ fn restricted_plan(
             "--no-ask-user".into(),
             "--no-auto-update".into(),
         ]),
-        "pi" => {} // Host's existing no-tools/no-session/no-extensions plan.
+        // The Host's plans already refuse every tool.
+        "pi" | "vibe" => {}
         _ => {
             return Err(HostError::format(
                 "AI review requires a supported diff-only agent.",
@@ -583,6 +584,8 @@ pub(super) async fn generate(
             MAX_REVIEW_REPLY_BYTES,
         )?)
         .map_err(|_| execution_error())?
+    } else if model.agent == "vibe" {
+        alera_core::native_ai_assist_contract::restore_vibe_output(&raw)
     } else {
         raw
     };
@@ -595,7 +598,7 @@ mod tests {
     fn model(agent: &str) -> ModelSelection {
         ModelSelection {
             agent: agent.into(),
-            model: if agent == "pi" {
+            model: if matches!(agent, "pi" | "vibe") {
                 String::new()
             } else {
                 "test-model".into()
@@ -607,12 +610,12 @@ mod tests {
     }
     #[test]
     fn committed_ai_review_restricted_plans_use_only_reviewed_adapters() {
-        for agent in ["codex", "claude", "pi", "copilot", "grok"] {
+        for agent in ["codex", "claude", "pi", "copilot", "grok", "vibe"] {
             let dir = tempfile::tempdir().unwrap();
             let plan = restricted_plan(
                 &model(agent),
                 ReviewKind::CodeReview,
-                "synthetic",
+                "synthetic @/etc/passwd",
                 dir.path(),
                 &BTreeMap::new(),
             )
@@ -628,6 +631,14 @@ mod tests {
                     assert!(plan.arguments.contains(&"--safe-mode".into()));
                 }
                 "pi" => assert!(plan.arguments.contains(&"--no-tools".into())),
+                "vibe" => {
+                    assert!(plan.arguments.contains(&"re:.*".into()));
+                    assert!(!plan.arguments.contains(&"--model".into()));
+                    assert_eq!(
+                        plan.stdin_payload.as_deref(),
+                        Some("synthetic @\u{2060}/etc/passwd")
+                    );
+                }
                 "copilot" => assert!(plan.arguments.contains(&"--excluded-tools=*".into())),
                 "grok" => {
                     assert!(plan.arguments.contains(&"--no-subagents".into()));

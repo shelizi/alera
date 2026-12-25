@@ -27,6 +27,7 @@ const PROVIDERS: &[(&str, &str)] = &[
     ("zai", "Z.ai"),
     ("devin", "Devin"),
     ("opencode", "OpenCode"),
+    ("vibe", "Mistral Vibe"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -906,7 +907,7 @@ mod tests {
     }
 
     #[test]
-    fn visual_fixture_covers_ten_provider_logos_multiple_accounts_and_agy_five_metrics() {
+    fn visual_fixture_covers_every_provider_logos_multiple_accounts_and_agy_five_metrics() {
         let raw: Value =
             serde_json::from_str(include_str!("../tests/fixtures/agent-quotas-visual.json"))
                 .unwrap();
@@ -917,7 +918,7 @@ mod tests {
             assert!(!row.readings().is_empty());
         }
         assert_eq!(unique.len(), PROVIDERS.len());
-        assert_eq!(snapshots.len(), 13);
+        assert_eq!(snapshots.len(), 14);
         let claude_default = snapshots
             .iter()
             .find(|s| s.provider == "claude" && s.account_id == "default")
@@ -937,7 +938,7 @@ mod tests {
         assert_eq!(agy.readings()[0].label, "G·5H");
         let unpinned = vec!["claude:work".to_owned(), "grok".to_owned()];
         let visible = status_bar_quotas(&snapshots, None, &unpinned);
-        assert_eq!(visible.len(), 11);
+        assert_eq!(visible.len(), 12);
         assert!(!visible.iter().any(|row| row.pin_key() == "claude:work"));
         assert!(!visible.iter().any(|row| row.pin_key() == "grok"));
     }

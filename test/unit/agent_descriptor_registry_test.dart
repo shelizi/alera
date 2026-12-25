@@ -37,6 +37,7 @@ void main() {
         .amp,
         .grok,
         .devin,
+        .vibe,
       });
       expect(agentTypesWithGlobalManagedHooks.toSet(), <AgentType>{
         .agy,
@@ -68,6 +69,7 @@ void main() {
             'grok': true,
             'devin': true,
             'fx': true,
+            'vibe': true,
           },
         ),
       );

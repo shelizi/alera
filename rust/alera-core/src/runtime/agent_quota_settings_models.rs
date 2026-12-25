@@ -48,9 +48,9 @@ impl Default for RuntimeAgentQuotaSettings {
 
 impl RuntimeAgentQuotaSettings {
     pub fn normalized(mut self) -> Self {
-        const SUPPORTED: [&str; 10] = [
+        const SUPPORTED: [&str; 11] = [
             "claude", "codex", "kimi", "grok", "cursor", "agy", "minimax", "zai", "devin",
-            "opencode",
+            "opencode", "vibe",
         ];
         let mut seen = std::collections::HashSet::new();
         self.enabled_providers = self
@@ -290,6 +290,7 @@ impl RuntimeAgentQuotaEnvironment {
 fn default_quota_providers() -> Vec<String> {
     [
         "claude", "codex", "kimi", "grok", "cursor", "agy", "minimax", "zai", "devin", "opencode",
+        "vibe",
     ]
     .into_iter()
     .map(str::to_string)

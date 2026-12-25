@@ -121,7 +121,7 @@ fn model_selection(settings: &RuntimeAiAssistSettings) -> HostResult<ModelSelect
         .unwrap_or(&settings.agent);
     // The existing Classic restricted policy falls back to Codex when the
     // general agent cannot guarantee diff-only access.
-    let agent = if matches!(configured, "codex" | "claude" | "pi" | "copilot" | "grok") {
+    let agent = if matches!(configured, "codex" | "claude" | "pi" | "copilot" | "grok" | "vibe") {
         configured
     } else {
         "codex"
@@ -138,7 +138,7 @@ fn model_selection(settings: &RuntimeAiAssistSettings) -> HostResult<ModelSelect
                 .filter(|value| !value.trim().is_empty())
         })
         .unwrap_or_else(|| {
-            if agent == "pi" {
+            if matches!(agent, "pi" | "vibe") {
                 ""
             } else {
                 super::super::ai_assist_model_defaults::default_model(agent)

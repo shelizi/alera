@@ -41,6 +41,7 @@ Bots live in the Host. `bots` returns `{revision, bots, schedules}` and `saveBot
 | Antigravity | agy | agy acp |
 | Devin | devin | devin acp |
 | Grok | grok | grok agent stdio |
+| Mistral Vibe | vibe | vibe-acp |
 
 Select an installed adapter. The Host only resolves these fixed presets on
 absolute PATH entries or an explicit absolute path with the matching preset
@@ -460,8 +461,8 @@ integrated Host and GPUI verification is still required.
 
 ### Native model selection and session controls
 
-For a new session the Host requests Devin Smart (`smart`) or Antigravity
-Auto (`auto`) only if the adapter advertises the corresponding mode.
+For a new session the Host requests Devin Smart (`smart`), Antigravity
+Auto (`auto`) or Mistral Vibe Ask (`ask`) only if the adapter advertises the corresponding mode.
 It leaves resumed sessions untouched and reports an unconfirmed mode
 in the panel. A missing mode never triggers a fallback to bypass.
 

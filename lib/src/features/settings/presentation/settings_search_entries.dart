@@ -240,6 +240,10 @@ agentsSearchEntries = buildSettingsSearchEntryCatalog(const {
       description: 'Install managed Grok Build status hooks.',
       keywords: <String>['grok', 'xai', 'agent', 'status', 'hooks'],
     ),
+    'Mistral Vibe Hooks': SettingsSearchEntryDetails(
+      description: 'Install Alera-managed Mistral Vibe hooks in its user hooks.toml; disabling removes only managed entries.',
+      keywords: <String>['mistral', 'vibe', 'agent', 'status', 'hooks'],
+    ),
   },
   'behavior': {
     'Built-in Alera MCP': SettingsSearchEntryDetails(

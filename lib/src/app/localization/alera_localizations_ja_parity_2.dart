@@ -103,6 +103,8 @@ const Map<String, String> _japaneseParity2 = <String, String>{
       "このプロファイルでは Devin が少ない監督で幅広い操作を実行できます。",
   "This profile lets Grok Build continue with reduced permission prompts.":
       "このプロファイルでは Grok Build の権限確認を減らして実行できます。",
+  "This profile lets Mistral Vibe run tools with fewer approval prompts.":
+      "このプロファイルでは Mistral Vibe が少ない承認確認でツールを実行できます。",
   "This profile lets OpenCode approve actions automatically.":
       "このプロファイルでは OpenCode が操作を自動承認できます。",
   "This profile pre-approves project trust for Pi.":

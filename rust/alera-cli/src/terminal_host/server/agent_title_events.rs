@@ -61,6 +61,7 @@ fn starts_prompt(event: &AgentHookEvent) -> bool {
             | "preinvocation"
             | "beforeagentstart"
             | "agentstart"
+            | "preagent"
             | "working"
     ) || (hook_name(event) == "messagepart" && event.payload["role"] == "user")
 }
@@ -139,8 +140,12 @@ impl ServerActor {
         if identity.should_ignore_event || identity.effective_agent_type != event.agent_type {
             return HookContextBinding::Ignore;
         }
-        // Child-agent hooks can share the parent's PTY identity.
-        if ["parent_session_id", "parentSessionId", "parentThreadId"]
+        // Child-agent hooks can share the parent's PTY identity. A forked Vibe
+        // session names a parent too, and only its tool hooks can come from a
+        // subagent: the turn hooks are installed for the main agent alone.
+        let may_be_child = event.agent_type != "vibe"
+            || matches!(hook_name(event).as_str(), "pretool" | "posttool");
+        if may_be_child && ["parent_session_id", "parentSessionId", "parentThreadId"]
             .iter()
             .any(|key| {
                 event

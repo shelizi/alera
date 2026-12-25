@@ -2417,6 +2417,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     'devin' => 'Devin',
     'grok' => 'Grok',
     'pi' => 'Pi Agent',
+    'vibe' => 'Mistral Vibe',
     _ => 'Choose Agent',
   };
 

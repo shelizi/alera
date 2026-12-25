@@ -119,6 +119,7 @@ const Map<String, String> _japaneseParity1 = <String, String>{
       "agy CLI 用の管理対象 Antigravity フックをインストールします。",
   "Install managed Grok Build status hooks.":
       "管理対象の Grok Build 状態フックをインストールします。",
+  "Install Alera-managed Mistral Vibe hooks in its user hooks.toml; disabling removes only managed entries.": "Mistral Vibe のユーザー hooks.toml に Alera 管理のフックをインストールします。無効にすると管理対象の項目だけを削除します。",
   "Install managed OpenCode 2 status plugin.":
       "管理対象の OpenCode 2 ステータスプラグインをインストールします。",
   "Install managed OpenCode status plugin.":

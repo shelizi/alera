@@ -37,6 +37,7 @@ enum AgentHookStrategySnapshot {
   pluginScript,
   runtimeHome,
   sessionOverlay,
+  hostConfig,
   herdrSocket,
 }
 
@@ -341,6 +342,7 @@ fn hook_strategy(strategy: AgentHookStrategy) -> &'static str {
         AgentHookStrategy::PluginScript => "pluginScript",
         AgentHookStrategy::RuntimeHome => "runtimeHome",
         AgentHookStrategy::SessionOverlay => "sessionOverlay",
+        AgentHookStrategy::HostConfig => "hostConfig",
         AgentHookStrategy::HerdrSocket => "herdrSocket",
     }
 }

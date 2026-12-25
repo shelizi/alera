@@ -23,6 +23,7 @@ part 'managed_hooks/grok_managed_agent_hook.dart';
 part 'managed_hooks/opencode_managed_agent_hook.dart';
 part 'managed_hooks/opencode2_managed_agent_hook.dart';
 part 'managed_hooks/pi_managed_agent_hook.dart';
+part 'managed_hooks/vibe_managed_agent_hook.dart';
 
 enum ManagedAgentHookInstallState { installed, notInstalled, partial, error }
 
@@ -99,6 +100,7 @@ class ManagedAgentHookInstallService({
     return switch (agentType.hookStrategy) {
       AgentHookStrategy.runtimeHome ||
       AgentHookStrategy.sessionOverlay ||
+      AgentHookStrategy.hostConfig ||
       AgentHookStrategy.herdrSocket => _runtimeOnlyStatus(agentType),
       AgentHookStrategy.pluginScript => _statusForManagedArtifact(agentType),
       AgentHookStrategy.configJson => _statusForJsonDescriptor(agentType),
@@ -198,6 +200,7 @@ class ManagedAgentHookInstallService({
     return switch (agentType.hookStrategy) {
       AgentHookStrategy.runtimeHome ||
       AgentHookStrategy.sessionOverlay ||
+      AgentHookStrategy.hostConfig ||
       AgentHookStrategy.herdrSocket => _runtimeOnlyStatus(agentType),
       AgentHookStrategy.pluginScript => _installManagedArtifact(agentType),
       AgentHookStrategy.configJson => _installJsonDescriptor(agentType),
@@ -290,6 +293,7 @@ class ManagedAgentHookInstallService({
     return switch (agentType.hookStrategy) {
       AgentHookStrategy.runtimeHome ||
       AgentHookStrategy.sessionOverlay ||
+      AgentHookStrategy.hostConfig ||
       AgentHookStrategy.herdrSocket => _runtimeOnlyStatus(agentType),
       AgentHookStrategy.pluginScript => _removeManagedArtifactFor(agentType),
       AgentHookStrategy.configJson => _removeJsonDescriptor(agentType),

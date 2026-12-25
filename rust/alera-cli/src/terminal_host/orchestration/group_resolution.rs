@@ -12,6 +12,7 @@ const AGENT_NAME_GROUPS: &[&str] = &[
     "opencode2",
     "pi",
     "amp",
+    "vibe",
 ];
 
 /// A live terminal candidate for group resolution.

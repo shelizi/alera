@@ -4,7 +4,7 @@ use alera_core::management_acp::{
     StdioMcpServer,
 };
 use serde_json::{json, Value};
-use std::{io, path::Path, process::Stdio, time::Duration};
+use std::{collections::BTreeMap, io, path::Path, process::Stdio, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, ChildStdout, Command},
@@ -359,6 +359,25 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         self.set_config_option("mode", preferred).await
     }
 
+    /// Vibe's own extension; the session must already be open.
+    pub async fn read_vibe_account(&mut self) -> Result<Value, AcpError> {
+        if self.failed || self.prompt_id.is_some() || self.provider != Some(ManagementProvider::Vibe) {
+            return Err(AcpError::InvalidState);
+        }
+        let id = self.request_id()?;
+        let session = self.session_id.as_deref().ok_or(AcpError::InvalidState)?;
+        let request = json!({"jsonrpc":"2.0","id":id,"method":"_account/read","params":{"sessionId":session}});
+        self.failed = true;
+        let (account, _) = timeout(SETUP_TIMEOUT, async {
+            self.wire.send(&request).await?;
+            await_setup_response(&mut self.wire, id, true).await
+        })
+        .await
+        .map_err(|_| AcpError::Timeout)??;
+        self.failed = false;
+        Ok(account)
+    }
+
     pub async fn start_prompt(&mut self, text: &str) -> Result<(), AcpError> {
         self.start_prompt_with(text, Vec::new()).await
     }
@@ -621,6 +640,17 @@ impl AcpProcess {
         cwd: &Path,
         version: &str,
     ) -> Result<Self, AcpError> {
+        Self::spawn_with_environment(provider, executable, cwd, version, &BTreeMap::new()).await
+    }
+
+    /// `environment` is applied before Alera's own values are removed.
+    pub async fn spawn_with_environment(
+        provider: ManagementProvider,
+        executable: &Path,
+        cwd: &Path,
+        version: &str,
+        environment: &BTreeMap<String, String>,
+    ) -> Result<Self, AcpError> {
         if !executable.is_absolute() || !executable.is_file() || !cwd.is_absolute() || !cwd.is_dir()
         {
             return Err(AcpError::InvalidLaunch);
@@ -629,6 +659,7 @@ impl AcpProcess {
         let mut command = Command::new(executable);
         command
             .args(preset.arguments)
+            .envs(environment)
             .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

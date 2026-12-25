@@ -105,6 +105,8 @@ class AgentTypeMapper extends EnumMapper<AgentType> {
         return AgentType.devin;
       case r'fx':
         return AgentType.fx;
+      case r'vibe':
+        return AgentType.vibe;
       default:
         throw MapperException.unknownEnumValue(value);
     }
@@ -137,6 +139,8 @@ class AgentTypeMapper extends EnumMapper<AgentType> {
         return r'devin';
       case AgentType.fx:
         return r'fx';
+      case AgentType.vibe:
+        return r'vibe';
     }
   }
 }

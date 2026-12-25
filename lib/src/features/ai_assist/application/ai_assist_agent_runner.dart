@@ -148,9 +148,10 @@ class CliAgentTaskRunner({
               : '${plan.label} failed: $detail',
         );
       }
-      final rawOutput = plan.outputFile == null
+      final agentOutput = plan.outputFile == null
           ? output.stdout
           : await plan.outputFile!.readAsString();
+      final rawOutput = plan.restoreOutput?.call(agentOutput) ?? agentOutput;
       final text = request.outputContract == AgentTaskOutputContract.plainText
           ? request.cleanOutput(rawOutput)
           : _cleanStructuredOutput(request.cleanOutput(rawOutput));

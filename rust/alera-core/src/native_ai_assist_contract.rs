@@ -3,9 +3,9 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-pub const AI_ASSIST_AGENTS: [&str; 13] = [
+pub const AI_ASSIST_AGENTS: [&str; 14] = [
     "codex", "claude", "copilot", "cursor", "agy", "opencode", "opencode2",
-    "pi", "amp", "grok", "devin", "fx", "custom",
+    "pi", "amp", "grok", "devin", "fx", "vibe", "custom",
 ];
 
 pub fn is_supported_built_in_ai_assist_agent(agent: &str) -> bool {
@@ -26,6 +26,7 @@ pub fn ai_assist_agent_label(agent: &str) -> &'static str {
         "grok" => "Grok Build",
         "devin" => "Devin",
         "fx" => "fx",
+        "vibe" => "Mistral Vibe",
         _ => "Custom Command",
     }
 }
@@ -46,8 +47,48 @@ pub fn is_supported_ai_assist_agent_label(label: &str) -> bool {
             | "Grok Build"
             | "Devin"
             | "fx"
+            | "Mistral Vibe"
     )
 }
+
+/// One headless Vibe generation with the prompt on stdin. The filter refuses
+/// every built-in tool call, hides MCP tools, and the `ask` policy is a second
+/// barrier, since a headless run has nobody to approve one. The prompt itself
+/// MUST go through `guard_vibe_prompt`.
+pub fn vibe_headless_arguments(model: Option<&str>, thinking: Option<&str>) -> Vec<String> {
+    let mut arguments: Vec<String> = [
+        "--prompt",
+        "--output",
+        "text",
+        "--approval-policy",
+        "ask",
+        "--disabled-tools",
+        "re:.*",
+    ]
+    .map(str::to_owned)
+    .into();
+    if let Some(model) = model {
+        arguments.extend(["--model".into(), model.into()]);
+    }
+    if let Some(thinking) = thinking {
+        arguments.extend(["--thinking".into(), thinking.into()]);
+    }
+    arguments
+}
+
+/// Vibe replaces `@path` in a prompt with that file's content before the model
+/// runs, so no tool filter covers it and a hostile diff could name any local
+/// file. A word joiner after each `@` ends the path before it starts.
+pub fn guard_vibe_prompt(prompt: &str) -> String {
+    prompt.replace('@', VIBE_GUARDED_MENTION)
+}
+
+/// Undo `guard_vibe_prompt` where the model quoted the prompt back.
+pub fn restore_vibe_output(output: &str) -> String {
+    output.replace(VIBE_GUARDED_MENTION, "@")
+}
+
+const VIBE_GUARDED_MENTION: &str = "@\u{2060}";
 
 /// Classic operations exposed by the Native settings editor. Unknown future
 /// operations and their prompts remain outside this projection.
@@ -98,13 +139,13 @@ impl NativeAiAssistOperation {
     }
 
     /// Same restricted capabilities as Classic's diff-only registry:
-    /// Codex restricted filesystem; Claude, Copilot, Pi and Grok tool-free.
+    /// Codex restricted filesystem; Claude, Copilot, Pi, Grok and Vibe tool-free.
     pub fn allows_agent(self, agent: &str) -> bool {
         if self.diff_only() {
-            matches!(agent, "codex" | "claude" | "copilot" | "pi" | "grok")
+            matches!(agent, "codex" | "claude" | "copilot" | "pi" | "grok" | "vibe")
         } else if self == Self::AgentWorkReport {
             // Exactly the Host's read-only/no-tools summary adapters.
-            matches!(agent, "codex" | "claude" | "pi")
+            matches!(agent, "codex" | "claude" | "pi" | "vibe")
         } else {
             agent != "custom" && AI_ASSIST_AGENTS.contains(&agent)
         }
@@ -226,6 +267,7 @@ pub fn ai_assist_default_model(agent: &str) -> &'static str {
         "grok" => "grok-4.6",
         "devin" => "",
         "fx" => "",
+        "vibe" => "", // inherit Vibe's active_model
         _ => "custom",
     }
 }
@@ -259,7 +301,7 @@ impl NativeSummaryModelTestStatus {
         match self {
             Self::Passed => "Passed",
             Self::SettingsChanged => "Settings changed; refresh and retry",
-            Self::Unavailable => "Enable AI Assist and choose Codex, Claude or Pi",
+            Self::Unavailable => "Enable AI Assist and choose Codex, Claude, Pi or Vibe",
             Self::Authentication => "Check Agent login, account and model permissions",
             Self::Quota => "Agent quota or rate limit reached",
             Self::AgentMissing => "Check Agent installation and Runtime Host PATH",

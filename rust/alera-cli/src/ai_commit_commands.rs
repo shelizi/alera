@@ -424,6 +424,11 @@ fn configured_agent_plan(settings: &RuntimeAiAssistSettings) -> Result<AgentPlan
             }
             ("grok", args, PromptDelivery::GrokPromptFile { auth_only: false })
         }
+        "vibe" => (
+            "vibe",
+            alera_core::native_ai_assist_contract::vibe_headless_arguments(model, thinking),
+            PromptDelivery::Stdin,
+        ),
         "devin" => {
             let mut args = vec![
                 "--print".into(),
@@ -567,6 +572,9 @@ async fn call_read_only_agent_raw<R: AsyncRead + Unpin>(
         }
     }
     let stdin_prompt = match plan.prompt_delivery {
+        PromptDelivery::Stdin if plan.program == "vibe" => {
+            Some(alera_core::native_ai_assist_contract::guard_vibe_prompt(&prompt))
+        }
         PromptDelivery::Stdin => Some(prompt),
         PromptDelivery::ArgvPlaceholder => {
             let bounded = bound_argv_prompt(&prompt, MAX_ARGV_PROMPT_BYTES);
@@ -734,7 +742,12 @@ async fn call_read_only_agent_raw<R: AsyncRead + Unpin>(
     if !result.success() {
         bail!("{}", classify_agent_failure(&error_bytes, &bytes, plan.agent_label));
     }
-    String::from_utf8(bytes).context("AI Agent returned invalid text encoding")
+    let text = String::from_utf8(bytes).context("AI Agent returned invalid text encoding")?;
+    Ok(if plan.program == "vibe" {
+        alera_core::native_ai_assist_contract::restore_vibe_output(&text)
+    } else {
+        text
+    })
 }
 
 async fn run_command(command: AiAssistCommand) -> Result<Value> {
@@ -923,7 +936,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_support_all_twelve_built_in_agents() {
+    fn settings_support_every_built_in_agent() {
         for (agent, expected_program, expected_label) in [
             ("codex", "codex", "Codex"),
             ("claude", "claude", "Claude"),
@@ -937,6 +950,7 @@ mod tests {
             ("grok", "grok", "Grok Build"),
             ("devin", "devin", "Devin"),
             ("fx", "fx", "fx"),
+            ("vibe", "vibe", "Mistral Vibe"),
         ] {
             let mut settings = RuntimeAiAssistSettings::default();
             settings.enabled = true;

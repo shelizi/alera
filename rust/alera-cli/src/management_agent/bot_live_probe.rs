@@ -97,7 +97,7 @@ async fn installed_agent_uses_bot_memory_and_purpose() {
         .await
         .unwrap();
     let executable = resolve_preset(provider, None).expect("adapter unavailable");
-    let mut report = json!({"provider":provider});
+    let mut report = json!({"provider":provider,"modes":[null,null]});
     for round in 0..2 {
         let mut owner = ManagementAgent::default();
         owner
@@ -110,6 +110,11 @@ async fn installed_agent_uses_bot_memory_and_purpose() {
             )
             .unwrap();
         wait_ready(&owner, &id).await;
+        let status = owner.named_status(&id).unwrap();
+        let mode = status["configOptions"].as_array().into_iter().flatten()
+            .find(|option| option["category"] == "mode")
+            .map(|option| option["currentValue"].clone());
+        report["modes"][round] = json!(mode);
         if round == 0 {
             let words = ask(
                 &owner,

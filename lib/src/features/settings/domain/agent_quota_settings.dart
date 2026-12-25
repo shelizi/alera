@@ -45,7 +45,8 @@ enum AgentQuotaProviderId {
   minimax,
   zai,
   devin,
-  opencode;
+  opencode,
+  vibe;
 
   // Source compatibility for settings presentation code that is migrated in
   // a later batch. This is not an enum value and is absent from `values`.
@@ -64,6 +65,7 @@ extension AgentQuotaProviderIdLabel on AgentQuotaProviderId {
     AgentQuotaProviderId.zai => 'Z.ai',
     AgentQuotaProviderId.devin => 'Devin',
     AgentQuotaProviderId.opencode => 'OpenCode',
+    AgentQuotaProviderId.vibe => 'Mistral Vibe',
   };
 }
 

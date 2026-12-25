@@ -260,6 +260,7 @@ fn agent_label(agent_type: &str) -> &'static str {
         "pi" => "Pi",
         "amp" => "Amp",
         "grok" => "Grok Build",
+        "vibe" => "Mistral Vibe",
         _ => "Agent",
     }
 }

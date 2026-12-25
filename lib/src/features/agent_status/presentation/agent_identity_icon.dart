@@ -68,6 +68,10 @@ _agentIconAssets = <AgentType, _AgentIconAsset>{
   AgentType.grok: _AgentIconAsset(path: 'assets/agents/grok.svg'),
   AgentType.devin: _AgentIconAsset(path: 'assets/agents/devin.svg'),
   AgentType.fx: _AgentIconAsset(path: 'assets/agents/fx.svg'),
+  AgentType.vibe: _AgentIconAsset(
+    path: 'assets/agents/vibe.svg',
+    tintable: false,
+  ),
 };
 
 _AgentIconAsset _agentAsset(AgentType agentType) =>

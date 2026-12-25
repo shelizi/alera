@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong>The native, performance-first agentic development environment.</strong><br/>
-  Run Claude Code, Codex, Grok Build, Amp, Antigravity, OpenCode, Copilot, Cursor, Devin, fx or any other CLI agent side-by-side, each in its own Git worktree, all tracked in one place.<br/>
+  Run Claude Code, Codex, Grok Build, Amp, Antigravity, OpenCode, Copilot, Cursor, Devin, fx, Mistral Vibe or any other CLI agent side-by-side, each in its own Git worktree, all tracked in one place.<br/>
   Built with <strong>Flutter + Rust + Ghostty</strong>. No Electron. No bundled Chromium. Available for <strong>macOS, Windows, and Linux</strong>.
 </p>
 
@@ -47,7 +47,7 @@ Alera takes the opposite bet:
 - **Native performance.** Flutter for a fast, consistent desktop UI. Rust for the PTY and process layer (`portable_pty`). Ghostty's VTE engine for terminal parsing. No Electron, no embedded browser, no JS event loop in the hot path
 - **See what your agents are doing.** Lifecycle hooks for the most popular CLI agents stream their activity into Alera so you can tell, at a glance, which terminals are idle, working, or waiting on you
 - **Take attention with you.** Optional Alera accounts and Firebase push can notify a subscribed phone when an agent waits, blocks, or reaches an orchestration decision, even after the desktop UI closes
-- **Track agent quotas.** A bottom status bar shows local or remote quota usage for Claude Code and CCS profiles, Codex, Cursor, Devin, OpenCode, Kimi, Grok Build, Antigravity, MiniMax, and Z.ai
+- **Track agent quotas.** A bottom status bar shows local or remote quota usage for Claude Code and CCS profiles, Codex, Cursor, Devin, OpenCode, Kimi, Grok Build, Antigravity, MiniMax, Mistral Vibe, and Z.ai
 - **Edit code with language intelligence.** A built-in editor with go to definition, implementations, and references for C#, Dart, Go, PHP, Python, Rust, TypeScript, and JavaScript, plus one-click handoff to Zed or VS Code
 - **See what they cost.** A Resource Manager in the status bar attributes live CPU and memory to each project, workspace, and terminal tab, so you can tell which agent is eating the machine
 - **Never lose a terminal again.** Terminal sessions persist across restarts. Close the app, reboot the machine, come back, and your scrollback, processes, and layout are still there
@@ -69,7 +69,8 @@ Alera works with **any CLI agent**. The agents below ship with first-class integ
   <a href="https://pi.dev"><kbd><img src="assets/agents/pi.svg" width="16" valign="middle" /> Pi</kbd></a> &nbsp;
   <a href="https://x.ai/cli"><kbd><img src="assets/agents/grok.png" width="16" valign="middle" /> Grok Build</kbd></a> &nbsp;
   <a href="https://devin.ai"><kbd><img src="assets/agents/devin.svg" width="16" valign="middle" /> Devin</kbd></a> &nbsp;
-  <a href="https://fx.sh"><kbd><img src="assets/agents/fx.svg" width="16" valign="middle" /> fx</kbd></a>
+  <a href="https://fx.sh"><kbd><img src="assets/agents/fx.svg" width="16" valign="middle" /> fx</kbd></a> &nbsp;
+  <a href="https://docs.mistral.ai/vibe/code/cli"><kbd><img src="assets/agents/vibe.svg" width="16" valign="middle" /> Mistral Vibe</kbd></a>
 </p>
 
 OpenCode v1 and OpenCode 2 are separate agent types that can run side by side. Anything else that runs in a terminal (Gemini CLI, Goose, Kimi, Crush, Continue, Aider, your own scripts) works out of the box. Activity tracking is incrementally rolling out per agent.
@@ -98,11 +99,11 @@ Open multiple terminals per workspace, organised in tabs. Run Claude Code in one
 
 ### 📡 Live agent activity tracking
 
-Managed lifecycle hooks for Claude, Codex, Grok Build, Amp, OpenCode, Antigravity, Cursor, Copilot, Pi, Devin and fx stream agent events into Alera. You can see which agents are **idle, working, or waiting on input** without staring at every terminal.
+Managed lifecycle hooks for Claude, Codex, Grok Build, Amp, OpenCode, Antigravity, Cursor, Copilot, Pi, Devin, fx and Mistral Vibe stream agent events into Alera. You can see which agents are **idle, working, or waiting on input** without staring at every terminal.
 
 ### 📊 Agent quota tracking
 
-A bottom status bar keeps provider quota usage in sight while agents run: Claude Code and CCS profiles, Codex, Cursor, Devin, OpenCode, Kimi, Grok Build, Antigravity, MiniMax, and Z.ai, resolved locally or remotely. Hover for the detailed breakdown, and know before an agent stalls that you're about to hit a limit.
+A bottom status bar keeps provider quota usage in sight while agents run: Claude Code and CCS profiles, Codex, Cursor, Devin, OpenCode, Kimi, Grok Build, Antigravity, MiniMax, Mistral Vibe, and Z.ai, resolved locally or remotely. Hover for the detailed breakdown, and know before an agent stalls that you're about to hit a limit.
 
 ### 🧮 Resource Manager
 

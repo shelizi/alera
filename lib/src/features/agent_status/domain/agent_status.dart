@@ -26,7 +26,8 @@ enum AgentType(this.key) {
   amp('amp'),
   grok('grok'),
   devin('devin'),
-  fx('fx');
+  fx('fx'),
+  vibe('vibe');
 
   final String key;
 }

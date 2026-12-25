@@ -650,6 +650,16 @@ _version: 2
   zh-TW: "Git 自動 Fetch 的間隔分鐘數。"
   zh-CN: "Git 自动 Fetch 的间隔分钟数。"
   ja: "Git の自動 Fetch 間隔（分）。"
+"Mistral Vibe Hooks":
+  en: "Mistral Vibe Hooks"
+  zh-TW: "Mistral Vibe 狀態 Hook"
+  zh-CN: "Mistral Vibe Hooks"
+  ja: "Mistral Vibe Hooks"
+"Install Alera-managed Mistral Vibe hooks in its user hooks.toml; disabling removes only managed entries.":
+  en: "Install Alera-managed Mistral Vibe hooks in its user hooks.toml; disabling removes only managed entries."
+  zh-TW: "在 Mistral Vibe 的使用者 hooks.toml 中安裝由 Alera 管理的 Hook；停用時只移除受管理的項目。"
+  zh-CN: "在 Mistral Vibe 的用户 hooks.toml 中安装由 Alera 管理的 Hook；停用时只移除托管的条目。"
+  ja: "Mistral Vibe のユーザー hooks.toml に Alera 管理のフックをインストールします。無効にすると管理対象の項目だけを削除します。"
 "Mobile Devices":
   en: "Mobile Devices"
   zh-TW: "行動裝置"

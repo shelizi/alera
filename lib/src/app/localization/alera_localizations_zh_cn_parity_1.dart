@@ -110,6 +110,8 @@ const Map<String, String> _simplifiedChineseParity1 = <String, String>{
   "Install managed Antigravity hooks for the agy CLI.":
       "为 agy CLI 安装托管的 Antigravity Hook。",
   "Install managed Grok Build status hooks.": "安装托管的 Grok Build 状态 Hook。",
+  "Install Alera-managed Mistral Vibe hooks in its user hooks.toml; disabling removes only managed entries.":
+      "在 Mistral Vibe 的用户 hooks.toml 中安装由 Alera 管理的 Hook；停用时只移除托管的条目。",
   "Install managed OpenCode 2 status plugin.": "安装托管的 OpenCode 2 状态插件。",
   "Install managed OpenCode status plugin.": "安装托管的 OpenCode 状态插件。",
   "Install managed Pi status extension.": "安装托管的 Pi 状态扩展。",

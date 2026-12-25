@@ -57,6 +57,7 @@ void main() {
           AgentType.grok: true,
           AgentType.devin: true,
           AgentType.fx: false,
+          AgentType.vibe: true,
         },
       );
       expect(
@@ -77,6 +78,7 @@ void main() {
           AgentType.grok: true,
           AgentType.devin: false,
           AgentType.fx: false,
+          AgentType.vibe: true,
         },
       );
     });
@@ -159,6 +161,17 @@ void main() {
       );
       expect(managedAgentRiskScore(.grok, const {}), 0);
       expect(managedAgentRiskScore(.fx, const {}), 0);
+      expect(
+        managedAgentRiskScore(.vibe, const {'approvalPolicy': 'auto-approve'}),
+        100,
+      );
+      expect(
+        managedAgentRiskScore(.vibe, const {
+          'approvalPolicy': 'smart-approve',
+          'trustWorkspace': true,
+        }),
+        50,
+      );
       expect(managedAgentRiskScore(.codex, const {}), 0);
     });
 
@@ -238,6 +251,13 @@ void main() {
       );
       expect(managedAgentRiskMarkers(.grok, const {}), isEmpty);
       expect(managedAgentRiskMarkers(.fx, const {}), isEmpty);
+      expect(
+        managedAgentRiskMarkers(.vibe, const {
+          'approvalPolicy': 'auto-approve',
+          'trustWorkspace': true,
+        }),
+        <String>{'autoApprove', 'trustWorkspace'},
+      );
       expect(managedAgentRiskMarkers(.codex, const {}), isEmpty);
     });
 
@@ -273,6 +293,7 @@ void main() {
           AgentType.grok: 'This profile lets Grok Build continue with reduced permission prompts.',
           AgentType.devin: 'This profile lets Devin take broader actions with less supervision.',
           AgentType.fx: '',
+          AgentType.vibe: 'This profile lets Mistral Vibe run tools with fewer approval prompts.',
         },
       );
     });
@@ -378,6 +399,7 @@ void main() {
           AgentType.grok: false,
           AgentType.devin: false,
           AgentType.fx: false,
+          AgentType.vibe: false,
         },
       );
     });

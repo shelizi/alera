@@ -12,6 +12,7 @@
     {"provider":"zai","status":"ok","windows":[{"label":"Daily","usedPercent":44},{"label":"MCP Weekly","usedPercent":32}]},
     {"provider":"devin","status":"ok","windows":[{"label":"Daily","usedPercent":22},{"label":"Weekly","usedPercent":50}]},
     {"provider":"opencode","accountId":"go","status":"ok","amounts":[{"label":"Spend","currency":"USD","spentAmount":3.25}]},
-    {"provider":"opencode","accountId":"zen","status":"ok","amounts":[{"label":"Spend","currency":"USD","spentAmount":7.75}]}
+    {"provider":"opencode","accountId":"zen","status":"ok","amounts":[{"label":"Spend","currency":"USD","spentAmount":7.75}]},
+    {"provider":"vibe","status":"ok","windows":[{"label":"Monthly","usedPercent":43},{"label":"Weekly","usedPercent":13}]}
   ]
 }

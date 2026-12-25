@@ -35,7 +35,7 @@ const Map<String, String> _japaneseSettingsExtra = <String, String>{
   'Remove Antigravity Registration': 'Antigravity の登録を削除',
   'Select the local IPv4 address that your phone can reach.':
       'スマートフォンからアクセスできるローカル IPv4 アドレスを選択します。',
-  'Send completed model replies to Codex, Claude or Pi. Off by default; existing summaries are retained when disabled. Original replies stay in history.': '完了したモデルの応答を Codex、Claude、または Pi に送信します。既定では無効です。無効化しても既存の要約は保持され、元の応答は履歴に残ります。',
+  'Send completed model replies to Codex, Claude, Pi or Vibe. Off by default; existing summaries are retained when disabled. Original replies stay in history.': '完了したモデルの応答を Codex、Claude、Pi、または Vibe に送信します。既定では無効です。無効化しても既存の要約は保持され、元の応答は履歴に残ります。',
   'Show Agent Task Summaries in Sidebar': 'サイドバーに Agent タスクの要約を表示',
   'Show the overall task goal and latest Agent report in expanded multiline sidebar rows. Off by default; the right Agent Context panel stays available.': '展開された複数行のサイドバーにタスク全体の目標と最新の Agent レポートを表示します。既定では無効です。右側の Agent Context パネルは引き続き利用できます。',
   'TLS Security': 'TLS セキュリティ',
@@ -303,6 +303,7 @@ const Map<String, String> _japaneseSettingsExtra = <String, String>{
   'Grok Build Hooks': 'Grok Build Hooks',
   'Devin Hooks': 'Devin Hooks',
   'fx Status': 'fx のステータス',
+  'Mistral Vibe Hooks': 'Mistral Vibe Hooks',
   'How Alera reacts while agents are running.':
       'Agent の実行中に Alera がどう振る舞うかを設定します。',
   'MCP connected': 'MCP 接続済み',

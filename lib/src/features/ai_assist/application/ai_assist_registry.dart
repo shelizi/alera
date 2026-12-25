@@ -8,6 +8,7 @@ import 'package:alera/src/features/ai_assist/domain/ai_assist_settings.dart';
 
 part 'grok_ai_assist.dart';
 part 'fx_ai_assist.dart';
+part 'vibe_ai_assist.dart';
 part 'opencode_ai_assist.dart';
 part 'claude_ai_assist.dart';
 part 'codex_ai_assist.dart';
@@ -83,6 +84,12 @@ abstract interface class AiAssistCapability {
   get environmentOverridesForModel;
   AiAssistPromptFileEnvironmentPreparer? get preparePromptFileEnvironment;
   int get maxPromptBytes;
+
+  /// Neutralizes prompt syntax the CLI would expand on its own.
+  String Function(String prompt)? get guardPrompt;
+
+  /// Undoes [guardPrompt] where the model quoted the prompt back.
+  String Function(String output)? get restoreOutput;
   List<String> Function({
     required String prompt,
     required String model,
@@ -124,6 +131,8 @@ class const AiAssistCapabilitySpec({
   @override
   final AiAssistPromptFileEnvironmentPreparer? preparePromptFileEnvironment,
   @override final int maxPromptBytes = 1024 * 1024,
+  @override final String Function(String prompt)? guardPrompt,
+  @override final String Function(String output)? restoreOutput,
 }) implements AiAssistCapability {
   AgentDescriptorSnapshot get descriptor => agentDescriptorFor(agentType);
 
@@ -301,6 +310,7 @@ _registeredAiAssistCapabilities = <AiAssistCapability>[
         ],
   ),
   fxAiAssistAgentSpec,
+  vibeAiAssistAgentSpec,
 ];
 
 AiAssistCapability? aiAssistCapabilityFor(AgentType? agentType) =>

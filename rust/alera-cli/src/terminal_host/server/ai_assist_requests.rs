@@ -20,7 +20,7 @@ use super::host_service_requests::required_non_blank;
 use super::{ServerActor, ServerCommand};
 
 const MAX_ARGV_PROMPT_BYTES: usize = 24_000;
-pub(super) const SUPPORTED_AGENTS: [&str; 13] = [
+pub(super) const SUPPORTED_AGENTS: [&str; 14] = [
     "codex",
     "claude",
     "copilot",
@@ -33,6 +33,7 @@ pub(super) const SUPPORTED_AGENTS: [&str; 13] = [
     "grok",
     "devin",
     "fx",
+    "vibe",
     "custom",
 ];
 
@@ -515,6 +516,12 @@ pub(super) fn plan_command(
             .collect(),
             Some(prompt.to_string()),
             "Amp",
+        ),
+        "vibe" => (
+            "vibe",
+            alera_core::native_ai_assist_contract::vibe_headless_arguments(selected_model, thinking),
+            Some(alera_core::native_ai_assist_contract::guard_vibe_prompt(prompt)),
+            "Mistral Vibe",
         ),
         "grok" => return plan_grok_command(model, thinking, prompt),
         "devin" => {

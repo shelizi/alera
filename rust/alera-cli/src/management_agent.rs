@@ -1144,7 +1144,7 @@ pub(crate) fn resolve_preset(
         .ok_or(AcpError::InvalidLaunch)
 }
 
-fn find_installed_program(name: &str, path: &std::ffi::OsStr) -> Option<PathBuf> {
+pub(crate) fn find_installed_program(name: &str, path: &std::ffi::OsStr) -> Option<PathBuf> {
     for dir in std::env::split_paths(path).filter(|p| p.is_absolute()) {
         #[cfg(windows)]
         let names = [
@@ -1175,6 +1175,7 @@ pub(crate) fn adapter_discovery_details(
         ManagementProvider::Claude => Some(("claude", "@agentclientprotocol/claude-agent-acp")),
         ManagementProvider::Codex => Some(("codex", "@agentclientprotocol/codex-acp")),
         ManagementProvider::Pi => Some(("pi", "@openma/pi-acp")),
+        ManagementProvider::Vibe => Some(("vibe", "mistral-vibe")),
         _ => None,
     };
     let path = std::env::var_os("PATH");
@@ -1301,6 +1302,7 @@ async fn run_process(
                     state(&shared).config_change_error = Some(match provider {
                         ManagementProvider::Devin => "Devin Smart mode is unavailable or not confirmed by the Agent.",
                         ManagementProvider::Antigravity => "Antigravity Auto mode is unavailable or not confirmed by the Agent.",
+                        ManagementProvider::Vibe => "Mistral Vibe Ask mode is unavailable or not confirmed by the Agent.",
                         _ => "Preferred mode is unavailable or not confirmed by the Agent.",
                     });
                 }

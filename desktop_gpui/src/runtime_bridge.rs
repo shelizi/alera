@@ -348,7 +348,7 @@ impl RuntimeCliBridge {
         let order = response["enabledProviders"]
             .as_array()
             .ok_or_else(|| io::Error::new(ErrorKind::InvalidData, "Missing quota display order"))?;
-        if order.len() > 10 {
+        if order.len() > 11 {
             return Err(io::Error::new(
                 ErrorKind::InvalidData,
                 "Too many quota providers",
@@ -356,7 +356,7 @@ impl RuntimeCliBridge {
         }
         let allowed = [
             "claude", "codex", "kimi", "grok", "cursor", "agy", "minimax", "zai", "devin",
-            "opencode",
+            "opencode", "vibe",
         ];
         let mut safe = Vec::<String>::new();
         for value in order {

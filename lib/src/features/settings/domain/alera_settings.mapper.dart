@@ -105,6 +105,8 @@ class AgentQuotaProviderIdMapper extends EnumMapper<AgentQuotaProviderId> {
         return AgentQuotaProviderId.devin;
       case r'opencode':
         return AgentQuotaProviderId.opencode;
+      case r'vibe':
+        return AgentQuotaProviderId.vibe;
       default:
         throw MapperException.unknownEnumValue(value);
     }
@@ -133,6 +135,8 @@ class AgentQuotaProviderIdMapper extends EnumMapper<AgentQuotaProviderId> {
         return r'devin';
       case AgentQuotaProviderId.opencode:
         return r'opencode';
+      case AgentQuotaProviderId.vibe:
+        return r'vibe';
     }
   }
 }
@@ -4237,4 +4241,3 @@ class _TerminalColorOverridesCopyWithImpl<$R, $Out>
   $chain<$R2, $Out2>(Then<$Out2, $R2> t) =>
       _TerminalColorOverridesCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
-

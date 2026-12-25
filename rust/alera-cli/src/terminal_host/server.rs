@@ -281,6 +281,7 @@ mod wire_fixture_tests_requests;
 mod wire_fixture_tests_requests_workspace;
 #[cfg(test)]
 mod wire_fixture_tests_stream;
+mod vibe_title_interrupt;
 mod workbench_view_prefs_requests;
 mod workspace_activity_requests;
 mod workspace_artifact_requests;
@@ -504,6 +505,13 @@ impl ServerActor {
                 session_id,
                 generation,
             } => self.handle_durable_output_batch_tick(session_id, generation),
+            ServerCommand::VibeInterruptTick {
+                session_id,
+                instance_id,
+            } => {
+                self.handle_vibe_interrupt_tick(session_id, instance_id)
+                    .await
+            }
             ServerCommand::CheckpointTick {
                 session_id,
                 generation,

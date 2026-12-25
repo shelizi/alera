@@ -580,7 +580,7 @@ impl Workbench {
                         .on_change(cx.listener(|view,next,_,cx| { if view.ai_assist_settings.draft.is_none() {
                             view.apply_ai_assist_edit(NativeAiAssistEdit::SetAutoReports{enabled:*next},cx);
                         }})))
-                        .child(div().text_xs().text_color(rgb(MUTED)).child("Opt-in: sends completed model replies to the configured Codex, Claude or Pi provider. Disabling preserves existing summaries and original replies."));
+                        .child(div().text_xs().text_color(rgb(MUTED)).child("Opt-in: sends completed model replies to the configured Codex, Claude, Pi or Vibe provider. Disabling preserves existing summaries and original replies."));
                 }
                 if let Some(config) = snapshot.operations.get(&operation) {
                     let agent = snapshot.effective_operation_agent(operation);
@@ -593,7 +593,7 @@ impl Workbench {
                         panel = panel.child(div().text_xs().text_color(rgb(MUTED)).child(
                             if snapshot.operation_uses_fallback(operation) {
                                 "Classic falls back to Codex for diff-only access. Configure an allowed agent to save an explicit override."
-                            } else { "Classic diff-only agent policy: Codex, Claude, Copilot, Pi or Grok." }));
+                            } else { "Classic diff-only agent policy: Codex, Claude, Copilot, Pi, Grok or Vibe." }));
                     }
                     match operation {
                         NativeAiAssistOperation::AgentTitle => {
@@ -604,7 +604,7 @@ impl Workbench {
                         NativeAiAssistOperation::AgentWorkReport => {
                             panel=panel.child(div().text_xs().text_color(rgb(MUTED)).child(
                                 if !snapshot.operation_agent_available(operation) {
-                                    "Reports unavailable: choose Codex, Claude or Pi. No fallback provider will receive reports."
+                                    "Reports unavailable: choose Codex, Claude, Pi or Vibe. No fallback provider will receive reports."
                                 } else if !snapshot.enabled {
                                     "AI Assist is disabled. Report settings are saved, but no generation runs."
                                 } else if snapshot.auto_summarize_agent_reports {
@@ -673,6 +673,7 @@ impl Workbench {
                     Some("amp") => "ai-assist-agent-amp",
                     Some("grok") => "ai-assist-agent-grok",
                     Some("devin") => "ai-assist-agent-devin",
+                    Some("vibe") => "ai-assist-agent-vibe",
                     _ => "ai-assist-agent-fx",
                 };
                 agents = agents.child(native_components::graph_review_action(probe, supported,

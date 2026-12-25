@@ -10,6 +10,7 @@ const List<String> supportedQuotaProviders = <String>[
   'minimax',
   'zai',
   'opencode',
+  'vibe',
 ];
 
 const Map<String, String> quotaProviderLabels = <String, String>{
@@ -22,6 +23,7 @@ const Map<String, String> quotaProviderLabels = <String, String>{
   'minimax': 'MiniMax',
   'zai': 'Z.ai',
   'opencode': 'OpenCode',
+  'vibe': 'Mistral Vibe',
 };
 
 class const QuotaSettings({
