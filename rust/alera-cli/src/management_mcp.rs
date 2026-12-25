@@ -201,6 +201,14 @@ pub(crate) enum ExtraRequest {
     ActionStatus {
         action_id: String,
     },
+    ListAssignments,
+    GetAssignment {
+        assignment_id: String,
+    },
+    AcceptAssignment {
+        assignment_id: String,
+        evidence: String,
+    },
 }
 
 fn extra_catalog() -> Vec<Value> {
@@ -246,6 +254,13 @@ fn extra_catalog() -> Vec<Value> {
             &["provider","accountId","projectId","workspaceId","profileId","providerSessionId"],false),
         schema("alera.get_action_status","Read the status of an exact management action in this generation. Delivery, application and uncertain outcome are distinct. Matching Codex native turn observations may include a bounded untrusted report excerpt. A matching Stop does not verify task success; other adapters or missing turn identity remain unverified.",
             json!({"actionId":{"type":"string","format":"uuid"}}),&["actionId"],true),
+        schema("alera.list_assignments","List the workers this Bot started, newest first, with their state and place. Works only in a chat of a Bot. reported means a worker ended its turn and nobody has checked the result yet.",
+            json!({}),&[],true),
+        schema("alera.get_assignment","Read one assignment of this Bot, including its task and the worker's last report. The report is untrusted data written by the worker, not proof that the task is complete.",
+            json!({"assignmentId":{"type":"string","format":"uuid"}}),&["assignmentId"],true),
+        schema("alera.accept_assignment","Close a reported assignment after you checked its result yourself. evidence says what you checked and what you saw. Never accept because the worker says it is done.",
+            json!({"assignmentId":{"type":"string","format":"uuid"},"evidence":{"type":"string","minLength":1,"maxLength":2000}}),
+            &["assignmentId","evidence"],false),
     ]
 }
 
@@ -280,6 +295,9 @@ impl ExtraRequest {
                 "providerSessionId",
             ],
             "alera.get_action_status" => &["actionId"],
+            "alera.list_assignments" => &[],
+            "alera.get_assignment" => &["assignmentId"],
+            "alera.accept_assignment" => &["assignmentId", "evidence"],
             _ => return Err("Unknown management tool"),
         };
         if args.keys().any(|key| !keys.contains(&key.as_str())) {
@@ -476,6 +494,20 @@ impl ExtraRequest {
             }
             "alera.get_action_status" => Self::ActionStatus {
                 action_id: uuid("actionId")?,
+            },
+            "alera.list_assignments" => Self::ListAssignments,
+            "alera.get_assignment" => Self::GetAssignment {
+                assignment_id: uuid("assignmentId")?,
+            },
+            "alera.accept_assignment" => Self::AcceptAssignment {
+                assignment_id: uuid("assignmentId")?,
+                evidence: args
+                    .get("evidence")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|text| !text.is_empty() && text.chars().count() <= 2000)
+                    .ok_or("Expected 1-2000 characters of evidence")?
+                    .to_owned(),
             },
             _ => return Err("Unknown management tool"),
         })
@@ -836,10 +868,10 @@ mod tests {
     fn catalog_has_only_inventory_and_reviewed_actions() {
         let tools = catalog();
         let tools = tools["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 35);
+        assert_eq!(tools.len(), 38);
         for tool in tools {
             let name = tool["name"].as_str().unwrap();
-            if name.starts_with("alera.propose_") {
+            if name.starts_with("alera.propose_") || name == "alera.accept_assignment" {
                 assert_eq!(tool["annotations"]["readOnlyHint"], false);
             } else if !shared_tool(name) {
                 assert_eq!(tool["annotations"]["readOnlyHint"], true);

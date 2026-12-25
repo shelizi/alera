@@ -69,7 +69,18 @@ impl ServerActor {
         {
             return Err(denied());
         }
-        let result = match request {
+        // Follow-up instructions belong to the work the Agent already does.
+        let worker = match &request {
+            ExtraRequest::AgentMessage { handle, .. } | ExtraRequest::TerminalInput { handle, .. } =>
+                self.bot_worker(handle).await.ok().flatten().map(|work| work.id),
+            _ => None,
+        };
+        let mut result = match request {
+            ExtraRequest::ListAssignments => self.list_own_assignments(generation).await?,
+            ExtraRequest::GetAssignment { assignment_id } =>
+                self.read_own_assignment(generation, &assignment_id).await?,
+            ExtraRequest::AcceptAssignment { assignment_id, evidence } =>
+                self.accept_own_assignment(generation, &assignment_id, evidence).await?,
             ExtraRequest::SearchAgentSessions(_) => {
                 return Err(HostError::state(
                     "History search requires a deferred request with an explicit request ID.",
@@ -265,7 +276,7 @@ impl ServerActor {
             if !self.management_agent.authorize_mcp(generation, token, false) {
                 return Err(denied());
             }
-            let receipt = self.settle_management_decision(client_id, generation,
+            let mut receipt = self.settle_management_decision(client_id, generation,
                 management_id.as_deref(), turn, id, true, "automaticMcp").await?;
             // The Bot gets this very answer, so it needs no message about it.
             if let Some(assignment) = receipt["result"]["assignmentId"].as_str() {
@@ -275,7 +286,13 @@ impl ServerActor {
                     tracing::warn!("a notice about a worker was not cleared: {error}");
                 }
             }
+            if let Some(worker) = worker {
+                receipt["assignmentId"] = json!(worker);
+            }
             return Ok(receipt);
+        }
+        if let Some(worker) = worker {
+            result["assignmentId"] = json!(worker);
         }
         Ok(result)
     }

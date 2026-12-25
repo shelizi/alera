@@ -17,6 +17,8 @@ pub const MAX_BOT_FAILURES_IN_A_ROW: i64 = 3;
 /// Reasons an app or a Bot can tell apart without reading the sentence.
 pub const BOT_ASSIGNMENT_LIMIT: &str = "bot_assignment_limit_reached";
 pub const BOT_WORK_PAUSED: &str = "bot_work_paused";
+/// The reason of a pause that only the user ends.
+pub const BOT_PAUSED_BY_USER: &str = "user";
 pub const BOT_WORKTREE_BUSY: &str = "bot_worktree_already_assigned";
 
 const MAX_TITLE: usize = 80;
@@ -191,14 +193,18 @@ async fn count_failure(connection: &mut SqliteConnection, bot: &str) -> Result<(
     Ok(())
 }
 
+/// `all` also ends a pause the user asked for.
 async fn forget_failures(
     connection: &mut SqliteConnection,
     bot: &str,
+    all: bool,
     now: DateTime<Utc>,
 ) -> Result<()> {
     sqlx::query(
-        "UPDATE botDispatchState SET consecutiveFailures=0,pausedReason=NULL,resetAt=? WHERE botId=?",
+        "UPDATE botDispatchState SET consecutiveFailures=0,pausedReason=CASE WHEN pausedReason=? AND NOT ? THEN pausedReason END,resetAt=? WHERE botId=?",
     )
+    .bind(BOT_PAUSED_BY_USER)
+    .bind(all)
     .bind(format_timestamp(now))
     .bind(bot)
     .execute(connection)
@@ -384,7 +390,7 @@ impl RuntimeStore {
                 }
                 item.accepted_by = Some(by);
                 item.accepted_evidence = Some(evidence.to_owned());
-                forget_failures(&mut tx, &item.bot_id, now).await?;
+                forget_failures(&mut tx, &item.bot_id, false, now).await?;
             }
             BotAssignmentEvent::Failed { error }
             | BotAssignmentEvent::Lost { error }
@@ -487,6 +493,47 @@ impl RuntimeStore {
     /// The user allows a paused Bot to work again.
     pub async fn resume_bot_dispatch(&self, bot: &str, now: DateTime<Utc>) -> Result<()> {
         let mut connection = self.pool().acquire().await?;
-        forget_failures(&mut connection, bot, now).await
+        forget_failures(&mut connection, bot, true, now).await
+    }
+
+    /// The user stops a Bot from handing out work and from waking up.
+    pub async fn pause_bot_dispatch(&self, bot: &str) -> Result<()> {
+        sqlx::query("INSERT INTO botDispatchState(botId,pausedReason) VALUES(?,?) ON CONFLICT(botId) DO UPDATE SET pausedReason=excluded.pausedReason")
+            .bind(bot)
+            .bind(BOT_PAUSED_BY_USER)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    /// Work of every Bot whose Terminal may still be there.
+    pub async fn open_bot_assignments(&self) -> Result<Vec<BotAssignment>> {
+        sqlx::query("SELECT * FROM botAssignments WHERE state IN ('preparing','running','needsInput','reported','stopped')")
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(assignment)
+            .collect()
+    }
+
+    /// Whether any worker is under way. An uncertain one may never end.
+    pub async fn has_bot_work_under_way(&self) -> Result<bool> {
+        Ok(sqlx::query_scalar::<_, i64>(
+            "SELECT EXISTS(SELECT 1 FROM botAssignments WHERE state IN ('preparing','running','needsInput'))",
+        )
+        .fetch_one(self.pool())
+        .await?
+            != 0)
+    }
+
+    /// A new Host took over the same running Terminal process. Its next
+    /// status names the conversation again.
+    pub async fn rebind_bot_assignment(&self, id: &str, instance: u64) -> Result<()> {
+        sqlx::query("UPDATE botAssignments SET sessionInstance=?,conversationId=NULL,waitingSince=CASE state WHEN 'needsInput' THEN waitingSince END WHERE id=?")
+            .bind(instance as i64)
+            .bind(id)
+            .execute(self.pool())
+            .await?;
+        Ok(())
     }
 }

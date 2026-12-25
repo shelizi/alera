@@ -89,7 +89,9 @@ Tool calls an Agent makes for itself while it starts, such as its own startup ho
 
 ## Delegating to an Agent
 
-With Alera MCP enabled, a Bot can propose to start an Agent for a task in a Workspace (`alera.propose_worker`). The review card names the Workspace, the Agent profile and the exact task, and nothing starts before it is approved.
+With Alera MCP enabled, a Bot can propose to start an Agent for a task in a Workspace (`alera.propose_worker`). The review card names the Workspace, the Agent profile and the exact task, and nothing starts before it is approved, unless Alera MCP actions are set to apply automatically.
+
+The Host records every worker a Bot starts and follows it through the status Hooks of its Agent. When a worker reports, waits for an answer for a minute, fails or loses its Terminal, the Host sends its Bot one message, also while no app is open. That message is an ordinary turn and uses the plan of the Bot's Agent. Limits per Bot: two workers at a time, one worker per Workspace, 30 automatic turns a day, and a pause after three failures in a row. A report is not a success: the Bot or the user accepts it separately. Agents whose status Hooks are off can still be started, but do not report.
 
 ## On the phone
 

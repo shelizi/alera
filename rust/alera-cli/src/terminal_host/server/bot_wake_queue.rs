@@ -4,9 +4,11 @@ use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
 use super::bot_wake_message::{compose, Update};
 use super::management_bot_requests::can_continue;
 use super::{ServerActor, ServerCommand};
-use alera_core::runtime::{BotWake, ManagementBot, ManagementBots};
+use crate::terminal_host::protocol::event;
+use alera_core::runtime::{BotWake, ManagementBot, ManagementBots, BOT_PAUSED_BY_USER};
 use anyhow::Result;
 use chrono::{DateTime, Duration, Local, Utc};
+use serde_json::json;
 use std::collections::HashMap;
 
 const MAX_WAKES_A_DAY: i64 = 30;
@@ -17,6 +19,7 @@ const SETTLE_FOR: Duration = Duration::seconds(2);
 const SAY_BLOCKED_AFTER: Duration = Duration::minutes(30);
 const RETRY_AFTER: Duration = Duration::minutes(5);
 const WATCH_EVERY: Duration = Duration::seconds(1);
+pub(super) const MAX_WAKES: i64 = MAX_WAKES_A_DAY;
 const LIMIT_REASON: &str = "This Bot reached its limit of automatic turns for today.";
 
 struct Opening {
@@ -26,12 +29,15 @@ struct Opening {
 
 #[derive(Default)]
 pub(super) struct BotWakeQueue {
-    /// Off until the Host can recover workers after a restart.
+    /// On once this Host has recovered the workers of the last one.
     pub(super) enabled: bool,
+    /// Workers and notices that can be sent keep the Host alive.
+    pub(super) keeps_host: bool,
     /// By the chat that gets the message.
     opening: HashMap<String, Opening>,
     /// Chats that could not be opened.
     retry: HashMap<String, DateTime<Utc>>,
+    sendable: bool,
     timer: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -43,12 +49,21 @@ impl Drop for BotWakeQueue {
     }
 }
 
+/// Why a paused Bot does nothing.
+pub(super) fn paused(reason: Option<&str>) -> &'static str {
+    if reason == Some(BOT_PAUSED_BY_USER) {
+        "The user paused this Bot."
+    } else {
+        "This Bot is paused after several workers failed in a row."
+    }
+}
+
 /// When to look again, if anything is still waiting.
 fn sooner(next: &mut Option<DateTime<Utc>>, at: DateTime<Utc>) {
     *next = Some(next.map_or(at, |known| known.min(at)));
 }
 
-fn today(now: DateTime<Utc>) -> DateTime<Utc> {
+pub(super) fn today(now: DateTime<Utc>) -> DateTime<Utc> {
     now.with_timezone(&Local)
         .date_naive()
         .and_hms_opt(0, 0, 0)
@@ -60,7 +75,8 @@ fn today(now: DateTime<Utc>) -> DateTime<Utc> {
 
 impl ServerActor {
     /// Call after the state of a worker changed.
-    pub(super) fn notice_bot_work(&self) {
+    pub(super) fn notice_bot_work(&self, bot: &str) {
+        self.broadcast_authenticated_local(event("botWorkChanged", json!({"botId":bot})));
         if self.bot_wakes.enabled {
             let _ = self.inbox.send(ServerCommand::BotWakeTick);
         }
@@ -77,6 +93,9 @@ impl ServerActor {
                 Some(now + Duration::minutes(1))
             }
         };
+        let working = self.runtime_store.has_bot_work_under_way().await;
+        self.bot_wakes.keeps_host = self.bot_wakes.sendable || working.unwrap_or(false);
+        self.schedule_shutdown_if_idle();
         if let Some(timer) = self.bot_wakes.timer.take() {
             timer.abort();
         }
@@ -104,9 +123,11 @@ impl ServerActor {
             .map_err(|error| anyhow::anyhow!("{error}"))?;
         let mut next = None;
         let mut wanted = Vec::new();
+        self.bot_wakes.sendable = false;
         for (source, wakes) in chats {
             let due = wakes[0].created_at + COLLECT_FOR;
             if due > now {
+                self.bot_wakes.sendable = true;
                 sooner(&mut next, due);
                 continue;
             }
@@ -116,8 +137,8 @@ impl ServerActor {
             let state = self.runtime_store.bot_dispatch_state(&bot.id).await?;
             if state.paused_reason.is_some() {
                 // Resuming the Bot looks again.
-                let reason = "This Bot is paused after several workers failed in a row.";
-                self.block(&wakes, reason).await?;
+                self.block(&wakes, paused(state.paused_reason.as_deref()))
+                    .await?;
                 continue;
             }
             let used = self
@@ -149,8 +170,16 @@ impl ServerActor {
                 self.bot_wakes.retry.remove(&target);
             }
             wanted.push(target.clone());
+            let bot_id = bot.id.clone();
+            let chat = target.clone();
             if let Some(at) = self.wake_chat(&bot, target, wakes, now).await? {
+                self.bot_wakes.sendable |= !self.bot_wakes.retry.contains_key(&chat);
                 sooner(&mut next, at);
+            } else {
+                self.broadcast_authenticated_local(event(
+                    "botWorkChanged",
+                    json!({"botId":bot_id}),
+                ));
             }
         }
         self.bot_wakes
@@ -167,6 +196,10 @@ impl ServerActor {
             self.runtime_store
                 .block_bot_wakes(&wakes[0].chat_id, reason)
                 .await?;
+            self.broadcast_authenticated_local(event(
+                "botWorkChanged",
+                json!({"botId":wakes[0].bot_id}),
+            ));
         }
         Ok(())
     }

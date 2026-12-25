@@ -13,7 +13,7 @@ pub(super) struct Fixture {
     pub(super) bot: String,
     pub(super) chat: String,
     pub(super) generation: String,
-    token: String,
+    pub(super) token: String,
     turn: String,
     pub(super) dir: tempfile::TempDir,
 }

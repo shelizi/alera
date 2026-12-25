@@ -110,7 +110,7 @@ pub use management_bot_store::{
 };
 pub use bot_assignment_models::*;
 pub use bot_assignment_store::{
-    BOT_ASSIGNMENT_LIMIT, BOT_WORKTREE_BUSY, BOT_WORK_PAUSED, MAX_ACTIVE_BOT_ASSIGNMENTS,
+    BOT_ASSIGNMENT_LIMIT, BOT_PAUSED_BY_USER, BOT_WORKTREE_BUSY, BOT_WORK_PAUSED, MAX_ACTIVE_BOT_ASSIGNMENTS,
     MAX_BOT_FAILURES_IN_A_ROW,
 };
 pub use bot_wake_store::{BotWake, BotWakeCause, BotWakeState};

@@ -187,6 +187,15 @@ impl RuntimeStore {
         Ok(())
     }
 
+    /// A Host that ended while it sent a message cannot know whether it
+    /// arrived.
+    pub async fn settle_interrupted_bot_wakes(&self) -> Result<()> {
+        sqlx::query("UPDATE botWakes SET state='uncertain' WHERE state='sending'")
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
     pub async fn consume_bot_wake(&self, id: &str) -> Result<()> {
         sqlx::query("UPDATE botWakes SET state='consumed' WHERE id=? AND state='queued'")
             .bind(id)

@@ -30,7 +30,7 @@ impl ServerActor {
         }
     }
 
-    async fn bot_worker(&self, session: &str) -> Result<Option<BotAssignment>> {
+    pub(super) async fn bot_worker(&self, session: &str) -> Result<Option<BotAssignment>> {
         let Some(instance) = self.sessions.get(session).map(|live| live.instance_id()) else {
             return Ok(None);
         };
@@ -83,7 +83,7 @@ impl ServerActor {
             AgentPresenceState::Done => return Ok(()),
         };
         store.advance_bot_assignment(&item.id, event, now).await?;
-        self.notice_bot_work();
+        self.notice_bot_work(&item.bot_id);
         Ok(())
     }
 
@@ -101,7 +101,7 @@ impl ServerActor {
                 self.runtime_store
                     .advance_bot_assignment(id, BotAssignmentEvent::NeedsInput, now)
                     .await?;
-                self.notice_bot_work();
+                self.notice_bot_work(&item.bot_id);
             }
             Ok(())
         }
@@ -129,7 +129,7 @@ impl ServerActor {
                         Utc::now(),
                     )
                     .await?;
-                self.notice_bot_work();
+                self.notice_bot_work(&item.bot_id);
             }
             Ok(())
         }

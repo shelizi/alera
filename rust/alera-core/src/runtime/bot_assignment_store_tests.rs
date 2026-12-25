@@ -471,3 +471,25 @@ async fn a_notice_about_work_that_went_on_is_not_current() {
     store.consume_bot_assignment_wakes(&work).await.unwrap();
     assert!(store.queued_bot_wakes().await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_pause_of_the_user_ends_only_when_the_user_says_so() {
+    let (_dir, store) = store().await;
+    let at = start();
+    store.create_bot_assignment(new(1, 1), at).await.unwrap();
+    store.pause_bot_dispatch(&id(1)).await.unwrap();
+    for (from, to) in [
+        (State::Preparing, State::Running),
+        (State::Running, State::Reported),
+        (State::Reported, State::Accepted),
+    ] {
+        store
+            .advance_bot_assignment(&id(1001), event(from, to), at)
+            .await
+            .unwrap();
+    }
+    let refused = store.create_bot_assignment(new(1, 2), at).await;
+    assert_eq!(refused.unwrap_err().to_string(), BOT_WORK_PAUSED);
+    store.resume_bot_dispatch(&id(1), at).await.unwrap();
+    store.create_bot_assignment(new(1, 2), at).await.unwrap();
+}

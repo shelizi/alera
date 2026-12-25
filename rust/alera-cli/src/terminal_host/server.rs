@@ -160,6 +160,9 @@ mod management_action_requests;
 mod bot_chat_delivery;
 mod bot_wake_message;
 mod bot_wake_queue;
+mod bot_work_requests;
+#[cfg(test)]
+mod bot_work_requests_tests;
 #[cfg(test)]
 mod bot_wake_queue_tests;
 mod bot_worker_dispatch;

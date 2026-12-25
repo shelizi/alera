@@ -113,13 +113,13 @@ Host 啟動 ─ 復原比對 ─────────────────
 
 ### T2：派工接到 `propose_worker`
 
-- [ ] `alera.propose_worker` 增加選填的 `title`，未提供時行為不變。
-- [ ] 由 `mcp_session_owner` 找出聊天，再找出所屬 Bot。
-- [ ] 提案時先檢查名額、暫停狀態和 agent Hook 是否啟用，讓 Bot 立即知道不能派工的原因。核准後再檢查一次。
-- [ ] 寫入 `preparing` 後才啟動。成功後存入 receipt 的 tab 和 session，並從 live session 取得 instance。
-- [ ] 確定未啟動記為 `failed`。無法確認記為 `uncertain`，且不重試。
-- [ ] 同一 worktree 已有計入名額的派工時拒絕。
-- [ ] Receipt 加入 `assignmentId`。
+- [x] `alera.propose_worker` 增加選填的 `title`，未提供時行為不變。
+- [x] 由 `mcp_session_owner` 找出聊天，再找出所屬 Bot。
+- [x] 提案時先檢查名額、暫停狀態和 agent Hook 是否啟用，讓 Bot 立即知道不能派工的原因。核准後再檢查一次。
+- [x] 寫入 `preparing` 後才啟動。成功後存入 receipt 的 tab 和 session，並從 live session 取得 instance。
+- [x] 確定未啟動記為 `failed`。無法確認記為 `uncertain`，且不重試。
+- [x] 同一 worktree 已有計入名額的派工時拒絕。
+- [x] Receipt 加入 `assignmentId`。
 
 Hook 未啟用時仍允許派工，但 receipt 和卡片要說明「無法自動回報」，Bot 需自行查看。
 
@@ -127,13 +127,13 @@ Hook 未啟用時仍允許派工，但 receipt 和卡片要說明「無法自動
 
 ### T3：追蹤 worker
 
-- [ ] 在 `handle_agent_hook_event` 完成既有身分檢查後呼叫追蹤器，傳入正規化狀態、`completed`、`interrupted` 和 `fresh_report`。
-- [ ] 以 session、instance、workspace 和 tab 比對。第一個有效事件綁定 `conversationId`，之後不同的對話不更新派工。
-- [ ] 完成事件轉為 `reported` 並增加 `turnSequence`。同一回合重複的 Stop 不增加。有原生 turn ID 時用它判斷，沒有時要求先看到新的 working 狀態。
-- [ ] waiting 或 blocked 先記錄 `waitingSince`，持續 60 秒才轉為 `needsInput`。期間恢復工作就取消。
-- [ ] 中斷的回合轉為 `stopped`，不喚醒。
-- [ ] 後續工作讓 `reported`、`needsInput` 或 `stopped` 回到 `running`。
-- [ ] 在 `handle_session_exit` 將未回報的派工轉為 `lost`。已是 `reported` 或 `accepted` 的保持不變。必須在 session 紀錄移除前處理。
+- [x] 在 `handle_agent_hook_event` 完成既有身分檢查後呼叫追蹤器，傳入正規化狀態、`completed`、`interrupted` 和 `fresh_report`。
+- [x] 以 session、instance、workspace 和 tab 比對。第一個有效事件綁定 `conversationId`，之後不同的對話不更新派工。
+- [x] 完成事件轉為 `reported` 並增加 `turnSequence`。同一回合重複的 Stop 不增加。有原生 turn ID 時用它判斷，沒有時要求先看到新的 working 狀態。
+- [x] waiting 或 blocked 先記錄 `waitingSince`，持續 60 秒才轉為 `needsInput`。期間恢復工作就取消。
+- [x] 中斷的回合轉為 `stopped`，不喚醒。
+- [x] 後續工作讓 `reported`、`needsInput` 或 `stopped` 回到 `running`。
+- [x] 在 `handle_session_exit` 將未回報的派工轉為 `lost`。已是 `reported` 或 `accepted` 的保持不變。必須在 session 紀錄移除前處理。
 
 追蹤失敗只能記錄警告，不能影響既有的 agent 狀態、標題或通知。
 
@@ -141,11 +141,11 @@ Hook 未啟用時仍允許派工，但 receipt 和卡片要說明「無法自動
 
 ### T4：抽出共用的聊天傳送流程
 
-- [ ] 將 `Run`、`begin_bot_run` 和 `continue_bot_run` 中與排程無關的部分移到 `bot_chat_delivery.rs`。
-- [ ] 傳送結果分為：尚未送出、已送出並取得 turn ID、不確定、完成、失敗。
-- [ ] 每個聊天同時只允許一個由 Host 發起的傳送，排程和喚醒共用這個限制。
-- [ ] 傳送前檢查 `ready`，而且沒有待核准項目、權限要求或設定變更。
-- [ ] 將 `prompt_with` 的內部介面加上來源。喚醒的歷史事件仍為 `userPrompt`，附加 `"origin":"wake"`，讓舊 App 仍能顯示內容。
+- [x] 將 `Run`、`begin_bot_run` 和 `continue_bot_run` 中與排程無關的部分移到 `bot_chat_delivery.rs`。
+- [x] 傳送結果分為：尚未送出、已送出並取得 turn ID、不確定、完成、失敗。
+- [x] 每個聊天同時只允許一個由 Host 發起的傳送，排程和喚醒共用這個限制。
+- [x] 傳送前檢查 `ready`，而且沒有待核准項目、權限要求或設定變更。
+- [x] 將 `prompt_with` 的內部介面加上來源。喚醒的歷史事件仍為 `userPrompt`，附加 `"origin":"wake"`，讓舊 App 仍能顯示內容。
 
 這是獨立的重構提交，排程行為不得改變。
 
@@ -153,16 +153,16 @@ Hook 未啟用時仍允許派工，但 receipt 和卡片要說明「無法自動
 
 ### T5：喚醒佇列
 
-- [ ] 第一筆事件等待 10 秒後，將同一聊天的事件合併成一個批次。
-- [ ] 聊天變為 `ready` 後再等 2 秒，讓 App 中排隊的使用者訊息先送出。
-- [ ] 送出前先存為 `sending`，取得 turn ID 後才存為 `delivered`。無法確認時為 `uncertain`，不重送。
-- [ ] 傳送對象已封存時改用 Home Chat。Home Chat 也不可用時保留並顯示原因。
-- [ ] ACP 名額已滿或聊天忙碌時留在佇列。超過 30 分鐘時設定 `blockedReason`，但仍保留。
-- [ ] 自動核准時，啟動失敗或不確定的結果已在同一回合回傳給 Bot，將該筆喚醒標為 `consumed`。
-- [ ] Bot 已在自己的回合用 `alera.get_assignment` 讀過該次回報時，將尚未送出的喚醒標為 `consumed`，避免多花一個回合。
-- [ ] 每批算一次每日喚醒。達到上限時停止傳送，保留紀錄。
-- [ ] 使用者以 Esc、Ctrl+Enter 或 **Send Now** 停止喚醒回合時，該批維持 `delivered`，仍計入每日次數，不重送，也不算連續未成功。派工狀態不變，之後的新回報仍可喚醒。
-- [ ] 連續三次 `failed`、`lost` 或 `uncertain` 時設定 `pausedReason`，停止自動喚醒並拒絕新派工。使用者按 **Resume** 後解除，成功驗收也會將次數歸零。
+- [x] 第一筆事件等待 10 秒後，將同一聊天的事件合併成一個批次。
+- [x] 聊天變為 `ready` 後再等 2 秒，讓 App 中排隊的使用者訊息先送出。
+- [x] 送出前先存為 `sending`，取得 turn ID 後才存為 `delivered`。無法確認時為 `uncertain`，不重送。
+- [x] 傳送對象已封存時改用 Home Chat。Home Chat 也不可用時保留並顯示原因。
+- [x] ACP 名額已滿或聊天忙碌時留在佇列。超過 30 分鐘時設定 `blockedReason`，但仍保留。
+- [x] 自動核准時，啟動失敗或不確定的結果已在同一回合回傳給 Bot，將該筆喚醒標為 `consumed`。
+- [x] Bot 已在自己的回合用 `alera.get_assignment` 讀過該次回報時，將尚未送出的喚醒標為 `consumed`，避免多花一個回合。
+- [x] 每批算一次每日喚醒。達到上限時停止傳送，保留紀錄。
+- [x] 使用者以 Esc、Ctrl+Enter 或 **Send Now** 停止喚醒回合時，該批維持 `delivered`，仍計入每日次數，不重送，也不算連續未成功。派工狀態不變，之後的新回報仍可喚醒。
+- [x] 連續三次 `failed`、`lost` 或 `uncertain` 時設定 `pausedReason`，停止自動喚醒並拒絕新派工。使用者按 **Resume** 後解除，成功驗收也會將次數歸零。
 
 喚醒訊息由 Host 產生固定格式，總長不超過 16 KiB：
 
@@ -189,19 +189,19 @@ Check the result before you accept it with alera.accept_assignment. Then continu
 
 ### T6：Host 生命週期、RPC 與工具
 
-- [ ] 在 `server_runner.rs` 啟動排程前先復原派工：
+- [x] 在 `server_runner.rs` 啟動排程前先復原派工：
   - Session 仍存在且身分相符時繼續追蹤，並更新 instance。
   - 找不到 session 時，未回報的轉為 `lost`。
   - `preparing` 依 receipt 判斷，查不到則為 `uncertain`。
   - `sending` 的喚醒轉為 `uncertain`。
-- [ ] 確認 terminal 恢復完成的時間點，避免太早將仍活著的 worker 判為 `lost`。先閱讀 `terminal-worker-recovery-20261031.md` 和 `tool/debug/test_runtime_host_worker_recovery.py`。
-- [ ] 進行中的派工或可傳送的喚醒阻止 Host 因閒置結束。因上限而停住的喚醒不阻止。
-- [ ] 新增工具 `alera.list_assignments`、`alera.get_assignment` 和 `alera.accept_assignment`。Bot 只能存取自己的派工，驗收必須提供 1 到 2,000 字的依據。
-- [ ] `alera.propose_agent_message` 的目標是派工中的 worker 時，回傳 `assignmentId`。狀態仍只由 Hook 更新。
-- [ ] 新增桌面 RPC：`botWork`、`acceptAssignment`、`stopAssignment` 和 `resumeBotWork`。`stopAssignment` 沿用已驗證身分的中斷流程，不關閉 terminal。
-- [ ] 廣播 `botWorkChanged`，只含 Bot ID。宣告能力 `botWorkV1`，不變更協定版本。
-- [ ] 手機 RPC 清單不加入新方法，並以測試確認會被拒絕。
-- [ ] 更新 `management_bot_instructions.rs`：派工後可以結束回合，Alera 會在有結果時通知，不要反覆讀取 terminal。
+- [x] 確認 terminal 恢復完成的時間點，避免太早將仍活著的 worker 判為 `lost`。先閱讀 `terminal-worker-recovery-20261031.md` 和 `tool/debug/test_runtime_host_worker_recovery.py`。
+- [x] 進行中的派工或可傳送的喚醒阻止 Host 因閒置結束。因上限而停住的喚醒不阻止。
+- [x] 新增工具 `alera.list_assignments`、`alera.get_assignment` 和 `alera.accept_assignment`。Bot 只能存取自己的派工，驗收必須提供 1 到 2,000 字的依據。
+- [x] `alera.propose_agent_message` 的目標是派工中的 worker 時，回傳 `assignmentId`。狀態仍只由 Hook 更新。
+- [x] 新增桌面 RPC：`botWork`、`acceptAssignment`、`stopAssignment` 和 `resumeBotWork`。`stopAssignment` 沿用已驗證身分的中斷流程，不關閉 terminal。
+- [x] 廣播 `botWorkChanged`，只含 Bot ID。宣告能力 `botWorkV1`，不變更協定版本。
+- [x] 手機 RPC 清單不加入新方法，並以測試確認會被拒絕。
+- [x] 更新 `management_bot_instructions.rs`：派工後可以結束回合，Alera 會在有結果時通知，不要反覆讀取 terminal。
 
 測試：Host 重啟的每個狀態、Bot 不能讀取其他 Bot 的派工、CLI 和手機不能呼叫桌面 RPC、閒置結束條件，以及指示更新不會中斷執行中的回合。
 

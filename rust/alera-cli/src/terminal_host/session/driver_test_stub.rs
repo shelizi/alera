@@ -51,6 +51,7 @@ impl Session {
             workspace_id: "workspace".to_string(),
             tab_id: format!("tab-{id}"),
             verified_history_provider: None,
+            recovered: false,
             agent_identity: Default::default(),
             working_directory: ".".to_string(),
             clients: HashSet::new(),

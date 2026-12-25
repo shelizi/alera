@@ -20,10 +20,7 @@ fn refusal(error: &anyhow::Error) -> String {
         BOT_ASSIGNMENT_LIMIT => format!(
             "This Bot already has {MAX_ACTIVE_BOT_ASSIGNMENTS} workers. Wait until one of them reports."
         ),
-        BOT_WORK_PAUSED => {
-            "This Bot is paused after several workers failed in a row. The user must resume it."
-                .into()
-        }
+        BOT_WORK_PAUSED => "This Bot is paused. Only the user can resume it.".into(),
         BOT_WORKTREE_BUSY => {
             "Another worker is active in this workspace. Choose another one or wait.".into()
         }
@@ -32,7 +29,7 @@ fn refusal(error: &anyhow::Error) -> String {
 }
 
 impl ServerActor {
-    async fn bot_of_chat(&self, chat: Option<&str>) -> HostResult<Option<String>> {
+    pub(super) async fn bot_of_chat(&self, chat: Option<&str>) -> HostResult<Option<String>> {
         let Some(chat) = chat else { return Ok(None) };
         Ok(self
             .bots()
@@ -129,7 +126,7 @@ impl ServerActor {
         };
         let new = NewBotAssignment {
             id: id.to_owned(),
-            bot_id: bot,
+            bot_id: bot.clone(),
             chat_id: chat.to_owned(),
             title,
             task: text,
@@ -191,7 +188,7 @@ impl ServerActor {
             // It stays in preparation, which the next Host start resolves.
             tracing::warn!("a worker start was not recorded: {error}");
         }
-        self.notice_bot_work();
+        self.notice_bot_work(&bot);
         let reports = self.reports_automatically(&target.provider).await;
         if let Outcome::Applied(receipt) | Outcome::Failed(receipt) | Outcome::Uncertain(receipt) =
             &mut outcome

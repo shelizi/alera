@@ -102,6 +102,10 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
             false,
         ),
         "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
+        "botWork" => (&["botId"], false, false),
+        "setBotWorkPaused" => (&["botId", "paused"], false, false),
+        "acceptAssignment" => (&["assignmentId", "evidence"], false, false),
+        "stopAssignment" => (&["assignmentId"], false, false),
         "setSessionInstructions" => (
             &["managementSessionId", "botId", "name", "purpose"],
             true,
@@ -323,6 +327,10 @@ mod tests {
             ),
             ("deleteBotSchedule", json!({"id":session})),
             ("runBotSchedule", json!({"id":session})),
+            ("botWork", json!({"botId":session})),
+            ("setBotWorkPaused", json!({"botId":session,"paused":true})),
+            ("acceptAssignment", json!({"assignmentId":session,"evidence":"A"})),
+            ("stopAssignment", json!({"assignmentId":session})),
         ] {
             assert!(validate(&request(method, payload.clone())).is_ok(), "{method}");
             let mut extra = payload;
