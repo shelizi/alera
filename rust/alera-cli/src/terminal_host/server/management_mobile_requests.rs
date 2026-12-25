@@ -15,7 +15,7 @@ fn denied() -> HostError {
     HostError::unauthorized("Mobile Management Agent access is not authorized.")
 }
 
-fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bool, bool)> {
+pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bool, bool)> {
     // (exact accepted fields, named session required, live generation required)
     Some(match method {
         "access" => (&[], false, false),

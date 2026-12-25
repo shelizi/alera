@@ -1,0 +1,280 @@
+use super::bot_worker_dispatch_tests::Fixture;
+use crate::terminal_host::client::ClientHandle;
+use crate::terminal_host::session::Session;
+use alera_core::runtime::{
+    BotAssignmentAccepter, BotAssignmentEvent as Event, BotAssignmentState as State, BotWakeCause,
+    ManagementBot, NewBotAssignment,
+};
+use chrono::Utc;
+use serde_json::{json, Value};
+
+async fn work(fixture: &Fixture, bot: &str, events: Vec<Event>) -> String {
+    let store = &fixture.actor.runtime_store;
+    let id = uuid::Uuid::new_v4().to_string();
+    let chat = store
+        .management_bots()
+        .await
+        .unwrap()
+        .bot(bot)
+        .unwrap()
+        .session_ids[0]
+        .clone();
+    store
+        .create_bot_assignment(
+            NewBotAssignment {
+                id: id.clone(),
+                bot_id: bot.into(),
+                chat_id: chat,
+                title: Some("Fix CI".into()),
+                task: "Fix the failing build".into(),
+                project_id: "project".into(),
+                workspace_id: id.clone(),
+                workspace_instance_id: "instance".into(),
+                workspace_name: "Main".into(),
+                profile_id: "worker".into(),
+                profile_name: "Worker".into(),
+                agent_type: "codex".into(),
+            },
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+    for event in events {
+        store
+            .advance_bot_assignment(&id, event, Utc::now())
+            .await
+            .unwrap();
+    }
+    id
+}
+
+fn started(session: &Session) -> Event {
+    Event::Started {
+        tab_id: session.tab_id.clone(),
+        session_id: session.id.clone(),
+        session_instance: session.instance_id(),
+    }
+}
+
+fn reported() -> Event {
+    Event::Reported {
+        report: Some("All green".into()),
+    }
+}
+
+async fn tool(fixture: &mut Fixture, name: &str, arguments: Value) -> Result<Value, String> {
+    let request = json!({"generation":fixture.generation,"capability":fixture.token,
+        "tool":name,"arguments":arguments});
+    fixture
+        .actor
+        .handle_management_mcp_request(2, "managementMcp.call", &request)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn state(fixture: &Fixture, id: &str) -> State {
+    let store = &fixture.actor.runtime_store;
+    store.bot_assignment(id).await.unwrap().unwrap().state
+}
+
+#[tokio::test]
+async fn a_bot_reads_and_accepts_only_its_own_work() {
+    let mut fixture = Fixture::new(true).await;
+    let other = uuid::Uuid::new_v4().to_string();
+    fixture
+        .actor
+        .runtime_store
+        .edit_management_bots(None, |all| {
+            all.bots.push(ManagementBot {
+                id: other.clone(),
+                name: "Other".into(),
+                session_ids: vec![uuid::Uuid::new_v4().to_string()],
+                ..Default::default()
+            });
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let bot = fixture.bot.clone();
+    let session = Session::driver_test_stub("worker", 80, 24);
+    let own = work(&fixture, &bot, vec![started(&session), reported()]).await;
+    let foreign = work(&fixture, &other, vec![started(&session), reported()]).await;
+
+    let list = tool(&mut fixture, "alera.list_assignments", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(list["total"], 1);
+    assert!(list["items"][0]["report"].is_null());
+    let read = |id: &str| json!({"assignmentId":id});
+    let item = tool(&mut fixture, "alera.get_assignment", read(&own))
+        .await
+        .unwrap();
+    assert_eq!(item["assignment"]["report"], "All green");
+    assert_eq!(item["assignment"]["taskSuccessVerified"], false);
+    // It has read the report, so only the other Bot still has a notice.
+    let wakes = fixture
+        .actor
+        .runtime_store
+        .queued_bot_wakes()
+        .await
+        .unwrap();
+    assert_eq!(wakes.len(), 1);
+    assert_eq!(wakes[0].bot_id, other);
+
+    let accept = |id: &str, text: &str| json!({"assignmentId":id,"evidence":text});
+    assert!(tool(&mut fixture, "alera.get_assignment", read(&foreign))
+        .await
+        .is_err());
+    let stolen = tool(
+        &mut fixture,
+        "alera.accept_assignment",
+        accept(&foreign, "x"),
+    )
+    .await;
+    assert!(stolen.is_err());
+    assert!(
+        tool(&mut fixture, "alera.accept_assignment", accept(&own, " "))
+            .await
+            .is_err()
+    );
+    assert_eq!(state(&fixture, &foreign).await, State::Reported);
+    tool(
+        &mut fixture,
+        "alera.accept_assignment",
+        accept(&own, "Ran the tests"),
+    )
+    .await
+    .unwrap();
+    let store = &fixture.actor.runtime_store;
+    let accepted = store.bot_assignment(&own).await.unwrap().unwrap();
+    assert_eq!(accepted.accepted_by, Some(BotAssignmentAccepter::Bot));
+    // The apps get everything they show, but not the whole task each time.
+    let shown = fixture.actor.bot_work(&bot).await.unwrap();
+    assert_eq!(shown["assignments"][0]["report"], "All green");
+    assert_eq!(shown["assignments"][0]["task"], "");
+    assert!(!accepted.task.is_empty());
+}
+
+#[tokio::test]
+async fn only_the_desktop_app_decides_about_work() {
+    let mut fixture = Fixture::new(true).await;
+    let (phone, _) = ClientHandle::test_channels();
+    fixture
+        .actor
+        .clients
+        .insert(3, super::actor_test_harness::mobile_client(phone, "phone"));
+    let bot = fixture.bot.clone();
+    let session = Session::driver_test_stub("worker", 80, 24);
+    let id = work(&fixture, &bot, vec![started(&session)]).await;
+    for (method, payload) in [
+        ("botWork", json!({"botId":bot})),
+        ("setBotWorkPaused", json!({"botId":bot,"paused":true})),
+        (
+            "acceptAssignment",
+            json!({"assignmentId":id,"evidence":"ok"}),
+        ),
+        ("stopAssignment", json!({"assignmentId":id})),
+    ] {
+        let desktop = format!("managementAgent.{method}");
+        for client in [2, 3] {
+            let result = fixture
+                .actor
+                .handle_management_agent_request(client, &desktop, &payload)
+                .await;
+            assert!(result.is_err(), "{method} {client}");
+        }
+        assert!(
+            super::management_mobile_requests::mobile_fields(method).is_none(),
+            "{method}"
+        );
+    }
+    let mut call = async |method: &str, payload: Value| {
+        fixture
+            .actor
+            .handle_management_agent_request(1, &format!("managementAgent.{method}"), &payload)
+            .await
+            .unwrap()
+    };
+    let paused = call("setBotWorkPaused", json!({"botId":bot,"paused":true})).await;
+    assert_eq!(paused["dispatch"]["pausedReason"], "user");
+    let resumed = call("setBotWorkPaused", json!({"botId":bot,"paused":false})).await;
+    assert!(resumed["dispatch"]["pausedReason"].is_null());
+    let stopped = call("stopAssignment", json!({"assignmentId":id})).await;
+    assert_eq!(stopped["assignments"][0]["state"], "stopped");
+    assert_eq!(stopped["waitingNotices"], json!([]));
+}
+
+#[tokio::test]
+async fn a_new_host_keeps_running_workers_and_reports_the_others() {
+    let mut fixture = Fixture::new(true).await;
+    fixture
+        .actor
+        .runtime_store
+        .edit_management_bots(None, |all| {
+            // Six cases at once, and only two workers fit into one Bot.
+            for _ in 0..5 {
+                all.bots.push(ManagementBot {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    name: "Extra".into(),
+                    session_ids: vec![uuid::Uuid::new_v4().to_string()],
+                    ..Default::default()
+                });
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let bots = fixture
+        .actor
+        .runtime_store
+        .management_bots()
+        .await
+        .unwrap()
+        .bots;
+    let mut recovered = Session::driver_test_stub("recovered", 80, 24);
+    recovered.recovered = true;
+    // Same Terminal, but a new process: the Agent resumed with nothing to do.
+    let restarted = Session::driver_test_stub("restarted", 80, 24);
+    let gone = Session::driver_test_stub("gone", 80, 24);
+    let old = |session: &Session| Event::Started {
+        tab_id: session.tab_id.clone(),
+        session_id: session.id.clone(),
+        session_instance: 1,
+    };
+    let kept = work(&fixture, &bots[0].id, vec![old(&recovered)]).await;
+    let resumed = work(&fixture, &bots[1].id, vec![old(&restarted)]).await;
+    let lost = work(&fixture, &bots[2].id, vec![old(&gone), Event::NeedsInput]).await;
+    let starting = work(&fixture, &bots[3].id, vec![]).await;
+    let done = work(&fixture, &bots[4].id, vec![old(&gone), reported()]).await;
+    let sending = work(&fixture, &bots[5].id, vec![old(&gone), reported()]).await;
+    let store = fixture.actor.runtime_store.clone();
+    let wakes = store.queued_bot_wakes().await.unwrap();
+    let wake = wakes
+        .iter()
+        .find(|wake| wake.assignment_id == sending)
+        .unwrap();
+    store
+        .claim_bot_wakes(&[wake.id.clone()], "batch", Utc::now())
+        .await
+        .unwrap();
+    let instance = recovered.instance_id();
+    fixture.actor.sessions.insert("recovered".into(), recovered);
+    fixture.actor.sessions.insert("restarted".into(), restarted);
+
+    fixture.actor.recover_bot_work().await;
+    assert!(fixture.actor.bot_wakes.enabled && fixture.actor.bot_wakes.keeps_host);
+    let item = store.bot_assignment(&kept).await.unwrap().unwrap();
+    assert_eq!(
+        (item.state, item.session_instance),
+        (State::Running, Some(instance))
+    );
+    assert_eq!(state(&fixture, &resumed).await, State::Lost);
+    assert_eq!(state(&fixture, &lost).await, State::Lost);
+    assert_eq!(state(&fixture, &starting).await, State::Uncertain);
+    assert_eq!(state(&fixture, &done).await, State::Reported);
+    let wakes = store.queued_bot_wakes().await.unwrap();
+    assert!(wakes.iter().all(|wake| wake.assignment_id != sending));
+    assert!(wakes
+        .iter()
+        .any(|wake| wake.assignment_id == done && wake.cause == BotWakeCause::Reported));
+}

@@ -70,6 +70,9 @@ impl ServerActor {
                 .handle_management_session_request(request_type, payload)
                 .await;
         }
+        if super::bot_work_requests::is_bot_work_request(request_type) {
+            return self.handle_bot_work_request(request_type, payload).await;
+        }
         if super::management_bot_requests::is_bot_request(request_type) {
             return self
                 .handle_management_bot_request(request_type, payload)
@@ -325,6 +328,7 @@ impl ServerActor {
                     required(payload, "generation")?,
                     text.to_owned(),
                     attached,
+                    None,
                 )
             }
             "managementAgent.cancel" => self.management_agent.cancel(

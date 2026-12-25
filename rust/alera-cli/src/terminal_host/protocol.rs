@@ -271,6 +271,8 @@ pub const RUNTIME_HOST_RESTART_CAPABILITY: &str = "runtimeHostRestartV1";
 // `resources.snapshot`. Additive: older hosts simply do not offer the verb, so
 // clients feature-check this instead of the protocol version.
 pub const RUNTIME_HOST_RESOURCE_MONITOR_CAPABILITY: &str = "resourceMonitorV1";
+/// The host records the workers of Bots and answers `managementAgent.botWork`.
+pub const RUNTIME_HOST_BOT_WORK_CAPABILITY: &str = "botWorkV1";
 pub const RUNTIME_HOST_AGENT_STATUS_CAPABILITY: &str = "runtimeAgentStatusV1";
 // Advertised once the host writes a rotated log file and reports its directory
 // through `status.get`, so the desktop can collect runtime logs into a

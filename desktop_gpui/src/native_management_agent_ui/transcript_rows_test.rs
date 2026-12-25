@@ -62,7 +62,7 @@ fn management_bot_chat_folds_every_settled_turn_to_its_last_words() {
         message("5", "Agent", "Done."),
         edit("6", "a.rs"),
     ];
-    let running = transcript_rows(&messages, true, &|_| false);
+    let running = transcript_rows(&messages, true, &|_| false, &|_| false);
     assert_eq!(
         shape(&running),
         [
@@ -85,7 +85,7 @@ fn management_bot_chat_folds_every_settled_turn_to_its_last_words() {
     ] {
         messages.truncate(6);
         messages.push(end("7", reason, Some(32_000)));
-        let rows = transcript_rows(&messages, false, &|_| false);
+        let rows = transcript_rows(&messages, false, &|_| false, &|_| false);
         // Work before and after the answer folds, the note stays.
         let mut expected = vec![
             (M, 0..1),
@@ -100,7 +100,7 @@ fn management_bot_chat_folds_every_settled_turn_to_its_last_words() {
         assert_eq!(shape(&rows), expected, "{reason}");
         assert!(rows[3].ends_answer && !rows[2].ends_answer);
         assert!(rows.iter().all(|row| !row.covers(1) && !row.covers(5)));
-        let open = transcript_rows(&messages, false, &|key| key == "turn:g:7");
+        let open = transcript_rows(&messages, false, &|key| key == "turn:g:7", &|_| false);
         assert_eq!(
             shape(&open)[2..7],
             [(M, 1..2), (T, 2..3), (M, 3..4), (M, 4..5), (T, 5..6)],
@@ -127,7 +127,7 @@ fn management_bot_chat_turns_without_words_fold_wholly() {
     rejected.elapsed_ms = None;
     messages.push(rejected);
     assert_eq!(
-        shape(&transcript_rows(&messages, false, &|_| false)),
+        shape(&transcript_rows(&messages, false, &|_| false, &|_| false)),
         [
             (M, 0..1),
             (bar(TurnState::Done, None, Some(false)), 1..2),
@@ -140,7 +140,7 @@ fn management_bot_chat_turns_without_words_fold_wholly() {
             (M, 9..10),
         ]
     );
-    assert!(transcript_rows(&[], true, &|_| false).is_empty());
+    assert!(transcript_rows(&[], true, &|_| false, &|_| false).is_empty());
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn management_bot_chat_thoughts_join_the_calls_around_them() {
         tool("6"),
         message("7", "Thought", "d"),
     ];
-    let rows = transcript_rows(&messages, true, &|_| false);
+    let rows = transcript_rows(&messages, true, &|_| false, &|_| false);
     // The last thought belongs to the activity line.
     assert_eq!(
         shape(&rows),
@@ -163,11 +163,11 @@ fn management_bot_chat_thoughts_join_the_calls_around_them() {
     assert!(rows[3].live);
     assert_eq!(live_thoughts(&messages), 6);
     assert_eq!(
-        shape(&transcript_rows(&messages, false, &|_| false)),
+        shape(&transcript_rows(&messages, false, &|_| false, &|_| false)),
         [(M, 0..1), (H, 1..3), (T, 3..6), (H, 6..7)]
     );
     messages.push(message("8", "Agent", "Done."));
-    let rows = transcript_rows(&messages, true, &|_| false);
+    let rows = transcript_rows(&messages, true, &|_| false, &|_| false);
     assert_eq!(rows[4].kind, H);
     assert_eq!(live_thoughts(&messages), messages.len());
 }
@@ -184,7 +184,7 @@ fn management_bot_chat_steps_sit_closer_than_messages() {
         message("7", "Agent", "Yes."),
     ];
     let gaps = |open: bool| {
-        transcript_rows(&messages, true, &|_| open)
+        transcript_rows(&messages, true, &|_| open, &|_| false)
             .iter()
             .map(|row| row.gap)
             .collect::<Vec<_>>()
@@ -198,7 +198,7 @@ fn management_bot_chat_tool_runs_are_bounded_and_keep_generations_apart() {
     let mut messages = (0..30).map(|i| tool(&i.to_string())).collect::<Vec<_>>();
     messages.push(tool("x"));
     messages[30].tool.as_mut().unwrap().key = "other:1".into();
-    let lengths = transcript_rows(&messages, false, &|_| false)
+    let lengths = transcript_rows(&messages, false, &|_| false, &|_| false)
         .iter()
         .map(|row| row.range.len())
         .collect::<Vec<_>>();
@@ -219,4 +219,61 @@ fn management_bot_chat_durations_and_turn_labels() {
         "Interrupted after 1s"
     );
     assert_eq!(say(TurnState::Failed, Some(1000)), "Failed after 1s");
+}
+
+fn action(key: &str, id: &str) -> ManagementMessage {
+    let mut row = message(key, "Status", "Management action: executed");
+    row.action_id = Some(id.into());
+    row
+}
+
+#[test]
+fn management_bot_chat_shows_the_workers_of_a_turn_once_below_its_answer() {
+    let messages = vec![
+        message("1", "You", "ask two agents"),
+        action("2", "a"),
+        tool("3"),
+        action("4", "b"),
+        message("5", "Agent", "Both started."),
+        end("6", "end_turn", None),
+    ];
+    let known = |id: &str| matches!(id, "a" | "b");
+    let rows = transcript_rows(&messages, false, &|_| false, &known);
+    assert_eq!(
+        shape(&rows),
+        [
+            (M, 0..1),
+            (bar(TurnState::Done, None, Some(false)), 1..5),
+            (M, 4..5),
+            (RowKind::Workers, 1..5),
+        ]
+    );
+    assert_eq!(rows[3].key, "workers:g:2");
+    assert!(!rows[3].covers(1), "a card is not the text of its line");
+    let open = transcript_rows(&messages, false, &|_| true, &known);
+    assert_eq!(
+        shape(&open)[2..],
+        [(T, 2..3), (M, 4..5), (RowKind::Workers, 1..5)]
+    );
+    // Without a card the line of the action stays.
+    let plain = transcript_rows(&messages, false, &|_| false, &|_| false);
+    assert_eq!(plain.iter().filter(|row| row.kind == M).count(), 4);
+}
+
+#[test]
+fn management_bot_chat_starts_a_turn_with_a_notice_about_workers() {
+    let messages = vec![
+        message("1", "You", "ask an agent"),
+        action("2", "a"),
+        message("3", "Notice", "a reported"),
+        message("4", "Agent", "It is done."),
+        end("5", "end_turn", None),
+    ];
+    let rows = transcript_rows(&messages, false, &|_| false, &|id| id == "a");
+    assert_eq!(
+        shape(&rows),
+        [(M, 0..1), (RowKind::Workers, 1..2), (M, 2..3), (M, 3..4)]
+    );
+    let live = transcript_rows(&messages[..3], true, &|_| false, &|_| false);
+    assert_eq!(live.last().unwrap().kind, LIVE);
 }

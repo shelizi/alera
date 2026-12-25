@@ -2,6 +2,7 @@ use super::*;
 use alera_gpui_desktop::management_bot_chats::{
     agent_choices, archive_chats, prepare_chat, read_chats, CHAT_NOT_READY,
 };
+use alera_gpui_desktop::management_bot_work::read_bots_work;
 use alera_gpui_desktop::management_bots::{BotDocument, BotStore, BotWorktree};
 
 const SAVE_FAILED: &str = "Bot changes could not be saved.";
@@ -11,6 +12,8 @@ const OLDER_HOST: &str =
 const PRESENCE_INTERVAL: Duration = Duration::from_secs(4);
 /// Without an active Bot, or while the Host has not answered yet.
 const QUIET_INTERVAL: Duration = Duration::from_secs(20);
+/// After the Host did not answer about workers.
+const WORK_RETRY: Duration = Duration::from_secs(60);
 
 pub(super) fn load_bots(relay: &ManagementRelay) -> std::io::Result<BotDocument> {
     BotStore(&|method, payload| relay.request(method, payload)).load()
@@ -160,6 +163,7 @@ impl NativeManagementPanel {
                 self.ask_about_bot(BotQuestion::RemoveChat(bot, chat), cx)
             }
             BotCommand::Schedules(bot) => self.show_bot_schedules(bot, cx),
+            BotCommand::PauseWorkers(bot, paused) => self.pause_workers(bot, paused, cx),
             BotCommand::ChangeAgent(chat) => self.begin_agent_change(chat, cx),
             BotCommand::ChooseWorktree(bot, chat) => self.begin_worktree_picker(bot, chat, cx),
             BotCommand::GoToWorktree(bot, chat) => {
@@ -323,14 +327,25 @@ impl NativeManagementPanel {
         self.bots.presence_polling = true;
         let jobs = self.bots.jobs;
         let query = relay.clone();
+        let ask_work = self
+            .bots
+            .last_work_failure
+            .is_none_or(|at| at.elapsed() >= WORK_RETRY);
         cx.spawn(async move |owner, cx| {
-            let (document, chats) = cx
+            let (document, chats, work) = cx
                 .background_spawn(async move {
                     let document = load_bots(&query);
                     let chats = document
                         .is_ok()
                         .then(|| read_chats(&|method, payload| query.request(method, payload)));
-                    (document, chats)
+                    let work = document.as_ref().ok().filter(|_| ask_work).map(|document| {
+                        let active = document.bots.iter().filter(|bot| !bot.archived);
+                        read_bots_work(
+                            &|method, payload| query.request(method, payload),
+                            active.map(|bot| bot.id.as_str()),
+                        )
+                    });
+                    (document, chats, work)
                 })
                 .await;
             let _ = owner.update(cx, |view, cx| {
@@ -354,12 +369,75 @@ impl NativeManagementPanel {
                 if let Some(Ok(chats)) = chats {
                     changed |= view.set_bot_chats(chats);
                 }
+                match work {
+                    Some(Ok(work)) => changed |= view.set_bots_work(work),
+                    Some(Err(_)) => view.bots.last_work_failure = Some(Instant::now()),
+                    None => {}
+                }
                 if changed {
                     cx.notify();
                 }
             });
         })
         .detach();
+    }
+
+    fn set_bots_work(&mut self, work: Vec<BotWork>) -> bool {
+        self.bots.last_work_failure = None;
+        // What did not change keeps its place, so no chat is laid out again.
+        let same = work.len() == self.bots.work.len()
+            && work.iter().all(|new| {
+                self.bots
+                    .work
+                    .get(&new.bot_id)
+                    .is_some_and(|old| **old == *new)
+            });
+        if same {
+            return false;
+        }
+        let mut before = std::mem::take(&mut self.bots.work);
+        for new in work {
+            let kept = before.remove(&new.bot_id).filter(|old| **old == new);
+            let id = new.bot_id.clone();
+            let next = kept.unwrap_or_else(|| std::sync::Arc::new(new));
+            self.bots.work.insert(id, next);
+        }
+        true
+    }
+
+    /// Takes the answer to a change. A look that started before it is dropped.
+    pub(in crate::native_management_agent_ui) fn take_bot_work(&mut self, work: BotWork) {
+        self.bots.jobs = self.bots.jobs.wrapping_add(1);
+        let id = work.bot_id.clone();
+        self.bots.work.insert(id, std::sync::Arc::new(work));
+    }
+
+    pub(in crate::native_management_agent_ui) fn work_of_chat(
+        &self,
+        chat: &str,
+    ) -> Option<&std::sync::Arc<BotWork>> {
+        let bot = self
+            .bots
+            .profiles
+            .iter()
+            .find(|bot| bot.session_ids.iter().any(|id| id == chat))?;
+        self.bots.work.get(&bot.id)
+    }
+
+    fn pause_workers(&mut self, bot: String, paused: bool, cx: &mut Context<Self>) {
+        self.bots.error = None;
+        self.bots_task(
+            move |relay| {
+                let payload = json!({"botId":bot,"paused":paused});
+                let work = relay.request("setBotWorkPaused", payload).ok()?;
+                BotWork::read(&work)
+            },
+            |view, work, _| match work {
+                Some(work) => view.take_bot_work(work),
+                None => view.bots.error = Some("The Bot could not be changed. Try again."),
+            },
+            cx,
+        );
     }
 
     pub(super) fn edit_bot(&mut self, edit: BotEdit, cx: &mut Context<Self>) {

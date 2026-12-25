@@ -2678,5 +2678,115 @@
     "正在使用 {count} 個工具",
     "正在使用 {count} 个工具",
     "{count} 件のツールを使用中"
+  ],
+  "Needs an Answer": [
+    "需要回答",
+    "需要回答",
+    "回答待ち"
+  ],
+  "Reported, Not Checked": [
+    "已回報，尚未驗收",
+    "已回报，尚未验收",
+    "報告済み・未確認"
+  ],
+  "Accepted": [
+    "已驗收",
+    "已验收",
+    "承認済み"
+  ],
+  "Did Not Start": [
+    "未能啟動",
+    "未能启动",
+    "起動失敗"
+  ],
+  "Terminal Closed": [
+    "終端機已關閉",
+    "终端已关闭",
+    "ターミナル終了"
+  ],
+  "State Unknown": [
+    "狀態不明",
+    "状态不明",
+    "状態不明"
+  ],
+  "Open Agent": [
+    "開啟 Agent",
+    "打开 Agent",
+    "エージェントを開く"
+  ],
+  "Reply": [
+    "回覆",
+    "回复",
+    "返信"
+  ],
+  "Accept": [
+    "驗收",
+    "验收",
+    "承認"
+  ],
+  "The Bot was not told yet: {reason}": [
+    "尚未通知 Bot：{reason}",
+    "尚未通知 Bot：{reason}",
+    "Bot には未通知：{reason}"
+  ],
+  "The user paused this Bot.": [
+    "你已暫停這個 Bot 的派工。",
+    "你已暂停这个 Bot 的派工。",
+    "この Bot の作業割り当ては一時停止中です。"
+  ],
+  "This Bot is paused after several workers failed in a row.": [
+    "連續多個 worker 失敗，這個 Bot 已暫停派工。",
+    "连续多个 worker 失败，这个 Bot 已暂停派工。",
+    "ワーカーが続けて失敗したため、この Bot は一時停止中です。"
+  ],
+  "This Bot reached its limit of automatic turns for today.": [
+    "這個 Bot 今天的自動回合數已達上限。",
+    "这个 Bot 今天的自动回合数已达上限。",
+    "この Bot は本日の自動ターン数の上限に達しました。"
+  ],
+  "This Bot has no chat that can continue.": [
+    "這個 Bot 沒有可以繼續的對話。",
+    "这个 Bot 没有可以继续的对话。",
+    "この Bot には続行できるチャットがありません。"
+  ],
+  "Alera closed while the worker started.": [
+    "Worker 啟動時 Alera 已關閉。",
+    "Worker 启动时 Alera 已关闭。",
+    "ワーカーの起動中に Alera が終了しました。"
+  ],
+  "Alera closed before the worker reported.": [
+    "Worker 回報前 Alera 已關閉。",
+    "Worker 回报前 Alera 已关闭。",
+    "ワーカーの報告前に Alera が終了しました。"
+  ],
+  "Alera reported about workers": [
+    "Alera 回報了 worker 的進度",
+    "Alera 回报了 worker 的进度",
+    "Alera がワーカーの状況を報告しました"
+  ],
+  "About \"{title}\": ": [
+    "關於「{title}」：",
+    "关于“{title}”：",
+    "「{title}」について："
+  ],
+  "The Terminal of this worker is gone.": [
+    "這個 worker 的終端機已不存在。",
+    "这个 worker 的终端已不存在。",
+    "このワーカーのターミナルはもうありません。"
+  ],
+  "The result could not be accepted. Its state may have changed.": [
+    "無法驗收結果，狀態可能已經改變。",
+    "无法验收结果，状态可能已经改变。",
+    "結果を承認できませんでした。状態が変わった可能性があります。"
+  ],
+  "The worker could not be stopped. Open its Terminal to check it.": [
+    "無法停止 worker，請開啟它的終端機查看。",
+    "无法停止 worker，请打开它的终端查看。",
+    "ワーカーを停止できませんでした。ターミナルを開いて確認してください。"
+  ],
+  "The Bot could not be changed. Try again.": [
+    "無法變更 Bot，請再試一次。",
+    "无法更改 Bot，请重试。",
+    "Bot を変更できませんでした。もう一度お試しください。"
   ]
 }

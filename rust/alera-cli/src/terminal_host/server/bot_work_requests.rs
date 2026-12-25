@@ -1,0 +1,314 @@
+//! What Bots and the desktop apps can see and decide about workers.
+use super::bot_wake_queue::{today, MAX_WAKES};
+use super::management_action_requests::action_error;
+use super::ServerActor;
+use crate::terminal_host::host_error::{HostError, HostResult};
+use alera_core::agent_descriptor::agent_descriptor;
+use alera_core::runtime::{
+    BotAssignment, BotAssignmentAccepter, BotAssignmentEvent, BotAssignmentState,
+    MAX_ACTIVE_BOT_ASSIGNMENTS,
+};
+use anyhow::Result;
+use chrono::Utc;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+const MAX_LISTED: usize = 50;
+
+pub(super) fn is_bot_work_request(method: &str) -> bool {
+    matches!(
+        method,
+        "managementAgent.botWork"
+            | "managementAgent.setBotWorkPaused"
+            | "managementAgent.acceptAssignment"
+            | "managementAgent.stopAssignment"
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct OfBot {
+    bot_id: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Paused {
+    bot_id: String,
+    paused: bool,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Accept {
+    assignment_id: String,
+    evidence: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Stop {
+    assignment_id: String,
+}
+
+fn parse<T: serde::de::DeserializeOwned>(payload: &Value) -> HostResult<T> {
+    serde_json::from_value(payload.clone())
+        .map_err(|_| HostError::format("Invalid Bot work request field."))
+}
+fn stored(error: anyhow::Error) -> HostError {
+    HostError::state(error.to_string())
+}
+
+/// What a Bot reads about its own work.
+fn for_bot(item: &BotAssignment, full: bool) -> Value {
+    let mut value = json!({"assignmentId":item.id,"title":item.title,"state":item.state,
+        "agent":item.profile_name,"projectId":item.project_id,"workspaceId":item.workspace_id,
+        "workspaceName":item.workspace_name,"tabId":item.tab_id,"handle":item.session_id,
+        "createdAt":item.created_at,"updatedAt":item.updated_at,"lastError":item.last_error});
+    if full {
+        value["task"] = json!(item.task);
+        value["report"] = json!(item.report);
+        value["reportTruncated"] = json!(item.report_truncated);
+        value["reportedAt"] = json!(item.reported_at);
+        value["acceptedEvidence"] = json!(item.accepted_evidence);
+        value["untrustedReport"] = json!(true);
+        value["taskSuccessVerified"] = json!(item.state == BotAssignmentState::Accepted);
+    }
+    value
+}
+
+impl ServerActor {
+    async fn calling_bot(&self, generation: &str) -> HostResult<String> {
+        let chat = self
+            .management_agent
+            .mcp_session_owner(generation)
+            .map_err(action_error)?;
+        self.bot_of_chat(chat.as_deref())
+            .await?
+            .ok_or_else(|| HostError::state("Only a chat of a Bot has assignments."))
+    }
+
+    /// Never tells a Bot that the assignment of another one exists.
+    async fn own_assignment(&self, generation: &str, id: &str) -> HostResult<BotAssignment> {
+        let bot = self.calling_bot(generation).await?;
+        self.runtime_store
+            .bot_assignment(id)
+            .await
+            .map_err(stored)?
+            .filter(|item| item.bot_id == bot)
+            .ok_or_else(|| HostError::state("This Bot has no such assignment."))
+    }
+
+    pub(super) async fn list_own_assignments(&self, generation: &str) -> HostResult<Value> {
+        let bot = self.calling_bot(generation).await?;
+        let all = self
+            .runtime_store
+            .bot_assignments(&bot)
+            .await
+            .map_err(stored)?;
+        let items: Vec<_> = all
+            .iter()
+            .take(MAX_LISTED)
+            .map(|item| for_bot(item, false))
+            .collect();
+        Ok(json!({"kind":"assignments","items":items,"total":all.len()}))
+    }
+
+    pub(super) async fn read_own_assignment(
+        &self,
+        generation: &str,
+        id: &str,
+    ) -> HostResult<Value> {
+        let item = self.own_assignment(generation, id).await?;
+        // The Bot now knows, so a message about it would cost a turn.
+        self.runtime_store
+            .consume_bot_assignment_wakes(id)
+            .await
+            .map_err(stored)?;
+        Ok(json!({"kind":"assignment","assignment":for_bot(&item, true)}))
+    }
+
+    pub(super) async fn accept_own_assignment(
+        &self,
+        generation: &str,
+        id: &str,
+        evidence: String,
+    ) -> HostResult<Value> {
+        self.own_assignment(generation, id).await?;
+        let item = self
+            .accept(id, BotAssignmentAccepter::Bot, evidence)
+            .await?;
+        Ok(json!({"kind":"assignment","assignment":for_bot(&item, false)}))
+    }
+
+    async fn accept(
+        &self,
+        id: &str,
+        by: BotAssignmentAccepter,
+        evidence: String,
+    ) -> HostResult<BotAssignment> {
+        let store = &self.runtime_store;
+        let (item, _) = store
+            .advance_bot_assignment(
+                id,
+                BotAssignmentEvent::Accepted { by, evidence },
+                Utc::now(),
+            )
+            .await
+            .map_err(stored)?;
+        store
+            .consume_bot_assignment_wakes(id)
+            .await
+            .map_err(stored)?;
+        self.notice_bot_work(&item.bot_id);
+        Ok(item)
+    }
+
+    pub(super) async fn handle_bot_work_request(
+        &mut self,
+        method: &str,
+        payload: &Value,
+    ) -> HostResult<Value> {
+        let bot = match method {
+            "managementAgent.botWork" => parse::<OfBot>(payload)?.bot_id,
+            "managementAgent.setBotWorkPaused" => {
+                let request: Paused = parse(payload)?;
+                let store = &self.runtime_store;
+                if self.bots().await?.bot(&request.bot_id).is_none() {
+                    return Err(HostError::state("Bot not found"));
+                }
+                if request.paused {
+                    store.pause_bot_dispatch(&request.bot_id).await
+                } else {
+                    store.resume_bot_dispatch(&request.bot_id, Utc::now()).await
+                }
+                .map_err(stored)?;
+                self.notice_bot_work(&request.bot_id);
+                request.bot_id
+            }
+            "managementAgent.acceptAssignment" => {
+                let request: Accept = parse(payload)?;
+                self.accept(
+                    &request.assignment_id,
+                    BotAssignmentAccepter::User,
+                    request.evidence,
+                )
+                .await?
+                .bot_id
+            }
+            "managementAgent.stopAssignment" => {
+                self.stop_worker(&parse::<Stop>(payload)?.assignment_id)
+                    .await?
+            }
+            _ => return Err(HostError::format("Unknown Bot work request.")),
+        };
+        self.bot_work(&bot).await.map_err(stored)
+    }
+
+    pub(super) async fn bot_work(&self, bot: &str) -> Result<Value> {
+        let store = &self.runtime_store;
+        let mut assignments = store.bot_assignments(bot).await?;
+        assignments.truncate(MAX_LISTED);
+        // Apps ask often and do not show it. Fifty long tasks would also come
+        // close to the size limit of a reply.
+        for item in &mut assignments {
+            item.task.clear();
+        }
+        let waiting: Vec<_> = store
+            .queued_bot_wakes()
+            .await?
+            .into_iter()
+            .filter(|wake| wake.bot_id == bot)
+            .collect();
+        Ok(
+            json!({"botId":bot,"assignments":assignments,"waitingNotices":waiting,
+            "dispatch":store.bot_dispatch_state(bot).await?,
+            "maxWorkers":MAX_ACTIVE_BOT_ASSIGNMENTS,"maxWakesADay":MAX_WAKES,
+            "wakesToday":store.bot_wake_batches_since(bot, today(Utc::now())).await?}),
+        )
+    }
+
+    /// Interrupts the Agent and leaves its Terminal open.
+    async fn stop_worker(&mut self, id: &str) -> HostResult<String> {
+        let item = self
+            .runtime_store
+            .bot_assignment(id)
+            .await
+            .map_err(stored)?
+            .ok_or_else(|| HostError::state("Assignment not found"))?;
+        if !item.state.is_active() {
+            return Err(HostError::state("This worker is not active any more."));
+        }
+        if let Some(session) = item.session_id.as_deref() {
+            let same = self.sessions.get(session).is_some_and(|live| {
+                live.running() && Some(live.instance_id()) == item.session_instance
+            });
+            // Only an Agent that is seen at work gets the interrupt. In an
+            // idle one the same key could close it.
+            let busy = self
+                .agent_presence
+                .get(session)
+                .filter(|seen| !seen.state.accepts_injection())
+                .and_then(|seen| agent_descriptor(&seen.agent_type));
+            if let Some(agent) = busy.filter(|_| same) {
+                self.agent_presence.invalidate_management_input(session);
+                self.queue_orchestration_control(session, agent.interrupt_bytes)?;
+            }
+        }
+        let (item, _) = self
+            .runtime_store
+            .advance_bot_assignment(id, BotAssignmentEvent::Stopped, Utc::now())
+            .await
+            .map_err(stored)?;
+        self.runtime_store
+            .consume_bot_assignment_wakes(id)
+            .await
+            .map_err(stored)?;
+        self.notice_bot_work(&item.bot_id);
+        Ok(item.bot_id)
+    }
+
+    /// Runs once the Terminals of the last Host are back, and before any Bot
+    /// can be told something.
+    pub(super) async fn recover_bot_work(&mut self) {
+        if let Err(error) = self.settle_bot_work().await {
+            // Without this step a Bot could hear about work twice.
+            tracing::error!("the workers of Bots were not recovered: {error}");
+            return;
+        }
+        self.bot_wakes.enabled = true;
+        self.handle_bot_wake_tick(Utc::now()).await;
+    }
+
+    async fn settle_bot_work(&self) -> Result<()> {
+        use BotAssignmentState as State;
+        let store = &self.runtime_store;
+        store.settle_interrupted_bot_wakes().await?;
+        for item in store.open_bot_assignments().await? {
+            let live = item
+                .session_id
+                .as_deref()
+                .and_then(|id| self.sessions.get(id))
+                .filter(|session| session.recovered && session.running());
+            if let Some(session) = live {
+                store
+                    .rebind_bot_assignment(&item.id, session.instance_id())
+                    .await?;
+                if item.state == State::Running && item.waiting_since.is_some() {
+                    self.check_waiting_bot_worker(item.id);
+                }
+                continue;
+            }
+            let event = match item.state {
+                State::Preparing => BotAssignmentEvent::Uncertain {
+                    error: "Alera closed while the worker started.".into(),
+                },
+                State::Running | State::NeedsInput => BotAssignmentEvent::Lost {
+                    error: "Alera closed before the worker reported.".into(),
+                },
+                _ => continue,
+            };
+            store
+                .advance_bot_assignment(&item.id, event, Utc::now())
+                .await?;
+        }
+        Ok(())
+    }
+}

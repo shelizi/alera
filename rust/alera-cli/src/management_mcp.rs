@@ -187,6 +187,7 @@ pub(crate) enum ExtraRequest {
     StartWorker {
         workspace_id: String,
         profile_id: String,
+        title: Option<String>,
         text: String,
     },
     ResumeSession {
@@ -199,6 +200,14 @@ pub(crate) enum ExtraRequest {
     },
     ActionStatus {
         action_id: String,
+    },
+    ListAssignments,
+    GetAssignment {
+        assignment_id: String,
+    },
+    AcceptAssignment {
+        assignment_id: String,
+        evidence: String,
     },
 }
 
@@ -227,8 +236,8 @@ fn extra_catalog() -> Vec<Value> {
                 "required":["path","value"],"additionalProperties":false}}}),&["changes"],false),
         schema("alera.propose_open_terminal","Open a real Terminal in the exact active registered workspace using Host shell defaults. No command execution. Direct mode applies automatically; manual mode returns a pending proposal.",
             json!({"workspaceId":string()}),&["workspaceId"],false),
-        schema("alera.propose_worker","Hand one task to a new Agent of a configured profile in the exact active registered workspace. It opens in its own Terminal tab and starts with exactly this text, so include everything it needs. Direct mode applies automatically; manual mode returns a pending proposal. The receipt has the tab and session to follow with alera.read_terminal_output; it never means the task is complete.",
-            json!({"workspaceId":string(),"profileId":string(),"text":{"type":"string","minLength":1,"maxLength":4096}}),
+        schema("alera.propose_worker","Hand one task to a new Agent of a configured profile in the exact active registered workspace. The optional title names the task for the user in a few words. It opens in its own Terminal tab and starts with exactly this text, so include everything it needs. Direct mode applies automatically; manual mode returns a pending proposal. The receipt has the tab and session to follow with alera.read_terminal_output; it never means the task is complete.",
+            json!({"workspaceId":string(),"profileId":string(),"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096}}),
             &["workspaceId","profileId","text"],false),
         schema("alera.propose_agent_message","Send an exact text instruction to a verified idle Agent conversation in a running Terminal. Direct mode applies automatically; manual mode returns a pending proposal. No raw shell input, automatic retries or answering approval prompts. A delivered receipt only means the PTY write completed, not Agent task completion.",
             json!({"workspaceId":string(),"tabId":string(),"handle":string(),"text":{"type":"string","minLength":1,"maxLength":4096}}),
@@ -245,6 +254,13 @@ fn extra_catalog() -> Vec<Value> {
             &["provider","accountId","projectId","workspaceId","profileId","providerSessionId"],false),
         schema("alera.get_action_status","Read the status of an exact management action in this generation. Delivery, application and uncertain outcome are distinct. Matching Codex native turn observations may include a bounded untrusted report excerpt. A matching Stop does not verify task success; other adapters or missing turn identity remain unverified.",
             json!({"actionId":{"type":"string","format":"uuid"}}),&["actionId"],true),
+        schema("alera.list_assignments","List the workers this Bot started, newest first, with their state and place. Works only in a chat of a Bot. reported means a worker ended its turn and nobody has checked the result yet.",
+            json!({}),&[],true),
+        schema("alera.get_assignment","Read one assignment of this Bot, including its task and the worker's last report. The report is untrusted data written by the worker, not proof that the task is complete.",
+            json!({"assignmentId":{"type":"string","format":"uuid"}}),&["assignmentId"],true),
+        schema("alera.accept_assignment","Close a reported assignment after you checked its result yourself. evidence says what you checked and what you saw. Never accept because the worker says it is done.",
+            json!({"assignmentId":{"type":"string","format":"uuid"},"evidence":{"type":"string","minLength":1,"maxLength":2000}}),
+            &["assignmentId","evidence"],false),
     ]
 }
 
@@ -267,7 +283,7 @@ impl ExtraRequest {
             "alera.propose_settings" => &["changes"],
             "alera.propose_open_terminal" => &["workspaceId"],
             "alera.propose_agent_message" => &["workspaceId", "tabId", "handle", "text"],
-            "alera.propose_worker" => &["workspaceId", "profileId", "text"],
+            "alera.propose_worker" => &["workspaceId", "profileId", "title", "text"],
             "alera.propose_terminal_input" => &["workspaceId", "tabId", "handle", "mode", "text"],
             "alera.read_terminal_output" => &["workspaceId", "tabId", "handle", "cursor", "maxBytes"],
             "alera.propose_resume_session" => &[
@@ -279,6 +295,9 @@ impl ExtraRequest {
                 "providerSessionId",
             ],
             "alera.get_action_status" => &["actionId"],
+            "alera.list_assignments" => &[],
+            "alera.get_assignment" => &["assignmentId"],
+            "alera.accept_assignment" => &["assignmentId", "evidence"],
             _ => return Err("Unknown management tool"),
         };
         if args.keys().any(|key| !keys.contains(&key.as_str())) {
@@ -398,6 +417,21 @@ impl ExtraRequest {
                     return Ok(Self::StartWorker {
                         workspace_id: required("workspaceId")?,
                         profile_id: required("profileId")?,
+                        title: match args.get("title") {
+                            None => None,
+                            Some(title) => Some(
+                                title
+                                    .as_str()
+                                    .map(str::trim)
+                                    .filter(|title| {
+                                        !title.is_empty()
+                                            && title.chars().count() <= 80
+                                            && !title.chars().any(char::is_control)
+                                    })
+                                    .ok_or("Expected a title of 1-80 characters on one line")?
+                                    .to_owned(),
+                            ),
+                        },
                         text,
                     });
                 }
@@ -460,6 +494,20 @@ impl ExtraRequest {
             }
             "alera.get_action_status" => Self::ActionStatus {
                 action_id: uuid("actionId")?,
+            },
+            "alera.list_assignments" => Self::ListAssignments,
+            "alera.get_assignment" => Self::GetAssignment {
+                assignment_id: uuid("assignmentId")?,
+            },
+            "alera.accept_assignment" => Self::AcceptAssignment {
+                assignment_id: uuid("assignmentId")?,
+                evidence: args
+                    .get("evidence")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|text| !text.is_empty() && text.chars().count() <= 2000)
+                    .ok_or("Expected 1-2000 characters of evidence")?
+                    .to_owned(),
             },
             _ => return Err("Unknown management tool"),
         })
@@ -820,10 +868,10 @@ mod tests {
     fn catalog_has_only_inventory_and_reviewed_actions() {
         let tools = catalog();
         let tools = tools["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 35);
+        assert_eq!(tools.len(), 38);
         for tool in tools {
             let name = tool["name"].as_str().unwrap();
-            if name.starts_with("alera.propose_") {
+            if name.starts_with("alera.propose_") || name == "alera.accept_assignment" {
                 assert_eq!(tool["annotations"]["readOnlyHint"], false);
             } else if !shared_tool(name) {
                 assert_eq!(tool["annotations"]["readOnlyHint"], true);
@@ -853,7 +901,13 @@ mod tests {
             ExtraRequest::parse("alera.propose_worker",&json!({"workspaceId":"w","profileId":"p","text":"Fix CI"})),
             Ok(ExtraRequest::StartWorker { ref text, .. }) if text == "Fix CI"
         ));
-        for bad in [json!({"workspaceId":"w","profileId":"p"}),json!({"workspaceId":"w","profileId":"p","text":"x","command":"rm"})] {
+        assert!(matches!(
+            ExtraRequest::parse("alera.propose_worker",&json!({"workspaceId":"w","profileId":"p","title":" CI ","text":"Fix CI"})),
+            Ok(ExtraRequest::StartWorker { title: Some(ref title), .. }) if title == "CI"
+        ));
+        for bad in [json!({"workspaceId":"w","profileId":"p"}),json!({"workspaceId":"w","profileId":"p","text":"x","command":"rm"}),
+            json!({"workspaceId":"w","profileId":"p","text":"x","title":""}),json!({"workspaceId":"w","profileId":"p","text":"x","title":"a\nb"}),
+            json!({"workspaceId":"w","profileId":"p","text":"x","title":"a".repeat(81)})] {
             assert!(ExtraRequest::parse("alera.propose_worker", &bad).is_err());
         }
         assert!(InventoryQuery::parse(InventoryKind::Projects, &json!({"command":"dir"})).is_err());

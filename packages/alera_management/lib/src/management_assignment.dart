@@ -1,0 +1,142 @@
+import 'management_session_cache.dart';
+
+enum ManagementAssignmentState {
+  preparing,
+  running,
+  needsInput,
+  reported,
+  accepted,
+  failed,
+  stopped,
+  lost,
+  uncertain,
+
+  /// Reported by a newer Host.
+  unknown;
+
+  bool get active => switch (this) {
+    preparing || running || needsInput || uncertain => true,
+    _ => false,
+  };
+}
+
+/// Work a Bot handed to an Agent in a Terminal.
+class ManagementAssignment {
+  const ManagementAssignment({
+    required this.id,
+    required this.title,
+    required this.state,
+    required this.chatId,
+    required this.projectId,
+    required this.workspaceId,
+    required this.workspaceInstanceId,
+    this.workspaceName = '',
+    this.profileName = '',
+    this.agentType = '',
+    this.tabId,
+    this.report,
+    this.reportTruncated = false,
+    this.acceptedByUser = false,
+    this.acceptedEvidence,
+    this.error,
+    this.createdAt,
+    this.endedAt,
+  });
+
+  static ManagementAssignment? fromJson(ManagementJson json) {
+    String text(String key) => switch (json[key]) {
+      final String value => value,
+      _ => '',
+    };
+    DateTime? time(String key) => DateTime.tryParse(text(key));
+    if (text('id').isEmpty) return null;
+    return ManagementAssignment(
+      id: text('id'),
+      title: text('title'),
+      state: ManagementAssignmentState.values.firstWhere(
+        (state) => state.name == json['state'],
+        orElse: () => ManagementAssignmentState.unknown,
+      ),
+      chatId: text('chatId'),
+      projectId: text('projectId'),
+      workspaceId: text('workspaceId'),
+      workspaceInstanceId: text('workspaceInstanceId'),
+      workspaceName: text('workspaceName'),
+      profileName: text('profileName'),
+      agentType: text('agentType'),
+      tabId: json['tabId'] as String?,
+      report: json['report'] as String?,
+      reportTruncated: json['reportTruncated'] == true,
+      acceptedByUser: json['acceptedBy'] == 'user',
+      acceptedEvidence: json['acceptedEvidence'] as String?,
+      error: json['lastError'] as String?,
+      createdAt: time('createdAt'),
+      endedAt: time('endedAt'),
+    );
+  }
+
+  final String id;
+  final String title;
+  final ManagementAssignmentState state;
+  final String chatId;
+  final String projectId;
+  final String workspaceId;
+  final String workspaceInstanceId;
+  final String workspaceName;
+  final String profileName;
+  final String agentType;
+  final String? tabId;
+
+  /// The last words of the worker, which are not proof of anything.
+  final String? report;
+  final bool reportTruncated;
+  final bool acceptedByUser;
+  final String? acceptedEvidence;
+  final String? error;
+  final DateTime? createdAt;
+  final DateTime? endedAt;
+}
+
+/// The workers of one Bot and what holds it back.
+class ManagementBotWork {
+  const ManagementBotWork({
+    required this.botId,
+    this.assignments = const [],
+    this.paused = false,
+    this.pausedByUser = false,
+    this.waitingReasons = const {},
+  });
+
+  factory ManagementBotWork.fromJson(ManagementJson json) {
+    final reason = managementJson(json['dispatch'] ?? const {})['pausedReason'];
+    return ManagementBotWork(
+      botId: json['botId'] as String,
+      assignments: [
+        for (final item in managementItems(json['assignments']))
+          ?ManagementAssignment.fromJson(item),
+      ],
+      paused: reason is String,
+      pausedByUser: reason == 'user',
+      waitingReasons: {
+        for (final item in managementItems(json['waitingNotices']))
+          if (item case {
+            'assignmentId': final String id,
+            'blockedReason': final String reason,
+          })
+            id: reason,
+      },
+    );
+  }
+
+  final String botId;
+
+  /// Newest first.
+  final List<ManagementAssignment> assignments;
+  final bool paused;
+  final bool pausedByUser;
+
+  /// Why the Bot was not told about an assignment yet, by its ID.
+  final Map<String, String> waitingReasons;
+
+  int get running => assignments.where((item) => item.state.active).length;
+}

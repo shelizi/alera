@@ -48,7 +48,7 @@ async fn ask_with(
         .unwrap()
         .to_owned();
     let start = state(&owner.exact(&generation).unwrap().shared).cursor;
-    owner.prompt_with(&generation, text.into(), files).unwrap();
+    owner.prompt_with(&generation, text.into(), files, None).unwrap();
     let permissions = wait_ready(owner, id).await;
     let run = owner.exact(&generation).unwrap();
     let text = state(&run.shared)

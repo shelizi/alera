@@ -34,6 +34,15 @@ pub(super) enum RowKind {
     },
     /// The files a finished turn changed.
     Changes,
+    /// The workers a turn started.
+    Workers,
+}
+
+impl RowKind {
+    /// Stands for messages of its turn instead of showing them.
+    pub fn is_summary(self) -> bool {
+        matches!(self, Self::Turn { .. } | Self::Changes | Self::Workers)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -51,10 +60,9 @@ pub(super) struct TranscriptRow {
 }
 
 impl TranscriptRow {
-    /// Whether this row shows the message itself. The bar and the changes only
-    /// refer to the messages of their turn.
+    /// Whether this row shows the message itself.
     pub fn covers(&self, index: usize) -> bool {
-        !matches!(self.kind, RowKind::Turn { .. } | RowKind::Changes) && self.range.contains(&index)
+        !self.kind.is_summary() && self.range.contains(&index)
     }
 }
 
@@ -98,6 +106,8 @@ fn generation(message: &ManagementMessage) -> Option<&str> {
 
 struct Rows<'a> {
     messages: &'a [ManagementMessage],
+    /// Whether an action started a worker that has a card.
+    is_worker: &'a dyn Fn(&str) -> bool,
     rows: Vec<TranscriptRow>,
 }
 
@@ -113,6 +123,18 @@ impl Rows<'_> {
         });
     }
 
+    fn starts_worker(&self, index: usize) -> bool {
+        let action = self.messages[index].action_id.as_deref();
+        action.is_some_and(self.is_worker)
+    }
+
+    fn workers(&mut self, start: usize, end: usize) {
+        if let Some(first) = (start..end).find(|index| self.starts_worker(*index)) {
+            let key = format!("workers:{}", self.messages[first].key);
+            self.push(RowKind::Workers, start..end, key);
+        }
+    }
+
     /// `last` is the message that ends the answer.
     fn message(&mut self, index: usize, last: Option<usize>) {
         let key = format!("message:{}", self.messages[index].key);
@@ -123,6 +145,10 @@ impl Rows<'_> {
     fn work(&mut self, mut start: usize, end: usize, last: Option<usize>, live: bool) {
         let messages = self.messages;
         while start < end {
+            if self.starts_worker(start) {
+                start += 1;
+                continue;
+            }
             let first = &messages[start];
             let mut next = start + 1;
             let kind = if first.tool.is_some() {
@@ -173,9 +199,15 @@ impl Rows<'_> {
         let answer = self.answer(start, finish);
         let last = answer.clone().next_back();
         let shown = (start..finish)
-            .filter(|index| answer.contains(index) || messages[*index].kind == "Status")
+            .filter(|index| {
+                answer.contains(index)
+                    || messages[*index].kind == "Status" && !self.starts_worker(*index)
+            })
             .collect::<Vec<_>>();
-        let hides = shown.len() < finish - start;
+        let carded = (start..finish)
+            .filter(|index| self.starts_worker(*index))
+            .count();
+        let hides = shown.len() + carded < finish - start;
         let key = format!("turn:{}", end.key);
         let open = hides && is_open(&key);
         if hides || end.elapsed_ms.is_some() || state == TurnState::Interrupted {
@@ -203,6 +235,7 @@ impl Rows<'_> {
             let key = format!("changes:{}", end.key);
             self.push(RowKind::Changes, start..finish, key);
         }
+        self.workers(start, finish);
         // The bar already says that a turn ended or was stopped by a person.
         if !matches!(reason, "end_turn" | "cancelled") {
             self.message(finish, None);
@@ -213,12 +246,16 @@ impl Rows<'_> {
     fn unfinished(&mut self, start: usize, end: usize) {
         let last = self.answer(start, end).next_back();
         self.work(start, end, last, false);
+        self.workers(start, end);
     }
 
     fn is_step(&self, row: &TranscriptRow) -> bool {
         match row.kind {
             RowKind::Tools | RowKind::Thought => true,
-            RowKind::Message => !matches!(self.messages[row.range.start].kind, "You" | "Status"),
+            RowKind::Message => {
+                let message = &self.messages[row.range.start];
+                !message.starts_turn() && message.kind != "Status"
+            }
             _ => false,
         }
     }
@@ -241,19 +278,22 @@ impl Rows<'_> {
 }
 
 /// A turn that is over shows its last words, and its bar opens the rest. With
-/// `live`, the last turn is still running.
+/// `live`, the last turn is still running. The lines of actions that started a
+/// worker become one row of cards below the answer.
 pub(super) fn transcript_rows(
     messages: &[ManagementMessage],
     live: bool,
     is_open: &dyn Fn(&str) -> bool,
+    is_worker: &dyn Fn(&str) -> bool,
 ) -> Vec<TranscriptRow> {
     let mut rows = Rows {
         messages,
+        is_worker,
         rows: Vec::with_capacity(messages.len()),
     };
     let mut start = 0;
     for (index, message) in messages.iter().enumerate() {
-        if message.kind == "You" {
+        if message.starts_turn() {
             rows.unfinished(start, index);
             rows.message(index, None);
             start = index + 1;
@@ -264,7 +304,7 @@ pub(super) fn transcript_rows(
     }
     if live {
         let before = start.checked_sub(1).map(|at| &messages[at]);
-        if start < messages.len() || before.is_some_and(|message| message.kind == "You") {
+        if start < messages.len() || before.is_some_and(ManagementMessage::starts_turn) {
             let kind = RowKind::Turn {
                 state: TurnState::Running,
                 elapsed_ms: None,
@@ -274,6 +314,7 @@ pub(super) fn transcript_rows(
             rows.push(kind, start..start, format!("live:{key}"));
         }
         rows.work(start, live_thoughts(messages).max(start), None, true);
+        rows.workers(start, messages.len());
     } else {
         rows.unfinished(start, messages.len());
     }

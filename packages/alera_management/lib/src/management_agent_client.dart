@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'management_assignment.dart';
 import 'management_bot.dart';
 import 'management_session_cache.dart';
 
@@ -117,6 +118,31 @@ class ManagementAgentClient {
       ManagementBots.fromJson(await request('deleteBotSchedule', {'id': id}));
   Future<ManagementBots> runBotSchedule(String id) async =>
       ManagementBots.fromJson(await request('runBotSchedule', {'id': id}));
+
+  /// Workers of a Bot. Only the desktop apps may ask for them.
+  Future<ManagementBotWork> botWork(String bot) async =>
+      ManagementBotWork.fromJson(await request('botWork', {'botId': bot}));
+  Future<ManagementBotWork> setBotWorkPaused(
+    String bot, {
+    required bool paused,
+  }) async => ManagementBotWork.fromJson(
+    await request('setBotWorkPaused', {'botId': bot, 'paused': paused}),
+  );
+  Future<ManagementBotWork> acceptAssignment(
+    String id,
+    String evidence,
+  ) async => ManagementBotWork.fromJson(
+    await request('acceptAssignment', {
+      'assignmentId': id,
+      'evidence': evidence,
+    }),
+  );
+
+  /// Interrupts the worker and leaves its Terminal open.
+  Future<ManagementBotWork> stopAssignment(String id) async =>
+      ManagementBotWork.fromJson(
+        await request('stopAssignment', {'assignmentId': id}),
+      );
 
   /// The next Agent starts fresh and reads the conversation so far.
   Future<ManagementJson> switchAgent({

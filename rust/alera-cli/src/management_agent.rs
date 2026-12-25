@@ -652,6 +652,19 @@ impl ManagementAgent {
         Ok(result)
     }
     #[cfg(test)]
+    pub(crate) fn test_end_turn(&self, generation: &str) {
+        let run = self.exact(generation).unwrap();
+        let mut s = state(&run.shared);
+        s.phase = Phase::Ready;
+        s.turn = None;
+    }
+    #[cfg(test)]
+    pub(crate) fn test_events(&self, generation: &str) -> Vec<Value> {
+        let run = self.exact(generation).unwrap();
+        let s = state(&run.shared);
+        s.events.iter().map(|item| item.value.clone()).collect()
+    }
+    #[cfg(test)]
     pub(crate) fn test_capability(&mut self) -> (String, String) {
         self.test_scoped_capability(None)
     }
@@ -672,11 +685,15 @@ impl ManagementAgent {
         );
         initial.mcp_token = Some(zeroize::Zeroizing::new(token.clone()));
         let shared = Arc::new(Mutex::new(initial));
-        let (commands, _) = mpsc::channel(1);
+        let (commands, mut sent) = mpsc::channel(8);
         let run = Run {
             shared,
             commands,
-            task: tokio::spawn(std::future::pending()),
+            // Takes every command like an Agent that never answers.
+            task: tokio::spawn(async move {
+                while sent.recv().await.is_some() {}
+                std::future::pending::<()>().await
+            }),
             persistence: None,
         };
         if let Some(id) = id {
@@ -971,7 +988,7 @@ impl ManagementAgent {
     }
 
     pub fn prompt(&self, generation: &str, text: String) -> Result<Value, ManagerError> {
-        self.prompt_with(generation, text, Vec::new())
+        self.prompt_with(generation, text, Vec::new(), None)
     }
 
     pub(crate) fn prompt_with(
@@ -979,6 +996,7 @@ impl ManagementAgent {
         generation: &str,
         text: String,
         attached: Vec<attachments::Attachment>,
+        origin: Option<&'static str>,
     ) -> Result<Value, ManagerError> {
         if text.trim().is_empty() && attached.is_empty() || text.len() > acp::MAX_PROMPT_BYTES {
             return Err(ManagerError::Input);
@@ -1005,6 +1023,10 @@ impl ManagementAgent {
         let mut message = json!({"kind":"userPrompt","turnId":turn,"text":text});
         if !attached.is_empty() {
             message["attachments"] = attachments::listed(&attached);
+        }
+        // Older apps show the text and ignore who sent it.
+        if let Some(origin) = origin {
+            message["origin"] = json!(origin);
         }
         s.push(message);
         Ok(json!({"accepted":true,"turnId":turn}))

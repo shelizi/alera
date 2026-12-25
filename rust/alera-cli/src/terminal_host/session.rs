@@ -165,6 +165,8 @@ pub struct Session {
     pub(crate) verified_history_provider: Option<String>,
     /// Display-only Agent identity. Never authorizes input, steering or MCP.
     pub(crate) agent_identity: SessionAgentIdentity,
+    /// The process of an earlier Host, still running, and not a new one.
+    pub(crate) recovered: bool,
     pub working_directory: String,
     pub clients: HashSet<u64>,
     /// Multiple UI windows can share one Host client connection. Keep their
@@ -295,7 +297,7 @@ impl Session {
             .await
             .map_err(|error| HostError::state(error.to_string()))?;
         #[cfg(any(windows, unix))]
-        let spawned = {
+        let (spawned, recovered) = {
             let launch = launch.clone();
             let terminal_handle = id.clone();
             let launch_working_directory = working_directory.clone();
@@ -320,6 +322,7 @@ impl Session {
                         rows,
                         initial_output_stream_bytes,
                     )?
+                    .map(|existing| (existing, true))
                     .ok_or_else(|| {
                         HostError::state(
                             "Existing PTY Worker is gone; refusing to create a replacement Shell",
@@ -336,7 +339,7 @@ impl Session {
                             rows,
                             initial_output_stream_bytes,
                         )? {
-                            return Ok(existing);
+                            return Ok((existing, true));
                         }
                     }
                     pty_worker::spawn_worker_pty(
@@ -351,6 +354,7 @@ impl Session {
                         initial_output_stream_bytes,
                         max_bytes,
                     )
+                    .map(|spawned| (spawned, false))
                 } else {
                     spawn_pty(
                         launch,
@@ -359,6 +363,7 @@ impl Session {
                         cols,
                         rows,
                     )
+                    .map(|spawned| (spawned, false))
                 }
             })
             .await
@@ -416,6 +421,7 @@ impl Session {
             workspace_id,
             tab_id,
             verified_history_provider: None,
+            recovered,
             agent_identity: Default::default(),
             working_directory: recovered_working_directory.unwrap_or(working_directory),
             clients: HashSet::new(),

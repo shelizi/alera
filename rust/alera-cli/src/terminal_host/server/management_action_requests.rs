@@ -3,7 +3,7 @@
 use super::{client_delivery::LocalClientRole, ClientKind, ServerActor};
 use crate::management_actions::{
     AgentInputTarget, Decision, ManagementAction, Outcome, ResumeTarget, TerminalInputMode,
-    TerminalInputTarget, WorkerTarget, WorkspaceTarget,
+    TerminalInputTarget, WorkspaceTarget,
 };
 use crate::management_mcp::ExtraRequest;
 use crate::management_settings::{self, ReviewedChange};
@@ -17,15 +17,15 @@ use serde_json::{json, Value};
 fn denied() -> HostError {
     HostError::unauthorized("A live management MCP capability is required.")
 }
-fn action_error(_: crate::management_agent::ManagerError) -> HostError {
+pub(super) fn action_error(_: crate::management_agent::ManagerError) -> HostError {
     HostError::state(
         "Management action is stale, unavailable, or not permitted in the current turn.",
     )
 }
-fn failed(message: &str) -> Outcome {
+pub(super) fn failed(message: &str) -> Outcome {
     Outcome::Failed(json!({"message":message,"applied":false}))
 }
-fn uncertain(message: &str) -> Outcome {
+pub(super) fn uncertain(message: &str) -> Outcome {
     Outcome::Uncertain(json!({"message":message,"verifyBeforeRetry":true}))
 }
 fn exact<'a>(value: &'a Value, key: &str) -> HostResult<&'a str> {
@@ -37,7 +37,7 @@ fn exact<'a>(value: &'a Value, key: &str) -> HostResult<&'a str> {
 }
 
 impl ServerActor {
-    async fn management_workspace_target(&self, id: &str) -> HostResult<WorkspaceTarget> {
+    pub(super) async fn management_workspace_target(&self, id: &str) -> HostResult<WorkspaceTarget> {
         let workspace = self
             .runtime_store
             .find_workspace(id)
@@ -47,7 +47,7 @@ impl ServerActor {
         WorkspaceTarget::capture(&workspace).map_err(HostError::format)
     }
 
-    async fn management_workspace_still_matches(&self, target: &WorkspaceTarget) -> bool {
+    pub(super) async fn management_workspace_still_matches(&self, target: &WorkspaceTarget) -> bool {
         self.runtime_store
             .find_workspace(&target.workspace_id)
             .await
@@ -69,7 +69,18 @@ impl ServerActor {
         {
             return Err(denied());
         }
-        let result = match request {
+        // Follow-up instructions belong to the work the Agent already does.
+        let worker = match &request {
+            ExtraRequest::AgentMessage { handle, .. } | ExtraRequest::TerminalInput { handle, .. } =>
+                self.bot_worker(handle).await.ok().flatten().map(|work| work.id),
+            _ => None,
+        };
+        let mut result = match request {
+            ExtraRequest::ListAssignments => self.list_own_assignments(generation).await?,
+            ExtraRequest::GetAssignment { assignment_id } =>
+                self.read_own_assignment(generation, &assignment_id).await?,
+            ExtraRequest::AcceptAssignment { assignment_id, evidence } =>
+                self.accept_own_assignment(generation, &assignment_id, evidence).await?,
             ExtraRequest::SearchAgentSessions(_) => {
                 return Err(HostError::state(
                     "History search requires a deferred request with an explicit request ID.",
@@ -156,24 +167,8 @@ impl ServerActor {
                     "text":String::from_utf8_lossy(&bytes),"baseCursor":base,"cursor":start,"nextCursor":next,
                     "truncated":requested < base,"untrustedOutput":true,"taskSuccessVerified":false})
             }
-            ExtraRequest::StartWorker { workspace_id, profile_id, text } => {
-                let workspace = self.management_workspace_target(&workspace_id).await?;
-                let profile = self
-                    .runtime_store
-                    .find_agent_profile(&profile_id)
-                    .await
-                    .map_err(|_| HostError::state("Agent profile unavailable."))?
-                    .ok_or_else(|| HostError::state("Configured Agent profile not found."))?;
-                let target = WorkerTarget {
-                    workspace,
-                    provider: profile.agent_type,
-                    profile_id,
-                    profile_revision: profile.revision,
-                    profile_name: profile.name,
-                };
-                self.management_agent
-                    .propose_action(generation, ManagementAction::StartWorker { target, text })
-                    .map_err(action_error)?
+            ExtraRequest::StartWorker { workspace_id, profile_id, title, text } => {
+                self.propose_worker(generation, &workspace_id, profile_id, title, text).await?
             }
             ExtraRequest::ResumeSession {
                 provider,
@@ -281,8 +276,23 @@ impl ServerActor {
             if !self.management_agent.authorize_mcp(generation, token, false) {
                 return Err(denied());
             }
-            return self.settle_management_decision(client_id, generation,
-                management_id.as_deref(), turn, id, true, "automaticMcp").await;
+            let mut receipt = self.settle_management_decision(client_id, generation,
+                management_id.as_deref(), turn, id, true, "automaticMcp").await?;
+            // The Bot gets this very answer, so it needs no message about it.
+            if let Some(assignment) = receipt["result"]["assignmentId"].as_str() {
+                if let Err(error) = self.runtime_store
+                    .consume_bot_assignment_wakes(assignment).await
+                {
+                    tracing::warn!("a notice about a worker was not cleared: {error}");
+                }
+            }
+            if let Some(worker) = worker {
+                receipt["assignmentId"] = json!(worker);
+            }
+            return Ok(receipt);
+        }
+        if let Some(worker) = worker {
+            result["assignmentId"] = json!(worker);
         }
         Ok(result)
     }
@@ -381,7 +391,7 @@ impl ServerActor {
                     }
                 }
                 let outcome = self
-                    .apply_management_action(client_id, generation, id, action)
+                    .apply_management_action(client_id, generation, management_id, id, action)
                     .await;
                 let mut receipt = self
                     .management_agent
@@ -409,6 +419,7 @@ impl ServerActor {
         &mut self,
         client_id: u64,
         generation: &str,
+        management_id: Option<&str>,
         id: &str,
         action: ManagementAction,
     ) -> Outcome {
@@ -476,32 +487,8 @@ impl ServerActor {
                     Err(_)=>uncertain("Terminal creation did not return a verified receipt; inspect the workspace before retrying."),
                 }
             }
-            ManagementAction::StartWorker { target, text } => {
-                let workspace = &target.workspace;
-                if !self.management_workspace_still_matches(workspace).await
-                    || !self.mutation_queue.permits_workspace_execution(&self.runtime_store, &workspace.workspace_id, None).await
-                {
-                    return failed("Workspace changed or is currently being mutated.");
-                }
-                let profile = self.runtime_store.find_agent_profile(&target.profile_id).await.ok().flatten();
-                if !profile.is_some_and(|p| p.revision == target.profile_revision) {
-                    return failed("Agent profile changed since review; request a new proposal.");
-                }
-                // The action ID makes the launch idempotent.
-                let request = json!({"workspaceId":workspace.workspace_id,"profileId":target.profile_id,
-                    "prompt":text,"clientMutationId":id});
-                match self.launch_agent_profile(Some(client_id), &request).await {
-                    Ok(result) => match self.management_terminal_receipt(&workspace.workspace_id, &result, false) {
-                        Outcome::Applied(mut receipt) => {
-                            receipt["kind"] = json!("workerStarted");
-                            receipt["initialPromptSent"] = json!(true);
-                            receipt["note"] = json!("The Agent is starting with the task. Follow its Terminal; this does not mean the task is complete.");
-                            Outcome::Applied(receipt)
-                        }
-                        other => other,
-                    },
-                    Err(_) => uncertain("Agent launch did not return a verified receipt; inspect the workspace before retrying."),
-                }
+            ManagementAction::StartWorker { target, title, text } => {
+                self.start_management_worker(client_id, management_id, id, &target, title, text).await
             }
             ManagementAction::ResumeSession { target } => {
                 if !self
@@ -1018,7 +1005,7 @@ impl ServerActor {
         }
     }
 
-    fn management_terminal_receipt(
+    pub(super) fn management_terminal_receipt(
         &self,
         workspace_id: &str,
         result: &Value,

@@ -56,6 +56,8 @@ pub(super) struct ChatState {
     pub open_changes: HashMap<String, Vec<String>>,
     /// Cards that show more than their first files.
     pub all_changes: HashSet<String>,
+    /// Workers whose whole report is shown.
+    pub open_reports: HashSet<String>,
     pub tasks_open: bool,
     pub queue_folded: bool,
     /// Permission requests whose whole review is shown.
@@ -82,7 +84,7 @@ pub(super) fn last_turn_end(messages: &[ManagementMessage]) -> Option<&str> {
     messages
         .iter()
         .rev()
-        .take_while(|message| message.kind != "You")
+        .take_while(|message| !message.starts_turn())
         .find_map(turn_end)
 }
 

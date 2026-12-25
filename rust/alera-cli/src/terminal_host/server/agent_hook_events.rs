@@ -7,6 +7,7 @@ use crate::agent_status::{
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 
 use super::agent_title_events::HookContextBinding;
+use super::bot_worker_tracking::WorkerStatus;
 use super::{agent_hook_settings::AgentHookSettingsQuery, ServerActor};
 
 impl ServerActor {
@@ -196,6 +197,7 @@ impl ServerActor {
             .filter(|entry| entry.state == normalized.state)
             .map(|entry| entry.state_started_at)
             .unwrap_or(now);
+        let was_busy = previous.is_some_and(|entry| entry.state != AgentPresenceState::Done);
         let previous_report = previous.and_then(|entry| {
             entry
                 .context
@@ -212,6 +214,18 @@ impl ServerActor {
                 &event,
                 conversation_id,
                 normalized.interrupted == Some(true),
+                now,
+            )
+            .await;
+            self.track_bot_worker(
+                WorkerStatus {
+                    session: &event.terminal_session_id,
+                    conversation: conversation_id,
+                    state: normalized.state,
+                    interrupted: normalized.interrupted == Some(true),
+                    was_busy,
+                    report: fresh_report.clone(),
+                },
                 now,
             )
             .await;

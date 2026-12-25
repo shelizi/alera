@@ -1,5 +1,6 @@
 //! Bots for every app and paired phone, and the runner for their schedules.
 //! A scheduled run is an ordinary message in one of the Bot's own chats.
+use super::bot_chat_delivery::{ChatDelivery, DeliveryProgress};
 use super::{ServerActor, ServerCommand};
 use crate::management_agent::resolve_preset;
 use crate::terminal_host::host_error::{HostError, HostResult};
@@ -7,7 +8,7 @@ use crate::terminal_host::protocol::event;
 use alera_core::management_acp::ManagementProvider;
 use alera_core::runtime::{
     validate_schedule, AutomationSchedule, BotScheduleResult, ManagementBot, ManagementBotSchedule,
-    ManagementBots, BOTS_REVISION_CONFLICT,
+    ManagementBots, ManagementSessionRecord, BOTS_REVISION_CONFLICT,
 };
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -25,22 +26,12 @@ const FILES: [(&str, &str); 2] = [
 const MAX_FILE: u64 = 262_144;
 /// A run that was missed while the Host was off still helps shortly after.
 const CATCH_UP: chrono::Duration = chrono::Duration::hours(12);
-/// How long a run waits for a busy chat or a free Agent slot.
-const OPEN_WITHIN: chrono::Duration = chrono::Duration::minutes(10);
 const WATCH_EVERY: Duration = Duration::from_secs(1);
 const MAX_SLEEP: Duration = Duration::from_secs(15 * 60);
 
 struct Run {
     schedule: String,
-    bot: String,
-    session: String,
-    prompt: String,
-    until: DateTime<Utc>,
-    /// Set once this run asked the Agent to start.
-    started: bool,
-    problem: Option<String>,
-    turn: Option<(String, String)>,
-    needs_you: bool,
+    delivery: ChatDelivery,
 }
 
 #[derive(Default)]
@@ -49,6 +40,13 @@ pub(super) struct BotScheduler {
     timer: Option<tokio::task::JoinHandle<()>>,
     /// Enabled schedules keep the Host alive, as active Automations do.
     pub(super) keeps_host: bool,
+}
+
+impl BotScheduler {
+    /// Whether a scheduled run is on its way to this chat.
+    pub(super) fn uses(&self, session: &str) -> bool {
+        self.runs.iter().any(|run| run.delivery.session == session)
+    }
 }
 
 impl Drop for BotScheduler {
@@ -150,6 +148,13 @@ fn local_zone(schedule: &mut AutomationSchedule) {
     }
 }
 
+/// Whether a chat can take another message, now or after a restart.
+pub(super) fn can_continue(record: &ManagementSessionRecord) -> bool {
+    let fresh = !record.launch_attempted && record.native_session_id.is_none();
+    let resumes = record.native_session_id.is_some() && record.load_session;
+    !record.archived && (fresh || resumes)
+}
+
 impl ServerActor {
     pub(super) async fn bots(&self) -> HostResult<ManagementBots> {
         let all = self
@@ -209,7 +214,7 @@ impl ServerActor {
     }
 
     /// Reaches every chat of the Bot. An idle Agent reloads on its own.
-    async fn instruct(&mut self, bot: &ManagementBot, session: &str) -> HostResult<()> {
+    pub(super) async fn instruct(&mut self, bot: &ManagementBot, session: &str) -> HostResult<()> {
         Box::pin(self.dispatch_management_agent(
             "managementAgent.setSessionInstructions",
             &json!({"managementSessionId":session,"botId":bot.id,"name":bot.name,
@@ -266,7 +271,10 @@ impl ServerActor {
         })
     }
 
-    pub(super) async fn create_bot_session(&mut self, request: &CreateSession) -> HostResult<Value> {
+    pub(super) async fn create_bot_session(
+        &mut self,
+        request: &CreateSession,
+    ) -> HostResult<Value> {
         let (bot_id, session) = (&request.bot_id, &request.management_session_id);
         let all = self.bots().await?;
         let bot = all
@@ -569,14 +577,7 @@ impl ServerActor {
         .await;
         self.bot_schedules.runs.push(Run {
             schedule: item.id,
-            bot: item.bot_id,
-            session,
-            prompt: item.prompt,
-            until: now + OPEN_WITHIN,
-            started: false,
-            problem: None,
-            turn: None,
-            needs_you: false,
+            delivery: ChatDelivery::new(item.bot_id, session, item.prompt, now),
         });
     }
 
@@ -595,9 +596,7 @@ impl ServerActor {
         {
             let record = self.runtime_store.management_session(id).await;
             if let Ok(Some(record)) = record {
-                let fresh = !record.launch_attempted && record.native_session_id.is_none();
-                let resumes = record.native_session_id.is_some() && record.load_session;
-                if !record.archived && (fresh || resumes) {
+                if can_continue(&record) {
                     self.instruct(&bot, id)
                         .await
                         .map_err(|error| error.to_string())?;
@@ -645,97 +644,28 @@ impl ServerActor {
 
     async fn continue_bot_runs(&mut self, now: DateTime<Utc>) {
         for mut run in std::mem::take(&mut self.bot_schedules.runs) {
-            match self.continue_bot_run(&mut run, now).await {
-                None => self.bot_schedules.runs.push(run),
-                Some((result, error)) => {
-                    self.finish_bot_run(&run.schedule, None, result, error)
-                        .await
+            let progress = self.continue_chat_delivery(&mut run.delivery, now).await;
+            let (result, error) = match progress {
+                DeliveryProgress::Unchanged | DeliveryProgress::Ready { .. } => (None, None),
+                DeliveryProgress::NeedsYou(true) => (Some(BotScheduleResult::NeedsYou), None),
+                DeliveryProgress::NeedsYou(false) => (Some(BotScheduleResult::Running), None),
+                DeliveryProgress::Done => (Some(BotScheduleResult::Done), None),
+                DeliveryProgress::NotSent(error) | DeliveryProgress::Broken(error) => {
+                    (Some(BotScheduleResult::Failed), Some(error))
                 }
+            };
+            let goes_on = !matches!(
+                result,
+                Some(BotScheduleResult::Done | BotScheduleResult::Failed)
+            );
+            if let Some(result) = result {
+                self.finish_bot_run(&run.schedule, None, result, error)
+                    .await;
+            }
+            if goes_on {
+                self.bot_schedules.runs.push(run);
             }
         }
-    }
-
-    async fn continue_bot_run(
-        &mut self,
-        run: &mut Run,
-        now: DateTime<Utc>,
-    ) -> Option<(BotScheduleResult, Option<String>)> {
-        let failed = |text: &str| Some((BotScheduleResult::Failed, Some(text.to_owned())));
-        let live = self.management_agent.named_status(&run.session);
-        let field = |key: &str| {
-            live.as_ref()
-                .and_then(|live| live[key].as_str())
-                .unwrap_or_default()
-                .to_owned()
-        };
-        let (phase, generation) = (field("phase"), field("generation"));
-        if let Some((expected, turn)) = &run.turn {
-            if *expected != generation {
-                return failed("The Agent stopped before it finished.");
-            }
-            if matches!(phase.as_str(), "stopped" | "failed" | "stopping") {
-                return failed("The Agent stopped before it finished.");
-            }
-            if phase == "ready" || field("turnId") != *turn {
-                return Some((BotScheduleResult::Done, None));
-            }
-            let waiting = live.as_ref().is_some_and(|live| {
-                live["permissions"]
-                    .as_array()
-                    .is_some_and(|rows| rows.iter().any(|row| row["submitted"] != true))
-                    || live["actions"].as_array().is_some_and(|rows| {
-                        rows.iter().any(|row| row["status"] == "pendingApproval")
-                    })
-            });
-            if waiting != run.needs_you {
-                run.needs_you = waiting;
-                let result = if waiting {
-                    BotScheduleResult::NeedsYou
-                } else {
-                    BotScheduleResult::Running
-                };
-                self.finish_bot_run(&run.schedule, None, result, None).await;
-            }
-            return None;
-        }
-        if now > run.until {
-            let problem = run.problem.take();
-            return failed(problem.as_deref().unwrap_or("The chat stayed busy."));
-        }
-        match phase.as_str() {
-            "ready" => match self
-                .management_agent
-                .prompt(&generation, run.prompt.clone())
-            {
-                Ok(sent) => {
-                    let turn = sent["turnId"].as_str().unwrap_or_default().to_owned();
-                    run.turn = Some((generation, turn));
-                }
-                Err(error) => run.problem = Some(error.to_string()),
-            },
-            "failed" if run.started => return failed("The Agent could not start."),
-            "" | "stopped" | "failed" => {
-                let still_owned = self.bots().await.is_ok_and(|all| {
-                    all.bot(&run.bot).is_some_and(|bot| {
-                        !bot.archived && bot.own_session_ids.contains(&run.session)
-                    })
-                });
-                if !still_owned {
-                    return failed("The Bot or its chat was removed.");
-                }
-                let start = Box::pin(self.dispatch_management_agent(
-                    "managementAgent.startSession",
-                    &json!({"managementSessionId":run.session}),
-                ))
-                .await;
-                match start {
-                    Ok(_) => run.started = true,
-                    Err(error) => run.problem = Some(error.to_string()),
-                }
-            }
-            _ => {}
-        }
-        None
     }
 }
 

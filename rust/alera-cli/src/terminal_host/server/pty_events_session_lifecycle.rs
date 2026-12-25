@@ -166,6 +166,17 @@ impl ServerActor {
         session_id: &str,
         reason: &str,
     ) {
+        self.lose_bot_worker(session_id, reason).await;
+        self.cleanup_orchestration_for_ended_agent(session_id, reason)
+            .await;
+    }
+
+    /// The Agent is gone, but its Terminal may stay open.
+    pub(super) async fn cleanup_orchestration_for_ended_agent(
+        &mut self,
+        session_id: &str,
+        reason: &str,
+    ) {
         // Revoke UI command authority as soon as this PTY is no longer live,
         // including a retained transferred Tab whose record must survive.
         let had_mcp = self.mcp_ui.connection_status(session_id, true) != "unknown";

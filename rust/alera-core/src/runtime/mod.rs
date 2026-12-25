@@ -28,6 +28,11 @@ mod configuration_store;
 mod configuration_store_tests;
 mod configuration_validation;
 mod desktop_shared_settings;
+mod bot_assignment_models;
+mod bot_assignment_store;
+#[cfg(test)]
+mod bot_assignment_store_tests;
+mod bot_wake_store;
 mod management_bot_store;
 mod management_preferences;
 mod management_action_receipt_store;
@@ -103,6 +108,12 @@ pub use management_preferences::{ManagementMobileAccess, ManagementPreferences, 
 pub use management_bot_store::{
     BotScheduleResult, ManagementBot, ManagementBotSchedule, ManagementBots, BOTS_REVISION_CONFLICT,
 };
+pub use bot_assignment_models::*;
+pub use bot_assignment_store::{
+    BOT_ASSIGNMENT_LIMIT, BOT_PAUSED_BY_USER, BOT_WORKTREE_BUSY, BOT_WORK_PAUSED, MAX_ACTIVE_BOT_ASSIGNMENTS,
+    MAX_BOT_FAILURES_IN_A_ROW,
+};
+pub use bot_wake_store::{BotWake, BotWakeCause, BotWakeState};
 pub use management_session_store::{ManagementSessionRecord, ManagementStoredEvent};
 pub use models::*;
 pub use orchestration_dispatch_store::{

@@ -146,10 +146,21 @@ impl NativeManagementPanel {
         };
         let messages = self.messages.clone();
         let live = self.turn_live();
+        let work = self.chat_work().cloned();
+        let chat = self.selected.clone().unwrap_or_default();
+        let is_worker = |action: &str| {
+            work.as_ref()
+                .is_some_and(|work| work.of_action(&chat, action).is_some())
+        };
         let Some(local) = self.selected.as_ref().and_then(|id| self.local.get_mut(id)) else {
             return;
         };
-        let rows = transcript_rows(&messages, live, &|key| local.chat.open_turns.contains(key));
+        let rows = transcript_rows(
+            &messages,
+            live,
+            &|key| local.chat.open_turns.contains(key),
+            &is_worker,
+        );
         let shown = |rows: &[TranscriptRow]| rows.iter().find(|row| row.covers(at)).cloned();
         let row = shown(&rows).or_else(|| {
             let turn = rows
@@ -158,7 +169,12 @@ impl NativeManagementPanel {
             local.chat.open_turns.insert(turn.key.clone());
             local.history_revision = None;
             let open = &local.chat.open_turns;
-            shown(&transcript_rows(&messages, live, &|key| open.contains(key)))
+            shown(&transcript_rows(
+                &messages,
+                live,
+                &|key| open.contains(key),
+                &is_worker,
+            ))
         });
         // A thought opens with the first of its neighbors, wherever it is.
         let thought = (messages[at].kind == "Thought").then(|| {
@@ -185,7 +201,7 @@ impl NativeManagementPanel {
                 local.expand_group(&first);
                 local.history_revision = None;
             }
-            RowKind::Message if messages[at].kind == "You" => {
+            RowKind::Message if messages[at].starts_turn() => {
                 if local.chat.full_prompts.insert(first) {
                     local.history_revision = None;
                 }

@@ -188,7 +188,7 @@ impl ServerActor {
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             if removed {
-                self.cleanup_orchestration_for_closed_session(handle, "agent status was removed")
+                self.cleanup_orchestration_for_ended_agent(handle, "agent status was removed")
                     .await;
                 continue;
             }

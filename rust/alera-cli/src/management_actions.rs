@@ -129,6 +129,8 @@ pub(crate) enum ManagementAction {
     },
     StartWorker {
         target: WorkerTarget,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
         text: String,
     },
     AgentMessage {

@@ -24,6 +24,9 @@ class Host {
   final requests = <(String, ManagementJson)>[];
   final live = <String, Object?>{};
   int epoch = 0;
+
+  /// Answers of a test, by method.
+  final answers = <String, ManagementJson Function(ManagementJson)>{};
   final memory = ManagementSessionMemory()..selectedId = id;
 
   ManagementJson get view => {
@@ -86,6 +89,9 @@ class Host {
 
   late final client = ManagementAgentClient.mobile((method, payload, _) async {
     requests.add((method.split('.').last, payload));
+    if (answers[method.split('.').last] case final answer?) {
+      return answer(payload);
+    }
     switch (method.split('.').last) {
       case 'rewindSession':
         events.removeRange((payload['cursor'] as int) - 1, events.length);

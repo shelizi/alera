@@ -123,6 +123,10 @@ pub enum ServerCommand {
     ManagementAgentFinished,
     /// Continues scheduled Bot runs and starts the ones that are due.
     BotScheduleTick,
+    /// A Bot may have to be told about its workers.
+    BotWakeTick,
+    /// A worker of a Bot has waited for an answer long enough to say so.
+    BotWorkerStillWaiting(String),
     RequestedShutdown,
     RequestedRestart,
     AgentHookEvent {

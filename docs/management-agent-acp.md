@@ -32,6 +32,16 @@ A status contains `turnElapsedMs` while a turn exists and `null` otherwise, and 
 
 Bots live in the Host. `bots` returns `{revision, bots, schedules}` and `saveBots` replaces the Bots when `expectedRevision` matches, otherwise it fails with `management_bots_revision_conflict`. `createBotSession` creates a chat reserved by a Bot together with its instructions. `saveBotSchedule`, `deleteBotSchedule` and `runBotSchedule` return the whole document, and a schedule never changes `revision`. `switchAgent` continues a stopped or idle chat with another Agent and hands it the earlier conversation as a file. Changing the Agent and taking a message back give the provider session up, so the Host allows it one second to close instead of ten. Every change is announced with `managementBotsChanged`. The same methods exist under `mobile.management.` and are advertised to phones as `mobileManagementBotsV1`. All of this is additive.
 
+### Workers of Bots
+
+`alera.propose_worker` in a chat of a Bot stores an assignment before the Agent starts. Its ID is the action ID, so one approval never starts two workers. The states are `preparing`, `running`, `needsInput`, `reported`, `accepted`, `failed`, `lost`, `stopped` and `uncertain`. Only status Hooks of the exact Terminal and conversation change a running assignment. A new worker counts as waiting until its Agent says that it works, because a question before the first turn reaches no Hook. After one minute it becomes `needsInput`.
+
+The Host alone decides when a Bot is told. It collects the updates of a Bot into one prompt with `origin: wake`, also without a connected app, and open work keeps the Host running. A wake whose delivery is unknown is never sent again. The report of a worker is quoted as untrusted data. After a Host restart, a worker whose Terminal survived is followed further and any other becomes `lost`, or `uncertain` if it was still starting.
+
+`botWork` returns the assignments of one Bot without their task text. `setBotWorkPaused`, `acceptAssignment` and `stopAssignment` are for the user. A Bot has `alera.list_assignments`, `alera.get_assignment` and `alera.accept_assignment` for its own workers. The Host lists `botWorkV1`; an older Host rejects these requests and the apps then hide the workers.
+
+`tool/debug/test_bot_dispatch_live.py` checks the whole path with the installed Claude and Codex and uses their quota. Its header lists what it needs.
+
 ## Providers
 
 | Provider | Stored ID | ACP executable / arguments |
