@@ -731,6 +731,26 @@ impl EditorTabs {
         }
     }
 
+    /// Store every unsaved buffer in its recovery draft and return the
+    /// file-backed paths. Fails while any text would exist only in memory.
+    pub fn keep_unsaved_for_switch(&self) -> Result<Vec<PathBuf>, String> {
+        if self.can_switch_workspace().is_ok() {
+            return Ok(Vec::new());
+        }
+        if self.drafts.is_none() {
+            return Err(DIRTY_SWITCH_REFUSED.into());
+        }
+        self.persist_draft()
+            .map_err(|error| format!("Cannot keep unsaved edits, workspace not switched: {error}"))?;
+        Ok(self
+            .tabs
+            .iter()
+            .filter_map(EditorSession::document)
+            .filter(|document| document.is_dirty())
+            .filter_map(|document| document.path().map(Path::to_path_buf))
+            .collect())
+    }
+
     /// Close one tab only when it holds no unsaved changes. A dirty tab is
     /// left completely untouched (no arming, no draft removal) and reported
     /// as blocked.
@@ -1044,6 +1064,49 @@ mod tests {
         assert_eq!(tabs.document().unwrap().content(), "");
         assert!(!tabs.restore_order_by_instances(&[last, first, middle]));
     }
+    #[test]
+    fn unsaved_edits_survive_leaving_and_reopening_a_workspace() {
+        let workspace = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(workspace.path()).unwrap();
+        let (edited, clean) = (root.join("edited.txt"), root.join("clean.txt"));
+        std::fs::write(&edited, "disk").unwrap();
+        std::fs::write(&clean, "clean").unwrap();
+        let store = EditorDraftStore::new(state.path());
+
+        let mut leaving = EditorTabs::new(Some(store.clone()));
+        leaving.open_file(&root, &edited).unwrap();
+        leaving.document_mut().unwrap().replace(None, " unsaved").unwrap();
+        leaving.open_scratch(&root).unwrap();
+        leaving.document_mut().unwrap().replace(None, "note").unwrap();
+        leaving.open_file(&root, &clean).unwrap();
+        assert_eq!(leaving.keep_unsaved_for_switch().unwrap(), vec![edited.clone()]);
+        drop(leaving);
+        assert_eq!(std::fs::read_to_string(&edited).unwrap(), "disk");
+
+        let mut returned = EditorTabs::new(Some(store));
+        assert_eq!(returned.restore_scratch_drafts(&root).unwrap(), 1);
+        assert_eq!(returned.document().unwrap().content(), "note");
+        returned.open_file(&root, &edited).unwrap();
+        assert_eq!(returned.document().unwrap().content(), "disk unsaved");
+        assert!(returned.document().unwrap().is_dirty());
+    }
+
+    #[test]
+    fn leaving_a_workspace_is_refused_when_unsaved_text_cannot_be_stored() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(workspace.path()).unwrap();
+        let blocked = root.join("not-a-directory");
+        std::fs::write(&blocked, "").unwrap();
+        for drafts in [None, Some(EditorDraftStore::new(&blocked))] {
+            let mut tabs = EditorTabs::new(drafts);
+            tabs.open_scratch(&root).unwrap();
+            tabs.document_mut().unwrap().replace(None, "only in memory").unwrap();
+            assert!(tabs.keep_unsaved_for_switch().is_err());
+            assert_eq!(tabs.document().unwrap().content(), "only in memory");
+        }
+    }
+
     #[test]
     fn scratch_restart_is_independent_idempotent_and_workspace_scoped() {
         let workspace = tempfile::tempdir().unwrap();

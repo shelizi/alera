@@ -295,8 +295,8 @@ impl Workbench {
     pub(super) fn create_workspace_for_branch(
         &mut self, root: PathBuf, branch: String, source: WorkspaceBranch, dialog: Option<gpui::AnyWindowHandle>, cx: &mut Context<Self>,
     ) {
-        if self.worktree_busy || self.mcp_workspace_create_busy || self.editor_dirty(cx) {
-            self.model.set_status("Save editor changes and finish other worktree operations first");
+        if self.worktree_busy || self.mcp_workspace_create_busy {
+            self.model.set_status("Finish other worktree operations first");
             cx.notify();
             return;
         }
