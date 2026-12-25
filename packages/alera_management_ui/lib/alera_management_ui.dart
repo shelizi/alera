@@ -23,6 +23,9 @@ import 'src/management_message_rail.dart';
 import 'src/management_message_rows.dart';
 import 'src/management_permission_card.dart';
 import 'src/management_queue_cards.dart';
+import 'src/management_room_list.dart';
+import 'src/management_room_view.dart';
+import 'src/management_rooms_controller.dart';
 import 'src/management_suggestions.dart';
 import 'src/management_tool_detail_view.dart';
 import 'src/management_tool_line.dart';
@@ -34,6 +37,8 @@ import 'src/management_turn_status.dart';
 export 'src/management_bot_work_controller.dart';
 export 'src/management_chat_platform.dart';
 export 'src/management_empty_chat.dart' show ManagementChatIdentity;
+export 'src/management_room_view.dart';
+export 'src/management_rooms_controller.dart';
 export 'src/management_suggestions.dart' show ManagementSuggestion;
 export 'src/management_localizations.dart'
     show
@@ -544,6 +549,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   final _openChanges = <String>{};
   final _openReports = <String>{};
   ManagementBotWorkController? _work;
+  ManagementRoomsController? _rooms;
   bool _tasksOpen = false;
   bool _queueOpen = true;
 
@@ -674,6 +680,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _work = ManagementBotWorkController(widget.client, changes)
         ..addListener(_workChanged);
     }
+    if (widget.platform.roomChanges case final changes? when !_single) {
+      _rooms = ManagementRoomsController(widget.client, changes)
+        ..open(_memory.selectedRoom)
+        ..addListener(_roomsChanged);
+    }
     _draft
       ..addListener(_rememberDraft)
       ..addListener(_suggest);
@@ -687,6 +698,36 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   void _workChanged() {
     if (mounted) setState(() {});
   }
+
+  void _roomsChanged() {
+    if (!mounted) return;
+    // The project of the group may be gone.
+    final open = _rooms!.roomId;
+    if (open != null &&
+        open.isNotEmpty &&
+        _rooms!.rooms.isNotEmpty &&
+        _rooms!.room == null) {
+      return _openRoom(null);
+    }
+    setState(() {});
+  }
+
+  bool get _inRoom => _rooms?.roomId != null && _rooms!.supported;
+
+  /// Null goes back to the chat.
+  void _openRoom(String? id) {
+    if (_rooms == null) return;
+    _rememberScroll();
+    _memory.selectedRoom = id;
+    _rooms!.open(id);
+    if (id == null) _restoreOffset = true;
+    if (_showSessions) _toggleSessionList();
+    if (id == null) _restoreScroll();
+  }
+
+  String _roomTitle() => _rooms!.isLobby
+      ? managementText(context, 'All Groups')
+      : _rooms!.room?.name ?? '';
 
   /// Opening a chat on purpose is a request to write in it.
   void _focusComposer() {
@@ -824,6 +865,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _find.dispose();
     _findFocus.dispose();
     _chatFocus.dispose();
+    _rooms?.dispose();
     _railCurrent.dispose();
     _draft.dispose();
     _draftFocus
@@ -1318,6 +1360,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       widget.onShowElsewhere?.call(id);
       return;
     }
+    if (_inRoom) _openRoom(null);
     if (_sessionId == id) {
       if (_showSessions) _toggleSessionList();
       return;
@@ -3002,7 +3045,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   );
 
   Widget _sessionSelector({Widget? status}) {
-    final title = _record == null
+    final title = _inRoom
+        ? _roomTitle()
+        : _record == null
         ? managementText(context, 'Choose session')
         : _displayTitle(_record!);
     return Padding(
@@ -3048,7 +3093,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                   : () => unawaited(_run(() => _create())),
               icon: const Icon(Icons.add, size: 18),
             ),
-            _sessionMenu(_record),
+            if (!_inRoom) _sessionMenu(_record),
           ],
         ),
       ),
@@ -3280,6 +3325,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
               ),
             ),
           ),
+          if (_rooms case final rooms?)
+            ManagementRoomList(
+              controller: rooms,
+              query: query,
+              onOpen: _openRoom,
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
             child: Text(
@@ -3321,7 +3372,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                         ),
                         child: ListTile(
                           dense: true,
-                          selected: id == _sessionId,
+                          selected: !_inRoom && id == _sessionId,
                           selectedTileColor: Theme.of(context)
                               .colorScheme
                               .secondaryContainer,
@@ -3863,6 +3914,16 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       ],
     );
   }
+
+  Widget _roomView() => ManagementRoomView(
+    controller: _rooms!,
+    drafts: _memory.roomDrafts,
+    canControl: _canControl,
+    touch: _mobile,
+    onOpenRoom: _openRoom,
+    onOpenChat: _select,
+    openWorker: widget.platform.openWorker,
+  );
 
   Widget _conversation({bool inlineSessionSelector = false}) {
     final id = _sessionId;
@@ -5303,12 +5364,15 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                       children: [
                         _sidebar(),
                         const VerticalDivider(width: 1),
-                        Expanded(child: _conversation()),
+                        Expanded(
+                          child: _inRoom ? _roomView() : _conversation(),
+                        ),
                       ],
                     );
                   }
                   final inlineSessionSelector =
                       !_mobile &&
+                      !_inRoom &&
                       !_single &&
                       constraints.maxWidth >= 360 &&
                       MediaQuery.textScalerOf(context).scale(14) <= 16 &&
@@ -5323,6 +5387,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                       Expanded(
                         child: _showSessions
                             ? _sidebar(compact: true)
+                            : _inRoom
+                            ? _roomView()
                             : _conversation(
                                 inlineSessionSelector: inlineSessionSelector,
                               ),

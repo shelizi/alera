@@ -15,6 +15,7 @@ class ManagementChatPlatform {
     this.identity,
     this.agentIcon,
     this.workChanges,
+    this.roomChanges,
     this.openWorker,
   });
 
@@ -46,6 +47,10 @@ class ManagementChatPlatform {
   /// Names a Bot whose workers changed, or null when any may have. Without it
   /// a chat does not show workers. Read once, when the chat is built.
   final Stream<String?>? workChanges;
+
+  /// Names a project whose group changed, or null when any may have. Without
+  /// it there are no groups. Read once, when the panel is built.
+  final Stream<String?>? roomChanges;
 
   /// Shows the Terminal of a worker. False when it is gone.
   final Future<bool> Function(ManagementAssignment worker)? openWorker;

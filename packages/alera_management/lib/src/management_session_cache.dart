@@ -851,6 +851,10 @@ class ManagementSessionMemory {
   final _queues = <String, ManagementPromptQueue>{};
   final _readingBack = <String>{};
   String? selectedId;
+
+  /// The group on screen instead of a chat. Empty for all groups.
+  String? selectedRoom;
+  final roomDrafts = <String, String>{};
   List<ManagementJson> sessionSummaries = const [];
   bool includeArchived = false;
   ManagementJson? pendingCreate;

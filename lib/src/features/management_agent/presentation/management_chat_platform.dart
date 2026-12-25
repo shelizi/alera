@@ -39,6 +39,7 @@ ManagementChatPlatform managementDesktopChatPlatform(
   identity: identity,
   agentIcon: _agentIcon,
   workChanges: managementWorkChanges(ref.read(runtimeHostClientProvider)),
+  roomChanges: managementRoomChanges(ref.read(runtimeHostClientProvider)),
   openWorker: (worker) => _openWorker(ref, worker),
 );
 
@@ -51,6 +52,16 @@ Stream<String?> managementWorkChanges(RuntimeHostClient host) => host
           event.name == aleraRuntimeHostConnectedEvent,
     )
     .map((event) => event.payload['botId'] as String?);
+
+/// Projects whose group changed, and null when any may have.
+Stream<String?> managementRoomChanges(RuntimeHostClient host) => host
+    .runtimeEvents
+    .where(
+      (event) =>
+          event.name == 'roomsChanged' ||
+          event.name == aleraRuntimeHostConnectedEvent,
+    )
+    .map((event) => event.payload['projectId'] as String?);
 
 Future<bool> _openWorker(WidgetRef ref, ManagementAssignment worker) async {
   final tab = worker.tabId;

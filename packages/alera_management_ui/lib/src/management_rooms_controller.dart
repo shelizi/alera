@@ -1,0 +1,292 @@
+import 'dart:async';
+
+import 'package:alera_management/alera_management.dart';
+import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
+
+/// Follows the group chats and the one on screen. The Host announces every
+/// change, so nothing is polled.
+class ManagementRoomsController extends ChangeNotifier {
+  /// [changes] names a project whose group changed, or null when any may have.
+  ManagementRoomsController(this._client, Stream<String?> changes) {
+    _changes = changes.listen((project) {
+      _supported = true;
+      unawaited(_loadRooms());
+      if (_room != null && (project == null || isLobby || project == _room)) {
+        unawaited(_loadMessages());
+      }
+    }, onError: (Object _) {});
+    unawaited(_loadRooms());
+  }
+
+  final ManagementAgentClient _client;
+  late final StreamSubscription<String?> _changes;
+  List<ManagementRoom> _rooms = const [];
+  List<ManagementBot> _bots = const [];
+  String? _room;
+  String? _worktree;
+  int _epoch = 0;
+  List<ManagementRoomMessage> _messages = const [];
+  Map<String, ManagementAssignment> _workers = const {};
+  Set<String> _reachable = const {};
+  Map<(String, String), String> _chats = const {};
+  bool _hasMore = false;
+  bool _loadingOlder = false;
+  bool _loaded = false;
+  bool _supported = true;
+  bool _disposed = false;
+  bool _readingRooms = false;
+  bool _roomsAgain = false;
+  bool _readingMessages = false;
+  bool _messagesAgain = false;
+  String? _error;
+
+  /// A message whose request failed keeps its ID, so sending it again cannot
+  /// store it twice.
+  ({String id, String text, String? target, String? replyTo})? _unsent;
+
+  /// False for a Host without groups.
+  bool get supported => _supported;
+  List<ManagementRoom> get rooms => _rooms;
+
+  /// The project of the group on screen, or empty for all of them.
+  String? get roomId => _room;
+  bool get isLobby => _room == '';
+  ManagementRoom? get room => ofProject(_room);
+  ManagementRoom? ofProject(String? id) =>
+      _rooms.where((room) => room.projectId == id).firstOrNull;
+  String? get worktree => _worktree;
+
+  /// Oldest first.
+  List<ManagementRoomMessage> get messages => _messages;
+  bool get hasMore => _hasMore;
+  bool get loaded => _loaded;
+  String? get error => _error;
+  ManagementAssignment? worker(String? id) => _workers[id];
+  bool isReachable(String? id) => _reachable.contains(id);
+  List<ManagementBot> get bots => _bots;
+  ManagementRoomMessage? message(String? id) =>
+      _messages.where((message) => message.id == id).firstOrNull;
+  String? chatOf(String project, String bot) => _chats[(project, bot)];
+
+  /// Worktrees of the workers in this group, for the filter.
+  Map<String, String> get worktrees => {
+    for (final worker in _workers.values)
+      if (worker.projectId == _room) worker.workspaceId: worker.workspaceName,
+  };
+
+  /// Everyone who can be written to in this group.
+  List<ManagementRoomTarget> get targets => [
+    for (final bot in _bots)
+      if (!bot.archived) (bot: true, id: bot.id, name: bot.name),
+    for (final worker in _workers.values)
+      if (worker.projectId == _room && _reachable.contains(worker.id))
+        (bot: false, id: worker.id, name: worker.profileName),
+  ];
+
+  void open(String? room) {
+    if (room == _room) return;
+    _room = room;
+    _worktree = null;
+    _restart();
+  }
+
+  void filter(String? worktree) {
+    if (worktree == _worktree) return;
+    _worktree = worktree;
+    _restart();
+  }
+
+  void _restart() {
+    _epoch++;
+    _messages = const [];
+    _workers = const {};
+    _reachable = const {};
+    _chats = const {};
+    _hasMore = _loaded = _loadingOlder = false;
+    _error = null;
+    _notify();
+    if (_room != null) unawaited(_loadMessages());
+  }
+
+  Future<void> _loadRooms() async {
+    if (_disposed) return;
+    if (_readingRooms) {
+      _roomsAgain = true;
+      return;
+    }
+    _readingRooms = true;
+    try {
+      do {
+        _roomsAgain = false;
+        final (rooms, bots) = await (_client.rooms(), _client.bots()).wait;
+        _rooms = rooms;
+        _bots = bots.bots;
+        _notify();
+      } while (_roomsAgain && !_disposed);
+    } on ParallelWaitError catch (error) {
+      if ('${error.errors}'.contains('Unknown management')) _supported = false;
+      _notify();
+    } finally {
+      _readingRooms = false;
+    }
+  }
+
+  Future<ManagementRoomPage> _page([int? before]) => _client.roomMessages(
+    projectId: isLobby ? null : _room,
+    workspaceId: _worktree,
+    before: before,
+  );
+
+  Future<void> _loadMessages() async {
+    if (_readingMessages) {
+      _messagesAgain = true;
+      return;
+    }
+    _readingMessages = true;
+    try {
+      do {
+        _messagesAgain = false;
+        final epoch = _epoch;
+        try {
+          final page = await _page();
+          if (_disposed || epoch != _epoch) {
+            _messagesAgain = _room != null;
+            continue;
+          }
+          final first = page.messages.firstOrNull?.sequence;
+          final older = [
+            if (first != null)
+              for (final message in _messages)
+                if (message.sequence < first) message,
+          ];
+          _messages = [...older, ...page.messages];
+          if (older.isEmpty) _hasMore = page.hasMore;
+          _workers = {
+            ..._workers,
+            for (final worker in page.workers) worker.id: worker,
+          };
+          _reachable = page.reachable;
+          _chats = page.chats;
+          if (!_loaded) _error = null;
+          _loaded = true;
+        } catch (_) {
+          if (epoch == _epoch) {
+            _error = 'The group could not be loaded. Try again.';
+          }
+        }
+        _notify();
+      } while (_messagesAgain && !_disposed);
+    } finally {
+      _readingMessages = false;
+    }
+  }
+
+  Future<void> loadOlder() async {
+    final first = _messages.firstOrNull;
+    if (!_hasMore || _loadingOlder || first == null) return;
+    _loadingOlder = true;
+    final epoch = _epoch;
+    try {
+      final page = await _page(first.sequence);
+      if (_disposed || epoch != _epoch) return;
+      _messages = [...page.messages, ..._messages];
+      _hasMore = page.hasMore;
+      // What is newer was read later, so it wins.
+      _workers = {
+        for (final worker in page.workers) worker.id: worker,
+        ..._workers,
+      };
+    } catch (_) {
+      // Asked again with the next scroll.
+    } finally {
+      if (epoch == _epoch) _loadingOlder = false;
+    }
+    _notify();
+  }
+
+  /// Remembers that everything on screen was seen.
+  void markRead() {
+    final room = this.room;
+    final last = _messages.lastOrNull;
+    if (room == null || last == null || _worktree != null) return;
+    if (room.unread == 0 || last.sequence <= room.readSequence) return;
+    unawaited(
+      _client
+          .markRoomRead(room.projectId, last.sequence)
+          .then<void>((_) {}, onError: (Object _) {}),
+    );
+  }
+
+  Future<bool> post(
+    String text, {
+    ManagementRoomTarget? target,
+    String? replyTo,
+  }) {
+    final known = _unsent;
+    final id =
+        known != null &&
+            known.text == text &&
+            known.target == target?.id &&
+            known.replyTo == replyTo
+        ? known.id
+        : const Uuid().v4();
+    _unsent = (id: id, text: text, target: target?.id, replyTo: replyTo);
+    return _act(() async {
+      await _client.postRoomMessage(
+        id: id,
+        projectId: _room!,
+        workspaceId: _worktree,
+        text: text,
+        target: target,
+        replyTo: replyTo,
+      );
+      _unsent = null;
+    }, 'The message could not be sent. The recipient may be gone.');
+  }
+
+  Future<bool> cancel(ManagementRoomMessage message) => _act(
+    () => _client.cancelRoomMessage(message.id),
+    'The message is already on its way.',
+  );
+  Future<bool> retry(ManagementRoomMessage message) => _act(
+    () => _client.retryRoomMessage(message.id),
+    'The message could not be sent. The recipient may be gone.',
+  );
+  Future<bool> setLead(String? bot) => _act(
+    () => _client.setRoomLead(_room!, bot),
+    'The Bot could not be changed. Try again.',
+  );
+  Future<bool> accept(ManagementAssignment item) => _act(
+    () => _client.acceptAssignment(item.id, 'Accepted by the user in Alera.'),
+    'The result could not be accepted. Its state may have changed.',
+  );
+  Future<bool> stop(ManagementAssignment item) => _act(
+    () => _client.stopAssignment(item.id),
+    'The worker could not be stopped. Open its Terminal to check it.',
+  );
+
+  Future<bool> _act(FutureOr<void> Function() action, String failure) async {
+    _error = null;
+    try {
+      await action();
+      return true;
+    } catch (_) {
+      _error = failure;
+      return false;
+    } finally {
+      _notify();
+    }
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    unawaited(_changes.cancel());
+    super.dispose();
+  }
+}

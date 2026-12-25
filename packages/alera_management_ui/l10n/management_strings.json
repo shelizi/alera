@@ -2788,5 +2788,145 @@
     "無法變更 Bot，請再試一次。",
     "无法更改 Bot，请重试。",
     "Bot を変更できませんでした。もう一度お試しください。"
+  ],
+  "Groups": [
+    "群組",
+    "群组",
+    "グループ"
+  ],
+  "All Groups": [
+    "所有群組",
+    "所有群组",
+    "すべてのグループ"
+  ],
+  "{count} unread": [
+    "{count} 則未讀",
+    "{count} 条未读",
+    "未読 {count} 件"
+  ],
+  "Started Working": [
+    "開始工作",
+    "开始工作",
+    "作業開始"
+  ],
+  "Delivered": [
+    "已送達",
+    "已送达",
+    "配信済み"
+  ],
+  "Not Sent": [
+    "未送出",
+    "未发送",
+    "未送信"
+  ],
+  "Not Finished": [
+    "未完成",
+    "未完成",
+    "未完了"
+  ],
+  "Loading…": [
+    "載入中…",
+    "加载中…",
+    "読み込み中…"
+  ],
+  "Messages from all groups appear here.": [
+    "所有群組的訊息會顯示在這裡。",
+    "所有群组的消息会显示在这里。",
+    "すべてのグループのメッセージがここに表示されます。"
+  ],
+  "Write @ to choose a Bot or a worker. Work they start and finish appears here.": [
+    "輸入 @ 選擇 Bot 或 worker。開始和完成的工作會顯示在這裡。",
+    "输入 @ 选择 Bot 或 worker。开始和完成的工作会显示在这里。",
+    "@ を入力して Bot またはワーカーを選びます。開始や完了した作業がここに表示されます。"
+  ],
+  "Gets messages that name nobody": [
+    "接收未指定對象的訊息",
+    "接收未指定对象的消息",
+    "宛先のないメッセージを受け取る"
+  ],
+  "Nobody": [
+    "無",
+    "无",
+    "なし"
+  ],
+  "Lead: {name}": [
+    "組長：{name}",
+    "组长：{name}",
+    "リーダー：{name}"
+  ],
+  "Filter by worktree": [
+    "依 worktree 篩選",
+    "按 worktree 筛选",
+    "worktree で絞り込む"
+  ],
+  "All Worktrees": [
+    "所有 Worktree",
+    "所有 Worktree",
+    "すべての Worktree"
+  ],
+  "Write a message, @ to choose who gets it": [
+    "輸入訊息，用 @ 選擇對象",
+    "输入消息，用 @ 选择对象",
+    "メッセージを入力、@ で宛先を選択"
+  ],
+  "Note: nobody is asked to act": [
+    "備註：不會通知任何人",
+    "备注：不会通知任何人",
+    "メモ：誰にも依頼しません"
+  ],
+  "To: {name}": [
+    "傳給：{name}",
+    "发给：{name}",
+    "宛先：{name}"
+  ],
+  "Remove Recipient": [
+    "移除對象",
+    "移除对象",
+    "宛先を削除"
+  ],
+  "The group could not be loaded. Try again.": [
+    "無法載入群組，請再試一次。",
+    "无法加载群组，请重试。",
+    "グループを読み込めませんでした。もう一度お試しください。"
+  ],
+  "The message could not be sent. The recipient may be gone.": [
+    "無法送出訊息，對方可能已不存在。",
+    "无法发送消息，对方可能已不存在。",
+    "メッセージを送信できませんでした。宛先がなくなった可能性があります。"
+  ],
+  "The message is already on its way.": [
+    "訊息已在傳送中。",
+    "消息已在发送中。",
+    "メッセージはすでに送信中です。"
+  ],
+  "The Bot waits for your answer in its chat.": [
+    "Bot 正在它的對話中等你回覆。",
+    "Bot 正在它的对话中等你回复。",
+    "Bot はチャットで返答を待っています。"
+  ],
+  "Waits until the worker is free.": [
+    "等待 worker 空閒。",
+    "等待 worker 空闲。",
+    "ワーカーが空くまで待機します。"
+  ],
+  "The Bot was removed.": [
+    "Bot 已移除。",
+    "Bot 已移除。",
+    "Bot は削除されました。"
+  ],
+  "The worker is no longer there.": [
+    "Worker 已不存在。",
+    "Worker 已不存在。",
+    "ワーカーはもう存在しません。"
+  ],
+  "Alera closed while it was sent.": [
+    "送出途中 Alera 已關閉。",
+    "发送途中 Alera 已关闭。",
+    "送信中に Alera が終了しました。"
+  ],
+  "The Terminal closed while it was sent.": [
+    "送出途中終端機已關閉。",
+    "发送途中终端已关闭。",
+    "送信中にターミナルが閉じました。"
   ]
 }

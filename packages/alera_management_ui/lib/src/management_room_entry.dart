@@ -1,0 +1,260 @@
+import 'package:alera_management/alera_management.dart';
+import 'package:flutter/material.dart';
+
+import 'management_assignment_card.dart';
+import 'management_localizations.dart';
+import 'management_markdown.dart';
+import 'management_transcript_line.dart';
+
+/// What a person can do with an entry. Anything left out is hidden.
+typedef ManagementRoomEntryActions = ({
+  VoidCallback? reply,
+  VoidCallback? cancel,
+  VoidCallback? retry,
+  VoidCallback? openChat,
+  VoidCallback? openWorker,
+  VoidCallback? accept,
+  VoidCallback? stop,
+  VoidCallback? openRoom,
+});
+
+String? _deliveryLabel(ManagementRoomDelivery? state) => switch (state) {
+  null || ManagementRoomDelivery.answered => null,
+  ManagementRoomDelivery.queued => 'Queued',
+  ManagementRoomDelivery.sending => 'Sending…',
+  ManagementRoomDelivery.answering => 'Working',
+  ManagementRoomDelivery.delivered => 'Delivered',
+  ManagementRoomDelivery.failed => 'Not Sent',
+  ManagementRoomDelivery.interrupted => 'Not Finished',
+  ManagementRoomDelivery.cancelled => 'Cancelled',
+  ManagementRoomDelivery.uncertain ||
+  ManagementRoomDelivery.unknown => 'State Unknown',
+};
+
+/// One message, or one thing that happened to a worker.
+class ManagementRoomEntry extends StatelessWidget {
+  const ManagementRoomEntry({
+    super.key,
+    required this.message,
+    required this.actions,
+    this.worker,
+    this.answers,
+    this.roomName,
+  });
+  final ManagementRoomMessage message;
+  final ManagementRoomEntryActions actions;
+  final ManagementAssignment? worker;
+
+  /// The message this one replies to.
+  final ManagementRoomMessage? answers;
+
+  /// Shown where several groups are mixed.
+  final String? roomName;
+
+  bool get _mine => message.author == ManagementRoomAuthor.user;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    final event = message.event;
+    final buttons = [
+      ('Open Chat', actions.openChat),
+      ('Open Agent', actions.openWorker),
+      ('Accept', actions.accept),
+      ('Stop', actions.stop),
+      ('Reply', actions.reply),
+      ('Cancel', actions.cancel),
+      ('Retry', actions.retry),
+    ].where((button) => button.$2 != null);
+    final delivery = _deliveryLabel(message.delivery);
+    final time = message.createdAt?.toLocal();
+    final local = MaterialLocalizations.of(context);
+    final when = time == null
+        ? ''
+        : [
+            if (!DateUtils.isSameDay(time, DateTime.now()))
+              local.formatShortMonthDay(time),
+            local.formatTimeOfDay(
+              TimeOfDay.fromDateTime(time),
+              alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(
+                context,
+              ),
+            ),
+          ].join(' ');
+    return Column(
+      crossAxisAlignment: _mine
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (!_mine || roomName != null)
+          Row(
+            mainAxisSize: _mine ? MainAxisSize.min : MainAxisSize.max,
+            children: [
+              if (!_mine) ...[
+                Icon(
+                  message.author == ManagementRoomAuthor.bot
+                      ? Icons.smart_toy_outlined
+                      : event == null
+                      ? Icons.terminal
+                      : managementAssignmentLook(event).$2,
+                  size: 14,
+                  color: _tint(colors, event),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    message.authorName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge,
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              if (event != null)
+                Flexible(
+                  child: ManagementText(
+                    event == ManagementAssignmentState.running
+                        ? 'Started Working'
+                        : managementAssignmentLook(event).$1,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: muted?.copyWith(color: _tint(colors, event)),
+                  ),
+                ),
+              if (roomName case final name?)
+                Flexible(
+                  child: InkWell(
+                    onTap: actions.openRoom,
+                    borderRadius: BorderRadius.circular(4),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                        '# $name',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: muted,
+                      ),
+                    ),
+                  ),
+                ),
+              if (!_mine) ...[const Spacer(), Text(when, style: muted)],
+            ],
+          ),
+        if (answers case final answers?)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              '↪ ${answers.text.trim().split('\n').first}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: muted,
+            ),
+          ),
+        if (event != null && worker != null)
+          Padding(
+            padding: const EdgeInsets.only(left: 20),
+            child: Text(
+              [
+                worker!.title,
+                if (worker!.workspaceName.isNotEmpty) worker!.workspaceName,
+              ].join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: muted,
+            ),
+          ),
+        // The start only repeats the title above.
+        if (message.text.isNotEmpty &&
+            !(event == ManagementAssignmentState.running && worker != null))
+          _mine ? _bubble(context) : _words(context),
+        if (message.problem case final problem?)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: ManagementText(problem, style: muted),
+          ),
+        if (_mine || buttons.isNotEmpty)
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 4,
+            children: [
+              if (_mine)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Text(
+                    [
+                      if (delivery != null) managementText(context, delivery),
+                      when,
+                    ].join(' · '),
+                    style: muted,
+                  ),
+                ),
+              for (final (label, action) in buttons)
+                TextButton(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 26),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    textStyle: theme.textTheme.labelMedium,
+                  ),
+                  onPressed: action,
+                  child: ManagementText(label),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Color _tint(ColorScheme colors, ManagementAssignmentState? event) =>
+      switch (event) {
+        ManagementAssignmentState.failed ||
+        ManagementAssignmentState.lost ||
+        ManagementAssignmentState.uncertain => colors.error,
+        ManagementAssignmentState.needsInput ||
+        ManagementAssignmentState.reported => colors.primary,
+        _ => colors.onSurfaceVariant,
+      };
+
+  Widget _bubble(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return LayoutBuilder(
+      builder: (context, constraints) => ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.85),
+        child: Container(
+          margin: const EdgeInsets.only(top: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: colors.secondaryContainer,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: colors.outlineVariant),
+          ),
+          child: SelectableText.rich(
+            TextSpan(
+              children: [
+                if (message.target case final target?)
+                  TextSpan(
+                    text: '@${target.name} ',
+                    style: TextStyle(color: colors.primary),
+                  ),
+                TextSpan(text: message.text),
+              ],
+            ),
+            style: managementBody(context),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _words(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 20, top: 2),
+    child: ManagementMarkdown(source: message.text),
+  );
+}
