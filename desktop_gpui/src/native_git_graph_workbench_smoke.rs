@@ -10,6 +10,7 @@ use crate::native_components::review_action;
 include!("native_ghostty_legacy_preview_smoke.rs");
 include!("native_ghostty_ime_smoke.rs");
 include!("native_terminal_search_smoke.rs");
+include!("native_terminal_driver_smoke.rs");
 include!("native_terminal_engine_smoke.rs");
 
 #[path = "native_git_graph_smoke_editor.rs"]
@@ -2054,6 +2055,14 @@ impl Scenario {
                 }
                 return Ok(self.step>=11);
             }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("mobile-driver-ui") {
+            match advance_mobile_driver_ui(self.step, fixture, entity, window, cx) {
+                Ok(true) => { self.step += 1; self.waited = 0; }
+                Ok(false) => { self.waited += 1; if self.waited > 100 { return Err(format!("mobile driver step {} timed out", self.step)); } }
+                Err(error) => return Err(format!("mobile driver step {}: {error}", self.step)),
+            }
+            return Ok(self.step >= 6);
+        }
             #[cfg(not(feature="ghostty-vt-experiment"))]
             return Err("IME smoke requires Ghostty feature".into());
         }

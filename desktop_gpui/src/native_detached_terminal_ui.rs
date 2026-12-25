@@ -507,6 +507,9 @@ impl Workbench {
             return false;
         }
         let target = &placement.target;
+        if self.terminal_is_mobile_driven(target) {
+            return false;
+        }
         let sent = self.terminal_stream.as_mut().is_some_and(|stream| {
             stream.is_observing(&target.handle, target.workspace_id(), target.tab_id())
                 && stream.write_observed(
@@ -588,6 +591,12 @@ impl DetachedTerminalView {
     }
 
     fn send(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        // The banner already says why; do not add a connection warning.
+        if self.owner.upgrade().is_some_and(|owner| {
+            owner.read(cx).terminal_is_mobile_driven(&self.placement.target)
+        }) {
+            return false;
+        }
         let sent = self
             .owner
             .update(cx, |view, _| {
@@ -1042,6 +1051,7 @@ impl Render for DetachedTerminalView {
         let mut connected = false;
         let mut original_exists = false;
         let mut viewport_status = None;
+        let mut driver_overlay = None;
         if let Some(owner) = self.owner.upgrade() {
             let view = owner.read(cx);
             locale = view.settings_menu_locale;
@@ -1065,6 +1075,18 @@ impl Render for DetachedTerminalView {
             {
                 if let Some(index) = view.detached_index() {
                     let tab = &view.terminals.tabs[index];
+                    let weak = cx.entity().downgrade();
+                    let session_id = self.placement.target.handle.clone();
+                    // Below this window's own 38px toolbar.
+                    driver_overlay = view.mobile_driver_overlay(&self.placement.target.handle, "detached", 50.0,
+                        std::rc::Rc::new(move |action, window, cx| {
+                            let _ = weak.update(cx, |child, cx| {
+                                let _ = child.owner.update(cx, |view, cx| {
+                                    view.handle_mobile_driver_action(&session_id, action, cx);
+                                });
+                                window.focus(&child.input.read(cx).focus_handle(cx), cx);
+                            });
+                        }));
                     viewport_status = view
                         .detached_host_window
                         .as_ref()
@@ -1139,6 +1161,7 @@ impl Render for DetachedTerminalView {
         };
         div()
             .size_full()
+            .relative()
             .key_context("AleraGpuiDetachedTerminal")
             .flex()
             .flex_col()
@@ -1367,5 +1390,6 @@ impl Render for DetachedTerminalView {
                         }
                     }),
             )
+            .children(driver_overlay)
     }
 }

@@ -118,6 +118,7 @@ pub mod visible_line_hit;
 pub mod visual_tokens;
 pub mod vt_screen;
 pub mod ghostty_backend_policy;
+pub mod terminal_driver_presence;
 pub mod terminal_engine_preference;
 #[cfg(feature = "ghostty-vt-experiment")]
 pub mod ghostty_vt;

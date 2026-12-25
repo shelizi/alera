@@ -50,6 +50,7 @@ mod native_external_terminal_ui;
 mod native_detached_terminal_ui;
 mod native_terminal_grid_ui;
 mod native_detached_editor_ui;
+mod native_terminal_driver_ui;
 mod native_mcp_editor_ui;
 mod native_popup_ui;
 mod native_projects_sidebar_chrome;
@@ -1548,6 +1549,7 @@ struct Workbench {
     terminal_tick: u64,
 }
 
+    terminal_drivers: alera_gpui_desktop::terminal_driver_presence::TerminalDriverPresence,
 impl Workbench {
     /// A pending composition or ASCII duplicate marker belongs to the
     /// previous Host tab, not the next pane/Workspace selection.
@@ -9645,7 +9647,7 @@ impl Workbench {
         if self.host_tab_is_detached(&target) || !self.terminals.context_target_is_live(&target) {
             return false;
         }
-        if encoded.is_empty() {
+        if encoded.is_empty() || self.terminal_is_mobile_driven(&target) {
             return false;
         }
         if self.terminal_key_queue.len() >= 512
@@ -9959,7 +9961,9 @@ impl Workbench {
         if !tab.running
             || !active_target
                 .as_ref()
-                .is_some_and(|target| !self.host_tab_is_detached(target) && self.terminals.context_target_is_live(target))
+                .is_some_and(|target| !self.host_tab_is_detached(target)
+                    && !self.terminal_is_mobile_driven(target)
+                    && self.terminals.context_target_is_live(target))
             || self.terminal_key_queue_target.as_ref() != active_target.as_ref()
         {
             self.terminal_key_queue.clear();
@@ -12766,6 +12770,19 @@ impl Workbench {
         }
         if let Some(stream) = self.terminal_stream.as_mut() {
             stream.note_ui_parse(parsed_bytes, parse_started.elapsed());
+                StreamViewUpdate::DriverChanged { session_id, mobile_device, dims } => {
+                    self.apply_terminal_driver_change(&session_id, mobile_device, dims);
+                    repaint = true;
+                }
+                StreamViewUpdate::DriverList(drivers) => {
+                    self.terminal_drivers.replace_all(drivers);
+                    repaint = true;
+                }
+                StreamViewUpdate::ReclaimReceipt { session_id, accepted } => {
+                    if !accepted && self.terminal_drivers.is_mobile_driven(&session_id) {
+                        self.report_reclaim_failure(cx);
+                    }
+                }
         }
         if disconnected {
             self.agent_notification_delivery.on_host_reconnected();
@@ -12792,6 +12809,7 @@ impl Workbench {
             if LAST_REPORTED.fetch_max(now, Ordering::Relaxed) < now {
                 let (queued, active, pending) = self
                     .terminal_stream
+            self.terminal_drivers.clear();
                     .as_ref()
                     .map(|stream| stream.isolated_diagnostic_queues())
                     .unwrap_or((0, 0, 0));
@@ -15401,7 +15419,14 @@ impl Render for Workbench {
                                                 },
                                                 cx,
                                             ))
-                                            .children(self.render_terminal_corner_tools(PaneSlot::Primary, cx)),
+                                            .children(self.render_terminal_corner_tools(PaneSlot::Primary, cx))
+                                            .children(self.render_mobile_driver_overlay(PaneSlot::Primary, 12.0, cx).map(|overlay| {
+                                                // An inner split shares this container; stay over the first half.
+                                                div().absolute().top_0().left_0()
+                                                    .when(terminal_split_horizontal && self.terminal_panes.secondary.is_some(), |slot| slot.w(gpui::relative(0.5)))
+                                                    .when(!(terminal_split_horizontal && self.terminal_panes.secondary.is_some()), |slot| slot.w_full())
+                                                    .child(overlay)
+                                            })),
                                     )
                                     .into_any_element()
                             } else {
@@ -15781,6 +15806,7 @@ impl Render for Workbench {
                         active_sidebar_session,
                         cx,
                     ))
+                                                    .children(self.render_mobile_driver_overlay(PaneSlot::Secondary, 12.0, cx))
                     .child(self.render_projects_rail(cx)),
             )
             .child(
@@ -16887,6 +16913,7 @@ fn main() {
                     // Detached windows and normal editing keep native dispatch.
                     let recorder = view.downgrade();
                     let recorder_window = window.window_handle();
+                            terminal_drivers: Default::default(),
                     cx.intercept_keystrokes(move |event, window, cx| {
                         if window.window_handle() != recorder_window {
                             return;

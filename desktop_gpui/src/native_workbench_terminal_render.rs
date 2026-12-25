@@ -52,6 +52,7 @@ impl Workbench {
         let padding_move_target=transcript_target.clone();
         div()
             .id("terminal-secondary-preview")
+            .relative()
             .flex_1()
             .min_h_0()
             .min_w_0()
@@ -230,6 +231,7 @@ impl Workbench {
                 } else {
                     self.render_terminal_transcript(Some(transcript_target), "inner-split-transcript", cx)
                 }))
+            .children(self.render_mobile_driver_overlay(PaneSlot::Secondary, TERMINAL_INNER_SPLIT_HEADER_HEIGHT + 12.0, cx))
             .into_any_element()
         } else {
             div().h(px(0.0)).into_any_element()

@@ -192,6 +192,32 @@ mod tests {
     }
 
     #[test]
+    fn mobile_driver_banner_translates_and_keeps_its_placeholder() {
+        for source in [
+            "{device} is driving this terminal",
+            "A Phone",
+            "Desktop keyboard is paused",
+            "Take Back This Terminal",
+            "Take Back All Terminals",
+            "Take Back",
+            "Phone driving",
+            "Could not take back the terminal. Try again.",
+            "Collapse",
+            "Expand",
+        ] {
+            for locale in [
+                UiLocale::TraditionalChinese,
+                UiLocale::SimplifiedChinese,
+                UiLocale::Japanese,
+            ] {
+                let translated = tr(locale, source);
+                assert_ne!(translated, source, "{source} {}", locale.tag());
+                assert_eq!(translated.contains("{device}"), source.contains("{device}"));
+            }
+        }
+    }
+
+    #[test]
     fn mobile_relay_presence_controls_translate() {
         for source in [
             "Connected Remote Devices",
