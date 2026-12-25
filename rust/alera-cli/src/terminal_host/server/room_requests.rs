@@ -257,8 +257,14 @@ impl ServerActor {
                         .map_err(stored)?,
                 };
                 if let Some(quoted) = quoted {
+                    let mut text = quoted.text;
+                    // Not every event of a worker comes with words.
+                    if let (true, Some(work)) = (text.trim().is_empty(), &quoted.assignment_id) {
+                        let work = self.runtime_store.bot_assignment(work).await;
+                        text = work.map_err(stored)?.map_or(text, |work| work.title);
+                    }
                     value["quote"] = json!({"authorName":quoted.author_name,
-                        "text":quoted.text.chars().take(200).collect::<String>()});
+                        "text":text.chars().take(200).collect::<String>()});
                 }
             }
             found.push(value);

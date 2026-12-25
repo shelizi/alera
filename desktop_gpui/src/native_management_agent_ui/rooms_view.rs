@@ -367,7 +367,10 @@ impl NativeManagementPanel {
             let answered = self.rooms.page.message(message.reply_to.as_deref()?)?;
             Some((answered.author_name.clone(), answered.text.clone()))
         });
-        if let Some((author, text)) = quote {
+        if let Some((mut author, text)) = quote {
+            if author == "You" {
+                author = self.t("You");
+            }
             entry = entry.child(
                 muted()
                     .when(!mine, |line| line.ml(px(20.)))

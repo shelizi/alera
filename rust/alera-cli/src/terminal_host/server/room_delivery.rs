@@ -240,7 +240,7 @@ impl ServerActor {
     }
 
     /// The chat in which the Bot answers, made when it is first needed.
-    async fn room_chat(&mut self, bot: &str) -> Result<String> {
+    async fn room_chat(&mut self, bot: &str, name: &str) -> Result<String> {
         let store = self.runtime_store.clone();
         let known = store
             .room_chats()
@@ -255,7 +255,8 @@ impl ServerActor {
             }
         }
         let chat = uuid::Uuid::new_v4().to_string();
-        self.create_room_chat(bot, &chat, "Group Chat".into())
+        // Its name tells it from the group chat itself in the list.
+        self.create_room_chat(bot, &chat, format!("{name} in Group Chat"))
             .await
             .map_err(|error| anyhow::anyhow!("{error}"))?;
         store.set_room_chat(bot, &chat).await?;
@@ -280,7 +281,7 @@ impl ServerActor {
                 )
                 .await;
         };
-        let chat = match self.room_chat(&bot.id).await {
+        let chat = match self.room_chat(&bot.id, &bot.name).await {
             Ok(chat) => chat,
             Err(error) => {
                 return self

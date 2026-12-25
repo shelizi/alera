@@ -196,6 +196,17 @@ async fn one_chat_covers_everything_and_each_message_knows_its_project() {
     assert_eq!(last["text"], "Looks right to me.");
     assert_eq!(last["projectId"], "project");
     assert_eq!(last["quote"]["text"], "Fixed");
+
+    // Accepting it in the same turn does not hide the report.
+    let accept = json!({"assignmentId":"assignment","evidence":"I read the file"});
+    call(&mut fixture, "acceptAssignment", accept)
+        .await
+        .unwrap();
+    answer(&mut fixture, 4, Some("wake"), "Accepted.").await;
+    let messages = page(&mut fixture).await["messages"].clone();
+    let last = messages.as_array().unwrap().last().unwrap();
+    assert_eq!(last["text"], "Accepted.");
+    assert_eq!(last["quote"]["text"], "Fixed");
 }
 
 #[tokio::test]

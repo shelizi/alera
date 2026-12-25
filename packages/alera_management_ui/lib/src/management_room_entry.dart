@@ -169,7 +169,10 @@ class ManagementRoomEntry extends StatelessWidget {
               border: Border(left: BorderSide(color: colors.outline, width: 2)),
             ),
             child: Text(
-              [author, text].where((part) => part.isNotEmpty).join(': '),
+              [
+                author == 'You' ? managementText(context, author) : author,
+                text,
+              ].where((part) => part.isNotEmpty).join(': '),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: muted,

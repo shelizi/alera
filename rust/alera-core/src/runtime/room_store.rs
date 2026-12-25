@@ -660,10 +660,11 @@ impl RuntimeStore {
                 .bind(to_column(state)?).bind(id).execute(&mut *tx).await?;
         }
         if let Some(answer) = answer {
-            // An answer about a worker quotes what the worker did last.
+            // An answer about a worker quotes what the worker did last. That the
+            // Bot accepted it is not news from the worker.
             let quoted = match (question, &answer.about) {
                 (Some((id, _)), _) => find(&mut tx, id).await?,
-                (None, Some(work)) => sqlx::query("SELECT * FROM roomMessages WHERE assignmentId=? AND event IS NOT NULL ORDER BY sequence DESC LIMIT 1")
+                (None, Some(work)) => sqlx::query("SELECT * FROM roomMessages WHERE assignmentId=? AND event IS NOT NULL AND event<>'accepted' ORDER BY sequence DESC LIMIT 1")
                     .bind(work).fetch_optional(&mut *tx).await?.as_ref().map(message).transpose()?,
                 (None, None) => None,
             };

@@ -53,6 +53,9 @@ class Live:
         return self.host.request("managementAgent." + method, payload)
 
     def start_host(self):
+        # Any other Host rewrites the agent settings of the user.
+        if b"ALERA_TEST_ISOLATED_HOST" not in self.exe.read_bytes():
+            raise SystemExit(f"{self.exe} was built without isolated-host-conformance.")
         self.host = recovery.Host(self.exe, self.runtime, KEPT_ONLY_BY_WORK)
 
     def reconnect(self):
