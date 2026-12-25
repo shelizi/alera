@@ -157,6 +157,7 @@ mod management_session_requests;
 mod management_bot_requests;
 mod management_branch_requests;
 mod management_action_requests;
+mod bot_chat_delivery;
 mod bot_worker_dispatch;
 mod bot_worker_tracking;
 #[cfg(test)]
