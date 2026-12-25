@@ -202,10 +202,15 @@ impl ServerActor {
         self.bot_work(&bot).await.map_err(stored)
     }
 
-    async fn bot_work(&self, bot: &str) -> Result<Value> {
+    pub(super) async fn bot_work(&self, bot: &str) -> Result<Value> {
         let store = &self.runtime_store;
         let mut assignments = store.bot_assignments(bot).await?;
         assignments.truncate(MAX_LISTED);
+        // Apps ask often and do not show it. Fifty long tasks would also come
+        // close to the size limit of a reply.
+        for item in &mut assignments {
+            item.task.clear();
+        }
         let waiting: Vec<_> = store
             .queued_bot_wakes()
             .await?

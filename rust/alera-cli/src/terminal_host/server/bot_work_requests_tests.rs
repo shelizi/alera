@@ -148,6 +148,11 @@ async fn a_bot_reads_and_accepts_only_its_own_work() {
     let store = &fixture.actor.runtime_store;
     let accepted = store.bot_assignment(&own).await.unwrap().unwrap();
     assert_eq!(accepted.accepted_by, Some(BotAssignmentAccepter::Bot));
+    // The apps get everything they show, but not the whole task each time.
+    let shown = fixture.actor.bot_work(&bot).await.unwrap();
+    assert_eq!(shown["assignments"][0]["report"], "All green");
+    assert_eq!(shown["assignments"][0]["task"], "");
+    assert!(!accepted.task.is_empty());
 }
 
 #[tokio::test]

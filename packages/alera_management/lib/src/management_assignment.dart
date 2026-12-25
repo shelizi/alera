@@ -30,7 +30,6 @@ class ManagementAssignment {
     required this.projectId,
     required this.workspaceId,
     required this.workspaceInstanceId,
-    this.task = '',
     this.workspaceName = '',
     this.profileName = '',
     this.agentType = '',
@@ -62,7 +61,6 @@ class ManagementAssignment {
       projectId: text('projectId'),
       workspaceId: text('workspaceId'),
       workspaceInstanceId: text('workspaceInstanceId'),
-      task: text('task'),
       workspaceName: text('workspaceName'),
       profileName: text('profileName'),
       agentType: text('agentType'),
@@ -84,7 +82,6 @@ class ManagementAssignment {
   final String projectId;
   final String workspaceId;
   final String workspaceInstanceId;
-  final String task;
   final String workspaceName;
   final String profileName;
   final String agentType;
