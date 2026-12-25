@@ -179,6 +179,9 @@ impl Workbench {
                         ),
                     ));
             }
+            for agents in sidebar_agents_by_workspace.values_mut() {
+                self.sort_sidebar_agents(agents);
+            }
         }
 
         div()

@@ -4,6 +4,7 @@ import 'package:alera/src/features/workbench/application/workbench_listing.dart'
 import 'package:alera/src/features/workbench/application/workbench_state.dart';
 import 'package:alera/src/features/workbench/application/workspace_agent_run_groups.dart';
 import 'package:alera/src/features/workbench/application/workspace_agent_status_projection.dart';
+import 'package:alera/src/features/workbench/domain/workbench_layout.dart';
 import 'package:alera/src/features/workbench/domain/workbench_view_prefs.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
@@ -163,6 +164,62 @@ void main() {
         betaNext.agentRunGroups.map((group) => group.kind),
         betaFirst.agentRunGroups.map((group) => group.kind),
       );
+    });
+
+    test('agent runs follow the tab strip across panes and pinned tabs', () {
+      final tabs = <WorkspaceTabRecord>[
+        for (final id in <String>['a', 'b', 'c', 'd', 'new'])
+          _tab(id, alpha.id).copyWith(
+            payload: <String, Object?>{
+              if (id == 'b') workspaceTabPinnedPayloadKey: true,
+            },
+          ),
+      ];
+      final model = state().copyWith(
+        tabsByWorkspace: <String, List<WorkspaceTabRecord>>{alpha.id: tabs},
+        layoutByWorkspace: <String, WorkbenchLayout>{
+          alpha.id: WorkbenchLayout(
+            workspaceId: alpha.id,
+            root: .split(
+              axis: .horizontal,
+              first: .leaf('left'),
+              second: .leaf('right'),
+              ratio: 0.5,
+            ),
+            groups: <String, WorkbenchPaneGroup>{
+              'right': WorkbenchPaneGroup(
+                id: 'right',
+                tabIds: const <String>['a'],
+                activeTabId: 'a',
+              ),
+              'left': WorkbenchPaneGroup(
+                id: 'left',
+                tabIds: const <String>['d', 'b', 'c'],
+                activeTabId: 'd',
+              ),
+            },
+            activeGroupId: 'left',
+          ),
+        },
+      );
+      final row =
+          buildSidebarRows(
+            model,
+            agentStatuses: <String, AgentStatusEntry>{
+              for (final tab in tabs)
+                tab.terminalSessionId: _status(tab, .working),
+            },
+          ).whereType<WorkbenchWorkspaceRow>().firstWhere(
+            (row) => row.workspace.id == alpha.id,
+          );
+
+      expect(row.agentRuns.map((run) => run.tab.id), <String>[
+        'b',
+        'd',
+        'c',
+        'a',
+        'new',
+      ]);
     });
 
     test('project header row sums agent counts across its workspaces', () {

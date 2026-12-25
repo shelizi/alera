@@ -5,6 +5,33 @@
 //! Closing a preview never becomes a Runtime Host PTY termination request.
 
 use crate::terminal::{AgentActivityState, TerminalSession, TerminalTabContextTarget};
+use crate::workbench_layout_store::SavedWorkbenchHostTab;
+
+/// Permute only the slots held by `saved` Host tabs; tabs opened since the save
+/// and every other kind keep their place.
+pub(crate) fn reorder_hosts<'a, T: Clone>(
+    tabs: &mut [T],
+    identity: impl Fn(&T) -> &WorkbenchTabIdentity,
+    saved: impl IntoIterator<Item = &'a SavedWorkbenchHostTab>,
+) {
+    let mut slots = Vec::new();
+    for host in saved {
+        let slot = tabs.iter().position(|tab| {
+            matches!(identity(tab), WorkbenchTabIdentity::Host(target)
+                if target.handle == host.handle
+                    && target.workspace_id() == host.workspace_id
+                    && target.tab_id() == host.tab_id)
+        });
+        if let Some(slot) = slot.filter(|slot| !slots.contains(slot)) {
+            slots.push(slot);
+        }
+    }
+    let ordered: Vec<T> = slots.iter().map(|slot| tabs[*slot].clone()).collect();
+    slots.sort_unstable();
+    for (slot, tab) in slots.into_iter().zip(ordered) {
+        tabs[slot] = tab;
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorkbenchTabIdentity {
@@ -325,6 +352,14 @@ impl WorkbenchTabs {
 
     /// A stale drag source or target is ignored, never redirected to a tab
     /// which happens to occupy the same index after a close/reopen.
+    /// Put open Host tabs back into a saved order without moving any other kind.
+    pub fn restore_host_order<'a>(
+        &mut self,
+        saved: impl IntoIterator<Item = &'a SavedWorkbenchHostTab>,
+    ) {
+        reorder_hosts(&mut self.tabs, |tab| &tab.identity, saved);
+    }
+
     /// Move a tab into the target's slot (the same drop semantics as the
     /// existing native Editor/Terminal strips).
     pub fn move_to(
@@ -549,6 +584,25 @@ mod tests {
         assert!(tabs.set_pinned(&first.identity, true));
         tabs.reconcile(8, vec![first.clone()], None);
         assert!(!tabs.is_pinned(&first.identity));
+    }
+
+    #[test]
+    fn saved_host_order_returns_without_moving_editors_or_newer_terminals() {
+        let (a, _) = host("a", true);
+        let (b, _) = host("b", true);
+        let (new, _) = host("new", true);
+        let editor = editor(1, 1);
+        let saved = |tab: &WorkbenchTab| match &tab.identity {
+            WorkbenchTabIdentity::Host(target) => {
+                SavedWorkbenchHostTab::new(target.handle.clone(), target.workspace_id(), target.tab_id())
+            }
+            _ => unreachable!(),
+        };
+        let mut tabs = WorkbenchTabs::for_workspace(1);
+        tabs.reconcile(1, vec![a.clone(), editor.clone(), b.clone(), new.clone()], None);
+        let gone = SavedWorkbenchHostTab::new("gone", "ws", "gone");
+        tabs.restore_host_order(&[saved(&b), gone, saved(&a)]);
+        assert_eq!(tabs.entries(), [b, editor, a, new]);
     }
 
     #[test]

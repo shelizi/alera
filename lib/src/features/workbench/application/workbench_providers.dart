@@ -134,6 +134,7 @@ List<WorkbenchSidebarRow> workbenchSidebarRows(Ref ref) {
     workbenchControllerProvider.select(
       (state) => (
         activeWorkspaceId: state.activeWorkspaceId,
+        layoutByWorkspace: state.layoutByWorkspace,
         sections: state.sections,
         projects: state.projects,
         searchQuery: state.searchQuery,
@@ -150,6 +151,7 @@ List<WorkbenchSidebarRow> workbenchSidebarRows(Ref ref) {
       projects: state.projects,
       workspacesByProject: state.workspacesByProject,
       tabsByWorkspace: state.tabsByWorkspace,
+      layoutByWorkspace: state.layoutByWorkspace,
       viewPrefs: state.viewPrefs,
       searchQuery: state.searchQuery,
     ),
