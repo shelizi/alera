@@ -57,6 +57,7 @@ class Rooms {
         'chats': [
           {'projectId': 'app', 'botId': bot, 'chatId': id},
         ],
+        if (request['projectId'] != null && before == null) 'start': start,
         'assignments': [
           {
             'id': worker,
@@ -76,6 +77,16 @@ class Rooms {
       posted.add(request);
       if (refuse) throw StateError('gone');
       say(request['text'] as String, id: request['messageId'] as String);
+      return {'message': messages.last};
+    };
+    host.answers['startRoomWorker'] = (request) {
+      started.add(request);
+      if (refuse) throw StateError('busy');
+      say(request['text'] as String, id: request['messageId'] as String);
+      return {'message': messages.last};
+    };
+    host.answers['sendRoomMessageNow'] = (request) {
+      interrupted.add(request);
       return {'message': messages.last};
     };
     host.answers['markRoomRead'] = (request) {
@@ -99,6 +110,11 @@ class Rooms {
   final changes = StreamController<String?>.broadcast();
   final messages = <ManagementJson>[];
   final posted = <ManagementJson>[];
+  final started = <ManagementJson>[];
+  final interrupted = <ManagementJson>[];
+
+  /// What can start here. An older Host does not say.
+  ManagementJson? start;
   int page = 60;
   int unread = 2;
   String state = 'reported';
@@ -295,6 +311,89 @@ void main() {
       await settle(tester);
     }
     expect(find.text('Newest'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('a new Agent starts only in a chosen free worktree', (
+    tester,
+  ) async {
+    final rooms = Rooms()
+      ..start = {
+        'agents': [
+          {'id': 'claude', 'name': 'Claude', 'agentType': 'claude'},
+        ],
+        'workspaces': [
+          {'id': 'main', 'name': 'main', 'busy': true},
+          {'id': 'fix', 'name': 'fix', 'busy': false},
+          {'id': 'docs', 'name': 'docs', 'busy': false},
+        ],
+      };
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+    await tester.tap(find.text('APP'));
+    await settle(tester);
+    await tester.enterText(input, 'Write the guide @cla');
+    await settle(tester);
+    expect(find.text('Start a New Agent'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(find.text('New: Claude'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(rooms.started, isEmpty);
+
+    await tester.tap(find.byKey(const Key('management-room-start-in')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('main').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('docs').last);
+    await tester.pumpAndSettle();
+    rooms.refuse = true;
+    final send = find.byKey(const Key('management-room-send'));
+    await tester.tap(send);
+    await settle(tester);
+    expect(find.textContaining('could not start'), findsOneWidget);
+    rooms.refuse = false;
+    await tester.tap(send);
+    await settle(tester);
+    expect(rooms.started, hasLength(2));
+    // The same request, so the Host starts one Agent.
+    expect(rooms.started[0], rooms.started[1]);
+    expect(rooms.started[1]['workspaceId'], 'docs');
+    expect(rooms.started[1]['profileId'], 'claude');
+    expect(rooms.started[1]['text'], 'Write the guide');
+    expect(rooms.posted, isEmpty);
+    expect(find.text('New: Claude'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a waiting message can go to a busy worker now', (tester) async {
+    final rooms = Rooms();
+    for (final kind in ['bot', 'assignment']) {
+      rooms.say(
+        'For a $kind',
+        more: {
+          'author': 'user',
+          'authorName': 'You',
+          'delivery': 'queued',
+          'target': {
+            'kind': kind,
+            'id': kind == 'bot' ? bot : worker,
+            'name': 'Someone',
+          },
+        },
+      );
+    }
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+    await tester.tap(find.text('APP'));
+    await settle(tester);
+    expect(find.text('Cancel'), findsNWidgets(2));
+    await tester.tap(find.text('Send Now'));
+    await settle(tester);
+    expect(rooms.interrupted, [
+      {'messageId': 'message-2'},
+    ]);
     await close(tester);
   });
 

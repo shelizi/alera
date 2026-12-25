@@ -21,6 +21,10 @@ enum ManagementRoomDelivery {
 /// Who gets a message: a Bot, or the worker of an assignment.
 typedef ManagementRoomTarget = ({bool bot, String id, String name});
 
+/// An Agent that can start, or a worktree to start it in.
+typedef ManagementRoomStartAgent = ({String id, String name});
+typedef ManagementRoomStartWorktree = ({String id, String name, bool busy});
+
 /// One entry in the group chat of a project.
 class ManagementRoomMessage {
   const ManagementRoomMessage({
@@ -148,10 +152,13 @@ class ManagementRoomPage {
     this.workers = const [],
     this.reachable = const {},
     this.chats = const {},
+    this.agents = const [],
+    this.worktrees = const [],
   });
 
   factory ManagementRoomPage.fromJson(ManagementJson json) {
     final work = managementItems(json['assignments']);
+    final start = json['start'];
     return ManagementRoomPage(
       messages: [
         for (final item in managementItems(json['messages']))
@@ -168,6 +175,20 @@ class ManagementRoomPage {
           (item['projectId'] as String, item['botId'] as String):
               item['chatId'] as String,
       },
+      agents: [
+        if (start is Map)
+          for (final item in managementItems(start['agents']))
+            (id: item['id'] as String, name: item['name'] as String? ?? ''),
+      ],
+      worktrees: [
+        if (start is Map)
+          for (final item in managementItems(start['workspaces']))
+            (
+              id: item['id'] as String,
+              name: item['name'] as String? ?? '',
+              busy: item['busy'] == true,
+            ),
+      ],
     );
   }
 
@@ -184,6 +205,11 @@ class ManagementRoomPage {
 
   /// The chat in which a Bot answers a group, by project and Bot.
   final Map<(String, String), String> chats;
+
+  /// Agents that can start in this group, and where. Only with the newest
+  /// messages of one group, and never from an older Host.
+  final List<ManagementRoomStartAgent> agents;
+  final List<ManagementRoomStartWorktree> worktrees;
 }
 
 extension ManagementRoomRequests on ManagementAgentClient {
@@ -223,6 +249,24 @@ extension ManagementRoomRequests on ManagementAgentClient {
       'target': {'kind': target.bot ? 'bot' : 'assignment', 'id': target.id},
   });
 
+  /// Starts an Agent with [text] as its task. The same [id] starts it once.
+  Future<void> startRoomWorker({
+    required String id,
+    required String projectId,
+    required String workspaceId,
+    required String profileId,
+    required String text,
+  }) => request('startRoomWorker', {
+    'messageId': id,
+    'projectId': projectId,
+    'workspaceId': workspaceId,
+    'profileId': profileId,
+    'text': text,
+  }, const Duration(seconds: 60));
+
+  /// Interrupts the worker that a queued message waits for.
+  Future<void> sendRoomMessageNow(String id) =>
+      request('sendRoomMessageNow', {'messageId': id});
   Future<void> cancelRoomMessage(String id) =>
       request('cancelRoomMessage', {'messageId': id});
   Future<void> retryRoomMessage(String id) =>

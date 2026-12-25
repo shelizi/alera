@@ -248,6 +248,7 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
             "terminalClaims" => ("resources.nativeTerminalClaims".to_owned(), 3_000),
             "localConfigurationBackup" => ("desktopSettings.nativeLocalBackup".to_owned(), 3_000),
             "actionDecision" => (format!("managementAgent.{method}"), 180_000),
+            "startRoomWorker" => (format!("managementAgent.{method}"), 60_000),
             _ => (format!("managementAgent.{method}"), 15_000),
         };
         match client.request_value_with_deadline(&request_type, payload, deadline).await

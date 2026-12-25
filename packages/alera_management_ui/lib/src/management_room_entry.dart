@@ -9,6 +9,7 @@ import 'management_transcript_line.dart';
 /// What a person can do with an entry. Anything left out is hidden.
 typedef ManagementRoomEntryActions = ({
   VoidCallback? reply,
+  VoidCallback? sendNow,
   VoidCallback? cancel,
   VoidCallback? retry,
   VoidCallback? openChat,
@@ -67,6 +68,7 @@ class ManagementRoomEntry extends StatelessWidget {
       ('Accept', actions.accept),
       ('Stop', actions.stop),
       ('Reply', actions.reply),
+      ('Send Now', actions.sendNow),
       ('Cancel', actions.cancel),
       ('Retry', actions.retry),
     ].where((button) => button.$2 != null);

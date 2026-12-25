@@ -1,5 +1,5 @@
 //! What the dock knows about the group chats, and what it asks the Host.
-use super::{center_tabs::BotChatEvent, chat_completion::*, *};
+use super::{center_tabs::BotChatEvent, chat_completion::CompletionChoice, *};
 use alera_gpui_desktop::{
     management_bot_tabs::room_tab,
     management_rooms::{changed_rows, read_rooms, Room, RoomDraft, RoomPage, RoomTarget},
@@ -11,6 +11,7 @@ const LIST_INTERVAL: Duration = Duration::from_secs(4);
 const UNSUPPORTED_RETRY: Duration = Duration::from_secs(60);
 const NOT_LOADED: &str = "The group could not be loaded. Try again.";
 pub(super) const NOT_SENT: &str = "The message could not be sent. The recipient may be gone.";
+const NOT_STARTED: &str = "The Agent could not start. The worktree may be in use.";
 
 pub(super) struct NativeRooms {
     pub list: Vec<Room>,
@@ -22,6 +23,9 @@ pub(super) struct NativeRooms {
     pub loaded: bool,
     pub drafts: HashMap<String, Entity<QuickOpenInput>>,
     pub target: Option<RoomTarget>,
+    /// The recipient is an Agent profile that starts with this message.
+    pub starts: bool,
+    pub start_in: Option<String>,
     /// The answered message and how it begins.
     pub reply: Option<(String, String)>,
     pub error: Option<&'static str>,
@@ -50,6 +54,8 @@ impl Default for NativeRooms {
             loaded: false,
             drafts: HashMap::new(),
             target: None,
+            starts: false,
+            start_in: None,
             reply: None,
             error: None,
             busy: false,
@@ -134,8 +140,7 @@ impl NativeManagementPanel {
         }
         self.rooms.open = id;
         self.rooms.worktree = None;
-        self.rooms.target = None;
-        self.rooms.reply = None;
+        self.clear_recipient();
         self.rooms.error = None;
         self.restart_room(cx);
     }
@@ -423,7 +428,8 @@ impl NativeManagementPanel {
             return;
         };
         let text = draft.read(cx).query().trim().to_owned();
-        if text.is_empty() || self.rooms.busy || draft.read(cx).composing() {
+        if text.is_empty() || self.rooms.busy || draft.read(cx).composing() || self.needs_worktree()
+        {
             return;
         }
         let message = RoomDraft {
@@ -433,14 +439,19 @@ impl NativeManagementPanel {
             text,
             reply_to: self.rooms.reply.as_ref().map(|(id, _)| id.clone()),
             target: self.rooms.target.clone(),
+            start_in: self.rooms.start_in.clone().filter(|_| self.rooms.starts),
         }
         .repeats(self.rooms.unsent.as_ref());
-        let request = message.request();
+        let (method, request) = (message.method(), message.request());
+        let failure = match message.start_in {
+            Some(_) => NOT_STARTED,
+            None => NOT_SENT,
+        };
         self.rooms.unsent = Some(message.clone());
         self.change_room(
-            "postRoomMessage",
+            method,
             request,
-            NOT_SENT,
+            failure,
             move |panel, sent, cx| {
                 if !sent {
                     return;
@@ -451,8 +462,7 @@ impl NativeManagementPanel {
                     draft.update(cx, |input, cx| input.set_query("", cx));
                 }
                 if panel.rooms.open.as_ref() == Some(&room) {
-                    panel.rooms.target = None;
-                    panel.rooms.reply = None;
+                    panel.clear_recipient();
                     panel.rooms.rows.set_follow_mode(gpui::FollowMode::Tail);
                 }
             },
@@ -464,105 +474,5 @@ impl NativeManagementPanel {
     pub(super) fn room_bots(&self) -> impl Iterator<Item = (&str, &str)> {
         let active = self.bots.profiles.iter().filter(|bot| !bot.archived);
         active.map(|bot| (bot.id.as_str(), bot.name.as_str()))
-    }
-
-    /// Everyone who can be written to in this room, with what tells them apart.
-    fn room_targets(&self) -> Vec<(RoomTarget, String)> {
-        let page = &self.rooms.page;
-        let bots = self.room_bots().map(|(id, name)| {
-            let target = RoomTarget {
-                bot: true,
-                id: id.to_owned(),
-                name: name.to_owned(),
-            };
-            (target, "Bot".to_owned())
-        });
-        let workers = page.reachable.iter().filter_map(|id| {
-            let worker = page.workers.get(id)?;
-            let target = RoomTarget {
-                bot: false,
-                id: id.clone(),
-                name: worker.profile_name.clone(),
-            };
-            let detail = format!("{} · {}", worker.title, worker.workspace_name);
-            Some((target, detail))
-        });
-        bots.chain(workers).collect()
-    }
-
-    /// What fits after the `@` before the caret.
-    pub(super) fn room_completion(
-        &self,
-        cx: &gpui::App,
-    ) -> Option<(String, Vec<(RoomTarget, String)>, usize)> {
-        let input = self.room_draft()?.read(cx);
-        let Trigger::File(name) = trigger(input.query(), input.caret(cx)?)? else {
-            return None;
-        };
-        let wanted = name.to_lowercase();
-        let items = self
-            .room_targets()
-            .into_iter()
-            .filter(|(target, detail)| {
-                target.name.to_lowercase().contains(&wanted)
-                    || detail.to_lowercase().contains(&wanted)
-            })
-            .collect::<Vec<_>>();
-        let query = format!("@{name}");
-        let choice = &self.rooms.choice;
-        let same = choice.query == query;
-        if items.is_empty() || same && choice.dismissed {
-            return None;
-        }
-        let selected = if same { choice.index } else { 0 };
-        let last = items.len() - 1;
-        Some((query, items, selected.min(last)))
-    }
-
-    /// Whether the key belonged to the list.
-    pub(super) fn step_room_completion(
-        &mut self,
-        step: Option<bool>,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some((query, items, selected)) = self.room_completion(cx) else {
-            return false;
-        };
-        let count = items.len();
-        self.rooms.choice = CompletionChoice {
-            query,
-            index: match step {
-                Some(true) => (selected + 1) % count,
-                Some(false) => (selected + count - 1) % count,
-                None => 0,
-            },
-            dismissed: step.is_none(),
-        };
-        cx.notify();
-        true
-    }
-
-    pub(super) fn accept_room_completion(
-        &mut self,
-        index: Option<usize>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some((query, items, selected)) = self.room_completion(cx) else {
-            return false;
-        };
-        if let (Some((target, _)), Some(draft)) = (
-            items.into_iter().nth(index.unwrap_or(selected)),
-            self.room_draft().cloned(),
-        ) {
-            // The recipient is shown beside the text, not inside it.
-            draft.update(cx, |input, cx| {
-                input.replace_before_caret(query.len(), "", window, cx)
-            });
-            self.rooms.target = Some(target);
-            self.rooms.reply = None;
-        }
-        cx.notify();
-        true
     }
 }

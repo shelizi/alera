@@ -26,6 +26,9 @@ fn page(state: &str) -> RoomPage {
     RoomPage::read(&json!({"hasMore":false,"chats":[],
         "assignments":[{"id":"a","title":"Fix the login","state":state,"workspaceId":"w",
             "workspaceName":"main","profileName":"Codex","tabId":"t","canBeTold":true}],
+        "start":{"agents":[{"id":"c","name":"Claude"}],"workspaces":[
+            {"id":"w","name":"main","busy":true},{"id":"x","name":"fix","busy":false},
+            {"id":"y","name":"docs","busy":false}]},
         "messages":[
             entry(1, json!({"author":"user","authorName":"You","text":"Please fix the login.",
                 "target":{"kind":"bot","id":BOT,"name":"Scout"},"delivery":"answered"})),
@@ -108,14 +111,48 @@ fn check_step(
             check(panel.rooms.error.is_some(), "the failure is not shown");
             check(panel.rooms.target.is_some(), "the recipient was lost");
             check(
-                draft.unwrap().read(cx).query().trim() == "go",
+                draft.as_ref().unwrap().read(cx).query().trim() == "go",
                 "the text was lost",
             );
             panel.show_page(page("accepted"));
             panel.expanded = false;
+            panel.rooms.error = None;
+            draft
+                .unwrap()
+                .update(cx, |input, cx| input.set_query("", cx));
             cx.notify();
         }),
-        6 => page_view.update(cx, |panel, cx| {
+        6 => {
+            for key in ["g", "o", "space", "@", "c", "l", "a"] {
+                window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+            }
+        }
+        7 => {
+            window.dispatch_keystroke(gpui::Keystroke::parse("enter").unwrap(), cx);
+            let panel = page_view.read(cx);
+            check(panel.rooms.starts, "the new Agent was not chosen");
+            check(panel.needs_worktree(), "a worktree was picked silently");
+            window.dispatch_keystroke(gpui::Keystroke::parse("enter").unwrap(), cx);
+            check(
+                !page_view.read(cx).rooms.busy,
+                "an Agent started without a worktree",
+            );
+        }
+        8 => page_view.update(cx, |panel, cx| {
+            panel.rooms.start_in = Some("w".into());
+            check(panel.needs_worktree(), "a busy worktree was taken");
+            panel.rooms.start_in = Some("y".into());
+            panel.send_room_message(cx);
+            check(panel.rooms.busy, "the Agent was not asked to start");
+        }),
+        9 => page_view.update(cx, |panel, cx| {
+            check(panel.rooms.error.is_some(), "the failed start is not shown");
+            check(panel.rooms.starts, "the choice was lost");
+            check(panel.room_name("p").is_some(), "the group is gone");
+            panel.clear_recipient();
+            cx.notify();
+        }),
+        10 => page_view.update(cx, |panel, cx| {
             check(panel.in_room(), "the room closed by itself");
             // The same room as a page of the main work area.
             panel.center = true;
@@ -141,5 +178,5 @@ fn check_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_chat_hidden_window() {
-    run_steps("rooms", 8, view("ready"), transcript(), check_step);
+    run_steps("rooms", 12, view("ready"), transcript(), check_step);
 }

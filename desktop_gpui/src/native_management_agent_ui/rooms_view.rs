@@ -15,6 +15,7 @@ const NOT_ACCEPTED: &str = "The result could not be accepted. Its state may have
 const NOT_STOPPED: &str = "The worker could not be stopped. Open its Terminal to check it.";
 const NOT_CHANGED: &str = "The Bot could not be changed. Try again.";
 const ON_ITS_WAY: &str = "The message is already on its way.";
+const NOT_INTERRUPTED: &str = "The worker could not be interrupted. Its state may have changed.";
 
 fn first_line(text: &str) -> String {
     text.trim().lines().next().unwrap_or_default().to_owned()
@@ -528,8 +529,22 @@ impl NativeManagementPanel {
         }
         let own = json!({"messageId":message.id});
         match message.delivery.as_deref() {
-            Some("queued") => change("Cancel", "cancelRoomMessage", own, ON_ITS_WAY, cx),
-            Some("failed") => change("Retry", "retryRoomMessage", own, NOT_SENT, cx),
+            Some("queued") => {
+                if message.target.as_ref().is_some_and(|target| !target.bot) {
+                    let own = own.clone();
+                    change("Send Now", "sendRoomMessageNow", own, NOT_INTERRUPTED, cx);
+                }
+                change("Cancel", "cancelRoomMessage", own, ON_ITS_WAY, cx);
+            }
+            // A worker that never started cannot get it later either.
+            Some("failed")
+                if message
+                    .target
+                    .as_ref()
+                    .is_none_or(|target| target.bot || page.reachable.contains(&target.id)) =>
+            {
+                change("Retry", "retryRoomMessage", own, NOT_SENT, cx)
+            }
             _ => {}
         }
         let reachable = worker.is_some_and(|item| page.reachable.contains(&item.id));
@@ -540,6 +555,7 @@ impl NativeManagementPanel {
             let reply = (message.id.clone(), first_line(&message.text));
             buttons.push(
                 button("Reply").on_click(cx.listener(move |panel, _, window, cx| {
+                    panel.clear_recipient();
                     panel.rooms.target = Some(target.clone());
                     panel.rooms.reply = Some(reply.clone());
                     if let Some(draft) = panel.room_draft() {
@@ -557,7 +573,7 @@ impl NativeManagementPanel {
         let rows = items
             .into_iter()
             .enumerate()
-            .map(|(index, (target, detail))| {
+            .map(|(index, offer)| {
                 div()
                     .id(gpui::SharedString::from(format!("room-mention-{index}")))
                     .flex()
@@ -574,7 +590,7 @@ impl NativeManagementPanel {
                             .flex_shrink_0()
                             .max_w(px(180.))
                             .truncate()
-                            .child(target.name),
+                            .child(offer.target.name),
                     )
                     .child(
                         div()
@@ -583,7 +599,7 @@ impl NativeManagementPanel {
                             .truncate()
                             .text_xs()
                             .text_color(rgb(MUTED))
-                            .child(detail),
+                            .child(offer.detail),
                     )
                     // The caret has to stay where it is.
                     .on_mouse_down(
@@ -625,10 +641,18 @@ impl NativeManagementPanel {
             .map(|target| target.name.as_str());
         let chosen = target.is_some() || self.rooms.reply.is_some();
         let (to, tint) = match target.or(lead) {
-            Some(name) => (self.tf("To: {name}", &[("name", name)]), TEXT),
+            Some(name) => {
+                let label = if self.rooms.starts {
+                    "New: {name}"
+                } else {
+                    "To: {name}"
+                };
+                (self.tf(label, &[("name", name)]), TEXT)
+            }
             None => (self.t("Note: nobody is asked to act"), MUTED),
         };
-        let enabled = !self.rooms.busy && !draft.read(cx).query().trim().is_empty();
+        let enabled =
+            !self.rooms.busy && !self.needs_worktree() && !draft.read(cx).query().trim().is_empty();
         let field = draft.clone();
         let shell = div()
             .on_key_down(
@@ -668,8 +692,7 @@ impl NativeManagementPanel {
                 let open = panel.step_room_completion(None, cx);
                 if open || panel.rooms.target.is_some() || panel.rooms.reply.is_some() {
                     if !open {
-                        panel.rooms.target = None;
-                        panel.rooms.reply = None;
+                        panel.clear_recipient();
                         cx.notify();
                     }
                     cx.stop_propagation();
@@ -709,6 +732,7 @@ impl NativeManagementPanel {
                             .text_color(rgb(tint))
                             .child(to),
                     )
+                    .children(self.start_worktree_choice(cx))
                     .when(chosen, |row| {
                         row.child(
                             icon_button(
@@ -719,8 +743,7 @@ impl NativeManagementPanel {
                             )
                             .on_click(cx.listener(
                                 |panel, _, _, cx| {
-                                    panel.rooms.target = None;
-                                    panel.rooms.reply = None;
+                                    panel.clear_recipient();
                                     cx.notify();
                                 },
                             )),

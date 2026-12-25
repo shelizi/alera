@@ -31,6 +31,8 @@ class ManagementRoomsController extends ChangeNotifier {
   Map<String, ManagementAssignment> _workers = const {};
   Set<String> _reachable = const {};
   Map<(String, String), String> _chats = const {};
+  List<ManagementRoomStartAgent> _agents = const [];
+  List<ManagementRoomStartWorktree> _startWorktrees = const [];
   bool _hasMore = false;
   bool _loadingOlder = false;
   bool _loaded = false;
@@ -44,7 +46,8 @@ class ManagementRoomsController extends ChangeNotifier {
 
   /// A message whose request failed keeps its ID, so sending it again cannot
   /// store it twice.
-  ({String id, String text, String? target, String? replyTo})? _unsent;
+  ({String id, String text, String? target, String? replyTo, String? startIn})?
+  _unsent;
 
   /// False for a Host without groups.
   bool get supported => _supported;
@@ -85,6 +88,11 @@ class ManagementRoomsController extends ChangeNotifier {
         (bot: false, id: worker.id, name: worker.profileName),
   ];
 
+  /// Agents that can start here, and the worktrees for them.
+  List<ManagementRoomStartAgent> get agents =>
+      _startWorktrees.isEmpty ? const [] : _agents;
+  List<ManagementRoomStartWorktree> get startWorktrees => _startWorktrees;
+
   void open(String? room) {
     if (room == _room) return;
     _room = room;
@@ -104,6 +112,8 @@ class ManagementRoomsController extends ChangeNotifier {
     _workers = const {};
     _reachable = const {};
     _chats = const {};
+    _agents = const [];
+    _startWorktrees = const [];
     _hasMore = _loaded = _loadingOlder = false;
     _error = null;
     _notify();
@@ -169,6 +179,8 @@ class ManagementRoomsController extends ChangeNotifier {
           };
           _reachable = page.reachable;
           _chats = page.chats;
+          _agents = page.agents;
+          _startWorktrees = page.worktrees;
           if (!_loaded) _error = null;
           _loaded = true;
         } catch (_) {
@@ -219,36 +231,66 @@ class ManagementRoomsController extends ChangeNotifier {
     );
   }
 
+  /// With [startIn], a new Agent of the profile [target] starts in that
+  /// worktree and gets the text as its task.
   Future<bool> post(
     String text, {
     ManagementRoomTarget? target,
     String? replyTo,
+    String? startIn,
   }) {
     final known = _unsent;
     final id =
         known != null &&
             known.text == text &&
             known.target == target?.id &&
-            known.replyTo == replyTo
+            known.replyTo == replyTo &&
+            known.startIn == startIn
         ? known.id
         : const Uuid().v4();
-    _unsent = (id: id, text: text, target: target?.id, replyTo: replyTo);
-    return _act(() async {
-      await client.postRoomMessage(
-        id: id,
-        projectId: _room!,
-        workspaceId: _worktree,
-        text: text,
-        target: target,
-        replyTo: replyTo,
-      );
-      _unsent = null;
-    }, 'The message could not be sent. The recipient may be gone.');
+    _unsent = (
+      id: id,
+      text: text,
+      target: target?.id,
+      replyTo: replyTo,
+      startIn: startIn,
+    );
+    return _act(
+      () async {
+        if (startIn != null) {
+          await client.startRoomWorker(
+            id: id,
+            projectId: _room!,
+            workspaceId: startIn,
+            profileId: target!.id,
+            text: text,
+          );
+          _unsent = null;
+          return;
+        }
+        await client.postRoomMessage(
+          id: id,
+          projectId: _room!,
+          workspaceId: _worktree,
+          text: text,
+          target: target,
+          replyTo: replyTo,
+        );
+        _unsent = null;
+      },
+      startIn == null
+          ? 'The message could not be sent. The recipient may be gone.'
+          : 'The Agent could not start. The worktree may be in use.',
+    );
   }
 
   Future<bool> cancel(ManagementRoomMessage message) => _act(
     () => client.cancelRoomMessage(message.id),
     'The message is already on its way.',
+  );
+  Future<bool> sendNow(ManagementRoomMessage message) => _act(
+    () => client.sendRoomMessageNow(message.id),
+    'The worker could not be interrupted. Its state may have changed.',
   );
   Future<bool> retry(ManagementRoomMessage message) => _act(
     () => client.retryRoomMessage(message.id),

@@ -10,6 +10,9 @@ import 'management_rooms_controller.dart';
 import 'management_suggestions.dart';
 import 'management_transcript_line.dart';
 
+/// Someone to write to. A new Agent has the ID of its profile.
+typedef _Offer = ({ManagementRoomTarget target, bool starts});
+
 /// The group chat of a project, or everything that happens in all of them.
 class ManagementRoomView extends StatefulWidget {
   const ManagementRoomView({
@@ -48,8 +51,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   final _scroll = ScrollController();
   String? _room;
   ManagementRoomTarget? _target;
+
+  /// The recipient is an Agent that starts with this message.
+  bool _starts = false;
+  String? _startIn;
   ManagementRoomMessage? _replyTo;
-  List<ManagementRoomTarget> _offered = const [];
+  List<_Offer> _offered = const [];
   int _selected = 0;
   bool _dismissed = false;
   bool _sending = false;
@@ -86,8 +93,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
 
   void _enter() {
     final id = _room = _rooms.roomId;
-    _target = null;
-    _replyTo = null;
+    _clearRecipient();
     _workerGone = false;
     final text = widget.drafts[id] ?? '';
     _draft.value = TextEditingValue(
@@ -98,6 +104,18 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     if (!widget.touch && widget.canControl) _focus.requestFocus();
     _markRead();
   }
+
+  void _clearRecipient() {
+    _target = null;
+    _replyTo = null;
+    _starts = false;
+    _startIn = null;
+  }
+
+  /// Another worker may have taken the chosen worktree in the meantime.
+  ManagementRoomStartWorktree? get _startWorktree => _rooms.startWorktrees
+      .where((worktree) => worktree.id == _startIn && !worktree.busy)
+      .firstOrNull;
 
   void _changed() {
     if (!mounted) return;
@@ -126,23 +144,32 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
 
   void _offer() {
     final place = managementCompletion(_draft.value);
-    final before = _offered.elementAtOrNull(_selected)?.id;
+    final before = _offered.elementAtOrNull(_selected)?.target.id;
     if (_dismissed || place == null || place.command) {
       _offered = const [];
     } else {
       final query = place.query.toLowerCase();
       _offered = [
-        for (final target in _rooms.targets)
-          if (target.name.toLowerCase().contains(query) ||
-              _detail(target).toLowerCase().contains(query))
-            target,
+        for (final offer in <_Offer>[
+          for (final target in _rooms.targets) (target: target, starts: false),
+          for (final agent in _rooms.agents)
+            (
+              target: (bot: false, id: agent.id, name: agent.name),
+              starts: true,
+            ),
+        ])
+          if (offer.target.name.toLowerCase().contains(query) ||
+              _detail(offer).toLowerCase().contains(query))
+            offer,
       ];
     }
-    final kept = _offered.indexWhere((target) => target.id == before);
+    final kept = _offered.indexWhere((offer) => offer.target.id == before);
     _selected = kept < 0 ? 0 : kept;
   }
 
-  String _detail(ManagementRoomTarget target) {
+  String _detail(_Offer offer) {
+    final target = offer.target;
+    if (offer.starts) return managementText(context, 'Start a New Agent');
     if (target.bot) return 'Bot';
     final worker = _rooms.worker(target.id);
     return [
@@ -151,11 +178,22 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     ].where((part) => part.isNotEmpty).join(' · ');
   }
 
-  void _choose(ManagementRoomTarget target) {
+  void _choose(_Offer offer) {
     final place = managementCompletion(_draft.value);
     setState(() {
-      _target = target;
-      _replyTo = null;
+      _clearRecipient();
+      _target = offer.target;
+      _starts = offer.starts;
+      if (_starts) {
+        final free = [
+          for (final worktree in _rooms.startWorktrees)
+            if (!worktree.busy) worktree.id,
+        ];
+        // More than one is a decision, unless the filter already made it.
+        _startIn = free.contains(_rooms.worktree)
+            ? _rooms.worktree
+            : free.singleOrNull;
+      }
     });
     if (place != null) {
       // The recipient is shown beside the text, not inside it.
@@ -172,6 +210,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   void _reply(ManagementRoomMessage message) {
     final id = message.authorId;
     setState(() {
+      _clearRecipient();
       _replyTo = message;
       _target = id == null
           ? null
@@ -186,21 +225,26 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
 
   Future<void> _send() async {
     final text = _draft.text.trim();
-    if (text.isEmpty || _sending || !widget.canControl) return;
+    if (text.isEmpty ||
+        _sending ||
+        !widget.canControl ||
+        _starts && _startWorktree == null) {
+      return;
+    }
     final room = _room;
     setState(() => _sending = true);
     final sent = await _rooms.post(
       text,
       target: _target,
       replyTo: _replyTo?.id,
+      startIn: _starts ? _startIn : null,
     );
     if (!mounted) return;
     if (sent) {
       widget.drafts.remove(room);
       if (_room == room) {
         _draft.clear();
-        _target = null;
-        _replyTo = null;
+        _clearRecipient();
         if (_scroll.hasClients) _scroll.jumpTo(0);
       }
     }
@@ -238,10 +282,20 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
               (fromBot || newest && _rooms.isReachable(message.assignmentId))
           ? () => _reply(message)
           : null,
+      sendNow:
+          control &&
+              message.delivery == ManagementRoomDelivery.queued &&
+              target != null &&
+              !target.bot
+          ? () => unawaited(_rooms.sendNow(message))
+          : null,
       cancel: control && message.delivery == ManagementRoomDelivery.queued
           ? () => unawaited(_rooms.cancel(message))
           : null,
-      retry: control && message.delivery == ManagementRoomDelivery.failed
+      retry:
+          control &&
+              message.delivery == ManagementRoomDelivery.failed &&
+              (target?.bot != false || _rooms.isReachable(target?.id))
           ? () => unawaited(_rooms.retry(message))
           : null,
       openChat: stuck && chat != null && widget.onOpenChat != null
@@ -466,16 +520,42 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     }
     if (key == LogicalKeyboardKey.escape &&
         (_target != null || _replyTo != null)) {
-      setState(() {
-        _target = null;
-        _replyTo = null;
-      });
+      setState(_clearRecipient);
       return KeyEventResult.handled;
     }
     if (key != LogicalKeyboardKey.enter) return KeyEventResult.ignored;
     if (event is KeyDownEvent) unawaited(_send());
     return KeyEventResult.handled;
   }
+
+  Widget _worktreeChoice(BuildContext context) => Flexible(
+    child: PopupMenuButton<String>(
+      key: const Key('management-room-start-in'),
+      tooltip: managementText(context, 'Where the Agent starts'),
+      onSelected: (id) => setState(() => _startIn = id),
+      itemBuilder: (context) => [
+        for (final worktree in _rooms.startWorktrees)
+          PopupMenuItem(
+            value: worktree.id,
+            enabled: !worktree.busy,
+            child: Text(worktree.name),
+          ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: Text(
+          _startWorktree?.name ?? managementText(context, 'Choose a Worktree'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: _startWorktree == null
+                ? Theme.of(context).colorScheme.error
+                : null,
+          ),
+        ),
+      ),
+    ),
+  );
 
   Widget _composer(BuildContext context) {
     final theme = Theme.of(context);
@@ -496,17 +576,19 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
               padding: const EdgeInsets.only(bottom: 6),
               child: ManagementSuggestionList(
                 items: [
-                  for (final target in _offered)
+                  for (final offer in _offered)
                     (
-                      insert: target.id,
-                      title: target.name,
-                      detail: _detail(target),
+                      insert: offer.target.id,
+                      title: offer.target.name,
+                      detail: _detail(offer),
                     ),
                 ],
                 selected: _selected,
                 touch: widget.touch,
                 onChosen: (item) => _choose(
-                  _offered.firstWhere((target) => target.id == item.insert),
+                  _offered.firstWhere(
+                    (offer) => offer.target.id == item.insert,
+                  ),
                 ),
               ),
             ),
@@ -564,9 +646,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                                 context,
                                 'Note: nobody is asked to act',
                               )
-                            : managementText(context, 'To: {name}', {
-                                'name': name,
-                              }),
+                            : managementText(
+                                context,
+                                _starts ? 'New: {name}' : 'To: {name}',
+                                {'name': name},
+                              ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -576,22 +660,23 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                         ),
                       ),
                     ),
+                    if (_starts) _worktreeChoice(context),
                     if (target != null || _replyTo != null)
                       IconButton(
                         tooltip: managementText(context, 'Remove Recipient'),
                         visualDensity: VisualDensity.compact,
                         icon: const Icon(Icons.close, size: 14),
-                        onPressed: () => setState(() {
-                          _target = null;
-                          _replyTo = null;
-                        }),
+                        onPressed: () => setState(_clearRecipient),
                       ),
                     IconButton(
                       key: const Key('management-room-send'),
                       tooltip: managementText(context, 'Send'),
                       visualDensity: VisualDensity.compact,
                       icon: const Icon(Icons.arrow_upward, size: 18),
-                      onPressed: _sending || _draft.text.trim().isEmpty
+                      onPressed:
+                          _sending ||
+                              _draft.text.trim().isEmpty ||
+                              _starts && _startWorktree == null
                           ? null
                           : () => unawaited(_send()),
                     ),

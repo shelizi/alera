@@ -136,6 +136,58 @@ pub fn read_rooms(value: &Value) -> Option<Vec<Room>> {
     Some(rooms)
 }
 
+/// Agents that can start in a room, and where. An older Host offers none.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RoomStart {
+    /// ID and name of the Agent profiles.
+    pub agents: Vec<(String, String)>,
+    pub worktrees: Vec<StartWorktree>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartWorktree {
+    pub id: String,
+    pub name: String,
+    /// Another worker is there.
+    pub busy: bool,
+}
+
+impl RoomStart {
+    fn read(value: &Value) -> Self {
+        let items = |key: &str| value[key].as_array().into_iter().flatten();
+        Self {
+            agents: items("agents")
+                .filter_map(|item| Some((known(item, "id")?, known(item, "name")?)))
+                .collect(),
+            worktrees: items("workspaces")
+                .filter_map(|item| {
+                    Some(StartWorktree {
+                        id: known(item, "id")?,
+                        name: known(item, "name")?,
+                        busy: item["busy"] == true,
+                    })
+                })
+                .collect(),
+        }
+    }
+
+    pub fn free(&self, id: &str) -> Option<&StartWorktree> {
+        let mut free = self.worktrees.iter().filter(|item| !item.busy);
+        free.find(|item| item.id == id)
+    }
+
+    /// More than one free worktree is a decision, unless the room is already
+    /// filtered by one of them.
+    pub fn only_choice(&self, filter: Option<&str>) -> Option<String> {
+        if let Some(chosen) = filter.and_then(|id| self.free(id)) {
+            return Some(chosen.id.clone());
+        }
+        let mut free = self.worktrees.iter().filter(|item| !item.busy);
+        let first = free.next()?;
+        free.next().is_none().then(|| first.id.clone())
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RoomPage {
     /// Oldest first.
@@ -146,6 +198,7 @@ pub struct RoomPage {
     pub reachable: Vec<String>,
     /// The chat in which a Bot answers, by project and Bot.
     pub chats: HashMap<(String, String), String>,
+    pub start: RoomStart,
 }
 
 impl RoomPage {
@@ -177,6 +230,7 @@ impl RoomPage {
                     Some((place, known(chat, "chatId")?))
                 })
                 .collect(),
+            start: RoomStart::read(&value["start"]),
         })
     }
 
@@ -192,6 +246,7 @@ impl RoomPage {
         self.workers.extend(newest.workers);
         self.reachable = newest.reachable;
         self.chats = newest.chats;
+        self.start = newest.start;
     }
 
     pub fn add_older(&mut self, older: Self) {
@@ -254,6 +309,8 @@ pub struct RoomDraft {
     pub text: String,
     pub reply_to: Option<String>,
     pub target: Option<RoomTarget>,
+    /// The target is an Agent profile that starts in this worktree.
+    pub start_in: Option<String>,
 }
 
 impl RoomDraft {
@@ -267,7 +324,18 @@ impl RoomDraft {
         self
     }
 
+    pub fn method(&self) -> &'static str {
+        match self.start_in {
+            Some(_) => "startRoomWorker",
+            None => "postRoomMessage",
+        }
+    }
+
     pub fn request(&self) -> Value {
+        if let (Some(worktree), Some(agent)) = (&self.start_in, &self.target) {
+            return json!({"messageId":self.id,"projectId":self.project_id,"text":self.text,
+                "workspaceId":worktree,"profileId":agent.id});
+        }
         let mut request = json!({"messageId":self.id,"projectId":self.project_id,"text":self.text});
         if let Some(workspace) = &self.workspace_id {
             request["workspaceId"] = json!(workspace);
@@ -338,6 +406,7 @@ mod tests {
                 id: "a".into(),
                 name: "Codex".into(),
             }),
+            start_in: None,
         };
         let unsent = draft("1", "Go");
         assert_eq!(draft("2", "Go").repeats(Some(&unsent)).id, "1");
@@ -347,5 +416,29 @@ mod tests {
             json!({"messageId":"1","projectId":"p","text":"Go",
                 "target":{"kind":"assignment","id":"a"}})
         );
+        let start = RoomDraft {
+            start_in: Some("w".into()),
+            ..draft("2", "Go")
+        };
+        assert_eq!(start.clone().repeats(Some(&unsent)).id, "2");
+        assert_eq!(start.method(), "startRoomWorker");
+        assert_eq!(
+            start.request(),
+            json!({"messageId":"2","projectId":"p","text":"Go","workspaceId":"w","profileId":"a"})
+        );
+    }
+
+    #[test]
+    fn management_rooms_choose_a_worktree_only_when_one_is_free() {
+        let start = |busy: bool| {
+            RoomStart::read(&json!({"agents":[{"id":"c","name":"Codex"}],
+                "workspaces":[{"id":"a","name":"main","busy":busy},
+                    {"id":"b","name":"fix","busy":false}]}))
+        };
+        assert_eq!(start(true).only_choice(None).as_deref(), Some("b"));
+        assert_eq!(start(true).only_choice(Some("a")).as_deref(), Some("b"));
+        assert_eq!(start(false).only_choice(None), None);
+        assert_eq!(start(false).only_choice(Some("a")).as_deref(), Some("a"));
+        assert_eq!(RoomStart::read(&Value::Null), RoomStart::default());
     }
 }

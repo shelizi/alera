@@ -48,6 +48,8 @@ const mobileManagementControls = {
   'postRoomMessage',
   'cancelRoomMessage',
   'retryRoomMessage',
+  'startRoomWorker',
+  'sendRoomMessageNow',
   'markRoomRead',
   'setRoomLead',
 };
