@@ -1,0 +1,116 @@
+import 'package:flutter/material.dart';
+
+Future<bool> confirmAction(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String action,
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: SelectableText(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
+/// The new name, or null when cancelled or left unchanged. [invalid] explains
+/// why a name cannot be used, or returns null when it can.
+Future<String?> askName(
+  BuildContext context, {
+  required String title,
+  required String current,
+  String action = 'Rename',
+  int? maxLength,
+  String? Function(String name)? invalid,
+}) async {
+  final name = await showDialog<String>(
+    context: context,
+    builder: (_) => _NameDialog(
+      title: title,
+      current: current,
+      action: action,
+      maxLength: maxLength,
+      invalid: invalid,
+    ),
+  );
+  return name == null || name.isEmpty || name == current ? null : name;
+}
+
+String errorText(Object error) => '$error'.replaceFirst(
+  RegExp(r'^(Bad state|Unsupported operation|Exception): '),
+  '',
+);
+
+void showError(BuildContext context, Object error) =>
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(errorText(error))));
+
+class const _NameDialog({
+  required final String title,
+  required final String current,
+  required final String action,
+  required final int? maxLength,
+  required final String? Function(String name)? invalid,
+}) extends StatefulWidget {
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  late final _name = TextEditingController(text: widget.current);
+
+  String? get _problem {
+    final name = _name.text.trim();
+    return name.isEmpty ? null : widget.invalid?.call(name);
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (_problem == null) Navigator.of(context).pop(_name.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: TextField(
+      controller: _name,
+      autofocus: true,
+      maxLength: widget.maxLength,
+      onChanged: (_) => setState(() {}),
+      decoration: InputDecoration(
+        labelText: 'Name',
+        errorText: _problem,
+        errorMaxLines: 2,
+      ),
+      // Unlike onSubmitted, this keeps the focus when the name is refused.
+      onEditingComplete: _submit,
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: _problem == null ? _submit : null,
+        child: Text(widget.action),
+      ),
+    ],
+  );
+}

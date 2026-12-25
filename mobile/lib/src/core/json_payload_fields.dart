@@ -12,6 +12,12 @@ extension JsonPayloadFields on Map<String, Object?> {
     throw FormatException('$key is required');
   }
 
+  /// Text that may be empty, such as the content of an empty file.
+  String requiredText(String key) => switch (this[key]) {
+    final String value => value,
+    _ => throw FormatException('$key is required'),
+  };
+
   String? optionalString(String key) {
     final value = this[key];
     if (value is String && value.trim().isNotEmpty) {

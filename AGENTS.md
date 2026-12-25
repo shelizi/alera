@@ -290,5 +290,6 @@ When planning is needed, use a spec-driven development flow. Do not jump straigh
 - `landing/AGENTS.md` applies under `landing/`.
 - `mobile/AGENTS.md` applies under `mobile/`.
 - `test/AGENTS.md` applies under `test/`.
+- `web_app/readme.md` describes the browser client. The folder is not named `web/` because Flutter reserves that name for the root package. It reuses `mobile/` only through `package:alera_mobile/remote_client.dart`.
 - `.github/AGENTS.md` applies under `.github/`.
 - `tool/release/AGENTS.md` applies under `tool/release/`.

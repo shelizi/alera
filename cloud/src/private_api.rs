@@ -9,7 +9,10 @@ use crate::{
     mcp_relay::McpRelay,
     mcp_websocket::{self, RelayMonitor, RuntimeAuthorizer},
     private_admission::{self, PrivateAdmission},
-    relay::grant::valid_runtime,
+    relay::{
+        devices::{ChangeDeviceRequest, DeviceChallenge, DeviceList},
+        grant::valid_runtime,
+    },
     signing::JsonWebKeySet,
 };
 use async_trait::async_trait;
@@ -60,6 +63,13 @@ pub(crate) trait PrivateBackend: Send + Sync {
         auth: &AuthContext,
         request: RelayGrantRequest,
     ) -> Result<RelayGrantResponse, ApiError>;
+    async fn devices(&self, auth: &AuthContext) -> Result<DeviceList, ApiError>;
+    async fn device_challenge(&self, auth: &AuthContext) -> Result<DeviceChallenge, ApiError>;
+    async fn change_device(
+        &self,
+        auth: &AuthContext,
+        request: ChangeDeviceRequest,
+    ) -> Result<(), ApiError>;
     async fn discover(&self, auth: &AuthContext) -> Result<RuntimeDiscoveryResponse, ApiError>;
     async fn create_enrollment(
         &self,
@@ -70,6 +80,8 @@ pub(crate) trait PrivateBackend: Send + Sync {
         &self,
         request: RedeemEnrollmentRequest,
     ) -> Result<MobileEnrollmentTokenResponse, ApiError>;
+    /// Refuses a session whose device the owner has not approved.
+    async fn require_approved(&self, auth: &AuthContext) -> Result<(), ApiError>;
     async fn configuration_head(&self, auth: &AuthContext) -> Result<Value, ApiError>;
     async fn configuration_history(&self, auth: &AuthContext) -> Result<Value, ApiError>;
     async fn configuration_revision(
@@ -120,6 +132,9 @@ pub(crate) fn router(
             "/v1/configuration/revisions/{revision}",
             get(configuration_revision),
         )
+        .route("/v1/devices", get(devices))
+        .route("/v1/devices/challenge", post(device_challenge))
+        .route("/v1/devices/change", post(change_device))
         .route("/v1/relay/identity", post(register_identity))
         .route("/v1/relay/grants", post(grant))
         .route("/v1/mobile/runtimes", get(discover))
@@ -247,6 +262,32 @@ async fn grant(
     Ok(Json(s.backend.grant(&auth, request).await?))
 }
 
+async fn devices(
+    State(s): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<DeviceList>, ApiError> {
+    let auth = s.backend.authenticate(&headers, "runtime:discover").await?;
+    Ok(Json(s.backend.devices(&auth).await?))
+}
+
+async fn device_challenge(
+    State(s): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<DeviceChallenge>, ApiError> {
+    let auth = s.backend.authenticate(&headers, "runtime:discover").await?;
+    Ok(Json(s.backend.device_challenge(&auth).await?))
+}
+
+async fn change_device(
+    State(s): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<ChangeDeviceRequest>,
+) -> Result<StatusCode, ApiError> {
+    let auth = s.backend.authenticate(&headers, "runtime:discover").await?;
+    s.backend.change_device(&auth, request).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn discover(
     State(s): State<ApiState>,
     headers: HeaderMap,
@@ -271,14 +312,23 @@ async fn redeem_enrollment(
     Ok(Json(s.backend.redeem_enrollment(request).await?))
 }
 
+/// Synchronized configuration holds commands and prompts the owner wrote, and
+/// other devices apply it, so a password alone must not reach it.
+async fn configuration_access(
+    s: &ApiState,
+    headers: &HeaderMap,
+    scope: &'static str,
+) -> Result<AuthContext, ApiError> {
+    let auth = s.backend.authenticate(headers, scope).await?;
+    s.backend.require_approved(&auth).await?;
+    Ok(auth)
+}
+
 async fn configuration_head(
     State(s): State<ApiState>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    let auth = s
-        .backend
-        .authenticate(&headers, "configuration:read")
-        .await?;
+    let auth = configuration_access(&s, &headers, "configuration:read").await?;
     Ok(Json(s.backend.configuration_head(&auth).await?))
 }
 
@@ -286,10 +336,7 @@ async fn configuration_history(
     State(s): State<ApiState>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    let auth = s
-        .backend
-        .authenticate(&headers, "configuration:read")
-        .await?;
+    let auth = configuration_access(&s, &headers, "configuration:read").await?;
     Ok(Json(s.backend.configuration_history(&auth).await?))
 }
 
@@ -298,10 +345,7 @@ async fn configuration_revision(
     headers: HeaderMap,
     Path(request): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
-    let auth = s
-        .backend
-        .authenticate(&headers, "configuration:read")
-        .await?;
+    let auth = configuration_access(&s, &headers, "configuration:read").await?;
     Ok(Json(
         s.backend.configuration_revision(&auth, request).await?,
     ))
@@ -312,9 +356,6 @@ async fn configuration_publish(
     headers: HeaderMap,
     Json(request): Json<PublishConfiguration>,
 ) -> Result<Json<Value>, ApiError> {
-    let auth = s
-        .backend
-        .authenticate(&headers, "configuration:write")
-        .await?;
+    let auth = configuration_access(&s, &headers, "configuration:write").await?;
     Ok(Json(s.backend.configuration_publish(&auth, request).await?))
 }

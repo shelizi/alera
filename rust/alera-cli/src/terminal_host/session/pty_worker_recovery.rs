@@ -62,6 +62,8 @@ fn verify_unix_registry_path(path: &Path, directory: bool) -> io::Result<()> {
 const SCHEMA_VERSION: u32 = 2;
 const RECOVERY_BACKLOG_MAX: usize = 4 * 1024 * 1024;
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(3);
+const FINAL_OUTPUT_IDLE: Duration = Duration::from_millis(250);
+const FINAL_OUTPUT_TIMEOUT: Duration = Duration::from_secs(5);
 // Each unauthenticated connection previously spawned an unbounded OS thread
 // and could request a 4 MiB frame before presenting its token. Keep both
 // resource budgets small even if local software opens many idle connections.
@@ -525,6 +527,31 @@ impl WorkerRecoveryServer {
         while !self.initial_host_attached.load(Ordering::Acquire) && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// Delivers the last output and ends the Host's connection in order.
+    /// Exiting with the socket still open resets it on Windows, which drops
+    /// output the Host has not read yet and looks like a failure there.
+    pub(super) fn finish(&self, output_done: impl Fn() -> bool) {
+        // The PTY can stay open after the shell, held by ConPTY or by a
+        // background process, so wait only while output keeps arriving.
+        let deadline = Instant::now() + FINAL_OUTPUT_TIMEOUT;
+        let mut last = (self.output_end(), Instant::now());
+        while !output_done() && last.1.elapsed() < FINAL_OUTPUT_IDLE && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+            let end = self.output_end();
+            if end != last.0 {
+                last = (end, Instant::now());
+            }
+        }
+        let socket = self.tail.lock().ok().and_then(|mut tail| tail.socket.take());
+        if let Some(socket) = socket {
+            let _ = socket.shutdown(Shutdown::Both);
+        }
+    }
+
+    fn output_end(&self) -> u64 {
+        self.tail.lock().map_or(0, |tail| tail.end)
     }
 }
 

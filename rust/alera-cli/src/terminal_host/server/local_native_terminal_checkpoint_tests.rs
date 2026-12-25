@@ -29,7 +29,7 @@ fn fixture_tab(agent: &str, native: &str, cwd: &Path, path: &Path) -> WorkspaceT
 fn folder(dir: &Path, name: &str) -> PathBuf {
     let path = dir.join(name);
     fs::create_dir_all(&path).unwrap();
-    dunce::canonicalize(path).unwrap()
+    canonical_path(path).unwrap()
 }
 
 fn fixture_launcher(dir: &Path, agent: &str) -> ManagedAgentLaunch {

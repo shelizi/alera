@@ -331,3 +331,74 @@ fn deep_windows_worker_registry_temp_can_be_privately_published() {
         b"synthetic worker registry"
     );
 }
+
+#[test]
+fn finishing_worker_delivers_late_output_and_closes_without_a_reset() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let worker = WorkerRecoveryServer::start(
+        sandbox.path(),
+        "session",
+        "workspace",
+        "tab",
+        sandbox.path().to_str().unwrap(),
+        std::process::id(),
+        None,
+        0,
+        64 * 1024,
+        Arc::new(Mutex::new(None)),
+        Arc::new(Mutex::new(None)),
+    )
+    .unwrap();
+    let record = read_record(&manifest_path(sandbox.path(), "session"))
+        .unwrap()
+        .unwrap();
+    let mut host = TcpStream::connect((Ipv4Addr::LOCALHOST, record.port)).unwrap();
+    host.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let auth = serde_json::to_vec(&AuthRequest {
+        session_id: record.session_id,
+        token: record.token,
+        resume_cursor: 0,
+    })
+    .unwrap();
+    write_frame(&mut host, b'A', &auth).unwrap();
+    host.read_exact(&mut [0; 13]).unwrap();
+    write_frame(&mut host, b'H', &[]).unwrap();
+    worker.wait_for_initial_host_attachment();
+
+    // The shell has exited, and its last output is still on the way.
+    let relay = worker.output();
+    let output = thread::spawn(move || {
+        for _ in 0..4 {
+            thread::sleep(Duration::from_millis(30));
+            relay.forward(&[b'x'; 8 * 1024]);
+        }
+    });
+    worker.finish(|| output.is_finished());
+    drop(worker);
+
+    let mut received = Vec::new();
+    host.read_to_end(&mut received).unwrap();
+    assert_eq!(received.len(), 4 * 8 * 1024);
+}
+
+#[test]
+fn finishing_worker_does_not_wait_for_an_idle_background_process() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let worker = WorkerRecoveryServer::start(
+        sandbox.path(),
+        "session",
+        "workspace",
+        "tab",
+        "",
+        std::process::id(),
+        None,
+        0,
+        64 * 1024,
+        Arc::new(Mutex::new(None)),
+        Arc::new(Mutex::new(None)),
+    )
+    .unwrap();
+    let started = Instant::now();
+    worker.finish(|| false);
+    assert!(started.elapsed() < Duration::from_secs(2));
+}

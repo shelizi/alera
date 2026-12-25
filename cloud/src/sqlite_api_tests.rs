@@ -17,6 +17,10 @@ use tokio_tungstenite::{
     connect_async,
     tungstenite::{client::IntoClientRequest, Error, Message},
 };
+#[path = "private_device_scenarios.rs"]
+#[allow(clippy::duplicate_mod)] // Shared by both storage engines.
+mod devices;
+type Auth = SqliteAuth;
 #[path = "private_relay_fault_fixture.rs"]
 mod fault_fixture;
 
@@ -1016,6 +1020,7 @@ async fn private_configuration_sync_is_account_scoped_and_compare_and_set() {
     .await;
     let first = f.login("config-runtime", "runtime").await;
     let token = access(&first);
+    f.approve(f.account, token, "config-runtime", 1).await;
     let url = format!("{}/v1/configuration", f.base);
     assert_eq!(f.client.get(&url).send().await.unwrap().status(), 401);
     let initial: Value = f
@@ -1100,6 +1105,7 @@ async fn private_configuration_sync_isolates_accounts_and_revoked_sessions() {
     let f = Fixture::start().await;
     let first = f.login("config-runtime", "runtime").await;
     let token = access(&first);
+    f.approve(f.account, token, "config-runtime", 1).await;
     let url = format!("{}/v1/configuration", f.base);
     let body = json!({
         "operationId":Uuid::new_v4(),"expectedRevision":null,
@@ -1137,6 +1143,8 @@ async fn private_configuration_sync_isolates_accounts_and_revoked_sessions() {
         .await
         .unwrap();
     assert_eq!(second.account.id, other);
+    f.approve(other, &second.access_token, "other-config-runtime", 2)
+        .await;
     let other_head: Value = f
         .client
         .get(&url)
@@ -1203,4 +1211,22 @@ async fn private_router_never_exposes_hosted_only_routes() {
         .await
         .unwrap();
     assert_eq!(delete.status(), 405);
+}
+
+#[tokio::test]
+async fn private_owner_reviews_renames_disables_and_removes_devices() {
+    let f = Fixture::start().await;
+    devices::owner_reviews_renames_disables_and_removes(f).await;
+}
+
+#[tokio::test]
+async fn private_device_changes_need_the_approved_key_and_not_just_a_session() {
+    let f = Fixture::start().await;
+    devices::changes_need_the_approved_key_and_not_just_a_session(f).await;
+}
+
+#[tokio::test]
+async fn private_password_alone_reaches_no_configuration_or_device_id() {
+    let f = Fixture::start().await;
+    devices::a_password_alone_reaches_no_configuration_or_device_id(f).await;
 }

@@ -3024,7 +3024,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
       totalBytes: payload['totalBytes']! as int,
       mimeType: payload.requiredString('mimeType'),
       isText: payload['isText'] == true,
-      bytes: base64Decode(payload.requiredString('dataBase64')),
+      bytes: base64Decode(payload.requiredText('dataBase64')),
     );
   }
 
@@ -3227,7 +3227,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
       totalBytes: payload['totalBytes']! as int,
       mimeType: payload.requiredString('mimeType'),
       isText: payload['isText'] == true,
-      bytes: base64Decode(payload.requiredString('dataBase64')),
+      bytes: base64Decode(payload.requiredText('dataBase64')),
     );
   }
 

@@ -6,6 +6,7 @@ import 'dart:io' show HttpDate;
 import 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';
 
 import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
+import 'package:alera_mobile/src/features/accounts/domain/cloud_device.dart';
 import 'package:alera_mobile/src/features/accounts/domain/runtime_push_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:alera_configuration/alera_configuration.dart';
@@ -238,6 +239,31 @@ class HttpAleraCloudApi({
     );
   }
 
+  /// Signs in with an operator-created account on a self-hosted server.
+  /// The device still needs approval before it can discover or reach a Host.
+  Future<CloudAccountSession> signInLocal({
+    required String login,
+    required String password,
+    required String deviceId,
+    required String deviceName,
+  }) async {
+    final payload = await _sendJson(
+      'POST',
+      'v1/auth/local/login',
+      body: <String, Object?>{
+        'login': login,
+        'password': password,
+        'clientId': deviceId,
+        'clientKind': 'mobile',
+        'deviceName': deviceName,
+      },
+    );
+    // As with enrollment, only our transport establishes the origin.
+    return CloudAccountSession.fromJson(
+      payload,
+    ).copyWith(cloudOrigin: _origin.toString());
+  }
+
   @override
   Future<CloudAccountProfile> accountStatus(CloudAccountSession session) async {
     _requireSession(session);
@@ -357,6 +383,51 @@ class HttpAleraCloudApi({
       for (final item in runtimes) CloudRuntimeProfile.fromJson(_map(item)),
     ];
   }
+
+  /// Every device of the account that has not been removed.
+  Future<List<CloudDevice>> listDevices(CloudAccountSession session) async {
+    final payload = await _sendJson(
+      'GET',
+      'v1/devices',
+      accessToken: _boundSession(session).accessToken,
+    );
+    return [
+      for (final item in payload['devices'] as List<Object?>? ?? const [])
+        CloudDevice.fromJson(_map(item)),
+    ];
+  }
+
+  Future<CloudDeviceChallenge> requestDeviceChallenge(
+    CloudAccountSession session,
+  ) async => CloudDeviceChallenge.fromJson(
+    await _sendJson(
+      'POST',
+      'v1/devices/challenge',
+      accessToken: _boundSession(session).accessToken,
+      body: const {},
+    ),
+  );
+
+  Future<void> changeDevice({
+    required CloudAccountSession session,
+    required CloudDeviceChallenge challenge,
+    required String proof,
+    required CloudDeviceAction action,
+    required CloudDevice device,
+    required String value,
+  }) => _sendJson(
+    'POST',
+    'v1/devices/change',
+    accessToken: _boundSession(session).accessToken,
+    body: <String, Object?>{
+      'challengeId': challenge.id,
+      'proof': proof,
+      'action': action.name,
+      'kind': device.kind,
+      'id': device.id,
+      'value': value,
+    },
+  );
 
   @override
   Future<CloudRelayIdentityRegistration> registerRelayIdentity({

@@ -15,6 +15,21 @@ typedef MobileSyntaxWorker = Future<List<MobileSyntaxToken>> Function(
 Future<List<MobileSyntaxToken>> _parseSyntax(MobileSyntaxRequest request) =>
     compute(highlightMobileWorkspaceSyntax, request);
 
+/// The color of one token kind when no editor theme is chosen.
+Color? mobileSyntaxKindColor(MobileSyntaxKind? kind, Brightness brightness) {
+  final dark = brightness == Brightness.dark;
+  return switch (kind) {
+    .keyword => dark ? const Color(0xffc792ea) : const Color(0xff7b1fa2),
+    .string => dark ? const Color(0xffa5d6a7) : const Color(0xff236b33),
+    .comment => dark ? const Color(0xff9e9e9e) : const Color(0xff666666),
+    .number => dark ? const Color(0xffffc777) : const Color(0xff9a5200),
+    .type => dark ? const Color(0xff80cbc4) : const Color(0xff00695c),
+    .name => dark ? const Color(0xff90caf9) : const Color(0xff1759a6),
+    .meta => dark ? const Color(0xffb0bec5) : const Color(0xff455a64),
+    null => null,
+  };
+}
+
 /// A regular Flutter editor controller with optional, color-only syntax spans.
 /// Never modifies the draft, selection, composing range, or original save hash.
 class MobileWorkspaceSyntaxController extends TextEditingController {
@@ -208,17 +223,7 @@ class MobileWorkspaceSyntaxController extends TextEditingController {
     if (selected != null) {
       return selected[token.scope]?.color ?? selected['root']?.color;
     }
-    final dark = brightness == Brightness.dark;
-    return switch (token.kind) {
-      .keyword => dark ? const Color(0xffc792ea) : const Color(0xff7b1fa2),
-      .string => dark ? const Color(0xffa5d6a7) : const Color(0xff236b33),
-      .comment => dark ? const Color(0xff9e9e9e) : const Color(0xff666666),
-      .number => dark ? const Color(0xffffc777) : const Color(0xff9a5200),
-      .type => dark ? const Color(0xff80cbc4) : const Color(0xff00695c),
-      .name => dark ? const Color(0xff90caf9) : const Color(0xff1759a6),
-      .meta => dark ? const Color(0xffb0bec5) : const Color(0xff455a64),
-      null => null,
-    };
+    return mobileSyntaxKindColor(token.kind, brightness);
   }
 
   @override

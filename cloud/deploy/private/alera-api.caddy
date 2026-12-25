@@ -20,12 +20,45 @@
 		}
 		import alera_private_upstream
 	}
-	@api path /health /.well-known/jwks.json /v1/auth/transactions /v1/auth/exchange /v1/auth/local/login /v1/auth/refresh /v1/auth/revoke /v1/account /v1/configuration /v1/configuration/history /v1/configuration/revisions/* /v1/relay/identity /v1/relay/grants /v1/mobile/runtimes /v1/mobile/enrollments /v1/mobile/enrollments/redeem /v1/relay/*
+	@api path /health /.well-known/jwks.json /v1/auth/transactions /v1/auth/exchange /v1/auth/local/login /v1/auth/refresh /v1/auth/revoke /v1/account /v1/configuration /v1/configuration/history /v1/configuration/revisions/* /v1/devices /v1/devices/challenge /v1/devices/change /v1/relay/identity /v1/relay/grants /v1/mobile/runtimes /v1/mobile/enrollments /v1/mobile/enrollments/redeem /v1/relay/*
 	handle @api {
 		request_body {
 			max_size 65536
 		}
 		import alera_private_upstream
+	}
+	handle {
+		import alera_web_app
+	}
+}
+# The browser client is optional: without docker-compose.private.web.yml the
+# directory does not exist and every path outside the API stays a 404.
+# Keep the headers equal to web_app/tool/serve_web.mjs (check_gateway.mjs).
+(alera_web_app) {
+	@page {
+		method GET HEAD
+		file {
+			root /srv/alera-web
+			try_files {path} {path}index.html
+		}
+	}
+	handle @page {
+		header {
+			-Server
+			Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://fonts.gstatic.com; font-src 'self' https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+			Cross-Origin-Opener-Policy same-origin
+			Cross-Origin-Resource-Policy same-origin
+			Permissions-Policy "camera=(), geolocation=(), microphone=(), payment=(), serial=(), usb=()"
+			Referrer-Policy no-referrer
+			X-Content-Type-Options nosniff
+			# File names are not versioned, so a browser must revalidate.
+			Cache-Control no-cache
+		}
+		encode zstd gzip
+		file_server {
+			root /srv/alera-web
+			hide .*
+		}
 	}
 	handle {
 		respond 404

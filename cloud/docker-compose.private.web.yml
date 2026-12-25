@@ -1,0 +1,12 @@
+# Opt-in browser client. Add this file after the base file and any HTTPS or
+# forwarded overlay. Copy the contents of web_app/build/web to ./private-web.
+# The proxy serves it from the same origin as the API, behind the same rules.
+services:
+  proxy:
+    volumes:
+      - type: bind
+        source: ./private-web
+        target: /srv/alera-web
+        read_only: true
+        bind:
+          create_host_path: false

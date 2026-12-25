@@ -34,6 +34,7 @@ http://:8080 {
 }
 
 {$ALERA_PRIVATE_DOMAIN} {
+	header Strict-Transport-Security max-age=31536000
 	# Match the actual immediate peer, never client-supplied forwarding headers.
 	@trusted remote_ip {$ALERA_PRIVATE_ALLOWED_CIDRS}
 	handle @trusted {

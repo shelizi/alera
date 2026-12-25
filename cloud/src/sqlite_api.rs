@@ -14,7 +14,13 @@ use crate::{
     private_admission::PrivateAdmission,
     private_api::{self, LocalLoginRequest, PrivateBackend},
     relay::{
-        grant::RelayGrantService, identity::DeviceIdentityService, sqlite_grant::SqliteGrant,
+        devices::{
+            ChangeDeviceRequest, DeviceChallenge, DeviceChallenges, DeviceList, DeviceService,
+        },
+        grant::RelayGrantService,
+        identity::DeviceIdentityService,
+        sqlite_devices::SqliteDevices,
+        sqlite_grant::SqliteGrant,
         sqlite_identity::SqliteIdentity,
     },
     sqlite_store::{issued_session_live, peer_access, SqliteStore},
@@ -76,6 +82,16 @@ struct SqliteBackend {
     tokens: TokenService,
     relay: McpRelay,
     relay_base: Url,
+    challenges: DeviceChallenges,
+}
+impl SqliteBackend {
+    fn device_service(&self) -> DeviceService<'_, SqliteDevices<'_>> {
+        DeviceService {
+            repository: SqliteDevices(&self.store),
+            relay: &self.relay,
+            challenges: &self.challenges,
+        }
+    }
 }
 #[async_trait]
 impl PrivateBackend for SqliteBackend {
@@ -145,6 +161,19 @@ impl PrivateBackend for SqliteBackend {
         .issue(auth, request)
         .await
     }
+    async fn devices(&self, auth: &AuthContext) -> Result<DeviceList, ApiError> {
+        self.device_service().list(auth).await
+    }
+    async fn device_challenge(&self, auth: &AuthContext) -> Result<DeviceChallenge, ApiError> {
+        self.device_service().challenge(auth).await
+    }
+    async fn change_device(
+        &self,
+        auth: &AuthContext,
+        request: ChangeDeviceRequest,
+    ) -> Result<(), ApiError> {
+        self.device_service().change(auth, request).await
+    }
     async fn discover(&self, auth: &AuthContext) -> Result<RuntimeDiscoveryResponse, ApiError> {
         DeviceIdentityService(SqliteIdentity {
             store: &self.store,
@@ -165,6 +194,9 @@ impl PrivateBackend for SqliteBackend {
         request: RedeemEnrollmentRequest,
     ) -> Result<MobileEnrollmentTokenResponse, ApiError> {
         self.auth.redeem_enrollment(request).await
+    }
+    async fn require_approved(&self, auth: &AuthContext) -> Result<(), ApiError> {
+        self.device_service().require_approved(auth).await
     }
     async fn configuration_head(&self, auth: &AuthContext) -> Result<Value, ApiError> {
         ConfigurationService(SqliteConfiguration(&self.store))
@@ -229,6 +261,7 @@ fn router_with_limits(
         tokens: tokens.clone(),
         relay: relay.clone(),
         relay_base: relay_base.clone(),
+        challenges: DeviceChallenges::default(),
     });
     private_api::router(
         backend,

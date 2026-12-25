@@ -200,7 +200,17 @@ async fn mobile_hello_matches_shared_fixture() {
         .unwrap();
     let request = wire_fixture("request.mobile_hello.json");
 
-    let (response, events, markers) = exchange(&mut actor, 1, &request, &mut receiver).await;
+    let (mut response, events, markers) = exchange(&mut actor, 1, &request, &mut receiver).await;
+
+    // Offered only where the media tools are installed, so not in the fixture.
+    let media = crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_MEDIA_PREVIEW_CAPABILITY;
+    let capabilities = response["payload"]["runtimeCapabilities"].as_array_mut().unwrap();
+    let before = capabilities.len();
+    capabilities.retain(|capability| capability != media);
+    assert_eq!(
+        capabilities.len() < before,
+        alera_core::workspace_files::WorkspaceMediaTools::discover().is_some()
+    );
 
     // The request asked for binaryFrames, so the in-band upgrade marker is
     // queued ahead of the events and response on the same lane.

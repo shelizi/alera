@@ -237,7 +237,7 @@ impl MasterPty for WorkerMaster {
             .map_err(|_| lock_error())?
             .take()
             .ok_or_else(|| anyhow::anyhow!("PTY worker reader already taken"))?;
-        Ok(Box::new(stream))
+        Ok(Box::new(WorkerReader(stream)))
     }
 
     fn take_writer(&self) -> anyhow::Result<Box<dyn Write + Send>> {
@@ -247,6 +247,26 @@ impl MasterPty for WorkerMaster {
         Ok(Box::new(WorkerWriter {
             socket: Arc::clone(&self.connection.socket),
         }))
+    }
+}
+
+struct WorkerReader(TcpStream);
+
+impl Read for WorkerReader {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        match self.0.read(buffer) {
+            // A worker that was terminated cannot close its socket. That is the
+            // end of the output, as with a local PTY; its exit code tells why.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted
+                ) =>
+            {
+                Ok(0)
+            }
+            result => result,
+        }
     }
 }
 
@@ -754,9 +774,8 @@ fn run_inner() -> anyhow::Result<i32> {
     if let Ok(mut guard) = master.lock() {
         guard.take();
     }
+    recovery.finish(|| output_thread.is_finished());
     drop(recovery);
-    // ConPTY may keep the PTY reader waiting until this worker process exits.
-    drop(output_thread);
     Ok(code)
 }
 

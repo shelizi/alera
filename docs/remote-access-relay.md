@@ -23,6 +23,14 @@ Encrypted relay envelopes larger than 48 KiB are split into ordered application-
 
 The first release does not provide key transparency. The account authority can maliciously substitute a registered public key, and a compromised account can authorize its own devices. Users should revoke the account or installation after suspected credential compromise. This limitation is deliberate and must not be described as protection against a malicious identity authority.
 
+## Browser Clients
+
+A browser cannot set `Authorization` on a WebSocket. The private server also accepts a mobile grant as one extra subprotocol, `alera-relay-grant.<grant>`. It is never echoed, an upgrade carrying two credentials is refused, and runtime grants must still use the header. Reverse proxies must not log `Sec-WebSocket-Protocol`. The hosted `edge/` Worker does not accept this form.
+
+A Host replays at most 512 KiB of raw terminal history to a Relay client, because one encrypted message is limited to 1 MiB.
+
+On a private server, an approved phone or browser may manage the devices of its own account through `/v1/devices`. Signing in with a password still creates only a pending device. It sees no other device under `/v1/account` and cannot read or publish synchronized configuration. A session under an approved id is not proof enough either, in case that id became known. Each change therefore needs a one-use challenge answered with the approved device's X25519 relay key. The first device of an account is still approved by an operator.
+
 ## Authorization Renewal
 
 New peers negotiate the WebSocket subprotocol `alera-relay-control-v1`. Reserved outer frames with a zero client-id length carry control JSON, never encrypted application traffic. `auth.renew` contains a request id and a fresh Cloud grant; `auth.renewed` acknowledges that id and the authorized expiry. Grants retain their 120-second lifetime and renewal starts 30 seconds early, with one renewal in flight per connection. The edge validates identity and expiry again after asynchronous JWKS verification, so a replacement or expiry always wins.

@@ -52,19 +52,19 @@ Future<MobileRuntimeClient> _connectDirectTransport(
 
 Future<MobileRuntimeClient> _connectRelayTransport({
   required CloudRelayGrant grant,
-  required RelayIdentityKeyPair identity,
+  required RelayIdentity identity,
   Future<CloudRelayGrant> Function()? requestGrant,
 }) async {
-  final channel = IOWebSocketChannel.connect(
+  final channel = connectRelayWebSocket(
     grant.relayUrl,
-    headers: <String, dynamic>{'authorization': 'Bearer ${grant.grant}'},
+    grant: grant.grant,
     protocols:
         const bool.fromEnvironment(
           'ALERA_RELAY_RENEWAL_ENABLED',
           defaultValue: true,
         )
-        ? [relayControlProtocol]
-        : null,
+        ? const <String>[relayControlProtocol]
+        : const <String>[],
     connectTimeout: const Duration(seconds: 20),
   );
   final client = MobileRuntimeClient._(channel);
@@ -115,6 +115,10 @@ Object _relayUpgradeError(Object error) {
   final cause = error is WebSocketChannelException
       ? error.inner ?? error
       : error;
+  // A browser reports every failed upgrade with the same opaque error.
+  if (kIsWeb && error is WebSocketChannelException) {
+    return HostUnreachableException(error);
+  }
   // dart:io exposes an upgrade's HTTP status only in this exception message.
   final status = RegExp(
     r'http status code:\s*(\d{3})',

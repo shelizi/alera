@@ -146,6 +146,50 @@ fn full_protocol_sequence() {
 }
 
 #[test]
+fn output_right_before_the_exit_is_delivered_without_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let control_path = dir.path().join("host.json");
+    let (_guard, port) = spawn_host(dir.path(), &control_path, "test-token");
+    let (mut writer, mut reader) = connect(port);
+    handshake(&mut writer, &mut reader, "test-token");
+    for round in 1..=4 {
+        let session = format!("burst-{round}");
+        send(
+            &mut writer,
+            json!({
+                "id": round,
+                "type": "createOrAttach",
+                "payload": {
+                    "sessionId": session,
+                    "workspaceId": "w1",
+                    "tabId": session,
+                    "workingDirectory": terminal_host_test_platform::working_directory(),
+                    "launch": terminal_host_test_platform::burst_exit_launch(2000, "LAST-LINE"),
+                    "cols": 80,
+                    "rows": 24
+                }
+            }),
+        );
+        let mut output = Vec::new();
+        loop {
+            let message = read_message(&mut reader);
+            match message.get("event").and_then(Value::as_str) {
+                Some("output") => {
+                    collect_output(&message, &mut output);
+                }
+                Some("error") => panic!("unexpected error event: {message}"),
+                Some("exit") => break,
+                _ => {}
+            }
+        }
+        assert!(
+            String::from_utf8_lossy(&output).contains("LAST-LINE"),
+            "round {round} lost its last output"
+        );
+    }
+}
+
+#[test]
 fn rejects_bad_token() {
     let dir = tempfile::tempdir().unwrap();
     let control_path = dir.path().join("host.json");

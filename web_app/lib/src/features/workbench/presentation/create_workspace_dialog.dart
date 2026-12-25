@@ -1,0 +1,158 @@
+import 'dart:async';
+
+import 'package:alera_mobile/remote_client.dart';
+import 'package:flutter/material.dart';
+
+/// Creates a worktree on the Host. Pops the result once it exists.
+class const CreateWorkspaceDialog({
+  super.key,
+  required final MobileRuntimeClient client,
+  required final ProjectSummary project,
+
+  /// Branches that already have a workspace, which cannot be checked out twice.
+  required final Set<String> usedBranches,
+}) extends StatefulWidget {
+  @override
+  State<CreateWorkspaceDialog> createState() => _CreateWorkspaceDialogState();
+}
+
+class _CreateWorkspaceDialogState extends State<CreateWorkspaceDialog> {
+  static const _width = 420.0;
+  static const _menuHeight = 320.0;
+
+  final _branch = TextEditingController();
+  late final Future<ProjectBranches> _branches = widget.client.listBranches(
+    widget.project.id,
+  );
+  bool _existing = false;
+  String? _selected;
+  bool _creating = false;
+  Object? _error;
+
+  @override
+  void dispose() {
+    _branch.dispose();
+    super.dispose();
+  }
+
+  List<String> _options(ProjectBranches branches) => _existing
+      ? [
+          for (final branch in branches.localBranches)
+            if (!widget.usedBranches.contains(branch)) branch,
+        ]
+      : branches.branches;
+
+  String? _preferred(List<String> options) => options.contains(_selected)
+      ? _selected
+      : ['main', 'master'].where(options.contains).firstOrNull ??
+            options.firstOrNull;
+
+  Future<void> _create(String source) async {
+    setState(() {
+      _creating = true;
+      _error = null;
+    });
+    try {
+      final created = await widget.client.createManagedWorkspace(
+        projectId: widget.project.id,
+        branch: _existing ? source : _branch.text.trim(),
+        sourceBranch: _existing ? null : source,
+        reuseExistingBranch: _existing,
+      );
+      // The worktree exists from here on, whether or not its setup starts.
+      final result = await launchDeferredWorkspaceSetup(widget.client, created);
+      if (mounted) Navigator.of(context).pop(result);
+    } on Object catch (error) {
+      if (mounted) {
+        setState(() {
+          _creating = false;
+          _error = error;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _branches,
+    builder: (context, snapshot) {
+      final branches = snapshot.data;
+      final options = branches == null ? const <String>[] : _options(branches);
+      final source = _preferred(options);
+      final ready =
+          !_creating &&
+          source != null &&
+          (_existing || _branch.text.trim().isNotEmpty);
+      final error = _error ?? snapshot.error;
+      return AlertDialog(
+        title: Text('New Workspace in ${widget.project.name}'),
+        content: SizedBox(
+          width: _width,
+          child: Column(
+            mainAxisSize: .min,
+            crossAxisAlignment: .stretch,
+            spacing: AleraTokens.space12,
+            children: [
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, label: Text('New Branch')),
+                  ButtonSegment(value: true, label: Text('Existing Branch')),
+                ],
+                selected: {_existing},
+                onSelectionChanged: _creating
+                    ? null
+                    : (value) => setState(() => _existing = value.single),
+              ),
+              if (!_existing)
+                TextField(
+                  controller: _branch,
+                  autofocus: true,
+                  enabled: !_creating,
+                  decoration: const InputDecoration(labelText: 'Branch Name'),
+                  onChanged: (_) => setState(() {}),
+                  onSubmitted: (_) {
+                    if (ready) unawaited(_create(source));
+                  },
+                ),
+              if (branches == null && error == null)
+                const LinearProgressIndicator()
+              else if (branches != null && options.isEmpty)
+                const Text('Every local branch already has a workspace.')
+              else if (branches != null)
+                DropdownMenu(
+                  key: ValueKey(_existing),
+                  label: Text(_existing ? 'Branch' : 'Start From'),
+                  enabled: !_creating,
+                  enableFilter: true,
+                  requestFocusOnTap: true,
+                  expandedInsets: .zero,
+                  menuHeight: _menuHeight,
+                  initialSelection: source,
+                  onSelected: (branch) => setState(() => _selected = branch),
+                  dropdownMenuEntries: [
+                    for (final branch in options)
+                      DropdownMenuEntry(value: branch, label: branch),
+                  ],
+                ),
+              if (error != null)
+                SelectableText(
+                  '$error',
+                  style: const TextStyle(color: AleraTokens.error),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _creating ? null : () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: ready ? () => unawaited(_create(source)) : null,
+            child: Text(_creating ? 'Creating...' : 'Create'),
+          ),
+        ],
+      );
+    },
+  );
+}

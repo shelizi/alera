@@ -10,10 +10,13 @@ use crate::{
     state::AppState,
 };
 
+pub(crate) mod devices;
 pub(crate) mod grant;
 mod postgres_grant;
+pub(crate) mod private_postgres_devices;
 pub(crate) mod private_postgres_grant;
 pub(crate) mod private_postgres_identity;
+pub(crate) mod sqlite_devices;
 pub(crate) mod sqlite_grant;
 use grant::RelayGrantService;
 use postgres_grant::PostgresGrant;

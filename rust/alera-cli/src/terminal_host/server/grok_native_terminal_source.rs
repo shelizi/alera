@@ -12,8 +12,8 @@ use super::super::terminal_startup_commands::{
     tab_agent_type, terminal_session_id, user_agent_recovery_allowed,
 };
 use super::{
-    LocalNativeTerminalCheckpoint, bounded_file, canonical_native_id, grok_terminal_route_for_tab,
-    local_path,
+    LocalNativeTerminalCheckpoint, bounded_file, canonical_native_id, canonical_path,
+    grok_terminal_route_for_tab, local_path, plain_path,
 };
 
 fn same_alias<'a>(payload: &'a Value, a: &str, b: &str) -> Option<&'a str> {
@@ -52,9 +52,7 @@ fn grok_group_directory(group: &Path) -> Option<PathBuf> {
     let marker = group.join(".cwd");
     match std::fs::symlink_metadata(&marker) {
         Ok(meta)
-            if meta.is_file()
-                && meta.len() <= 4096
-                && dunce::canonicalize(&marker).ok()? == marker =>
+            if meta.is_file() && meta.len() <= 4096 && canonical_path(&marker).ok()? == marker =>
         {
             Some(PathBuf::from(
                 String::from_utf8(bounded_file(&marker, 4097)?).ok()?.trim(),
@@ -78,10 +76,10 @@ pub(super) fn verify_grok(
         return None;
     }
     let sessions = root.join("sessions");
-    if dunce::canonicalize(&sessions).ok()? != sessions {
+    if canonical_path(&sessions).ok()? != sessions {
         return None;
     }
-    let canonical = dunce::canonicalize(claimed).ok()?;
+    let canonical = canonical_path(claimed).ok()?;
     let session_dir = canonical.parent()?;
     let group = session_dir.parent()?;
     // Resolve every component under the same CLI home. Validate the *literal*
@@ -91,8 +89,7 @@ pub(super) fn verify_grok(
         || canonical.file_name()?.to_str()? != "updates.jsonl"
         || group.join(native) != session_dir
         || !canonical.is_file()
-        || dunce::canonicalize(grok_group_directory(group).filter(|path| local_path(path))?).ok()?
-            != cwd
+        || canonical_path(grok_group_directory(group).filter(|path| local_path(path))?).ok()? != cwd
     {
         return None;
     }
@@ -157,14 +154,14 @@ async fn grok_terminal_hook_owner(
 }
 
 fn verified_workspace(payload: &Value, registered: &str) -> Option<PathBuf> {
-    let workspace = dunce::canonicalize(registered)
+    let workspace = canonical_path(registered)
         .ok()
         .filter(|path| local_path(path))?;
     let verifies = |claim: &Value| {
         claim
             .as_str()
             .filter(|path| path.len() <= 4096 && local_path(Path::new(path)))
-            .and_then(|path| dunce::canonicalize(path).ok())
+            .and_then(|path| canonical_path(path).ok())
             .is_some_and(|path| path == workspace)
     };
     (verifies(payload.get("cwd")?)
@@ -203,8 +200,8 @@ pub(super) async fn grok_terminal_hook_checkpoint_in_environment(
         }
         // Native paths may use a platform spelling (e.g. the Windows
         // verbatim prefix); remember only the normalized canonical path.
-        let canonical = dunce::canonicalize(&transcript).ok()?;
-        if canonical != dunce::simplified(&transcript) {
+        let canonical = canonical_path(&transcript).ok()?;
+        if canonical != plain_path(&transcript) {
             return None;
         }
         let path = verify_grok(&route.home, &cwd, &native, &canonical, false)?;

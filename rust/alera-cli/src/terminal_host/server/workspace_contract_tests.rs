@@ -90,6 +90,7 @@ async fn workspace_archive_preserves_worktree_and_is_replay_safe() {
 
     let mut linked = main.clone();
     linked.id = "linked-archive".into();
+    linked.instance_id = "linked-archive-instance".into();
     linked.kind = WorkspaceKind::Linked;
     linked.branch = Some("feature/archive".into());
     linked.is_pinned = true;

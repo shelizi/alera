@@ -47,8 +47,9 @@ impl AccountRepository for PrivatePostgresAccounts<'_> {
         let mut tx = self.0.read().await?;
         require_live(&mut tx, auth).await?;
         let account = account_summary(&mut tx, auth.account_id).await?;
-        let rows:Vec<DeviceRow>=sqlx::query_as("SELECT kind,id,name,updated_at FROM relay_devices WHERE account_id=$1 AND revoked_at IS NULL ORDER BY kind,name,id LIMIT $2")
-            .bind(auth.account_id.to_string()).bind(MAX_DEVICES).fetch_all(&mut *tx).await?;
+        // A device id is part of what an unapproved session must not learn.
+        let rows:Vec<DeviceRow>=sqlx::query_as("SELECT kind,id,name,updated_at FROM relay_devices d WHERE account_id=$1 AND revoked_at IS NULL AND ((kind=$2 AND id=$3) OR EXISTS(SELECT 1 FROM relay_devices me WHERE me.account_id=$1 AND me.kind=$2 AND me.id=$3 AND me.relay_enabled=TRUE AND me.public_key IS NOT NULL AND me.revoked_at IS NULL)) ORDER BY kind,name,id LIMIT $4")
+            .bind(auth.account_id.to_string()).bind(auth.client_kind.as_str()).bind(&auth.client_id).bind(MAX_DEVICES).fetch_all(&mut *tx).await?;
         let devices = rows
             .into_iter()
             .map(|d| {
