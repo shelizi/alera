@@ -7,19 +7,12 @@ import 'package:cryptography/cryptography.dart';
 /// Proves possession of [identity] to the server that issued [challengeKey]
 /// and binds the proof to [fields]. Mirrors `cloud/src/relay/devices.rs`.
 Future<String> deviceKeyProof({
-  required RelayIdentityKeyPair identity,
+  required RelayIdentity identity,
   required String challengeKey,
   required List<String> fields,
 }) async {
   final serverKey = base64Url.decode(base64Url.normalize(challengeKey));
-  final algorithm = X25519();
-  final shared = await (await algorithm.sharedSecretKey(
-    keyPair: await algorithm.newKeyPairFromSeed(identity.privateBytes),
-    remotePublicKey: SimplePublicKey(serverKey, type: .x25519),
-  )).extractBytes();
-  if (shared.every((byte) => byte == 0)) {
-    throw const RelayCryptoException('The server sent an invalid key.');
-  }
+  final shared = await identity.agree(serverKey);
   final key = await Sha256().hash([
     ...utf8.encode('alera-device-proof-v1'),
     ...shared,

@@ -80,6 +80,8 @@ pub(crate) trait PrivateBackend: Send + Sync {
         &self,
         request: RedeemEnrollmentRequest,
     ) -> Result<MobileEnrollmentTokenResponse, ApiError>;
+    /// Refuses a session whose device the owner has not approved.
+    async fn require_approved(&self, auth: &AuthContext) -> Result<(), ApiError>;
     async fn configuration_head(&self, auth: &AuthContext) -> Result<Value, ApiError>;
     async fn configuration_history(&self, auth: &AuthContext) -> Result<Value, ApiError>;
     async fn configuration_revision(
@@ -310,14 +312,23 @@ async fn redeem_enrollment(
     Ok(Json(s.backend.redeem_enrollment(request).await?))
 }
 
+/// Synchronized configuration holds commands and prompts the owner wrote, and
+/// other devices apply it, so a password alone must not reach it.
+async fn configuration_access(
+    s: &ApiState,
+    headers: &HeaderMap,
+    scope: &'static str,
+) -> Result<AuthContext, ApiError> {
+    let auth = s.backend.authenticate(headers, scope).await?;
+    s.backend.require_approved(&auth).await?;
+    Ok(auth)
+}
+
 async fn configuration_head(
     State(s): State<ApiState>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    let auth = s
-        .backend
-        .authenticate(&headers, "configuration:read")
-        .await?;
+    let auth = configuration_access(&s, &headers, "configuration:read").await?;
     Ok(Json(s.backend.configuration_head(&auth).await?))
 }
 
@@ -325,10 +336,7 @@ async fn configuration_history(
     State(s): State<ApiState>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    let auth = s
-        .backend
-        .authenticate(&headers, "configuration:read")
-        .await?;
+    let auth = configuration_access(&s, &headers, "configuration:read").await?;
     Ok(Json(s.backend.configuration_history(&auth).await?))
 }
 
@@ -337,10 +345,7 @@ async fn configuration_revision(
     headers: HeaderMap,
     Path(request): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
-    let auth = s
-        .backend
-        .authenticate(&headers, "configuration:read")
-        .await?;
+    let auth = configuration_access(&s, &headers, "configuration:read").await?;
     Ok(Json(
         s.backend.configuration_revision(&auth, request).await?,
     ))
@@ -351,9 +356,6 @@ async fn configuration_publish(
     headers: HeaderMap,
     Json(request): Json<PublishConfiguration>,
 ) -> Result<Json<Value>, ApiError> {
-    let auth = s
-        .backend
-        .authenticate(&headers, "configuration:write")
-        .await?;
+    let auth = configuration_access(&s, &headers, "configuration:write").await?;
     Ok(Json(s.backend.configuration_publish(&auth, request).await?))
 }

@@ -93,6 +93,11 @@ function hostClient(port, token) {
 async function start(cloud, alera, dir, port = '8480') {
   dir = resolve(dir);
   if (existsSync(dir) && readdirSync(dir).length) throw Error(`${dir} is not empty`);
+  // Without the feature the variable is ignored, and the Host would remove the
+  // agent hooks from the real user profile. The name is only in such a build.
+  if (!readFileSync(alera).includes('ALERA_TEST_ISOLATED_HOST')) {
+    throw Error(`${alera} was built without isolated-host-conformance`);
+  }
   const config = {
     dir,
     cloud: resolve(cloud),

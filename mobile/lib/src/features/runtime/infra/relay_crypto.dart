@@ -15,10 +15,19 @@ class const RelayCryptoException(final String message) implements Exception {
   String toString() => message;
 }
 
+/// The long-lived key of one device. It only has to answer key agreement, so
+/// an implementation can keep a private key that nothing may read.
+abstract interface class RelayIdentity {
+  List<int> get publicBytes;
+
+  /// The X25519 secret shared with [peerPublicKey]. Never all zero.
+  Future<List<int>> agree(List<int> peerPublicKey);
+}
+
 class RelayIdentityKeyPair._(
   final List<int> privateBytes,
-  final List<int> publicBytes,
-) {
+  @override final List<int> publicBytes,
+) implements RelayIdentity {
   static Future<RelayIdentityKeyPair> generate() async {
     return fromKeyPair(await X25519().newKeyPair());
   }
@@ -43,8 +52,18 @@ class RelayIdentityKeyPair._(
     );
   }
 
-  Future<SimpleKeyPair> _keyPair() {
-    return X25519().newKeyPairFromSeed(privateBytes).then((value) => value);
+  @override
+  Future<List<int>> agree(List<int> peerPublicKey) async {
+    final algorithm = X25519();
+    final secret = await algorithm.sharedSecretKey(
+      keyPair: await algorithm.newKeyPairFromSeed(privateBytes),
+      remotePublicKey: SimplePublicKey(peerPublicKey, type: .x25519),
+    );
+    final bytes = await secret.extractBytes();
+    if (bytes.every((byte) => byte == 0)) {
+      throw const RelayCryptoException('The peer sent an invalid key.');
+    }
+    return bytes;
   }
 }
 
@@ -78,8 +97,8 @@ class RelayCryptoSession._({
   }
 
   static Future<RelayCryptoSession> derive({
-    required RelayIdentityKeyPair localStatic,
-    required RelayIdentityKeyPair localEphemeral,
+    required RelayIdentity localStatic,
+    required RelayIdentity localEphemeral,
     required List<int> peerStatic,
     required List<int> peerEphemeral,
     required String runtimeId,
@@ -96,37 +115,14 @@ class RelayCryptoSession._({
         'Relay handshake transcript is invalid.',
       );
     }
-    final algorithm = X25519();
-    final localStaticPair = await localStatic._keyPair();
-    final localEphemeralPair = await localEphemeral._keyPair();
-    final peerStaticKey = SimplePublicKey(peerStatic, type: .x25519);
-    final peerEphemeralKey = SimplePublicKey(peerEphemeral, type: .x25519);
-
-    Future<List<int>> shared(SimpleKeyPair pair, SimplePublicKey key) async {
-      final secret = await algorithm.sharedSecretKey(
-        keyPair: pair,
-        remotePublicKey: key,
-      );
-      final bytes = await secret.extractBytes();
-      if (bytes.every((byte) => byte == 0)) {
-        throw const RelayCryptoException(
-          'Relay handshake transcript is invalid.',
-        );
-      }
-      return bytes;
-    }
-
-    final staticStatic = await shared(localStaticPair, peerStaticKey);
+    final staticStatic = await localStatic.agree(peerStatic);
     final ephemeralStatic = initiator
-        ? await shared(localEphemeralPair, peerStaticKey)
-        : await shared(localStaticPair, peerEphemeralKey);
+        ? await localEphemeral.agree(peerStatic)
+        : await localStatic.agree(peerEphemeral);
     final staticEphemeral = initiator
-        ? await shared(localStaticPair, peerEphemeralKey)
-        : await shared(localEphemeralPair, peerStaticKey);
-    final ephemeralEphemeral = await shared(
-      localEphemeralPair,
-      peerEphemeralKey,
-    );
+        ? await localStatic.agree(peerEphemeral)
+        : await localEphemeral.agree(peerStatic);
+    final ephemeralEphemeral = await localEphemeral.agree(peerEphemeral);
     final initiatorStatic = initiator ? localStatic.publicBytes : peerStatic;
     final responderStatic = initiator ? peerStatic : localStatic.publicBytes;
     final initiatorEphemeral = initiator

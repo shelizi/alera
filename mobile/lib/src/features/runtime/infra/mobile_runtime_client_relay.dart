@@ -84,7 +84,7 @@ mixin MobileRuntimeClientRelay {
 
   Future<void> _performRelayHandshake(
     CloudRelayGrant grant,
-    RelayIdentityKeyPair identity,
+    RelayIdentity identity,
   ) async {
     if (grant.clientKind != 'mobile' || grant.runtimePublicKey == null) {
       throw const FormatException('The relay grant is not a mobile grant.');

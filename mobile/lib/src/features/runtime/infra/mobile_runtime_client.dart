@@ -180,7 +180,7 @@ class MobileRuntimeClient._(
 
   static Future<MobileRuntimeClient> connectRelay({
     required CloudRelayGrant grant,
-    required RelayIdentityKeyPair identity,
+    required RelayIdentity identity,
     Future<CloudRelayGrant> Function()? requestGrant,
   }) => _connectRelayTransport(
     grant: grant,

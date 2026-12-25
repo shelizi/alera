@@ -2,6 +2,7 @@ import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/unload_guard.dart';
 import 'package:alera_web/src/app/web_app_shell.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
+import 'package:alera_web/src/features/account/infra/browser_device_identity_store.dart';
 import 'package:alera_web/src/features/account/infra/tab_session_store.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
 import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
@@ -15,6 +16,9 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final container = ProviderContainer(
     overrides: [
+      deviceIdentityStoreProvider.overrideWithValue(
+        BrowserDeviceIdentityStore(),
+      ),
       webSessionStoreProvider.overrideWithValue(TabSessionStore()),
       workbenchPlaceStoreProvider.overrideWithValue(TabPlaceStore()),
       terminalTransferProvider.overrideWithValue(BrowserTerminalTransfer()),

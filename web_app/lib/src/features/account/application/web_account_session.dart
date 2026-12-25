@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:alera_mobile/remote_client.dart';
-import 'package:alera_web/src/features/account/infra/browser_device_identity_store.dart';
+import 'package:alera_web/src/features/account/infra/device_identity_store.dart';
 import 'package:alera_web/src/features/account/infra/web_session_store.dart';
 
 /// This browser is signed in but its key has not been approved yet.
@@ -105,7 +105,7 @@ class WebAccountSession._(
   }
 
   Future<void> _registerIdentity() async {
-    final publicKey = base64UrlNoPadding(identity.keyPair.publicBytes);
+    final publicKey = base64UrlNoPadding(identity.key.publicBytes);
     final registered = await _authorized(
       (session) => _api.registerRelayIdentity(
         session: session,
@@ -148,7 +148,7 @@ class WebAccountSession._(
       device: device,
       value: value,
       proof: await deviceKeyProof(
-        identity: identity.keyPair,
+        identity: identity.key,
         challengeKey: challenge.publicKey,
         fields: [
           challenge.id,
@@ -173,7 +173,7 @@ class WebAccountSession._(
         );
         final client = await MobileRuntimeClient.connectRelay(
           grant: await requestGrant(),
-          identity: identity.keyPair,
+          identity: identity.key,
           requestGrant: requestGrant,
         );
         try {

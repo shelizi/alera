@@ -52,7 +52,7 @@ Future<MobileRuntimeClient> _connectDirectTransport(
 
 Future<MobileRuntimeClient> _connectRelayTransport({
   required CloudRelayGrant grant,
-  required RelayIdentityKeyPair identity,
+  required RelayIdentity identity,
   Future<CloudRelayGrant> Function()? requestGrant,
 }) async {
   final channel = connectRelayWebSocket(

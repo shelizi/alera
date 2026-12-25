@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/account/application/web_account_session.dart';
-import 'package:alera_web/src/features/account/infra/browser_device_identity_store.dart';
+import 'package:alera_web/src/features/account/infra/device_identity_store.dart';
 import 'package:alera_web/src/features/account/infra/web_session_store.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -18,11 +18,11 @@ HttpAleraCloudApi webCloudApi(Ref ref) {
   return api;
 }
 
+/// `main` supplies the browser stores, which only compile for the web.
 @Riverpod(keepAlive: true)
 DeviceIdentityStore deviceIdentityStore(Ref ref) =>
-    BrowserDeviceIdentityStore();
+    throw UnimplementedError('Override deviceIdentityStoreProvider.');
 
-/// `main` supplies the browser store, which only compiles for the web.
 @Riverpod(keepAlive: true)
 WebSessionStore webSessionStore(Ref ref) =>
     throw UnimplementedError('Override webSessionStoreProvider.');

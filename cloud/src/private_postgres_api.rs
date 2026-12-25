@@ -184,6 +184,9 @@ impl PrivateBackend for PrivatePostgresBackend {
     ) -> Result<MobileEnrollmentTokenResponse, ApiError> {
         self.auth.redeem_enrollment(request).await
     }
+    async fn require_approved(&self, auth: &AuthContext) -> Result<(), ApiError> {
+        self.device_service().require_approved(auth).await
+    }
     async fn configuration_head(&self, auth: &AuthContext) -> Result<Value, ApiError> {
         ConfigurationService(PrivatePostgresConfiguration(&self.store))
             .head(auth)

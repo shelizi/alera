@@ -29,7 +29,7 @@ A browser cannot set `Authorization` on a WebSocket. The private server also acc
 
 A Host replays at most 512 KiB of raw terminal history to a Relay client, because one encrypted message is limited to 1 MiB.
 
-On a private server, an approved phone or browser may manage the devices of its own account through `/v1/devices`. Signing in with a password still creates only a pending device, and because any session of the account can see device ids, a session under an approved id is not proof enough. Each change therefore needs a one-use challenge answered with the approved device's X25519 relay key. The first device of an account is still approved by an operator.
+On a private server, an approved phone or browser may manage the devices of its own account through `/v1/devices`. Signing in with a password still creates only a pending device. It sees no other device under `/v1/account` and cannot read or publish synchronized configuration. A session under an approved id is not proof enough either, in case that id became known. Each change therefore needs a one-use challenge answered with the approved device's X25519 relay key. The first device of an account is still approved by an operator.
 
 ## Authorization Renewal
 

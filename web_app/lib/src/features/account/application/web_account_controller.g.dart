@@ -60,8 +60,12 @@ final class WebCloudApiProvider
 
 String _$webCloudApiHash() => r'bb17c3dfdac0ed9152454511be77cb5aaae3b0a7';
 
+/// `main` supplies the browser stores, which only compile for the web.
+
 @ProviderFor(deviceIdentityStore)
 final deviceIdentityStoreProvider = DeviceIdentityStoreProvider._();
+
+/// `main` supplies the browser stores, which only compile for the web.
 
 final class DeviceIdentityStoreProvider
     extends
@@ -71,6 +75,7 @@ final class DeviceIdentityStoreProvider
           DeviceIdentityStore
         >
     with $Provider<DeviceIdentityStore> {
+  /// `main` supplies the browser stores, which only compile for the web.
   DeviceIdentityStoreProvider._()
     : super(
         from: null,
@@ -106,20 +111,15 @@ final class DeviceIdentityStoreProvider
 }
 
 String _$deviceIdentityStoreHash() =>
-    r'88ae5c1a628426341cb37223cd7adc2c92a05d60';
-
-/// `main` supplies the browser store, which only compiles for the web.
+    r'eabc2f89f9b2c344df307c0591896e8c5133c29c';
 
 @ProviderFor(webSessionStore)
 final webSessionStoreProvider = WebSessionStoreProvider._();
-
-/// `main` supplies the browser store, which only compiles for the web.
 
 final class WebSessionStoreProvider
     extends
         $FunctionalProvider<WebSessionStore, WebSessionStore, WebSessionStore>
     with $Provider<WebSessionStore> {
-  /// `main` supplies the browser store, which only compiles for the web.
   WebSessionStoreProvider._()
     : super(
         from: null,

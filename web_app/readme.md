@@ -38,15 +38,15 @@ The script prints the address, a generated password and the command that approve
 
 ## Managing devices
 
-An approved browser can approve, rename, turn off and remove the devices of its own account under Manage Devices. A password alone is not enough: device ids are visible to every session of the account, so the server also asks the browser to prove that it holds its approved key, once per change (`/v1/devices` in `cloud/src/relay/devices.rs`). Hosts can be turned off but not removed, because removal is permanent for a device id and a Host keeps its id. A removed browser signs in again as a new device.
+An approved browser can approve, rename, turn off and remove the devices of its own account under Manage Devices. A password alone is not enough: the server also asks the browser to prove that it holds its approved key, once per change (`/v1/devices` in `cloud/src/relay/devices.rs`). Hosts can be turned off but not removed, because removal is permanent for a device id and a Host keeps its id. A removed browser signs in again as a new device.
 
 ## Security limits
 
 - The session and the open page are in the tab's session storage: reloading keeps them, closing the tab ends it, and script on the same origin could read it. A duplicated tab signs in again, because two tabs sharing one rotating refresh token would have it revoked.
-- The device key is in local storage and is readable by script on the same origin. It is useless without a signed-in session. Move it to a non-extractable WebCrypto key before public exposure.
-- There is no second factor. Keep the server behind a VPN or an IP allowlist.
+- The browser generates the device key itself (X25519 in WebCrypto) and keeps it in IndexedDB without ever revealing it. Script on the same origin could use the key while the page is open, but not copy it: tokens taken from session storage do not open a Host elsewhere. This needs HTTPS or loopback and Chrome 133, Firefox 130, Safari 17 or later. Clearing the site data makes a new device that needs approval.
+- Someone who only knows the password can sign in as a new device, which reaches nothing until it is approved: no Hosts, no device list and no synchronized configuration. There is no other second factor, and an approved browser needs only the password. Keep the server behind a VPN or an IP allowlist.
 - Configure the TLS proxy not to log `Sec-WebSocket-Protocol`. Private grants are single use and expire after 120 seconds.
-- `tool/serve_web.mjs` is for loopback only. A deployment serves `build/web` and proxies `/v1` from the same HTTPS origin, with the same content security policy.
+- `tool/serve_web.mjs` is for loopback only. A deployment serves `build/web` and proxies `/v1` from the same HTTPS origin, with the same security headers.
 
 ## Known gaps
 

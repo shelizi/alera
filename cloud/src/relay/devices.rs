@@ -113,7 +113,7 @@ pub(crate) trait DeviceRepository: Send + Sync {
 pub(crate) fn not_approved() -> ApiError {
     ApiError::forbidden(
         "relay_disabled",
-        "Managing devices requires an approved registered device.",
+        "This requires an approved registered device.",
     )
 }
 fn invalid_proof() -> ApiError {
@@ -320,6 +320,9 @@ impl<R: DeviceRepository> DeviceService<'_, R> {
             })
             .collect::<Result<_, ApiError>>()?;
         Ok(DeviceList { devices })
+    }
+    pub(crate) async fn require_approved(&self, auth: &AuthContext) -> Result<(), ApiError> {
+        self.repository.approved_key(auth).await.map(drop)
     }
     pub(crate) async fn challenge(&self, auth: &AuthContext) -> Result<DeviceChallenge, ApiError> {
         require_mobile(auth)?;

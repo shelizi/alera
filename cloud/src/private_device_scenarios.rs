@@ -61,6 +61,29 @@ impl Fixture {
             .unwrap();
         actor
     }
+    pub(super) async fn approve(&self, account: Uuid, token: &str, runtime: &str, seed: u8) {
+        assert_eq!(
+            self.key(token, public(&private(seed)), 1).await.status(),
+            200
+        );
+        self.store
+            .set_policy(account, Role::Runtime, runtime, true, McpAccess::Off)
+            .await
+            .unwrap();
+    }
+    async fn read(&self, token: &str, path: &str) -> (u16, Value) {
+        let response = self
+            .client
+            .get(format!("{}{path}", self.base))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
+        (
+            response.status().as_u16(),
+            response.json().await.unwrap_or_default(),
+        )
+    }
     async fn challenge(&self, token: &str) -> reqwest::Response {
         self.post("/v1/devices/challenge", json!({}), Some(token))
             .send()
@@ -209,8 +232,8 @@ pub(super) async fn changes_need_the_approved_key_and_not_just_a_session(f: Fixt
         .unwrap();
     assert_eq!(response.status(), 403);
 
-    // Someone with the password signs in again under the approved device id,
-    // which the account page reveals, but does not hold that device's key.
+    // Someone with the password who learned the approved device id signs in
+    // under it, but does not hold that device's key.
     let stolen = Actor {
         id: "browser",
         token: f.session("browser", "mobile").await,
@@ -247,4 +270,57 @@ pub(super) async fn changes_need_the_approved_key_and_not_just_a_session(f: Fixt
         named(&f.listed(&owner.token).await, "intruder")["approved"],
         false
     );
+}
+
+/// Someone who only knows the password can sign in as any kind of new device.
+pub(super) async fn a_password_alone_reaches_no_configuration_or_device_id(f: Fixture) {
+    let owner = f.approved("browser", "mobile", Role::Mobile, 1).await;
+    let host = f.approved("host", "runtime", Role::Runtime, 2).await;
+    let body = json!({"operationId":Uuid::new_v4(),"expectedRevision":null,
+        "document":{"schemaVersion":1,"shared":{},"desktop":{},"mobile":{}},
+        "deviceName":"Host","summary":"First"});
+    let publish = async |token: &str| {
+        f.post("/v1/configuration", body.clone(), Some(token))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16()
+    };
+    // One source may send eight configuration requests in a row.
+    let every = ["", "/history", "/revisions/1"].as_slice();
+    for (id, kind, paths) in [
+        ("new-host", "runtime", every),
+        ("new-phone", "mobile", &every[..1]),
+    ] {
+        let intruder = f.device(id, kind, 5).await;
+        for path in paths {
+            let (status, body) = f
+                .read(&intruder.token, &format!("/v1/configuration{path}"))
+                .await;
+            assert_eq!(status, 403);
+            assert_eq!(body["error"]["code"], "relay_disabled");
+        }
+        if kind == "runtime" {
+            assert_eq!(publish(&intruder.token).await, 403);
+        }
+        // Signing in under an approved id would pass for that device here.
+        let (status, account) = f.read(&intruder.token, "/v1/account").await;
+        assert_eq!(status, 200);
+        let mut seen = account["runtimes"].as_array().unwrap().clone();
+        seen.extend(account["mobileDevices"].as_array().unwrap().clone());
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0]["id"], id);
+    }
+
+    assert_eq!(publish(&host.token).await, 200);
+    let (status, head) = f.read(&owner.token, "/v1/configuration").await;
+    assert_eq!((status, &head["head"]["revision"]), (200, &json!(1)));
+    let (_, account) = f.read(&owner.token, "/v1/account").await;
+    assert_eq!(account["runtimes"].as_array().unwrap().len(), 2);
+    assert_eq!(account["mobileDevices"].as_array().unwrap().len(), 2);
+
+    let turn_off = ["disable", "runtime", "host", ""];
+    assert_eq!(f.change(&owner, turn_off).await, ok());
+    assert_eq!(f.read(&host.token, "/v1/configuration").await.0, 403);
 }

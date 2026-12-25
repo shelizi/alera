@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/account/application/web_account_session.dart';
-import 'package:alera_web/src/features/account/infra/browser_device_identity_store.dart';
+import 'package:alera_web/src/features/account/infra/device_identity_store.dart';
 import 'package:alera_web/src/features/account/infra/web_session_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -15,7 +15,7 @@ class _MemoryIdentities(final BrowserDeviceIdentity identity)
 
   @override
   Future<BrowserDeviceIdentity> replace() async =>
-      BrowserDeviceIdentity(deviceId: 'fresh', keyPair: identity.keyPair);
+      BrowserDeviceIdentity(deviceId: 'fresh', key: identity.key);
 }
 
 class _MemorySessions implements WebSessionStore {
@@ -111,7 +111,7 @@ void main() {
     store = _MemorySessions();
     identity = BrowserDeviceIdentity(
       deviceId: 'browser-1',
-      keyPair: await RelayIdentityKeyPair.generate(),
+      key: await RelayIdentityKeyPair.generate(),
     );
   });
 
@@ -196,10 +196,7 @@ void main() {
 
   test('a session of another device or a damaged one is dropped', () async {
     await signIn();
-    identity = BrowserDeviceIdentity(
-      deviceId: 'browser-2',
-      keyPair: identity.keyPair,
-    );
+    identity = BrowserDeviceIdentity(deviceId: 'browser-2', key: identity.key);
     expect(await reload(), isNull);
     expect(store.saved, isNull);
     store.saved = '{';
@@ -240,7 +237,7 @@ void main() {
     expect(server.bodies['/v1/devices/change'], {
       'challengeId': 'challenge-1',
       'proof': await deviceKeyProof(
-        identity: identity.keyPair,
+        identity: identity.key,
         challengeKey: server.challengeKey!,
         fields: [
           'challenge-1',
