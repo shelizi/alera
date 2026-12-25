@@ -1,4 +1,5 @@
 //! The message a Bot gets about its workers.
+use super::room_prompt::ABOUT;
 use alera_core::runtime::{BotAssignment, BotWakeCause};
 
 const MAX_MESSAGE_BYTES: usize = 16 * 1024;
@@ -47,7 +48,7 @@ fn section(update: &Update) -> String {
         BotWakeCause::Uncertain => "unknown, it may or may not have started; do not start it again",
     };
     let mut text = format!(
-        "\nAssignment: {}\nTitle: {}\nStatus: {status}\nAgent: {}\nWorktree: {} / {}\n",
+        "\n{ABOUT}{}\nTitle: {}\nStatus: {status}\nAgent: {}\nWorktree: {} / {}\n",
         item.id,
         line(&item.title),
         line(&item.profile_name),

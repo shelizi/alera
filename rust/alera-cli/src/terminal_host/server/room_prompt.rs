@@ -3,6 +3,8 @@ use alera_core::runtime::{RoomAuthor, RoomMessage};
 use serde_json::Value;
 
 const MAX_QUOTE_BYTES: usize = 4096;
+/// How `bot_wake_message` names a worker.
+pub(super) const ABOUT: &str = "Assignment: ";
 
 fn quoted(text: &str) -> String {
     let mut end = text.len().min(MAX_QUOTE_BYTES);
@@ -21,14 +23,19 @@ fn name(text: &str) -> String {
 }
 
 /// `thread` ends with the message itself.
-pub(super) fn compose(project: &str, worktree: Option<&str>, thread: &[RoomMessage]) -> String {
+pub(super) fn compose(
+    project: Option<&str>,
+    worktree: Option<&str>,
+    thread: &[RoomMessage],
+) -> String {
     let Some((message, earlier)) = thread.split_last() else {
         return String::new();
     };
-    let mut text = format!(
-        "[Alera] The user wrote to you in the group chat of the project {}.",
-        name(project)
-    );
+    let mut text =
+        "[Alera] The user wrote to you in the group chat, which covers all projects.".to_owned();
+    if let Some(project) = project {
+        text.push_str(&format!(" It is about the project {}.", name(project)));
+    }
     if let Some(worktree) = worktree {
         text.push_str(&format!(" It is about the worktree {}.", name(worktree)));
     }
@@ -55,6 +62,8 @@ pub(super) struct FinishedTurn {
     /// Who started it: `room`, `wake`, `schedule` or nobody for the user.
     pub origin: Option<String>,
     pub text: String,
+    /// The first worker a wake speaks of.
+    pub about: Option<String>,
     pub complete: bool,
 }
 
@@ -62,6 +71,7 @@ pub(super) struct FinishedTurn {
 #[derive(Default)]
 pub(super) struct TurnReader {
     origin: Option<String>,
+    about: Option<String>,
     /// What was said since the last tool, and before it.
     current: String,
     previous: String,
@@ -71,8 +81,15 @@ impl TurnReader {
     pub(super) fn read(&mut self, sequence: i64, event: &Value) -> Option<FinishedTurn> {
         match event["kind"].as_str()? {
             "userPrompt" => {
+                let origin = event["origin"].as_str();
+                // Alera wrote this line itself, before any quoted report.
+                let about = event["text"]
+                    .as_str()
+                    .filter(|_| origin == Some("wake"))
+                    .and_then(|text| text.lines().find_map(|line| line.strip_prefix(ABOUT)));
                 *self = Self {
-                    origin: event["origin"].as_str().map(str::to_owned),
+                    origin: origin.map(str::to_owned),
+                    about: about.map(str::to_owned),
                     ..Self::default()
                 };
                 None
@@ -100,6 +117,7 @@ impl TurnReader {
                 Some(FinishedTurn {
                     until: sequence,
                     origin: turn.origin,
+                    about: turn.about,
                     text: text.trim().to_owned(),
                     complete: event["kind"] == "promptFinished"
                         && event["stopReason"] != "cancelled",

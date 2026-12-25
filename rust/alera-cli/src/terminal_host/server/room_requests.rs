@@ -1,4 +1,5 @@
-//! What the apps read and write in the group chats of projects.
+//! What the apps read and write in the group chat. A message may be about a
+//! project, which an app can show alone. An empty project means none.
 use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::event;
@@ -68,8 +69,15 @@ struct Read {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Lead {
-    project_id: String,
+    /// Sent by apps from when each project had its own group.
+    #[serde(rename = "projectId")]
+    _project_id: Option<String>,
     bot_id: Option<String>,
+}
+
+/// An app sends an empty name when no project is meant.
+fn named(project: &str) -> Option<&str> {
+    Some(project).filter(|project| !project.is_empty())
 }
 
 fn parse<T: serde::de::DeserializeOwned>(payload: &Value) -> HostResult<T> {
@@ -105,11 +113,11 @@ pub(super) fn can_be_told(item: &BotAssignment) -> bool {
 }
 
 impl ServerActor {
-    pub(super) fn notice_room(&self, project: &str) {
+    pub(super) fn notice_room(&self, project: Option<&str>) {
         self.notice_rooms(json!({"projectId":project}));
     }
 
-    /// Without a project, any room may have changed.
+    /// Without a project, anything may have changed.
     pub(super) fn notice_rooms(&self, payload: Value) {
         let changed = event("roomsChanged", payload);
         self.broadcast_authenticated_local(changed.clone());
@@ -135,7 +143,10 @@ impl ServerActor {
                             json!(text.chars().take(200).collect::<String>());
                     }
                 }
-                Ok(json!({"rooms":rooms}))
+                let mut room = json!(store.room_state().await.map_err(stored)?);
+                room["workers"] = json!(self.work_in_room(&[], None).await?);
+                room["start"] = self.room_start_choices(None).await?;
+                Ok(json!({"rooms":rooms,"room":room}))
             }
             "managementAgent.roomMessages" => {
                 let request: Page = parse(payload)?;
@@ -167,21 +178,17 @@ impl ServerActor {
                     .await
                     .map_err(stored)?
                     .iter()
-                    .filter(|chat| {
-                        request
-                            .project_id
-                            .as_ref()
-                            .is_none_or(|project| *project == chat.project_id)
-                    })
+                    .filter(|chat| chat.project_id.is_none())
                     .map(|chat| {
-                        json!({"projectId":chat.project_id,"botId":chat.bot_id,
+                        json!({"projectId":request.project_id.as_deref().unwrap_or_default(),"botId":chat.bot_id,
                             "chatId":chat.chat_id})
                     })
                     .collect();
+                let messages = self.with_quotes(&messages).await?;
                 let mut page = json!({"messages":messages,"hasMore":more,"assignments":work,
                     "chats":chats});
                 if let (Some(project), None) = (&request.project_id, request.before_sequence) {
-                    page["start"] = self.room_start_choices(project).await?;
+                    page["start"] = self.room_start_choices(Some(project)).await?;
                 }
                 Ok(page)
             }
@@ -208,11 +215,12 @@ impl ServerActor {
             }
             "managementAgent.markRoomRead" => {
                 let request: Read = parse(payload)?;
+                let project = named(&request.project_id);
                 store
-                    .mark_room_read(&request.project_id, request.sequence)
+                    .mark_room_read(project, request.sequence)
                     .await
                     .map_err(stored)?;
-                self.notice_room(&request.project_id);
+                self.notice_room(project);
                 Ok(json!({"saved":true}))
             }
             "managementAgent.setRoomLead" => {
@@ -223,18 +231,43 @@ impl ServerActor {
                     }
                 }
                 store
-                    .set_room_lead(&request.project_id, request.bot_id.as_deref())
+                    .set_room_lead(request.bot_id.as_deref())
                     .await
                     .map_err(stored)?;
-                self.notice_room(&request.project_id);
+                self.notice_room(None);
                 Ok(json!({"saved":true}))
             }
             _ => Err(HostError::format("Unknown room request.")),
         }
     }
 
+    /// The start of the message each one answers, which may be on another page.
+    async fn with_quotes(&self, messages: &[RoomMessage]) -> HostResult<Vec<Value>> {
+        let mut found = Vec::new();
+        for message in messages {
+            let mut value = json!(message);
+            if let Some(answered) = &message.reply_to {
+                let known = messages.iter().find(|other| other.id == *answered).cloned();
+                let quoted = match known {
+                    Some(known) => Some(known),
+                    None => self
+                        .runtime_store
+                        .room_message(answered)
+                        .await
+                        .map_err(stored)?,
+                };
+                if let Some(quoted) = quoted {
+                    value["quote"] = json!({"authorName":quoted.author_name,
+                        "text":quoted.text.chars().take(200).collect::<String>()});
+                }
+            }
+            found.push(value);
+        }
+        Ok(found)
+    }
+
     /// The current state of the work these messages speak of, and of the
-    /// workers of the room that can be written to.
+    /// workers that can be written to.
     async fn work_in_room(
         &self,
         messages: &[RoomMessage],
@@ -288,40 +321,41 @@ impl ServerActor {
     async fn post_room_message(&mut self, request: Post) -> HostResult<RoomMessage> {
         let text = check_text(&request.message_id, &request.text)?;
         let store = self.runtime_store.clone();
-        if store
-            .find_project(&request.project_id)
-            .await
-            .map_err(stored)?
-            .is_none()
-        {
-            return Err(HostError::state("Project not found."));
+        let mut project = named(&request.project_id).map(str::to_owned);
+        let mut workspace = request.workspace_id;
+        if let Some(project) = &project {
+            if store.find_project(project).await.map_err(stored)?.is_none() {
+                return Err(HostError::state("Project not found."));
+            }
         }
-        if let Some(workspace) = &request.workspace_id {
+        if let Some(workspace) = &workspace {
             let known = store.find_workspace(workspace).await.map_err(stored)?;
-            if !known.is_some_and(|known| known.project_id == request.project_id) {
+            if !known.is_some_and(|known| Some(known.project_id) == project) {
                 return Err(HostError::state("Workspace not found in this project."));
             }
         }
         let target = match request.target {
             Some(target) => Some((target.kind, target.id)),
-            None => {
-                self.implied_target(&request.project_id, request.reply_to.as_deref())
-                    .await?
-            }
+            None => self.implied_target(request.reply_to.as_deref()).await?,
         };
         let target = match target {
-            Some((kind, id)) => Some(
-                self.room_target(kind, id, &request.project_id, &text)
-                    .await?,
-            ),
+            Some((kind, id)) => {
+                let (target, work) = self.room_target(kind, id, &text).await?;
+                // What a worker is told belongs to its work.
+                if let Some(work) = work {
+                    project = Some(work.project_id);
+                    workspace = Some(work.workspace_id);
+                }
+                Some(target)
+            }
             None => None,
         };
         let message = store
             .post_room_message(
                 NewRoomMessage {
                     id: request.message_id,
-                    project_id: request.project_id,
-                    workspace_id: request.workspace_id,
+                    project_id: project,
+                    workspace_id: workspace,
                     text,
                     reply_to: request.reply_to,
                     target,
@@ -330,7 +364,7 @@ impl ServerActor {
             )
             .await
             .map_err(stored)?;
-        self.notice_room(&message.project_id);
+        self.notice_room(message.project_id.as_deref());
         self.look_at_rooms();
         Ok(message)
     }
@@ -339,7 +373,6 @@ impl ServerActor {
     /// goes to the lead, or is only a note.
     async fn implied_target(
         &self,
-        project: &str,
         reply_to: Option<&str>,
     ) -> HostResult<Option<(RoomTargetKind, String)>> {
         if let Some(reply) = reply_to {
@@ -357,12 +390,8 @@ impl ServerActor {
                 _ => {}
             }
         }
-        let Some(lead) = self
-            .runtime_store
-            .room_lead(project)
-            .await
-            .map_err(stored)?
-        else {
+        let state = self.runtime_store.room_state().await.map_err(stored)?;
+        let Some(lead) = state.lead_bot_id else {
             return Ok(None);
         };
         let active = self
@@ -377,9 +406,9 @@ impl ServerActor {
         &self,
         kind: RoomTargetKind,
         id: String,
-        project: &str,
         text: &str,
-    ) -> HostResult<RoomTarget> {
+    ) -> HostResult<(RoomTarget, Option<BotAssignment>)> {
+        let mut work = None;
         let name = match kind {
             RoomTargetKind::Bot => self
                 .bots()
@@ -394,7 +423,7 @@ impl ServerActor {
                     .bot_assignment(&id)
                     .await
                     .map_err(stored)?
-                    .filter(|item| item.project_id == project && can_be_told(item))
+                    .filter(can_be_told)
                     .ok_or_else(|| {
                         HostError::state("This worker has finished. Ask a Bot to start a new one.")
                     })?;
@@ -403,10 +432,10 @@ impl ServerActor {
                         "A message to a worker can have 4096 bytes.",
                     ));
                 }
-                item.profile_name
+                work.insert(item).profile_name.clone()
             }
         };
-        Ok(RoomTarget { kind, id, name })
+        Ok((RoomTarget { kind, id, name }, work))
     }
 
     async fn change_room_message(
@@ -429,7 +458,7 @@ impl ServerActor {
         if !changed {
             return Err(HostError::state("The message is no longer in that state."));
         }
-        self.notice_room(&message.project_id);
+        self.notice_room(message.project_id.as_deref());
         self.look_at_rooms();
         Ok(json!({"message":message}))
     }

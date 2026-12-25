@@ -124,8 +124,7 @@ class _WorkArea extends ConsumerWidget {
           ),
           ManagementAgentDock(
             onShowChat: tabs.open,
-            onShowRoom: (project, name) =>
-                tabs.open(ManagementBotTab.roomId(project), label: name),
+            onShowRoom: () => tabs.open(ManagementBotTab.roomId),
           ),
         ],
       ),
@@ -260,7 +259,7 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('a group moves from the dock to a tab with its draft', (
+  testWidgets('the group chat moves from the dock to a tab with its draft', (
     tester,
   ) async {
     await pump(tester);
@@ -268,26 +267,18 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const Key('management-session-selector')));
     await settle(tester);
-    await tester.tap(find.text('APP'));
+    await tester.tap(find.byKey(const Key('management-room-entrance')));
     await settle(tester);
     final input = find.byKey(const Key('management-room-input'));
     await tester.enterText(input, 'half written');
     await tester.tap(find.byKey(const Key('management-room-open-tab')));
     await settle(tester);
-    final id = ManagementBotTab.roomId('app');
+    const id = ManagementBotTab.roomId;
     expect(find.byType(ManagementAgentPanel), findsNothing);
     expect(_tab(id), findsOneWidget);
-    expect(find.text('APP'), findsOneWidget);
+    expect(find.text('Group Chat'), findsOneWidget);
     expect(tester.widget<TextField>(input).controller!.text, 'half written');
     expect(store.record.activeId, id);
-
-    // Without its project there is no group.
-    host.projects.remove('app');
-    tabs().showWorkspace();
-    await settle(tester);
-    await tester.tap(_tab(id));
-    await settle(tester);
-    expect(_tab(id), findsNothing);
     await close(tester);
   });
 
@@ -403,6 +394,12 @@ void main() {
       ).tabs,
       hasLength(1),
     );
+    // Tabs from when each project had its own group.
+    final joined = ManagementBotTabsStore.decode(
+      '{"version":1,"activeId":"room:b","tabs":[{"id":"room:a","label":"A"},{"id":"room:b"}]}',
+    );
+    expect(joined.tabs.single.sessionId, ManagementBotTab.roomId);
+    expect(joined.activeId, ManagementBotTab.roomId);
     expect(
       () => ManagementBotTabsStore.decode('{"version":2}'),
       throwsFormatException,

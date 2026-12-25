@@ -18,7 +18,7 @@ ManagementChatPlatform managementDesktopChatPlatform(
   WidgetRef ref,
   ManagementAgentClient client, {
   void Function(String sessionId, String title)? openChat,
-  void Function(String projectId, String name)? openRoom,
+  VoidCallback? openRoom,
   ManagementChatIdentity? identity,
 }) => ManagementChatPlatform(
   pickFiles: () async => [
@@ -55,7 +55,8 @@ Stream<String?> managementWorkChanges(RuntimeHostClient host) => host
     )
     .map((event) => event.payload['botId'] as String?);
 
-/// Projects whose group changed, and null when any may have.
+/// Projects with changed messages in the group chat, and null when any may
+/// have changed.
 Stream<String?> managementRoomChanges(RuntimeHostClient host) => host
     .runtimeEvents
     .where(

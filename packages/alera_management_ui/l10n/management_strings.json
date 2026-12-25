@@ -2789,16 +2789,6 @@
     "无法更改 Bot，请重试。",
     "Bot を変更できませんでした。もう一度お試しください。"
   ],
-  "Groups": [
-    "群組",
-    "群组",
-    "グループ"
-  ],
-  "All Groups": [
-    "所有群組",
-    "所有群组",
-    "すべてのグループ"
-  ],
   "{count} unread": [
     "{count} 則未讀",
     "{count} 条未读",
@@ -2828,11 +2818,6 @@
     "載入中…",
     "加载中…",
     "読み込み中…"
-  ],
-  "Messages from all groups appear here.": [
-    "所有群組的訊息會顯示在這裡。",
-    "所有群组的消息会显示在这里。",
-    "すべてのグループのメッセージがここに表示されます。"
   ],
   "Write @ to choose a Bot or a worker. Work they start and finish appears here.": [
     "輸入 @ 選擇 Bot 或 worker。開始和完成的工作會顯示在這裡。",
@@ -2883,11 +2868,6 @@
     "移除對象",
     "移除对象",
     "宛先を削除"
-  ],
-  "The group could not be loaded. Try again.": [
-    "無法載入群組，請再試一次。",
-    "无法加载群组，请重试。",
-    "グループを読み込めませんでした。もう一度お試しください。"
   ],
   "The message could not be sent. The recipient may be gone.": [
     "無法送出訊息，對方可能已不存在。",
@@ -2988,5 +2968,35 @@
     "這個 agent 的狀態 Hook 已關閉，因此不會在這裡顯示它的回報。",
     "此 agent 的状态 Hook 已关闭，因此不会在这里显示它的回报。",
     "このエージェントのステータス Hook はオフのため、報告はここに表示されません。"
+  ],
+  "Group Chat": [
+    "群組聊天室",
+    "群组聊天室",
+    "グループチャット"
+  ],
+  "All Projects": [
+    "所有專案",
+    "所有项目",
+    "すべてのプロジェクト"
+  ],
+  "Show one project only": [
+    "只顯示一個專案的訊息",
+    "只显示一个项目的消息",
+    "1 つのプロジェクトだけを表示"
+  ],
+  "Nothing was written about this project yet.": [
+    "還沒有關於這個專案的訊息。",
+    "还没有关于这个项目的消息。",
+    "このプロジェクトに関するメッセージはまだありません。"
+  ],
+  "The group chat could not be loaded. Try again.": [
+    "無法載入群組聊天室，請再試一次。",
+    "无法加载群组聊天室，请重试。",
+    "グループチャットを読み込めませんでした。もう一度お試しください。"
+  ],
+  "Choose a project first. The Host is older than this app.": [
+    "請先選擇專案。Host 的版本比這個 App 舊。",
+    "请先选择项目。Host 的版本比这个应用旧。",
+    "先にプロジェクトを選択してください。Host がこのアプリより古いバージョンです。"
   ]
 }

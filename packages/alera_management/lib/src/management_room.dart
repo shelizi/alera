@@ -23,9 +23,14 @@ typedef ManagementRoomTarget = ({bool bot, String id, String name});
 
 /// An Agent that can start, or a worktree to start it in.
 typedef ManagementRoomStartAgent = ({String id, String name});
-typedef ManagementRoomStartWorktree = ({String id, String name, bool busy});
+typedef ManagementRoomStartWorktree = ({
+  String id,
+  String name,
+  String projectId,
+  bool busy,
+});
 
-/// One entry in the group chat of a project.
+/// One entry in the group chat.
 class ManagementRoomMessage {
   const ManagementRoomMessage({
     required this.sequence,
@@ -43,10 +48,12 @@ class ManagementRoomMessage {
     this.delivery,
     this.problem,
     this.createdAt,
+    this.quote,
   });
 
   static ManagementRoomMessage? fromJson(ManagementJson json) {
     final target = json['target'];
+    final quote = json['quote'];
     final author = ManagementRoomAuthor.values
         .where((author) => author.name == json['author'])
         .firstOrNull;
@@ -90,6 +97,12 @@ class ManagementRoomMessage {
               ),
         problem: json['problem'] as String?,
         createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
+        quote: quote is Map
+            ? (
+                author: quote['authorName'] as String? ?? '',
+                text: quote['text'] as String? ?? '',
+              )
+            : null,
       );
     }
     return null;
@@ -97,6 +110,8 @@ class ManagementRoomMessage {
 
   final int sequence;
   final String id;
+
+  /// What it is about, or empty when it is no project.
   final String projectId;
   final ManagementRoomAuthor author;
   final String authorName;
@@ -112,8 +127,12 @@ class ManagementRoomMessage {
   final ManagementRoomDelivery? delivery;
   final String? problem;
   final DateTime? createdAt;
+
+  /// How the message it answers begins, which may not be loaded.
+  final ({String author, String text})? quote;
 }
 
+/// What the group chat holds about one project.
 class ManagementRoom {
   const ManagementRoom({
     required this.projectId,
@@ -186,6 +205,7 @@ class ManagementRoomPage {
             (
               id: item['id'] as String,
               name: item['name'] as String? ?? '',
+              projectId: item['projectId'] as String? ?? '',
               busy: item['busy'] == true,
             ),
       ],
@@ -203,22 +223,61 @@ class ManagementRoomPage {
   /// Workers that take another instruction.
   final Set<String> reachable;
 
-  /// The chat in which a Bot answers a group, by project and Bot.
+  /// The chat in which a Bot answers, by project and Bot. Only an older Host
+  /// has more than one of a Bot.
   final Map<(String, String), String> chats;
 
-  /// Agents that can start in this group, and where. Only with the newest
-  /// messages of one group, and never from an older Host.
+  /// Agents that can start, and where. An older Host may not say.
   final List<ManagementRoomStartAgent> agents;
   final List<ManagementRoomStartWorktree> worktrees;
 }
 
-extension ManagementRoomRequests on ManagementAgentClient {
-  Future<List<ManagementRoom>> rooms() async => [
-    for (final room in managementItems((await request('rooms'))['rooms']))
-      ManagementRoom.fromJson(room),
-  ];
+/// The group chat as a whole, with everyone who can be written to in it.
+class ManagementRoomState {
+  const ManagementRoomState({
+    this.leadBotId,
+    this.unread = 0,
+    this.readSequence = 0,
+    this.people = const ManagementRoomPage(),
+  });
 
-  /// Without [projectId], the messages of all groups.
+  factory ManagementRoomState.fromJson(ManagementJson json) =>
+      ManagementRoomState(
+        leadBotId: json['leadBotId'] as String?,
+        unread: json['unread'] as int? ?? 0,
+        readSequence: json['readSequence'] as int? ?? 0,
+        people: ManagementRoomPage.fromJson({
+          'assignments': json['workers'],
+          'start': json['start'],
+        }),
+      );
+
+  /// Gets the messages that name nobody.
+  final String? leadBotId;
+  final int unread;
+  final int readSequence;
+
+  /// Without messages.
+  final ManagementRoomPage people;
+}
+
+extension ManagementRoomRequests on ManagementAgentClient {
+  /// The projects to filter by, and the chat itself. An older Host, which has
+  /// a group for each project instead, does not send the latter.
+  Future<(List<ManagementRoom>, ManagementRoomState?)> rooms() async {
+    final json = await request('rooms');
+    return (
+      [
+        for (final room in managementItems(json['rooms']))
+          ManagementRoom.fromJson(room),
+      ],
+      json['room'] is Map
+          ? ManagementRoomState.fromJson(managementJson(json['room']))
+          : null,
+    );
+  }
+
+  /// Without [projectId], the messages of all projects.
   Future<ManagementRoomPage> roomMessages({
     String? projectId,
     String? workspaceId,

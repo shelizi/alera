@@ -38,8 +38,8 @@ pub(super) struct Start {
 }
 
 impl ServerActor {
-    /// Agents and worktrees a new worker can have in this room.
-    pub(super) async fn room_start_choices(&self, project: &str) -> HostResult<Value> {
+    /// Agents and worktrees a new worker can have, in one project or in all.
+    pub(super) async fn room_start_choices(&self, project: Option<&str>) -> HostResult<Value> {
         let store = &self.runtime_store;
         let busy: Vec<String> = store.busy_assignment_workspaces().await.map_err(stored)?;
         let agents: Vec<Value> = store
@@ -49,14 +49,22 @@ impl ServerActor {
             .into_iter()
             .map(|agent| json!({"id":agent.id,"name":agent.name,"agentType":agent.agent_type}))
             .collect();
-        let worktrees: Vec<Value> = store
-            .list_workspaces(project)
-            .await
-            .map_err(stored)?
-            .into_iter()
-            .filter(|item| item.archived_at.is_none())
-            .map(|item| json!({"id":item.id,"name":item.name,"busy":busy.contains(&item.id)}))
-            .collect();
+        let mut worktrees = Vec::new();
+        for place in store.list_projects().await.map_err(stored)? {
+            if project.is_some_and(|project| project != place.id) {
+                continue;
+            }
+            let found = store.list_workspaces(&place.id).await.map_err(stored)?;
+            worktrees.extend(
+                found
+                    .into_iter()
+                    .filter(|item| item.archived_at.is_none())
+                    .map(|item| {
+                        json!({"id":item.id,"name":item.name,"projectId":place.id,
+                            "busy":busy.contains(&item.id)})
+                    }),
+            );
+        }
         Ok(json!({"agents":agents,"workspaces":worktrees}))
     }
 
@@ -100,7 +108,7 @@ impl ServerActor {
         };
         let message = NewRoomMessage {
             id: request.message_id.clone(),
-            project_id: request.project_id,
+            project_id: Some(request.project_id),
             workspace_id: Some(request.workspace_id),
             text: text.clone(),
             reply_to: None,
@@ -153,7 +161,7 @@ impl ServerActor {
             .await
             .map_err(stored)?
             .ok_or_else(|| HostError::state("Message not found."))?;
-        self.notice_room(&message.project_id);
+        self.notice_room(message.project_id.as_deref());
         Ok(message)
     }
 
@@ -207,7 +215,7 @@ impl ServerActor {
                 .await
                 .map_err(stored)?;
         }
-        self.notice_room(&message.project_id);
+        self.notice_room(message.project_id.as_deref());
         store
             .room_message(id)
             .await

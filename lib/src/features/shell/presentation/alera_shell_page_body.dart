@@ -32,8 +32,7 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
     ref.read(managementBotTabsProvider.notifier).open(id, label: label);
   }
 
-  void _showRoom(String project, String name) =>
-      _showBotChat(ManagementBotTab.roomId(project), name);
+  void _showRoom() => _showBotChat(ManagementBotTab.roomId);
 
   void _showWorkspace() {
     ref.read(globalAgentDashboardNavigationProvider.notifier).close();

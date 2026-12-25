@@ -854,7 +854,7 @@ class ManagementSessionMemory {
 
   /// The group on screen instead of a chat. Empty for all groups.
   String? selectedRoom;
-  final roomDrafts = <String, String>{};
+  String roomDraft = '';
   List<ManagementJson> sessionSummaries = const [];
   bool includeArchived = false;
   ManagementJson? pendingCreate;

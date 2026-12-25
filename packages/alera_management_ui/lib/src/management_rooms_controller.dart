@@ -4,15 +4,17 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
-/// Follows the group chats and the one on screen. The Host announces every
-/// change, so nothing is polled.
+/// Follows the group chat. The Host announces every change, so nothing is
+/// polled.
 class ManagementRoomsController extends ChangeNotifier {
-  /// [changes] names a project whose group changed, or null when any may have.
+  /// [changes] names the project a changed message is about, or null when any
+  /// may have changed.
   ManagementRoomsController(this.client, Stream<String?> changes) {
     _changes = changes.listen((project) {
       _supported = true;
       unawaited(_loadRooms());
-      if (_room != null && (project == null || isLobby || project == _room)) {
+      if (_project != null &&
+          (project == null || showsAll || project == _project)) {
         unawaited(_loadMessages());
       }
     }, onError: (Object _) {});
@@ -23,16 +25,15 @@ class ManagementRoomsController extends ChangeNotifier {
   ManagementAgentClient client;
   late final StreamSubscription<String?> _changes;
   List<ManagementRoom> _rooms = const [];
+  ManagementRoomState? _state;
   List<ManagementBot> _bots = const [];
-  String? _room;
+  String? _project;
   String? _worktree;
   int _epoch = 0;
   List<ManagementRoomMessage> _messages = const [];
   Map<String, ManagementAssignment> _workers = const {};
   Set<String> _reachable = const {};
   Map<(String, String), String> _chats = const {};
-  List<ManagementRoomStartAgent> _agents = const [];
-  List<ManagementRoomStartWorktree> _startWorktrees = const [];
   bool _hasMore = false;
   bool _loadingOlder = false;
   bool _loaded = false;
@@ -49,14 +50,20 @@ class ManagementRoomsController extends ChangeNotifier {
   ({String id, String text, String? target, String? replyTo, String? startIn})?
   _unsent;
 
-  /// False for a Host without groups.
+  /// False for a Host without a group chat.
   bool get supported => _supported;
+
+  /// What there is about each project.
   List<ManagementRoom> get rooms => _rooms;
 
-  /// The project of the group on screen, or empty for all of them.
-  String? get roomId => _room;
-  bool get isLobby => _room == '';
-  ManagementRoom? get room => ofProject(_room);
+  /// The only project shown, empty for all of them, or null while the group
+  /// chat is closed.
+  String? get project => _project;
+  bool get showsAll => _project == '';
+  int get unread =>
+      _state?.unread ?? _rooms.fold(0, (sum, room) => sum + room.unread);
+  String? get leadBotId =>
+      _state == null ? ofProject(_project)?.leadBotId : _state!.leadBotId;
   ManagementRoom? ofProject(String? id) =>
       _rooms.where((room) => room.projectId == id).firstOrNull;
   String? get worktree => _worktree;
@@ -71,31 +78,41 @@ class ManagementRoomsController extends ChangeNotifier {
   List<ManagementBot> get bots => _bots;
   ManagementRoomMessage? message(String? id) =>
       _messages.where((message) => message.id == id).firstOrNull;
-  String? chatOf(String project, String bot) => _chats[(project, bot)];
+  String? chatOf(String project, String bot) =>
+      _chats[(project, bot)] ??
+      _chats.entries.where((chat) => chat.key.$2 == bot).firstOrNull?.value;
 
-  /// Worktrees of the workers in this group, for the filter.
+  /// Worktrees of the workers in the project shown, for the filter.
   Map<String, String> get worktrees => {
     for (final worker in _workers.values)
-      if (worker.projectId == _room) worker.workspaceId: worker.workspaceName,
+      if (worker.projectId == _project)
+        worker.workspaceId: worker.workspaceName,
   };
 
-  /// Everyone who can be written to in this group.
+  /// Everyone who can be written to, whatever the filter shows.
   List<ManagementRoomTarget> get targets => [
     for (final bot in _bots)
       if (!bot.archived) (bot: true, id: bot.id, name: bot.name),
     for (final worker in _workers.values)
-      if (worker.projectId == _room && _reachable.contains(worker.id))
+      if (_reachable.contains(worker.id))
         (bot: false, id: worker.id, name: worker.profileName),
   ];
 
-  /// Agents that can start here, and the worktrees for them.
+  /// Agents that can start, and the worktrees for them. Those of the project
+  /// shown come first.
   List<ManagementRoomStartAgent> get agents =>
-      _startWorktrees.isEmpty ? const [] : _agents;
-  List<ManagementRoomStartWorktree> get startWorktrees => _startWorktrees;
+      startWorktrees.isEmpty ? const [] : _state!.people.agents;
+  List<ManagementRoomStartWorktree> get startWorktrees {
+    final all = _state?.people.worktrees ?? const [];
+    return [
+      ...all.where((worktree) => worktree.projectId == _project),
+      ...all.where((worktree) => worktree.projectId != _project),
+    ];
+  }
 
-  void open(String? room) {
-    if (room == _room) return;
-    _room = room;
+  void open(String? project) {
+    if (project == _project) return;
+    _project = project;
     _worktree = null;
     _restart();
   }
@@ -109,15 +126,16 @@ class ManagementRoomsController extends ChangeNotifier {
   void _restart() {
     _epoch++;
     _messages = const [];
-    _workers = const {};
-    _reachable = const {};
+    _workers = {
+      for (final worker in _state?.people.workers ?? const [])
+        worker.id: worker,
+    };
+    _reachable = _state?.people.reachable ?? const {};
     _chats = const {};
-    _agents = const [];
-    _startWorktrees = const [];
     _hasMore = _loaded = _loadingOlder = false;
     _error = null;
     _notify();
-    if (_room != null) unawaited(_loadMessages());
+    if (_project != null) unawaited(_loadMessages());
   }
 
   Future<void> _loadRooms() async {
@@ -130,9 +148,24 @@ class ManagementRoomsController extends ChangeNotifier {
     try {
       do {
         _roomsAgain = false;
-        final (rooms, bots) = await (client.rooms(), client.bots()).wait;
+        final ((rooms, state), bots) = await (
+          client.rooms(),
+          client.bots(),
+        ).wait;
         _rooms = rooms;
+        _state = state;
+        if (state != null) {
+          _workers = {
+            ..._workers,
+            for (final worker in state.people.workers) worker.id: worker,
+          };
+          _reachable = state.people.reachable;
+        }
         _bots = bots.bots;
+        if (_project case final shown?
+            when shown.isNotEmpty && ofProject(shown) == null) {
+          open('');
+        }
         _notify();
       } while (_roomsAgain && !_disposed);
     } on ParallelWaitError catch (error) {
@@ -144,7 +177,7 @@ class ManagementRoomsController extends ChangeNotifier {
   }
 
   Future<ManagementRoomPage> _page([int? before]) => client.roomMessages(
-    projectId: isLobby ? null : _room,
+    projectId: showsAll ? null : _project,
     workspaceId: _worktree,
     before: before,
   );
@@ -162,7 +195,7 @@ class ManagementRoomsController extends ChangeNotifier {
         try {
           final page = await _page();
           if (_disposed || epoch != _epoch) {
-            _messagesAgain = _room != null;
+            _messagesAgain = _project != null;
             continue;
           }
           final first = page.messages.firstOrNull?.sequence;
@@ -177,15 +210,14 @@ class ManagementRoomsController extends ChangeNotifier {
             ..._workers,
             for (final worker in page.workers) worker.id: worker,
           };
-          _reachable = page.reachable;
+          // The page only knows the workers of the project shown.
+          _reachable = {...?_state?.people.reachable, ...page.reachable};
           _chats = page.chats;
-          _agents = page.agents;
-          _startWorktrees = page.worktrees;
           if (!_loaded) _error = null;
           _loaded = true;
         } catch (_) {
           if (epoch == _epoch) {
-            _error = 'The group could not be loaded. Try again.';
+            _error = 'The group chat could not be loaded. Try again.';
           }
         }
         _notify();
@@ -220,13 +252,16 @@ class ManagementRoomsController extends ChangeNotifier {
 
   /// Remembers that everything on screen was seen.
   void markRead() {
-    final room = this.room;
     final last = _messages.lastOrNull;
-    if (room == null || last == null || _worktree != null) return;
-    if (room.unread == 0 || last.sequence <= room.readSequence) return;
+    if (last == null || _worktree != null) return;
+    final room = ofProject(_project);
+    final (unread, read) = showsAll
+        ? (_state?.unread ?? 0, _state?.readSequence ?? 0)
+        : (room?.unread ?? 0, room?.readSequence ?? 0);
+    if (unread == 0 || last.sequence <= read) return;
     unawaited(
       client
-          .markRoomRead(room.projectId, last.sequence)
+          .markRoomRead(_project!, last.sequence)
           .then<void>((_) {}, onError: (Object _) {}),
     );
   }
@@ -248,6 +283,22 @@ class ManagementRoomsController extends ChangeNotifier {
             known.startIn == startIn
         ? known.id
         : const Uuid().v4();
+    // A worker and an answer bring their project along. Anything else is about
+    // the project shown.
+    final worker = target == null || target.bot ? null : _workers[target.id];
+    final project =
+        startWorktrees
+            .where((worktree) => worktree.id == startIn)
+            .firstOrNull
+            ?.projectId ??
+        worker?.projectId ??
+        message(replyTo)?.projectId ??
+        _project!;
+    if (project.isEmpty && _state == null && _rooms.isNotEmpty) {
+      _error = 'Choose a project first. The Host is older than this app.';
+      _notify();
+      return Future.value(false);
+    }
     _unsent = (
       id: id,
       text: text,
@@ -260,7 +311,7 @@ class ManagementRoomsController extends ChangeNotifier {
         if (startIn != null) {
           await client.startRoomWorker(
             id: id,
-            projectId: _room!,
+            projectId: project,
             workspaceId: startIn,
             profileId: target!.id,
             text: text,
@@ -270,8 +321,8 @@ class ManagementRoomsController extends ChangeNotifier {
         }
         await client.postRoomMessage(
           id: id,
-          projectId: _room!,
-          workspaceId: _worktree,
+          projectId: project,
+          workspaceId: worker == null && project == _project ? _worktree : null,
           text: text,
           target: target,
           replyTo: replyTo,
@@ -297,7 +348,7 @@ class ManagementRoomsController extends ChangeNotifier {
     'The message could not be sent. The recipient may be gone.',
   );
   Future<bool> setLead(String? bot) => _act(
-    () => client.setRoomLead(_room!, bot),
+    () => client.setRoomLead(_project!, bot),
     'The Bot could not be changed. Try again.',
   );
   Future<bool> accept(ManagementAssignment item) => _act(

@@ -49,12 +49,13 @@ class ManagementChatPlatform {
   /// a chat does not show workers. Read once, when the chat is built.
   final Stream<String?>? workChanges;
 
-  /// Names a project whose group changed, or null when any may have. Without
-  /// it there are no groups. Read once, when the panel is built.
+  /// Names the project a changed message of the group chat is about, or null
+  /// when any may have changed. Without it there is no group chat. Read once,
+  /// when the panel is built.
   final Stream<String?>? roomChanges;
 
-  /// Shows the group of a project on a page of its own.
-  final void Function(String projectId, String name)? openRoom;
+  /// Shows the group chat on a page of its own.
+  final VoidCallback? openRoom;
 
   /// Shows the Terminal of a worker. False when it is gone.
   final Future<bool> Function(ManagementAssignment worker)? openWorker;

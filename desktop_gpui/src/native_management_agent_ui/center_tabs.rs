@@ -2,7 +2,7 @@
 //! switching or closing one never disturbs a draft or a message being sent.
 use super::{prompt_queue::Prompt, *};
 use crate::native_project_sidebar_ui::SidebarPathDrag;
-use alera_gpui_desktop::management_bot_tabs::{dropped_path_text, room_of_tab, BotTab, BotTabs};
+use alera_gpui_desktop::management_bot_tabs::{dropped_path_text, BotTab, BotTabs, ROOM_TAB};
 use std::collections::HashSet;
 
 /// What the dock and the Bots section ask the main work area to do.
@@ -60,10 +60,10 @@ impl NativeManagementPanel {
     }
 
     fn tab_label(&self, tab: &str) -> Option<String> {
-        match room_of_tab(tab) {
-            Some(project) => self.room_name(project),
-            None => self.bot_tab_label(tab),
+        if tab == ROOM_TAB {
+            return Some(self.t("Group Chat"));
         }
+        self.bot_tab_label(tab)
     }
 
     fn set_elsewhere(&mut self, chats: HashSet<String>, cx: &mut Context<Self>) {
@@ -270,8 +270,8 @@ impl Workbench {
                 let page = cx.new(|cx| {
                     let mut page = NativeManagementPanel::new(relay, locale, cx);
                     page.center = true;
-                    if let Some(project) = room_of_tab(&target) {
-                        page.open_room(Some(project.to_owned()), cx);
+                    if target == ROOM_TAB {
+                        page.open_room(Some(String::new()), cx);
                         return page;
                     }
                     page.select_with_policy(Some(target.clone()), true, cx);
@@ -292,7 +292,7 @@ impl Workbench {
             let worktree = dock.read(cx).bot_worktree(chat);
             let bot = dock.read(cx).page_bot_of(chat);
             let work = dock.read(cx).work_of_chat(chat).cloned();
-            let bots = room_of_tab(chat).map(|_| dock.read(cx).bots.profiles.clone());
+            let bots = (chat == ROOM_TAB).then(|| dock.read(cx).bots.profiles.clone());
             page.update(cx, |page, cx| {
                 page.set_page_open(open, cx);
                 page.drag_generation = generation;
@@ -369,7 +369,7 @@ impl Workbench {
             strip = strip.child(
                 bot_tab(
                     format!("native-bot-tab-{chat}").into(),
-                    if room_of_tab(chat).is_some() {
+                    if chat == ROOM_TAB {
                         UiIcon::Composer
                     } else {
                         UiIcon::Bot

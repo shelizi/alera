@@ -7,18 +7,16 @@ use uuid::Uuid;
 const FILE: &str = "management-bot-tabs-gpui-v1.json";
 const MAX_BYTES: u64 = 65_536;
 const MAX_TABS: usize = 50;
-const ROOM: &str = "room:";
-const MAX_ROOM_ID: usize = 200;
+/// The group chat, which takes part as a tab like any other. Tabs saved when
+/// each project had its own group name the project after it.
+pub const ROOM_TAB: &str = "room:";
 
-/// The group chat of a project, which takes part as a tab like any other.
-pub fn room_tab(project: &str) -> String {
-    format!("{ROOM}{project}")
-}
-
-/// None for a chat.
-pub fn room_of_tab(tab: &str) -> Option<&str> {
-    tab.strip_prefix(ROOM)
-        .filter(|id| !id.is_empty() && tab.len() <= MAX_ROOM_ID)
+fn current(tab: &str) -> &str {
+    if tab.starts_with(ROOM_TAB) {
+        ROOM_TAB
+    } else {
+        tab
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,8 +108,8 @@ impl BotTabs {
             .into_iter()
             .flatten()
             .filter_map(|row| {
-                let chat = row["id"].as_str()?;
-                let valid = room_of_tab(chat).is_some()
+                let chat = current(row["id"].as_str()?);
+                let valid = chat == ROOM_TAB
                     || Uuid::parse_str(chat).is_ok_and(|id| id.to_string() == chat);
                 (valid && seen.insert(chat.to_owned())).then(|| BotTab {
                     chat: chat.to_owned(),
@@ -122,6 +120,7 @@ impl BotTabs {
             .collect();
         let active = value["activeId"]
             .as_str()
+            .map(current)
             .filter(|id| tabs.iter().any(|tab| tab.chat == *id))
             .or_else(|| tabs.first().map(|tab| tab.chat.as_str()))
             .map(str::to_owned);
@@ -208,7 +207,7 @@ mod tests {
         let mut tabs = BotTabs::default();
         tabs.open(A, "偵察");
         tabs.open(B, "Helper");
-        tabs.open(&room_tab("app"), "App");
+        tabs.open(ROOM_TAB, "");
         tabs.save(root.path()).unwrap();
         tabs.visible = false;
         assert_eq!(BotTabs::load(root.path()).unwrap(), tabs);
@@ -216,6 +215,12 @@ mod tests {
         fs::write(root.path().join(FILE), damaged.to_string()).unwrap();
         let loaded = BotTabs::load(root.path()).unwrap();
         assert_eq!((loaded.tabs.len(), loaded.active.as_deref()), (1, Some(A)));
+        let groups = json!({"version":1,"activeId":"room:b","tabs":[
+            {"id":"room:a","label":"A"},{"id":"room:b"}]});
+        fs::write(root.path().join(FILE), groups.to_string()).unwrap();
+        let joined = BotTabs::load(root.path()).unwrap();
+        assert_eq!(joined.tabs.len(), 1);
+        assert_eq!(joined.active.as_deref(), Some(ROOM_TAB));
         fs::write(root.path().join(FILE), "{}").unwrap();
         assert!(BotTabs::load(root.path()).is_err());
     }

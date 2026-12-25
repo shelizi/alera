@@ -1,9 +1,12 @@
 //! Who gets a message: Bots, workers, or an Agent that starts with it.
 use super::{chat_completion::*, *};
-use alera_gpui_desktop::management_rooms::RoomTarget;
+use alera_gpui_desktop::{
+    management_bot_work::Assignment,
+    management_rooms::{RoomTarget, StartWorktree},
+};
 use gpui_kit::component::menu::DropdownMenu as _;
 
-/// Someone who can be written to in a room, with what tells them apart.
+/// Someone who can be written to, with what tells them apart.
 #[derive(Clone)]
 pub(super) struct RoomOffer {
     pub target: RoomTarget,
@@ -21,10 +24,39 @@ impl NativeManagementPanel {
     }
 
     /// Another worker may have taken the chosen worktree in the meantime.
-    fn start_worktree(&self) -> Option<&str> {
+    fn start_worktree(&self) -> Option<&StartWorktree> {
         let id = self.rooms.start_in.as_deref()?;
-        let chosen = self.rooms.page.start.free(id)?;
-        Some(&chosen.name)
+        self.rooms.state.as_ref()?.start.free(id)
+    }
+
+    fn worktree_label(&self, project: &str, name: &str) -> String {
+        match self.room_name(project) {
+            Some(project) => format!("{project} / {name}"),
+            None => name.to_owned(),
+        }
+    }
+
+    fn room_worker(&self, id: &str) -> Option<&Assignment> {
+        let known = self.rooms.state.iter().flat_map(|state| &state.workers);
+        known
+            .chain(self.rooms.page.workers.values())
+            .find(|worker| worker.id == id)
+    }
+
+    /// A worker and an answer bring their project along. Anything else is
+    /// about the project shown.
+    pub(super) fn project_of_message(&self, shown: &str) -> String {
+        let rooms = &self.rooms;
+        if let Some(place) = self.start_worktree().filter(|_| rooms.starts) {
+            return place.project_id.clone();
+        }
+        let target = rooms.target.as_ref().filter(|target| !target.bot);
+        if let Some(worker) = target.and_then(|target| self.room_worker(&target.id)) {
+            return worker.project_id.clone();
+        }
+        let answered = rooms.reply.as_ref();
+        let answered = answered.and_then(|(id, _)| rooms.page.message(id));
+        answered.map_or_else(|| shown.to_owned(), |message| message.project_id.clone())
     }
 
     pub(super) fn needs_worktree(&self) -> bool {
@@ -42,20 +74,28 @@ impl NativeManagementPanel {
             detail: "Bot".to_owned(),
             starts: false,
         });
-        let workers = page.reachable.iter().filter_map(|id| {
-            let worker = page.workers.get(id)?;
+        // Everyone, whatever the filter shows.
+        let state = self.rooms.state.as_ref();
+        let reachable = state.map_or(&page.reachable, |state| &state.reachable);
+        let workers = reachable.iter().filter_map(|id| {
+            let worker = self.room_worker(id)?;
             Some(RoomOffer {
                 target: RoomTarget {
                     bot: false,
                     id: id.clone(),
                     name: worker.profile_name.clone(),
                 },
-                detail: format!("{} · {}", worker.title, worker.workspace_name),
+                detail: format!(
+                    "{} · {}",
+                    worker.title,
+                    self.worktree_label(&worker.project_id, &worker.workspace_name)
+                ),
                 starts: false,
             })
         });
-        let place = !page.start.worktrees.is_empty();
-        let agents = page.start.agents.iter().filter(|_| place);
+        let start = state.map(|state| &state.start);
+        let start = start.filter(|start| !start.worktrees.is_empty());
+        let agents = start.into_iter().flat_map(|start| &start.agents);
         let agents = agents.map(|(id, name)| RoomOffer {
             target: RoomTarget {
                 bot: false,
@@ -142,7 +182,10 @@ impl NativeManagementPanel {
             self.rooms.starts = offer.starts;
             if offer.starts {
                 let filter = self.rooms.worktree.as_deref();
-                self.rooms.start_in = self.rooms.page.start.only_choice(filter);
+                let project = self.rooms.open.as_deref().unwrap_or_default();
+                let state = self.rooms.state.as_ref();
+                self.rooms.start_in =
+                    state.and_then(|state| state.start.only_choice(project, filter));
             }
         }
         cx.notify();
@@ -158,10 +201,17 @@ impl NativeManagementPanel {
             return None;
         }
         let label = match self.start_worktree() {
-            Some(name) => name.to_owned(),
+            Some(place) => self.worktree_label(&place.project_id, &place.name),
             None => self.t("Choose a Worktree"),
         };
-        let worktrees = self.rooms.page.start.worktrees.clone();
+        let state = self.rooms.state.as_ref()?;
+        let mut worktrees = state.start.worktrees.clone();
+        // Those of the project shown come first.
+        let shown = self.rooms.open.as_deref();
+        worktrees.sort_by_key(|item| Some(item.project_id.as_str()) != shown);
+        for item in &mut worktrees {
+            item.name = self.worktree_label(&item.project_id, &item.name);
+        }
         let chosen = self.rooms.start_in.clone();
         let owner = cx.entity().downgrade();
         let button = action("management-room-start-in", label, !self.rooms.busy)

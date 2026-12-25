@@ -23,7 +23,7 @@ async fn room() -> (tempfile::TempDir, RuntimeStore) {
 fn say(n: u32, text: &str, target: Option<(RoomTargetKind, String)>) -> NewRoomMessage {
     NewRoomMessage {
         id: id(5000 + n),
-        project_id: "project".into(),
+        project_id: Some("project".into()),
         workspace_id: None,
         text: text.into(),
         reply_to: None,
@@ -99,10 +99,81 @@ async fn what_happens_to_work_is_posted_once_with_what_was_said() {
     let room = summaries.iter().find(|room| room.project_id == "project");
     assert_eq!(room.unwrap().unread, 3);
     let last = messages[3].sequence;
-    store.mark_room_read("project", last).await.unwrap();
-    store.mark_room_read("project", 1).await.unwrap();
+    store.mark_room_read(Some("project"), last).await.unwrap();
+    store.mark_room_read(Some("project"), 1).await.unwrap();
     let summaries = store.room_summaries().await.unwrap();
     assert!(summaries.iter().all(|room| room.unread == 0));
+    assert_eq!(store.room_state().await.unwrap().unread, 0);
+}
+
+#[tokio::test]
+async fn reading_everything_reads_each_project() {
+    let (_dir, store) = room().await;
+    reach(&store, 1, 1, &[State::Running, State::Reported]).await;
+    assert_eq!(store.room_state().await.unwrap().unread, 2);
+    let last = all(&store).await.last().unwrap().sequence;
+    store.mark_room_read(None, last).await.unwrap();
+    assert_eq!(store.room_state().await.unwrap().unread, 0);
+    let summaries = store.room_summaries().await.unwrap();
+    assert!(summaries.iter().all(|room| room.unread == 0));
+}
+
+#[tokio::test]
+async fn groups_of_projects_become_one() {
+    let (dir, store) = room().await;
+    let bot = Some((RoomTargetKind::Bot, id(1)));
+    let ask = store
+        .post_room_message(say(1, "Status?", bot), start())
+        .await
+        .unwrap();
+    // The tables as they were when each project had its own group.
+    for statement in [
+        "DROP TABLE roomMessages",
+        "DROP TABLE roomChats",
+        "DROP TABLE roomState",
+        "CREATE TABLE roomMessages (sequence INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,workspaceId TEXT,author TEXT NOT NULL,authorId TEXT,authorName TEXT NOT NULL,text TEXT NOT NULL,replyTo TEXT,event TEXT,assignmentId TEXT,turnSequence INTEGER,targetKind TEXT,targetId TEXT,targetName TEXT,delivery TEXT,problem TEXT,createdAt TEXT NOT NULL,UNIQUE(assignmentId,event,turnSequence))",
+        "CREATE TABLE roomChats (chatId TEXT PRIMARY KEY,projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,botId TEXT NOT NULL,postedSequence INTEGER NOT NULL DEFAULT 0,UNIQUE(projectId,botId))",
+        "INSERT INTO rooms(projectId,leadBotId) VALUES('project','lead'),('other',NULL)",
+    ] {
+        sqlx::query(statement).execute(store.pool()).await.unwrap();
+    }
+    sqlx::query("INSERT INTO roomMessages(sequence,id,projectId,author,authorName,text,targetKind,targetId,targetName,delivery,createdAt) VALUES(7,?,'project','user','You','Status?','bot',?,'Scout','answering',?)")
+        .bind(&ask.id).bind(id(1)).bind(ask.created_at.to_rfc3339())
+        .execute(store.pool()).await.unwrap();
+    sqlx::query(
+        "INSERT INTO roomChats(chatId,projectId,botId,postedSequence) VALUES(?,'project',?,3)",
+    )
+    .bind(id(11))
+    .bind(id(1))
+    .execute(store.pool())
+    .await
+    .unwrap();
+    // Twice, as with the next start.
+    for _ in 0..2 {
+        super::room_store::migrate_rooms(store.pool())
+            .await
+            .unwrap();
+    }
+    let kept = store.room_message(&ask.id).await.unwrap().unwrap();
+    assert_eq!((kept.sequence, &*kept.text), (7, "Status?"));
+    assert_eq!(kept.chat_id, Some(id(11)));
+    let lead = store.room_state().await.unwrap().lead_bot_id;
+    assert_eq!(lead.as_deref(), Some("lead"));
+    // Its workers may still report there, beside the chat for everything.
+    store.set_room_chat(&id(1), &id(12)).await.unwrap();
+    store.set_room_chat(&id(1), &id(13)).await.unwrap();
+    let chats = store.room_chats().await.unwrap();
+    let chats: Vec<_> = chats
+        .iter()
+        .map(|chat| (chat.chat_id.clone(), chat.project_id.as_deref()))
+        .collect();
+    assert_eq!(chats, [(id(11), Some("project")), (id(13), None)]);
+    let mut general = say(2, "For all projects", None);
+    general.project_id = None;
+    let general = store.post_room_message(general, start()).await.unwrap();
+    assert!(general.sequence > 7);
+    assert_eq!(all(&store).await.len(), 1);
+    drop(dir);
 }
 
 #[tokio::test]
@@ -113,10 +184,9 @@ async fn an_app_can_repeat_a_message_but_not_change_it() {
     assert_eq!(first.unwrap(), again.unwrap());
     let changed = store.post_room_message(say(1, "Ho", None), start()).await;
     assert!(changed.is_err());
-    let mut elsewhere = say(2, "Hi", None);
-    elsewhere.project_id = "other".into();
-    elsewhere.reply_to = Some(id(5001));
-    assert!(store.post_room_message(elsewhere, start()).await.is_err());
+    let mut gone = say(2, "Hi", None);
+    gone.reply_to = Some(id(5009));
+    assert!(store.post_room_message(gone, start()).await.is_err());
     assert_eq!(all(&store).await.len(), 1);
 }
 
@@ -137,15 +207,13 @@ async fn an_answer_and_the_place_it_was_read_to_are_stored_together() {
             .await
             .unwrap());
     }
-    store
-        .set_room_chat("project", &id(1), &id(11))
-        .await
-        .unwrap();
+    store.set_room_chat(&id(1), &id(11)).await.unwrap();
     let chat = store.room_chats().await.unwrap().remove(0);
     let answer = || {
         Some(RoomAnswer {
             bot_name: "Bot 1".into(),
             text: "All good".into(),
+            about: None,
         })
     };
     let question = Some((&*ask.id, RoomDelivery::Answered));
@@ -158,7 +226,7 @@ async fn an_answer_and_the_place_it_was_read_to_are_stored_together() {
     assert_eq!(messages[0].delivery, Some(RoomDelivery::Answered));
     assert_eq!(messages[1].reply_to.as_deref(), Some(&*ask.id));
 
-    store.set_room_lead("project", Some(&id(1))).await.unwrap();
+    store.set_room_lead(Some(&id(1))).await.unwrap();
     let bot = Some((RoomTargetKind::Bot, id(1)));
     let late = store
         .post_room_message(say(2, "And now?", bot), start())
@@ -176,6 +244,6 @@ async fn an_answer_and_the_place_it_was_read_to_are_stored_together() {
         .unwrap()
         .unwrap();
     assert_eq!(late.delivery, Some(RoomDelivery::Failed));
-    assert_eq!(store.room_lead("project").await.unwrap(), None);
+    assert_eq!(store.room_state().await.unwrap().lead_bot_id, None);
     assert!(store.room_chats().await.unwrap().is_empty());
 }

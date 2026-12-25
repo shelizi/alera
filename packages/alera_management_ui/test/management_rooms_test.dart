@@ -11,7 +11,7 @@ import 'management_chat_flow_test.dart' hide main;
 const bot = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const worker = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 
-/// Two groups, one Bot and one worker that has reported.
+/// Two projects, one Bot and one worker that has reported.
 class Rooms {
   Rooms() {
     host.answers['bots'] = (_) => {
@@ -41,6 +41,14 @@ class Rooms {
             'lastMessage': null,
           },
       ],
+      if (!old)
+        'room': {
+          'leadBotId': lead,
+          'unread': unread,
+          'readSequence': 0,
+          'workers': work,
+          'start': ?start,
+        },
     };
     host.answers['roomMessages'] = (request) {
       final before = request['beforeSequence'] as int?;
@@ -55,34 +63,29 @@ class Rooms {
         'messages': all.length > page ? all.sublist(all.length - page) : all,
         'hasMore': all.length > page,
         'chats': [
-          {'projectId': 'app', 'botId': bot, 'chatId': id},
+          {'projectId': request['projectId'] ?? '', 'botId': bot, 'chatId': id},
         ],
-        if (request['projectId'] != null && before == null) 'start': start,
-        'assignments': [
-          {
-            'id': worker,
-            'title': 'Fix the build',
-            'state': state,
-            'projectId': 'app',
-            'workspaceId': 'main',
-            'workspaceName': 'main',
-            'profileName': 'Codex',
-            'tabId': 'tab',
-            'canBeTold': true,
-          },
-        ],
+        'assignments': work,
       };
     };
     host.answers['postRoomMessage'] = (request) {
       posted.add(request);
       if (refuse) throw StateError('gone');
-      say(request['text'] as String, id: request['messageId'] as String);
+      say(
+        request['text'] as String,
+        id: request['messageId'] as String,
+        project: request['projectId'] as String,
+      );
       return {'message': messages.last};
     };
     host.answers['startRoomWorker'] = (request) {
       started.add(request);
       if (refuse) throw StateError('busy');
-      say(request['text'] as String, id: request['messageId'] as String);
+      say(
+        request['text'] as String,
+        id: request['messageId'] as String,
+        project: request['projectId'] as String,
+      );
       return {'message': messages.last};
     };
     host.answers['sendRoomMessageNow'] = (request) {
@@ -113,7 +116,24 @@ class Rooms {
   final started = <ManagementJson>[];
   final interrupted = <ManagementJson>[];
 
-  /// What can start here. An older Host does not say.
+  List<ManagementJson> get work => [
+    {
+      'id': worker,
+      'title': 'Fix the build',
+      'state': state,
+      'projectId': 'app',
+      'workspaceId': 'main',
+      'workspaceName': 'main',
+      'profileName': 'Codex',
+      'tabId': 'tab',
+      'canBeTold': true,
+    },
+  ];
+
+  /// A Host from when each project had its own group.
+  bool old = false;
+
+  /// What can start.
   ManagementJson? start;
   int page = 60;
   int unread = 2;
@@ -183,6 +203,14 @@ Future<void> close(WidgetTester tester) async {
 }
 
 final input = find.byKey(const Key('management-room-input'));
+const entrance = Key('management-room-entrance');
+
+Future<void> show(WidgetTester tester, String project) async {
+  await tester.tap(find.byKey(const Key('management-room-project')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(project).last);
+  await tester.pumpAndSettle();
+}
 
 void main() {
   testWidgets('a mention chooses who gets the message', (tester) async {
@@ -190,7 +218,7 @@ void main() {
     await tester.pumpWidget(rooms.panel());
     await settle(tester);
     expect(find.text('2'), findsOneWidget);
-    await tester.tap(find.text('APP'));
+    await tester.tap(find.byKey(entrance));
     await settle(tester);
     expect(find.text('Build fixed'), findsOneWidget);
     expect(find.text('Note: nobody is asked to act'), findsOneWidget);
@@ -225,7 +253,7 @@ void main() {
       ..report('Second try');
     await tester.pumpWidget(rooms.panel());
     await settle(tester);
-    await tester.tap(find.text('APP'));
+    await tester.tap(find.byKey(entrance));
     await settle(tester);
     expect(find.text('Accept'), findsOneWidget);
     await tester.tap(find.text('Reply'));
@@ -246,7 +274,7 @@ void main() {
     tester,
   ) async {
     final rooms = Rooms()..report('**Fixed**');
-    rooms.host.memory.selectedRoom = 'app';
+    rooms.host.memory.selectedRoom = '';
     await tester.pumpWidget(rooms.panel(expanded: false, phone: true));
     await settle(tester);
     expect(find.text('Reply'), findsOneWidget);
@@ -254,24 +282,42 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('the small panel lists groups and returns to a chat', (
-    tester,
-  ) async {
+  testWidgets('a project only filters what is shown', (tester) async {
     final rooms = Rooms()
       ..say('For the app')
-      ..say('For the site', project: 'site');
+      ..say('For the site', project: 'site')
+      ..say('For nobody', project: '');
     await tester.pumpWidget(rooms.panel(expanded: false));
     await settle(tester);
     await tester.tap(find.byKey(const Key('management-session-selector')));
     await settle(tester);
-    await tester.tap(find.text('All Groups'));
+    await tester.tap(find.byKey(entrance));
     await settle(tester);
     expect(find.text('For the app'), findsOneWidget);
+    expect(find.text('For nobody'), findsOneWidget);
     expect(find.text('# SITE'), findsOneWidget);
-    expect(input, findsNothing);
-    await tester.tap(find.text('# SITE'));
+    await tester.enterText(input, 'Go on @cod');
     await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    await show(tester, 'SITE');
     expect(find.text('For the app'), findsNothing);
+    expect(find.text('For the site'), findsOneWidget);
+    // What was being written stays, and so does everyone it can go to.
+    expect(tester.widget<TextField>(input).controller!.text, 'Go on ');
+    expect(find.text('To: Codex'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(rooms.posted.single['projectId'], 'app');
+    await tester.enterText(input, 'A note');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(rooms.posted.last['projectId'], 'site');
+    await show(tester, 'All Projects');
+    expect(find.text('Go on'), findsOneWidget);
+    await tester.tap(find.text('# SITE').hitTestable().first);
+    await settle(tester);
+    expect(find.text('Go on'), findsNothing);
     await tester.enterText(input, 'Draft');
 
     // The panel is closed and opened again.
@@ -279,12 +325,51 @@ void main() {
     await tester.pumpWidget(rooms.panel(expanded: false));
     await settle(tester);
     expect(tester.widget<TextField>(input).controller!.text, 'Draft');
+    expect(find.text('Go on'), findsNothing);
     await tester.tap(find.byKey(const Key('management-session-selector')));
     await settle(tester);
     await tester.tap(find.byKey(const ValueKey(id)));
     await settle(tester);
     expect(input, findsNothing);
     expect(rooms.host.memory.selectedRoom, isNull);
+    await close(tester);
+  });
+
+  testWidgets('an answer quotes a report that is not loaded', (tester) async {
+    final rooms = Rooms()
+      ..say(
+        'I checked it.',
+        more: {
+          'author': 'bot',
+          'authorId': bot,
+          'authorName': 'Scout',
+          'replyTo': 'gone',
+          'quote': {'authorName': 'Codex', 'text': 'Build fixed'},
+        },
+      );
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+    await tester.tap(find.byKey(entrance));
+    await settle(tester);
+    expect(find.text('Codex: Build fixed'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('an older Host needs a project for a message', (tester) async {
+    final rooms = Rooms()..old = true;
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+    await tester.tap(find.byKey(entrance));
+    await settle(tester);
+    await tester.enterText(input, 'Hello');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(rooms.posted, isEmpty);
+    expect(find.textContaining('Choose a project first'), findsOneWidget);
+    await show(tester, 'APP');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(rooms.posted.single['projectId'], 'app');
     await close(tester);
   });
 
@@ -295,9 +380,9 @@ void main() {
     }
     await tester.pumpWidget(rooms.panel());
     await settle(tester);
-    await tester.tap(find.text('APP'));
+    await tester.tap(find.byKey(entrance));
     await settle(tester);
-    final list = find.byKey(const ValueKey('management-room-messages-app'));
+    final list = find.byKey(const ValueKey('management-room-messages-'));
     for (var i = 0; i < 12; i++) {
       await tester.drag(list, const Offset(0, 400));
       await settle(tester);
@@ -323,14 +408,22 @@ void main() {
           {'id': 'claude', 'name': 'Claude', 'agentType': 'claude'},
         ],
         'workspaces': [
-          {'id': 'main', 'name': 'main', 'busy': true},
-          {'id': 'fix', 'name': 'fix', 'busy': false},
-          {'id': 'docs', 'name': 'docs', 'busy': false},
+          for (final (name, project) in [
+            ('main', 'app'),
+            ('fix', 'app'),
+            ('docs', 'site'),
+          ])
+            {
+              'id': name,
+              'name': name,
+              'projectId': project,
+              'busy': name == 'main',
+            },
         ],
       };
     await tester.pumpWidget(rooms.panel());
     await settle(tester);
-    await tester.tap(find.text('APP'));
+    await tester.tap(find.byKey(entrance));
     await settle(tester);
     await tester.enterText(input, 'Write the guide @cla');
     await settle(tester);
@@ -344,9 +437,9 @@ void main() {
 
     await tester.tap(find.byKey(const Key('management-room-start-in')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('main').last);
+    await tester.tap(find.text('APP / main').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('docs').last);
+    await tester.tap(find.text('SITE / docs').last);
     await tester.pumpAndSettle();
     rooms.refuse = true;
     final send = find.byKey(const Key('management-room-send'));
@@ -360,6 +453,7 @@ void main() {
     // The same request, so the Host starts one Agent.
     expect(rooms.started[0], rooms.started[1]);
     expect(rooms.started[1]['workspaceId'], 'docs');
+    expect(rooms.started[1]['projectId'], 'site');
     expect(rooms.started[1]['profileId'], 'claude');
     expect(rooms.started[1]['text'], 'Write the guide');
     expect(rooms.posted, isEmpty);
@@ -386,7 +480,7 @@ void main() {
     }
     await tester.pumpWidget(rooms.panel());
     await settle(tester);
-    await tester.tap(find.text('APP'));
+    await tester.tap(find.byKey(entrance));
     await settle(tester);
     expect(find.text('Cancel'), findsNWidgets(2));
     await tester.tap(find.text('Send Now'));
@@ -397,13 +491,13 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('an older Host shows no groups', (tester) async {
+  testWidgets('a Host without a group chat shows no entrance', (tester) async {
     final rooms = Rooms();
     rooms.host.answers['rooms'] = (_) =>
         throw StateError('Unknown management agent request.');
     await tester.pumpWidget(rooms.panel());
     await settle(tester);
-    expect(find.text('Groups'), findsNothing);
+    expect(find.byKey(entrance), findsNothing);
     await close(tester);
   });
 }

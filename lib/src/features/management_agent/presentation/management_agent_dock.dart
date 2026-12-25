@@ -22,7 +22,7 @@ class ManagementAgentDock extends ConsumerStatefulWidget {
     required this.onShowRoom,
   });
   final ValueChanged<String> onShowChat;
-  final void Function(String projectId, String name) onShowRoom;
+  final VoidCallback onShowRoom;
   @override
   ConsumerState<ManagementAgentDock> createState() =>
       _ManagementAgentDockState();
@@ -81,10 +81,10 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
             platform: managementDesktopChatPlatform(
               ref,
               ManagementAgentClient(host.runtimeRequest),
-              openRoom: (project, name) {
+              openRoom: () {
                 memory.selectedRoom = null;
                 if (_open) _toggle();
-                widget.onShowRoom(project, name);
+                widget.onShowRoom();
               },
             ),
           ),

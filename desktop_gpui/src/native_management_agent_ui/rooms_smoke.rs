@@ -1,11 +1,16 @@
-//! Hidden-window test of a group chat in the dock.
+//! Hidden-window test of the group chat in the dock.
 use super::{chat_smoke::*, *};
 use alera_gpui_desktop::{
     management_bots::BotProfile,
-    management_rooms::{read_rooms, RoomPage},
+    management_rooms::{read_rooms, RoomPage, RoomState},
 };
 
 const BOT: &str = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+fn work(state: &str) -> Value {
+    json!({"id":"a","title":"Fix the login","state":state,"projectId":"p","workspaceId":"w",
+        "workspaceName":"main","profileName":"Codex","tabId":"t","canBeTold":true})
+}
 
 fn page(state: &str) -> RoomPage {
     let entry = |n: i64, more: Value| {
@@ -24,16 +29,13 @@ fn page(state: &str) -> RoomPage {
         )
     };
     RoomPage::read(&json!({"hasMore":false,"chats":[],
-        "assignments":[{"id":"a","title":"Fix the login","state":state,"workspaceId":"w",
-            "workspaceName":"main","profileName":"Codex","tabId":"t","canBeTold":true}],
-        "start":{"agents":[{"id":"c","name":"Claude"}],"workspaces":[
-            {"id":"w","name":"main","busy":true},{"id":"x","name":"fix","busy":false},
-            {"id":"y","name":"docs","busy":false}]},
+        "assignments":[work(state)],
         "messages":[
             entry(1, json!({"author":"user","authorName":"You","text":"Please fix the login.",
                 "target":{"kind":"bot","id":BOT,"name":"Scout"},"delivery":"answered"})),
             entry(2, json!({"author":"bot","authorId":BOT,"authorName":"Scout",
-                "text":"Codex works on it.\n\n- `login.rs`","replyTo":"m1"})),
+                "text":"Codex works on it.\n\n- `login.rs`","replyTo":"m1",
+                "quote":{"authorName":"You","text":"Please fix the login."}})),
             worker(3, "running", "Fix the login"),
             worker(4, "reported", "**Fixed.** Tests pass.")]}))
     .unwrap()
@@ -63,13 +65,20 @@ fn check_step(
             }];
             panel.rooms.list = read_rooms(&json!({"rooms":[
                 {"projectId":"q","name":"Site","unread":3},
-                {"projectId":"p","name":"App","leadBotId":BOT,"lastMessage":{"sequence":4}}]}))
+                {"projectId":"p","name":"App","lastMessage":{"sequence":4}}]}))
             .unwrap();
             check(
                 panel.rooms.list[0].name == "App",
                 "the busiest is not first",
             );
-            panel.open_room(Some("p".into()), cx);
+            panel.rooms.state = RoomState::read(&json!({"room":{"leadBotId":BOT,"unread":4,
+                "workers":[work("reported")],
+                "start":{"agents":[{"id":"c","name":"Claude"}],"workspaces":[
+                    {"id":"w","name":"main","projectId":"p","busy":true},
+                    {"id":"x","name":"fix","projectId":"p","busy":false},
+                    {"id":"y","name":"docs","projectId":"q","busy":false}]}}}));
+            check(panel.room_unread() == 4, "the unread count is wrong");
+            panel.open_room(Some(String::new()), cx);
             panel.rooms.loaded = true;
             panel.show_page(page("reported"));
             check(panel.rooms.rows.item_count() == 4, "entries are missing");
@@ -142,13 +151,29 @@ fn check_step(
             panel.rooms.start_in = Some("w".into());
             check(panel.needs_worktree(), "a busy worktree was taken");
             panel.rooms.start_in = Some("y".into());
+            check(
+                panel.project_of_message("p") == "q",
+                "the Agent starts in the wrong project",
+            );
             panel.send_room_message(cx);
             check(panel.rooms.busy, "the Agent was not asked to start");
         }),
         9 => page_view.update(cx, |panel, cx| {
             check(panel.rooms.error.is_some(), "the failed start is not shown");
             check(panel.rooms.starts, "the choice was lost");
-            check(panel.room_name("p").is_some(), "the group is gone");
+            // A filter only changes what is shown.
+            draft
+                .unwrap()
+                .update(cx, |input, cx| input.set_query("half", cx));
+            panel.open_room(Some("q".into()), cx);
+            check(panel.rooms.starts, "the filter dropped the recipient");
+            check(
+                panel.room_draft().unwrap().read(cx).query() == "half",
+                "the filter dropped the text",
+            );
+            panel.open_room(Some(String::new()), cx);
+            panel.rooms.loaded = true;
+            panel.show_page(page("accepted"));
             panel.clear_recipient();
             cx.notify();
         }),

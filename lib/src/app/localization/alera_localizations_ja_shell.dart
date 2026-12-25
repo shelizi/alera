@@ -11,13 +11,18 @@ const Map<String, String> _japaneseShell = <String, String>{
   'The Bot could not be changed. Try again.': 'Bot を変更できませんでした。もう一度お試しください。',
   'Schedules': 'スケジュール',
   'Change Agent': 'エージェントを変更',
-  'The new Agent reads the earlier conversation before it answers. Its model and mode start from their defaults.': '新しいエージェントは以前の会話を読んでから返信します。モデルとモードは既定値から始まります。',
+  'The new Agent reads the earlier conversation before it answers. Its model and mode start from their defaults.':
+      '新しいエージェントは以前の会話を読んでから返信します。モデルとモードは既定値から始まります。',
   'Could not load Bots. Nothing was changed.': 'Bot を読み込めません。データは変更されていません。',
-  'The running Alera Host is older than this app. Restart Alera to use Bots.': '実行中の Alera Host がアプリより古いため、Bot を使うには Alera を再起動してください。',
-  'Could not change the Agent. Wait for its current reply, then try again.': 'エージェントを変更できません。現在の返信が終わってからやり直してください。',
-  'Could not save the schedule. Choose a valid time in the future.': 'スケジュールを保存できません。将来の有効な時刻を選んでください。',
+  'The running Alera Host is older than this app. Restart Alera to use Bots.':
+      '実行中の Alera Host がアプリより古いため、Bot を使うには Alera を再起動してください。',
+  'Could not change the Agent. Wait for its current reply, then try again.':
+      'エージェントを変更できません。現在の返信が終わってからやり直してください。',
+  'Could not save the schedule. Choose a valid time in the future.':
+      'スケジュールを保存できません。将来の有効な時刻を選んでください。',
   'Could not delete the schedule.': 'スケジュールを削除できません。',
-  'Could not start the schedule. It may already be running.': '開始できません。すでに実行中の可能性があります。',
+  'Could not start the schedule. It may already be running.':
+      '開始できません。すでに実行中の可能性があります。',
   'Edit Bot': 'Bot を編集',
   'Save Bot': 'Bot を保存',
   'Create Bot': 'Bot を作成',
@@ -57,6 +62,7 @@ const Map<String, String> _japaneseShell = <String, String>{
       'Bot を削除できませんでした。現在の返信が終わってから再試行してください。',
   'Home Chat': 'ホームチャット',
   'Bot Chat': 'Bot チャット',
+  'Group Chat': 'グループチャット',
   'Drop to insert the path': 'ドロップしてパスを挿入',
   'New Chat': '新しいチャット',
   'Rename Chat': 'チャットの名前を変更',

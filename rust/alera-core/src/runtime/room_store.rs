@@ -1,6 +1,6 @@
-//! The group chat of each project. A room is its project, so only messages,
-//! what the user has read and the chats of its Bots are stored here. The state
-//! of a worker is never copied: an event names the assignment.
+//! The group chat. There is one for everything; a message only remembers which
+//! project it is about, so an app can show one project alone. The state of a
+//! worker is never copied: an event names the assignment.
 use super::{
     bot_assignment_models::{BotAssignment, BotAssignmentState},
     bot_wake_store::{from_column, to_column},
@@ -9,17 +9,18 @@ use super::{
 };
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
-use sqlx::{sqlite::SqliteRow, Row, SqliteConnection};
+use serde::{Deserialize, Serialize, Serializer};
+use sqlx::{sqlite::SqliteRow, Row, SqliteConnection, SqlitePool};
 
-const KEEP_PER_ROOM: i64 = 2000;
+const KEEP_PER_PROJECT: i64 = 2000;
 pub const MAX_ROOM_TEXT_BYTES: usize = 16 * 1024;
 
-pub(super) const ROOM_SCHEMA: &[&str] = &[
-    "CREATE TABLE IF NOT EXISTS roomMessages (
+macro_rules! message_columns {
+    () => {
+        "(
         sequence INTEGER PRIMARY KEY AUTOINCREMENT,
         id TEXT NOT NULL UNIQUE,
-        projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        projectId TEXT REFERENCES projects(id) ON DELETE CASCADE,
         workspaceId TEXT,
         author TEXT NOT NULL,
         authorId TEXT,
@@ -35,18 +36,82 @@ pub(super) const ROOM_SCHEMA: &[&str] = &[
         delivery TEXT,
         problem TEXT,
         createdAt TEXT NOT NULL,
+        chatId TEXT,
         UNIQUE(assignmentId,event,turnSequence)
+    );"
+    };
+}
+
+/// Each project had a group of its own at first, so a message without a
+/// project could not be stored. The Bot chat of that project may be in a turn.
+const JOIN_ROOMS: &[&str] = &[
+    concat!("CREATE TABLE roomMessagesJoined ", message_columns!()),
+    "INSERT INTO roomMessagesJoined SELECT m.*,CASE WHEN m.delivery='answering' THEN (SELECT chatId FROM roomChats c WHERE c.projectId=m.projectId AND c.botId=m.targetId) END FROM roomMessages m;",
+    "DROP TABLE roomMessages;",
+    "ALTER TABLE roomMessagesJoined RENAME TO roomMessages;",
+    "CREATE TABLE roomChatsJoined (
+        chatId TEXT PRIMARY KEY,
+        projectId TEXT REFERENCES projects(id) ON DELETE CASCADE,
+        botId TEXT NOT NULL,
+        postedSequence INTEGER NOT NULL DEFAULT 0,
+        UNIQUE(projectId,botId)
     );",
+    "INSERT INTO roomChatsJoined SELECT * FROM roomChats;",
+    "DROP TABLE roomChats;",
+    "ALTER TABLE roomChatsJoined RENAME TO roomChats;",
+    "INSERT OR IGNORE INTO roomState(id,leadBotId) SELECT 1,CASE WHEN COUNT(DISTINCT leadBotId)=1 THEN MAX(leadBotId) END FROM rooms;",
+];
+
+/// Runs after the tables exist and before their indexes are made.
+async fn join_rooms(pool: &SqlitePool) -> Result<()> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let apart: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pragma_table_info('roomMessages') WHERE name='projectId' AND \"notnull\"=1")
+        .fetch_one(&mut *tx).await?;
+    if apart > 0 {
+        for statement in JOIN_ROOMS {
+            sqlx::query(*statement).execute(&mut *tx).await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+pub(super) async fn migrate_rooms(pool: &SqlitePool) -> Result<()> {
+    for statement in ROOM_TABLES {
+        sqlx::query(*statement).execute(pool).await?;
+    }
+    join_rooms(pool).await?;
+    for statement in ROOM_INDEXES {
+        sqlx::query(*statement).execute(pool).await?;
+    }
+    Ok(())
+}
+
+const ROOM_INDEXES: &[&str] = &[
     "CREATE INDEX IF NOT EXISTS roomMessageProjectIdx ON roomMessages(projectId,sequence);",
     "CREATE INDEX IF NOT EXISTS roomMessageDeliveryIdx ON roomMessages(delivery) WHERE delivery IS NOT NULL;",
+];
+
+const ROOM_TABLES: &[&str] = &[
+    concat!(
+        "CREATE TABLE IF NOT EXISTS roomMessages ",
+        message_columns!()
+    ),
+    // What was read of one project alone. The lead moved to `roomState`.
     "CREATE TABLE IF NOT EXISTS rooms (
         projectId TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
         readSequence INTEGER NOT NULL DEFAULT 0,
         leadBotId TEXT
     );",
+    "CREATE TABLE IF NOT EXISTS roomState (
+        id INTEGER PRIMARY KEY CHECK(id=1),
+        readSequence INTEGER NOT NULL DEFAULT 0,
+        leadBotId TEXT
+    );",
+    // A chat with a project is one from before, whose workers may still report.
     "CREATE TABLE IF NOT EXISTS roomChats (
         chatId TEXT PRIMARY KEY,
-        projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        projectId TEXT REFERENCES projects(id) ON DELETE CASCADE,
         botId TEXT NOT NULL,
         postedSequence INTEGER NOT NULL DEFAULT 0,
         UNIQUE(projectId,botId)
@@ -101,7 +166,9 @@ pub enum RoomDelivery {
 pub struct RoomMessage {
     pub sequence: i64,
     pub id: String,
-    pub project_id: String,
+    /// What it is about. Apps read an empty name when it is no project.
+    #[serde(serialize_with = "or_empty")]
+    pub project_id: Option<String>,
     pub workspace_id: Option<String>,
     pub author: RoomAuthor,
     pub author_id: Option<String>,
@@ -115,19 +182,27 @@ pub struct RoomMessage {
     pub delivery: Option<RoomDelivery>,
     pub problem: Option<String>,
     pub created_at: DateTime<Utc>,
+    /// The chat in which a Bot answers it.
+    #[serde(skip)]
+    pub chat_id: Option<String>,
+}
+
+fn or_empty<S: Serializer>(value: &Option<String>, to: S) -> Result<S::Ok, S::Error> {
+    to.serialize_str(value.as_deref().unwrap_or_default())
 }
 
 #[derive(Clone, Debug)]
 pub struct NewRoomMessage {
     /// Chosen by the app, which makes a repeated request the same message.
     pub id: String,
-    pub project_id: String,
+    pub project_id: Option<String>,
     pub workspace_id: Option<String>,
     pub text: String,
     pub reply_to: Option<String>,
     pub target: Option<RoomTarget>,
 }
 
+/// What an app shows about the messages of one project.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomSummary {
@@ -139,11 +214,22 @@ pub struct RoomSummary {
     pub last_message: Option<RoomMessage>,
 }
 
-/// The chat in which a Bot takes part in one room.
+/// The group chat as a whole.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomState {
+    /// The Bot that gets the messages which name nobody.
+    pub lead_bot_id: Option<String>,
+    pub unread: i64,
+    pub read_sequence: i64,
+}
+
+/// The chat in which a Bot takes part in the group chat.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoomChat {
     pub chat_id: String,
-    pub project_id: String,
+    /// Only for a chat from when each project had its own group.
+    pub project_id: Option<String>,
     pub bot_id: String,
     /// Up to where the history of the chat was posted.
     pub posted_sequence: i64,
@@ -154,11 +240,13 @@ pub struct RoomChat {
 pub struct RoomAnswer {
     pub bot_name: String,
     pub text: String,
+    /// The worker whose news the turn was about.
+    pub about: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RoomPage<'a> {
-    /// Without one, the messages of all rooms.
+    /// Without one, all messages.
     pub project: Option<&'a str>,
     pub workspace: Option<&'a str>,
     pub before: Option<i64>,
@@ -198,6 +286,7 @@ fn message(row: &SqliteRow) -> Result<RoomMessage> {
             .transpose()?,
         problem: row.try_get("problem")?,
         created_at: parse_timestamp(&row.try_get::<String, _>("createdAt")?),
+        chat_id: row.try_get("chatId")?,
     })
 }
 
@@ -233,9 +322,9 @@ fn shorten(text: &str) -> String {
 }
 
 /// A message that is still on its way always stays.
-async fn prune(connection: &mut SqliteConnection, project: &str) -> Result<()> {
-    sqlx::query("DELETE FROM roomMessages WHERE projectId=? AND (delivery IS NULL OR delivery NOT IN ('queued','sending','answering')) AND sequence<=(SELECT sequence FROM roomMessages WHERE projectId=? ORDER BY sequence DESC LIMIT 1 OFFSET ?)")
-        .bind(project).bind(project).bind(KEEP_PER_ROOM)
+async fn prune(connection: &mut SqliteConnection, project: Option<&str>) -> Result<()> {
+    sqlx::query("DELETE FROM roomMessages WHERE projectId IS ? AND (delivery IS NULL OR delivery NOT IN ('queued','sending','answering')) AND sequence<=(SELECT sequence FROM roomMessages WHERE projectId IS ? ORDER BY sequence DESC LIMIT 1 OFFSET ?)")
+        .bind(project).bind(project).bind(KEEP_PER_PROJECT)
         .execute(connection).await?;
     Ok(())
 }
@@ -280,7 +369,7 @@ pub(super) async fn post_assignment_event(
         .bind(shorten(&text)).bind(question).bind(to_column(item.state)?).bind(&item.id)
         .bind(item.turn_sequence).bind(format_timestamp(now)).bind(&item.project_id)
         .execute(&mut *connection).await?;
-    prune(connection, &item.project_id).await
+    prune(connection, Some(&item.project_id)).await
 }
 
 /// Stores what the user wrote. False when it was stored before.
@@ -300,11 +389,8 @@ async fn post(
         bail!("The message ID is already used");
     }
     if let Some(reply) = &new.reply_to {
-        let same_room = find(connection, reply)
-            .await?
-            .is_some_and(|known| known.project_id == new.project_id);
-        if !same_room {
-            bail!("The answered message is not in this room");
+        if find(connection, reply).await?.is_none() {
+            bail!("The answered message is gone");
         }
     }
     let target = new.target.as_ref();
@@ -315,7 +401,7 @@ async fn post(
         .bind(target.map(|target| &target.id)).bind(target.map(|target| &target.name))
         .bind(delivery.map(to_column).transpose()?).bind(format_timestamp(now))
         .execute(&mut *connection).await?;
-    prune(connection, &new.project_id).await?;
+    prune(connection, new.project_id.as_deref()).await?;
     let stored = find(connection, &new.id)
         .await?
         .context("Room message was not stored")?;
@@ -338,7 +424,7 @@ pub(super) async fn post_start(
 pub(super) async fn forget_bot(connection: &mut SqliteConnection, bot: &str) -> Result<()> {
     for statement in [
         "DELETE FROM roomChats WHERE botId=?",
-        "UPDATE rooms SET leadBotId=NULL WHERE leadBotId=?",
+        "UPDATE roomState SET leadBotId=NULL WHERE leadBotId=?",
         "UPDATE roomMessages SET delivery='failed',problem='The Bot was removed.' WHERE targetKind='bot' AND targetId=? AND delivery='queued'",
         "UPDATE roomMessages SET delivery='interrupted',problem='The Bot was removed.' WHERE targetKind='bot' AND targetId=? AND delivery='answering'",
     ] {
@@ -351,18 +437,17 @@ pub(super) async fn forget_bot(connection: &mut SqliteConnection, bot: &str) -> 
 }
 
 impl RuntimeStore {
-    /// One room per project, in the order of the project list.
+    /// The messages of each project, in the order of the project list.
     pub async fn room_summaries(&self) -> Result<Vec<RoomSummary>> {
+        let state = self.room_state().await?;
         let mut summaries = Vec::new();
         for project in self.list_projects().await? {
-            let row = sqlx::query("SELECT readSequence,leadBotId FROM rooms WHERE projectId=?")
-                .bind(&project.id)
-                .fetch_optional(self.pool())
-                .await?;
-            let (read, lead) = match row {
-                Some(row) => (row.try_get("readSequence")?, row.try_get("leadBotId")?),
-                None => (0, None),
-            };
+            let read: Option<i64> =
+                sqlx::query_scalar("SELECT readSequence FROM rooms WHERE projectId=?")
+                    .bind(&project.id)
+                    .fetch_optional(self.pool())
+                    .await?;
+            let read = read.unwrap_or(0).max(state.read_sequence);
             let unread = sqlx::query_scalar("SELECT COUNT(*) FROM roomMessages WHERE projectId=? AND sequence>? AND author<>'user'")
                 .bind(&project.id).bind(read).fetch_one(self.pool()).await?;
             let last_message = sqlx::query(
@@ -377,13 +462,31 @@ impl RuntimeStore {
             summaries.push(RoomSummary {
                 project_id: project.id,
                 name: project.name,
-                lead_bot_id: lead,
+                lead_bot_id: state.lead_bot_id.clone(),
                 unread,
                 read_sequence: read,
                 last_message,
             });
         }
         Ok(summaries)
+    }
+
+    pub async fn room_state(&self) -> Result<RoomState> {
+        let row = sqlx::query("SELECT readSequence,leadBotId FROM roomState")
+            .fetch_optional(self.pool())
+            .await?;
+        let (read_sequence, lead_bot_id) = match row {
+            Some(row) => (row.try_get("readSequence")?, row.try_get("leadBotId")?),
+            None => (0, None),
+        };
+        // What was read in one project alone is not new in the whole either.
+        let unread = sqlx::query_scalar("SELECT COUNT(*) FROM roomMessages m LEFT JOIN rooms r ON r.projectId=m.projectId WHERE m.sequence>? AND m.sequence>COALESCE(r.readSequence,0) AND m.author<>'user'")
+            .bind(read_sequence).fetch_one(self.pool()).await?;
+        Ok(RoomState {
+            lead_bot_id,
+            unread,
+            read_sequence,
+        })
     }
 
     /// The newest messages before a point, oldest first.
@@ -469,30 +572,27 @@ impl RuntimeStore {
         Ok(())
     }
 
-    pub async fn mark_room_read(&self, project: &str, sequence: i64) -> Result<()> {
+    /// Without a project, everything up to there was seen.
+    pub async fn mark_room_read(&self, project: Option<&str>, sequence: i64) -> Result<()> {
         // Two apps may report what they showed in any order.
-        sqlx::query("INSERT INTO rooms(projectId,readSequence) VALUES(?,?) ON CONFLICT(projectId) DO UPDATE SET readSequence=MAX(readSequence,excluded.readSequence)")
-            .bind(project).bind(sequence).execute(self.pool()).await?;
+        match project {
+            Some(project) => {
+                sqlx::query("INSERT INTO rooms(projectId,readSequence) VALUES(?,?) ON CONFLICT(projectId) DO UPDATE SET readSequence=MAX(readSequence,excluded.readSequence)")
+                    .bind(project).bind(sequence).execute(self.pool()).await?
+            }
+            None => {
+                sqlx::query("INSERT INTO roomState(id,readSequence) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET readSequence=MAX(readSequence,excluded.readSequence)")
+                    .bind(sequence).execute(self.pool()).await?
+            }
+        };
         Ok(())
     }
 
     /// The Bot that gets the messages which name nobody.
-    pub async fn set_room_lead(&self, project: &str, bot: Option<&str>) -> Result<()> {
-        sqlx::query("INSERT INTO rooms(projectId,leadBotId) VALUES(?,?) ON CONFLICT(projectId) DO UPDATE SET leadBotId=excluded.leadBotId")
-            .bind(project).bind(bot).execute(self.pool()).await?;
+    pub async fn set_room_lead(&self, bot: Option<&str>) -> Result<()> {
+        sqlx::query("INSERT INTO roomState(id,leadBotId) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET leadBotId=excluded.leadBotId")
+            .bind(bot).execute(self.pool()).await?;
         Ok(())
-    }
-
-    pub async fn room_lead(&self, project: &str) -> Result<Option<String>> {
-        Ok(
-            sqlx::query_scalar::<_, Option<String>>(
-                "SELECT leadBotId FROM rooms WHERE projectId=?",
-            )
-            .bind(project)
-            .fetch_optional(self.pool())
-            .await?
-            .flatten(),
-        )
     }
 
     pub async fn room_chats(&self) -> Result<Vec<RoomChat>> {
@@ -511,10 +611,26 @@ impl RuntimeStore {
     }
 
     /// Replaces a chat that can no longer continue.
-    pub async fn set_room_chat(&self, project: &str, bot: &str, chat: &str) -> Result<()> {
-        sqlx::query("INSERT INTO roomChats(chatId,projectId,botId) VALUES(?,?,?) ON CONFLICT(projectId,botId) DO UPDATE SET chatId=excluded.chatId,postedSequence=0")
-            .bind(chat).bind(project).bind(bot).execute(self.pool()).await?;
+    pub async fn set_room_chat(&self, bot: &str, chat: &str) -> Result<()> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::query("DELETE FROM roomChats WHERE botId=? AND projectId IS NULL")
+            .bind(bot)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO roomChats(chatId,botId) VALUES(?,?)")
+            .bind(chat)
+            .bind(bot)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
         Ok(())
+    }
+
+    /// Remembers where the Bot answers, before the message leaves.
+    pub async fn send_room_message_to(&self, id: &str, chat: &str) -> Result<bool> {
+        let changed = sqlx::query("UPDATE roomMessages SET delivery='sending',problem=NULL,chatId=? WHERE id=? AND delivery='queued'")
+            .bind(chat).bind(id).execute(self.pool()).await?;
+        Ok(changed.rows_affected() == 1)
     }
 
     /// Posts what a turn said and remembers how far the chat was read, both or
@@ -544,18 +660,24 @@ impl RuntimeStore {
                 .bind(to_column(state)?).bind(id).execute(&mut *tx).await?;
         }
         if let Some(answer) = answer {
-            let workspace: Option<String> = match question {
-                Some((id, _)) => find(&mut tx, id)
-                    .await?
-                    .and_then(|message| message.workspace_id),
-                None => None,
+            // An answer about a worker quotes what the worker did last.
+            let quoted = match (question, &answer.about) {
+                (Some((id, _)), _) => find(&mut tx, id).await?,
+                (None, Some(work)) => sqlx::query("SELECT * FROM roomMessages WHERE assignmentId=? AND event IS NOT NULL ORDER BY sequence DESC LIMIT 1")
+                    .bind(work).fetch_optional(&mut *tx).await?.as_ref().map(message).transpose()?,
+                (None, None) => None,
+            };
+            let project = match &quoted {
+                Some(quoted) => quoted.project_id.clone(),
+                None => chat.project_id.clone(),
             };
             sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,createdAt) VALUES(?,?,?,'bot',?,?,?,?,?)")
-                .bind(uuid::Uuid::new_v4().to_string()).bind(&chat.project_id).bind(workspace)
+                .bind(uuid::Uuid::new_v4().to_string()).bind(&project)
+                .bind(quoted.as_ref().and_then(|quoted| quoted.workspace_id.as_ref()))
                 .bind(&chat.bot_id).bind(answer.bot_name).bind(shorten(&answer.text))
-                .bind(question.map(|(id, _)| id)).bind(format_timestamp(now))
+                .bind(quoted.as_ref().map(|quoted| &quoted.id)).bind(format_timestamp(now))
                 .execute(&mut *tx).await?;
-            prune(&mut tx, &chat.project_id).await?;
+            prune(&mut tx, project.as_deref()).await?;
         }
         tx.commit().await?;
         Ok(true)

@@ -16,7 +16,7 @@ typedef ManagementRoomEntryActions = ({
   VoidCallback? openWorker,
   VoidCallback? accept,
   VoidCallback? stop,
-  VoidCallback? openRoom,
+  VoidCallback? showProject,
 });
 
 String? _deliveryLabel(ManagementRoomDelivery? state) => switch (state) {
@@ -40,7 +40,7 @@ class ManagementRoomEntry extends StatelessWidget {
     required this.actions,
     this.worker,
     this.answers,
-    this.roomName,
+    this.projectName,
   });
   final ManagementRoomMessage message;
   final ManagementRoomEntryActions actions;
@@ -49,8 +49,17 @@ class ManagementRoomEntry extends StatelessWidget {
   /// The message this one replies to.
   final ManagementRoomMessage? answers;
 
-  /// Shown where several groups are mixed.
-  final String? roomName;
+  /// Shown where several projects are mixed.
+  final String? projectName;
+
+  (String, String)? get _quote {
+    final quote = message.quote;
+    final (author, text) = quote == null
+        ? (answers?.authorName, answers?.text)
+        : (quote.author, quote.text);
+    if (author == null || text == null) return null;
+    return (author, text.trim().split('\n').first);
+  }
 
   bool get _mine => message.author == ManagementRoomAuthor.user;
 
@@ -87,73 +96,81 @@ class ManagementRoomEntry extends StatelessWidget {
               ),
             ),
           ].join(' ');
+    final heading = [
+      if (!_mine) ...[
+        Icon(
+          message.author == ManagementRoomAuthor.bot
+              ? Icons.smart_toy_outlined
+              : event == null
+              ? Icons.terminal
+              : managementAssignmentLook(event).$2,
+          size: 14,
+          color: _tint(colors, event),
+        ),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            message.authorName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelLarge,
+          ),
+        ),
+        const SizedBox(width: 8),
+      ],
+      if (event != null)
+        Flexible(
+          child: ManagementText(
+            event == ManagementAssignmentState.running
+                ? 'Started Working'
+                : managementAssignmentLook(event).$1,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: muted?.copyWith(color: _tint(colors, event)),
+          ),
+        ),
+      if (projectName case final name?)
+        Flexible(
+          child: InkWell(
+            onTap: actions.showProject,
+            borderRadius: BorderRadius.circular(4),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                '# $name',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: muted,
+              ),
+            ),
+          ),
+        ),
+    ];
     return Column(
       crossAxisAlignment: _mine
           ? CrossAxisAlignment.end
           : CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (!_mine || roomName != null)
-          Row(
-            mainAxisSize: _mine ? MainAxisSize.min : MainAxisSize.max,
-            children: [
-              if (!_mine) ...[
-                Icon(
-                  message.author == ManagementRoomAuthor.bot
-                      ? Icons.smart_toy_outlined
-                      : event == null
-                      ? Icons.terminal
-                      : managementAssignmentLook(event).$2,
-                  size: 14,
-                  color: _tint(colors, event),
+        if (!_mine || projectName != null)
+          _mine
+              ? Row(mainAxisSize: MainAxisSize.min, children: heading)
+              : Row(
+                  children: [
+                    Expanded(child: Row(children: heading)),
+                    Text(when, style: muted),
+                  ],
                 ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    message.authorName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelLarge,
-                  ),
-                ),
-                const SizedBox(width: 8),
-              ],
-              if (event != null)
-                Flexible(
-                  child: ManagementText(
-                    event == ManagementAssignmentState.running
-                        ? 'Started Working'
-                        : managementAssignmentLook(event).$1,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: muted?.copyWith(color: _tint(colors, event)),
-                  ),
-                ),
-              if (roomName case final name?)
-                Flexible(
-                  child: InkWell(
-                    onTap: actions.openRoom,
-                    borderRadius: BorderRadius.circular(4),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Text(
-                        '# $name',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: muted,
-                      ),
-                    ),
-                  ),
-                ),
-              if (!_mine) ...[const Spacer(), Text(when, style: muted)],
-            ],
-          ),
-        if (answers case final answers?)
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
+        if (_quote case (final author, final text)?)
+          Container(
+            margin: EdgeInsets.only(left: _mine ? 0 : 20, top: 4, bottom: 2),
+            padding: const EdgeInsets.only(left: 8),
+            decoration: BoxDecoration(
+              border: Border(left: BorderSide(color: colors.outline, width: 2)),
+            ),
             child: Text(
-              '↪ ${answers.text.trim().split('\n').first}',
-              maxLines: 1,
+              [author, text].where((part) => part.isNotEmpty).join(': '),
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: muted,
             ),

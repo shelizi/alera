@@ -42,15 +42,17 @@ The Host alone decides when a Bot is told. It collects the updates of a Bot into
 
 `tool/debug/test_bot_dispatch_live.py` checks the whole path with the installed Claude and Codex and uses their quota. Its header lists what it needs.
 
-### Group chats
+### Group chat
 
-Every project has one group chat, and **All Groups** shows them together. The Host stores the messages. It posts what happens to a worker in the transaction that changes its assignment, so the group is never the source of a state. A message goes to a Bot, to a worker, to the lead Bot of the group, or to nobody, which makes it a note. An `@` in text written by an Agent addresses nobody.
+There is one group chat for everything. Each message remembers the project it is about, or none, and an app can show the messages of one project alone. The filter never changes who can be written to. A message to a worker belongs to the project of its work, an answer to that of the answered message, and anything else to the project shown while it was written. The Host stores the messages. It posts what happens to a worker in the transaction that changes its assignment, so the chat is never the source of a state. A message goes to a Bot, to a worker, to the lead Bot, or to nobody, which makes it a note. An `@` in text written by an Agent addresses nobody.
 
-A Bot answers in a chat of its own for each group, and the last words of each turn there are posted. A worker gets only the message itself, waits until its Agent is idle, and answers with its next report. A message is marked `sending` before it leaves, and becomes `uncertain` when the Host ends meanwhile. It is then never sent again by itself.
+A Bot answers in one chat of its own, and the last words of each turn there are posted. An answer to a report quotes it: `quote` on a message holds the author and the first 200 characters of what it answers. A worker gets only the message itself, waits until its Agent is idle, and answers with its next report. A message is marked `sending` before it leaves, and becomes `uncertain` when the Host ends meanwhile. It is then never sent again by itself.
 
 `startRoomWorker` stores the message and an assignment with the owner `user` before the Agent starts. The same message ID never starts a second one. Nobody is woken by such a worker. `sendRoomMessageNow` sends the interrupt key of the Agent, waits 1.5 seconds and types the message.
 
-The other requests are `rooms`, `roomMessages`, `postRoomMessage`, `cancelRoomMessage`, `retryRoomMessage`, `markRoomRead` and `setRoomLead`. `roomsChanged` carries only the project ID. The Host lists `roomsV1`, and `mobileManagementRoomsV1` for phones, which may not accept results or stop workers.
+`rooms` returns what there is about each project, and in `room` the lead, the unread count and everyone who can be written to in any project. An empty `projectId` means no project in `postRoomMessage`, and all of them in `markRoomRead`. An app from when each project had its own group still works, and sees one lead everywhere. `join_rooms` in `room_store.rs` rewrites the tables of that time once, and an older Host cannot read messages without a project afterwards.
+
+The other requests are `roomMessages`, `postRoomMessage`, `cancelRoomMessage`, `retryRoomMessage`, `markRoomRead` and `setRoomLead`. `roomsChanged` carries only the project ID. The Host lists `roomsV1`, and `mobileManagementRoomsV1` for phones, which may not accept results or stop workers.
 
 `tool/debug/test_rooms_live.py` checks this with the installed Claude and Codex and uses their quota.
 

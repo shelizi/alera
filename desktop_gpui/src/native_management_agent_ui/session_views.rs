@@ -208,7 +208,7 @@ impl NativeManagementPanel {
                 )
                 .on_click(cx.listener(|panel, _, _, cx| panel.open_form(Mode::Create, cx))),
             )
-            .children(self.room_list(&query, cx))
+            .children(self.room_entrance(&query, cx))
             .child(rows)
             .into_any_element()
     }

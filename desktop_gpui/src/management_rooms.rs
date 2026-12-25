@@ -1,17 +1,52 @@
-//! The group chat of each project, as the Host reports it.
+//! The group chat, as the Host reports it. A project only filters it.
 use crate::management_bot_work::{Assignment, AssignmentState};
 use serde_json::{json, Value};
 use std::{collections::HashMap, ops::Range};
 
+/// What the chat holds about one project.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Room {
     pub project_id: String,
     pub name: String,
+    pub unread: u64,
+    pub read_sequence: i64,
+    pub last_sequence: i64,
+}
+
+/// The chat as a whole, with everyone who can be written to in it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RoomState {
     /// The Bot that gets the messages which name nobody.
     pub lead: Option<String>,
     pub unread: u64,
     pub read_sequence: i64,
-    pub last_sequence: i64,
+    pub workers: Vec<Assignment>,
+    /// Workers that take another instruction.
+    pub reachable: Vec<String>,
+    pub start: RoomStart,
+}
+
+impl RoomState {
+    /// None from an older Host, which has a group for each project instead.
+    pub fn read(value: &Value) -> Option<Self> {
+        let room = value["room"].as_object().map(|_| &value["room"])?;
+        let work = room["workers"].as_array()?;
+        Some(Self {
+            lead: known(room, "leadBotId"),
+            unread: room["unread"].as_u64().unwrap_or(0),
+            read_sequence: room["readSequence"].as_i64().unwrap_or(0),
+            workers: work.iter().filter_map(Assignment::read).collect(),
+            reachable: reachable(work),
+            start: RoomStart::read(&room["start"]),
+        })
+    }
+}
+
+fn reachable(work: &[Value]) -> Vec<String> {
+    work.iter()
+        .filter(|item| item["canBeTold"] == true)
+        .filter_map(|item| known(item, "id"))
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -33,6 +68,7 @@ pub struct RoomTarget {
 pub struct RoomMessage {
     pub sequence: i64,
     pub id: String,
+    /// What it is about, or empty when it is no project.
     pub project_id: String,
     pub author: RoomAuthor,
     pub author_id: Option<String>,
@@ -46,6 +82,8 @@ pub struct RoomMessage {
     pub delivery: Option<String>,
     pub problem: Option<String>,
     pub created_at: Option<String>,
+    /// Who wrote the message it answers, and how that begins.
+    pub quote: Option<(String, String)>,
 }
 
 fn known(value: &Value, key: &str) -> Option<String> {
@@ -59,7 +97,7 @@ impl RoomMessage {
         Some(Self {
             sequence: value["sequence"].as_i64()?,
             id: known(value, "id")?,
-            project_id: known(value, "projectId")?,
+            project_id: known(value, "projectId").unwrap_or_default(),
             author: match value["author"].as_str()? {
                 "user" => RoomAuthor::User,
                 "bot" => RoomAuthor::Bot,
@@ -82,6 +120,12 @@ impl RoomMessage {
             delivery: known(value, "delivery"),
             problem: known(value, "problem"),
             created_at: known(value, "createdAt"),
+            quote: known(&value["quote"], "text").map(|text| {
+                (
+                    known(&value["quote"], "authorName").unwrap_or_default(),
+                    text,
+                )
+            }),
         })
     }
 
@@ -124,7 +168,6 @@ pub fn read_rooms(value: &Value) -> Option<Vec<Room>> {
             Some(Room {
                 project_id: known(room, "projectId")?,
                 name: known(room, "name").unwrap_or_default(),
-                lead: known(room, "leadBotId"),
                 unread: room["unread"].as_u64().unwrap_or(0),
                 read_sequence: room["readSequence"].as_i64().unwrap_or(0),
                 last_sequence: room["lastMessage"]["sequence"].as_i64().unwrap_or(0),
@@ -136,7 +179,7 @@ pub fn read_rooms(value: &Value) -> Option<Vec<Room>> {
     Some(rooms)
 }
 
-/// Agents that can start in a room, and where. An older Host offers none.
+/// Agents that can start, and where. An older Host offers none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RoomStart {
     /// ID and name of the Agent profiles.
@@ -148,6 +191,7 @@ pub struct RoomStart {
 pub struct StartWorktree {
     pub id: String,
     pub name: String,
+    pub project_id: String,
     /// Another worker is there.
     pub busy: bool,
 }
@@ -164,6 +208,7 @@ impl RoomStart {
                     Some(StartWorktree {
                         id: known(item, "id")?,
                         name: known(item, "name")?,
+                        project_id: known(item, "projectId").unwrap_or_default(),
                         busy: item["busy"] == true,
                     })
                 })
@@ -176,13 +221,16 @@ impl RoomStart {
         free.find(|item| item.id == id)
     }
 
-    /// More than one free worktree is a decision, unless the room is already
-    /// filtered by one of them.
-    pub fn only_choice(&self, filter: Option<&str>) -> Option<String> {
+    /// More than one free worktree is a decision, unless the chat is already
+    /// filtered. An empty project is all of them.
+    pub fn only_choice(&self, project: &str, filter: Option<&str>) -> Option<String> {
         if let Some(chosen) = filter.and_then(|id| self.free(id)) {
             return Some(chosen.id.clone());
         }
-        let mut free = self.worktrees.iter().filter(|item| !item.busy);
+        let mut free = self
+            .worktrees
+            .iter()
+            .filter(|item| !item.busy && (project.is_empty() || item.project_id == project));
         let first = free.next()?;
         free.next().is_none().then(|| first.id.clone())
     }
@@ -196,9 +244,9 @@ pub struct RoomPage {
     pub workers: HashMap<String, Assignment>,
     /// Workers that take another instruction.
     pub reachable: Vec<String>,
-    /// The chat in which a Bot answers, by project and Bot.
+    /// The chat in which a Bot answers, by project and Bot. Only an older
+    /// Host has more than one of a Bot.
     pub chats: HashMap<(String, String), String>,
-    pub start: RoomStart,
 }
 
 impl RoomPage {
@@ -217,20 +265,16 @@ impl RoomPage {
                 .filter_map(Assignment::read)
                 .map(|item| (item.id.clone(), item))
                 .collect(),
-            reachable: work
-                .iter()
-                .filter(|item| item["canBeTold"] == true)
-                .filter_map(|item| known(item, "id"))
-                .collect(),
+            reachable: reachable(work),
             chats: chats
                 .into_iter()
                 .flatten()
                 .filter_map(|chat| {
-                    let place = (known(chat, "projectId")?, known(chat, "botId")?);
+                    let project = known(chat, "projectId").unwrap_or_default();
+                    let place = (project, known(chat, "botId")?);
                     Some((place, known(chat, "chatId")?))
                 })
                 .collect(),
-            start: RoomStart::read(&value["start"]),
         })
     }
 
@@ -246,7 +290,6 @@ impl RoomPage {
         self.workers.extend(newest.workers);
         self.reachable = newest.reachable;
         self.chats = newest.chats;
-        self.start = newest.start;
     }
 
     pub fn add_older(&mut self, older: Self) {
@@ -255,6 +298,14 @@ impl RoomPage {
         for (id, worker) in older.workers {
             self.workers.entry(id).or_insert(worker);
         }
+    }
+
+    pub fn chat_of(&self, project: &str, bot: &str) -> Option<&String> {
+        let place = (project.to_owned(), bot.to_owned());
+        self.chats.get(&place).or_else(|| {
+            let mut chats = self.chats.iter();
+            chats.find(|((_, id), _)| id == bot).map(|(_, chat)| chat)
+        })
     }
 
     pub fn message(&self, id: &str) -> Option<&RoomMessage> {
@@ -272,11 +323,12 @@ impl RoomPage {
                 .is_some_and(|newest| newest.id == message.id)
     }
 
-    /// Worktrees of the workers in this room.
-    pub fn worktrees(&self) -> Vec<(String, String)> {
+    /// Worktrees of the workers in the project.
+    pub fn worktrees(&self, project: &str) -> Vec<(String, String)> {
         let mut found = self
             .workers
             .values()
+            .filter(|item| item.project_id == project)
             .map(|item| (item.workspace_name.clone(), item.workspace_id.clone()))
             .collect::<Vec<_>>();
         found.sort();
@@ -363,7 +415,7 @@ mod tests {
             })
             .collect::<Vec<_>>();
         RoomPage::read(&json!({"messages":messages,"hasMore":more,
-            "assignments":[{"id":"a","state":"reported","workspaceId":"w","workspaceName":"main",
+            "assignments":[{"id":"a","state":"reported","projectId":"p","workspaceId":"w","workspaceName":"main",
                 "canBeTold":true}],
             "chats":[{"projectId":"p","botId":"b","chatId":"c"}]}))
         .unwrap()
@@ -379,7 +431,9 @@ mod tests {
         assert!(!shown.has_more);
         let newest = |n| shown.is_newest_of_worker(shown.message(n).unwrap());
         assert!(newest("m22") && !newest("m21"));
-        assert_eq!(shown.worktrees(), [("w".into(), "main".into())]);
+        assert_eq!(shown.worktrees("p"), [("w".into(), "main".into())]);
+        assert!(shown.worktrees("q").is_empty());
+        assert_eq!(shown.chat_of("", "b").map(String::as_str), Some("c"));
         assert_eq!(shown.reachable, ["a"]);
     }
 
@@ -432,13 +486,17 @@ mod tests {
     fn management_rooms_choose_a_worktree_only_when_one_is_free() {
         let start = |busy: bool| {
             RoomStart::read(&json!({"agents":[{"id":"c","name":"Codex"}],
-                "workspaces":[{"id":"a","name":"main","busy":busy},
-                    {"id":"b","name":"fix","busy":false}]}))
+                "workspaces":[{"id":"a","name":"main","projectId":"p","busy":busy},
+                    {"id":"b","name":"fix","projectId":"q","busy":false}]}))
         };
-        assert_eq!(start(true).only_choice(None).as_deref(), Some("b"));
-        assert_eq!(start(true).only_choice(Some("a")).as_deref(), Some("b"));
-        assert_eq!(start(false).only_choice(None), None);
-        assert_eq!(start(false).only_choice(Some("a")).as_deref(), Some("a"));
+        assert_eq!(start(true).only_choice("", None).as_deref(), Some("b"));
+        assert_eq!(start(true).only_choice("", Some("a")).as_deref(), Some("b"));
+        assert_eq!(start(false).only_choice("", None), None);
+        assert_eq!(start(false).only_choice("q", None).as_deref(), Some("b"));
+        assert_eq!(
+            start(false).only_choice("", Some("a")).as_deref(),
+            Some("a")
+        );
         assert_eq!(RoomStart::read(&Value::Null), RoomStart::default());
     }
 }

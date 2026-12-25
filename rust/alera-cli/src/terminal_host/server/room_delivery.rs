@@ -105,7 +105,7 @@ impl ServerActor {
                 continue;
             };
             // One message at a time, in the order they were written.
-            if !busy.insert((message.project_id.clone(), target.id.clone())) {
+            if !busy.insert(target.id.clone()) {
                 continue;
             }
             match (target.kind, message.delivery) {
@@ -113,7 +113,7 @@ impl ServerActor {
                     self.tell_room_bot(&all, &message, now).await?;
                 }
                 (RoomTargetKind::Bot, Some(RoomDelivery::Answering)) => {
-                    self.watch_room_bot(&message, &target.id).await?;
+                    self.watch_room_bot(&message).await?;
                 }
                 (RoomTargetKind::Assignment, Some(RoomDelivery::Queued)) => {
                     self.tell_room_worker(&message, &target.id).await?;
@@ -191,11 +191,7 @@ impl ServerActor {
             .iter()
             .find(|message| {
                 message.delivery == Some(RoomDelivery::Answering)
-                    && message.project_id == chat.project_id
-                    && message
-                        .target
-                        .as_ref()
-                        .is_some_and(|target| target.id == chat.bot_id)
+                    && message.chat_id.as_ref() == Some(&chat.chat_id)
             })
             .map(|message| message.id.clone());
         let mut reader = TurnReader::default();
@@ -219,6 +215,7 @@ impl ServerActor {
                 let answer = (turn.origin.is_some() && !turn.text.is_empty()).then(|| RoomAnswer {
                     bot_name: bot_name.clone(),
                     text: turn.text,
+                    about: turn.about,
                 });
                 let posted = store
                     .post_room_answer(
@@ -233,7 +230,7 @@ impl ServerActor {
                     return Ok(());
                 }
                 chat.posted_sequence = turn.until;
-                self.notice_room(&chat.project_id);
+                self.notice_room(None);
             }
             after = page["nextSequence"].as_i64().unwrap_or(after);
             if page["hasMore"] != true {
@@ -242,14 +239,14 @@ impl ServerActor {
         }
     }
 
-    /// The chat of the Bot in this room, made when it is first needed.
-    async fn room_chat(&mut self, project: &str, bot: &str) -> Result<String> {
+    /// The chat in which the Bot answers, made when it is first needed.
+    async fn room_chat(&mut self, bot: &str) -> Result<String> {
         let store = self.runtime_store.clone();
         let known = store
             .room_chats()
             .await?
             .into_iter()
-            .find(|chat| chat.project_id == project && chat.bot_id == bot);
+            .find(|chat| chat.project_id.is_none() && chat.bot_id == bot);
         if let Some(chat) = known {
             let record = store.management_session(&chat.chat_id).await?;
             let live = self.management_agent.named_is_active(&chat.chat_id);
@@ -257,17 +254,11 @@ impl ServerActor {
                 return Ok(chat.chat_id);
             }
         }
-        let name = store
-            .find_project(project)
-            .await?
-            .context("The project was removed.")?
-            .name;
         let chat = uuid::Uuid::new_v4().to_string();
-        let title: String = format!("Group: {name}").chars().take(80).collect();
-        self.create_room_chat(bot, &chat, title)
+        self.create_room_chat(bot, &chat, "Group Chat".into())
             .await
             .map_err(|error| anyhow::anyhow!("{error}"))?;
-        store.set_room_chat(project, bot, &chat).await?;
+        store.set_room_chat(bot, &chat).await?;
         Ok(chat)
     }
 
@@ -289,7 +280,7 @@ impl ServerActor {
                 )
                 .await;
         };
-        let chat = match self.room_chat(&message.project_id, &bot.id).await {
+        let chat = match self.room_chat(&bot.id).await {
             Ok(chat) => chat,
             Err(error) => {
                 return self
@@ -317,7 +308,7 @@ impl ServerActor {
                 if live.as_ref().is_some_and(waits_for_user) {
                     self.explain_room_message(message, NEEDS_YOU).await?;
                 } else {
-                    return self.send_to_room_bot(message, &generation).await;
+                    return self.send_to_room_bot(message, &chat, &generation).await;
                 }
             }
             DeliveryProgress::NotSent(error) => {
@@ -336,21 +327,25 @@ impl ServerActor {
         Ok(())
     }
 
-    async fn send_to_room_bot(&mut self, message: &RoomMessage, generation: &str) -> Result<()> {
+    async fn send_to_room_bot(
+        &mut self,
+        message: &RoomMessage,
+        chat: &str,
+        generation: &str,
+    ) -> Result<()> {
         use RoomDelivery::{Answering, Queued, Sending};
         let store = self.runtime_store.clone();
-        let project = store.find_project(&message.project_id).await?;
+        let project = match &message.project_id {
+            Some(id) => store.find_project(id).await?.map(|found| found.name),
+            None => None,
+        };
         let worktree = match &message.workspace_id {
             Some(id) => store.find_workspace(id).await?.map(|found| found.name),
             None => None,
         };
         let thread = store.room_thread(&message.id, THREAD).await?;
-        let project = project.map_or_else(String::new, |project| project.name);
-        let text = compose(&project, worktree.as_deref(), &thread);
-        if !store
-            .move_room_message(&message.id, Queued, Sending, None)
-            .await?
-        {
+        let text = compose(project.as_deref(), worktree.as_deref(), &thread);
+        if !store.send_room_message_to(&message.id, chat).await? {
             return Ok(());
         }
         let sent = self
@@ -362,15 +357,15 @@ impl ServerActor {
         store
             .move_room_message(&message.id, Sending, next, problem.as_deref())
             .await?;
-        self.notice_room(&message.project_id);
+        self.notice_room(message.project_id.as_deref());
         Ok(())
     }
 
-    async fn watch_room_bot(&mut self, message: &RoomMessage, bot: &str) -> Result<()> {
+    async fn watch_room_bot(&mut self, message: &RoomMessage) -> Result<()> {
         let chats = self.runtime_store.room_chats().await?;
         let chat = chats
             .iter()
-            .find(|chat| chat.project_id == message.project_id && chat.bot_id == bot);
+            .find(|chat| message.chat_id.as_ref() == Some(&chat.chat_id));
         let live = chat.and_then(|chat| self.management_agent.named_status(&chat.chat_id));
         let phase = live.as_ref().and_then(|live| live["phase"].as_str());
         // Its answer was looked for just before, and the history of a stopped
@@ -462,7 +457,7 @@ impl ServerActor {
                 .await?
             {
                 self.type_to_room_worker(message, &item).await?;
-                self.notice_room(&message.project_id);
+                self.notice_room(message.project_id.as_deref());
             }
             return Ok(());
         }
@@ -487,7 +482,7 @@ impl ServerActor {
                 .settle_room_message(message, Sending, Queued, BUSY_WORKER)
                 .await;
         }
-        self.notice_room(&message.project_id);
+        self.notice_room(message.project_id.as_deref());
         Ok(())
     }
 
@@ -525,7 +520,7 @@ impl ServerActor {
             .move_room_message(&message.id, from, to, problem)
             .await?
         {
-            self.notice_room(&message.project_id);
+            self.notice_room(message.project_id.as_deref());
         }
         Ok(())
     }

@@ -23,10 +23,7 @@ async fn room() -> Fixture {
         })
         .await
         .unwrap();
-    store
-        .set_room_chat("project", &fixture.bot, &chat)
-        .await
-        .unwrap();
+    store.set_room_chat(&fixture.bot, &chat).await.unwrap();
     fixture
         .actor
         .management_agent
@@ -66,7 +63,7 @@ async fn state(fixture: &Fixture, message: &Value) -> Option<RoomDelivery> {
 
 /// Ends the turn the way a real chat does, with everything saved.
 async fn answer(fixture: &mut Fixture, first: i64, origin: Option<&str>, text: &str) {
-    let mut prompt = json!({"kind":"userPrompt","text":"x"});
+    let mut prompt = json!({"kind":"userPrompt","text":"x\nAssignment: assignment\nTitle: y"});
     if let Some(origin) = origin {
         prompt["origin"] = json!(origin);
     }
@@ -153,10 +150,52 @@ async fn what_a_bot_does_after_a_report_is_posted_but_a_private_talk_is_not() {
     let mut fixture = room().await;
     answer(&mut fixture, 1, None, "Only for the user.").await;
     answer(&mut fixture, 4, Some("wake"), "I checked and accepted it.").await;
-    let messages = page(&mut fixture).await["messages"].clone();
+    let messages = call(&mut fixture, "roomMessages", json!({})).await.unwrap()["messages"].clone();
     assert_eq!(messages.as_array().unwrap().len(), 1);
     assert_eq!(messages[0]["text"], "I checked and accepted it.");
     assert_eq!(messages[0]["replyTo"], Value::Null);
+}
+
+#[tokio::test]
+async fn one_chat_covers_everything_and_each_message_knows_its_project() {
+    let native = id();
+    let mut fixture = working("claude").await;
+    let store = fixture.actor.runtime_store.clone();
+    let bot = json!({"projectId":"","target":{"kind":"bot","id":fixture.bot}});
+    let general = post(&mut fixture, "What is next?", bot).await.unwrap();
+    assert_eq!(general["projectId"], "");
+    // The worker decides where a message to it belongs.
+    let worker = json!({"projectId":"","target":{"kind":"assignment","id":"assignment"}});
+    let told = post(&mut fixture, "Add a test", worker).await.unwrap();
+    assert_eq!(told["projectId"], "project");
+    assert_eq!(told["workspaceId"], "workspace");
+    let shown = page(&mut fixture).await["messages"].clone();
+    let shown: Vec<_> = shown.as_array().unwrap().iter().collect();
+    assert!(shown.iter().any(|message| message["id"] == told["id"]));
+    assert!(shown.iter().all(|message| message["id"] != general["id"]));
+    let all = call(&mut fixture, "roomMessages", json!({})).await.unwrap();
+    assert_eq!(
+        all["messages"].as_array().unwrap().len(),
+        shown.len() + 1,
+        "{all}"
+    );
+    let rooms = call(&mut fixture, "rooms", json!({})).await.unwrap();
+    assert_eq!(rooms["room"]["workers"][0]["id"], "assignment");
+    let places = rooms["room"]["start"]["workspaces"].as_array().unwrap();
+    assert!(places.iter().any(|place| place["projectId"] == "project"));
+
+    // What the Bot says about a report quotes it.
+    hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
+    hook(&mut fixture, "claude", &native, "Stop", "Fixed").await;
+    let chat = fixture.chat.clone();
+    store.set_room_chat(&fixture.bot, &chat).await.unwrap();
+    fixture.actor.rooms.enabled = true;
+    answer(&mut fixture, 1, Some("wake"), "Looks right to me.").await;
+    let messages = page(&mut fixture).await["messages"].clone();
+    let last = messages.as_array().unwrap().last().unwrap();
+    assert_eq!(last["text"], "Looks right to me.");
+    assert_eq!(last["projectId"], "project");
+    assert_eq!(last["quote"]["text"], "Fixed");
 }
 
 #[tokio::test]
@@ -175,6 +214,7 @@ async fn a_message_to_nobody_is_a_note_unless_the_room_has_a_lead() {
     assert_eq!(state(&fixture, &sent).await, Some(RoomDelivery::Answering));
     let rooms = call(&mut fixture, "rooms", json!({})).await.unwrap();
     assert_eq!(rooms["rooms"][0]["leadBotId"], json!(fixture.bot));
+    assert_eq!(rooms["room"]["leadBotId"], json!(fixture.bot));
 
     // The Bot is busy, so this one still waits and can be taken back.
     let waiting = post(&mut fixture, "Never mind", json!({})).await.unwrap();

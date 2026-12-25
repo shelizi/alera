@@ -13,31 +13,30 @@ import 'management_transcript_line.dart';
 /// Someone to write to. A new Agent has the ID of its profile.
 typedef _Offer = ({ManagementRoomTarget target, bool starts});
 
-/// The group chat of a project, or everything that happens in all of them.
+/// The group chat: everything that is said and done, or only what is about
+/// one project.
 class ManagementRoomView extends StatefulWidget {
   const ManagementRoomView({
     super.key,
     required this.controller,
-    required this.drafts,
+    required this.memory,
     this.canControl = true,
     this.canDecide = true,
     this.touch = false,
-    this.onOpenRoom,
     this.onOpenChat,
     this.openWorker,
   });
   final ManagementRoomsController controller;
 
-  /// Unsent text by project, kept while the view is closed.
-  final Map<String, String> drafts;
+  /// Keeps the unsent text while the view is closed.
+  final ManagementSessionMemory memory;
   final bool canControl;
 
   /// Whether results can be accepted and workers stopped from here.
   final bool canDecide;
   final bool touch;
-  final ValueChanged<String>? onOpenRoom;
 
-  /// Shows the chat in which a Bot answers this group.
+  /// Shows the chat in which a Bot answers.
   final ValueChanged<String>? onOpenChat;
   final Future<bool> Function(ManagementAssignment worker)? openWorker;
 
@@ -49,7 +48,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   final _draft = TextEditingController();
   final _focus = FocusNode();
   final _scroll = ScrollController();
-  String? _room;
+  String? _shown;
   ManagementRoomTarget? _target;
 
   /// The recipient is an Agent that starts with this message.
@@ -92,17 +91,21 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   }
 
   void _enter() {
-    final id = _room = _rooms.roomId;
-    _clearRecipient();
-    _workerGone = false;
-    final text = widget.drafts[id] ?? '';
+    _shown = _rooms.project;
+    final text = widget.memory.roomDraft;
     _draft.value = TextEditingValue(
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
     );
-    if (_scroll.hasClients) _scroll.jumpTo(0);
     if (!widget.touch && widget.canControl) _focus.requestFocus();
     _markRead();
+  }
+
+  /// Only other messages are shown. What is being written stays.
+  void _filtered() {
+    _shown = _rooms.project;
+    _workerGone = false;
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   void _clearRecipient() {
@@ -119,7 +122,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
 
   void _changed() {
     if (!mounted) return;
-    if (_rooms.roomId != _room) _enter();
+    if (_rooms.project != _shown) _filtered();
     _offer();
     setState(() {});
     _markRead();
@@ -136,8 +139,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   }
 
   void _draftChanged() {
-    final id = _room;
-    if (id != null) widget.drafts[id] = _draft.text;
+    widget.memory.roomDraft = _draft.text;
     _dismissed = false;
     setState(_offer);
   }
@@ -174,9 +176,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     final worker = _rooms.worker(target.id);
     return [
       worker?.title ?? '',
-      worker?.workspaceName ?? '',
+      _place(worker?.projectId, worker?.workspaceName ?? ''),
     ].where((part) => part.isNotEmpty).join(' · ');
   }
+
+  String _place(String? project, String worktree) =>
+      [?_rooms.ofProject(project)?.name, worktree].join(' / ');
 
   void _choose(_Offer offer) {
     final place = managementCompletion(_draft.value);
@@ -187,7 +192,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       if (_starts) {
         final free = [
           for (final worktree in _rooms.startWorktrees)
-            if (!worktree.busy) worktree.id,
+            if (!worktree.busy &&
+                (_rooms.showsAll || worktree.projectId == _rooms.project))
+              worktree.id,
         ];
         // More than one is a decision, unless the filter already made it.
         _startIn = free.contains(_rooms.worktree)
@@ -231,7 +238,6 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
         _starts && _startWorktree == null) {
       return;
     }
-    final room = _room;
     setState(() => _sending = true);
     final sent = await _rooms.post(
       text,
@@ -241,12 +247,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     );
     if (!mounted) return;
     if (sent) {
-      widget.drafts.remove(room);
-      if (_room == room) {
-        _draft.clear();
-        _clearRecipient();
-        if (_scroll.hasClients) _scroll.jumpTo(0);
-      }
+      // What was written while it was sent stays.
+      if (_draft.text.trim() == text) _draft.clear();
+      _clearRecipient();
+      if (_scroll.hasClients) _scroll.jumpTo(0);
     }
     setState(() => _sending = false);
   }
@@ -260,7 +264,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     ManagementRoomMessage message,
     bool newest,
   ) {
-    final control = widget.canControl && !_rooms.isLobby;
+    final control = widget.canControl;
     final worker = _rooms.worker(message.assignmentId);
     final state = worker?.state;
     final target = message.target;
@@ -314,9 +318,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       stop: decide && (state?.active ?? false)
           ? () => unawaited(_rooms.stop(worker!))
           : null,
-      openRoom: _rooms.isLobby && widget.onOpenRoom != null
-          ? () => widget.onOpenRoom!(message.projectId)
-          : null,
+      showProject: () => _rooms.open(message.projectId),
     );
   }
 
@@ -335,7 +337,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_rooms.room case final room?) _header(context, room),
+        _header(context),
         Expanded(
           child: messages.isEmpty
               ? Center(
@@ -344,8 +346,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                     child: ManagementText(
                       !_rooms.loaded
                           ? 'Loading…'
-                          : _rooms.isLobby
-                          ? 'Messages from all groups appear here.'
+                          : !_rooms.showsAll
+                          ? 'Nothing was written about this project yet.'
                           : 'Write @ to choose a Bot or a worker. Work they start and finish appears here.',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodySmall,
@@ -353,7 +355,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                   ),
                 )
               : ListView.separated(
-                  key: ValueKey('management-room-messages-$_room'),
+                  key: ValueKey('management-room-messages-$_shown'),
                   controller: _scroll,
                   reverse: true,
                   padding: const EdgeInsets.all(12),
@@ -372,7 +374,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                             message: message,
                             worker: _rooms.worker(message.assignmentId),
                             answers: _rooms.message(message.replyTo),
-                            roomName: _rooms.isLobby
+                            projectName: _rooms.showsAll
                                 ? _rooms.ofProject(message.projectId)?.name
                                 : null,
                             actions: _actions(
@@ -394,15 +396,15 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
               style: TextStyle(color: theme.colorScheme.error),
             ),
           ),
-        if (!_rooms.isLobby && widget.canControl) _composer(context),
+        if (widget.canControl) _composer(context),
       ],
     );
   }
 
-  Widget _header(BuildContext context, ManagementRoom room) {
+  Widget _header(BuildContext context) {
     final theme = Theme.of(context);
     final bots = _rooms.bots.where((bot) => !bot.archived).toList();
-    final lead = bots.where((bot) => bot.id == room.leadBotId).firstOrNull;
+    final lead = bots.where((bot) => bot.id == _rooms.leadBotId).firstOrNull;
     final worktrees = _rooms.worktrees;
     final chosen = _rooms.worktree;
     Widget button(IconData icon, String label) => Padding(
@@ -432,6 +434,31 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       ),
       child: Row(
         children: [
+          Flexible(
+            child: PopupMenuButton<String>(
+              key: const Key('management-room-project'),
+              tooltip: managementText(context, 'Show one project only'),
+              onSelected: _rooms.open,
+              itemBuilder: (context) => [
+                PopupMenuItem(value: '', child: ManagementText('All Projects')),
+                for (final room in _rooms.rooms)
+                  PopupMenuItem(
+                    value: room.projectId,
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(room.name)),
+                        if (room.unread > 0) Badge.count(count: room.unread),
+                      ],
+                    ),
+                  ),
+              ],
+              child: button(
+                Icons.filter_list,
+                _rooms.ofProject(_rooms.project)?.name ??
+                    managementText(context, 'All Projects'),
+              ),
+            ),
+          ),
           Flexible(
             // The value is wrapped, because a menu ignores a null choice.
             child: PopupMenuButton<(String?,)>(
@@ -538,13 +565,16 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
           PopupMenuItem(
             value: worktree.id,
             enabled: !worktree.busy,
-            child: Text(worktree.name),
+            child: Text(_place(worktree.projectId, worktree.name)),
           ),
       ],
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         child: Text(
-          _startWorktree?.name ?? managementText(context, 'Choose a Worktree'),
+          switch (_startWorktree) {
+            null => managementText(context, 'Choose a Worktree'),
+            final chosen => _place(chosen.projectId, chosen.name),
+          },
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -562,7 +592,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     final colors = theme.colorScheme;
     final target = _target;
     final lead = _rooms.bots
-        .where((bot) => bot.id == _rooms.room?.leadBotId && !bot.archived)
+        .where((bot) => bot.id == _rooms.leadBotId && !bot.archived)
         .firstOrNull;
     final name = target?.name ?? lead?.name;
     return Padding(

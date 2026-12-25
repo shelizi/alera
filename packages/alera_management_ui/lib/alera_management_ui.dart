@@ -23,7 +23,7 @@ import 'src/management_message_rail.dart';
 import 'src/management_message_rows.dart';
 import 'src/management_permission_card.dart';
 import 'src/management_queue_cards.dart';
-import 'src/management_room_list.dart';
+import 'src/management_room_entrance.dart';
 import 'src/management_room_view.dart';
 import 'src/management_rooms_controller.dart';
 import 'src/management_suggestions.dart';
@@ -702,20 +702,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   void _roomsChanged() {
     if (!mounted) return;
-    // The project of the group may be gone.
-    final open = _rooms!.roomId;
-    if (open != null &&
-        open.isNotEmpty &&
-        _rooms!.rooms.isNotEmpty &&
-        _rooms!.room == null) {
-      return _openRoom(null);
-    }
+    _memory.selectedRoom = _rooms!.project;
     setState(() {});
   }
 
-  bool get _inRoom => _rooms?.roomId != null && _rooms!.supported;
+  bool get _inRoom => _rooms?.project != null && _rooms!.supported;
 
-  /// Null goes back to the chat.
+  /// Empty for all projects. Null goes back to the chat.
   void _openRoom(String? id) {
     if (_rooms == null) return;
     _rememberScroll();
@@ -725,10 +718,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (_showSessions) _toggleSessionList();
     if (id == null) _restoreScroll();
   }
-
-  String _roomTitle() => _rooms!.isLobby
-      ? managementText(context, 'All Groups')
-      : _rooms!.room?.name ?? '';
 
   /// Opening a chat on purpose is a request to write in it.
   void _focusComposer() {
@@ -3048,7 +3037,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   Widget _sessionSelector({Widget? status}) {
     final title = _inRoom
-        ? _roomTitle()
+        ? managementText(context, 'Group Chat')
         : _record == null
         ? managementText(context, 'Choose session')
         : _displayTitle(_record!);
@@ -3083,14 +3072,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
               ),
             ),
             if (status != null) status,
-            if ((widget.platform.openRoom, _inRoom ? _rooms!.room : null) case (
-              final open?,
-              final room?,
-            ))
+            if (widget.platform.openRoom case final open? when _inRoom)
               IconButton(
                 key: const Key('management-room-open-tab'),
                 tooltip: managementText(context, 'Open in a Tab'),
-                onPressed: () => open(room.projectId, room.name),
+                onPressed: open,
                 icon: const Icon(Icons.open_in_new, size: 18),
               ),
             IconButton(
@@ -3338,10 +3324,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             ),
           ),
           if (_rooms case final rooms?)
-            ManagementRoomList(
+            ManagementRoomEntrance(
               controller: rooms,
               query: query,
-              onOpen: _openRoom,
+              onOpen: () => _openRoom(rooms.project ?? ''),
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
@@ -3929,11 +3915,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   Widget _roomView() => ManagementRoomView(
     controller: _rooms!,
-    drafts: _memory.roomDrafts,
+    memory: _memory,
     canControl: _canControl,
     canDecide: !_mobile,
     touch: _mobile,
-    onOpenRoom: _openRoom,
     onOpenChat: _select,
     openWorker: widget.platform.openWorker,
   );

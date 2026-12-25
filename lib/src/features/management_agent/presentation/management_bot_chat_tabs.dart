@@ -61,10 +61,14 @@ class ManagementBotTabStrip extends ConsumerWidget {
               for (final tab in state.tabs)
                 _Tab(
                   key: ValueKey('management-bot-tab-${tab.sessionId}'),
-                  label: tab.label.isEmpty ? context.tr('Bot Chat') : tab.label,
-                  icon: ManagementBotTab.projectOf(tab.sessionId) == null
-                      ? AleraIcons.agent
-                      : AleraIcons.groupChat,
+                  label: tab.sessionId == ManagementBotTab.roomId
+                      ? context.tr('Group Chat')
+                      : tab.label.isEmpty
+                      ? context.tr('Bot Chat')
+                      : tab.label,
+                  icon: tab.sessionId == ManagementBotTab.roomId
+                      ? AleraIcons.groupChat
+                      : AleraIcons.agent,
                   selected:
                       !covered &&
                       state.visible &&
@@ -174,15 +178,12 @@ class ManagementBotChatPage extends ConsumerWidget {
     final tabs = ref.read(managementBotTabsProvider.notifier);
     final id = state.activeId;
     if (id == null) return const SizedBox.shrink();
-    if (ManagementBotTab.projectOf(id) case final project?) {
+    if (id == ManagementBotTab.roomId) {
       return ManagementRoomTab(
         key: ValueKey((host, id)),
         client: ManagementAgentClient(host.runtimeRequest),
         changes: managementRoomChanges(host),
-        projectId: project,
         memory: tabs.memory,
-        onNamed: (name) => tabs.rename({id: name}),
-        onGone: () => tabs.close(id),
         onOpenChat: tabs.open,
         openWorker: (worker) => openManagementWorker(ref, worker),
       );

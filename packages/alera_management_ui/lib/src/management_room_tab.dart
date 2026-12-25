@@ -1,21 +1,16 @@
-import 'dart:async';
-
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
 import 'management_room_view.dart';
 import 'management_rooms_controller.dart';
 
-/// One group chat on a page of its own.
+/// The group chat on a page of its own.
 class ManagementRoomTab extends StatefulWidget {
   const ManagementRoomTab({
     super.key,
     required this.client,
     required this.changes,
-    required this.projectId,
     required this.memory,
-    this.onNamed,
-    this.onGone,
     this.onOpenChat,
     this.openWorker,
   });
@@ -23,12 +18,7 @@ class ManagementRoomTab extends StatefulWidget {
 
   /// Read once, when the page is built.
   final Stream<String?> changes;
-  final String projectId;
   final ManagementSessionMemory memory;
-  final ValueChanged<String>? onNamed;
-
-  /// The project was removed.
-  final VoidCallback? onGone;
   final ValueChanged<String>? onOpenChat;
   final Future<bool> Function(ManagementAssignment worker)? openWorker;
 
@@ -38,21 +28,7 @@ class ManagementRoomTab extends StatefulWidget {
 
 class _ManagementRoomTabState extends State<ManagementRoomTab> {
   late final _rooms = ManagementRoomsController(widget.client, widget.changes)
-    ..open(widget.projectId)
-    ..addListener(_changed);
-  String? _name;
-
-  void _changed() {
-    if (_rooms.rooms.isEmpty) return;
-    final room = _rooms.room;
-    if (room != null && room.name == _name) return;
-    _name = room?.name;
-    // The page may be building, and its owner is above it.
-    scheduleMicrotask(() {
-      if (!mounted) return;
-      room == null ? widget.onGone?.call() : widget.onNamed?.call(room.name);
-    });
-  }
+    ..open('');
 
   @override
   void dispose() {
@@ -63,7 +39,7 @@ class _ManagementRoomTabState extends State<ManagementRoomTab> {
   @override
   Widget build(BuildContext context) => ManagementRoomView(
     controller: _rooms,
-    drafts: widget.memory.roomDrafts,
+    memory: widget.memory,
     onOpenChat: widget.onOpenChat,
     openWorker: widget.openWorker,
   );
