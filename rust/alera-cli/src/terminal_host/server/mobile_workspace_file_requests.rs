@@ -1894,7 +1894,9 @@ fn workspace_reviewed_staged_patch(
 
 const MAX_MOBILE_GIT_HISTORY_COMMITS: usize = 100;
 const MAX_MOBILE_GIT_HISTORY_TOTAL: usize = 1000;
-const MAX_MOBILE_GIT_BRANCH_REFS: usize = 512;
+/// Agent worktrees can leave hundreds of branches in an ordinary repository.
+/// The limit only keeps a response at a size that a phone can hold.
+const MAX_MOBILE_GIT_BRANCH_REFS: usize = 4096;
 const MAX_MOBILE_GIT_GRAPH_PARENTS: usize = 64;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2188,9 +2190,9 @@ fn mobile_git_branch_refs_with_filters(
                 remote: kind == git2::BranchType::Remote,
             });
             if refs.len() > MAX_MOBILE_GIT_BRANCH_REFS {
-                return Err(HostError::state(
-                    "Git branch inventory exceeds the mobile 512-ref limit.",
-                ));
+                return Err(HostError::state(format!(
+                    "This repository has more than {MAX_MOBILE_GIT_BRANCH_REFS} branches. Use HEAD to see its history."
+                )));
             }
         }
     }
