@@ -421,3 +421,53 @@ async fn a_database_of_an_older_host_gains_the_tables() {
     assert_eq!(store.bot_assignment(&item.id).await.unwrap(), Some(item));
     assert_eq!(store.queued_bot_wakes().await.unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn a_notice_is_sent_once_and_counts_only_when_it_was_sent() {
+    let (_dir, store) = store().await;
+    let at = start();
+    for n in 1..=2 {
+        store.create_bot_assignment(new(1, n), at).await.unwrap();
+        for to in [State::Running, State::Reported] {
+            let event = event(State::Preparing, to);
+            store
+                .advance_bot_assignment(&id(1000 + n), event, at)
+                .await
+                .unwrap();
+        }
+    }
+    let wakes = store.queued_bot_wakes().await.unwrap();
+    let ids: Vec<_> = wakes.iter().map(|wake| wake.id.clone()).collect();
+    store.block_bot_wakes(&id(11), "busy").await.unwrap();
+    store.claim_bot_wakes(&ids, "batch", at).await.unwrap();
+    assert!(store.claim_bot_wakes(&ids, "other", at).await.is_err());
+    assert!(store.queued_bot_wakes().await.unwrap().is_empty());
+
+    store.finish_bot_wakes("batch", false).await.unwrap();
+    assert_eq!(store.queued_bot_wakes().await.unwrap().len(), 2);
+    assert_eq!(store.bot_wake_batches_since(&id(1), at).await.unwrap(), 0);
+
+    store.claim_bot_wakes(&ids, "again", at).await.unwrap();
+    store.finish_bot_wakes("again", true).await.unwrap();
+    assert!(store.queued_bot_wakes().await.unwrap().is_empty());
+    assert_eq!(store.bot_wake_batches_since(&id(1), at).await.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn a_notice_about_work_that_went_on_is_not_current() {
+    let (_dir, store) = store().await;
+    let at = start();
+    store.create_bot_assignment(new(1, 1), at).await.unwrap();
+    let work = id(1001);
+    let advance = |from, to| store.advance_bot_assignment(&work, event(from, to), at);
+    advance(State::Preparing, State::Running).await.unwrap();
+    let (reported, _) = advance(State::Running, State::Reported).await.unwrap();
+    let wake = store.queued_bot_wakes().await.unwrap().remove(0);
+    assert!(wake.is_current(&reported));
+    let (running, _) = advance(State::Reported, State::Running).await.unwrap();
+    assert!(!wake.is_current(&running));
+    let (again, _) = advance(State::Running, State::Reported).await.unwrap();
+    assert!(!wake.is_current(&again));
+    store.consume_bot_assignment_wakes(&work).await.unwrap();
+    assert!(store.queued_bot_wakes().await.unwrap().is_empty());
+}

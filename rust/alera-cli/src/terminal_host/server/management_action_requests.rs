@@ -265,8 +265,17 @@ impl ServerActor {
             if !self.management_agent.authorize_mcp(generation, token, false) {
                 return Err(denied());
             }
-            return self.settle_management_decision(client_id, generation,
-                management_id.as_deref(), turn, id, true, "automaticMcp").await;
+            let receipt = self.settle_management_decision(client_id, generation,
+                management_id.as_deref(), turn, id, true, "automaticMcp").await?;
+            // The Bot gets this very answer, so it needs no message about it.
+            if let Some(assignment) = receipt["result"]["assignmentId"].as_str() {
+                if let Err(error) = self.runtime_store
+                    .consume_bot_assignment_wakes(assignment).await
+                {
+                    tracing::warn!("a notice about a worker was not cleared: {error}");
+                }
+            }
+            return Ok(receipt);
         }
         Ok(result)
     }

@@ -83,6 +83,7 @@ impl ServerActor {
             AgentPresenceState::Done => return Ok(()),
         };
         store.advance_bot_assignment(&item.id, event, now).await?;
+        self.notice_bot_work();
         Ok(())
     }
 
@@ -100,6 +101,7 @@ impl ServerActor {
                 self.runtime_store
                     .advance_bot_assignment(id, BotAssignmentEvent::NeedsInput, now)
                     .await?;
+                self.notice_bot_work();
             }
             Ok(())
         }
@@ -127,6 +129,7 @@ impl ServerActor {
                         Utc::now(),
                     )
                     .await?;
+                self.notice_bot_work();
             }
             Ok(())
         }

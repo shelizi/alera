@@ -11,11 +11,12 @@ const OPEN_WITHIN: chrono::Duration = chrono::Duration::minutes(10);
 pub(super) struct ChatDelivery {
     pub bot: String,
     pub session: String,
-    prompt: String,
-    until: DateTime<Utc>,
+    /// A notice is only written once the chat is free, see `Ready`.
+    prompt: Option<String>,
+    until: Option<DateTime<Utc>>,
     /// Set once this message asked the Agent to start.
     started: bool,
-    problem: Option<String>,
+    pub(super) problem: Option<String>,
     /// The generation and turn, once the message was sent.
     turn: Option<(String, String)>,
     needs_you: bool,
@@ -23,6 +24,10 @@ pub(super) struct ChatDelivery {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum DeliveryProgress {
+    /// The chat is free and this message has no text yet.
+    Ready {
+        generation: String,
+    },
     /// Not sent yet, or the turn goes on as before.
     Unchanged,
     /// The turn started or stopped waiting for the user.
@@ -35,7 +40,7 @@ pub(super) enum DeliveryProgress {
 }
 
 /// Whether a chat waits for the user to allow something.
-fn waits_for_user(live: &Value) -> bool {
+pub(super) fn waits_for_user(live: &Value) -> bool {
     let any = |key: &str, test: fn(&Value) -> bool| {
         live[key]
             .as_array()
@@ -50,8 +55,22 @@ impl ChatDelivery {
         Self {
             bot,
             session,
-            prompt,
-            until: now + OPEN_WITHIN,
+            prompt: Some(prompt),
+            until: Some(now + OPEN_WITHIN),
+            started: false,
+            problem: None,
+            turn: None,
+            needs_you: false,
+        }
+    }
+
+    /// Opens a chat for a notice, however long that takes.
+    pub(super) fn opening(bot: String, session: String) -> Self {
+        Self {
+            bot,
+            session,
+            prompt: None,
+            until: None,
             started: false,
             problem: None,
             turn: None,
@@ -66,7 +85,7 @@ impl ServerActor {
         delivery: &mut ChatDelivery,
         now: DateTime<Utc>,
     ) -> DeliveryProgress {
-        use DeliveryProgress::{Broken, Done, NeedsYou, NotSent, Unchanged};
+        use DeliveryProgress::{Broken, Done, NeedsYou, NotSent, Ready, Unchanged};
         let live = self.management_agent.named_status(&delivery.session);
         let field = |key: &str| {
             live.as_ref()
@@ -91,21 +110,23 @@ impl ServerActor {
             delivery.needs_you = waiting;
             return NeedsYou(waiting);
         }
-        if now > delivery.until {
+        if delivery.until.is_some_and(|until| now > until) {
             let problem = delivery.problem.take();
             return NotSent(problem.unwrap_or_else(|| "The chat stayed busy.".into()));
         }
         match phase.as_str() {
-            "ready" => match self
-                .management_agent
-                .prompt(&generation, delivery.prompt.clone())
-            {
-                Ok(sent) => {
-                    let turn = sent["turnId"].as_str().unwrap_or_default().to_owned();
-                    delivery.turn = Some((generation, turn));
+            "ready" => {
+                let Some(prompt) = delivery.prompt.clone() else {
+                    return Ready { generation };
+                };
+                match self.management_agent.prompt(&generation, prompt) {
+                    Ok(sent) => {
+                        let turn = sent["turnId"].as_str().unwrap_or_default().to_owned();
+                        delivery.turn = Some((generation, turn));
+                    }
+                    Err(error) => delivery.problem = Some(error.to_string()),
                 }
-                Err(error) => delivery.problem = Some(error.to_string()),
-            },
+            }
             "failed" if delivery.started => {
                 return NotSent("The Agent could not start.".into());
             }

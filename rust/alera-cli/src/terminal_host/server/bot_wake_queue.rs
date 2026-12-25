@@ -1,0 +1,297 @@
+//! Tells a Bot when its workers report. Notices about one chat are collected
+//! for a moment and sent as one message once that chat is free.
+use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
+use super::bot_wake_message::{compose, Update};
+use super::management_bot_requests::can_continue;
+use super::{ServerActor, ServerCommand};
+use alera_core::runtime::{BotWake, ManagementBot, ManagementBots};
+use anyhow::Result;
+use chrono::{DateTime, Duration, Local, Utc};
+use std::collections::HashMap;
+
+const MAX_WAKES_A_DAY: i64 = 30;
+/// Workers often finish together, and each message costs a turn.
+const COLLECT_FOR: Duration = Duration::seconds(10);
+/// Lets an app send the messages its user had queued first.
+const SETTLE_FOR: Duration = Duration::seconds(2);
+const SAY_BLOCKED_AFTER: Duration = Duration::minutes(30);
+const RETRY_AFTER: Duration = Duration::minutes(5);
+const WATCH_EVERY: Duration = Duration::seconds(1);
+const LIMIT_REASON: &str = "This Bot reached its limit of automatic turns for today.";
+
+struct Opening {
+    delivery: ChatDelivery,
+    free_since: Option<DateTime<Utc>>,
+}
+
+#[derive(Default)]
+pub(super) struct BotWakeQueue {
+    /// Off until the Host can recover workers after a restart.
+    pub(super) enabled: bool,
+    /// By the chat that gets the message.
+    opening: HashMap<String, Opening>,
+    /// Chats that could not be opened.
+    retry: HashMap<String, DateTime<Utc>>,
+    timer: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl Drop for BotWakeQueue {
+    fn drop(&mut self) {
+        if let Some(timer) = self.timer.take() {
+            timer.abort();
+        }
+    }
+}
+
+/// When to look again, if anything is still waiting.
+fn sooner(next: &mut Option<DateTime<Utc>>, at: DateTime<Utc>) {
+    *next = Some(next.map_or(at, |known| known.min(at)));
+}
+
+fn today(now: DateTime<Utc>) -> DateTime<Utc> {
+    now.with_timezone(&Local)
+        .date_naive()
+        .and_hms_opt(0, 0, 0)
+        .and_then(|midnight| midnight.and_local_timezone(Local).earliest())
+        .map_or(now - Duration::days(1), |midnight| {
+            midnight.with_timezone(&Utc)
+        })
+}
+
+impl ServerActor {
+    /// Call after the state of a worker changed.
+    pub(super) fn notice_bot_work(&self) {
+        if self.bot_wakes.enabled {
+            let _ = self.inbox.send(ServerCommand::BotWakeTick);
+        }
+    }
+
+    pub(super) async fn handle_bot_wake_tick(&mut self, now: DateTime<Utc>) {
+        if self.disposed || !self.bot_wakes.enabled {
+            return;
+        }
+        let next = match self.send_bot_wakes(now).await {
+            Ok(next) => next,
+            Err(error) => {
+                tracing::warn!("Bots could not be told about their workers: {error}");
+                Some(now + Duration::minutes(1))
+            }
+        };
+        if let Some(timer) = self.bot_wakes.timer.take() {
+            timer.abort();
+        }
+        if let Some(at) = next {
+            let wait = (at - now).to_std().unwrap_or_default();
+            let inbox = self.inbox.clone();
+            self.bot_wakes.timer = Some(tokio::spawn(async move {
+                tokio::time::sleep(wait).await;
+                let _ = inbox.send(ServerCommand::BotWakeTick);
+            }));
+        }
+    }
+
+    async fn send_bot_wakes(&mut self, now: DateTime<Utc>) -> Result<Option<DateTime<Utc>>> {
+        let mut chats: Vec<(String, Vec<BotWake>)> = Vec::new();
+        for wake in self.runtime_store.queued_bot_wakes().await? {
+            match chats.iter_mut().find(|(chat, _)| *chat == wake.chat_id) {
+                Some((_, wakes)) => wakes.push(wake),
+                None => chats.push((wake.chat_id.clone(), vec![wake])),
+            }
+        }
+        let all = self
+            .bots()
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let mut next = None;
+        let mut wanted = Vec::new();
+        for (source, wakes) in chats {
+            let due = wakes[0].created_at + COLLECT_FOR;
+            if due > now {
+                sooner(&mut next, due);
+                continue;
+            }
+            let Some(bot) = all.bot(&wakes[0].bot_id).cloned() else {
+                continue;
+            };
+            let state = self.runtime_store.bot_dispatch_state(&bot.id).await?;
+            if state.paused_reason.is_some() {
+                // Resuming the Bot looks again.
+                let reason = "This Bot is paused after several workers failed in a row.";
+                self.block(&wakes, reason).await?;
+                continue;
+            }
+            let used = self
+                .runtime_store
+                .bot_wake_batches_since(&bot.id, today(now))
+                .await?;
+            if used >= MAX_WAKES_A_DAY {
+                self.block(&wakes, LIMIT_REASON).await?;
+                sooner(&mut next, now + Duration::minutes(15));
+                continue;
+            }
+            let Some(target) = self.wake_target(&all, &bot, &source).await? else {
+                self.block(&wakes, "This Bot has no chat that can continue.")
+                    .await?;
+                sooner(&mut next, now + RETRY_AFTER);
+                continue;
+            };
+            // One message at a time: a scheduled run, or notices that moved
+            // here from an archived chat, may already be on their way.
+            if self.bot_schedules.uses(&target) || wanted.contains(&target) {
+                sooner(&mut next, now + WATCH_EVERY);
+                continue;
+            }
+            if let Some(at) = self.bot_wakes.retry.get(&target).copied() {
+                if at > now {
+                    sooner(&mut next, at);
+                    continue;
+                }
+                self.bot_wakes.retry.remove(&target);
+            }
+            wanted.push(target.clone());
+            if let Some(at) = self.wake_chat(&bot, target, wakes, now).await? {
+                sooner(&mut next, at);
+            }
+        }
+        self.bot_wakes
+            .opening
+            .retain(|chat, _| wanted.contains(chat));
+        Ok(next)
+    }
+
+    async fn block(&self, wakes: &[BotWake], reason: &str) -> Result<()> {
+        if wakes
+            .iter()
+            .any(|wake| wake.blocked_reason.as_deref() != Some(reason))
+        {
+            self.runtime_store
+                .block_bot_wakes(&wakes[0].chat_id, reason)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// The chat that gave the work out, or else the Bot's Home Chat.
+    async fn wake_target(
+        &self,
+        all: &ManagementBots,
+        bot: &ManagementBot,
+        source: &str,
+    ) -> Result<Option<String>> {
+        if bot.archived || all.bot(&bot.id).is_none() {
+            return Ok(None);
+        }
+        for chat in std::iter::once(source).chain(bot.home_session_id.as_deref()) {
+            if !bot.own_session_ids.iter().any(|id| id == chat) {
+                continue;
+            }
+            if let Some(record) = self.runtime_store.management_session(chat).await? {
+                let live = !record.archived && self.management_agent.named_is_active(chat);
+                if live || can_continue(&record) {
+                    return Ok(Some(chat.to_owned()));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// One step towards telling the Bot. Returns when to go on.
+    async fn wake_chat(
+        &mut self,
+        bot: &ManagementBot,
+        chat: String,
+        wakes: Vec<BotWake>,
+        now: DateTime<Utc>,
+    ) -> Result<Option<DateTime<Utc>>> {
+        let watch = Some(now + WATCH_EVERY);
+        let mut updates = Vec::new();
+        let mut current = Vec::new();
+        for wake in &wakes {
+            let work = self
+                .runtime_store
+                .bot_assignment(&wake.assignment_id)
+                .await?;
+            let Some(assignment) = work.filter(|work| wake.is_current(work)) else {
+                self.runtime_store.consume_bot_wake(&wake.id).await?;
+                continue;
+            };
+            let project = self
+                .runtime_store
+                .find_project(&assignment.project_id)
+                .await?;
+            updates.push(Update {
+                assignment,
+                cause: wake.cause,
+                project: project.map_or_else(|| "Removed project".into(), |project| project.name),
+            });
+            current.push(wake.id.clone());
+        }
+        if updates.is_empty() {
+            return Ok(None);
+        }
+        let mut opening = match self.bot_wakes.opening.remove(&chat) {
+            Some(opening) => opening,
+            None => {
+                if !self.management_agent.named_is_active(&chat) {
+                    if let Err(error) = self.instruct(bot, &chat).await {
+                        self.block(&wakes, &error.to_string()).await?;
+                        self.bot_wakes.retry.insert(chat, now + RETRY_AFTER);
+                        return Ok(Some(now + RETRY_AFTER));
+                    }
+                }
+                Opening {
+                    delivery: ChatDelivery::opening(bot.id.clone(), chat.clone()),
+                    free_since: None,
+                }
+            }
+        };
+        let progress = self
+            .continue_chat_delivery(&mut opening.delivery, now)
+            .await;
+        match progress {
+            DeliveryProgress::Ready { generation } => {
+                let live = self.management_agent.named_status(&chat);
+                if live.as_ref().is_some_and(waits_for_user) {
+                    opening.free_since = None;
+                } else if now - *opening.free_since.get_or_insert(now) >= SETTLE_FOR {
+                    let (text, used) = compose(&updates);
+                    let batch = uuid::Uuid::new_v4().to_string();
+                    self.runtime_store
+                        .claim_bot_wakes(&current[..used], &batch, now)
+                        .await?;
+                    let sent = self.management_agent.prompt_with(
+                        &generation,
+                        text,
+                        Vec::new(),
+                        Some("wake"),
+                    );
+                    self.runtime_store
+                        .finish_bot_wakes(&batch, sent.is_ok())
+                        .await?;
+                    if let Err(error) = sent {
+                        opening.delivery.problem = Some(error.to_string());
+                    } else if used == updates.len() {
+                        return Ok(None);
+                    }
+                    opening.free_since = None;
+                }
+            }
+            DeliveryProgress::NotSent(error) => {
+                self.block(&wakes, &error).await?;
+                self.bot_wakes.retry.insert(chat, now + RETRY_AFTER);
+                return Ok(Some(now + RETRY_AFTER));
+            }
+            _ => opening.free_since = None,
+        }
+        if now - wakes[0].created_at > SAY_BLOCKED_AFTER {
+            let problem = opening.delivery.problem.clone();
+            self.block(
+                &wakes,
+                problem.as_deref().unwrap_or("The chat stayed busy."),
+            )
+            .await?;
+        }
+        self.bot_wakes.opening.insert(chat, opening);
+        Ok(watch)
+    }
+}

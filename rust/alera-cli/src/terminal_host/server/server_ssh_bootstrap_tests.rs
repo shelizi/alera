@@ -49,6 +49,7 @@ async fn stale_ssh_bootstrap_progress_is_not_broadcast() {
         mcp_ui: Default::default(),
         management_agent: Default::default(),
         bot_schedules: Default::default(),
+        bot_wakes: Default::default(),
         orchestration_waiters: MessageWaiterRegistry::default(),
         orchestration_delivery_in_flight: HashSet::new(),
         orchestration_delivery_backpressured: HashSet::new(),

@@ -158,6 +158,10 @@ mod management_bot_requests;
 mod management_branch_requests;
 mod management_action_requests;
 mod bot_chat_delivery;
+mod bot_wake_message;
+mod bot_wake_queue;
+#[cfg(test)]
+mod bot_wake_queue_tests;
 mod bot_worker_dispatch;
 mod bot_worker_tracking;
 #[cfg(test)]
@@ -388,6 +392,7 @@ struct ServerActor {
     mcp_ui: mcp_ui_requests::McpUiControlState,
     management_agent: crate::management_agent::ManagementAgent,
     bot_schedules: management_bot_requests::BotScheduler,
+    bot_wakes: bot_wake_queue::BotWakeQueue,
     orchestration_waiters: MessageWaiterRegistry,
     orchestration_delivery_in_flight: HashSet<String>,
     orchestration_delivery_backpressured: HashSet<String>,
@@ -439,6 +444,7 @@ impl ServerActor {
             }
             ServerCommand::ClientLine { id, line } => self.handle_line(id, line).await,
             ServerCommand::BotScheduleTick => self.handle_bot_schedule_tick().await,
+            ServerCommand::BotWakeTick => self.handle_bot_wake_tick(chrono::Utc::now()).await,
             ServerCommand::BotWorkerStillWaiting(id) => {
                 self.handle_bot_worker_still_waiting(&id, chrono::Utc::now()).await
             }

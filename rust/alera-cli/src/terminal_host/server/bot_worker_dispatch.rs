@@ -191,6 +191,7 @@ impl ServerActor {
             // It stays in preparation, which the next Host start resolves.
             tracing::warn!("a worker start was not recorded: {error}");
         }
+        self.notice_bot_work();
         let reports = self.reports_automatically(&target.provider).await;
         if let Outcome::Applied(receipt) | Outcome::Failed(receipt) | Outcome::Uncertain(receipt) =
             &mut outcome

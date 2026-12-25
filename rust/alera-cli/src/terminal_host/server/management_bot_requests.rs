@@ -8,7 +8,7 @@ use crate::terminal_host::protocol::event;
 use alera_core::management_acp::ManagementProvider;
 use alera_core::runtime::{
     validate_schedule, AutomationSchedule, BotScheduleResult, ManagementBot, ManagementBotSchedule,
-    ManagementBots, BOTS_REVISION_CONFLICT,
+    ManagementBots, ManagementSessionRecord, BOTS_REVISION_CONFLICT,
 };
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -40,6 +40,13 @@ pub(super) struct BotScheduler {
     timer: Option<tokio::task::JoinHandle<()>>,
     /// Enabled schedules keep the Host alive, as active Automations do.
     pub(super) keeps_host: bool,
+}
+
+impl BotScheduler {
+    /// Whether a scheduled run is on its way to this chat.
+    pub(super) fn uses(&self, session: &str) -> bool {
+        self.runs.iter().any(|run| run.delivery.session == session)
+    }
 }
 
 impl Drop for BotScheduler {
@@ -141,6 +148,13 @@ fn local_zone(schedule: &mut AutomationSchedule) {
     }
 }
 
+/// Whether a chat can take another message, now or after a restart.
+pub(super) fn can_continue(record: &ManagementSessionRecord) -> bool {
+    let fresh = !record.launch_attempted && record.native_session_id.is_none();
+    let resumes = record.native_session_id.is_some() && record.load_session;
+    !record.archived && (fresh || resumes)
+}
+
 impl ServerActor {
     pub(super) async fn bots(&self) -> HostResult<ManagementBots> {
         let all = self
@@ -200,7 +214,7 @@ impl ServerActor {
     }
 
     /// Reaches every chat of the Bot. An idle Agent reloads on its own.
-    async fn instruct(&mut self, bot: &ManagementBot, session: &str) -> HostResult<()> {
+    pub(super) async fn instruct(&mut self, bot: &ManagementBot, session: &str) -> HostResult<()> {
         Box::pin(self.dispatch_management_agent(
             "managementAgent.setSessionInstructions",
             &json!({"managementSessionId":session,"botId":bot.id,"name":bot.name,
@@ -582,9 +596,7 @@ impl ServerActor {
         {
             let record = self.runtime_store.management_session(id).await;
             if let Ok(Some(record)) = record {
-                let fresh = !record.launch_attempted && record.native_session_id.is_none();
-                let resumes = record.native_session_id.is_some() && record.load_session;
-                if !record.archived && (fresh || resumes) {
+                if can_continue(&record) {
                     self.instruct(&bot, id)
                         .await
                         .map_err(|error| error.to_string())?;
@@ -634,7 +646,7 @@ impl ServerActor {
         for mut run in std::mem::take(&mut self.bot_schedules.runs) {
             let progress = self.continue_chat_delivery(&mut run.delivery, now).await;
             let (result, error) = match progress {
-                DeliveryProgress::Unchanged => (None, None),
+                DeliveryProgress::Unchanged | DeliveryProgress::Ready { .. } => (None, None),
                 DeliveryProgress::NeedsYou(true) => (Some(BotScheduleResult::NeedsYou), None),
                 DeliveryProgress::NeedsYou(false) => (Some(BotScheduleResult::Running), None),
                 DeliveryProgress::Done => (Some(BotScheduleResult::Done), None),

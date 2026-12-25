@@ -136,7 +136,83 @@ pub(super) async fn enqueue(
     Ok(())
 }
 
+impl BotWake {
+    /// Whether the notice still says something new about the work. A worker
+    /// that went on, or was already accepted, needs no message.
+    pub fn is_current(&self, assignment: &BotAssignment) -> bool {
+        BotWakeCause::after(assignment.state) == Some(self.cause)
+            && assignment.turn_sequence == self.turn_sequence
+    }
+}
+
 impl RuntimeStore {
+    /// Commits before the message is sent, so a crash in between can never
+    /// send it twice. Fails when any of the notices is no longer waiting.
+    pub async fn claim_bot_wakes(
+        &self,
+        ids: &[String],
+        batch: &str,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        for id in ids {
+            let changed = sqlx::query("UPDATE botWakes SET state='sending',batchId=?,sentAt=?,blockedReason=NULL WHERE id=? AND state='queued'")
+                .bind(batch)
+                .bind(format_timestamp(now))
+                .bind(id)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+            if changed != 1 {
+                bail!("A notice was already handled");
+            }
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn finish_bot_wakes(&self, batch: &str, delivered: bool) -> Result<()> {
+        // A message that was refused was never sent, so it does not count.
+        let change = if delivered {
+            "state='delivered'"
+        } else {
+            "state='queued',batchId=NULL,sentAt=NULL"
+        };
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE botWakes SET {change} WHERE batchId=? AND state='sending'"
+        )))
+        .bind(batch)
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
+    pub async fn consume_bot_wake(&self, id: &str) -> Result<()> {
+        sqlx::query("UPDATE botWakes SET state='consumed' WHERE id=? AND state='queued'")
+            .bind(id)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    /// The Bot has seen the state of this work in its own turn.
+    pub async fn consume_bot_assignment_wakes(&self, assignment: &str) -> Result<()> {
+        sqlx::query("UPDATE botWakes SET state='consumed' WHERE assignmentId=? AND state='queued'")
+            .bind(assignment)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    pub async fn block_bot_wakes(&self, chat: &str, reason: &str) -> Result<()> {
+        sqlx::query("UPDATE botWakes SET blockedReason=? WHERE chatId=? AND state='queued'")
+            .bind(reason)
+            .bind(chat)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
     /// Oldest first, which is the order a Bot should hear about them.
     pub async fn queued_bot_wakes(&self) -> Result<Vec<BotWake>> {
         sqlx::query("SELECT * FROM botWakes WHERE state='queued' ORDER BY createdAt,rowid")

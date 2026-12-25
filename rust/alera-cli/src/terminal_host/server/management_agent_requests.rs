@@ -325,6 +325,7 @@ impl ServerActor {
                     required(payload, "generation")?,
                     text.to_owned(),
                     attached,
+                    None,
                 )
             }
             "managementAgent.cancel" => self.management_agent.cancel(
