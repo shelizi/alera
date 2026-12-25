@@ -1,9 +1,13 @@
 //! Bots and their schedules. The Host is the only writer, so every app and
 //! paired phone sees the same list; a revision guards concurrent edits.
-use super::{next_occurrence, validate_schedule, AutomationSchedule, RuntimeStore};
+use super::{
+    bot_assignment_store::forget_bots, next_occurrence, validate_schedule, AutomationSchedule,
+    RuntimeStore,
+};
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use sqlx::SqliteConnection;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use uuid::Uuid;
 
@@ -233,6 +237,17 @@ impl ManagementBots {
     }
 }
 
+pub(super) async fn bots_in(connection: &mut SqliteConnection) -> Result<ManagementBots> {
+    let raw: Option<String> = sqlx::query_scalar("SELECT value FROM runtimeMetadata WHERE key = ?")
+        .bind(KEY)
+        .fetch_optional(connection)
+        .await?;
+    raw.map_or_else(
+        || Ok(ManagementBots::default()),
+        |raw| serde_json::from_str(&raw).context("Invalid stored Bots"),
+    )
+}
+
 impl RuntimeStore {
     pub async fn management_bots(&self) -> Result<ManagementBots> {
         self.get_metadata(KEY).await?.map_or_else(
@@ -250,15 +265,7 @@ impl RuntimeStore {
         edit: impl FnOnce(&mut ManagementBots) -> Result<()> + Send,
     ) -> Result<ManagementBots> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        let raw: Option<String> =
-            sqlx::query_scalar("SELECT value FROM runtimeMetadata WHERE key = ?")
-                .bind(KEY)
-                .fetch_optional(&mut *tx)
-                .await?;
-        let current: ManagementBots = match raw {
-            Some(raw) => serde_json::from_str(&raw).context("Invalid stored Bots")?,
-            None => ManagementBots::default(),
-        };
+        let current = bots_in(&mut tx).await?;
         if expected.is_some_and(|revision| revision != current.revision) {
             bail!(BOTS_REVISION_CONFLICT);
         }
@@ -277,6 +284,8 @@ impl RuntimeStore {
         if raw.len() > MAX_BYTES {
             bail!("Too many Bots");
         }
+        let removed = current.bots.iter().map(|bot| bot.id.as_str());
+        forget_bots(&mut tx, removed.filter(|id| !kept.contains(*id))).await?;
         sqlx::query("INSERT INTO runtimeMetadata (key,value,updatedAt) VALUES (?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updatedAt=excluded.updatedAt")
             .bind(KEY).bind(raw).execute(&mut *tx).await?;
         tx.commit().await?;

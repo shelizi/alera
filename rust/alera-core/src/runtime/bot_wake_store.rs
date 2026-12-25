@@ -1,0 +1,161 @@
+//! Notices that wait until a Bot can be told about its worker. Rows are only
+//! written with the state change that causes them, see `bot_assignment_store`.
+use super::{
+    bot_assignment_models::{BotAssignment, BotAssignmentState},
+    store::{format_timestamp, parse_timestamp},
+    RuntimeStore,
+};
+use anyhow::{bail, Result};
+use chrono::{DateTime, Utc};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde_json::Value;
+use sqlx::{sqlite::SqliteRow, Row, SqliteConnection};
+use uuid::Uuid;
+
+/// The unique key lets one turn of a worker wake its Bot once per cause.
+pub(super) const BOT_WAKE_SCHEMA: &[&str] = &[
+    "CREATE TABLE IF NOT EXISTS botWakes (
+        id TEXT PRIMARY KEY,
+        assignmentId TEXT NOT NULL REFERENCES botAssignments(id) ON DELETE CASCADE,
+        cause TEXT NOT NULL,
+        turnSequence INTEGER NOT NULL,
+        botId TEXT NOT NULL,
+        chatId TEXT NOT NULL,
+        state TEXT NOT NULL,
+        batchId TEXT,
+        blockedReason TEXT,
+        createdAt TEXT NOT NULL,
+        sentAt TEXT,
+        UNIQUE(assignmentId,cause,turnSequence)
+    );",
+    "CREATE INDEX IF NOT EXISTS botWakeStateIdx ON botWakes(state,createdAt);",
+    "CREATE INDEX IF NOT EXISTS botWakeBotIdx ON botWakes(botId,sentAt);",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BotWakeCause {
+    Reported,
+    NeedsInput,
+    Failed,
+    Lost,
+    Uncertain,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BotWakeState {
+    Queued,
+    Sending,
+    Delivered,
+    /// The Bot read the report itself before it could be told.
+    Consumed,
+    /// It is unknown whether the message arrived, so it is not sent again.
+    Uncertain,
+}
+
+/// Columns hold the same names as the JSON an app reads.
+pub(super) fn to_column(value: impl Serialize) -> Result<String> {
+    match serde_json::to_value(value)? {
+        Value::String(name) => Ok(name),
+        _ => bail!("Not a plain name"),
+    }
+}
+
+pub(super) fn from_column<T: DeserializeOwned>(name: String) -> Result<T> {
+    Ok(serde_json::from_value(Value::String(name))?)
+}
+
+impl BotWakeCause {
+    /// A worker the user stopped, or a result already accepted, is no news.
+    pub(super) fn after(state: BotAssignmentState) -> Option<Self> {
+        match state {
+            BotAssignmentState::Reported => Some(Self::Reported),
+            BotAssignmentState::NeedsInput => Some(Self::NeedsInput),
+            BotAssignmentState::Failed => Some(Self::Failed),
+            BotAssignmentState::Lost => Some(Self::Lost),
+            BotAssignmentState::Uncertain => Some(Self::Uncertain),
+            BotAssignmentState::Preparing
+            | BotAssignmentState::Running
+            | BotAssignmentState::Accepted
+            | BotAssignmentState::Stopped => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotWake {
+    pub id: String,
+    pub assignment_id: String,
+    pub cause: BotWakeCause,
+    pub turn_sequence: i64,
+    pub bot_id: String,
+    pub chat_id: String,
+    pub state: BotWakeState,
+    pub batch_id: Option<String>,
+    pub blocked_reason: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub sent_at: Option<DateTime<Utc>>,
+}
+
+fn wake(row: &SqliteRow) -> Result<BotWake> {
+    Ok(BotWake {
+        id: row.try_get("id")?,
+        assignment_id: row.try_get("assignmentId")?,
+        cause: from_column(row.try_get("cause")?)?,
+        turn_sequence: row.try_get("turnSequence")?,
+        bot_id: row.try_get("botId")?,
+        chat_id: row.try_get("chatId")?,
+        state: from_column(row.try_get("state")?)?,
+        batch_id: row.try_get("batchId")?,
+        blocked_reason: row.try_get("blockedReason")?,
+        created_at: parse_timestamp(&row.try_get::<String, _>("createdAt")?),
+        sent_at: row
+            .try_get::<Option<String>, _>("sentAt")?
+            .map(|value| parse_timestamp(&value)),
+    })
+}
+
+pub(super) async fn enqueue(
+    connection: &mut SqliteConnection,
+    assignment: &BotAssignment,
+    cause: BotWakeCause,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    sqlx::query("INSERT INTO botWakes(id,assignmentId,cause,turnSequence,botId,chatId,state,createdAt) VALUES(?,?,?,?,?,?,'queued',?) ON CONFLICT(assignmentId,cause,turnSequence) DO NOTHING")
+        .bind(Uuid::new_v4().to_string())
+        .bind(&assignment.id)
+        .bind(to_column(cause)?)
+        .bind(assignment.turn_sequence)
+        .bind(&assignment.bot_id)
+        .bind(&assignment.chat_id)
+        .bind(format_timestamp(now))
+        .execute(connection)
+        .await?;
+    Ok(())
+}
+
+impl RuntimeStore {
+    /// Oldest first, which is the order a Bot should hear about them.
+    pub async fn queued_bot_wakes(&self) -> Result<Vec<BotWake>> {
+        sqlx::query("SELECT * FROM botWakes WHERE state='queued' ORDER BY createdAt,rowid")
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(wake)
+            .collect()
+    }
+
+    /// Batches sent to a Bot since `since`. Several notices in one message
+    /// cost one turn, so they count once.
+    pub async fn bot_wake_batches_since(&self, bot: &str, since: DateTime<Utc>) -> Result<i64> {
+        Ok(sqlx::query_scalar(
+            "SELECT COUNT(DISTINCT batchId) FROM botWakes WHERE botId=? AND sentAt>=?",
+        )
+        .bind(bot)
+        .bind(format_timestamp(since))
+        .fetch_one(self.pool())
+        .await?)
+    }
+}
