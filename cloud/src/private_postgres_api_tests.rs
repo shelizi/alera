@@ -20,6 +20,10 @@ use tokio_tungstenite::{
     tungstenite::{client::IntoClientRequest, Error, Message},
 };
 use uuid::Uuid;
+#[path = "private_device_scenarios.rs"]
+#[allow(clippy::duplicate_mod)] // Shared by both storage engines.
+mod devices;
+type Auth = PrivatePostgresAuth;
 
 struct Fixture {
     store: PrivatePostgresStore,
@@ -878,4 +882,18 @@ async fn private_router_never_exposes_hosted_only_routes() {
         .await
         .unwrap();
     assert_eq!(delete.status(), 405);
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL cluster with dedicated empty fixture databases"]
+async fn private_owner_reviews_renames_disables_and_removes_devices() {
+    let f = Fixture::start("alera_private_devices").await;
+    devices::owner_reviews_renames_disables_and_removes(f).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL cluster with dedicated empty fixture databases"]
+async fn private_device_changes_need_the_approved_key_and_not_just_a_session() {
+    let f = Fixture::start("alera_private_proof").await;
+    devices::changes_need_the_approved_key_and_not_just_a_session(f).await;
 }

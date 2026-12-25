@@ -17,6 +17,10 @@ use tokio_tungstenite::{
     connect_async,
     tungstenite::{client::IntoClientRequest, Error, Message},
 };
+#[path = "private_device_scenarios.rs"]
+#[allow(clippy::duplicate_mod)] // Shared by both storage engines.
+mod devices;
+type Auth = SqliteAuth;
 #[path = "private_relay_fault_fixture.rs"]
 mod fault_fixture;
 
@@ -1203,4 +1207,16 @@ async fn private_router_never_exposes_hosted_only_routes() {
         .await
         .unwrap();
     assert_eq!(delete.status(), 405);
+}
+
+#[tokio::test]
+async fn private_owner_reviews_renames_disables_and_removes_devices() {
+    let f = Fixture::start().await;
+    devices::owner_reviews_renames_disables_and_removes(f).await;
+}
+
+#[tokio::test]
+async fn private_device_changes_need_the_approved_key_and_not_just_a_session() {
+    let f = Fixture::start().await;
+    devices::changes_need_the_approved_key_and_not_just_a_session(f).await;
 }

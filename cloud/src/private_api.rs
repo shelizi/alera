@@ -9,7 +9,10 @@ use crate::{
     mcp_relay::McpRelay,
     mcp_websocket::{self, RelayMonitor, RuntimeAuthorizer},
     private_admission::{self, PrivateAdmission},
-    relay::grant::valid_runtime,
+    relay::{
+        devices::{ChangeDeviceRequest, DeviceChallenge, DeviceList},
+        grant::valid_runtime,
+    },
     signing::JsonWebKeySet,
 };
 use async_trait::async_trait;
@@ -60,6 +63,13 @@ pub(crate) trait PrivateBackend: Send + Sync {
         auth: &AuthContext,
         request: RelayGrantRequest,
     ) -> Result<RelayGrantResponse, ApiError>;
+    async fn devices(&self, auth: &AuthContext) -> Result<DeviceList, ApiError>;
+    async fn device_challenge(&self, auth: &AuthContext) -> Result<DeviceChallenge, ApiError>;
+    async fn change_device(
+        &self,
+        auth: &AuthContext,
+        request: ChangeDeviceRequest,
+    ) -> Result<(), ApiError>;
     async fn discover(&self, auth: &AuthContext) -> Result<RuntimeDiscoveryResponse, ApiError>;
     async fn create_enrollment(
         &self,
@@ -120,6 +130,9 @@ pub(crate) fn router(
             "/v1/configuration/revisions/{revision}",
             get(configuration_revision),
         )
+        .route("/v1/devices", get(devices))
+        .route("/v1/devices/challenge", post(device_challenge))
+        .route("/v1/devices/change", post(change_device))
         .route("/v1/relay/identity", post(register_identity))
         .route("/v1/relay/grants", post(grant))
         .route("/v1/mobile/runtimes", get(discover))
@@ -245,6 +258,32 @@ async fn grant(
 ) -> Result<Json<RelayGrantResponse>, ApiError> {
     let auth = s.backend.authenticate(&headers, "relay:grant").await?;
     Ok(Json(s.backend.grant(&auth, request).await?))
+}
+
+async fn devices(
+    State(s): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<DeviceList>, ApiError> {
+    let auth = s.backend.authenticate(&headers, "runtime:discover").await?;
+    Ok(Json(s.backend.devices(&auth).await?))
+}
+
+async fn device_challenge(
+    State(s): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<DeviceChallenge>, ApiError> {
+    let auth = s.backend.authenticate(&headers, "runtime:discover").await?;
+    Ok(Json(s.backend.device_challenge(&auth).await?))
+}
+
+async fn change_device(
+    State(s): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<ChangeDeviceRequest>,
+) -> Result<StatusCode, ApiError> {
+    let auth = s.backend.authenticate(&headers, "runtime:discover").await?;
+    s.backend.change_device(&auth, request).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn discover(

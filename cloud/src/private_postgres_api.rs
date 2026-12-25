@@ -15,7 +15,12 @@ use crate::{
     private_api::{self, LocalLoginRequest, PrivateBackend},
     private_postgres_store::{issued_session_live, peer_access, PrivatePostgresStore},
     relay::{
-        grant::RelayGrantService, identity::DeviceIdentityService,
+        devices::{
+            ChangeDeviceRequest, DeviceChallenge, DeviceChallenges, DeviceList, DeviceService,
+        },
+        grant::RelayGrantService,
+        identity::DeviceIdentityService,
+        private_postgres_devices::PrivatePostgresDevices,
         private_postgres_grant::PrivatePostgresGrant,
         private_postgres_identity::PrivatePostgresIdentity,
     },
@@ -66,6 +71,16 @@ struct PrivatePostgresBackend {
     tokens: TokenService,
     relay: McpRelay,
     relay_base: Url,
+    challenges: DeviceChallenges,
+}
+impl PrivatePostgresBackend {
+    fn device_service(&self) -> DeviceService<'_, PrivatePostgresDevices<'_>> {
+        DeviceService {
+            repository: PrivatePostgresDevices(&self.store),
+            relay: &self.relay,
+            challenges: &self.challenges,
+        }
+    }
 }
 #[async_trait]
 impl PrivateBackend for PrivatePostgresBackend {
@@ -134,6 +149,19 @@ impl PrivateBackend for PrivatePostgresBackend {
         }
         .issue(auth, request)
         .await
+    }
+    async fn devices(&self, auth: &AuthContext) -> Result<DeviceList, ApiError> {
+        self.device_service().list(auth).await
+    }
+    async fn device_challenge(&self, auth: &AuthContext) -> Result<DeviceChallenge, ApiError> {
+        self.device_service().challenge(auth).await
+    }
+    async fn change_device(
+        &self,
+        auth: &AuthContext,
+        request: ChangeDeviceRequest,
+    ) -> Result<(), ApiError> {
+        self.device_service().change(auth, request).await
     }
     async fn discover(&self, auth: &AuthContext) -> Result<RuntimeDiscoveryResponse, ApiError> {
         DeviceIdentityService(PrivatePostgresIdentity {
@@ -219,6 +247,7 @@ fn router_with_limits(
         tokens: tokens.clone(),
         relay: relay.clone(),
         relay_base: relay_base.clone(),
+        challenges: DeviceChallenges::default(),
     });
     private_api::router(
         backend,

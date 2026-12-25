@@ -1,0 +1,250 @@
+//! Owner device management over the real HTTP surface. Both private storage
+//! engines include this file, so they cannot come to behave differently.
+use super::*;
+use crate::relay::devices::test_proof;
+use aws_lc_rs::agreement::{PrivateKey, X25519};
+
+fn private(seed: u8) -> PrivateKey {
+    PrivateKey::from_private_key(&X25519, &[seed; 32]).unwrap()
+}
+fn public(key: &PrivateKey) -> [u8; 32] {
+    key.compute_public_key()
+        .unwrap()
+        .as_ref()
+        .try_into()
+        .unwrap()
+}
+fn encoded(key: &PrivateKey) -> String {
+    URL_SAFE_NO_PAD.encode(public(key))
+}
+
+struct Actor<'a> {
+    id: &'a str,
+    token: String,
+    key: PrivateKey,
+}
+impl Fixture {
+    /// Signs in below the HTTP layer, whose per-source limit allows only two
+    /// logins in a row.
+    async fn session(&self, id: &str, kind: &str) -> String {
+        let auth = Auth::new(self.store.clone(), self.tokens.clone(), self.oauth.clone());
+        let verifier = "a".repeat(43);
+        let transaction = auth
+            .create_transaction(
+                serde_json::from_value(json!({"provider":"google",
+                    "redirectUri":"http://127.0.0.1:43121/callback/google",
+                    "codeChallenge":URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes())),
+                    "clientId":id,"clientKind":kind,"deviceName":id}))
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+        let transaction = serde_json::to_value(transaction).unwrap();
+        let exchange = json!({"transactionId":transaction["transactionId"],
+            "state":transaction["state"],"code":"fixture-authorization-code","codeVerifier":verifier});
+        auth.exchange(serde_json::from_value(exchange).unwrap())
+            .await
+            .unwrap()
+            .access_token
+    }
+    async fn device<'a>(&self, id: &'a str, kind: &str, seed: u8) -> Actor<'a> {
+        let token = self.session(id, kind).await;
+        let key = private(seed);
+        assert_eq!(self.key(&token, public(&key), 1).await.status(), 200);
+        Actor { id, token, key }
+    }
+    async fn approved<'a>(&self, id: &'a str, kind: &str, role: Role, seed: u8) -> Actor<'a> {
+        let actor = self.device(id, kind, seed).await;
+        self.store
+            .set_policy(self.account, role, id, true, McpAccess::Off)
+            .await
+            .unwrap();
+        actor
+    }
+    async fn challenge(&self, token: &str) -> reqwest::Response {
+        self.post("/v1/devices/challenge", json!({}), Some(token))
+            .send()
+            .await
+            .unwrap()
+    }
+    /// The body a client holding `actor.key` would send.
+    async fn signed(&self, actor: &Actor<'_>, change: [&str; 4]) -> Value {
+        let challenge: Value = self.challenge(&actor.token).await.json().await.unwrap();
+        let id = challenge["challengeId"].as_str().unwrap();
+        let server = URL_SAFE_NO_PAD
+            .decode(challenge["publicKey"].as_str().unwrap())
+            .unwrap();
+        let account = self.account.to_string();
+        let [action, kind, target, value] = change;
+        let fields = [id, &account, actor.id, action, kind, target, value];
+        json!({"challengeId":id,"proof":test_proof(&actor.key, &server, &fields).unwrap(),
+            "action":action,"kind":kind,"id":target,"value":value})
+    }
+    async fn send(&self, token: &str, body: Value) -> (u16, String) {
+        let response = self
+            .post("/v1/devices/change", body, Some(token))
+            .send()
+            .await
+            .unwrap();
+        let status = response.status().as_u16();
+        let body: Value = response.json().await.unwrap_or_default();
+        (status, body["error"]["code"].as_str().unwrap_or("").into())
+    }
+    async fn change(&self, actor: &Actor<'_>, change: [&str; 4]) -> (u16, String) {
+        let body = self.signed(actor, change).await;
+        self.send(&actor.token, body).await
+    }
+    async fn listed(&self, token: &str) -> Vec<Value> {
+        let response = self
+            .client
+            .get(format!("{}/v1/devices", self.base))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        let mut list: Value = response.json().await.unwrap();
+        serde_json::from_value(list["devices"].take()).unwrap()
+    }
+}
+fn named<'a>(devices: &'a [Value], id: &str) -> &'a Value {
+    devices.iter().find(|d| d["id"] == id).unwrap()
+}
+fn ok() -> (u16, String) {
+    (204, String::new())
+}
+fn refused(status: u16, code: &str) -> (u16, String) {
+    (status, code.into())
+}
+
+pub(super) async fn owner_reviews_renames_disables_and_removes(f: Fixture) {
+    let owner = f.approved("browser", "mobile", Role::Mobile, 1).await;
+    let host = f.approved("host", "runtime", Role::Runtime, 2).await;
+    let phone = f.device("phone", "mobile", 3).await;
+
+    let devices = f.listed(&owner.token).await;
+    assert_eq!(devices.len(), 3);
+    assert_eq!(named(&devices, "phone")["approved"], false);
+    assert_eq!(named(&devices, "phone")["publicKey"], encoded(&phone.key));
+    // An approved Host stays listed while it is offline.
+    assert_eq!(named(&devices, "host")["approved"], true);
+    assert_eq!(named(&devices, "host")["online"], false);
+
+    let reviewed = encoded(&phone.key);
+    let other = encoded(&private(9));
+    assert_eq!(
+        f.change(&owner, ["approve", "mobile", "phone", &other])
+            .await,
+        refused(409, "device_changed")
+    );
+    assert_eq!(
+        f.change(&owner, ["approve", "mobile", "phone", &reviewed])
+            .await,
+        ok()
+    );
+    assert_eq!(f.discover(&phone.token).await["runtimes"], json!([]));
+
+    assert_eq!(
+        f.change(&phone, ["rename", "runtime", "host", " 辦公室 "])
+            .await,
+        ok()
+    );
+    assert_eq!(
+        f.change(&phone, ["rename", "mobile", "phone", "Phone"])
+            .await,
+        ok()
+    );
+    assert_eq!(f.grant(&phone.token, "host").await.status(), 200);
+    assert_eq!(
+        f.change(&owner, ["disable", "runtime", "host", ""]).await,
+        ok()
+    );
+    assert_eq!(f.grant(&phone.token, "host").await.status(), 404);
+    let devices = f.listed(&owner.token).await;
+    assert_eq!(named(&devices, "host")["name"], "辦公室");
+    assert_eq!(named(&devices, "host")["approved"], false);
+    assert_eq!(
+        f.change(&owner, ["approve", "runtime", "host", &encoded(&host.key)])
+            .await,
+        ok()
+    );
+
+    assert_eq!(
+        f.change(&owner, ["remove", "runtime", "host", ""]).await,
+        refused(400, "host_not_removable")
+    );
+    for action in ["disable", "remove"] {
+        assert_eq!(
+            f.change(&owner, [action, "mobile", "browser", ""]).await,
+            refused(409, "own_device")
+        );
+    }
+    assert_eq!(
+        f.change(&owner, ["remove", "mobile", "phone", ""]).await,
+        ok()
+    );
+    assert_eq!(f.challenge(&phone.token).await.status(), 401);
+    assert_eq!(f.listed(&owner.token).await.len(), 2);
+    assert_eq!(
+        f.change(&owner, ["rename", "mobile", "phone", "Ghost"])
+            .await,
+        refused(409, "device_changed")
+    );
+}
+
+pub(super) async fn changes_need_the_approved_key_and_not_just_a_session(f: Fixture) {
+    let owner = f.approved("browser", "mobile", Role::Mobile, 1).await;
+    let intruder = f.device("intruder", "mobile", 4).await;
+    let wanted = encoded(&intruder.key);
+    let approve = ["approve", "mobile", "intruder", wanted.as_str()];
+
+    // An unapproved device can neither list, start nor finish a change.
+    assert_eq!(f.challenge(&intruder.token).await.status(), 403);
+    let response = f
+        .client
+        .get(format!("{}/v1/devices", f.base))
+        .bearer_auth(&intruder.token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 403);
+
+    // Someone with the password signs in again under the approved device id,
+    // which the account page reveals, but does not hold that device's key.
+    let stolen = Actor {
+        id: "browser",
+        token: f.session("browser", "mobile").await,
+        key: private(4),
+    };
+    assert_eq!(
+        f.change(&stolen, approve).await,
+        refused(403, "invalid_device_proof")
+    );
+
+    // A captured proof covers one change, once, for one device.
+    let body = f
+        .signed(&owner, ["rename", "mobile", "intruder", "Guest"])
+        .await;
+    let mut altered = body.clone();
+    altered["value"] = json!("Other");
+    assert_eq!(
+        f.send(&owner.token, altered).await,
+        refused(403, "invalid_device_proof")
+    );
+    assert_eq!(
+        f.send(&owner.token, body).await,
+        refused(403, "invalid_device_proof")
+    );
+    let body = f.signed(&owner, approve).await;
+    assert_eq!(
+        f.send(&intruder.token, body).await,
+        refused(403, "invalid_device_proof")
+    );
+
+    let host = f.approved("host", "runtime", Role::Runtime, 2).await;
+    assert_eq!(f.challenge(&host.token).await.status(), 403);
+    assert_eq!(
+        named(&f.listed(&owner.token).await, "intruder")["approved"],
+        false
+    );
+}

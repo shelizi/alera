@@ -29,6 +29,8 @@ A browser cannot set `Authorization` on a WebSocket. The private server also acc
 
 A Host replays at most 512 KiB of raw terminal history to a Relay client, because one encrypted message is limited to 1 MiB.
 
+On a private server, an approved phone or browser may manage the devices of its own account through `/v1/devices`. Signing in with a password still creates only a pending device, and because any session of the account can see device ids, a session under an approved id is not proof enough. Each change therefore needs a one-use challenge answered with the approved device's X25519 relay key. The first device of an account is still approved by an operator.
+
 ## Authorization Renewal
 
 New peers negotiate the WebSocket subprotocol `alera-relay-control-v1`. Reserved outer frames with a zero client-id length carry control JSON, never encrypted application traffic. `auth.renew` contains a request id and a fresh Cloud grant; `auth.renewed` acknowledges that id and the authorized expiry. Grants retain their 120-second lifetime and renewal starts 30 seconds early, with one renewal in flight per connection. The edge validates identity and expiry again after asynchronous JWKS verification, so a replacement or expiry always wins.
