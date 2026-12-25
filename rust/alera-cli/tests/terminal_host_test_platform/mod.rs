@@ -89,6 +89,26 @@ pub fn marker_exit_launch(marker: &str, exit_code: i32) -> Value {
     }
 }
 
+/// Prints `lines` numbered lines as fast as it can, then a marker, and exits.
+pub fn burst_exit_launch(lines: u32, marker: &str) -> Value {
+    #[cfg(windows)]
+    let arguments = [
+        "/d".to_string(),
+        "/c".to_string(),
+        format!("(for /l %i in (1,1,{lines}) do @echo line-%i)& echo {marker}"),
+    ];
+    #[cfg(not(windows))]
+    let arguments = [
+        "-c".to_string(),
+        format!("i=0; while [ $i -lt {lines} ]; do i=$((i+1)); echo line-$i; done; echo {marker}"),
+    ];
+    json!({
+        "shell": if cfg!(windows) { shell() } else { "/bin/sh".into() },
+        "arguments": arguments,
+        "environment": environment()
+    })
+}
+
 pub fn interactive_launch() -> Value {
     #[cfg(windows)]
     {
