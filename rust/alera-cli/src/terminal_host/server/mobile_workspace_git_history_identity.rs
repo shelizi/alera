@@ -392,12 +392,48 @@ mod tests {
             eprintln!("{name}: cold OID-cache first page {:?}; immediate warm page {:?}",
                 median(&mut cold), median(&mut warm));
         }
-        // Neither a symbolic alias nor a tag counts as a branch. One more
-        // direct branch must still fail closed instead of truncating the list.
-        let repo = Repository::open(&root).unwrap();
-        repo.reference("refs/heads/overflow", ids[COMMITS - 1], false, "fixture").unwrap();
-        assert!(mobile_git_branch_refs(&repo).is_err());
-        assert!(mobile_git_branch_refs_with_filters(&repo, &mut CommitPeels::default(),
-            &[Some(git2::BranchType::Local), Some(git2::BranchType::Remote)]).is_err());
+    }
+
+    #[test]
+    fn mobile_git_history_shows_hundreds_of_branches_and_never_a_partial_list() {
+        use super::super::{workspace_git_history_page_in_repository, MAX_MOBILE_GIT_BRANCH_REFS as LIMIT};
+        use git2::{Repository, Signature};
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        let repo = Repository::init(&root).unwrap();
+        let sig = Signature::now("Fixture", "fixture@example.invalid").unwrap();
+        let tree = repo.find_tree(repo.treebuilder(None).unwrap().write().unwrap()).unwrap();
+        let tip = repo.commit(Some("refs/heads/main"), &sig, &sig, "first", &tree, &[]).unwrap();
+        repo.set_head("refs/heads/main").unwrap();
+        // One file instead of thousands of loose references.
+        let pack = |branches: usize| {
+            let mut text = "# pack-refs with: peeled fully-peeled sorted \n".to_owned();
+            for i in 0..branches {
+                text.push_str(&format!("{tip} refs/heads/task-{i:05}\n"));
+            }
+            // Tags are not branches and do not count.
+            text.push_str(&format!("{tip} refs/tags/release\n"));
+            std::fs::write(repo.path().join("packed-refs"), text).unwrap();
+        };
+        let read = |scope, limit| {
+            let page = MobileGitHistoryPage::from_payload(&json!({"paged":true}), scope).unwrap();
+            let repo = Repository::open(&root).unwrap();
+            workspace_git_history_page_in_repository(&repo, &root, limit, scope, &[], &page)
+        };
+        pack(700);
+        for scope in [MobileGitBranchScope::All, MobileGitBranchScope::Local] {
+            let page = read(scope, 60).unwrap();
+            assert_eq!(page["refs"].as_array().unwrap().len(), 701);
+            assert_eq!(page["commits"].as_array().unwrap().len(), 1);
+        }
+        assert!(read(MobileGitBranchScope::Remote, 60).is_ok());
+        assert!(read(MobileGitBranchScope::Favorites, 60).is_ok());
+        pack(LIMIT - 1);
+        let full = read(MobileGitBranchScope::All, 60).unwrap();
+        assert_eq!(full["refs"].as_array().unwrap().len(), LIMIT);
+        pack(LIMIT);
+        assert!(read(MobileGitBranchScope::All, 60).is_err());
+        assert!(read(MobileGitBranchScope::Head, 60).is_ok());
     }
 }
