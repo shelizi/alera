@@ -31,9 +31,9 @@ def now_iso():
 
 
 class Host:
-    def __init__(self, exe, runtime):
+    def __init__(self, exe, runtime, lifetime=("--persistent",)):
         self.runtime = Path(runtime)
-        self.control = self.runtime / "host-control.json"
+        self.control = self.runtime / "runtime-host.json"
         self.token = str(uuid.uuid4())
         env = dict(os.environ)
         env["ALERA_TERMINAL_WORKER_PROCESS"] = "1"
@@ -42,7 +42,7 @@ class Host:
              "--runtime-dir", str(runtime),
              "--control-file", str(self.control),
              "--token", self.token,
-             "--persistent", "--log-level", "error"],
+             *lifetime, "--log-level", "error"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
