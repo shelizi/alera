@@ -37,7 +37,10 @@ impl NativeManagementPanel {
             };
             rows = rows.child(
                 div()
-                    .id(gpui::SharedString::from(format!("native-bot-index-row-{}", bot.id)))
+                    .id(gpui::SharedString::from(format!(
+                        "native-bot-index-row-{}",
+                        bot.id
+                    )))
                     .flex()
                     .items_center()
                     .gap_1()

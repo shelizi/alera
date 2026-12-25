@@ -1,6 +1,6 @@
 //! Find in one chat. Matches are messages, so they stay put while text grows.
 use super::{
-    transcript_rows::{transcript_rows, RowKind},
+    transcript_rows::{transcript_rows, RowKind, TranscriptRow},
     *,
 };
 use gpui::{actions, KeyBinding};
@@ -145,22 +145,38 @@ impl NativeManagementPanel {
             return;
         };
         let messages = self.messages.clone();
+        let live = self.turn_live();
         let Some(local) = self.selected.as_ref().and_then(|id| self.local.get_mut(id)) else {
             return;
         };
-        let opened = local.chat.open_turns.clone();
-        let rows = transcript_rows(&messages, &|key| opened.contains(key));
-        if let Some(turn) = rows.iter().find(|row| {
-            matches!(row.kind, RowKind::Turn { open: false, .. }) && row.range.contains(&at)
-        }) {
+        let rows = transcript_rows(&messages, live, &|key| local.chat.open_turns.contains(key));
+        let shown = |rows: &[TranscriptRow]| rows.iter().find(|row| row.covers(at)).cloned();
+        let row = shown(&rows).or_else(|| {
+            let turn = rows
+                .iter()
+                .find(|row| matches!(row.kind, RowKind::Turn { .. }) && row.range.contains(&at))?;
             local.chat.open_turns.insert(turn.key.clone());
             local.history_revision = None;
+            let open = &local.chat.open_turns;
+            shown(&transcript_rows(&messages, live, &|key| open.contains(key)))
+        });
+        // A thought opens with the first of its neighbors, wherever it is.
+        let thought = (messages[at].kind == "Thought").then(|| {
+            let start = messages[..at]
+                .iter()
+                .rposition(|message| message.kind != "Thought");
+            messages[start.map_or(0, |before| before + 1)].key.clone()
+        });
+        if thought.is_some_and(|key| local.chat.open_thoughts.insert(key)) {
+            self.sync_markdown(cx);
+            if let Some(find) = &mut self.find {
+                find.revision = Some(self.history_revision);
+            }
         }
-        let rows = transcript_rows(&messages, &|key| local.chat.open_turns.contains(key));
-        let row = rows
-            .iter()
-            .find(|row| !matches!(row.kind, RowKind::Turn { .. }) && row.range.contains(&at));
         let Some(row) = row else {
+            return;
+        };
+        let Some(local) = self.selected.as_ref().and_then(|id| self.local.get_mut(id)) else {
             return;
         };
         let first = messages[row.range.start].key.clone();
@@ -168,14 +184,6 @@ impl NativeManagementPanel {
             RowKind::Tools if row.range.len() > 1 => {
                 local.expand_group(&first);
                 local.history_revision = None;
-            }
-            RowKind::Thought => {
-                if local.chat.open_thoughts.insert(first) {
-                    self.sync_markdown(cx);
-                    if let Some(find) = &mut self.find {
-                        find.revision = Some(self.history_revision);
-                    }
-                }
             }
             RowKind::Message if messages[at].kind == "You" => {
                 if local.chat.full_prompts.insert(first) {
@@ -203,7 +211,9 @@ impl NativeManagementPanel {
                 .chat
                 .rows
                 .iter()
-                .rposition(|row| row.range.contains(&at))
+                .position(|row| row.covers(at))
+                // The activity line shows the thoughts at the end.
+                .or(Some(local.chat.rows.len()))
         });
         if let Some(row) = row {
             self.follow = false;

@@ -1,53 +1,54 @@
 //! Tool calls as quiet lines that open to what the Agent reported.
 use super::{
     tool_details::change_notes,
-    transcript_rows::{failed_calls, tool_sentence, tool_unfinished},
-    transcript_view::line,
+    tool_sentences::{failed_calls, tool_icon, tool_sentence, tool_unfinished},
+    transcript_line::{opened, TranscriptLine},
     *,
 };
 
-const FAILED: u32 = 0xe38383;
+/// 70% of the error color on the panel, so one failure stays quiet.
+const FAILED: u32 = 0xa96868;
 
 impl NativeManagementPanel {
+    /// Calls and the thoughts between them, behind one sentence.
     pub(super) fn tool_run(
         &self,
         id: &str,
-        calls: &[ManagementMessage],
+        items: &[ManagementMessage],
         live: bool,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        if let [call] = calls {
+        if let [call] = items {
             return self.tool_line(id, call, None, cx);
         }
         let Some(local) = self.local.get(id) else {
             return div().into_any_element();
         };
-        let keys = calls
-            .iter()
-            .filter_map(|call| call.tool.as_ref().map(|tool| tool.key.clone()))
-            .collect::<Vec<_>>();
+        let calls = || items.iter().filter_map(|item| item.tool.as_ref());
+        let keys = calls().map(|tool| tool.key.clone()).collect::<Vec<_>>();
         let anchor = keys[0].clone();
         let open = keys.iter().any(|key| {
             local.expanded_tool_groups.contains(key) || local.expanded_tools.contains(key)
         });
-        let failed = failed_calls(calls);
-        let files = calls
-            .iter()
-            .filter_map(|call| call.tool.as_ref())
+        let failed = failed_calls(items);
+        let files = calls()
             .flat_map(|tool| tool.files.iter().cloned())
             .collect::<Vec<_>>();
-        let mut notes = change_notes(&files);
-        notes.extend((failed > 0).then(|| {
-            let text = chat_template(self.locale, "{count} failed", "count", &failed.to_string());
-            (text, FAILED)
-        }));
         let (target, group) = (id.to_owned(), anchor.clone());
-        let row = line(
-            format!("management-tool-group-{anchor}"),
-            tool_sentence(self.locale, calls, live),
-            notes,
-            Some(open),
-        )
+        let row = TranscriptLine {
+            id: format!("management-tool-group-{anchor}"),
+            icon: Some((tool_icon(items), MUTED)),
+            label: tool_sentence(self.locale, items, live),
+            note: (failed > 0).then(|| {
+                let text =
+                    chat_template(self.locale, "{count} failed", "count", &failed.to_string());
+                format!("· {text}")
+            }),
+            detail: items.last().filter(|_| live).map(|last| last.text.clone()),
+            counts: change_notes(&files),
+            open: Some(open),
+        }
+        .render()
         .on_click(cx.listener(move |panel, _, _, cx| {
             if panel.selected.as_deref() != Some(target.as_str()) {
                 return;
@@ -69,18 +70,34 @@ impl NativeManagementPanel {
             panel.load_tool_details(cx);
             cx.notify();
         }));
-        let mut run = div().w_full().min_w_0().flex().flex_col().child(row);
-        if open {
-            run = run.child(
-                div().pl_4().flex().flex_col().children(
-                    calls
-                        .iter()
-                        .map(|call| self.tool_line(id, call, Some(&anchor), cx))
-                        .collect::<Vec<_>>(),
-                ),
-            );
-        }
-        run.into_any_element()
+        div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .items_start()
+            .child(row)
+            .when(open, |run| {
+                run.child(opened(self.run_members(id, items, &anchor, local, cx)).w_full())
+            })
+            .into_any_element()
+    }
+
+    fn run_members(
+        &self,
+        id: &str,
+        items: &[ManagementMessage],
+        anchor: &String,
+        local: &LocalSession,
+        cx: &mut Context<Self>,
+    ) -> Vec<gpui::AnyElement> {
+        items
+            .chunk_by(|a, b| a.tool.is_none() && b.tool.is_none())
+            .map(|chunk| match chunk {
+                [call] if call.tool.is_some() => self.tool_line(id, call, Some(anchor), cx),
+                thoughts => self.thought(thoughts, local, cx).into_any_element(),
+            })
+            .collect()
     }
 
     fn tool_line(
@@ -95,28 +112,31 @@ impl NativeManagementPanel {
         };
         let open = local.expanded_tools.contains(&tool.key);
         let status = tool.status();
-        let mut notes = change_notes(&tool.files);
-        notes.extend((!matches!(status, None | Some("completed"))).then(|| {
-            let color = if status == Some("failed") {
-                FAILED
-            } else {
-                MUTED
-            };
+        let color = if status == Some("failed") {
+            FAILED
+        } else {
+            MUTED
+        };
+        let note = (!matches!(status, None | Some("completed"))).then(|| {
             let text = if tool_unfinished(tool) && !self.turn_live() {
                 // The turn is over, so nobody will finish this call.
                 self.t("Status not reported")
             } else {
                 self.t(tool_status(status))
             };
-            (text, color)
-        }));
+            format!("· {text}")
+        });
         let (key, group, target) = (tool.key.clone(), group.cloned(), id.to_owned());
-        let row = line(
-            format!("management-tool-{}", tool.key),
-            message.text.clone(),
-            notes,
-            Some(open),
-        )
+        let row = TranscriptLine {
+            id: format!("management-tool-{}", tool.key),
+            icon: Some((tool_icon(std::slice::from_ref(message)), color)),
+            label: message.text.clone(),
+            note,
+            counts: change_notes(&tool.files),
+            open: Some(open),
+            ..Default::default()
+        }
+        .render()
         .on_click(cx.listener(move |panel, _, _, cx| {
             if panel.selected.as_deref() != Some(target.as_str()) {
                 return;
@@ -142,13 +162,15 @@ impl NativeManagementPanel {
             .min_w_0()
             .flex()
             .flex_col()
+            .items_start()
             .child(row)
             .when(open, |line| {
-                line.child(if self.chat_features() {
+                let details = if self.chat_features() {
                     self.reported_details(local, tool, cx)
                 } else {
                     self.tool_details(message, tool, cx)
-                })
+                };
+                line.child(opened([details.into_any_element()]).w_full())
             })
             .into_any_element()
     }
@@ -162,8 +184,7 @@ impl NativeManagementPanel {
     ) -> gpui::Div {
         let muted = |text: String| div().text_color(rgb(MUTED)).child(text);
         let mut details = div()
-            .pl_4()
-            .pb_2()
+            .py_1()
             .min_w_0()
             .flex()
             .flex_col()

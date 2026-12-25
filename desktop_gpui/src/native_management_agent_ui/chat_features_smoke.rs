@@ -109,13 +109,13 @@ fn check_step(
             cx.notify();
         }),
         1 => {
-            // A list that follows its end cannot say where a row is.
+            // A list knows only rows below its top, and none while it follows.
             let list = page.read(cx).local[CHAT].history_list.clone();
             let row = page.read(cx).local[CHAT].history_tool_rows[&key(11)];
             page.update(cx, |page, _| page.follow = false);
             list.pause_following_tail();
             list.scroll_to(gpui::ListOffset {
-                item_ix: row,
+                item_ix: 0,
                 offset_in_item: px(0.),
             });
             window.draw(cx).clear(cx);

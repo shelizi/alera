@@ -89,7 +89,8 @@ impl NativeManagementPanel {
             div()
                 .absolute()
                 .right(px(6.))
-                .top(px(24.))
+                // Below the options of a Bot page.
+                .top(px(48.))
                 .bottom(px(24.))
                 .flex()
                 .flex_col()

@@ -1,7 +1,8 @@
 //! What a tool was given and gave back, read from the Host when a call opens.
 use super::{
     management_center::{ManagementFileChange, ManagementToolCall},
-    transcript_rows::tool_unfinished,
+    tool_sentences::tool_unfinished,
+    turn_changes::ChangedFile,
     *,
 };
 use std::sync::Arc;
@@ -178,12 +179,12 @@ impl NativeManagementPanel {
         let Some(local) = self.local.get(&chat) else {
             return;
         };
-        if local.expanded_tools.is_empty() {
+        if local.expanded_tools.is_empty() && local.chat.open_changes.is_empty() {
             return;
         }
         let next = self.messages.iter().rev().find_map(|message| {
             let tool = message.tool.as_ref()?;
-            if !local.expanded_tools.contains(&tool.key) {
+            if !local.shows_details(&tool.key) {
                 return None;
             }
             let running = live && tool_unfinished(tool);
@@ -215,14 +216,11 @@ impl NativeManagementPanel {
                 panel.detail_loading = false;
                 let failed = result.is_err();
                 if let Some(local) = panel.local.get_mut(&chat) {
-                    let open = &local.expanded_tools;
-                    let changed =
-                        local
-                            .chat
-                            .details
-                            .store(key.clone(), result.ok(), running, &|known| {
-                                open.contains(known)
-                            });
+                    let mut details = std::mem::take(&mut local.chat.details);
+                    let changed = details.store(key.clone(), result.ok(), running, &|known| {
+                        local.shows_details(known)
+                    });
+                    local.chat.details = details;
                     if changed {
                         local.dirty_tool(&key);
                         cx.notify();
@@ -355,20 +353,51 @@ impl NativeManagementPanel {
             })
     }
 
+    /// The diffs of the calls that changed one file.
+    pub(super) fn file_diffs(&self, local: &LocalSession, file: &ChangedFile) -> gpui::Div {
+        let body = div().min_w_0().py_1().flex().flex_col().gap_2().text_xs();
+        let known = |key: &String| local.chat.details.calls.get(key);
+        let mut cards = Vec::new();
+        for key in &file.calls {
+            let Some(detail) = known(key).and_then(|known| known.detail.as_ref()) else {
+                continue;
+            };
+            let id = format!("management-change-{key}");
+            let diffs = detail.diffs.iter().enumerate();
+            cards.extend(
+                diffs
+                    .filter(|(_, diff)| diff.change.path == file.path)
+                    .map(|(index, diff)| self.diff_card(&id, index, diff)),
+            );
+        }
+        let source = if file.calls.iter().any(|key| known(key).is_none()) {
+            "Loading details…"
+        } else if file
+            .calls
+            .iter()
+            .any(|key| known(key).is_some_and(|known| known.failed))
+        {
+            "The details could not be loaded."
+        } else {
+            "The Agent reported no details."
+        };
+        if cards.is_empty() {
+            cards.push(
+                div()
+                    .text_color(rgb(MUTED))
+                    .child(chat_text(self.locale, source)),
+            );
+        }
+        body.children(cards)
+    }
+
     pub(super) fn reported_details(
         &self,
         local: &LocalSession,
         tool: &ManagementToolCall,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        let body = div()
-            .pl_4()
-            .pb_2()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .text_xs();
+        let body = div().py_1().min_w_0().flex().flex_col().gap_2().text_xs();
         let note = |source: &str| {
             div()
                 .text_color(rgb(MUTED))

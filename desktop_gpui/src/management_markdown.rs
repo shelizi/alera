@@ -28,7 +28,8 @@ pub struct Inline {
 pub enum Block {
     Text {
         inline: Inline,
-        heading: bool,
+        /// Level of a heading, 0 for ordinary text.
+        heading: u8,
     },
     Code {
         language: String,
@@ -121,7 +122,7 @@ fn blocks(nodes: &[Node], source: &str, depth: usize) -> Vec<Block> {
             .iter()
             .map(|n| Block::Text {
                 inline: line(n, source),
-                heading: false,
+                heading: 0,
             })
             .collect();
     }
@@ -166,7 +167,7 @@ fn blocks(nodes: &[Node], source: &str, depth: usize) -> Vec<Block> {
                     if rows.iter().any(|row| row.len() > 32) {
                         Block::Text {
                             inline: line(node, source),
-                            heading: false,
+                            heading: 0,
                         }
                     } else {
                         Block::Table(rows)
@@ -176,7 +177,10 @@ fn blocks(nodes: &[Node], source: &str, depth: usize) -> Vec<Block> {
                 Node::Definition(_) => return None,
                 _ => Block::Text {
                     inline: line(node, source),
-                    heading: matches!(node, Node::Heading(_)),
+                    heading: match node {
+                        Node::Heading(heading) => heading.depth,
+                        _ => 0,
+                    },
                 },
             })
         })
@@ -311,7 +315,7 @@ pub fn parse_unhighlighted(source: &str) -> Vec<Block> {
             text: source.to_owned(),
             spans: vec![],
         },
-        heading: false,
+        heading: 0,
     }]
 }
 
@@ -400,7 +404,7 @@ mod tests {
     fn safe_markdown_renders_structured_content_and_inert_links() {
         let source = "# Title\n\n**Bold** and `inline` and [link](https://example.test) ![alt](https://example.test/remote.png)\n\n> quote\n\n- [x] done\n- todo\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n~~~rust\nlet a = 1;\n~~~\n\n<script>literal</script>";
         let result = parse(source);
-        assert!(matches!(&result[0], Block::Text { heading: true, .. }));
+        assert!(matches!(&result[0], Block::Text { heading: 1, .. }));
         let Block::Text { inline, .. } = &result[1] else {
             panic!()
         };

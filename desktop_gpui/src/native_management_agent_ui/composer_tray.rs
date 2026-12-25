@@ -111,53 +111,45 @@ impl NativeManagementPanel {
             &format!("{}/{}", tasks.done, tasks.items.len()),
         );
         let current = tasks.current().map(|task| task.text.clone());
-        let mut tray = div()
-            .flex()
-            .flex_col()
-            .rounded_lg()
-            .border_1()
-            .border_color(rgb(BORDER_ACTIVE))
-            .bg(rgb(TOOLBAR))
-            .text_xs()
-            .child(
-                div()
-                    .id("management-tasks")
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_3()
-                    .min_h(px(30.))
-                    .cursor_pointer()
-                    .child(icon(UiIcon::Tasks, 14., MUTED).flex_shrink_0())
-                    .child(div().flex_shrink_0().child(label))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(rgb(MUTED))
-                            .children(current.filter(|_| !open)),
+        let mut tray = div().flex().flex_col().child(
+            div()
+                .id("management-tasks")
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .h(px(32.))
+                .cursor_pointer()
+                .child(icon(UiIcon::Tasks, 14., MUTED).flex_shrink_0())
+                .child(div().flex_shrink_0().child(label))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(rgb(MUTED))
+                        .children(current.filter(|_| !open)),
+                )
+                .child(
+                    icon(
+                        if open {
+                            UiIcon::ChevronDown
+                        } else {
+                            UiIcon::ChevronUp
+                        },
+                        14.,
+                        MUTED,
                     )
-                    .child(
-                        icon(
-                            if open {
-                                UiIcon::ChevronDown
-                            } else {
-                                UiIcon::ChevronUp
-                            },
-                            14.,
-                            MUTED,
-                        )
-                        .flex_shrink_0(),
-                    )
-                    .on_click(cx.listener(|panel, _, _, cx| {
-                        let id = panel.selected.clone();
-                        if let Some(local) = id.and_then(|id| panel.local.get_mut(&id)) {
-                            local.chat.tasks_open = !local.chat.tasks_open;
-                        }
-                        cx.notify();
-                    })),
-            );
+                    .flex_shrink_0(),
+                )
+                .on_click(cx.listener(|panel, _, _, cx| {
+                    let id = panel.selected.clone();
+                    if let Some(local) = id.and_then(|id| panel.local.get_mut(&id)) {
+                        local.chat.tasks_open = !local.chat.tasks_open;
+                    }
+                    cx.notify();
+                })),
+        );
         if open {
             let rows = tasks.items.iter().map(|task| {
                 let (kind, color, text) = match task.status.as_str() {

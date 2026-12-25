@@ -1,6 +1,6 @@
 //! Sends queued follow-ups in order, and recalls earlier prompts.
 use super::{
-    chat_sending::{last_turn_end, turn_active},
+    chat_sending::{last_turn_end, turn_active, SubmitRoute},
     prompt_queue::Prompt,
     *,
 };
@@ -66,6 +66,59 @@ impl NativeManagementPanel {
                 self.begin_send(prompt, cx);
             }
         }
+        cx.notify();
+    }
+
+    /// Lets the draft replace the running turn. An empty composer sends the
+    /// first queued message instead.
+    pub(super) fn interrupt_and_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(local) = self.selected.as_ref().and_then(|id| self.local.get(id)) else {
+            return;
+        };
+        let waiting = local.chat.queue.items().len();
+        if local.draft_is_empty(cx) {
+            if waiting > 0 {
+                self.send_now(0, cx);
+            }
+            return;
+        }
+        let route = self.submit_route(cx);
+        self.submit_draft(window, cx);
+        let queued = self
+            .selected_chat()
+            .is_some_and(|chat| chat.queue.items().len() == waiting + 1);
+        if route == Some(SubmitRoute::Queue) && queued {
+            self.send_now(waiting, cx);
+        }
+    }
+
+    /// Escape closes what is open, or stops the turn. It never answers a
+    /// question of the Agent. Returns whether it did something.
+    pub(super) fn escape_turn(&mut self, cx: &mut Context<Self>) -> bool {
+        let writing = self
+            .selected
+            .as_ref()
+            .and_then(|id| self.local.get(id))
+            .is_some_and(|local| local.draft.read(cx).composing());
+        if writing {
+            return false;
+        }
+        if self.config_menu.take().is_some() || std::mem::take(&mut self.session_options_open) {
+            cx.notify();
+            return true;
+        }
+        let stoppable = self.stoppable();
+        if stoppable {
+            self.stop_turn(cx);
+        }
+        stoppable
+    }
+
+    pub(super) fn clear_queue(&mut self, cx: &mut Context<Self>) {
+        let Some(local) = self.selected.as_ref().and_then(|id| self.local.get_mut(id)) else {
+            return;
+        };
+        while local.chat.queue.remove(0).is_some() {}
         cx.notify();
     }
 

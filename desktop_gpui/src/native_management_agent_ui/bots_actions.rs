@@ -508,6 +508,24 @@ impl NativeManagementPanel {
         Some((self.bots.bridge.clone()?, target.clone()))
     }
 
+    /// Who a chat belongs to, for the page that shows it.
+    pub(in crate::native_management_agent_ui) fn page_bot_of(
+        &self,
+        chat: &str,
+    ) -> Option<chat_header::PageBot> {
+        let bot = self
+            .bots
+            .profiles
+            .iter()
+            .find(|bot| bot.session_ids.iter().any(|id| id == chat))?;
+        Some(chat_header::PageBot {
+            name: bot.name.clone(),
+            avatar: bot.avatar.clone(),
+            purpose: bot.purpose.clone(),
+            home: bot.home() == Some(chat),
+        })
+    }
+
     pub(in crate::native_management_agent_ui) fn bot_tab_label(
         &self,
         chat: &str,

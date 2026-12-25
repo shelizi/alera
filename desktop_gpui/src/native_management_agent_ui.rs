@@ -17,41 +17,50 @@ use std::{
 mod bots;
 use bots::{bot_text, BotWorktreeNavigation, NativeBots};
 mod center_tabs;
-pub(crate) use center_tabs::CenterBotTabs;
 use center_tabs::BotChatEvent;
+pub(crate) use center_tabs::CenterBotTabs;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod center_smoke;
-#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
-mod chat_smoke;
-#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
-mod chat_features_smoke;
-#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
-mod chat_host_smoke;
 mod chat_activity;
 mod chat_branch;
 mod chat_completion;
 mod chat_content;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod chat_features_smoke;
 mod chat_files;
 mod chat_find;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod chat_host_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod chat_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod chat_states_smoke;
 pub(super) use chat_find::{bind_chat_keys, ShowChatFind};
+mod chat_header;
 mod chat_queue;
 mod chat_sending;
 mod chat_strings;
+mod composer_queue;
 mod composer_tray;
 mod composer_view;
+mod management_reviews;
 mod markdown_view;
 mod message_actions;
 mod message_rail;
+mod model_menu;
 mod panel_view;
+mod permission_view;
 mod prompt_queue;
 mod session_views;
 mod text_reveal;
 mod tool_details;
 mod tool_lines;
+mod tool_sentences;
+mod transcript_line;
 mod transcript_rows;
 mod transcript_view;
+mod turn_changes;
 use chat_strings::{chat_template, chat_text};
-
 
 pub(super) fn bots_label(locale: UiLocale) -> String {
     bot_text(locale, "Bots")
@@ -90,9 +99,9 @@ struct LocalSession {
 }
 impl LocalSession {
     fn dirty_tool(&mut self, key: &str) {
-        if let Some(&row) = self.history_tool_rows.get(key) {
-            self.history_dirty.insert(row);
-        }
+        self.history_dirty
+            .extend(self.history_tool_rows.get(key).copied());
+        self.history_dirty.extend(self.change_rows(key));
     }
     fn expand_group(&mut self, group: &str) {
         if self.expanded_tool_groups.len() >= 256 && !self.expanded_tool_groups.contains(group) {
@@ -206,7 +215,12 @@ pub(super) struct NativeManagementPanel {
     history_search_enabled: bool,
     creation: Option<Creation>,
     pending_send: Option<PendingSend>,
-    config_menu: bool,
+    config_menu: Option<model_menu::ConfigMenu>,
+    model_search: Entity<QuickOpenInput>,
+    /// The Bot this page belongs to, as far as the dock knows it.
+    page_bot: Option<chat_header::PageBot>,
+    /// The message that was just copied.
+    copied: Option<String>,
     quick_agent_choices: Option<Vec<String>>,
     session_options_open: bool,
     rename: Option<Value>,
@@ -217,6 +231,8 @@ pub(super) struct NativeManagementPanel {
     find: Option<chat_find::ChatFind>,
     /// Keyboard focus of the transcript itself.
     chat_focus: gpui::FocusHandle,
+    /// Half of the panel, for what may grow above the composer.
+    half_height: gpui::Pixels,
     detail_loading: bool,
     /// The message that is about to be taken back.
     confirm_edit: Option<String>,
@@ -305,15 +321,20 @@ fn review_text(value: &Value) -> Option<String> {
 
 fn terminal_input_review_complete(action: &Value) -> bool {
     let target = &action["target"];
-    let Some(text) = action["text"].as_str() else { return false; };
+    let Some(text) = action["text"].as_str() else {
+        return false;
+    };
     let mode = action["mode"].as_str();
-    text.len() <= 4096 && !text.chars().any(char::is_control)
+    text.len() <= 4096
+        && !text.chars().any(char::is_control)
         && matches!(mode, Some("type" | "submit" | "interrupt"))
         && (mode != Some("type") || !text.is_empty())
         && (mode != Some("interrupt") || text.is_empty())
-        && target["sessionId"].is_string() && target["tabId"].is_string()
+        && target["sessionId"].is_string()
+        && target["tabId"].is_string()
         && target["sessionInstanceId"].is_u64()
-        && target["workspace"]["name"].is_string() && target["workspace"]["path"].is_string()
+        && target["workspace"]["name"].is_string()
+        && target["workspace"]["path"].is_string()
 }
 
 /// What starts, where and for which task must all be on the card.
@@ -321,8 +342,12 @@ fn start_worker_review_complete(action: &Value) -> bool {
     let target = &action["target"];
     let shown = |value: &Value| value.as_str().is_some_and(|text| !text.trim().is_empty());
     shown(&action["text"])
-        && ["provider", "profileId", "profileName"].iter().all(|key| shown(&target[*key]))
-        && ["name", "path"].iter().all(|key| shown(&target["workspace"][*key]))
+        && ["provider", "profileId", "profileName"]
+            .iter()
+            .all(|key| shown(&target[*key]))
+        && ["name", "path"]
+            .iter()
+            .all(|key| shown(&target["workspace"][*key]))
 }
 
 #[cfg(test)]
@@ -332,7 +357,12 @@ fn management_bot_worker_cards_need_every_detail() {
         "workspace":{"name":"App","path":"C:/app"},
         "provider":"codex","profileId":"p","profileName":"Default"}});
     assert!(start_worker_review_complete(&action));
-    for path in ["/text", "/target/provider", "/target/profileName", "/target/workspace/path"] {
+    for path in [
+        "/text",
+        "/target/provider",
+        "/target/profileName",
+        "/target/workspace/path",
+    ] {
         let mut missing = action.clone();
         *missing.pointer_mut(path).unwrap() = Value::Null;
         assert!(!start_worker_review_complete(&missing), "{path}");
@@ -362,7 +392,10 @@ impl NativeManagementPanel {
         let receipt_query = cx.new(|cx| {
             QuickOpenInput::automation_input(management_tr(locale, "Exact Action ID"), false, cx)
         });
-        for input in [&title, &search, &adapter, &receipt_query] {
+        let model_search = cx.new(|cx| {
+            QuickOpenInput::automation_input(chat_text(locale, "Search models…"), false, cx)
+        });
+        for input in [&title, &search, &adapter, &receipt_query, &model_search] {
             cx.observe(input, |_, _, cx| cx.notify()).detach();
         }
         if poll_enabled {
@@ -455,7 +488,10 @@ impl NativeManagementPanel {
             history_search_enabled: true,
             creation: None,
             pending_send: None,
-            config_menu: false,
+            config_menu: None,
+            model_search,
+            page_bot: None,
+            copied: None,
             quick_agent_choices: None,
             session_options_open: false,
             rename: None,
@@ -465,6 +501,7 @@ impl NativeManagementPanel {
             follow: false,
             find: None,
             chat_focus: cx.focus_handle(),
+            half_height: px(240.),
             detail_loading: false,
             confirm_edit: None,
             files: Default::default(),
@@ -487,7 +524,7 @@ impl NativeManagementPanel {
         self.epoch = self.epoch.wrapping_add(1);
         self.fresh = false;
         self.quick_agent_choices = None;
-        self.config_menu = false;
+        self.config_menu = None;
         self.session_options_open = false;
         if !self.open && matches!(self.mode, Mode::Receipts | Mode::Bots) {
             self.mode = Mode::Chat;
@@ -532,6 +569,9 @@ impl NativeManagementPanel {
                 input.set_placeholder(management_tr(locale, hint), cx)
             });
         }
+        let hint = chat_text(locale, "Search models…");
+        self.model_search
+            .update(cx, |input, cx| input.set_placeholder(hint, cx));
         for local in self.local.values() {
             local.draft.update(cx, |input, cx| {
                 input.set_placeholder(management_tr(locale, "Ask Management Agent..."), cx)
@@ -630,7 +670,7 @@ impl NativeManagementPanel {
         self.exact_bot_selection = exact;
         if self.selected != id || policy_changed {
             self.cancel_selected_outgoing(cx);
-            self.config_menu = false;
+            self.config_menu = None;
             self.find = None;
             self.confirm_edit = None;
             self.focus_new_draft = None;
@@ -685,9 +725,8 @@ impl NativeManagementPanel {
                     thinking = None;
                     return m.kind == "Agent";
                 }
-                *thinking.get_or_insert_with(|| {
-                    open_thoughts.is_some_and(|open| open.contains(&m.key))
-                })
+                *thinking
+                    .get_or_insert_with(|| open_thoughts.is_some_and(|open| open.contains(&m.key)))
             })
             .map(|m| m.text.as_str())
             .collect();
@@ -881,7 +920,12 @@ impl NativeManagementPanel {
     }
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.schedule_markdown_highlighting(cx);
-        if !self.open || self.mode == Mode::Bots || self.busy || self.polling || self.attention_polling {
+        if !self.open
+            || self.mode == Mode::Bots
+            || self.busy
+            || self.polling
+            || self.attention_polling
+        {
             return;
         }
         self.expire_outgoing(cx);
@@ -1045,9 +1089,11 @@ impl NativeManagementPanel {
         self.set_turn_clock();
     }
     fn scope(&self) -> Option<ManagementScope> {
-        if !self.fresh {
-            return None;
-        }
+        self.view_scope().filter(|_| self.fresh)
+    }
+    /// What the shown state belongs to, even while it is being verified again.
+    /// Only for drawing; every request checks `scope`.
+    fn view_scope(&self) -> Option<ManagementScope> {
         ManagementScope::from_view(self.selected.as_deref()?, &self.view)
             .ok()
             .flatten()
@@ -1114,7 +1160,7 @@ impl NativeManagementPanel {
         self.mode = mode;
         self.session_options_open = false;
         self.quick_agent_choices = None;
-        self.config_menu = false;
+        self.config_menu = None;
         self.probe_polls = 0;
         self.last_probe_poll = None;
         if mode == Mode::Create && self.creation.is_some() {
@@ -1214,7 +1260,7 @@ impl NativeManagementPanel {
             return;
         }
         self.quick_agent_choices = None;
-        self.config_menu = false;
+        self.config_menu = None;
         let source = self.selected.clone();
         let expected_epoch = self.epoch.wrapping_add(1);
         let current = self.view["record"]["provider"].as_str().map(str::to_owned);
@@ -1388,13 +1434,15 @@ impl NativeManagementPanel {
     fn startable(&self) -> bool {
         let record = &self.view["record"];
         record["archived"] != true
-            && matches!(self.view["live"]["phase"].as_str(), Some("stopped" | "failed"))
+            && matches!(
+                self.view["live"]["phase"].as_str(),
+                Some("stopped" | "failed")
+            )
             && self.view["recoveryRequired"] != true
             && (record["launchAttempted"] != true || self.view["canResume"] == true)
     }
     fn maybe_warm_start(&mut self, cx: &mut Context<Self>) {
-        if self.warm_start_due.is_none() || self.has_unsent_messages() || !self.fresh || self.busy
-        {
+        if self.warm_start_due.is_none() || self.has_unsent_messages() || !self.fresh || self.busy {
             return;
         }
         let due = self.warm_start_due.take();
@@ -1551,7 +1599,7 @@ impl NativeManagementPanel {
         self.mode = Mode::Receipts;
         self.session_options_open = false;
         self.quick_agent_choices = None;
-        self.config_menu = false;
+        self.config_menu = None;
         self.receipt_page = Value::Null;
         self.receipt_before = None;
         self.receipt_back.clear();
@@ -1559,174 +1607,6 @@ impl NativeManagementPanel {
         self.receipt_query
             .update(cx, |input, cx| input.set_query("", cx));
         self.load_receipts(None, None, true, false, cx);
-    }
-    fn reviews(&self, scope: &ManagementScope, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
-        let mut cards = vec![];
-        let live = &self.view["live"];
-        if let Some(actions) = live["actions"].as_array() {
-            for item in actions.iter().rev() {
-                let id = field(item, "actionId");
-                let turn = field(item, "turnId");
-                let status = field(item, "status");
-                let known = matches!(
-                    item["action"]["kind"].as_str(),
-                    Some("settings" | "openTerminal" | "resumeSession" | "agentMessage" | "terminalInput" | "startWorker")
-                );
-                let details = review_text(&item["action"]);
-                let can_approve = known && details.is_some()
-                    && match item["action"]["kind"].as_str() {
-                        Some("terminalInput") => terminal_input_review_complete(&item["action"]),
-                        Some("startWorker") => start_worker_review_complete(&item["action"]),
-                        _ => true,
-                    };
-                let mut card = div()
-                    .rounded_md()
-                    .bg(rgb(ELEVATED))
-                    .p_2()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(self.tf(
-                        "Management action: {status}",
-                        &[("status", &self.t(&status))],
-                    ))
-                    .child(div().text_xs().child(
-                        details.unwrap_or_else(|| self.t("Incomplete review; do not approve.")),
-                    ));
-                if !item["result"].is_null() {
-                    card = card.child(
-                        div().text_xs().child(
-                            review_text(&item["result"])
-                                .unwrap_or_else(|| self.t("Receipt exceeds display limit.")),
-                        ),
-                    );
-                }
-                if status == "pendingApproval" {
-                    let mut buttons = div().flex().gap_1();
-                    for approve in [false, true] {
-                        let scope = scope.clone();
-                        let id = id.clone();
-                        let turn = turn.clone();
-                        buttons = buttons.child(
-                            localized_action(
-                                self.locale,
-                                gpui::SharedString::from(format!(
-                                    "management-decision-{id}-{approve}"
-                                )),
-                                if approve { "Approve" } else { "Decline" },
-                                !self.busy && (!approve || can_approve),
-                            )
-                            .on_click(cx.listener(
-                                move |panel, _, _, cx| {
-                                    panel.scoped(
-                                        scope.clone(),
-                                        "actionDecision",
-                                        json!({"turnId":turn,"actionId":id,"approved":approve}),
-                                        cx,
-                                    )
-                                },
-                            )),
-                        );
-                    }
-                    card = card.child(buttons);
-                }
-                cards.push(card.into_any_element());
-            }
-        }
-        if let (Some(turn), Some(permissions)) =
-            (live["turnId"].as_str(), live["permissions"].as_array())
-        {
-            for item in permissions {
-                let params = &item["params"];
-                let key = field(item, "key");
-                let review = &item["review"];
-                let details = review_text(&review["toolCall"]);
-                let complete = details.is_some() && review["reason"] == "ready";
-                let enabled = !self.busy && item["submitted"] != true;
-                let mut card =
-                    div()
-                        .rounded_md()
-                        .bg(rgb(ELEVATED))
-                        .p_2()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(self.t("Agent permission"))
-                        .child(div().text_xs().child(details.unwrap_or_else(|| {
-                            self.t("Incomplete request; cancel this permission.")
-                        })));
-                if review["source"] == "sameTurnToolUpdate" {
-                    card = card.child(self.t("Details matched to this turn's tool call."));
-                }
-                if !complete {
-                    card =
-                        card.child(self.t("Incomplete or changed review. Cancel this permission."));
-                }
-                if let Some(options) = params["options"].as_array() {
-                    for option in options {
-                        let option_id = field(option, "optionId");
-                        let label = format!(
-                            "{} ({})",
-                            field(option, "name"),
-                            self.t(&field(option, "kind"))
-                        );
-                        let scope = scope.clone();
-                        let turn = turn.to_owned();
-                        let key = key.clone();
-                        card = card.child(
-                            action(
-                                gpui::SharedString::from(format!(
-                                    "management-permission-{key}-{option_id}"
-                                )),
-                                label,
-                                enabled
-                                    && complete
-                                    && matches!(
-                                        option["kind"].as_str(),
-                                        Some("allow_once" | "reject_once" | "allow_always" | "reject_always")
-                                    )
-                                    && review["selectableOptionIds"].as_array().is_some_and(
-                                        |ids| {
-                                            ids.iter()
-                                                .any(|id| id.as_str() == Some(option_id.as_str()))
-                                        },
-                                    ),
-                            )
-                            .on_click(cx.listener(
-                                move |panel, _, _, cx| {
-                                    panel.scoped(
-                                    scope.clone(),
-                                    "permission",
-                                    json!({"turnId":turn,"permissionKey":key,"optionId":option_id}),
-                                    cx,
-                                )
-                                },
-                            )),
-                        );
-                    }
-                }
-                let scope = scope.clone();
-                let turn = turn.to_owned();
-                card = card.child(
-                    localized_action(
-                        self.locale,
-                        gpui::SharedString::from(format!("management-permission-cancel-{key}")),
-                        "Cancel permission",
-                        enabled,
-                    )
-                    .on_click(cx.listener(move |panel, _, _, cx| {
-                        panel.scoped(
-                            scope.clone(),
-                            "permission",
-                            json!({"turnId":turn,"permissionKey":key,"optionId":null}),
-                            cx,
-                        )
-                    })),
-                );
-                cards.push(card.into_any_element());
-            }
-        }
-        cards
     }
     /// Keep virtual rows lightweight. Their layout fingerprints are only
     /// measurement hints; actual rendering always reads the current message.
@@ -1766,11 +1646,36 @@ impl NativeManagementPanel {
         state.finish()
     }
 
+    /// Everything that decides how high one row is.
+    fn history_row_layout(
+        row: &transcript_rows::TranscriptRow,
+        messages: &[ManagementMessage],
+        local: &LocalSession,
+        markdown: &HashMap<String, (Vec<MarkdownBlock>, bool)>,
+    ) -> u64 {
+        let items = &messages[row.range.clone()];
+        let content = match row.kind {
+            transcript_rows::RowKind::Turn { .. } => 0,
+            transcript_rows::RowKind::Changes => local.changes_layout(&row.key, items),
+            _ => Self::history_message_layout(items, local, markdown),
+        };
+        history_hash(&(content, row.ends_answer, row.gap.to_bits()))
+    }
+
     /// The common redraw path only compares a source revision, two small
     /// chrome fingerprints and the current locale. Body projection and content
     /// hashing happen once per changed message source, not once per frame.
     fn sync_history_rows(&mut self) {
-        let busy_line = self.activity().is_some();
+        let live = self.turn_live();
+        // An opened thought at the end grows below the activity line.
+        let busy_line = self.activity().map(|activity| {
+            let thoughts = &self.messages[activity.thoughts];
+            let open = thoughts.first().is_some_and(|first| {
+                self.selected_chat()
+                    .is_some_and(|chat| chat.open_thoughts.contains(&first.key))
+            });
+            open.then(|| history_hash(thoughts))
+        });
         let Some(id) = self.selected.as_ref() else {
             return;
         };
@@ -1788,13 +1693,17 @@ impl NativeManagementPanel {
             self.busy,
             self.history_footer_content,
             busy_line,
-            local.chat.outgoing.as_ref().map(|outgoing| (&outgoing.prompt.text, outgoing.prompt.files.len())),
+            local
+                .chat
+                .outgoing
+                .as_ref()
+                .map(|outgoing| (&outgoing.prompt.text, outgoing.prompt.files.len())),
         ));
         let locale_changed = local
             .history_locale
             .is_some_and(|locale| locale != self.locale);
         let mut changed = BTreeSet::new();
-        if local.history_revision != Some(self.history_revision) {
+        if local.history_revision != Some(self.history_revision) || local.chat.rows_live != live {
             #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
             {
                 local.history_rebuilds += 1;
@@ -1808,27 +1717,38 @@ impl NativeManagementPanel {
             });
             local.history_tool_rows.clear();
             local.history_code_rows.clear();
-            let rows = transcript_rows::transcript_rows(&self.messages, &|key| {
+            let rows = transcript_rows::transcript_rows(&self.messages, live, &|key| {
                 local.chat.open_turns.contains(key)
             });
+            let mut covered = vec![false; self.messages.len()];
+            for row in &rows {
+                for index in row.range.clone().filter(|index| row.covers(*index)) {
+                    covered[index] = true;
+                }
+            }
             for row in &rows {
                 let items = &self.messages[row.range.clone()];
                 let index = next.len();
-                if let transcript_rows::RowKind::Turn { elapsed_ms, open } = row.kind {
+                let layout = Self::history_row_layout(row, &self.messages, local, &self.markdown);
+                if matches!(
+                    row.kind,
+                    transcript_rows::RowKind::Turn { .. } | transcript_rows::RowKind::Changes
+                ) {
+                    // The bar stands for the messages that no row shows.
+                    let bar = row.kind != transcript_rows::RowKind::Changes;
                     next.push(ManagementHistoryRow {
                         key: row.key.clone(),
-                        // An open turn shows its members in rows of their own.
-                        members: if open {
-                            Vec::new()
-                        } else {
-                            items.iter().map(|m| m.key.clone()).collect()
-                        },
+                        members: row
+                            .range
+                            .clone()
+                            .filter(|index| bar && !covered[*index])
+                            .map(|index| self.messages[index].key.clone())
+                            .collect(),
                         range: row.range.start..row.range.start,
-                        layout: history_hash(&elapsed_ms),
+                        layout,
                     });
                     continue;
                 }
-                let layout = Self::history_message_layout(items, local, &self.markdown);
                 for message in items {
                     if let Some(tool) = &message.tool {
                         local.history_tool_rows.insert(tool.key.clone(), index);
@@ -1859,6 +1779,7 @@ impl NativeManagementPanel {
                 .map(|(index, row)| (index + 1, self.messages[row.range.start].key.clone()))
                 .collect();
             local.chat.rows = rows;
+            local.chat.rows_live = live;
             next.push(ManagementHistoryRow {
                 key: "footer".into(),
                 members: Vec::new(),
@@ -1901,15 +1822,11 @@ impl NativeManagementPanel {
                 }
             }
             for index in std::mem::take(&mut local.history_dirty) {
-                let Some(row) = local.history_rows.get(index) else {
+                let Some(row) = index.checked_sub(1).and_then(|at| local.chat.rows.get(at)) else {
                     continue;
                 };
-                let layout = Self::history_message_layout(
-                    &self.messages[row.range.clone()],
-                    local,
-                    &self.markdown,
-                );
-                if layout != row.layout {
+                let layout = Self::history_row_layout(row, &self.messages, local, &self.markdown);
+                if layout != local.history_rows[index].layout {
                     local.history_rows[index].layout = layout;
                     changed.insert(index);
                 }
@@ -1933,7 +1850,6 @@ impl NativeManagementPanel {
             }
         }
     }
-
 
     fn change_config_option(
         &mut self,
@@ -1968,7 +1884,7 @@ impl NativeManagementPanel {
         if !allowed {
             return;
         }
-        self.config_menu = false;
+        self.config_menu = None;
         self.request(
             "setConfigOption",
             scope.payload(json!({"configId":config_id,"value":value})),
@@ -1980,59 +1896,6 @@ impl NativeManagementPanel {
             cx,
         );
     }
-
-    fn open_quick_agent_menu(&mut self, cx: &mut Context<Self>) {
-        if self.busy || !self.fresh || self.creation.is_some() || self.mode != Mode::Chat {
-            return;
-        }
-        if self.quick_agent_choices.take().is_some() {
-            cx.notify();
-            return;
-        }
-        self.config_menu = false;
-        self.session_options_open = false;
-        let source = self.selected.clone();
-        let epoch = self.epoch.wrapping_add(1);
-        self.request_work(
-            |relay| {
-                let prefs = relay.request("preferences", json!({}))?;
-                let snapshot = relay.request("providers", json!({}))?;
-                if !snapshot["preferencesRevision"].is_null()
-                    && snapshot["preferencesRevision"] != prefs["revision"]
-                {
-                    return Err(std::io::Error::other("Management preferences changed"));
-                }
-                let mut choices = snapshot["items"]
-                    .as_array()
-                    .ok_or_else(|| std::io::Error::other("Invalid provider list"))?
-                    .iter()
-                    .filter(|row| row["available"] == true)
-                    .filter_map(|row| row["provider"].as_str().map(str::to_owned))
-                    .collect::<Vec<_>>();
-                choices.sort();
-                choices.dedup();
-                Ok(choices)
-            },
-            move |panel, result, _| {
-                if !panel.open
-                    || panel.mode != Mode::Chat
-                    || panel.selected != source
-                    || panel.epoch != epoch
-                {
-                    return;
-                }
-                if let Ok(choices) = result {
-                    if choices.is_empty() {
-                        panel.error = Some("No available management Agent.".into());
-                    } else {
-                        panel.quick_agent_choices = Some(choices);
-                    }
-                }
-            },
-            cx,
-        );
-    }
-
 }
 impl Workbench {
     pub(super) fn open_management_bots(&mut self, cx: &mut Context<Self>) {
@@ -2040,7 +1903,10 @@ impl Workbench {
         if let Some(panel) = &self.management_panel {
             panel.update(cx, |panel, cx| panel.enter_bots_mode(cx));
         } else {
-            self.model.set_status(bot_text(self.settings_menu_locale, "A running Runtime Host is required."));
+            self.model.set_status(bot_text(
+                self.settings_menu_locale,
+                "A running Runtime Host is required.",
+            ));
         }
         cx.notify();
     }
@@ -2056,7 +1922,11 @@ impl Workbench {
             .is_none_or(|panel| !bridge.owns_management_relay(&panel.read(cx).relay))
         {
             let panel = cx.new(|cx| {
-                let mut panel = NativeManagementPanel::new(bridge.management_relay(), self.settings_menu_locale, cx);
+                let mut panel = NativeManagementPanel::new(
+                    bridge.management_relay(),
+                    self.settings_menu_locale,
+                    cx,
+                );
                 panel.bots.bridge = Some(bridge.clone());
                 panel.prime_projects_bots(cx);
                 panel
@@ -2070,12 +1940,18 @@ impl Workbench {
                     sidebar = next;
                     cx.notify();
                 }
-            }).detach();
+            })
+            .detach();
             cx.subscribe(&panel, |view, panel, event: &BotWorktreeNavigation, cx| {
-                if view.runtime_bridge.as_ref().is_some_and(|bridge| bridge.owns_management_relay(&panel.read(cx).relay)) {
+                if view
+                    .runtime_bridge
+                    .as_ref()
+                    .is_some_and(|bridge| bridge.owns_management_relay(&panel.read(cx).relay))
+                {
                     view.switch_workspace_without_terminal(event.0.clone(), cx);
                 }
-            }).detach();
+            })
+            .detach();
             cx.subscribe(&panel, |view, _, event: &BotChatEvent, cx| {
                 view.on_bot_chat_event(event, cx);
             })

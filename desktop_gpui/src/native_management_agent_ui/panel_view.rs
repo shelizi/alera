@@ -24,163 +24,13 @@ impl NativeManagementPanel {
                 }))
                 .into_any_element();
         };
-        let record = self
-            .view
-            .get("record")
-            .cloned()
-            .or_else(|| {
-                self.sessions
-                    .iter()
-                    .find(|r| r["record"]["id"].as_str() == Some(id.as_str()))
-                    .map(|r| r["record"].clone())
-            })
-            .unwrap_or(Value::Null);
+        let record = self.chat_record(id);
         let live = &self.view["live"];
-        let phase = live["phase"].as_str().unwrap_or("loading");
+        let phase = self.phase();
         let enabled = self.fresh && !self.busy;
         let archived = record["archived"] == true;
-        let title = self.display_title(&record);
-        let mut header = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .min_h(px(30.))
-            .child(if picker {
-                self.session_picker(title, cx)
-            } else {
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(title)
-                    .into_any_element()
-            })
-            .child(
-                div()
-                    .flex_1()
-                    .flex_shrink_0()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    // A request of our own is not a lost connection.
-                    .child(self.t(if self.fresh || self.busy {
-                        phase_label(phase)
-                    } else {
-                        "Reconnecting"
-                    })),
-            );
-        if phase == "failed" {
-            let target = id.clone();
-            header = header.child(
-                localized_action(
-                    self.locale,
-                    "management-try-again",
-                    "Try Again",
-                    self.can_start(),
-                )
-                .on_click(cx.listener(move |panel, _, _, cx| {
-                    if panel.selected.as_deref() == Some(target.as_str()) && panel.can_start() {
-                        panel.request(
-                            "startSession",
-                            json!({"managementSessionId":target}),
-                            |_, _, _| {},
-                            cx,
-                        );
-                    }
-                })),
-            );
-        }
-        header = header.child(
-            icon_button(
-                "management-session-options",
-                UiIcon::More,
-                self.t("Session options"),
-                self.session_options_open,
-            )
-            .disabled(!enabled)
-            .on_click(cx.listener(|panel, _, _, cx| {
-                panel.session_options_open = !panel.session_options_open;
-                panel.quick_agent_choices = None;
-                panel.config_menu = false;
-                cx.notify();
-            })),
-        );
-        let rename = record.clone();
-        let pin = record.clone();
-        let archive = record.clone();
-        let mut toolbar = div().flex().flex_wrap().gap_1();
-        if self.session_options_open {
-            toolbar = toolbar
-                .child(
-                    localized_action(
-                        self.locale,
-                        "management-rename",
-                        "Rename",
-                        enabled && !record.is_null(),
-                    )
-                    .on_click(cx.listener(move |panel, _, _, cx| {
-                        panel.session_options_open = false;
-                        panel.rename = Some(rename.clone());
-                        let placeholder = panel.t("Session title");
-                        panel.title.update(cx, |input, cx| {
-                            input.set_placeholder(placeholder, cx);
-                            input.set_query(rename["title"].as_str().unwrap_or_default(), cx);
-                        });
-                        panel.mode = Mode::Rename;
-                        cx.notify();
-                    })),
-                )
-                .when(!self.center, |toolbar| toolbar.child(
-                    localized_action(
-                        self.locale,
-                        "management-pin",
-                        if record["pinned"] == true {
-                            "Unpin"
-                        } else {
-                            "Pin"
-                        },
-                        enabled && !record.is_null(),
-                    )
-                    .on_click(cx.listener(move |panel, _, _, cx| {
-                        panel.update_record(
-                            pin.clone(),
-                            field(&pin, "title"),
-                            pin["pinned"] != true,
-                            pin["archived"] == true,
-                            cx,
-                        )
-                    })),
-                )
-                .child(
-                    localized_action(
-                        self.locale,
-                        "management-archive",
-                        if archived { "Restore" } else { "Archive" },
-                        enabled && !phase_active(phase) && !record.is_null(),
-                    )
-                    .on_click(cx.listener(move |panel, _, _, cx| {
-                        panel.update_record(
-                            archive.clone(),
-                            field(&archive, "title"),
-                            archive["pinned"] == true,
-                            archive["archived"] != true,
-                            cx,
-                        )
-                    })),
-                ));
-            if self.view["receiptArchiveVersion"] == 1 {
-                toolbar = toolbar.child(
-                    localized_action(
-                        self.locale,
-                        "management-receipt-history",
-                        "Operation history",
-                        enabled,
-                    )
-                    .on_click(cx.listener(|panel, _, _, cx| panel.open_receipts(cx))),
-                );
-            }
-        }
         let Some(local) = self.local.get(id) else {
-            return div().child(header).child(toolbar).into_any_element();
+            return div().into_any_element();
         };
         let target = id.clone();
         let messages = gpui::list(
@@ -198,14 +48,9 @@ impl NativeManagementPanel {
             .flex()
             .flex_col()
             .gap_1()
-            .child(
-                div()
-                    .px_2()
-                    .border_b_1()
-                    .border_color(rgb(BORDER))
-                    .child(header)
-                    .child(toolbar),
-            );
+            .when(!self.center, |chat| {
+                chat.child(self.dock_header(id, &record, picker, cx))
+            });
         if self.center && record["mcpEnabled"] == false {
             chat = chat.child(div().px_3().text_xs().text_color(rgb(MUTED)).child(self.t(
                 "This chat was created without Alera tools. Start a new chat of this Bot to use them.",
@@ -272,40 +117,27 @@ impl NativeManagementPanel {
                 })),
             );
         }
-        chat.children(self.find_bar(cx)).child(
-            div()
-                .id("management-transcript")
-                // Clicking the transcript lets Find open from the keyboard.
-                .track_focus(&self.chat_focus)
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .child(messages)
-                .children(self.message_rail(id, cx))
-                .children(self.jump_button(id, cx)),
-        )
-        .child(self.composer(id, archived, cx))
-        .children(self.edit_question(cx))
-        .into_any_element()
-    }
-
-    fn session_picker(&self, title: String, cx: &mut Context<Self>) -> gpui::AnyElement {
-        div()
-            .id("management-picker")
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap_1()
-            .cursor_pointer()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-            .child(div().min_w_0().truncate().child(title))
-            .child(icon(UiIcon::ChevronDown, 14., MUTED).flex_shrink_0())
-            .on_click(cx.listener(|panel, _, _, cx| {
-                panel.mode = Mode::Sessions;
-                cx.notify();
-            }))
+        chat.children(self.find_bar(cx))
+            .child(
+                div()
+                    .id("management-transcript")
+                    // Clicking the transcript lets Find open from the keyboard.
+                    .track_focus(&self.chat_focus)
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(messages)
+                    .children(self.empty_chat(id, &record))
+                    .children(self.message_rail(id, cx))
+                    .children(self.jump_button(id, cx))
+                    .when(self.center, |transcript| {
+                        transcript.children(self.page_header(id, &record, cx))
+                    }),
+            )
+            .child(self.composer(id, archived, cx))
+            .children(self.edit_question(cx))
             .into_any_element()
     }
 }
@@ -319,17 +151,22 @@ impl Render for NativeManagementPanel {
             .min((f32::from(viewport.width) - 16.).max(1.));
         let h = (if self.expanded { 760.0_f32 } else { 520.0 })
             .min((f32::from(viewport.height) - STATUS_BAR_HEIGHT - 20.).max(1.));
+        self.half_height = if self.center {
+            viewport.height * 0.4
+        } else {
+            px(h * 0.5)
+        };
         let bots_mode = self.mode == Mode::Bots;
         let mut panel = div()
             .id("native-management-panel")
             .key_context("AleraManagementAgent")
-            .on_action(cx.listener(|panel, _: &ShowChatFind, window, cx| {
-                panel.show_find(window, cx)
-            }))
+            .on_action(
+                cx.listener(|panel, _: &ShowChatFind, window, cx| panel.show_find(window, cx)),
+            )
             .on_action(cx.listener(|panel, _: &NextChatMatch, _, cx| panel.step_find(true, cx)))
-            .on_action(cx.listener(|panel, _: &PreviousChatMatch, _, cx| {
-                panel.step_find(false, cx)
-            }))
+            .on_action(
+                cx.listener(|panel, _: &PreviousChatMatch, _, cx| panel.step_find(false, cx)),
+            )
             .on_action(cx.listener(|panel, _: &HideChatFind, _, cx| panel.hide_find(cx)))
             .map(|panel| {
                 if self.center {
@@ -351,96 +188,125 @@ impl Render for NativeManagementPanel {
             .flex_col()
             .text_sm()
             .text_color(rgb(TEXT))
-            .when(!self.center, |panel| panel.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .p_2()
-                    .border_b_1()
-                    .border_color(rgb(BORDER))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(if bots_mode { bot_text(self.locale, "Bots") } else { self.t("Management Agent") }),
-                    )
-                    .when(self.bots.bridge.is_some(), |header| header.child(
-                        native_components::compact_action(
-                            "management-bots-mode",
-                            bot_text(self.locale, if bots_mode { "Sessions" } else { "Bots" }),
-                            !self.busy && self.pending_send.is_none(),
-                        ).on_click(cx.listener(|panel, _, _, cx| {
-                            if panel.mode == Mode::Bots { panel.leave_bots_mode(cx); }
-                            else { panel.enter_bots_mode(cx); }
-                        }))
-                    ))
-                    .when(!bots_mode, |header| header.child(
-                        icon_button(
-                            "management-refresh",
-                            UiIcon::Refresh,
-                            self.t("Refresh"),
-                            false,
+            .when(!self.center, |panel| {
+                panel.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .p_2()
+                        .border_b_1()
+                        .border_color(rgb(BORDER))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .child(if bots_mode {
+                                    bot_text(self.locale, "Bots")
+                                } else {
+                                    self.t("Management Agent")
+                                }),
                         )
-                        .disabled(self.busy)
-                        .on_click(cx.listener(|panel, _, _, cx| {
-                            panel.list_due = true;
-                            panel.history_due = true;
-                            panel.last_sync_failure = None;
-                            panel.refresh(cx);
-                        })),
-                    ))
-                    .when(!bots_mode, |header| header.child(
-                        icon_button(
-                            "management-new",
-                            UiIcon::Add,
-                            self.t("New session (default Agent)"),
-                            false,
+                        .when(self.bots.bridge.is_some(), |header| {
+                            header.child(
+                                native_components::compact_action(
+                                    "management-bots-mode",
+                                    bot_text(
+                                        self.locale,
+                                        if bots_mode { "Sessions" } else { "Bots" },
+                                    ),
+                                    !self.busy && self.pending_send.is_none(),
+                                )
+                                .on_click(cx.listener(
+                                    |panel, _, _, cx| {
+                                        if panel.mode == Mode::Bots {
+                                            panel.leave_bots_mode(cx);
+                                        } else {
+                                            panel.enter_bots_mode(cx);
+                                        }
+                                    },
+                                )),
+                            )
+                        })
+                        .when(!bots_mode, |header| {
+                            header.child(
+                                icon_button(
+                                    "management-refresh",
+                                    UiIcon::Refresh,
+                                    self.t("Refresh"),
+                                    false,
+                                )
+                                .disabled(self.busy)
+                                .on_click(cx.listener(
+                                    |panel, _, _, cx| {
+                                        panel.list_due = true;
+                                        panel.history_due = true;
+                                        panel.last_sync_failure = None;
+                                        panel.refresh(cx);
+                                    },
+                                )),
+                            )
+                        })
+                        .when(!bots_mode, |header| {
+                            header.child(
+                                icon_button(
+                                    "management-new",
+                                    UiIcon::Add,
+                                    self.t("New session (default Agent)"),
+                                    false,
+                                )
+                                .disabled(self.busy)
+                                .on_click(cx.listener(|panel, _, _, cx| panel.create_quick(cx))),
+                            )
+                        })
+                        .when(!bots_mode, |header| {
+                            header.child(
+                                icon_button(
+                                    "management-settings",
+                                    UiIcon::Settings,
+                                    self.t("Settings"),
+                                    self.mode == Mode::Settings,
+                                )
+                                .disabled(self.busy)
+                                .on_click(cx.listener(
+                                    |panel, _, _, cx| panel.open_form(Mode::Settings, cx),
+                                )),
+                            )
+                        })
+                        .child(
+                            icon_button(
+                                "management-expand",
+                                if self.expanded {
+                                    UiIcon::PanelRight
+                                } else {
+                                    UiIcon::Maximize
+                                },
+                                self.t(if self.expanded {
+                                    "Compact panel"
+                                } else {
+                                    "Expand panel"
+                                }),
+                                self.expanded,
+                            )
+                            .on_click(cx.listener(
+                                |panel, _, _, cx| {
+                                    panel.expanded = !panel.expanded;
+                                    cx.notify();
+                                },
+                            )),
                         )
-                        .disabled(self.busy)
-                        .on_click(cx.listener(|panel, _, _, cx| panel.create_quick(cx))),
-                    ))
-                    .when(!bots_mode, |header| header.child(
-                        icon_button(
-                            "management-settings",
-                            UiIcon::Settings,
-                            self.t("Settings"),
-                            self.mode == Mode::Settings,
-                        )
-                        .disabled(self.busy)
-                        .on_click(
-                            cx.listener(|panel, _, _, cx| panel.open_form(Mode::Settings, cx)),
+                        .child(
+                            icon_button("management-close", UiIcon::Close, self.t("Close"), false)
+                                .on_click(cx.listener(|panel, _, _, cx| panel.toggle(cx))),
                         ),
-                    ))
-                    .child(
-                        icon_button(
-                            "management-expand",
-                            if self.expanded {
-                                UiIcon::PanelRight
-                            } else {
-                                UiIcon::Maximize
-                            },
-                            self.t(if self.expanded {
-                                "Compact panel"
-                            } else {
-                                "Expand panel"
-                            }),
-                            self.expanded,
-                        )
-                        .on_click(cx.listener(|panel, _, _, cx| {
-                            panel.expanded = !panel.expanded;
-                            cx.notify();
-                        })),
-                    )
-                    .child(
-                        icon_button("management-close", UiIcon::Close, self.t("Close"), false)
-                            .on_click(cx.listener(|panel, _, _, cx| panel.toggle(cx))),
-                    ),
-            ));
+                )
+            });
         if bots_mode {
-            return panel.child(self.render_bots_mode(w >= 680.0, cx)).into_any_element();
+            return panel
+                .child(self.render_bots_mode(w >= 680.0, cx))
+                .into_any_element();
         }
         // A chat shows its own progress; a line that comes and goes would move it.
         if self.busy && self.mode != Mode::Chat {
@@ -518,18 +384,17 @@ impl Render for NativeManagementPanel {
                 });
             }
             if let Some(local) = self.selected.as_ref().and_then(|id| self.local.get(id)) {
-                let provider = field(&self.view["record"], "provider");
-                if !provider.is_empty() {
-                    let hint = chat_template(
-                        self.locale,
-                        "Message {agent}…",
-                        "agent",
-                        provider_label(&provider),
-                    );
-                    local
-                        .draft
-                        .update(cx, |input, cx| input.set_placeholder(hint, cx));
-                }
+                let hint = if self.phase() == "cancelling" {
+                    "Queue a message to run after the stop"
+                } else if self.center {
+                    "Ask anything, @ or /"
+                } else {
+                    "Ask anything, @ to mention files, / for commands"
+                };
+                let hint = chat_text(self.locale, hint);
+                local
+                    .draft
+                    .update(cx, |input, cx| input.set_placeholder(hint, cx));
             }
             self.prepare_find(cx);
             self.sync_history_rows();

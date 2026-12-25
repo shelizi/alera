@@ -38,8 +38,7 @@ impl NativeManagementPanel {
     ) -> ProjectsBotsSnapshot {
         let owned = self.current_bots_owner();
         let ready = owned && self.bots.ready;
-        let locked =
-            !ready || self.busy || self.pending_send.is_some() || self.bots.busy;
+        let locked = !ready || self.busy || self.pending_send.is_some() || self.bots.busy;
         let query = self
             .bots
             .search
@@ -201,7 +200,9 @@ impl Workbench {
                 let (open_run, menu_run) = (run.clone(), run.clone());
                 rows = rows.child(
                     div()
-                        .id(gpui::SharedString::from(format!("projects-bot-chat-{chat}")))
+                        .id(gpui::SharedString::from(format!(
+                            "projects-bot-chat-{chat}"
+                        )))
                         .h(px(24.))
                         .ml(px(28.))
                         .px_1()
@@ -236,13 +237,7 @@ impl Workbench {
             } else {
                 "Give it a job. It remembers what matters."
             };
-            rows = rows.child(
-                div()
-                    .px_1()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child(t(hint)),
-            );
+            rows = rows.child(div().px_1().text_xs().text_color(rgb(MUTED)).child(t(hint)));
         }
         let add_label = t(if expected.is_some() {
             "New Bot"
@@ -319,37 +314,39 @@ impl Workbench {
                                     &t("More Actions"),
                                     false,
                                 )
-                                .dropdown_menu(move |mut menu, _, _| {
-                                    for (label, choice) in [
-                                        ("Sort Manually", BotSort::Manual),
-                                        ("Sort by Attention", BotSort::Attention),
-                                        ("Sort by Name", BotSort::Name),
-                                    ] {
-                                        let run = more_run.clone();
-                                        menu = menu.item(
-                                            PopupMenuItem::new(bot_text(locale, label))
-                                                .checked(choice == sort)
-                                                .on_click(move |_, _, cx| {
-                                                    run(BotCommand::Sort(choice), cx)
-                                                }),
-                                        );
-                                    }
-                                    let archived = if show_archived {
-                                        "Hide Archived"
-                                    } else {
-                                        "Show Archived"
-                                    };
-                                    fill_bot_menu(
-                                        menu,
-                                        locale,
-                                        &[
-                                            None,
-                                            Some((archived, BotCommand::ToggleArchived)),
-                                            Some(("Refresh Bots", BotCommand::Refresh)),
-                                        ],
-                                        more_run.clone(),
-                                    )
-                                }),
+                                .dropdown_menu(
+                                    move |mut menu, _, _| {
+                                        for (label, choice) in [
+                                            ("Sort Manually", BotSort::Manual),
+                                            ("Sort by Attention", BotSort::Attention),
+                                            ("Sort by Name", BotSort::Name),
+                                        ] {
+                                            let run = more_run.clone();
+                                            menu = menu.item(
+                                                PopupMenuItem::new(bot_text(locale, label))
+                                                    .checked(choice == sort)
+                                                    .on_click(move |_, _, cx| {
+                                                        run(BotCommand::Sort(choice), cx)
+                                                    }),
+                                            );
+                                        }
+                                        let archived = if show_archived {
+                                            "Hide Archived"
+                                        } else {
+                                            "Show Archived"
+                                        };
+                                        fill_bot_menu(
+                                            menu,
+                                            locale,
+                                            &[
+                                                None,
+                                                Some((archived, BotCommand::ToggleArchived)),
+                                                Some(("Refresh Bots", BotCommand::Refresh)),
+                                            ],
+                                            more_run.clone(),
+                                        )
+                                    },
+                                ),
                             )
                     })
                     .child(

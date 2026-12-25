@@ -1,6 +1,6 @@
 //! Render management transcript Markdown without changing its parsed content.
 
-use super::*;
+use super::{transcript_view::TEXT_SIZE, *};
 
 fn markdown_inline(value: &MarkdownInline) -> gpui::StyledText {
     gpui::StyledText::new(value.text.clone()).with_highlights(value.spans.iter().map(
@@ -34,14 +34,23 @@ pub(super) fn markdown_blocks(
     prefix: &str,
     cx: &mut Context<NativeManagementPanel>,
 ) -> gpui::AnyElement {
-    let mut body = div().flex().flex_col().min_w_0().gap_2();
+    let mut body = div().flex().flex_col().min_w_0().gap(px(10.));
     for (i, block) in blocks.iter().enumerate() {
         let key = format!("{prefix}-{i}");
         let element = match block {
             MarkdownBlock::Text { inline, heading } => div()
                 .min_w_0()
-                .text_sm()
-                .when(*heading, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+                .when(*heading > 0, |d| {
+                    let scale = match heading {
+                        1 => 1.286,
+                        2 => 1.143,
+                        3 => 1.071,
+                        _ => 1.,
+                    };
+                    d.font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_size(px(TEXT_SIZE * scale))
+                        .line_height(gpui::relative(1.4))
+                })
                 .child(markdown_inline(inline))
                 .into_any_element(),
             MarkdownBlock::Code {
@@ -50,25 +59,31 @@ pub(super) fn markdown_blocks(
                 spans,
             } => {
                 let copy = text.clone();
+                // The frame ends with the last line; copying keeps the exact text.
+                let shown = text.trim_end_matches(['\r', '\n']);
                 let palette = alera_gpui_desktop::editor_syntax_theme::palette_for_name(
                     management_markdown::CODE_THEME,
                 );
-                let code =
-                    gpui::StyledText::new(text.clone()).with_highlights(spans.iter().map(|span| {
-                        (
-                            span.range.clone(),
-                            gpui::HighlightStyle {
-                                color: Some(rgb(span.rgb).into()),
-                                background_color: span.bg.map(|bg| rgb(bg).into()),
-                                font_weight: span.bold.then_some(gpui::FontWeight::SEMIBOLD),
-                                font_style: span.italic.then_some(gpui::FontStyle::Italic),
-                                ..Default::default()
-                            },
-                        )
-                    }));
+                let code = gpui::StyledText::new(shown.to_owned()).with_highlights(
+                    spans
+                        .iter()
+                        .filter(|span| span.range.start < shown.len())
+                        .map(|span| {
+                            (
+                                span.range.start..span.range.end.min(shown.len()),
+                                gpui::HighlightStyle {
+                                    color: Some(rgb(span.rgb).into()),
+                                    font_weight: span.bold.then_some(gpui::FontWeight::SEMIBOLD),
+                                    font_style: span.italic.then_some(gpui::FontStyle::Italic),
+                                    ..Default::default()
+                                },
+                            )
+                        }),
+                );
                 div()
                     .min_w_0()
-                    .rounded_md()
+                    .rounded(px(10.))
+                    .overflow_hidden()
                     .border_1()
                     .border_color(rgb(BORDER))
                     .bg(rgb(ELEVATED))
@@ -78,7 +93,9 @@ pub(super) fn markdown_blocks(
                         div()
                             .flex()
                             .items_center()
-                            .p_1()
+                            .pl_2()
+                            .pr_1()
+                            .py_1()
                             .gap_1()
                             .child(
                                 div()
@@ -114,8 +131,8 @@ pub(super) fn markdown_blocks(
                             .id(gpui::SharedString::from(format!("{key}-code-scroll")))
                             .min_w_0()
                             .overflow_x_scroll()
-                            .p_2()
-                            .bg(rgb(palette.background))
+                            .px_2()
+                            .pb_2()
                             .text_color(rgb(palette.foreground))
                             .child(
                                 div()
@@ -130,7 +147,7 @@ pub(super) fn markdown_blocks(
             MarkdownBlock::Quote(children) => div()
                 .border_l_2()
                 .border_color(rgb(BORDER_ACTIVE))
-                .pl_2()
+                .pl_3()
                 .child(markdown_blocks(locale, children, &key, cx))
                 .into_any_element(),
             MarkdownBlock::List { start, items } => {

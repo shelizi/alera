@@ -1,7 +1,8 @@
-//! What the Agent of the selected chat is doing, and for how long.
+//! What the Agent of the selected chat is doing.
 use super::{
     chat_sending::{turn_active, ChatState, SendStage},
-    transcript_rows::tool_unfinished,
+    tool_sentences::tool_unfinished,
+    transcript_rows::live_thoughts,
     *,
 };
 
@@ -10,7 +11,8 @@ pub(super) struct Activity {
     pub label: String,
     /// A person has to act, so nothing appears to move.
     pub waiting: bool,
-    pub elapsed_ms: Option<u64>,
+    /// Thoughts at the end of the transcript, which this line stands for.
+    pub thoughts: std::ops::Range<usize>,
 }
 
 impl NativeManagementPanel {
@@ -77,12 +79,11 @@ impl NativeManagementPanel {
         let mut activity = Activity {
             label: String::new(),
             waiting: false,
-            elapsed_ms: None,
+            thoughts: live_thoughts(&self.messages)..self.messages.len(),
         };
         let source = match phase {
             "cancelling" | "stopping" => "Stopping…",
             "running" | "queued" => {
-                activity.elapsed_ms = self.turn_elapsed_ms();
                 let asks = live["permissions"]
                     .as_array()
                     .is_some_and(|rows| rows.iter().any(|row| row["submitted"] != true))
@@ -99,6 +100,8 @@ impl NativeManagementPanel {
                 {
                     activity.label = running.text.clone();
                     return Some(activity);
+                } else if !activity.thoughts.is_empty() {
+                    "Thinking"
                 } else {
                     "Working…"
                 }

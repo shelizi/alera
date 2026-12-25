@@ -36,9 +36,15 @@ impl NativeManagementPanel {
             let owner = cx.entity().downgrade();
             let revision = r["revision"].clone();
             let archived = r["archived"] == true;
-            let enabled = self.fresh && !self.busy
-                && (archived || matches!(l["phase"].as_str(), Some("stopped" | "failed" | "ready")));
-            let archive_label = self.t(if archived { "Restore archived session" } else { "Archive" });
+            let enabled = self.fresh
+                && !self.busy
+                && (archived
+                    || matches!(l["phase"].as_str(), Some("stopped" | "failed" | "ready")));
+            let archive_label = self.t(if archived {
+                "Restore archived session"
+            } else {
+                "Archive"
+            });
             rows = rows.child(
                 div()
                     .id(gpui::SharedString::from(format!("management-row-{id}")))
@@ -83,19 +89,46 @@ impl NativeManagementPanel {
                         let owner = owner.clone();
                         let menu_id = menu_id.clone();
                         let revision = revision.clone();
-                        menu.item(PopupMenuItem::new(archive_label.clone())
-                            .disabled(!enabled)
-                            .on_click(move |_, _, cx| {
-                                let _ = owner.update(cx, |panel, cx| {
-                                    if !panel.fresh || panel.busy { return; }
-                                    let Some(row) = panel.sessions.iter().find(|row| row["record"]["id"] == menu_id) else { return; };
-                                    let record = &row["record"];
-                                    if record["revision"] != revision || (record["archived"] == true) != archived { return; }
-                                    if !archived && !matches!(row["live"]["phase"].as_str(), Some("stopped" | "failed" | "ready")) { return; }
-                                    let record = record.clone();
-                                    panel.update_record(record.clone(), field(&record, "title"), record["pinned"] == true, !archived, cx);
-                                });
-                            }))
+                        menu.item(
+                            PopupMenuItem::new(archive_label.clone())
+                                .disabled(!enabled)
+                                .on_click(move |_, _, cx| {
+                                    let _ = owner.update(cx, |panel, cx| {
+                                        if !panel.fresh || panel.busy {
+                                            return;
+                                        }
+                                        let Some(row) = panel
+                                            .sessions
+                                            .iter()
+                                            .find(|row| row["record"]["id"] == menu_id)
+                                        else {
+                                            return;
+                                        };
+                                        let record = &row["record"];
+                                        if record["revision"] != revision
+                                            || (record["archived"] == true) != archived
+                                        {
+                                            return;
+                                        }
+                                        if !archived
+                                            && !matches!(
+                                                row["live"]["phase"].as_str(),
+                                                Some("stopped" | "failed" | "ready")
+                                            )
+                                        {
+                                            return;
+                                        }
+                                        let record = record.clone();
+                                        panel.update_record(
+                                            record.clone(),
+                                            field(&record, "title"),
+                                            record["pinned"] == true,
+                                            !archived,
+                                            cx,
+                                        );
+                                    });
+                                }),
+                        )
                     }),
             );
         }

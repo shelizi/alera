@@ -80,7 +80,10 @@ fn upload(
     picture: &gpui::Image,
 ) -> std::io::Result<ManagementAttachment> {
     let converted = (picture.format == gpui::ImageFormat::Bmp)
-        .then(|| crate::pasted_picture::as_png(picture).ok_or_else(|| std::io::Error::other("Unreadable picture")))
+        .then(|| {
+            crate::pasted_picture::as_png(picture)
+                .ok_or_else(|| std::io::Error::other("Unreadable picture"))
+        })
         .transpose()?;
     let bytes = converted.as_deref().unwrap_or(&picture.bytes);
     if bytes.is_empty() || bytes.len() > MAX_UPLOAD {

@@ -2,16 +2,18 @@
 use super::{
     markdown_view::markdown_blocks,
     prompt_queue::Prompt,
-    transcript_rows::{duration_text, RowKind},
+    transcript_line::{opened, TranscriptLine},
+    transcript_rows::{turn_label, RowKind, TranscriptRow, TurnState},
     *,
 };
 
 /// Reading width of the transcript and of the composer below it.
 const COLUMN_WIDTH: f32 = 736.;
-const LINE_HEIGHT: f32 = 26.;
+pub(super) const TEXT_SIZE: f32 = 13.;
+pub(super) const TEXT_LINE: f32 = 20.;
 /// A prompt beyond either bound starts folded.
-const FOLD_CHARS: usize = 1200;
-const FOLD_LINES: usize = 12;
+const FOLD_CHARS: usize = 600;
+const FOLD_LINES: usize = 8;
 
 /// Centers `content` and keeps it readable on a wide page.
 pub(super) fn column(content: impl IntoElement) -> gpui::Div {
@@ -20,6 +22,8 @@ pub(super) fn column(content: impl IntoElement) -> gpui::Div {
             .w_full()
             .min_w_0()
             .max_w(px(COLUMN_WIDTH))
+            .text_size(px(TEXT_SIZE))
+            .line_height(px(TEXT_LINE))
             .child(content),
     )
 }
@@ -36,41 +40,6 @@ fn folded_prompt(text: &str) -> Option<&str> {
         (a, b) => a.or(b)?,
     };
     Some(&text[..end])
-}
-
-/// One quiet line that may open to details.
-pub(super) fn line(
-    id: String,
-    label: String,
-    notes: Vec<(String, u32)>,
-    open: Option<bool>,
-) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(gpui::SharedString::from(id))
-        .w_full()
-        .min_h(px(LINE_HEIGHT))
-        .flex()
-        .items_center()
-        .gap_1()
-        .text_color(rgb(MUTED))
-        .child(div().min_w_0().truncate().child(label))
-        .children(notes.into_iter().map(|(note, color)| {
-            div()
-                .flex_shrink_0()
-                .text_xs()
-                .text_color(rgb(color))
-                .child(note)
-        }))
-        .when_some(open, |line, open| {
-            let chevron = if open {
-                UiIcon::ChevronDown
-            } else {
-                UiIcon::ChevronRight
-            };
-            line.cursor_pointer()
-                .hover(|style| style.text_color(rgb(TEXT)))
-                .child(icon(chevron, 14., MUTED).flex_shrink_0())
-        })
 }
 
 impl NativeManagementPanel {
@@ -105,36 +74,20 @@ impl NativeManagementPanel {
             return div().into_any_element();
         }
         let messages = &self.messages[row.range.clone()];
-        let mut spaced = true;
         let content = match row.kind {
-            RowKind::Turn { elapsed_ms, open } => self.turn_line(
-                id,
-                &row.key,
+            RowKind::Turn {
+                state,
                 elapsed_ms,
-                (!messages.is_empty()).then_some(open),
-                cx,
-            ),
-            RowKind::Tools => {
-                let live = row.range.end == self.messages.len() && self.turn_live();
-                return self
-                    .marked(column(self.tool_run(id, messages, live, cx)), messages)
-                    .pb_2()
-                    .into_any_element();
-            }
-            RowKind::Thought => {
-                let live = row.range.end == self.messages.len() && self.turn_live();
-                return self
-                    .marked(column(self.thought(messages, local, live, cx)), messages)
-                    .pb_2()
-                    .into_any_element();
-            }
+                open,
+            } => self.turn_bar(id, &row.key, state, elapsed_ms, open, cx),
+            RowKind::Tools => self.tool_run(id, messages, row.live, cx),
+            RowKind::Thought => self.thought(messages, local, cx).into_any_element(),
+            RowKind::Changes => self.changes_card(local, &row.key, messages, cx),
             RowKind::Message => {
                 let message = &messages[0];
-                // The slot for Copy is already a gap.
-                spaced = message.kind == "Status";
                 match message.kind {
                     "You" => self.prompt_bubble(id, message, cx),
-                    "Agent" => self.answer(id, message, cx),
+                    "Agent" => self.answer(id, message, row, index, cx),
                     _ => div()
                         .text_xs()
                         .text_color(rgb(MUTED))
@@ -143,8 +96,9 @@ impl NativeManagementPanel {
                 }
             }
         };
-        self.marked(column(content), messages)
-            .map(|row| if spaced { row.pb_4() } else { row.pb_1() })
+        let shows = !matches!(row.kind, RowKind::Turn { .. } | RowKind::Changes);
+        self.marked(column(content), if shows { messages } else { &[] })
+            .pb(px(row.gap))
             .into_any_element()
     }
 
@@ -157,55 +111,54 @@ impl NativeManagementPanel {
         })
     }
 
-    fn thought(
+    pub(super) fn thought(
         &self,
         thoughts: &[ManagementMessage],
         local: &LocalSession,
-        live: bool,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let key = thoughts[0].key.clone();
         let open = local.chat.open_thoughts.contains(&key);
-        let label = chat_text(self.locale, if live { "Thinking" } else { "Thought" });
-        let target = key.clone();
-        let row = line(
-            format!("management-thought-{key}"),
-            label,
-            Vec::new(),
-            Some(open),
-        )
-        .on_click(cx.listener(move |panel, _, _, cx| {
-            let id = panel.selected.clone();
-            if let Some(local) = id.and_then(|id| panel.local.get_mut(&id)) {
-                if !local.chat.open_thoughts.remove(&target) {
-                    local.chat.open_thoughts.insert(target.clone());
-                }
-                local.history_list.pause_following_tail();
-            }
-            panel.sync_markdown(cx);
-            cx.notify();
-        }));
+        let row = TranscriptLine {
+            id: format!("management-thought-{key}"),
+            icon: Some((UiIcon::Thought, MUTED)),
+            label: chat_text(self.locale, "Thought"),
+            open: Some(open),
+            ..Default::default()
+        }
+        .render()
+        .on_click(cx.listener(move |panel, _, _, cx| panel.toggle_thought(&key, cx)));
         div()
             .w_full()
             .min_w_0()
             .flex()
             .flex_col()
+            .items_start()
             .child(row)
-            .when(open, |body| {
-                body.child(
-                    div().pl_4().text_sm().text_color(rgb(MUTED)).children(
-                        thoughts
-                            .iter()
-                            .map(|thought| match self.markdown.get(&thought.text) {
-                                Some((blocks, _)) => {
-                                    markdown_blocks(self.locale, blocks, &thought.key, cx)
-                                }
-                                None => div().child(thought.text.clone()).into_any_element(),
-                            })
-                            .collect::<Vec<_>>(),
-                    ),
-                )
+            .when(open, |body| body.child(self.thought_text(thoughts, cx)))
+    }
+
+    fn toggle_thought(&mut self, key: &str, cx: &mut Context<Self>) {
+        let id = self.selected.clone();
+        if let Some(local) = id.and_then(|id| self.local.get_mut(&id)) {
+            if !local.chat.open_thoughts.remove(key) {
+                local.chat.open_thoughts.insert(key.to_owned());
+            }
+            local.history_list.pause_following_tail();
+        }
+        self.sync_markdown(cx);
+        cx.notify();
+    }
+
+    fn thought_text(&self, thoughts: &[ManagementMessage], cx: &mut Context<Self>) -> gpui::Div {
+        let texts = thoughts
+            .iter()
+            .map(|thought| match self.markdown.get(&thought.text) {
+                Some((blocks, _)) => markdown_blocks(self.locale, blocks, &thought.key, cx),
+                None => div().child(thought.text.clone()).into_any_element(),
             })
+            .collect::<Vec<_>>();
+        opened(texts).w_full().py_1().gap_2().text_color(rgb(MUTED))
     }
 
     fn history_header(&self, id: &str, cx: &mut Context<Self>) -> gpui::Div {
@@ -216,8 +169,8 @@ impl NativeManagementPanel {
             .flex_col()
             .items_center()
             .gap_1()
-            .pt_1()
-            .pb_3()
+            // A Bot page floats its name over the top.
+            .pt(px(if self.center { 48. } else { 40. }))
             .when(
                 cache.is_some_and(|c| c.has_older && !c.local_limit),
                 |header| {
@@ -248,13 +201,10 @@ impl NativeManagementPanel {
         div()
             .min_w_0()
             .max_w(gpui::relative(0.8))
-            .px_3()
-            .py_2()
-            .rounded_xl()
-            .border_1()
-            .border_color(rgb(BORDER_ACTIVE))
+            .px(px(14.))
+            .py(px(10.))
+            .rounded(px(14.))
             .bg(rgb(ELEVATED))
-            .text_sm()
     }
 
     fn prompt_bubble(
@@ -283,20 +233,19 @@ impl NativeManagementPanel {
             });
         if folded.is_some() {
             let (chat, target) = (id.to_owned(), message.key.clone());
+            let label = if full {
+                "Show Less"
+            } else {
+                "Show Full Message"
+            };
             bubble = bubble.child(
-                div().flex().justify_end().child(
-                    action(
-                        gpui::SharedString::from(format!("{key}-fold")),
-                        chat_text(
-                            self.locale,
-                            if full {
-                                "Show Less"
-                            } else {
-                                "Show Full Message"
-                            },
-                        ),
-                        true,
-                    )
+                div()
+                    .id(gpui::SharedString::from(format!("{key}-fold")))
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .cursor_pointer()
+                    .hover(|style| style.text_color(rgb(TEXT)))
+                    .child(chat_text(self.locale, label))
                     .on_click(cx.listener(move |panel, _, _, cx| {
                         if let Some(local) = panel.local.get_mut(&chat) {
                             if !local.chat.full_prompts.remove(&target) {
@@ -309,7 +258,6 @@ impl NativeManagementPanel {
                         }
                         cx.notify();
                     })),
-                ),
             );
         }
         div()
@@ -319,14 +267,17 @@ impl NativeManagementPanel {
             .flex_col()
             .items_end()
             .child(bubble)
-            .child(self.message_actions(&key, message, false, cx))
+            .child(self.message_actions(&key, message, None, cx))
             .into_any_element()
     }
 
+    /// `index` is the place of the row in the list.
     fn answer(
         &self,
         id: &str,
         message: &ManagementMessage,
+        row: &TranscriptRow,
+        index: usize,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let key = format!("management-message-{id}-{}", message.key);
@@ -336,17 +287,8 @@ impl NativeManagementPanel {
         };
         let body = match blocks {
             Some(blocks) => markdown_blocks(self.locale, blocks, &key, cx),
-            None => div()
-                .text_sm()
-                .child(message.text.clone())
-                .into_any_element(),
+            None => div().child(message.text.clone()).into_any_element(),
         };
-        let newest = self
-            .messages
-            .iter()
-            .rev()
-            .find(|message| message.kind == "Agent")
-            .is_some_and(|last| last.key == message.key);
         div()
             .group(gpui::SharedString::from(key.clone()))
             .w_full()
@@ -354,33 +296,39 @@ impl NativeManagementPanel {
             .flex()
             .flex_col()
             .child(body)
-            .child(self.message_actions(&key, message, newest && !self.turn_live(), cx))
+            .when(row.ends_answer, |answer| {
+                answer.child(self.message_actions(&key, message, Some(index), cx))
+            })
             .into_any_element()
     }
 
-    fn turn_line(
+    fn turn_bar(
         &self,
         id: &str,
         key: &str,
+        state: TurnState,
         elapsed_ms: Option<u64>,
         open: Option<bool>,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let label = match elapsed_ms {
-            Some(ms) => chat_template(
-                self.locale,
-                "Worked for {duration}",
-                "duration",
-                &duration_text(ms),
-            ),
-            None => chat_text(self.locale, "Show work"),
+        let elapsed = match state {
+            // Moves with the polls of the turn.
+            TurnState::Running => self.turn_elapsed_ms(),
+            _ => elapsed_ms,
         };
-        let row = line(format!("management-{key}"), label, Vec::new(), open);
+        let row = TranscriptLine {
+            id: format!("management-{key}"),
+            label: turn_label(self.locale, state, elapsed),
+            open,
+            ..Default::default()
+        }
+        .render();
+        let wrap = |row| div().w_full().flex().child(row).into_any_element();
         if open.is_none() {
-            return row.into_any_element();
+            return wrap(row);
         }
         let (chat, key) = (id.to_owned(), key.to_owned());
-        row.on_click(cx.listener(move |panel, _, _, cx| {
+        wrap(row.on_click(cx.listener(move |panel, _, _, cx| {
             if let Some(local) = panel.local.get_mut(&chat) {
                 if !local.chat.open_turns.remove(&key) {
                     local.chat.open_turns.insert(key.clone());
@@ -390,8 +338,7 @@ impl NativeManagementPanel {
                 local.history_revision = None;
             }
             cx.notify();
-        }))
-        .into_any_element()
+        })))
     }
 
     /// The message that just left the composer.
@@ -424,40 +371,49 @@ impl NativeManagementPanel {
             )
     }
 
-    /// Moves with the polls of a running turn, so it needs no animation frames.
-    pub(super) fn activity_line(&self) -> Option<gpui::Div> {
+    /// What the Agent does right now. It moves with the polls of a running
+    /// turn, so it needs no animation frames.
+    pub(super) fn activity_line(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let activity = self.activity()?;
-        let step = self
-            .turn_elapsed_ms()
-            .map_or_else(|| self.pulse.elapsed().as_millis() as u64, |ms| ms)
-            / 350
-            % 3;
-        let dots = (0..3).map(|dot| {
-            div().size(px(5.)).rounded_full().bg(rgb(TEXT)).opacity(
-                if activity.waiting || dot == step {
-                    1.
-                } else {
-                    0.3
-                },
-            )
+        let step = self.pulse.elapsed().as_millis() as u64 / 175;
+        let sign = if activity.waiting {
+            icon(UiIcon::ShieldQuestion, 14., MUTED).flex_shrink_0()
+        } else {
+            crate::native_ui_icons::stepped_spinner(14., step, MUTED)
+        };
+        let thoughts = &self.messages[activity.thoughts.clone()];
+        let key = thoughts.first().map(|thought| thought.key.clone());
+        let open = key.as_ref().map(|key| {
+            self.selected_chat()
+                .is_some_and(|chat| chat.open_thoughts.contains(key))
+        });
+        let line = TranscriptLine {
+            id: "management-activity".into(),
+            label: activity.label,
+            open,
+            ..Default::default()
+        }
+        .render()
+        .when_some(key, |line, key| {
+            line.on_click(cx.listener(move |panel, _, _, cx| panel.toggle_thought(&key, cx)))
         });
         Some(
             div()
                 .w_full()
-                .min_h(px(LINE_HEIGHT))
+                .min_w_0()
                 .flex()
-                .items_center()
-                .gap_2()
-                .child(div().flex().flex_shrink_0().gap_1().children(dots))
-                .child(div().min_w_0().truncate().child(activity.label))
-                .when_some(activity.elapsed_ms, |line, ms| {
-                    line.child(
-                        div()
-                            .flex_shrink_0()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .child(duration_text(ms)),
-                    )
+                .flex_col()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .min_w_0()
+                        .child(sign)
+                        .child(line),
+                )
+                .when(open == Some(true), |body| {
+                    body.child(self.thought_text(thoughts, cx))
                 }),
         )
     }
@@ -470,6 +426,7 @@ fn management_bot_chat_folds_long_prompts_at_a_character() {
     assert_eq!(folded_prompt(&"字".repeat(FOLD_CHARS)), None);
     let long = "字".repeat(FOLD_CHARS + 1);
     assert_eq!(folded_prompt(&long).unwrap().chars().count(), FOLD_CHARS);
-    let lines = "line\n".repeat(FOLD_LINES + 3);
+    let lines = "line\n".repeat(FOLD_LINES);
     assert_eq!(folded_prompt(&lines).unwrap().lines().count(), FOLD_LINES);
+    assert_eq!(folded_prompt(lines.trim_end()), None);
 }

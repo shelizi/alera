@@ -1,24 +1,26 @@
 //! Bots in the existing management dock. Each owns its chats; the Host owns execution.
 use super::*;
+use alera_gpui_desktop::management_bot_schedules::BotSchedule;
 use alera_gpui_desktop::management_bots::{
     exact_bot_workspace, list_bots, BotEdit, BotPresence, BotProfile, BotSession, BotSort,
 };
-use alera_gpui_desktop::management_bot_schedules::BotSchedule;
 use alera_gpui_desktop::management_runtime_bridge::ManagementRelay;
 
 pub(super) struct BotWorktreeNavigation(pub(super) PathBuf);
 impl gpui::EventEmitter<BotWorktreeNavigation> for NativeManagementPanel {}
-use alera_gpui_desktop::visual_tokens::{ACCENT, AGENT_BLOCKED, AGENT_DONE, AGENT_WAITING, AGENT_WORKING};
+use alera_gpui_desktop::visual_tokens::{
+    ACCENT, AGENT_BLOCKED, AGENT_DONE, AGENT_WAITING, AGENT_WORKING,
+};
 #[path = "bots_actions.rs"]
 mod actions;
-#[path = "bots_index.rs"]
-mod index;
-#[path = "bots_profile.rs"]
-mod profile;
-#[path = "bots_menu.rs"]
-mod menu;
 #[path = "bots_agent_change.rs"]
 mod agent_change;
+#[path = "bots_index.rs"]
+mod index;
+#[path = "bots_menu.rs"]
+mod menu;
+#[path = "bots_profile.rs"]
+mod profile;
 #[path = "bots_schedule_editor.rs"]
 mod schedule_editor;
 #[path = "bots_schedules.rs"]
@@ -105,39 +107,43 @@ const BOT_TEMPLATES: [(&str, &str, &str); 6] = [
     ("search", "Research Assistant", "Look into the questions I ask, compare options and answer with a short recommendation and its sources."),
 ];
 
-fn bot_picture(avatar: Option<&str>, presence: BotPresence) -> gpui::Div {
+/// The picture alone, for places that do not show what the Bot does.
+pub(super) fn bot_avatar(avatar: Option<&str>, size: f32) -> gpui::Div {
     let (_, glyph, color) = BOT_PICTURES
         .iter()
         .find(|(id, ..)| Some(*id) == avatar)
         .unwrap_or(&BOT_PICTURES[0]);
+    div()
+        .relative()
+        .flex_shrink_0()
+        .size(px(size))
+        .rounded(px(size * 0.3))
+        .bg(gpui::rgba((color << 8) | 0x29))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(icon(*glyph, size * 0.65, *color))
+}
+
+fn bot_picture(avatar: Option<&str>, presence: BotPresence) -> gpui::Div {
     let dot = match presence {
         BotPresence::NeedsYou => Some(AGENT_WAITING),
         BotPresence::Working => Some(AGENT_DONE),
         BotPresence::Idle => None,
     };
-    div()
-        .relative()
-        .flex_shrink_0()
-        .size(px(20.))
-        .rounded_md()
-        .bg(gpui::rgba((color << 8) | 0x29))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(icon(*glyph, 13., *color))
-        .when_some(dot, |picture, dot| {
-            picture.child(
-                div()
-                    .absolute()
-                    .right(px(-2.))
-                    .bottom(px(-2.))
-                    .size(px(8.))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(rgb(TOOLBAR))
-                    .bg(rgb(dot)),
-            )
-        })
+    bot_avatar(avatar, 20.).when_some(dot, |picture, dot| {
+        picture.child(
+            div()
+                .absolute()
+                .right(px(-2.))
+                .bottom(px(-2.))
+                .size(px(8.))
+                .rounded_full()
+                .border_1()
+                .border_color(rgb(TOOLBAR))
+                .bg(rgb(dot)),
+        )
+    })
 }
 
 fn presence_label(presence: BotPresence) -> Option<&'static str> {
@@ -280,27 +286,25 @@ impl NativeManagementPanel {
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(t(title)),
             )
-            .when_some(name, |card, name| {
-                card.child(div().child(name))
-            })
+            .when_some(name, |card, name| card.child(div().child(name)))
             .child(div().text_xs().text_color(rgb(MUTED)).child(t(text)))
             .child(
                 div()
                     .flex()
                     .gap_1()
                     .child(
-                        bot_button("bots-answer-yes", t(yes), locked).on_click(
-                            cx.listener(move |view, _, _, cx| {
+                        bot_button("bots-answer-yes", t(yes), locked).on_click(cx.listener(
+                            move |view, _, _, cx| {
                                 view.answer_bot_question(accept.clone(), true, cx)
-                            }),
-                        ),
+                            },
+                        )),
                     )
                     .child(
-                        bot_button("bots-answer-no", t(no), self.bots.busy).on_click(
-                            cx.listener(move |view, _, _, cx| {
+                        bot_button("bots-answer-no", t(no), self.bots.busy).on_click(cx.listener(
+                            move |view, _, _, cx| {
                                 view.answer_bot_question(decline.clone(), false, cx)
-                            }),
-                        ),
+                            },
+                        )),
                     ),
             )
     }
@@ -314,9 +318,8 @@ impl NativeManagementPanel {
         let t = |source| bot_text(self.locale, source);
         let caption = |text| div().text_xs().text_color(rgb(MUTED)).child(t(text));
         let name = editor.name.read(cx).query().trim().encode_utf16().count();
-        let invalid = name == 0
-            || name > 80
-            || editor.purpose.read(cx).query().encode_utf16().count() > 500;
+        let invalid =
+            name == 0 || name > 80 || editor.purpose.read(cx).query().encode_utf16().count() > 500;
         let mut pictures = div().flex().flex_wrap().gap_1();
         for (id, ..) in BOT_PICTURES {
             pictures = pictures.child(
@@ -356,9 +359,9 @@ impl NativeManagementPanel {
         }
         let agent_hint = match &editor.agents {
             None => Some("Checking available Agents…"),
-            Some(agents) if agents.is_empty() => Some(
-                "No Agent is ready to use. Install and sign in to one first.",
-            ),
+            Some(agents) if agents.is_empty() => {
+                Some("No Agent is ready to use. Install and sign in to one first.")
+            }
             Some(_) => None,
         };
         let creating = editor.id.is_none();
@@ -466,9 +469,9 @@ impl NativeManagementPanel {
                                 format!("{} / {}", project.name, row.name),
                                 false,
                             )
-                            .on_click(cx.listener(
-                                move |view, _, _, cx| view.edit_bot(edit.clone(), cx),
-                            )),
+                            .on_click(
+                                cx.listener(move |view, _, _, cx| view.edit_bot(edit.clone(), cx)),
+                            ),
                         )
                         .child(
                             div()

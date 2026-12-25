@@ -407,7 +407,7 @@ fn native_management_transcript_hidden_window() {
                                 collapsed_height = b.size.height;
                                 require(p.markdown.get(CODE).is_some_and(|(_, complete)| *complete), "code grammar work did not finish before group measurement")?;
                                 measurements = local.history_remeasure_calls;
-                                return Ok(Some(point(b.left() + b.size.width / 2., b.top() + px(14.))));
+                                return Ok(Some(point(b.left() + px(60.), b.top() + px(12.))));
                             }
                             5 => {
                                 require(local.expanded_tool_groups.contains(&key(GROUP_START)), "actual click did not expand group")?;
@@ -426,7 +426,7 @@ fn native_management_transcript_hidden_window() {
                                 require(b.size.width > px(100.) && b.size.width < px(360.), "narrow layout did not resize transcript")?;
                                 require(local.history_remeasure_calls == measurements + 1, "locale change must invalidate one contiguous range")?;
                                 measurements = local.history_remeasure_calls;
-                                return Ok(Some(point(b.left() + b.size.width / 2., b.top() + px(14.))));
+                                return Ok(Some(point(b.left() + px(60.), b.top() + px(12.))));
                             }
                             7 => {
                                 require(!local.expanded_tool_groups.contains(&key(GROUP_START)), "actual narrow group click did not collapse")?;

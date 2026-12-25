@@ -117,8 +117,13 @@ fn check_step(
             check(
                 panel
                     .activity()
-                    .is_some_and(|a| a.label == "make rust-test" && a.elapsed_ms.is_some()),
+                    .is_some_and(|activity| activity.label == "make rust-test"),
                 "activity does not name the running tool",
+            );
+            check(
+                row(panel, "live:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb:7").is_some()
+                    && panel.turn_elapsed_ms().is_some(),
+                "the running turn has no clock",
             );
             draft.update(cx, |input, cx| {
                 input.set_query("Also update the notes", cx);
@@ -211,6 +216,15 @@ fn check_step(
             });
         }
         7 => {
+            check(
+                row(
+                    page.read(cx),
+                    "turn:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb:12",
+                )
+                .is_some()
+                    && row(page.read(cx), ":9").is_none(),
+                "the stopped turn did not fold",
+            );
             page.update(cx, |page, cx| {
                 check(
                     page.jump_button(CHAT, cx).is_none(),

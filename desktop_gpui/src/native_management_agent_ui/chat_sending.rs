@@ -43,6 +43,8 @@ pub(super) struct ChatState {
     pub recall: PromptRecall,
     pub reveal: TextReveal,
     pub rows: Vec<TranscriptRow>,
+    /// Whether `rows` were made for a running turn.
+    pub rows_live: bool,
     pub open_turns: HashSet<String>,
     pub full_prompts: HashSet<String>,
     pub open_thoughts: HashSet<String>,
@@ -50,7 +52,14 @@ pub(super) struct ChatState {
     pub prompt_rows: Vec<(usize, String)>,
     pub files: DraftFiles,
     pub details: ToolDetails,
+    /// Opened files of the change cards, with the calls that touched them.
+    pub open_changes: HashMap<String, Vec<String>>,
+    /// Cards that show more than their first files.
+    pub all_changes: HashSet<String>,
     pub tasks_open: bool,
+    pub queue_folded: bool,
+    /// Permission requests whose whole review is shown.
+    pub open_reviews: HashSet<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

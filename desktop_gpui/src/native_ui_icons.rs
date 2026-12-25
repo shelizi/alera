@@ -107,6 +107,12 @@ pub enum UiIcon {
     Reset,
     Worktree,
     Star,
+    Tool,
+    Globe,
+    Shield,
+    ShieldQuestion,
+    ScrollTop,
+    Thought,
 }
 
 impl UiIcon {
@@ -130,7 +136,13 @@ impl UiIcon {
             | Self::Tasks
             | Self::TaskOpen
             | Self::TaskCurrent
-            | Self::Fork => '\u{eb52}',
+            | Self::Fork
+            | Self::Tool
+            | Self::Globe
+            | Self::Shield
+            | Self::ShieldQuestion
+            | Self::ScrollTop
+            | Self::Thought => '\u{eb52}',
             Self::Add | Self::GitStage => '\u{ea60}',
             Self::NewFile => '\u{ea7f}',
             Self::NewFolder => '\u{ea80}',
@@ -180,9 +192,19 @@ impl UiIcon {
             Self::Save => '\u{eb4b}',
             Self::SaveAs => '\u{eb4a}',
             // Drawn from the bundled Lucide files below.
-            Self::Cut | Self::Paste | Self::Link | Self::External | Self::Publish
-            | Self::Stash | Self::StashPop | Self::Tag | Self::Archive | Self::Stop | Self::Reset
-            | Self::Worktree | Self::Star => '\u{eab2}',
+            Self::Cut
+            | Self::Paste
+            | Self::Link
+            | Self::External
+            | Self::Publish
+            | Self::Stash
+            | Self::StashPop
+            | Self::Tag
+            | Self::Archive
+            | Self::Stop
+            | Self::Reset
+            | Self::Worktree
+            | Self::Star => '\u{eab2}',
         }
     }
 }
@@ -275,6 +297,12 @@ fn lucide_name(kind: UiIcon) -> Option<LucideIcon> {
         UiIcon::History => return None, // Draw the missing Classic history SVG below.
         UiIcon::Save => LucideIcon::Save,
         UiIcon::Check => LucideIcon::Check,
+        UiIcon::Tool => LucideIcon::Wrench,
+        UiIcon::Globe => LucideIcon::Globe,
+        UiIcon::Shield => LucideIcon::Shield,
+        UiIcon::ShieldQuestion => LucideIcon::ShieldQuestionMark,
+        UiIcon::ScrollTop => LucideIcon::ArrowUpToLine,
+        UiIcon::Thought => LucideIcon::Brain,
         // Keep Classic Codicons for source control, and the differentiated
         // Codicon file-type glyphs until Material SVG icons are integrated.
         UiIcon::FileCode
@@ -433,6 +461,18 @@ pub fn icon(icon: UiIcon, size_px: f32, color: u32) -> Div {
     }
 }
 
+/// One of eight positions of a spinner. The caller decides when it moves, so
+/// it never asks for a frame of its own.
+pub fn stepped_spinner(size_px: f32, step: u64, color: u32) -> Div {
+    let turn = (step % 8) as f32 / 8.;
+    div().size(px(size_px)).flex_shrink_0().child(
+        Icon::new(LucideIcon::LoaderCircle)
+            .with_size(px(size_px))
+            .text_color(rgb(color))
+            .rotate(gpui::radians(turn * std::f32::consts::TAU)),
+    )
+}
+
 /// Lucide (ISC) artwork that GPUI Kit does not expose by name.
 fn lucide_file(kind: UiIcon) -> Option<&'static [u8]> {
     macro_rules! lucide {
@@ -463,7 +503,8 @@ fn lucide_file(kind: UiIcon) -> Option<&'static [u8]> {
 pub fn menu_icon(kind: UiIcon) -> Icon {
     macro_rules! lucide {
         ($name:literal) => {
-            Icon::default().data(include_bytes!(concat!("../assets/lucide/", $name, ".svg")).as_slice())
+            Icon::default()
+                .data(include_bytes!(concat!("../assets/lucide/", $name, ".svg")).as_slice())
         };
     }
     match kind {

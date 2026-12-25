@@ -260,10 +260,12 @@ impl Workbench {
         for (chat, page) in &self.bot_tabs.panels {
             let open = shown.as_ref() == Some(chat);
             let worktree = dock.read(cx).bot_worktree(chat);
+            let bot = dock.read(cx).page_bot_of(chat);
             page.update(cx, |page, cx| {
                 page.set_page_open(open, cx);
                 page.drag_generation = generation;
                 page.files.source = worktree;
+                page.page_bot = bot;
                 page.set_locale(locale, cx);
             });
         }
