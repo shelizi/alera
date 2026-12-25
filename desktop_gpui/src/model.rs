@@ -634,6 +634,28 @@ impl WorkbenchModel {
         }
     }
 
+    /// Read-only text previews to compare with their files after a change.
+    pub fn text_previews(&self) -> Vec<(u64, PathBuf)> {
+        self.tabs
+            .iter()
+            .filter(|tab| !tab.native_document)
+            .map(|tab| (tab.ticket, tab.path.clone()))
+            .collect()
+    }
+
+    /// Show newer file text in the same preview. Returns whether it changed.
+    pub fn update_preview_text(&mut self, ticket: u64, path: &Path, content: String) -> bool {
+        match self.tabs.iter_mut().find(|tab| {
+            tab.ticket == ticket && tab.path == path && !tab.native_document && tab.content != content
+        }) {
+            Some(tab) => {
+                tab.content = content;
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn go_up(&mut self) {
         if !self.can_go_up() {
             return;
@@ -664,7 +686,7 @@ pub fn external_document_format(path: &Path) -> bool {
         | "zip" | "7z" | "rar" | "gz" | "tar" | "exe" | "dll")
 }
 
-pub(crate) fn read_preview(path: &Path) -> io::Result<String> {
+pub fn read_preview(path: &Path) -> io::Result<String> {
     if external_document_format(path) {
         return Err(io::Error::new(io::ErrorKind::InvalidData,
             "This file format requires a system application"));
@@ -682,13 +704,7 @@ pub(crate) fn read_preview(path: &Path) -> io::Result<String> {
             "File too large for preview (256 KiB limit)",
         ));
     }
-    let content = fs::read_to_string(path)?;
-    if content.contains('\0') {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "Binary files are not supported",
-        ));
-    }
+    let content = crate::text_encoding::TextEncoding::decode(&fs::read(path)?, None)?.text;
     let mut preview = content
         .lines()
         .take(MAX_PREVIEW_LINES)

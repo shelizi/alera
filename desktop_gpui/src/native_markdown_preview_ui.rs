@@ -1,28 +1,27 @@
 //! Markdown and Mermaid preview tabs, matching Classic's Markdown viewer.
 //! A preview only reads: the editor or the disk stays the owner of the text.
 use super::*;
-use alera_gpui_desktop::markdown_preview as rules;
-use alera_gpui_desktop::markdown_preview::MarkdownReference;
-use alera_gpui_desktop::visual_tokens::{ACTIVE, AGENT_BLOCKED, SECTION_HEADER_HEIGHT};
+use crate::native_diagram_preview_ui::DiagramPreview;
+use crate::native_markdown_view::{copy_formatted, markdown_view, MarkdownContext};
+use crate::native_ui_icons::native_menu_icon;
+use alera_gpui_desktop::markdown_references as rules;
+use alera_gpui_desktop::markdown_references::MarkdownReference;
+use alera_gpui_desktop::visual_tokens::{ACTIVE, SECTION_HEADER_HEIGHT};
 use alera_gpui_desktop::workbench_tabs::WorkbenchTabKind;
 use alera_gpui_desktop::editor::same_editor_path;
-use gpui::{img, ClipboardItem, EventEmitter, FocusHandle, Image, ImageFormat, ImageSource, ObjectFit, StyledImage as _};
+use gpui::{ClipboardItem, EventEmitter, FocusHandle, MouseButton};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::text::{
-    markdown_ast, MarkdownExtensions, MarkdownNode, RangeHighlight, TextView, TextViewState,
-};
+use gpui_kit::component::native_menu::NativeMenu;
+use gpui_kit::component::text::{RangeHighlight, TextViewState};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _};
-use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::Mutex;
 
-actions!(alera_markdown_preview, [FindInPreview, CloseFind, FindNextInPreview, FindPreviousInPreview, CopyPreviewFormatted]);
+actions!(alera_markdown_preview, [FindInPreview, CloseFind, FindNextInPreview, FindPreviousInPreview, CopyPreviewFormatted,
+    CopyPreviewText, SelectPreviewText]);
 
 /// Wait for a pause in typing before the preview is parsed again.
 const LIVE_DELAY: Duration = Duration::from_millis(150);
-const MAX_DIAGRAM_HEIGHT: f32 = 640.0;
 const MAX_PREVIEW_TABS: usize = 16;
-const DIAGRAM: &str = "alera-mermaid";
 
 pub(super) fn bind_preview_keys(cx: &mut App) {
     const PREVIEW: Option<&str> = Some("AleraMarkdownPreview");
@@ -44,9 +43,6 @@ pub(super) enum PreviewEvent {
     Message { text: &'static str, error: bool },
 }
 
-/// `Err` holds a diagram that cannot be drawn.
-type Diagrams = Arc<Mutex<HashMap<String, Result<Arc<Image>, String>>>>;
-
 struct FindBar {
     input: Entity<InputState>,
     hits: Vec<Range<usize>>,
@@ -59,9 +55,12 @@ struct FindBar {
 pub(super) struct MarkdownPreview {
     root: PathBuf,
     relative: PathBuf,
-    locale: UiLocale,
+    pub(super) locale: UiLocale,
     /// The document as the editor or the disk holds it.
-    source: Option<String>,
+    pub(super) source: Option<String>,
+    /// The same text as the view parses it, and whether the view has it.
+    text: String,
+    text_pending: bool,
     live: bool,
     /// A section shown in a dialog has no file bar.
     embedded: bool,
@@ -69,11 +68,11 @@ pub(super) struct MarkdownPreview {
     loading: bool,
     request: u64,
     view: Entity<TextViewState>,
-    diagrams: Diagrams,
-    extensions: MarkdownExtensions,
+    /// A Mermaid file is one drawing instead of text.
+    pub(super) diagram: Option<DiagramPreview>,
     find: Option<FindBar>,
     fragment: Option<String>,
-    focus: FocusHandle,
+    pub(super) focus: FocusHandle,
     _observer: gpui::Subscription,
 }
 
@@ -93,48 +92,19 @@ fn message_for(error: &std::io::Error) -> &'static str {
     }
 }
 
-fn copy_formatted(markdown_text: &str, cx: &mut App) -> bool {
-    #[cfg(windows)]
-    if alera_gpui_desktop::native_file_clipboard::write_formatted_text(&rules::to_html(markdown_text), markdown_text).is_ok() {
-        return true;
-    }
-    cx.write_to_clipboard(ClipboardItem::new_string(markdown_text.to_owned()));
-    false
-}
-
-/// Other programs paste a bitmap more reliably than an SVG.
-fn copy_diagram(diagram: &Image, cx: &mut App) -> Option<()> {
-    let drawn = diagram.to_image_data(cx.svg_renderer()).ok()?;
-    let size = drawn.size(0);
-    let mut pixels = drawn.as_bytes(0)?.to_vec();
-    for pixel in pixels.chunks_exact_mut(4) {
-        pixel.swap(0, 2);
-    }
-    let bitmap = image::RgbaImage::from_raw(size.width.0 as u32, size.height.0 as u32, pixels)?;
-    let mut png = std::io::Cursor::new(Vec::new());
-    bitmap.write_to(&mut png, image::ImageFormat::Png).ok()?;
-    cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(ImageFormat::Png, png.into_inner())));
-    Some(())
-}
-
-/// Shown instead of a picture that may not or cannot be read.
-fn missing_image() -> ImageSource {
-    static PLACEHOLDER: std::sync::LazyLock<Arc<Image>> = std::sync::LazyLock::new(|| Arc::new(Image::from_bytes(
-        ImageFormat::Svg,
-        br##"<svg xmlns="http://www.w3.org/2000/svg" width="48" height="36" viewBox="0 0 24 18" fill="none" stroke="#a1a1a1" stroke-width="1.2"><rect x="1" y="1" width="22" height="16" rx="2"/><circle cx="7" cy="6" r="1.6"/><path d="m2 15 6-5 4 3 4-4 6 5M2 1l20 16"/></svg>"##.to_vec(),
-    )));
-    PLACEHOLDER.clone().into()
-}
-
 impl MarkdownPreview {
     pub(super) fn new(root: PathBuf, relative: PathBuf, locale: UiLocale, cx: &mut Context<Self>) -> Self {
         let view = cx.new(|cx| TextViewState::markdown("", cx).scrollable(true).selectable(true));
         let observer = cx.observe(&view, |this, _, cx| this.text_was_laid_out(cx));
-        let diagrams = Diagrams::default();
-        let extensions = Self::extensions(&diagrams, locale, cx.entity().downgrade());
+        let diagram = rules::is_diagram_path(&relative).then(DiagramPreview::default);
+        cx.on_release(|this, cx| {
+            if let Some(diagram) = this.diagram.as_mut() {
+                diagram.release(cx);
+            }
+        }).detach();
         Self {
-            root, relative, locale, source: None, live: false, embedded: false, error: None, loading: false, request: 0,
-            view, diagrams, extensions, find: None, fragment: None, focus: cx.focus_handle(), _observer: observer,
+            root, relative, locale, source: None, text: String::new(), text_pending: false, live: false, embedded: false, error: None, loading: false, request: 0,
+            view, diagram, find: None, fragment: None, focus: cx.focus_handle(), _observer: observer,
         }
     }
 
@@ -145,51 +115,14 @@ impl MarkdownPreview {
     pub(super) fn set_locale(&mut self, locale: UiLocale, cx: &mut Context<Self>) {
         if self.locale != locale {
             self.locale = locale;
-            self.extensions = Self::extensions(&self.diagrams, locale, cx.entity().downgrade());
             cx.notify();
         }
     }
 
-    /// Mermaid fences become pictures, every other block stays as it is.
-    fn extensions(diagrams: &Diagrams, locale: UiLocale, owner: gpui::WeakEntity<Self>) -> MarkdownExtensions {
-        let diagrams = diagrams.clone();
-        MarkdownExtensions::default()
-            .block_parser(|node, _| match node {
-                markdown_ast::Node::Code(code) if code.lang.as_deref().is_some_and(rules::is_mermaid_fence) => Some(
-                    MarkdownNode::new(DIAGRAM, code.value.clone())
-                        .text(code.value.clone())
-                        .markdown(format!("```mermaid\n{}\n```", code.value)),
-                ),
-                _ => None,
-            })
-            .block_renderer(DIAGRAM, move |node, _, _| {
-                let source = node.data::<String>().cloned().unwrap_or_default();
-                let drawn = diagrams.lock().ok().and_then(|found| found.get(&source).cloned());
-                let owner = owner.clone();
-                let block = div().w_full().my_2().p_3().rounded_md().border_1().border_color(rgb(BORDER)).bg(rgb(PANEL));
-                match drawn {
-                    Some(Ok(picture)) => block.relative().bg(rgb(0xffffff)).flex().justify_center()
-                        .child(img(picture.clone()).max_w_full().max_h(px(MAX_DIAGRAM_HEIGHT)).object_fit(ObjectFit::Contain))
-                        .child(div().absolute().top_1().right_1().rounded_md().bg(rgb(PANEL)).child(
-                            icon_button(("markdown-copy-diagram", node.source_range().map_or(0, |range| range.start)),
-                                UiIcon::Copy, tr(locale, "Copy diagram as image"), false)
-                                .on_click(move |_, _, cx| {
-                                    let copied = copy_diagram(&picture, cx).is_some();
-                                    let _ = owner.update(cx, |_, cx| cx.emit(PreviewEvent::Message {
-                                        text: if copied { "Copied diagram as image" } else { "Cannot copy diagram" },
-                                        error: !copied,
-                                    }));
-                                }),
-                        )),
-                    Some(Err(reason)) => block.flex().flex_col().gap_2().text_sm()
-                        .child(div().text_color(rgb(AGENT_BLOCKED)).child(tr(locale, "Mermaid diagram cannot be rendered")))
-                        .child(div().text_xs().text_color(rgb(MUTED)).child(reason))
-                        .child(div().font_family("JetBrains Mono").text_xs().child(source)),
-                    None => block.text_sm().text_color(rgb(MUTED)).child(tr(locale, "Rendering diagram...")),
-                }
-            })
-            // The parser never changes, only what it draws.
-            .parser_revision(1)
+    pub(super) fn context(&self, cx: &Context<Self>) -> MarkdownContext {
+        MarkdownContext {
+            root: self.root.clone(), current: self.relative.clone(), locale: self.locale, owner: cx.entity().downgrade(),
+        }
     }
 
     /// Text of an editor with unsaved changes, or None to follow the disk.
@@ -253,43 +186,11 @@ impl MarkdownPreview {
     }
 
     fn show_source(&mut self, cx: &mut Context<Self>) {
-        let text = rules::preview_markdown(&self.relative, self.source.as_deref().unwrap_or_default());
-        self.draw_diagrams(text.clone(), cx);
-        self.view.update(cx, |view, cx| view.set_text(&text, cx));
+        if self.diagram.is_none() {
+            self.text = rules::normalize_formula_delimiters(self.source.as_deref().unwrap_or_default());
+            self.text_pending = true;
+        }
         cx.notify();
-    }
-
-    fn draw_diagrams(&self, text: String, cx: &mut Context<Self>) {
-        let diagrams = self.diagrams.clone();
-        cx.spawn(async move |this, cx| {
-            let drawn = cx.background_spawn(async move {
-                let mut drawn = false;
-                for source in rules::diagram_sources(&text) {
-                    if diagrams.lock().map_or(true, |found| found.contains_key(&source)) {
-                        continue;
-                    }
-                    let id = format!("markdown-diagram-{}", uuid::Uuid::new_v4().simple());
-                    let picture = rules::render_mermaid(&source, &id)
-                        .map(|svg| Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes())));
-                    if let Ok(mut found) = diagrams.lock() {
-                        // Every keystroke in a diagram leaves one behind.
-                        if found.len() >= 64 {
-                            found.clear();
-                        }
-                        found.insert(source, picture);
-                        drawn = true;
-                    }
-                }
-                drawn
-            }).await;
-            if drawn {
-                let _ = this.update(cx, |this, cx| {
-                    // A new renderer makes the finished pictures take their room.
-                    this.extensions = Self::extensions(&this.diagrams, this.locale, cx.entity().downgrade());
-                    cx.notify();
-                });
-            }
-        }).detach();
     }
 
     pub(super) fn reveal_fragment(&mut self, fragment: Option<String>, cx: &mut Context<Self>) {
@@ -306,18 +207,11 @@ impl MarkdownPreview {
         if text.is_empty() {
             return;
         }
-        if let Some(target) = self.fragment.take() {
-            let target = target.to_lowercase();
-            let mut offset = 0;
-            let mut found = None;
-            for line in text.split_inclusive('\n') {
-                if rules::heading_slug(line) == target {
-                    found = Some(offset..offset + line.trim_end().len());
-                    break;
-                }
-                offset += line.len();
-            }
-            match found {
+        // A large text is parsed in the background; wait for it.
+        let current = !self.text_pending && rendered.source() == self.text;
+        if let Some(target) = self.fragment.take_if(|_| current) {
+            let range = rules::heading_range(rendered.source(), &target).and_then(|range| rendered.range_for_source(range));
+            match range {
                 Some(range) => { let _ = self.view.update(cx, |view, cx| view.reveal_range(range, cx)); }
                 None => cx.emit(PreviewEvent::Message { text: "Referenced section was not found", error: true }),
             }
@@ -329,6 +223,9 @@ impl MarkdownPreview {
     }
 
     fn open_find(&mut self, _: &FindInPreview, window: &mut Window, cx: &mut Context<Self>) {
+        if self.diagram.is_some() {
+            return;
+        }
         if self.find.is_none() {
             let placeholder = tr(self.locale, "Find in Preview");
             let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
@@ -388,21 +285,54 @@ impl MarkdownPreview {
     }
 
     fn copy_document(&mut self, _: &CopyPreviewFormatted, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(source) = &self.source else { return };
-        let text = rules::preview_markdown(&self.relative, source);
-        let rich = copy_formatted(&text, cx);
-        cx.emit(PreviewEvent::Message { text: if rich { "Copied with formatting" } else { "Copied as plain text" }, error: false });
+        if let Some(source) = self.source.clone().filter(|_| self.diagram.is_none()) {
+            copy_formatted(&self.context(cx), source, "Copied with formatting", cx);
+        }
+    }
+
+    fn copy_selection(&mut self, _: &CopyPreviewText, _: &mut Window, cx: &mut Context<Self>) {
+        let text = self.view.read(cx).selected_text();
+        if !text.is_empty() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
+    fn select_text(&mut self, _: &SelectPreviewText, _: &mut Window, cx: &mut Context<Self>) {
+        self.view.update(cx, |view, cx| view.select_all(cx));
+    }
+
+    fn open_menu(&mut self, event: &gpui::MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.diagram.is_some() {
+            return;
+        }
+        let (locale, position) = (self.locale, event.position);
+        let selected = !self.view.read(cx).selected_text().is_empty();
+        if !self.focus.contains_focused(window, cx) {
+            window.focus(&self.focus, cx);
+        }
+        window.defer(cx, move |window, cx| {
+            NativeMenu::new()
+                .menu_with_icon_disabled(tr(locale, "Copy"), native_menu_icon(UiIcon::Copy, cx), !selected, Box::new(CopyPreviewText))
+                .menu_with_icon_disabled(tr(locale, "Select All"), native_menu_icon(UiIcon::List, cx), false, Box::new(SelectPreviewText))
+                .separator()
+                .menu_with_icon_disabled(tr(locale, "Copy Document With Formatting"), native_menu_icon(UiIcon::FileCode, cx), false,
+                    Box::new(CopyPreviewFormatted))
+                .show(position, window, cx);
+        });
     }
 
     /// Links act as in Classic: a section opens in a dialog, Ctrl opens a tab.
-    fn open_link(&mut self, url: &str, new_tab: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_link(&mut self, url: &str, new_tab: bool, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(reference) = rules::resolve_reference(&self.relative, url) {
             if new_tab {
+                if self.embedded {
+                    window.close_dialog(cx);
+                }
                 cx.emit(PreviewEvent::OpenReference(reference));
             } else {
                 self.show_reference(reference, window, cx);
             }
-        } else if rules::is_web_url(url) {
+        } else if rules::is_web_link(url) {
             cx.open_url(url.trim());
         } else {
             cx.emit(PreviewEvent::Message { text: "Link cannot be opened", error: true });
@@ -410,16 +340,16 @@ impl MarkdownPreview {
     }
 
     fn show_reference(&mut self, reference: MarkdownReference, window: &mut Window, cx: &mut Context<Self>) {
-        let own = (reference.relative == self.relative).then(|| self.source.clone()).flatten();
+        let own = (reference.path == self.relative).then(|| self.source.clone()).flatten();
         let root = self.root.clone();
         let window = window.window_handle();
         cx.spawn(async move |this, cx| {
             let (reference, section) = cx.background_spawn(async move {
                 let text = match own {
                     Some(text) => Ok(text),
-                    None => rules::read_text(&root, &reference.relative),
+                    None => rules::read_text(&root, &reference.path),
                 };
-                let section = text.map(|text| rules::reference_section(&text, reference.fragment.as_deref()));
+                let section = text.map(|text| rules::reference_section(&text, reference.fragment.as_deref()).map(str::to_owned));
                 (reference, section)
             }).await;
             let _ = this.update(cx, |this, cx| {
@@ -429,7 +359,7 @@ impl MarkdownPreview {
                     Err(error) => return cx.emit(PreviewEvent::Message { text: message_for(&error), error: true }),
                 };
                 // The section is a preview of its own, without the file bar.
-                let (root, relative, locale) = (this.root.clone(), reference.relative.clone(), this.locale);
+                let (root, relative, locale) = (this.root.clone(), reference.path.clone(), this.locale);
                 let shown = cx.new(|cx| MarkdownPreview::new(root, relative, locale, cx));
                 shown.update(cx, |shown, cx| {
                     shown.live = true;
@@ -442,14 +372,16 @@ impl MarkdownPreview {
                     PreviewEvent::OpenReference(reference) => PreviewEvent::OpenReference(reference.clone()),
                     PreviewEvent::Message { text, error } => PreviewEvent::Message { text, error: *error },
                 })).detach();
-                let mut title = reference.relative.to_string_lossy().replace('\\', "/");
+                let mut title = reference.path.to_string_lossy().replace('\\', "/");
                 if let Some(fragment) = &reference.fragment {
                     title = format!("{title}#{fragment}");
                 }
                 cx.defer(move |cx| {
                     let _ = window.update(cx, |_, window, cx| {
-                        window.open_dialog(cx, move |dialog, _, _| {
-                            dialog.title(title.clone()).w(px(820.)).child(div().h(px(560.)).child(shown.clone()))
+                        window.open_dialog(cx, move |dialog, window, _| {
+                            let height = (f32::from(window.viewport_size().height) - 200.).clamp(160., 640.);
+                            dialog.title(title.clone()).w(px(820.)).centered().overlay_closable(true)
+                                .child(div().h(px(height)).min_h_0().overflow_hidden().child(shown.clone()))
                         });
                     });
                 });
@@ -457,38 +389,13 @@ impl MarkdownPreview {
         }).detach();
     }
 
-    fn document_view(&self, cx: &mut Context<Self>) -> TextView {
-        let owner = cx.entity().downgrade();
-        let table_owner = owner.clone();
-        let locale = self.locale;
-        let (root, relative) = (self.root.clone(), self.relative.clone());
-        TextView::new(&self.view)
-            .selectable(true)
-            .scrollable(true)
-            .markdown_extensions(self.extensions.clone())
-            .image_source(move |url| match rules::local_image(&root, &relative, url) {
-                Some(path) => path.into(),
-                None => missing_image(),
-            })
-            .on_link_click(move |url, event, window, cx| {
-                let new_tab = event.modifiers().secondary(cx);
-                let _ = owner.update(cx, |this, cx| this.open_link(url, new_tab, window, cx));
-            })
-            .code_block_actions(move |block, _, _| {
-                let code = block.code();
-                icon_button("markdown-copy-code", UiIcon::Copy, tr(locale, "Copy code"), false)
-                    .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(code.to_string())))
-            })
-            .table_actions(move |table, _, _| {
-                let (table, owner) = (table.markdown.clone(), table_owner.clone());
-                icon_button("markdown-copy-table", UiIcon::Copy, tr(locale, "Copy table with formatting"), false)
-                    .on_click(move |_, _, cx| {
-                        let rich = copy_formatted(&table, cx);
-                        let _ = owner.update(cx, |_, cx| cx.emit(PreviewEvent::Message {
-                            text: if rich { "Copied table with formatting" } else { "Copied table as text" }, error: false,
-                        }));
-                    })
-            })
+    fn document_view(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The parser must already know the view's formulas and diagrams.
+        if std::mem::take(&mut self.text_pending) {
+            let (view, text) = (self.view.clone(), self.text.clone());
+            window.defer(cx, move |_, cx| view.update(cx, |view, cx| view.set_text(&text, cx)));
+        }
+        markdown_view(&self.view, self.context(cx))
     }
 
     fn render_find(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
@@ -515,16 +422,18 @@ impl MarkdownPreview {
 }
 
 impl Render for MarkdownPreview {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let locale = self.locale;
         let path = self.relative.to_string_lossy().replace('\\', "/");
         let open = self.find.is_some();
         let ready = self.source.is_some();
+        let text = self.diagram.is_none();
         let body = match (self.error, ready) {
             (Some(message), _) => centered(tr(locale, message)),
             (None, false) => centered(tr(locale, "Loading preview...")),
+            _ if self.diagram.is_some() => div().size_full().children(self.render_diagram(window, cx)),
             _ => div().size_full().when(!self.embedded, |body| body.p_6()).text_sm().line_height(gpui::relative(1.45))
-                .text_color(cx.theme().foreground).child(self.document_view(cx)),
+                .text_color(cx.theme().foreground).child(self.document_view(window, cx)),
         };
         if self.embedded {
             return body.into_any_element();
@@ -534,22 +443,25 @@ impl Render for MarkdownPreview {
             .on_action(cx.listener(Self::open_find))
             .on_action(cx.listener(Self::close_find))
             .on_action(cx.listener(Self::copy_document))
+            .on_action(cx.listener(Self::copy_selection))
+            .on_action(cx.listener(Self::select_text))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::open_menu))
             .on_action(cx.listener(|this, _: &FindNextInPreview, _, cx| this.step(1, cx)))
             .on_action(cx.listener(|this, _: &FindPreviousInPreview, _, cx| this.step(-1, cx)))
             .child(div().h(px(SECTION_HEADER_HEIGHT)).flex_shrink_0().px_2().flex().items_center().gap_0p5()
                 .child(explorer_file_icon_element(&path, false, false, 16., MUTED).flex_shrink_0())
                 .child(div().flex_1().min_w_0().px_1p5().truncate().text_xs().font_family("JetBrains Mono")
                     .text_color(rgb(MUTED)).child(path))
-                .child(icon_button("markdown-preview-search", UiIcon::Search,
+                .when(text, |bar| bar.child(icon_button("markdown-preview-search", UiIcon::Search,
                     tr(locale, if open { "Focus preview search" } else { "Search preview" }), open)
-                    .on_click(cx.listener(|this, _, window, cx| this.open_find(&FindInPreview, window, cx))))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_find(&FindInPreview, window, cx)))))
                 .child(icon_button("markdown-preview-refresh", if self.loading { UiIcon::Loading } else { UiIcon::Refresh },
                     tr(locale, if self.loading { "Refreshing preview" } else { "Refresh preview" }), false)
                     .disabled(self.loading)
                     .on_click(cx.listener(|this, _, _, cx| this.reload(cx))))
-                .child(icon_button("markdown-preview-copy-formatted", UiIcon::Copy, tr(locale, "Copy document with formatting"), false)
+                .when(text, |bar| bar.child(icon_button("markdown-preview-copy-formatted", UiIcon::Copy, tr(locale, "Copy Document With Formatting"), false)
                     .disabled(!ready)
-                    .on_click(cx.listener(|this, _, window, cx| this.copy_document(&CopyPreviewFormatted, window, cx))))
+                    .on_click(cx.listener(|this, _, window, cx| this.copy_document(&CopyPreviewFormatted, window, cx)))))
                 .child(icon_button("markdown-preview-open-source", UiIcon::Code, tr(locale, "Open source file"), false)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(PreviewEvent::OpenSource)))))
             .children(self.render_find(cx))
@@ -609,7 +521,7 @@ impl Workbench {
     /// away in the preview's file bar.
     pub(super) fn open_markdown_file(&mut self, path: &Path, beside: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Ok(relative) = path.strip_prefix(self.model.root()).map(Path::to_path_buf) else { return false };
-        if !rules::is_markdown(&relative) || !path.is_file() {
+        if !rules::is_markdown_path(&relative) || !path.is_file() {
             return false;
         }
         self.open_markdown_preview(relative, None, beside, window, cx);
@@ -656,7 +568,7 @@ impl Workbench {
                 view.open_markdown_source(&path, window, cx);
             }
             PreviewEvent::OpenReference(reference) =>
-                view.open_markdown_preview(reference.relative.clone(), reference.fragment.clone(), false, window, cx),
+                view.open_markdown_preview(reference.path.clone(), reference.fragment.clone(), false, window, cx),
             PreviewEvent::Message { text, error } => {
                 let text = tr(view.settings_menu_locale, text);
                 if *error { view.model.set_error_status(text) } else { view.model.set_success_status(text) }

@@ -61,8 +61,10 @@ impl Workbench {
                         .any(|(_, existing)| same_editor_path(existing, path))
                 })
         });
+        let navigation = self.language_navigation_check(cx);
         editor.update(cx, |editor, _| {
             editor.set_workspace_save_as_guard(guard);
+            editor.set_language_navigation(navigation);
             if self.detached_editor_window.is_some() {
                 editor.set_tab_capacity(MAX_EDITOR_TABS - 1);
             }

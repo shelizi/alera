@@ -1,10 +1,10 @@
-//! Bounded UTF-8 text editor document, independent of GPUI and Runtime Host.
+//! Bounded text editor document, independent of GPUI and Runtime Host.
 //!
 //! The document is in-memory until explicit save. Saving rechecks workspace
 //! containment and the original disk bytes to avoid silent external-change
 //! overwrites. IME uses UTF-16 offsets at the GPUI boundary and byte offsets
 //! internally, with grapheme-aware cursor movements.
-use crate::editor_text_encoding::{self, TextEncoding};
+use crate::text_encoding::{DecodedText, TextEncoding};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::fs::{self, OpenOptions};
@@ -86,6 +86,11 @@ struct SavedDraft {
     path: PathBuf,
     disk_original: String,
     unsaved: String,
+    /// Missing in drafts written before other encodings could be opened.
+    #[serde(default)]
+    encoding: Option<TextEncoding>,
+    #[serde(default)]
+    requested_encoding: Option<TextEncoding>,
 }
 
 impl EditorDraftStore {
@@ -149,6 +154,8 @@ impl EditorDraftStore {
             path: path.clone(),
             disk_original: original.clone(),
             unsaved: doc.content.clone(),
+            encoding: Some(doc.encoding),
+            requested_encoding: doc.requested_encoding,
         };
         let bytes = serde_json::to_vec(&draft)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
@@ -224,14 +231,23 @@ impl EditorDraftStore {
         }
         // Keep the historical disk snapshot. If the disk changed while
         // Alera was closed, Save will refuse to overwrite its new contents.
-        // Drafts of older versions still hold the byte order mark as text.
-        let text = |text: String| match text.strip_prefix('\u{feff}') {
-            Some(rest) if doc.encoding == TextEncoding::Utf8Bom => rest.to_owned(),
-            _ => text,
-        };
-        let (original, unsaved) = (text(saved.disk_original), text(saved.unsaved));
-        doc.original = Some(original);
-        doc.content = unsaved;
+        match saved.encoding {
+            Some(encoding) => {
+                doc.encoding = encoding;
+                doc.requested_encoding = saved.requested_encoding;
+                doc.original = Some(saved.disk_original);
+                doc.content = saved.unsaved;
+            }
+            // Older drafts kept a UTF-8 BOM as the first character.
+            None => {
+                let strip = |text: String| match text.strip_prefix('\u{feff}') {
+                    Some(rest) => rest.to_owned(),
+                    None => text,
+                };
+                doc.original = Some(strip(saved.disk_original));
+                doc.content = strip(saved.unsaved);
+            }
+        }
         let cursor = doc.content.len();
         doc.selection = cursor..cursor;
         doc.anchor = None;
@@ -330,9 +346,9 @@ pub struct EditorDocument {
     scratch_id: Option<String>,
     content: String,
     original: Option<String>,
-    /// How the file is read and written back.
+    /// How the file is stored on disk, kept by every save.
     encoding: TextEncoding,
-    /// The encoding the user chose, or None to detect it.
+    /// The user's choice; `None` detects the encoding on each load.
     requested_encoding: Option<TextEncoding>,
     selection: Range<usize>,
     /// Anchor is set only while extending a selection. The caret may be at
@@ -361,20 +377,22 @@ impl EditorDocument {
     }
 
     pub fn open_with_encoding(
-        root: impl AsRef<Path>, file: impl AsRef<Path>, requested_encoding: Option<TextEncoding>,
+        root: impl AsRef<Path>,
+        file: impl AsRef<Path>,
+        requested_encoding: Option<TextEncoding>,
     ) -> io::Result<Self> {
         let root = checked_root(root.as_ref())?;
         let path = checked_file(&root, file.as_ref())?;
-        let (content, encoding) = load_text(&path, requested_encoding)?;
+        let DecodedText { text: content, encoding } = load_text(&path, requested_encoding)?;
         let cursor = content.len();
         Ok(Self {
             root,
             path: Some(path),
             scratch_id: None,
             original: Some(content.clone()),
+            content,
             encoding,
             requested_encoding,
-            content,
             selection: cursor..cursor,
             anchor: None,
             desired_column: None,
@@ -418,17 +436,48 @@ impl EditorDocument {
     pub fn scratch_id(&self) -> Option<&str> {
         self.scratch_id.as_deref()
     }
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+    pub fn content(&self) -> &str {
+        &self.content
+    }
     pub fn encoding(&self) -> TextEncoding {
         self.encoding
     }
     pub fn requested_encoding(&self) -> Option<TextEncoding> {
         self.requested_encoding
     }
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-    pub fn content(&self) -> &str {
-        &self.content
+
+    /// Take over a newer version of the file while there is nothing unsaved.
+    /// The caret stays on its line, and Undo can return to the older text.
+    pub fn refresh_from_disk(&mut self) -> io::Result<bool> {
+        let Some(path) = self.path.clone().filter(|_| !self.is_dirty() && self.marked.is_none()) else {
+            return Ok(false);
+        };
+        if checked_file(&self.root, &path)? != path {
+            return Ok(false);
+        }
+        let disk = load_text(&path, self.requested_encoding)?;
+        self.encoding = disk.encoding;
+        if disk.text == self.content {
+            return Ok(false);
+        }
+        let before = self.snapshot();
+        let (line, column) = self.line_column();
+        self.original = Some(disk.text.clone());
+        self.content = disk.text;
+        let lines = EditorLineIndex::new(&self.content);
+        let range = lines
+            .line_range(&self.content, line.min(lines.line_count() - 1))
+            .unwrap_or(0..0);
+        let end = range.end - usize::from(self.content[range.clone()].ends_with('\r'));
+        let caret = self.offset_at_column(range.start, end, column);
+        self.selection = caret..caret;
+        self.anchor = None;
+        self.desired_column = None;
+        self.record_edit(before);
+        Ok(true)
     }
 
     /// If a CRLF file is edited down to a single line, remember its original
@@ -1029,7 +1078,7 @@ impl EditorDocument {
                 "Document path changed since opening",
             ));
         }
-        let (disk, _) = load_text(&path, Some(self.encoding))?;
+        let disk = load_text(&path, Some(self.encoding))?.text;
         if self.original.as_ref() != Some(&disk) {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
@@ -1039,8 +1088,7 @@ impl EditorDocument {
         if self.content == disk {
             return Ok(());
         }
-        // Text the encoding cannot hold is refused before any file is made.
-        let bytes = editor_text_encoding::encode(&self.content, self.encoding)?;
+        let bytes = self.encoding.encode(&self.content)?;
         let permissions = fs::metadata(&path)?.permissions();
         if permissions.readonly() {
             return Err(io::Error::new(
@@ -1064,7 +1112,9 @@ impl EditorDocument {
             // The destination is validated a second time immediately before
             // replacement. This does not make arbitrary concurrent hostile
             // path mutation safe; production file saves need stronger OS APIs.
-            if checked_file(&self.root, &path)? != path || load_text(&path, Some(self.encoding))?.0 != disk {
+            if checked_file(&self.root, &path)? != path
+                || load_text(&path, Some(self.encoding))?.text != disk
+            {
                 return Err(io::Error::new(
                     io::ErrorKind::AlreadyExists,
                     "File changed while saving",
@@ -1104,10 +1154,10 @@ impl EditorDocument {
             ));
         }
         let destination = checked_destination(&self.root, destination)?;
-        let bytes = editor_text_encoding::encode(&self.content, self.encoding)?;
         if self.path.as_deref() == Some(destination.as_path()) {
             return self.save();
         }
+        let bytes = self.encoding.encode(&self.content)?;
         if destination.exists() {
             if !overwrite {
                 return Err(io::Error::new(
@@ -1272,7 +1322,12 @@ fn checked_file(root: &Path, candidate: &Path) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-fn load_text(path: &Path, requested: Option<TextEncoding>) -> io::Result<(String, TextEncoding)> {
+/// The text a tab would show for this file, without opening it.
+pub fn read_editor_text(path: &Path, requested: Option<TextEncoding>) -> io::Result<String> {
+    load_text(path, requested).map(|decoded| decoded.text)
+}
+
+fn load_text(path: &Path, requested: Option<TextEncoding>) -> io::Result<DecodedText> {
     if crate::model::external_document_format(path) {
         return Err(io::Error::new(io::ErrorKind::InvalidData,
             "This file format requires a system application"));
@@ -1283,11 +1338,15 @@ fn load_text(path: &Path, requested: Option<TextEncoding>) -> io::Result<(String
             "File exceeds 256 KiB",
         ));
     }
-    let (content, encoding) = editor_text_encoding::decode(&fs::read(path)?, requested)?;
-    if content.contains('\0') {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "Binary file"));
+    let decoded = TextEncoding::decode(&fs::read(path)?, requested)?;
+    // Legacy and UTF-16 bytes can grow when held as UTF-8.
+    if decoded.text.len() > MAX_EDITOR_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "File exceeds 256 KiB",
+        ));
     }
-    Ok((content, encoding))
+    Ok(decoded)
 }
 
 pub fn utf16_to_byte(text: &str, offset: usize) -> usize {
@@ -1698,6 +1757,8 @@ mod tests {
             path: path.clone(),
             disk_original: "safe".into(),
             unsaved: "injected".into(),
+            encoding: Default::default(),
+            requested_encoding: None,
         };
         fs::write(&draft_path, serde_json::to_vec(&tampered).unwrap()).unwrap();
         assert_eq!(
