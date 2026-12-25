@@ -561,6 +561,12 @@ mod tests {
     async fn portable_import_resolves_colliding_source_and_destination_once() {
         let dir=tempfile::tempdir().unwrap();
         let store=RuntimeStore::open(dir.path()).await.unwrap();
+        // The store refuses an automation whose profile does not exist here.
+        let now=Utc::now();
+        store.upsert_agent_profile(serde_json::from_value(json!({
+            "id":"local-profile","name":"Local","agentType":"codex","command":"codex",
+            "createdAt":now,"updatedAt":now
+        })).unwrap(),None).await.unwrap();
         let handler=AutomationCatalogTransferHandler::new(&store);
         let actor=AutomationActor{kind:AutomationActorKind::LocalCli,id:None,label:None};
         let bundle=json!({"schemaVersion":"1","definitions":[{

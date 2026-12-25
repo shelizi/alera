@@ -283,7 +283,11 @@ fn client_start_fails_safely_when_live_control_metadata_is_incompatible() {
         .unwrap();
 
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("Refusing to start a duplicate host"));
+    let refusal = format!(
+        "runtime directory is already owned by live runtime host process {}",
+        owner.child_mut().id()
+    );
+    assert!(String::from_utf8_lossy(&output.stderr).contains(&refusal));
     assert!(owner.child_mut().try_wait().unwrap().is_none());
     assert_eq!(std::fs::read(control_path).unwrap(), incompatible);
     assert_eq!(
