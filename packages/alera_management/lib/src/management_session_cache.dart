@@ -800,6 +800,12 @@ class ManagementPromptQueue {
     interrupting = false;
   }
 
+  void clear() {
+    _items.clear();
+    paused = false;
+    interrupting = false;
+  }
+
   ManagementDraftMessage removeAt(int index) {
     final message = _items.removeAt(index);
     if (index == 0) interrupting = false;

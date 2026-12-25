@@ -80,7 +80,7 @@ class ManagementAttachmentChips extends StatelessWidget {
       constraints: const BoxConstraints(maxWidth: 240, minHeight: 32),
       padding: EdgeInsets.only(left: 8, right: remove == null ? 8 : 2),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerHigh,
+        color: colors.secondaryContainer,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: colors.outlineVariant),
       ),
@@ -135,7 +135,7 @@ class ManagementAttachmentChips extends StatelessWidget {
             top: 2,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: colors.surfaceContainerHigh,
+                color: colors.secondaryContainer,
                 shape: BoxShape.circle,
               ),
               child: remove,

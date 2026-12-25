@@ -6,6 +6,7 @@ import 'package:markdown/markdown.dart' as md;
 
 import 'management_localizations.dart';
 import 'management_code_highlight.dart';
+import 'management_transcript_line.dart';
 
 /// Renders Agent-provided Markdown as local text and widgets only.
 /// No HTML execution, remote images, URL navigation or automatic commands.
@@ -61,8 +62,8 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
       'em' => style.copyWith(fontStyle: FontStyle.italic),
       'del' => style.copyWith(decoration: TextDecoration.lineThrough),
       'code' => style.copyWith(
-        fontFamily: 'monospace',
-        backgroundColor: colors.surfaceContainerHighest,
+        fontFamily: 'JetBrains Mono',
+        backgroundColor: colors.secondaryContainer,
       ),
       'a' => style.copyWith(
         color: colors.primary,
@@ -99,14 +100,15 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
   }
 
   Widget _paragraph(md.Node node, {TextStyle? style}) {
-    final base =
-        style ?? Theme.of(context).textTheme.bodyMedium ?? const TextStyle();
+    final base = style ?? managementBody(context);
     return SelectableText.rich(_inline(node, base, 0));
   }
 
   Widget _code(md.Element node) {
     final code = node.children?.firstOrNull;
-    final raw = code?.textContent ?? node.textContent;
+    final text = code?.textContent ?? node.textContent;
+    // The parser ends every block with a line break of its own.
+    final raw = text.endsWith('\n') ? text.substring(0, text.length - 1) : text;
     final language = code is md.Element
         ? (code.attributes['class'] ?? '').replaceFirst('language-', '')
         : '';
@@ -130,7 +132,7 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: colors.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: colors.outlineVariant),
       ),
       child: Column(
@@ -151,23 +153,27 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
                 ),
                 IconButton(
                   tooltip: managementText(context, 'Copy code'),
-                  icon: const Icon(Icons.copy_outlined, size: 16),
+                  icon: const Icon(Icons.copy_outlined, size: 14),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 28,
+                    height: 28,
+                  ),
+                  style: IconButton.styleFrom(
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                   onPressed: () =>
-                      unawaited(Clipboard.setData(ClipboardData(text: raw))),
+                      unawaited(Clipboard.setData(ClipboardData(text: text))),
                 ),
               ],
             ),
           ),
-          const Divider(height: 1),
-          ColoredBox(
-            color: base.backgroundColor!,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.all(10),
-              child: syntax == null
-                  ? SelectableText(raw, style: base)
-                  : SelectableText.rich(syntax, style: base),
-            ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
+            child: syntax == null
+                ? SelectableText(raw, style: base)
+                : SelectableText.rich(syntax, style: base),
           ),
         ],
       ),
@@ -246,9 +252,9 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
     if (node.tag == 'hr') return const Divider();
     if (node.tag == 'blockquote') {
       return Container(
-        padding: const EdgeInsets.only(left: 10),
+        padding: const EdgeInsets.only(left: 12),
         decoration: BoxDecoration(
-          border: Border(left: BorderSide(color: colors.outline, width: 3)),
+          border: Border(left: BorderSide(color: colors.outline, width: 2)),
         ),
         child: _blocks(children, depth + 1),
       );
@@ -260,11 +266,20 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
         children: [
           for (var i = 0; i < children.length; i++)
             Padding(
-              padding: const EdgeInsets.only(bottom: 4),
+              padding: EdgeInsets.only(top: i == 0 ? 0 : 3),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(node.tag == 'ol' ? '${start + i}. ' : '• '),
+                  // Grows for a number that needs more room.
+                  Container(
+                    constraints: const BoxConstraints(minWidth: 20),
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Text(
+                      node.tag == 'ol' ? '${start + i}.' : '•',
+                      style: managementBody(context)
+                          .copyWith(color: colors.onSurfaceVariant),
+                    ),
+                  ),
                   Expanded(child: _block(children[i], depth + 1)),
                 ],
               ),
@@ -304,22 +319,31 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
       flush();
       return _blocks(grouped, depth + 1);
     }
-    final heading = RegExp(r'^h[1-6]$').hasMatch(node.tag);
+    final base = managementBody(context);
+    final size = switch (node.tag) {
+      'h1' => 1.286,
+      'h2' => 1.143,
+      'h3' => 1.071,
+      'h4' || 'h5' || 'h6' => 1.0,
+      _ => null,
+    };
     return _paragraph(
       node,
-      style: heading
-          ? (Theme.of(context).textTheme.titleSmall ?? const TextStyle())
-                .copyWith(fontWeight: FontWeight.w600)
-          : null,
+      style: size == null
+          ? null
+          : base.copyWith(
+              fontSize: (base.fontSize ?? 13) * size,
+              fontWeight: FontWeight.w600,
+            ),
     );
   }
 
   Widget _blocks(List<md.Node> nodes, int depth) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      for (final node in nodes)
+      for (final (index, node) in nodes.indexed)
         Padding(
-          padding: const EdgeInsets.only(bottom: 6),
+          padding: EdgeInsets.only(top: index == 0 ? 0 : 10),
           child: _block(node, depth),
         ),
     ],
@@ -332,7 +356,7 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
     _usedCodeSpans.clear();
     final nodes = _nodes;
     final result = nodes == null || nodes.isEmpty
-        ? SelectableText(widget.source)
+        ? SelectableText(widget.source, style: managementBody(context))
         : _blocks(nodes, 0);
     // Preserve unchanged fences across streaming, theme/locale changes and
     // ordinary rebuilds, while dropping old source versions.

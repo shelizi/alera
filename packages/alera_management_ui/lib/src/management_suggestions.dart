@@ -120,7 +120,7 @@ class _ManagementSuggestionListState extends State<ManagementSuggestionList> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return Material(
-      color: colors.surfaceContainerHigh,
+      color: colors.secondaryContainer,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(color: colors.outlineVariant),

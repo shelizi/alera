@@ -576,7 +576,7 @@ void main() {
       expect(find.byTooltip('Jump to latest message'), findsNothing);
       expect(find.widgetWithText(TextButton, 'Stop'), findsNothing);
       expect(find.text('Switch to another tab'), findsOneWidget);
-      final status = find.text('Worked for 1m 05s');
+      final status = find.text('Worked for 1m 5s');
       expect(status, findsOneWidget);
       expect(find.textContaining('Turn:'), findsNothing);
       await tester.tap(selector);
@@ -615,12 +615,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('management-quick-agent')));
     await settle(tester);
     await tester.pump(const Duration(milliseconds: 350));
-    expect(
-      find.widgetWithText(PopupMenuItem<String>, 'Pi Agent'),
-      findsOneWidget,
-    );
-    expect(find.widgetWithText(PopupMenuItem<String>, 'Codex'), findsNothing);
-    await tester.tap(find.widgetWithText(PopupMenuItem<String>, 'Pi Agent'));
+    final pi = find.byTooltip('New session with Pi Agent');
+    expect(pi, findsOneWidget);
+    expect(find.byKey(const ValueKey('management-agent-codex')), findsNothing);
+    await tester.tap(pi);
     await tester.pumpAndSettle();
     final call = f.requests
         .where((r) => r.$1 == 'mobile.management.createSession')
@@ -690,26 +688,18 @@ void main() {
     await tester.pumpWidget(panel(f, policy: access));
     await settle(tester);
     expect(find.text('Claude Code'), findsWidgets);
-    expect(find.text('Model: loads when you write'), findsOneWidget);
     final selector = find.byKey(const ValueKey('management-quick-agent'));
     final input = find.byKey(const ValueKey('management-agent-input-$session'));
     expect(
       tester.getTopLeft(selector).dy,
       greaterThanOrEqualTo(tester.getBottomLeft(input).dy),
     );
-    expect(
-      tester
-          .getTopLeft(
-            find.byKey(const ValueKey('management-model-unavailable')),
-          )
-          .dy,
-      greaterThanOrEqualTo(tester.getBottomLeft(input).dy),
-    );
     await tester.tap(selector);
     await settle(tester);
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.byType(SimpleDialog), findsNothing);
-    final codex = find.widgetWithText(PopupMenuItem<String>, 'Codex');
+    expect(find.text('Model: loads when you write'), findsOneWidget);
+    final codex = find.byKey(const ValueKey('management-agent-codex'));
     expect(codex, findsOneWidget);
     expect(
       tester.getBottomLeft(codex).dy,
@@ -814,7 +804,7 @@ void main() {
     await tester.pumpWidget(panel(f, policy: access));
     await settle(tester);
     final input = find.byKey(const ValueKey('management-agent-input-$session'));
-    final selector = find.byKey(const ValueKey('management-config-model'));
+    final selector = find.byKey(const ValueKey('management-quick-agent'));
     await tester.enterText(input, 'Continue our discussion');
     await tester.tap(selector);
     await tester.pumpAndSettle();
@@ -835,7 +825,17 @@ void main() {
       (w) => w is IconButton && w.tooltip == 'Send',
     );
     expect(tester.widget<IconButton>(send).onPressed, isNull);
-    expect(tester.widget<PopupMenuButton<String>>(selector).enabled, isFalse);
+    // The list stays readable, but takes nothing while the change is open.
+    await tester.tap(selector);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Model B'));
+    await tester.pumpAndSettle();
+    expect(
+      f.requests.where((r) => r.$1 == 'mobile.management.setConfigOption'),
+      hasLength(1),
+    );
+    await tester.tapAt(Offset.zero);
+    await tester.pumpAndSettle();
     f.configOptions[0]['currentValue'] = 'b';
     f.configChangePending = false;
     await tester.tap(find.byTooltip('Refresh'));
@@ -1047,7 +1047,7 @@ void main() {
       await settle(tester);
       // One quiet row for the whole run, but never a hidden failure.
       expect(find.text('使用 5 個工具'), findsOneWidget);
-      expect(find.text('1 個失敗'), findsOneWidget);
+      expect(find.textContaining('1 個失敗'), findsOneWidget);
       expect(find.text('Failed command'), findsNothing);
       await tester.tap(find.text('使用 5 個工具'));
       await tester.pumpAndSettle();
@@ -1325,13 +1325,19 @@ void main() {
       await tester.enterText(input, 'Draft {count} 中文');
       await settle(tester);
       for (final (locale, title, hint, tool, copy) in [
-        (const Locale('zh', 'TW'), '管理代理', '詢問管理代理…', '執行中', '複製訊息'),
-        (const Locale('zh', 'CN'), '管理代理', '询问管理代理…', '运行中', '复制消息'),
-        (const Locale('ja'), '管理エージェント', '管理エージェントに質問…', '実行中', 'メッセージをコピー'),
+        (const Locale('zh', 'TW'), '管理代理', '問任何問題，輸入 / 使用指令', '執行中', '複製訊息'),
+        (const Locale('zh', 'CN'), '管理代理', '问任何问题，输入 / 使用命令', '运行中', '复制消息'),
+        (
+          const Locale('ja'),
+          '管理エージェント',
+          '何でも聞いてください（/ でコマンド）',
+          '実行中',
+          'メッセージをコピー',
+        ),
         (
           const Locale('en'),
           'Management Agent',
-          'Ask Management Agent…',
+          'Ask anything, / for commands',
           'Running',
           'Copy message',
         ),
@@ -1851,8 +1857,11 @@ void main() {
     );
     await settle(tester);
     for (final id in ids) {
-      final button = find.widgetWithText(OutlinedButton, '$id (allow_always)');
-      expect(tester.widget<OutlinedButton>(button).onPressed, isNotNull);
+      final button = find.ancestor(
+        of: find.text('$id (allow_always)'),
+        matching: find.bySubtype<ButtonStyleButton>(),
+      );
+      expect(tester.widget<ButtonStyleButton>(button).onPressed, isNotNull);
     }
     final last = find.widgetWithText(OutlinedButton, 'scope-5 (allow_always)');
     await tester.ensureVisible(last);
@@ -1915,24 +1924,18 @@ void main() {
     await settle(tester);
     expect(find.text('diagnostic_ping'), findsOneWidget);
     expect(find.textContaining('Details matched to this turn'), findsOneWidget);
-    final once = find.widgetWithText(OutlinedButton, 'Allow once (allow_once)');
-    final always = find.widgetWithText(
-      OutlinedButton,
-      'Always allow (allow_always)',
-    );
+    final once = find.widgetWithText(FilledButton, 'Allow once');
+    final always = find.widgetWithText(OutlinedButton, 'Always allow');
     expect(tester.widget<OutlinedButton>(always).onPressed, isNotNull);
     expect(
       tester
           .widget<OutlinedButton>(
-            find.widgetWithText(
-              OutlinedButton,
-              'Reject always (reject_always)',
-            ),
+            find.widgetWithText(OutlinedButton, 'Reject always'),
           )
           .onPressed,
       isNotNull,
     );
-    expect(tester.widget<OutlinedButton>(once).onPressed, isNotNull);
+    expect(tester.widget<FilledButton>(once).onPressed, isNotNull);
     await tester.ensureVisible(always);
     await tester.tap(always);
     await settle(tester);
@@ -1952,7 +1955,7 @@ void main() {
     };
     await tester.pump(const Duration(seconds: 2));
     await settle(tester);
-    expect(tester.widget<OutlinedButton>(once).onPressed, isNull);
+    expect(tester.widget<FilledButton>(once).onPressed, isNull);
     expect(
       find.text('Incomplete or changed review. Cancel this permission.'),
       findsOneWidget,

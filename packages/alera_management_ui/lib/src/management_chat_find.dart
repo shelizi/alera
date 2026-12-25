@@ -57,7 +57,7 @@ class ManagementFindBar extends StatelessWidget {
         : '${(current ?? 0) + 1}/$count${loading ? '…' : ''}';
     return Material(
       elevation: 3,
-      color: colors.surfaceContainerHigh,
+      color: colors.secondaryContainer,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
         side: BorderSide(color: colors.outlineVariant),

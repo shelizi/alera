@@ -32,7 +32,9 @@ Dragging a worktree or a file from the sidebars onto the chat composer inserts i
 
 ## Reading and writing in a chat
 
-The conversation is one centered column. Messages of the user are bubbles at the right, answers are plain text, and consecutive tool calls are one sentence such as "Ran 3 commands". Failed calls are always counted in that sentence. When a turn ends normally, the steps before its final answer fold into **Worked for ...**, which opens them again. A turn that was stopped or failed is never folded.
+The conversation is one centered column. Messages of the user are bubbles at the right and answers are plain text. The line below a message says how long its turn runs or ran: **Working for ...**, then **Worked for ...**, **Interrupted after ...** or **Failed after ...**. Every turn that is over folds to the last words of the Agent, and that line opens the steps before and after them. Notes of the app stay visible either way. An answer has its actions (copy, quote, fork, back to its top) only once the turn is over.
+
+Consecutive tool calls and the thoughts between them are one sentence such as "Read 2 files and ran 3 commands", which counts failed calls and opens to the single steps. The last line of a running turn says what the Agent does now.
 
 * A message appears at once, also while its Agent is still being opened. A message that was not handed over returns to the composer. When it is unknown whether it arrived, that is stated and nothing is sent again by itself.
 * While a turn runs, further messages wait in a queue of up to 20. They are sent one at a time after a turn that ended normally. After a stop or an error the queue is paused until **Resume** or the next direct message. The queue is kept in memory only, so closing the app discards it. It advances only while its chat is open in a tab or in the visible dock.
@@ -44,10 +46,14 @@ The conversation is one centered column. Messages of the user are bubbles at the
 
 * **Thought** opens the reasoning text, for Agents that report it.
 * An opened tool line shows its input, its output and one card per changed file. The line itself counts added and removed lines. The Host saves these details for calls made since this version, cuts very long ones and keeps at most 24 MB per chat, dropping the oldest.
+* Below the answer, a card lists the files that the turn changed. A file opens to its changes.
 * **Tasks** above the composer shows the plan of the Agent while something in it is open. The ring beside **Send** shows how full the context is. Both appear only when the Agent reports them.
 
 ### Writing
 
+* `Enter` sends, or queues while the Agent works. `Ctrl+Enter` (`Cmd+Enter` on macOS) stops the running turn and sends at once, or sends the first queued message when nothing is written. `Shift+Enter` and `Alt+Enter` start a new line. `Esc` closes suggestions, leaves an edit, or else stops the running turn.
+* The hand at the left sets what the Agent may do without asking, for Agents that offer it. The button at the right names the model and opens everything else about who answers: Agent, model, effort and other options of the Agent.
+* A permission request of the Agent takes the place of the composer until it is answered. The draft and the queue stay. `Esc` does not answer it. Proposals of Alera itself are reviewed above the composer.
 * `/` at the start of a message lists the commands of the Agent, once it is open. `@` finds files in the worktree chosen for the chat and inserts the whole path. Without a chosen worktree on this computer it finds nothing.
 * A message can hold 10 attachments. The desktop picks, pastes and drops files and passes their location, so a file must still exist when it is sent. The phone uploads up to 10 MB per file into the folder of the Bot. Pictures are shown to Agents that accept them, and others get a link.
 * **Send Now** on a queued message stops the running turn and sends that message next. No Agent accepts a message inside a running turn through ACP.
@@ -67,7 +73,7 @@ Classic, the GPUI desktop and the paired phone follow the same rules. The phone 
 
 ## Changing the Agent of a chat
 
-**Change Agent** in the chat menu continues the same chat with another Agent. The visible history stays. The Host writes the earlier conversation to a file in the folder of the Bot, and the new Agent is pointed to it with the first message, so it reads what was said but does not take over the native session, model or mode of the previous Agent. A running reply has to finish or be stopped first. The Agent button below the message box does the same in a Bot chat; it is off while the Agent works. In the Management Agent dock that button starts a new session instead.
+**Change Agent** in the chat menu continues the same chat with another Agent. The visible history stays. The Host writes the earlier conversation to a file in the folder of the Bot, and the new Agent is pointed to it with the first message, so it reads what was said but does not take over the native session, model or mode of the previous Agent. A running reply has to finish or be stopped first. Choosing another Agent behind the model button below the message box does the same in a Bot chat; it is off while the Agent works. In the Management Agent dock that starts a new session instead.
 
 Tool calls an Agent makes for itself while it starts, such as its own startup hooks, are not shown in the chat.
 

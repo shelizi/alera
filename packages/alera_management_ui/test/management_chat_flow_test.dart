@@ -239,7 +239,7 @@ Future<void> wait(WidgetTester tester, [int milliseconds = 800]) async {
 Future<void> send(WidgetTester tester, String text) async {
   await tester.enterText(input, text);
   await tester.pump();
-  await tester.tap(find.byTooltip('Send'));
+  await tester.tap(find.byIcon(Icons.arrow_upward));
   await tester.pump();
 }
 
@@ -348,7 +348,13 @@ void main() {
     }
     await wait(tester, 200);
     expect(host.prompts, ['first']);
-    expect(find.text('3 queued, sent when this turn ends'), findsOneWidget);
+    expect(find.byTooltip('Edit Queued Message'), findsNWidgets(3));
+    await tester.tap(find.text('Queued'));
+    await tester.pump();
+    expect(find.text('3 queued'), findsOneWidget);
+    expect(find.byTooltip('Edit Queued Message'), findsNothing);
+    await tester.tap(find.text('3 queued'));
+    await tester.pump();
     // One can be taken back, another dropped.
     await tester.tap(find.byTooltip('Edit Queued Message').last);
     await tester.pump();
@@ -367,7 +373,7 @@ void main() {
     await tester.tap(find.text('Resume'));
     await wait(tester);
     expect(host.prompts, ['first', 'second', 'third']);
-    expect(find.textContaining('queued'), findsNothing);
+    expect(find.text('Queued'), findsNothing);
     await close(tester);
   });
 
@@ -460,7 +466,7 @@ void main() {
     expect(find.text('Show Full Message'), findsOneWidget);
     await send(tester, 'next');
     await tester.pump();
-    expect(find.textContaining('1 queued'), findsOneWidget);
+    expect(find.text('Queued'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await close(tester);
   });

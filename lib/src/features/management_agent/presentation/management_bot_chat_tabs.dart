@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/buttons/alera_icon_button.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
+import 'package:alera/src/features/management_agent/presentation/management_bot_avatar.dart';
 import 'package:alera/src/features/management_agent/presentation/management_chat_platform.dart';
 import 'package:alera/src/features/management_agent/presentation/management_composer_drop_target.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
@@ -168,21 +171,91 @@ class ManagementBotChatPage extends ConsumerWidget {
     final tabs = ref.read(managementBotTabsProvider.notifier);
     final id = state.activeId;
     if (id == null) return const SizedBox.shrink();
-    final request = state.focusRequest;
-    final client = ManagementAgentClient(host.runtimeRequest);
-    return ManagementAgentPanel(
+    return _BotChat(
       key: ValueKey((host, id)),
-      client: client,
-      memory: tabs.memory,
-      onClose: () => tabs.close(id),
-      onlySessionId: id,
+      client: ManagementAgentClient(host.runtimeRequest),
+      id: id,
+      label: state.tabs.where((tab) => tab.sessionId == id).firstOrNull?.label,
+      navigationRequest: state.focusRequest,
+      tabs: tabs,
+    );
+  }
+}
+
+class _BotChat extends ConsumerStatefulWidget {
+  const _BotChat({
+    super.key,
+    required this.client,
+    required this.id,
+    required this.label,
+    required this.navigationRequest,
+    required this.tabs,
+  });
+  final ManagementAgentClient client;
+  final String id;
+  final String? label;
+  final Object? navigationRequest;
+  final ManagementBotTabs tabs;
+
+  @override
+  ConsumerState<_BotChat> createState() => _BotChatState();
+}
+
+class _BotChatState extends ConsumerState<_BotChat> {
+  ManagementChatIdentity? _identity;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadIdentity());
+  }
+
+  @override
+  void didUpdateWidget(covariant _BotChat oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The label follows the name of the Bot.
+    if (oldWidget.label != widget.label) unawaited(_loadIdentity());
+  }
+
+  Future<void> _loadIdentity() async {
+    try {
+      final saved = await widget.client.bots();
+      final bot = saved.bots
+          .where((bot) => bot.sessionIds.contains(widget.id))
+          .firstOrNull;
+      if (!mounted || bot == null) return;
+      setState(
+        () => _identity = ManagementChatIdentity(
+          name: bot.name,
+          purpose: bot.purpose,
+          home: bot.homeSessionId == widget.id,
+          picture: (size) =>
+              ManagementBotAvatar(picture: bot.avatar, size: size),
+        ),
+      );
+    } catch (_) {
+      // The chat itself works without a picture and a name.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final request = widget.navigationRequest;
+    return ManagementAgentPanel(
+      client: widget.client,
+      memory: widget.tabs.memory,
+      onClose: () => widget.tabs.close(widget.id),
+      onlySessionId: widget.id,
       composerBuilder: managementComposerDropTarget,
       platform: managementDesktopChatPlatform(
         ref,
-        client,
-        openChat: (chat, title) => tabs.open(chat, label: title),
+        widget.client,
+        openChat: (chat, title) => widget.tabs.open(chat, label: title),
+        identity: _identity,
       ),
-      navigationTarget: request == null ? null : (request: request, id: id),
+      navigationTarget: request == null
+          ? null
+          : (request: request, id: widget.id),
     );
   }
 }

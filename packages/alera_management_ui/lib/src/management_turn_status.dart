@@ -34,89 +34,89 @@ class ManagementTasksTray extends StatelessWidget {
     final current =
         tasks.where((task) => task.status == 'in_progress').firstOrNull ??
         tasks.where((task) => task.status != 'completed').firstOrNull;
-    return Material(
-      color: colors.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          InkWell(
-            onTap: onToggle,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
-                children: [
-                  ManagementText(
-                    'Tasks {done}/{count}',
-                    values: {'done': done, 'count': tasks.length},
-                    style: theme.textTheme.labelMedium,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          onTap: onToggle,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Row(
+              children: [
+                ManagementText(
+                  'Tasks {done}/{count}',
+                  values: {'done': done, 'count': tasks.length},
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurface,
+                    fontWeight: FontWeight.w500,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      open ? '' : current?.content ?? '',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    open ? '' : current?.content ?? '',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
                     ),
                   ),
-                  Icon(open ? Icons.expand_more : Icons.expand_less, size: 16),
-                ],
-              ),
+                ),
+                Icon(
+                  open ? Icons.expand_more : Icons.chevron_right,
+                  size: 14,
+                  color: colors.onSurfaceVariant,
+                ),
+              ],
             ),
           ),
-          if (open)
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 200),
-              child: ListView(
-                shrinkWrap: true,
-                primary: false,
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                children: [
-                  for (final task in tasks)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2, right: 8),
-                            child: Icon(
-                              switch (task.status) {
-                                'completed' => Icons.check_circle_outline,
-                                'in_progress' => Icons.adjust,
-                                _ => Icons.radio_button_unchecked,
-                              },
-                              size: 14,
-                              color: task.status == 'in_progress'
-                                  ? colors.primary
-                                  : colors.onSurfaceVariant,
+        ),
+        if (open)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 200),
+            child: ListView(
+              shrinkWrap: true,
+              primary: false,
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+              children: [
+                for (final task in tasks)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2, right: 8),
+                          child: Icon(
+                            switch (task.status) {
+                              'completed' => Icons.check_circle_outline,
+                              'in_progress' => Icons.adjust,
+                              _ => Icons.radio_button_unchecked,
+                            },
+                            size: 14,
+                            color: task.status == 'in_progress'
+                                ? colors.primary
+                                : colors.onSurfaceVariant,
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            task.content,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: task.status == 'completed'
+                                  ? colors.onSurfaceVariant
+                                  : null,
                             ),
                           ),
-                          Expanded(
-                            child: Text(
-                              task.content,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: task.status == 'completed'
-                                    ? colors.onSurfaceVariant
-                                    : null,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
-        ],
-      ),
+          ),
+      ],
     );
   }
 }

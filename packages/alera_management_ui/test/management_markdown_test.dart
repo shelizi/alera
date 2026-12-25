@@ -71,7 +71,7 @@ void main() {
         await tester.pumpAndSettle();
         final text = tester.widget<SelectableText>(find.byType(SelectableText));
         expect(text.textSpan, isNotNull);
-        expect(text.textSpan!.toPlainText(), code);
+        expect(text.textSpan!.toPlainText(), code.trimRight());
         await tester.tap(find.byTooltip('Copy code'));
         await tester.pumpAndSettle();
         expect(clipboard, code);
@@ -81,7 +81,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester.widget<SelectableText>(find.byType(SelectableText)).data,
-        code,
+        code.trimRight(),
       );
       await tester.tap(find.byTooltip('Copy code'));
       await tester.pumpAndSettle();

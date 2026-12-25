@@ -1,4 +1,5 @@
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_management_ui/src/management_changed_files.dart';
 import 'package:alera_management_ui/src/management_follow_scroll.dart';
 import 'package:alera_management_ui/src/management_text_reveal.dart';
 import 'package:alera_management_ui/src/management_transcript_rows.dart';
@@ -45,15 +46,16 @@ void main() {
     final closed = managementTranscriptRows(messages);
     expect(shape(closed), [
       'message 0-1',
-      'turn 1-4',
+      'turn 1-6',
       'message 4-5',
       'message 5-6',
     ]);
     expect(closed[1].elapsed, const Duration(seconds: 32));
+    expect(closed[2].endsAnswer, isTrue);
     final open = managementTranscriptRows(messages, openTurns: {'turn-g:7'});
     expect(shape(open), [
       'message 0-1',
-      'turn 1-4',
+      'turn 1-6',
       'message 1-2',
       'tools 2-4',
       'message 4-5',
@@ -62,7 +64,86 @@ void main() {
     expect({for (final row in open) row.key}.length, open.length);
   });
 
-  test('running, failed and answerless turns hide nothing', () {
+  test('the steps after an answer fold with those before it', () {
+    final messages = [
+      said('user', 'g:1'),
+      tool('g:2'),
+      said('assistant', 'g:3'),
+      tool('g:4'),
+      ended('g:5', 'cancelled', 4),
+    ];
+    final closed = managementTranscriptRows(messages);
+    expect(shape(closed), ['message 0-1', 'turn 1-4', 'message 2-3']);
+    expect(closed[1].state, ManagementTurnState.interrupted);
+    expect(shape(managementTranscriptRows(messages, openTurns: {'turn-g:5'})), [
+      'message 0-1',
+      'turn 1-4',
+      'tools 1-2',
+      'message 2-3',
+      'tools 3-4',
+    ]);
+  });
+
+  test('thoughts between calls belong to the same run', () {
+    final messages = [
+      said('user', 'g:1'),
+      said('thought', 'g:2'),
+      tool('g:3'),
+      said('thought', 'g:4'),
+      tool('g:5'),
+      said('thought', 'g:6'),
+    ];
+    expect(shape(managementTranscriptRows(messages)), [
+      'message 0-1',
+      'message 1-2',
+      'tools 2-5',
+      'message 5-6',
+    ]);
+    // The activity line stands for the last thought of a running turn.
+    final live = managementTranscriptRows(messages, live: true);
+    expect(shape(live), [
+      'message 0-1',
+      'turn 1-1',
+      'message 1-2',
+      'tools 2-5',
+    ]);
+    expect(live[1].state, ManagementTurnState.running);
+    expect(live.last.live, isTrue);
+    expect(live.any((row) => row.endsAnswer), isFalse);
+  });
+
+  test('changed files of a turn follow its answer once', () {
+    ManagementMessage edit(String key) => ManagementMessage(
+      'tool',
+      key,
+      key: key,
+      tool: ManagementToolCall(
+        key: key,
+        id: key,
+        statuses: ['completed'],
+        updates: 1,
+        files: const [ManagementFileChange('a.dart', 2, 1)],
+      ),
+    );
+    final messages = [
+      said('user', 'g:1'),
+      edit('g:2'),
+      edit('g:3'),
+      said('assistant', 'g:4'),
+      ended('g:5', 'end_turn', 3),
+    ];
+    expect(shape(managementTranscriptRows(messages)), [
+      'message 0-1',
+      'turn 1-4',
+      'message 3-4',
+      'changes 1-4',
+    ]);
+    final file = managementChangedFiles(messages).single;
+    expect((file.file.added, file.file.removed), (4, 2));
+    expect(file.calls, hasLength(2));
+  });
+
+  test('running turns hide nothing, answerless ones fold whole', () {
     expect(
       shape(
         managementTranscriptRows([
@@ -82,7 +163,7 @@ void main() {
           ended('g:4', 'cancelled', 4),
         ]),
       ),
-      ['message 0-1', 'tools 1-2', 'message 2-3', 'message 3-4'],
+      ['message 0-1', 'turn 1-3', 'message 2-3'],
     );
     expect(
       shape(
@@ -92,7 +173,17 @@ void main() {
           ended('g:3', 'end_turn'),
         ]),
       ),
-      ['message 0-1', 'tools 1-2'],
+      ['message 0-1', 'turn 1-2'],
+    );
+    expect(
+      shape(
+        managementTranscriptRows([
+          said('user', 'g:1'),
+          said('assistant', 'g:2'),
+          ended('g:3', 'refusal', 2),
+        ]),
+      ),
+      ['message 0-1', 'turn 1-2', 'message 1-2', 'message 2-3'],
     );
   });
 
@@ -181,5 +272,9 @@ void main() {
       queue.removeAt(0);
     }
     expect(queue.paused, isFalse);
+    queue
+      ..restore(const ManagementDraftMessage('again'))
+      ..clear();
+    expect((queue.isEmpty, queue.paused), (true, false));
   });
 }

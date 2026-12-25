@@ -1,6 +1,9 @@
 import 'package:alera_management/alera_management.dart';
 
-enum ManagementRowKind { message, tools, turn }
+enum ManagementRowKind { message, tools, turn, changes }
+
+/// How a turn is going, or how it ended.
+enum ManagementTurnState { running, done, interrupted, failed }
 
 /// One visible transcript row over `messages[start, end)`.
 class ManagementTranscriptRow {
@@ -9,9 +12,21 @@ class ManagementTranscriptRow {
     this.start,
     this.end, {
     required this.key,
+    this.state = ManagementTurnState.done,
     this.elapsed,
     this.open = false,
+    this.hasWork = false,
+    this.live = false,
+    this.endsAnswer = false,
+    this.gap = blockGap,
   });
+
+  /// Between messages, and around the bar and the changes of a turn.
+  static const blockGap = 16.0;
+
+  /// Between the steps of one turn.
+  static const stepGap = 8.0;
+
   final ManagementRowKind kind;
   final int start;
   final int end;
@@ -19,19 +34,48 @@ class ManagementTranscriptRow {
   /// Follows event identity, so a row keeps its state while pages shift it.
   final String key;
 
-  /// How long the finished turn ran, on a [ManagementRowKind.turn] row.
+  /// Of the turn, on a [ManagementRowKind.turn] row.
+  final ManagementTurnState state;
   final Duration? elapsed;
   final bool open;
 
-  /// A turn that only answered has nothing to open.
-  bool get hasWork => end > start;
+  /// Whether a [ManagementRowKind.turn] row hides something when closed.
+  final bool hasWork;
+
+  /// A run of tools that is still growing.
+  final bool live;
+
+  /// The last words of a response that is over.
+  final bool endsAnswer;
+
+  /// Space below this row.
+  final double gap;
+
+  bool covers(int index) =>
+      (kind == ManagementRowKind.message || kind == ManagementRowKind.tools) &&
+      start <= index &&
+      index < end;
+
+  ManagementTranscriptRow _spaced(double gap) => ManagementTranscriptRow(
+    kind,
+    start,
+    end,
+    key: key,
+    state: state,
+    elapsed: elapsed,
+    open: open,
+    hasWork: hasWork,
+    live: live,
+    endsAnswer: endsAnswer,
+    gap: gap,
+  );
 }
 
 // Bound each run so a long history never builds every call in one widget.
 const _maxToolRun = 24;
 
 String? _generation(ManagementMessage message) {
-  final key = message.tool?.key;
+  final key = message.tool?.key ?? message.key;
   final separator = key?.indexOf(':') ?? -1;
   return separator > 0 ? key!.substring(0, separator) : null;
 }
@@ -39,96 +83,192 @@ String? _generation(ManagementMessage message) {
 String _messageKey(ManagementMessage message, int index) =>
     message.key ?? message.tool?.key ?? '$index';
 
-/// Display-only rows. Consecutive tool calls share one row, and a turn that
-/// ended normally with an answer folds the work before that answer behind one
-/// row. Nothing is folded in a turn that failed, was cancelled or still runs.
+ManagementTurnState managementTurnState(String reason) => switch (reason) {
+  'end_turn' => ManagementTurnState.done,
+  'cancelled' || 'interrupted' => ManagementTurnState.interrupted,
+  _ => ManagementTurnState.failed,
+};
+
+/// Where the thoughts at the end of a running turn begin. The activity line
+/// stands for them until something follows.
+int managementLiveThoughts(List<ManagementMessage> messages) {
+  var start = messages.length;
+  while (start > 0 && messages[start - 1].kind == 'thought') {
+    start--;
+  }
+  return start;
+}
+
+/// Display-only rows. Consecutive tool calls and the thoughts between them
+/// share one row. A turn that is over shows its last words, and the bar of the
+/// turn opens the rest. With [live], the last turn is still running.
 List<ManagementTranscriptRow> managementTranscriptRows(
   List<ManagementMessage> messages, {
   Set<String> openTurns = const {},
+  bool live = false,
 }) {
   final rows = <ManagementTranscriptRow>[];
 
-  void addWork(int start, int end) {
+  void addMessage(int index, {bool endsAnswer = false}) => rows.add(
+    ManagementTranscriptRow(
+      ManagementRowKind.message,
+      index,
+      index + 1,
+      key: _messageKey(messages[index], index),
+      endsAnswer: endsAnswer,
+    ),
+  );
+
+  void addWork(int start, int end, {int last = -1, bool growing = false}) {
     while (start < end) {
-      var next = start + 1;
+      if (messages[start].tool == null) {
+        addMessage(start, endsAnswer: start == last);
+        start++;
+        continue;
+      }
       final generation = _generation(messages[start]);
-      final tools = messages[start].tool != null;
-      while (tools &&
-          generation != null &&
-          next < end &&
-          next - start < _maxToolRun &&
-          messages[next].tool != null &&
-          _generation(messages[next]) == generation) {
-        next++;
+      var next = start + 1;
+      for (
+        var i = next;
+        generation != null &&
+            i < end &&
+            i - start < _maxToolRun &&
+            _generation(messages[i]) == generation;
+        i++
+      ) {
+        if (messages[i].tool != null) {
+          next = i + 1;
+        } else if (messages[i].kind != 'thought') {
+          break;
+        }
       }
       rows.add(
         ManagementTranscriptRow(
-          tools ? ManagementRowKind.tools : ManagementRowKind.message,
+          ManagementRowKind.tools,
           start,
           next,
           key: _messageKey(messages[start], start),
+          live: growing && next == end,
         ),
       );
       start = next;
     }
   }
 
-  void addTurn(int start, int finish) {
-    final end = messages[finish];
-    // Host notes may follow the answer; they do not make it part of the work.
-    var tail = finish;
-    while (tail > start && messages[tail - 1].kind == 'status') {
+  /// The last words from [start], or `end..end` when nothing was said.
+  (int, int) answer(int start, int end) {
+    var tail = end;
+    while (tail > start && messages[tail - 1].kind != 'assistant') {
       tail--;
     }
-    var answer = tail;
-    while (answer > start && messages[answer - 1].kind == 'assistant') {
-      answer--;
+    if (tail == start) return (end, end);
+    var first = tail - 1;
+    while (first > start && messages[first - 1].kind == 'assistant') {
+      first--;
     }
-    final folds = end.turnEnd == 'end_turn' && answer < tail;
-    if (!folds) {
-      addWork(start, finish);
-    }
-    if (end.turnEnd != 'end_turn') {
-      rows.add(
-        ManagementTranscriptRow(
-          ManagementRowKind.message,
-          finish,
-          finish + 1,
-          key: _messageKey(end, finish),
-        ),
-      );
-      return;
-    }
-    final hasWork = folds && answer > start;
-    if (hasWork || end.turnElapsed != null) {
-      final key = 'turn-${_messageKey(end, finish)}';
-      final open = hasWork && openTurns.contains(key);
+    return (first, tail);
+  }
+
+  void addTurn(int start, int finish) {
+    final end = messages[finish];
+    final (first, tail) = answer(start, finish);
+    final shown = [
+      for (var i = start; i < finish; i++)
+        if (i >= first && i < tail || messages[i].kind == 'status') i,
+    ];
+    final state = managementTurnState(end.turnEnd!);
+    final hasWork = shown.length < finish - start;
+    final key = 'turn-${_messageKey(end, finish)}';
+    final open = hasWork && openTurns.contains(key);
+    if (hasWork ||
+        end.turnElapsed != null ||
+        state == ManagementTurnState.interrupted) {
       rows.add(
         ManagementTranscriptRow(
           ManagementRowKind.turn,
-          hasWork ? start : answer,
-          answer,
+          start,
+          finish,
           key: key,
+          state: state,
           elapsed: end.turnElapsed,
           open: open,
+          hasWork: hasWork,
         ),
       );
-      if (open) addWork(start, answer);
     }
-    if (folds) addWork(answer, finish);
+    if (open) {
+      addWork(start, finish, last: tail - 1);
+    } else {
+      for (final index in shown) {
+        addMessage(index, endsAnswer: index == tail - 1);
+      }
+    }
+    for (var i = start; i < finish; i++) {
+      if (messages[i].tool?.files.isNotEmpty != true) continue;
+      rows.add(
+        ManagementTranscriptRow(
+          ManagementRowKind.changes,
+          start,
+          finish,
+          key: 'changes-${_messageKey(end, finish)}',
+        ),
+      );
+      break;
+    }
+    // The bar already says that a turn ended or was stopped by a person.
+    if (end.turnEnd != 'end_turn' && end.turnEnd != 'cancelled') {
+      addMessage(finish);
+    }
   }
+
+  void addOpenEnd(int start, int end) =>
+      addWork(start, end, last: answer(start, end).$2 - 1);
 
   var start = 0;
   for (var i = 0; i < messages.length; i++) {
     if (messages[i].kind == 'user') {
-      addWork(start, i);
-      addWork(i, i + 1);
+      addOpenEnd(start, i);
+      addMessage(i);
       start = i + 1;
     } else if (messages[i].turnEnd != null) {
       addTurn(start, i);
       start = i + 1;
     }
   }
-  addWork(start, messages.length);
+  if (live) {
+    final user = start > 0 ? messages[start - 1] : null;
+    if (user?.kind == 'user' || start < messages.length) {
+      rows.add(
+        ManagementTranscriptRow(
+          ManagementRowKind.turn,
+          start,
+          start,
+          key: 'live-${user == null ? 'first' : _messageKey(user, start - 1)}',
+          state: ManagementTurnState.running,
+        ),
+      );
+    }
+    final end = managementLiveThoughts(messages);
+    addWork(start, end < start ? start : end, growing: true);
+  } else {
+    addOpenEnd(start, messages.length);
+  }
+
+  bool step(ManagementTranscriptRow row) =>
+      row.kind == ManagementRowKind.tools ||
+      row.kind == ManagementRowKind.message &&
+          messages[row.start].kind != 'user' &&
+          messages[row.start].kind != 'status';
+  for (var i = 0; i + 1 < rows.length; i++) {
+    final row = rows[i];
+    final close =
+        // The actions below a message already keep the bar away from it.
+        rows[i + 1].kind == ManagementRowKind.turn ||
+        (step(row) && !row.endsAnswer ||
+                row.kind == ManagementRowKind.turn &&
+                    (row.open || row.state == ManagementTurnState.running)) &&
+            step(rows[i + 1]);
+    if (close) rows[i] = row._spaced(ManagementTranscriptRow.stepGap);
+  }
   return rows;
 }

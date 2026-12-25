@@ -471,8 +471,7 @@ Older adapters can supply `models` and accept `session/set_model`.
 A native model configuration takes precedence when both are present.
 Switching models keeps the same session and draft.
 
-The Agent selector below the composer opens upward. Choosing another
-Agent creates a new session. Right-click a stopped or failed session in
+The button below the composer names the model and opens one panel for Agent, model, effort and other options. Choosing another Agent there creates a new session. Right-click a stopped or failed session in
 the sidebar to archive it, or long-press on mobile. Show archived sessions
 to restore one through the same menu.
 

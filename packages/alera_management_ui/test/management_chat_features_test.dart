@@ -228,7 +228,147 @@ void main() {
     await wait(tester);
     expect(asked(host, 'cancel'), hasLength(1));
     expect(host.prompts, ['first', 'third']);
-    expect(find.text('1 queued, sent when this turn ends'), findsOneWidget);
+    expect(find.text('Queued'), findsOneWidget);
+    expect(find.byTooltip('Edit Queued Message'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('keys interrupt, queue and stop a running turn', (tester) async {
+    final host = Host();
+    await tester.pumpWidget(chat(host));
+    await wait(tester);
+    await send(tester, 'first');
+    await wait(tester);
+    await tester.tap(input);
+    Future<void> control(LogicalKeyboardKey key) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(key);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    }
+
+    await tester.enterText(input, 'later');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await wait(tester, 100);
+    expect(asked(host, 'cancel'), isEmpty);
+    await tester.enterText(input, 'now');
+    await tester.pump();
+    expect(
+      find.byTooltip('Queue Message (Ctrl+Enter to interrupt and send)'),
+      findsOneWidget,
+    );
+    await control(LogicalKeyboardKey.enter);
+    await wait(tester);
+    expect(asked(host, 'cancel'), hasLength(1));
+    expect(host.prompts, ['first', 'now']);
+    expect(find.text('later'), findsOneWidget);
+    // With an empty composer it is the message that waits.
+    await control(LogicalKeyboardKey.enter);
+    await wait(tester);
+    expect(host.prompts, ['first', 'now', 'later']);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await wait(tester);
+    expect(asked(host, 'cancel'), hasLength(3));
+    expect(find.text('Interrupted after 5s'), findsNWidgets(3));
+    await close(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('a permission takes the place of the composer', (tester) async {
+    final host = Host();
+    await tester.pumpWidget(chat(host));
+    await wait(tester);
+    await send(tester, 'first');
+    await wait(tester);
+    await tester.enterText(input, 'kept');
+    host.live['permissions'] = [
+      {
+        'key': 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+        'params': {
+          'options': [
+            {'optionId': 'always', 'name': 'Yes', 'kind': 'allow_always'},
+            {'optionId': 'no', 'name': 'No', 'kind': 'reject_once'},
+          ],
+        },
+        'review': {
+          'toolCall': {
+            'toolCallId': 'call',
+            'title': 'Clean the build',
+            'rawInput': {'command': 'rm -rf build'},
+          },
+          'reason': 'ready',
+          'selectableOptionIds': ['always', 'no'],
+        },
+        'submitted': false,
+      },
+    ];
+    await wait(tester);
+    expect(input, findsNothing);
+    expect(find.text('Waiting for your approval'), findsOneWidget);
+    expect(find.text('rm -rf build'), findsOneWidget);
+    expect(find.text('Yes (allow_always)'), findsOneWidget);
+    // Never answered by a key meant for something else.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await wait(tester, 100);
+    expect(asked(host, 'permission'), isEmpty);
+    host.live.remove('permissions');
+    await wait(tester);
+    expect(draft(tester), 'kept');
+    await close(tester);
+  });
+
+  testWidgets('a finished turn lists its files and opens one', (tester) async {
+    final host = Host();
+    host.events.addAll([
+      {'kind': 'userPrompt', 'text': 'go'},
+      update({
+        'sessionUpdate': 'tool_call',
+        'toolCallId': 'edit-1',
+        'title': 'Edit files',
+        'status': 'completed',
+        'kind': 'edit',
+        'files': [
+          {'path': 'src/a.dart', 'added': 2, 'removed': 1},
+          for (var i = 0; i < 6; i++)
+            {'path': 'src/b$i.dart', 'added': 1, 'removed': 0},
+        ],
+      }),
+    ]);
+    host
+      ..say('Done.')
+      ..end();
+    await tester.pumpWidget(chat(host));
+    await wait(tester);
+    expect(find.text('7 changed files'), findsOneWidget);
+    expect(find.text('Edit files'), findsNothing);
+    expect(find.textContaining('b5.dart'), findsNothing);
+    await tester.tap(find.text('Show 2 More'));
+    await tester.pump();
+    expect(find.textContaining('b5.dart'), findsOneWidget);
+    await tester.tap(find.textContaining('a.dart  src'));
+    await wait(tester, 200);
+    expect(find.textContaining('+more'), findsOneWidget);
+    expect(find.text('the input'), findsNothing);
+    // Actions belong to the end of a response only.
+    expect(find.byTooltip('Scroll to Top of Message'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('an empty chat introduces its Bot', (tester) async {
+    await tester.pumpWidget(
+      chat(
+        Host(),
+        platform: const ManagementChatPlatform(
+          identity: ManagementChatIdentity(
+            name: 'Rocket',
+            purpose: 'Ships releases.\n\nMore detail.',
+            home: true,
+          ),
+        ),
+      ),
+    );
+    await wait(tester);
+    expect(find.text('Start a chat with Rocket'), findsOneWidget);
+    expect(find.text('Ships releases.'), findsOneWidget);
+    expect(find.text('Rocket'), findsOneWidget);
     await close(tester);
   });
 
@@ -277,7 +417,7 @@ void main() {
     await wait(tester);
     await tester.tap(find.byKey(const ValueKey('management-quick-agent')));
     await wait(tester);
-    await tester.tap(find.text('Devin').last);
+    await tester.tap(find.byTooltip('Devin'));
     await wait(tester, 1500);
     expect(asked(host, 'switchAgent').single, {
       'managementSessionId': id,
@@ -285,7 +425,7 @@ void main() {
       'provider': 'devin',
     });
     expect(asked(host, 'createSession'), isEmpty);
-    expect(find.text('Agent: Devin'), findsOneWidget);
+    expect(find.text('Devin'), findsOneWidget);
     expect(find.text('one'), findsOneWidget);
     await close(tester);
   });

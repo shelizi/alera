@@ -2513,5 +2513,170 @@
     "檔案",
     "文件",
     "ファイル"
+  ],
+  "Working for {duration}": [
+    "已執行 {duration}",
+    "已执行 {duration}",
+    "{duration} 実行中"
+  ],
+  "Interrupted": [
+    "已中斷",
+    "已中断",
+    "中断しました"
+  ],
+  "Interrupted after {duration}": [
+    "執行 {duration} 後中斷",
+    "执行 {duration} 后中断",
+    "{duration} で中断"
+  ],
+  "Failed after {duration}": [
+    "執行 {duration} 後失敗",
+    "执行 {duration} 后失败",
+    "{duration} で失敗"
+  ],
+  "Reading {count} file": [
+    "正在讀取 {count} 個檔案",
+    "正在读取 {count} 个文件",
+    "{count} 件のファイルを読み取り中"
+  ],
+  "Editing {count} file": [
+    "正在編輯 {count} 個檔案",
+    "正在编辑 {count} 个文件",
+    "{count} 件のファイルを編集中"
+  ],
+  "Searching {count} time": [
+    "正在搜尋 {count} 次",
+    "正在搜索 {count} 次",
+    "{count} 回検索中"
+  ],
+  "Running {count} command": [
+    "正在執行 {count} 個指令",
+    "正在运行 {count} 个命令",
+    "{count} 件のコマンドを実行中"
+  ],
+  "Opening {count} web page": [
+    "正在開啟 {count} 個網頁",
+    "正在打开 {count} 个网页",
+    "{count} 件の Web ページを表示中"
+  ],
+  "Using {count} tool": [
+    "正在使用 {count} 個工具",
+    "正在使用 {count} 个工具",
+    "{count} 件のツールを使用中"
+  ],
+  "{count} changed files": [
+    "{count} 個檔案已變更",
+    "{count} 个文件已更改",
+    "{count} 件のファイルを変更"
+  ],
+  "Show {count} More": [
+    "再顯示 {count} 個",
+    "再显示 {count} 个",
+    "さらに {count} 件を表示"
+  ],
+  "No details were kept.": [
+    "沒有保留詳細內容。",
+    "没有保留详细内容。",
+    "詳細は保存されていません。"
+  ],
+  "Scroll to Top of Message": [
+    "捲動到訊息頂端",
+    "滚动到消息顶部",
+    "メッセージの先頭へ移動"
+  ],
+  "Start a chat with {name}": [
+    "開始與 {name} 聊天",
+    "开始与 {name} 聊天",
+    "{name} とチャットを始める"
+  ],
+  "Ask {name} anything. It remembers what matters across chats.": [
+    "有任何問題都可以問 {name}，它會在不同聊天間記住重要的事。",
+    "有任何问题都可以问 {name}，它会在不同聊天间记住重要的事。",
+    "{name} に何でも聞いてください。大切なことはチャットをまたいで覚えています。"
+  ],
+  "{count} queued": [
+    "{count} 則排隊中",
+    "{count} 条排队中",
+    "{count} 件が待機中"
+  ],
+  "Clear All": [
+    "全部清除",
+    "全部清除",
+    "すべて消去"
+  ],
+  "Permissions: {name}": [
+    "權限：{name}",
+    "权限：{name}",
+    "権限: {name}"
+  ],
+  "Search models…": [
+    "搜尋模型…",
+    "搜索模型…",
+    "モデルを検索…"
+  ],
+  "No models match your search.": [
+    "沒有符合搜尋的模型。",
+    "没有匹配的模型。",
+    "一致するモデルがありません。"
+  ],
+  "New session with {agent}": [
+    "使用 {agent} 開新對話",
+    "使用 {agent} 新建会话",
+    "{agent} で新しいセッション"
+  ],
+  "Ask anything, / for commands": [
+    "問任何問題，輸入 / 使用指令",
+    "问任何问题，输入 / 使用命令",
+    "何でも聞いてください（/ でコマンド）"
+  ],
+  "Ask anything, @ or /": [
+    "問任何問題，可用 @ 或 /",
+    "问任何问题，可用 @ 或 /",
+    "何でも聞いてください（@ または /）"
+  ],
+  "Ask anything, @ to mention files, / for commands": [
+    "問任何問題，@ 提及檔案，/ 使用指令",
+    "问任何问题，@ 提及文件，/ 使用命令",
+    "何でも聞いてください（@ でファイル、/ でコマンド）"
+  ],
+  "Queue a message to run after the stop": [
+    "排入停止後要執行的訊息",
+    "排入停止后要执行的消息",
+    "停止後に実行するメッセージを追加"
+  ],
+  "Queue Message ({shortcut} to interrupt and send)": [
+    "排入訊息（按 {shortcut} 中斷並傳送）",
+    "排入消息（按 {shortcut} 中断并发送）",
+    "メッセージを追加（{shortcut} で中断して送信）"
+  ],
+  "Reading {count} files": [
+    "正在讀取 {count} 個檔案",
+    "正在读取 {count} 个文件",
+    "{count} 件のファイルを読み取り中"
+  ],
+  "Editing {count} files": [
+    "正在編輯 {count} 個檔案",
+    "正在编辑 {count} 个文件",
+    "{count} 件のファイルを編集中"
+  ],
+  "Searching {count} times": [
+    "正在搜尋 {count} 次",
+    "正在搜索 {count} 次",
+    "{count} 回検索中"
+  ],
+  "Running {count} commands": [
+    "正在執行 {count} 個指令",
+    "正在运行 {count} 个命令",
+    "{count} 件のコマンドを実行中"
+  ],
+  "Opening {count} web pages": [
+    "正在開啟 {count} 個網頁",
+    "正在打开 {count} 个网页",
+    "{count} 件の Web ページを表示中"
+  ],
+  "Using {count} tools": [
+    "正在使用 {count} 個工具",
+    "正在使用 {count} 个工具",
+    "{count} 件のツールを使用中"
   ]
 }

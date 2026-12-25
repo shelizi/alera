@@ -18,7 +18,10 @@ class ManagementMessageRail extends StatelessWidget {
   static const minItems = 3;
 
   /// Room for the reading column and the rail beside it.
-  static const minWidth = 800.0;
+  static const minWidth = 560.0;
+
+  /// From here on the rail stands beside the column without moving it.
+  static const roomyWidth = 820.0;
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +34,7 @@ class ManagementMessageRail extends StatelessWidget {
           primary: false,
           reverse: true,
           shrinkWrap: true,
-          itemExtent: 12,
+          itemExtent: 11,
           itemCount: items.length,
           itemBuilder: (context, index) {
             final item = items[items.length - 1 - index];

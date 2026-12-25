@@ -17,12 +17,16 @@ class ManagementToolDetailView extends StatefulWidget {
     required this.updates,
     required this.fallback,
     this.initial,
+    this.path,
   });
   final ManagementToolDetailLoader load;
   final int updates;
 
   /// Known from an earlier visit, so scrolling back moves nothing.
   final ManagementToolDetail? initial;
+
+  /// Shows only what the call did to this file.
+  final String? path;
 
   /// Shown when nothing was saved about the call.
   final Widget fallback;
@@ -82,6 +86,13 @@ class _ManagementToolDetailViewState extends State<ManagementToolDetailView> {
       return _settled
           ? widget.fallback
           : ManagementText('Loading details…', style: muted);
+    }
+    if (widget.path case final path?) {
+      final diffs = [
+        for (final diff in detail.diffs)
+          if (diff.file.path == path) ManagementDiffCard(diff: diff),
+      ];
+      return diffs.isEmpty ? widget.fallback : Column(children: diffs);
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
