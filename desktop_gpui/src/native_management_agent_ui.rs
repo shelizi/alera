@@ -56,6 +56,10 @@ mod model_menu;
 mod panel_view;
 mod permission_view;
 mod prompt_queue;
+mod rooms;
+mod rooms_view;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_smoke;
 mod session_views;
 mod text_reveal;
 mod tool_details;
@@ -226,6 +230,7 @@ pub(super) struct NativeManagementPanel {
     model_search: Entity<QuickOpenInput>,
     /// The Bot this page belongs to, as far as the dock knows it.
     page_bot: Option<chat_header::PageBot>,
+    rooms: rooms::NativeRooms,
     /// The workers of that Bot, which the dock follows for every page.
     work: Option<std::sync::Arc<BotWork>>,
     /// The message that was just copied.
@@ -426,6 +431,7 @@ impl NativeManagementPanel {
                                 panel.refresh_attention(cx);
                                 panel.refresh(cx);
                                 panel.refresh_bot_presence(cx);
+                                panel.refresh_rooms(cx);
                             } else if panel.turn_live() {
                                 panel.refresh(cx);
                             }
@@ -502,6 +508,7 @@ impl NativeManagementPanel {
             config_menu: None,
             model_search,
             page_bot: None,
+            rooms: Default::default(),
             work: None,
             copied: None,
             quick_agent_choices: None,
@@ -551,6 +558,7 @@ impl NativeManagementPanel {
             self.history_due = true;
             if let Some(target) = self.attention.target() {
                 self.attention.acknowledge(&target);
+                self.open_room(None, cx);
                 self.select(Some(target), cx);
                 cx.emit(ManagementAttentionChanged);
                 if !self.open {
@@ -1260,6 +1268,7 @@ impl NativeManagementPanel {
         });
     }
     fn create_quick(&mut self, cx: &mut Context<Self>) {
+        self.open_room(None, cx);
         self.create_quick_for(None, cx);
     }
     fn create_quick_for(&mut self, requested: Option<String>, cx: &mut Context<Self>) {

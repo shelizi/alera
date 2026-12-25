@@ -19,7 +19,7 @@ pub enum AssignmentState {
 }
 
 impl AssignmentState {
-    fn read(value: &Value) -> Self {
+    pub(crate) fn read(value: &Value) -> Self {
         match value.as_str().unwrap_or_default() {
             "preparing" => Self::Preparing,
             "running" => Self::Running,
@@ -75,7 +75,7 @@ pub struct Assignment {
 }
 
 impl Assignment {
-    fn read(value: &Value) -> Option<Self> {
+    pub(crate) fn read(value: &Value) -> Option<Self> {
         let known = |key: &str| {
             let text = value[key].as_str().filter(|text| !text.is_empty());
             text.map(str::to_owned)

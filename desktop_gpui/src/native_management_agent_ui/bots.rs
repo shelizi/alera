@@ -41,7 +41,7 @@ pub(super) struct NativeBots {
     busy: bool,
     ready: bool,
     owner: Option<ManagementRelay>,
-    profiles: Vec<BotProfile>,
+    pub(super) profiles: Vec<BotProfile>,
     selected_bot: Option<String>,
     show_archived: bool,
     sort: BotSort,

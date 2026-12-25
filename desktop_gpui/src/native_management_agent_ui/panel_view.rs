@@ -423,11 +423,15 @@ impl Render for NativeManagementPanel {
                             .flex_col()
                             .child(self.session_list(cx)),
                     )
-                    .child(self.chat(false, cx)),
+                    .child(if self.in_room() {
+                        self.room_view(false, cx)
+                    } else {
+                        self.chat(false, cx)
+                    }),
             );
         } else {
             let sessions = self.mode == Mode::Sessions;
-            if !self.center && (sessions || self.selected.is_none()) {
+            if !self.center && (sessions || self.selected.is_none() && !self.in_room()) {
                 let label = self.t(if sessions {
                     "Back to conversation"
                 } else {
@@ -446,6 +450,8 @@ impl Render for NativeManagementPanel {
             }
             panel = panel.child(if sessions {
                 self.session_list(cx)
+            } else if self.in_room() {
+                self.room_view(true, cx)
             } else {
                 self.chat(!self.center, cx)
             });

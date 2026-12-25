@@ -1,0 +1,132 @@
+//! Hidden-window test of a group chat in the dock.
+use super::{chat_smoke::*, *};
+use alera_gpui_desktop::{
+    management_bots::BotProfile,
+    management_rooms::{read_rooms, RoomPage},
+};
+
+const BOT: &str = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+fn page(state: &str) -> RoomPage {
+    let entry = |n: i64, more: Value| {
+        let mut entry = json!({"sequence":n,"id":format!("m{n}"),"projectId":"p",
+            "createdAt":"2026-12-25T10:00:00Z"});
+        for (key, value) in more.as_object().unwrap() {
+            entry[key] = value.clone();
+        }
+        entry
+    };
+    let worker = |n, event: &str, text: &str| {
+        entry(
+            n,
+            json!({"author":"worker","authorId":"a","authorName":"Codex","text":text,
+            "event":event,"assignmentId":"a"}),
+        )
+    };
+    RoomPage::read(&json!({"hasMore":false,"chats":[],
+        "assignments":[{"id":"a","title":"Fix the login","state":state,"workspaceId":"w",
+            "workspaceName":"main","profileName":"Codex","tabId":"t","canBeTold":true}],
+        "messages":[
+            entry(1, json!({"author":"user","authorName":"You","text":"Please fix the login.",
+                "target":{"kind":"bot","id":BOT,"name":"Scout"},"delivery":"answered"})),
+            entry(2, json!({"author":"bot","authorId":BOT,"authorName":"Scout",
+                "text":"Codex works on it.\n\n- `login.rs`","replyTo":"m1"})),
+            worker(3, "running", "Fix the login"),
+            worker(4, "reported", "**Fixed.** Tests pass.")]}))
+    .unwrap()
+}
+
+fn check_step(
+    step: usize,
+    page_view: &Entity<NativeManagementPanel>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Vec<&'static str> {
+    let mut failures = Vec::new();
+    let mut check = |ok: bool, name: &'static str| {
+        if !ok {
+            failures.push(name);
+        }
+    };
+    let draft = page_view.read(cx).room_draft().cloned();
+    match step {
+        0 => page_view.update(cx, |panel, cx| {
+            panel.center = false;
+            panel.expanded = true;
+            panel.bots.profiles = vec![BotProfile {
+                id: BOT.into(),
+                name: "Scout".into(),
+                ..Default::default()
+            }];
+            panel.rooms.list = read_rooms(&json!({"rooms":[
+                {"projectId":"q","name":"Site","unread":3},
+                {"projectId":"p","name":"App","leadBotId":BOT,"lastMessage":{"sequence":4}}]}))
+            .unwrap();
+            check(
+                panel.rooms.list[0].name == "App",
+                "the busiest is not first",
+            );
+            panel.open_room(Some("p".into()), cx);
+            panel.rooms.loaded = true;
+            panel.show_page(page("reported"));
+            check(panel.rooms.rows.item_count() == 4, "entries are missing");
+            cx.notify();
+        }),
+        1 => window.focus(&draft.unwrap().read(cx).focus_handle(cx), cx),
+        2 => {
+            for key in ["g", "o", "space", "@", "s", "c"] {
+                window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+            }
+        }
+        3 => {
+            check(
+                draft.as_ref().unwrap().read(cx).query() == "go @sc",
+                "the text was not written",
+            );
+            check(
+                page_view.read(cx).room_completion(cx).is_some(),
+                "nobody is offered",
+            );
+            window.dispatch_keystroke(gpui::Keystroke::parse("enter").unwrap(), cx);
+            let panel = page_view.read(cx);
+            check(
+                panel.rooms.target.as_ref().is_some_and(|to| to.id == BOT),
+                "the Bot was not chosen",
+            );
+            check(!panel.rooms.busy, "choosing sent the message");
+        }
+        4 => {
+            check(
+                draft.unwrap().read(cx).query().trim() == "go",
+                "the mention stayed in the text",
+            );
+            window.dispatch_keystroke(gpui::Keystroke::parse("enter").unwrap(), cx);
+            check(page_view.read(cx).rooms.busy, "the message was not sent");
+        }
+        5 => page_view.update(cx, |panel, cx| {
+            // This Host does not exist, so the text has to stay.
+            check(panel.rooms.error.is_some(), "the failure is not shown");
+            check(panel.rooms.target.is_some(), "the recipient was lost");
+            check(
+                draft.unwrap().read(cx).query().trim() == "go",
+                "the text was lost",
+            );
+            panel.show_page(page("accepted"));
+            panel.expanded = false;
+            cx.notify();
+        }),
+        _ => page_view.update(cx, |panel, cx| {
+            check(panel.in_room(), "the room closed by itself");
+            panel.open_room(None, cx);
+            check(!panel.in_room(), "no way back to the chat");
+        }),
+    }
+    window.draw(cx).clear(cx);
+    failures
+}
+
+#[test]
+#[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
+fn native_room_chat_hidden_window() {
+    run_steps("rooms", 7, view("ready"), transcript(), check_step);
+}

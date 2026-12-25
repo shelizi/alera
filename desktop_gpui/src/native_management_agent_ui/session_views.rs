@@ -51,11 +51,13 @@ impl NativeManagementPanel {
                     .rounded_md()
                     .p_2()
                     .cursor_pointer()
-                    .bg(rgb(if self.selected.as_deref() == Some(id.as_str()) {
-                        ELEVATED
-                    } else {
-                        PANEL
-                    }))
+                    .bg(rgb(
+                        if !self.in_room() && self.selected.as_deref() == Some(id.as_str()) {
+                            ELEVATED
+                        } else {
+                            PANEL
+                        },
+                    ))
                     .hover(|s| s.bg(rgb(ELEVATED)))
                     .flex()
                     .flex_col()
@@ -82,9 +84,10 @@ impl NativeManagementPanel {
                             String::new()
                         }
                     )))
-                    .on_click(
-                        cx.listener(move |panel, _, _, cx| panel.select(Some(id.clone()), cx)),
-                    )
+                    .on_click(cx.listener(move |panel, _, _, cx| {
+                        panel.open_room(None, cx);
+                        panel.select(Some(id.clone()), cx)
+                    }))
                     .context_menu(move |menu, _, _| {
                         let owner = owner.clone();
                         let menu_id = menu_id.clone();
@@ -205,6 +208,7 @@ impl NativeManagementPanel {
                 )
                 .on_click(cx.listener(|panel, _, _, cx| panel.open_form(Mode::Create, cx))),
             )
+            .children(self.room_list(&query, cx))
             .child(rows)
             .into_any_element()
     }

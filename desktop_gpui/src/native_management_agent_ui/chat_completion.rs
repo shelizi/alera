@@ -11,13 +11,13 @@ const MAX_ITEMS: usize = 50;
 const INDEX_AGE: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Trigger<'a> {
+pub(super) enum Trigger<'a> {
     Command(&'a str),
     File(&'a str),
 }
 
 /// What is being completed right before the caret.
-fn trigger(text: &str, caret: usize) -> Option<Trigger<'_>> {
+pub(super) fn trigger(text: &str, caret: usize) -> Option<Trigger<'_>> {
     let before = text.get(..caret)?;
     if let Some(name) = before.strip_prefix('/') {
         if !name.contains(char::is_whitespace) {
@@ -114,9 +114,9 @@ pub(super) struct WorktreeFiles {
 /// Where the person is in the list, for one exact query.
 #[derive(Default)]
 pub(super) struct CompletionChoice {
-    query: String,
-    index: usize,
-    dismissed: bool,
+    pub(super) query: String,
+    pub(super) index: usize,
+    pub(super) dismissed: bool,
 }
 
 impl NativeManagementPanel {
