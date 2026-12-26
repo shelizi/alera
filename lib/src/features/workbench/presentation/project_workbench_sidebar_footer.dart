@@ -50,11 +50,7 @@ class const _SidebarFooter({
                   ),
                 ),
               ),
-              _FooterIconButton(
-                tooltip: 'Global Agents',
-                onPressed: onOpenGlobalAgents,
-                icon: AleraIcons.ai,
-              ),
+              _GlobalAgentsButton(onPressed: onOpenGlobalAgents),
               const SizedBox(width: AleraTokens.space8),
               _FooterIconButton(
                 tooltip: 'Automations',
@@ -90,11 +86,7 @@ class const _CollapsedSidebarFooter({
           child: Column(
             mainAxisSize: .min,
             children: <Widget>[
-              _FooterIconButton(
-                tooltip: 'Global Agents',
-                onPressed: onOpenGlobalAgents,
-                icon: AleraIcons.ai,
-              ),
+              _GlobalAgentsButton(onPressed: onOpenGlobalAgents),
               const SizedBox(width: AleraTokens.space8),
               _FooterIconButton(
                 tooltip: 'Automations',
@@ -110,6 +102,27 @@ class const _CollapsedSidebarFooter({
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Counts the Agents that wait for the user or have an unseen result.
+class const _GlobalAgentsButton({required final VoidCallback onPressed})
+    extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final count = ref.watch(agentFeedAttentionCountProvider);
+    return Badge.count(
+      key: const Key('global-agents-badge'),
+      count: count,
+      isLabelVisible: count > 0,
+      backgroundColor: AleraTokens.warning,
+      textColor: AleraTokens.bg,
+      child: _FooterIconButton(
+        tooltip: 'Global Agents',
+        onPressed: onPressed,
+        icon: AleraIcons.ai,
       ),
     );
   }

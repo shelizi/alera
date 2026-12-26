@@ -45,6 +45,9 @@ mod private_cloud_interop_tests;
 mod account_requests_tests;
 #[cfg(test)]
 mod actor_test_harness;
+mod agent_activity_requests;
+#[cfg(test)]
+mod agent_activity_requests_tests;
 mod agent_context_transcript;
 mod agent_context_checkpoint;
 mod agent_context_agy;

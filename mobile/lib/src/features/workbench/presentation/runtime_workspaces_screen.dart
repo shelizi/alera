@@ -33,6 +33,7 @@ import 'package:alera_mobile/src/features/settings/presentation/host_settings_sc
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tab_swipe_region.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/host_section_activity.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_agent_feed.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_view_prefs_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_list_visit_cache.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
@@ -248,7 +249,13 @@ class _RuntimeWorkspacesScreenState
         child: Row(
           children: [
             Expanded(
-              child: _HostSectionBar(selected: _selected, onSelected: _select),
+              child: _HostSectionBar(
+                selected: _selected,
+                attention: ref.watch(
+                  mobileAgentAttentionCountProvider(host.id),
+                ),
+                onSelected: _select,
+              ),
             ),
             ManagementAttentionButton(
               key: ValueKey(('mobile-management-agent', managementIdentity)),
@@ -609,6 +616,9 @@ class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
 /// phone widths show all four; large text or narrow windows scroll instead.
 class const _HostSectionBar({
   required final MobileHostSection selected,
+
+  /// Agents with a question or an unread result.
+  required final int attention,
   required final ValueChanged<MobileHostSection> onSelected,
 }) extends StatefulWidget {
   @override
@@ -697,7 +707,16 @@ class _HostSectionBarState extends State<_HostSectionBar> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(section.icon, size: AleraTokens.space20),
+                              Badge.count(
+                                count: widget.attention,
+                                isLabelVisible:
+                                    section == MobileHostSection.agents &&
+                                    widget.attention > 0,
+                                child: Icon(
+                                  section.icon,
+                                  size: AleraTokens.space20,
+                                ),
+                              ),
                               const SizedBox(height: AleraTokens.space2),
                               Text(
                                 mobileText(context, section.label),

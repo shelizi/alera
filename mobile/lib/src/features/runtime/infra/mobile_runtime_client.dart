@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart' as upload_crypto;
 import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_upload.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_zip.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_entry_details.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_activity.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_desktop_navigation.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_language_navigation.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_committed_ai_review.dart';
@@ -91,6 +92,7 @@ export 'package:alera_mobile/src/features/runtime/domain/mobile_raw_terminal_his
 export 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_line_history.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_portable_checkpoint.dart';
 
+part 'mobile_runtime_agent_activity.dart';
 part 'mobile_runtime_client_host_tools.dart';
 part 'mobile_runtime_client_lifecycle.dart';
 part 'mobile_runtime_client_relay.dart';
@@ -138,6 +140,7 @@ class MobileRuntimeClient._(
         MobileRuntimeWorkspaceZipRequests,
         MobileRuntimeWorkspaceEntryDetailsRequests,
         MobileRuntimeDesktopNavigationRequests,
+        MobileRuntimeAgentActivityRequests,
         MobileRuntimeLanguageNavigationRequests,
         MobileRuntimeCommittedAiReviewRequests,
         MobileRuntimeGitPartialStageRequests,

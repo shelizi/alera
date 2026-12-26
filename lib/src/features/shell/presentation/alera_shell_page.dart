@@ -20,6 +20,7 @@ import 'package:alera/src/features/workbench/application/detached_tab_window_ser
 import 'package:alera/src/app/providers.dart';
 import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
+import 'package:alera/src/features/agent_status/application/agent_activity_controller.dart';
 import 'package:alera/src/features/agent_status/application/runtime_agent_status_sync.dart';
 import 'package:alera/src/features/agent_status/application/agent_status_host_forwarder.dart';
 import 'package:alera/src/features/agent_quota/presentation/agent_quota_status_bar.dart';

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
@@ -5,9 +7,14 @@ import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/design_system/icons/alera_icons.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_activity.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_agent_activity_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_dashboard.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_agent_feed.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_search_index.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_list_visit_cache.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_list_visit_view.dart';
@@ -15,6 +22,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_agent_das
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_launch_dialog.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_batch_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_feed_view.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_context_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_history_screen.dart';
@@ -47,7 +55,10 @@ class _MobileAgentDashboardScreenState
   bool _composingSteer = false;
   bool _managing = false;
   DashboardAgentLaunchRequest? _pendingLaunch;
-  var _view = MobileAgentDashboardViewState();
+  late var _view = _newView();
+
+  /// The activity list is the first page with a Host that supports it.
+  bool _dashboard = false;
   final _collapsed = <WorkspaceAgentGroupKind>{};
   bool _needsYou = false;
   bool _showHidden = false;
@@ -58,7 +69,8 @@ class _MobileAgentDashboardScreenState
   void didUpdateWidget(covariant MobileAgentDashboardScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.hostId != widget.hostId) {
-      _view = MobileAgentDashboardViewState();
+      _view = _newView();
+      _dashboard = false;
       _managing = false;
       _collapsed.clear();
       _needsYou = false;
@@ -96,6 +108,32 @@ class _MobileAgentDashboardScreenState
         .expand((group) => group.entries)
         .where((entry) => entry.identity == observed.identity)
         .firstOrNull;
+  }
+
+  /// Tells the Host once for all completions marked in one step.
+  MobileAgentDashboardViewState _newView() {
+    final provider = mobileAgentActivityControllerProvider(widget.hostId);
+    final marked = <bool, List<MobileAgentTurn>>{};
+    void tellHost() {
+      final changes = Map.of(marked);
+      marked.clear();
+      if (!mounted || ref.read(provider).value == null) return;
+      final controller = ref.read(provider.notifier);
+      for (final MapEntry(key: read, value: turns) in changes.entries) {
+        unawaited(
+          controller.mark(read ? MobileAgentActivityMark.read : .unread, turns),
+        );
+      }
+    }
+
+    return MobileAgentDashboardViewState()
+      ..onRead = (entry, read) {
+        if (marked.isEmpty) scheduleMicrotask(tellHost);
+        marked.putIfAbsent(read, () => []).add((
+          tabId: entry.presence.tabId,
+          finishedAt: entry.presence.stateStartedMicroseconds,
+        ));
+      };
   }
 
   void _toggleHidden(MobileAgentDashboardEntry observed) {
@@ -145,10 +183,32 @@ class _MobileAgentDashboardScreenState
     bool canPin,
     Future<void> Function() refresh,
     bool verified,
+    Map<String, MobileAgentActivity>? activity,
   ) {
     final allGroups = _groups(data);
     final all = allGroups.expand((group) => group.entries).toList();
     _view.reconcile(all);
+    if (activity != null) {
+      _view.followHost(all, activity);
+      if (!_dashboard) {
+        return MobileAgentFeedView(
+          key: ValueKey(widget.hostId),
+          hostId: widget.hostId,
+          query: query,
+          onOpen: _openFeedRow,
+          onShowDashboard: () => setState(() => _dashboard = true),
+          onRefresh: () async {
+            await refresh();
+            if (!mounted) return;
+            await ref
+                .read(
+                  mobileAgentActivityControllerProvider(widget.hostId).notifier,
+                )
+                .refresh();
+          },
+        );
+      }
+    }
     final visible = _view.visibleGroups(
       _groups(data, query),
       query: '',
@@ -505,6 +565,13 @@ class _MobileAgentDashboardScreenState
                   ),
                 ),
               ),
+              if (activity != null)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: mobileText(context, 'Show Activity List'),
+                  icon: const Icon(Icons.dynamic_feed_outlined),
+                  onPressed: () => setState(() => _dashboard = false),
+                ),
               IconButton(
                 visualDensity: VisualDensity.compact,
                 tooltip: mobileText(
@@ -550,7 +617,37 @@ class _MobileAgentDashboardScreenState
     super.dispose();
   }
 
-  Future<void> _openAgent(MobileAgentDashboardEntry entry) async {
+  void _openFeedRow(MobileAgentFeedRow row) {
+    if (row.unread) {
+      unawaited(
+        ref
+            .read(mobileAgentActivityControllerProvider(widget.hostId).notifier)
+            .mark(MobileAgentActivityMark.read, [row.seenTurn]),
+      );
+    }
+    unawaited(
+      _openTab(
+        workspace: row.workspace,
+        tabId: row.tabId,
+        presence: row.presence,
+      ),
+    );
+  }
+
+  Future<void> _openAgent(MobileAgentDashboardEntry entry) => _openTab(
+    workspace: entry.workspace,
+    tabId: entry.presence.tabId,
+    presence: entry.presence,
+    onOpen: () => _setRead(entry, true),
+  );
+
+  /// Without [presence] the Agent has ended and only its tab is left.
+  Future<void> _openTab({
+    required WorkspaceSummary workspace,
+    required String tabId,
+    AgentPresenceSummary? presence,
+    VoidCallback? onOpen,
+  }) async {
     if (_opening || _mutating) return;
     _opening = true;
     final messenger = ScaffoldMessenger.of(context);
@@ -558,18 +655,21 @@ class _MobileAgentDashboardScreenState
       final client = await ref.read(
         terminalClientProvider(widget.hostId).future,
       );
-      final tabs = await client.listTabs(entry.workspace.id);
-      final status = entry.presence;
-      requireDashboardAgentTab(tabs, status);
+      final tabs = await client.listTabs(workspace.id);
+      if (presence != null) {
+        requireDashboardAgentTab(tabs, presence);
+      } else if (!tabs.any((tab) => tab.id == tabId)) {
+        throw StateError('Tab no longer exists.');
+      }
       if (!mounted || !HostSectionActivity.canNavigate(context)) return;
-      _setRead(entry, true);
+      onOpen?.call();
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => WorkspaceTabsScreen(
             hostId: widget.hostId,
-            workspace: entry.workspace,
-            initialTabId: status.tabId,
-            initialTerminalSessionId: status.terminalSessionId,
+            workspace: workspace,
+            initialTabId: tabId,
+            initialTerminalSessionId: presence?.terminalSessionId,
             selectFallbackTab: false,
           ),
         ),
@@ -999,6 +1099,9 @@ class _MobileAgentDashboardScreenState
       _indexedSnapshot = null;
       _dashboardIndex = null;
     }
+    final activity = ref
+        .watch(mobileAgentActivityControllerProvider(widget.hostId))
+        .value;
     // Fall back to the already-resolved workspace client on first frame so
     // Steer and Interrupt capabilities do not pop in a frame later while
     // terminalClientProvider finishes its initial async projection.
@@ -1140,6 +1243,7 @@ class _MobileAgentDashboardScreenState
                             canPin,
                             refresh,
                             verified,
+                            activity,
                           ),
                         )
                       : ValueListenableBuilder(

@@ -123,6 +123,10 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         }
         "markRoomRead" => (&["projectId", "sequence"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
+        "agentActivity" => (&[], false, false),
+        "markAgentActivityRead" | "markAgentActivityUnread" | "clearAgentActivity" => {
+            (&["items"], false, false)
+        }
         "botWork" => (&["botId"], false, false),
         "setBotWorkPaused" => (&["botId", "paused"], false, false),
         "acceptAssignment" => (&["assignmentId", "evidence"], false, false),
@@ -252,6 +256,10 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
             "executionPlans" => ("orchestration.nativeExecutionPlans".to_owned(), 15_000),
             "terminalClaims" => ("resources.nativeTerminalClaims".to_owned(), 3_000),
             "localConfigurationBackup" => ("desktopSettings.nativeLocalBackup".to_owned(), 3_000),
+            "agentActivity" => ("agentActivity.list".to_owned(), 5_000),
+            "markAgentActivityRead" => ("agentActivity.markRead".to_owned(), 5_000),
+            "markAgentActivityUnread" => ("agentActivity.markUnread".to_owned(), 5_000),
+            "clearAgentActivity" => ("agentActivity.clear".to_owned(), 5_000),
             "actionDecision" => (format!("managementAgent.{method}"), 180_000),
             "startRoomWorker" => (format!("managementAgent.{method}"), 60_000),
             _ => (format!("managementAgent.{method}"), 15_000),
@@ -358,6 +366,10 @@ mod tests {
             ),
             ("deleteBotSchedule", json!({"id":session})),
             ("runBotSchedule", json!({"id":session})),
+            ("agentActivity", json!({})),
+            ("markAgentActivityRead", json!({"items":[{"tabId":"a","finishedAt":1}]})),
+            ("markAgentActivityUnread", json!({"items":[]})),
+            ("clearAgentActivity", json!({"items":[]})),
             ("botWork", json!({"botId":session})),
             ("setBotWorkPaused", json!({"botId":session,"paused":true})),
             ("acceptAssignment", json!({"assignmentId":session,"evidence":"A"})),

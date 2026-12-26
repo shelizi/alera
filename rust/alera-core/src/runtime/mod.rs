@@ -33,6 +33,9 @@ mod bot_assignment_store;
 #[cfg(test)]
 mod bot_assignment_store_tests;
 mod bot_wake_store;
+mod agent_activity_store;
+#[cfg(test)]
+mod agent_activity_store_tests;
 mod room_store;
 #[cfg(test)]
 mod room_store_tests;
@@ -116,6 +119,7 @@ pub use bot_assignment_store::{
     BOT_ASSIGNMENT_LIMIT, BOT_PAUSED_BY_USER, BOT_WORKTREE_BUSY, BOT_WORK_PAUSED, MAX_ACTIVE_BOT_ASSIGNMENTS,
     MAX_BOT_FAILURES_IN_A_ROW,
 };
+pub use agent_activity_store::{AgentActivity, AgentActivityMark, FinishedAgentTurn};
 pub use bot_wake_store::{BotWake, BotWakeCause, BotWakeState};
 pub use room_store::{
     NewRoomMessage, RoomAnswer, RoomAuthor, RoomChat, RoomDelivery, RoomMessage, RoomPage, RoomSummary,

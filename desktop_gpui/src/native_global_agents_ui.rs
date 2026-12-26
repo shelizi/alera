@@ -8,11 +8,13 @@ use gpui_kit::component::checkbox::Checkbox;
 use crate::dashboard_lane_ui::{LaneRow, MeasuredLane};
 use std::borrow::Borrow;
 
+mod activity_feed;
 mod dashboard_view;
 mod history_view;
 mod inspector_view;
 mod original_conversation;
 
+pub(super) use activity_feed::AgentActivityUi;
 pub(super) use dashboard_view::panel;
 pub(super) use inspector_view::inspector_overlay;
 use original_conversation::{parse_original_conversation_page, prepend_original_conversation};
@@ -2428,6 +2430,7 @@ impl Workbench {
                             if unread {
                                 view.agent_completion_acknowledgements.insert(receipt_key.clone(), generation.clone());
                             } else {
+                                view.mark_dashboard_turn_unread(&receipt_key, cx);
                                 view.agent_completion_acknowledgements.remove(&receipt_key);
                             }
                             view.global_agent_control_armed = None;

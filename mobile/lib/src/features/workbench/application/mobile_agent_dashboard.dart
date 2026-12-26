@@ -1,4 +1,5 @@
 import 'package:alera_mobile/src/core/agent_descriptors.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_activity.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
@@ -111,6 +112,32 @@ class MobileAgentDashboardViewState {
   final _read = <DashboardAgentIdentity, String>{};
   final _expanded = <DashboardAgentIdentity>{};
 
+  /// Told about every completion marked here, so the Host can keep it.
+  void Function(MobileAgentDashboardEntry entry, bool read)? onRead;
+
+  /// The Host knows what was read in other windows and on other devices. A
+  /// completion it has not listed yet keeps the state of this view.
+  void followHost(
+    Iterable<MobileAgentDashboardEntry> entries,
+    Map<String, MobileAgentActivity> activity,
+  ) {
+    for (final entry in entries) {
+      final revision = entry.completionRevision;
+      final known = activity[entry.presence.tabId];
+      if (revision == null ||
+          known == null ||
+          known.sessionId != entry.presence.terminalSessionId ||
+          known.finishedAt != entry.presence.stateStartedMicroseconds) {
+        continue;
+      }
+      if (known.unread) {
+        _read.remove(entry.identity);
+      } else {
+        _read[entry.identity] = revision;
+      }
+    }
+  }
+
   int get hiddenCount => {..._hidden, ..._hiddenCompletions.keys}.length;
   bool isHidden(MobileAgentDashboardEntry entry) =>
       _hidden.contains(entry.identity) ||
@@ -163,6 +190,7 @@ class MobileAgentDashboardViewState {
     } else {
       _read.remove(current.identity);
     }
+    onRead?.call(current, read);
     return true;
   }
 
@@ -182,6 +210,7 @@ class MobileAgentDashboardViewState {
     if (hidden) {
       _read[current.identity] = revision;
       _hiddenCompletions[current.identity] = current.completionRevision!;
+      onRead?.call(current, true);
     } else {
       _hidden.remove(current.identity);
       _hiddenCompletions.remove(current.identity);

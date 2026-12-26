@@ -1089,12 +1089,7 @@ impl Workbench {
                     )
                     .child(div().flex_1())
                     .child(
-                        icon_button(
-                            "projects-footer-global-agents", UiIcon::Bot,
-                            "Global Agents", self.global_agent_maximized,
-                        ).on_click(cx.listener(|view, _, _, cx| {
-                            view.open_global_agent_dashboard(cx);
-                        })),
+                        self.global_agents_button("projects-footer-global-agents", cx),
                     )
                     .child(
                         icon_button("native-automations-open", UiIcon::History, "Automations", false)

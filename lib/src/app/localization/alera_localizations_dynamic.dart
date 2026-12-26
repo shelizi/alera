@@ -3,6 +3,15 @@ part of 'alera_localizations.dart';
 // Pattern-based Traditional Chinese translations for strings that embed
 // runtime values. Lookup order: static table first, then these rules.
 String? _translateDynamicTraditionalChinese(String source) {
+  final age = RegExp(r'^(\d+)([mhd]) ago$').firstMatch(source);
+  if (age != null) {
+    final unit = switch (age.group(2)) {
+      'm' => '分鐘前',
+      'h' => '小時前',
+      _ => '天前',
+    };
+    return '${age.group(1)} $unit';
+  }
   if (source.contains('Alera can install ') &&
       source.contains('then choose Check Again.')) {
     final server = RegExp(r'Alera can install (.+?) automatically after')

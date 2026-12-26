@@ -192,6 +192,7 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
     final workspaceCovered = dashboardOpen || botChatVisible;
     ref.watch(terminalHostWarmupCoordinatorProvider);
     ref.watch(runtimeAgentStatusSyncProvider);
+    ref.watch(agentActivitySyncProvider);
     // Keep the native hook receiver and Host presence forwarding alive while
     // the real desktop Shell exists. Without these listeners the installed
     // Claude/Codex Stop hook never makes the recipient injection-ready.

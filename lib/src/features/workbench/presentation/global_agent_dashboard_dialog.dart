@@ -1,11 +1,15 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
+import 'package:alera/src/features/agent_status/application/agent_activity_controller.dart';
 import 'package:alera/src/features/agent_status/application/agent_status_controller.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
+import 'package:alera/src/features/workbench/application/agent_feed_projection.dart';
 import 'package:alera/src/features/workbench/application/global_agent_dashboard_navigation.dart';
 import 'package:alera/src/features/workbench/application/global_agent_live_projection.dart';
+import 'package:alera/src/features/workbench/presentation/agent_feed_panel.dart';
 import 'package:alera/src/features/workbench/presentation/global_agent_launch_dialog.dart';
 import 'package:alera/src/features/workbench/presentation/global_agent_history_panel.dart';
 import 'package:alera/src/features/workbench/presentation/global_agent_inspector_dialog.dart';
@@ -714,6 +718,11 @@ class _GlobalAgentDashboardPageState
 
   @override
   Widget build(BuildContext context) {
+    final hasFeed = ref.watch(
+      agentActivityControllerProvider.select((entries) => entries != null),
+    );
+    final feedMode =
+        hasFeed && !_historyMode && !ref.watch(globalAgentBoardViewProvider);
     // The sidebar and tab strip use this same completion receipt provider.
     // Rebuild and invalidate only changed cards when either surface reads a run.
     if (!_historyMode) {
@@ -841,7 +850,7 @@ class _GlobalAgentDashboardPageState
                                   ),
                                 ),
                               const SizedBox(width: 4),
-                              if (!_historyMode) ...[
+                              if (!_historyMode && !feedMode) ...[
                                 Tooltip(
                                   message: 'Waiting / blocked Agents requiring review (not inferred approval)',
                                   child: FilterChip(
@@ -885,6 +894,35 @@ class _GlobalAgentDashboardPageState
                                   ),
                                 ],
                               ],
+                              if (hasFeed && !_historyMode)
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: context.tr(
+                                    feedMode ? 'Show Board' : 'Show List',
+                                  ),
+                                  icon: Icon(
+                                    feedMode
+                                        ? Icons.view_kanban_outlined
+                                        : Icons.view_list_outlined,
+                                    size: 19,
+                                  ),
+                                  onPressed: () {
+                                    // What was chosen on the board must not
+                                    // stay armed while it cannot be seen.
+                                    setState(() {
+                                      _target = null;
+                                      _instruction.clear();
+                                      _armedControl = null;
+                                      _sendFeedback = null;
+                                      _closeHistoricalMessages();
+                                    });
+                                    ref
+                                        .read(
+                                          globalAgentBoardViewProvider.notifier,
+                                        )
+                                        .toggle();
+                                  },
+                                ),
                               IconButton(
                                 visualDensity: VisualDensity.compact,
                                 tooltip: _historyMode
@@ -927,7 +965,14 @@ class _GlobalAgentDashboardPageState
               const SizedBox(height: 4),
               if (_historyMode)
                 const Expanded(child: GlobalAgentHistoryPanel())
-              else ...[
+              else if (feedMode) ...[
+                if (_sendFeedback != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AleraTokens.space8),
+                    child: Text(_sendFeedback!, style: muted),
+                  ),
+                Expanded(child: AgentFeedPanel(query: _query)),
+              ] else ...[
                 if (_target != null) ...[
                   Text(
                     'Target: ${_target!.workspaceId} / ${_target!.tabId}',

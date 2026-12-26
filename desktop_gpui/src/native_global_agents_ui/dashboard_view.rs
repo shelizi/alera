@@ -1,6 +1,6 @@
 //! Dashboard layout, measured lanes and agent card presentation.
 
-use super::{history_view::history_panel, *};
+use super::{activity_feed, history_view::history_panel, *};
 
 pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyElement {
     if view.global_agent_history_open {
@@ -79,6 +79,8 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
     // pins at the top of their own column, then most recently updated Agents.
     sort_dashboard_sessions(&mut sessions, &view.host_pin_snapshots);
     sort_dashboard_done_peers(&mut sessions, &view.agent_completion_acknowledgements);
+
+    let list_shown = view.agent_activity.list_shown();
 
     let mut create_form = div().h(px(0.0)).into_any_element();
     if view.global_agent_create_open {
@@ -426,7 +428,11 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                     div()
                         .text_sm()
                         .font_weight(gpui::FontWeight::BOLD)
-                        .child(format!("Agents · {}", sessions.len())),
+                        .child(if list_shown {
+                            tr(view.settings_menu_locale, "Agents")
+                        } else {
+                            format!("Agents · {}", sessions.len())
+                        }),
                 )
                 .child(
                     div()
@@ -451,7 +457,8 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                                     view.refresh_host_tab_pins(cx);
                                 })),
                         )
-                        .child(
+                        .children(activity_feed::view_toggle(view, cx))
+                        .when(!list_shown, |actions| actions.child(
                             native_components::choice_button(
                                 "global-agent-needs-review-toggle",
                                 if view.global_agent_needs_review_only { "All".to_owned() } else { format!("Needs you · {needs_review_count}") },
@@ -466,8 +473,8 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                                     view.global_agent_target = None;
                                     cx.notify();
                                 })),
-                        )
-                        .when(!view.global_agent_hidden.is_empty(), |actions| {
+                        ))
+                        .when(!list_shown && !view.global_agent_hidden.is_empty(), |actions| {
                             actions.child(
                                 native_components::choice_button(
                                     "global-agent-show-hidden",
@@ -534,6 +541,10 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                     .child("Host inventory is stale. Refresh before focusing an Agent."),
             )
             .into_any_element();
+    }
+
+    if list_shown {
+        return list.child(activity_feed::feed(view, &search, cx)).into_any_element();
     }
 
     // Keep each status lane stable, even when it has no cards. Logical rows

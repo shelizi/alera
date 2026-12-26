@@ -1099,6 +1099,10 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         }
 
         "agentPresence.list"
+        | "agentActivity.list"
+        | "agentActivity.markRead"
+        | "agentActivity.markUnread"
+        | "agentActivity.clear"
         | "agentProfile.launch"
         | "agentProfile.launchIdempotent"
         | "mobile.agentTerminal.open"
