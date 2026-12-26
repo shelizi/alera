@@ -36,6 +36,7 @@ use client_accept_loop::spawn_accept_loop;
 
 use resource_requests::ResourceMonitorState;
 
+mod account_device_requests;
 mod account_push_state;
 mod account_requests;
 mod private_cloud_requests;

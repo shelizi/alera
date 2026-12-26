@@ -206,6 +206,12 @@ impl SqliteStore {
             .bind(now).bind(now).bind(account.to_string()).bind(kind(role)).bind(id).execute(&self.pool).await?;
         Ok(())
     }
+    /// Every device of the account needs a new approval. False without devices.
+    pub(crate) async fn forget_device_keys(&self, account: Uuid) -> Result<bool, StoreError> {
+        let result = sqlx::query("UPDATE relay_devices SET public_key=NULL,key_version=NULL,relay_enabled=0,mcp_access='off',updated_at=? WHERE account_id=? AND revoked_at IS NULL AND EXISTS(SELECT 1 FROM accounts WHERE id=relay_devices.account_id AND revoked_at IS NULL)")
+            .bind(Utc::now().timestamp()).bind(account.to_string()).execute(&self.pool).await?;
+        Ok(result.rows_affected() > 0)
+    }
     pub(crate) async fn revoke_account(&self, account: Uuid) -> Result<(), StoreError> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let now = Utc::now().timestamp();

@@ -472,6 +472,7 @@ async fn admin<S: PrivateStore>(store: &S, args: &[String]) -> anyhow::Result<se
             let id = account_id(account)?;
             let rows = store.devices(id).await?;
             Ok(json!(rows.into_iter().map(|(kind,id,name,key,version,enabled,mcp,revoked)|json!({
+                "platform":crate::relay::devices::device_platform(&kind,&id,&name),
                 "kind":kind,"id":id,"name":name,"keyFingerprintSha256":key.map(|key|hex::encode(Sha256::digest(key))),
                 "keyVersion":version,"relayEnabled":enabled,"mcpAccess":mcp,"revokedAt":revoked
             })).collect::<Vec<_>>()))

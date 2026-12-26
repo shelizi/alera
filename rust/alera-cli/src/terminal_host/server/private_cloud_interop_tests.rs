@@ -28,12 +28,12 @@ async fn rpc(
     method: &str,
     payload: Value,
 ) -> Value {
-    actor
-        .handle_line(
-            client,
-            json!({"id":id,"type":method,"payload":payload}).to_string(),
-        )
-        .await;
+    // The whole fixture is one future on a 2 MiB test stack.
+    Box::pin(actor.handle_line(
+        client,
+        json!({"id":id,"type":method,"payload":payload}).to_string(),
+    ))
+    .await;
     timeout(Duration::from_secs(30), async {
         loop {
             tokio::select! {
@@ -44,7 +44,7 @@ async fn rpc(
                         return value["payload"].clone();
                     }
                 }
-                command = inbox.recv() => actor.handle(command.unwrap()).await,
+                command = inbox.recv() => Box::pin(actor.handle(command.unwrap())).await,
             }
         }
     }).await.expect("local fixture RPC deadline")
@@ -166,7 +166,7 @@ async fn until(
             actor.mobile_gateway.is_some()
         );
         if let Ok(Some(command)) = timeout(Duration::from_millis(100), inbox.recv()).await {
-            actor.handle(command).await;
+            Box::pin(actor.handle(command)).await;
         }
     }
 }
@@ -277,7 +277,7 @@ async fn private_cloud_host_interop_fixture() {
         .unwrap();
     assert!(!page.contains("alera.build"));
     until(&mut actor, &mut inbox, Duration::from_secs(30), |a| {
-        a.account_push.cloud_jobs == 0 && a.account_push.relay_status["state"] == "blocked"
+        a.account_push.cloud_jobs == 0 && a.account_push.relay_status["state"] == "connected"
     })
     .await;
     let local = actor
@@ -346,6 +346,7 @@ async fn private_cloud_host_interop_fixture() {
     let mut seen = std::collections::HashSet::new();
     let end = Instant::now() + Duration::from_secs(250);
     let mut preferences_verified = false;
+    let mut phone_approved = false;
     while !shared.join("mobile-done.json").is_file() {
         if !preferences_verified && shared.join("mobile-preferences-published.json").is_file() {
             // Refill the same-source configuration admission bucket. Keep
@@ -370,9 +371,41 @@ async fn private_cloud_host_interop_fixture() {
             preferences_verified = true;
             println!("PRIVATE_PREFERENCES_DESKTOP_V3: phone preference preserved");
         }
+        if !phone_approved && shared.join("mobile-pending.json").is_file() {
+            // The desktop reviews the phone, as its owner would.
+            let report = rpc(
+                &mut actor,
+                &mut inbox,
+                &mut desktop_out,
+                1,
+                30,
+                "account.devices.list",
+                json!({}),
+            )
+            .await;
+            assert_eq!(report["approved"], true);
+            let devices = report["devices"].as_array().unwrap();
+            let phone = devices.iter().find(|d| d["kind"] == "mobile").unwrap();
+            assert_eq!(phone["approved"], false);
+            assert_eq!(phone["platform"], "phone");
+            assert_eq!(phone["fingerprint"].as_str().unwrap().len(), 64);
+            rpc(
+                &mut actor,
+                &mut inbox,
+                &mut desktop_out,
+                1,
+                31,
+                "account.devices.change",
+                json!({"action":"approve","kind":"mobile","id":phone["id"],"value":phone["publicKey"]}),
+            )
+            .await;
+            mark(&shared, "mobile-approved.json", &json!({}));
+            phone_approved = true;
+            println!("PRIVATE_HOST_APPROVED_PHONE");
+        }
         assert!(Instant::now() < end, "mobile fixture deadline");
         if let Ok(Some(command)) = timeout(Duration::from_millis(100), inbox.recv()).await {
-            actor.handle(command).await;
+            Box::pin(actor.handle(command)).await;
         }
         for (id, client) in &actor.clients {
             if client.authenticated && client.relay_client_id.is_some() {

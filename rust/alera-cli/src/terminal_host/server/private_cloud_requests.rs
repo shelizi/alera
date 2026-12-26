@@ -245,6 +245,13 @@ mod tests {
             .try_start_account_request(2, 44, "mobile.cloudSubscriptions.refresh", &json!({}))
             .await
             .is_err());
+        for request in ["account.devices.list", "account.devices.change"] {
+            let change = json!({"action":"approve","kind":"mobile","id":"web-1","value":"key"});
+            assert!(
+                actor.try_start_account_request(2, 48, request, &change).await.is_err(),
+                "a phone or browser must not reach {request}"
+            );
+        }
         let generation = actor.account_push.relay_generation;
         let (peer, _peer_rx) = ClientHandle::test_channels();
         actor

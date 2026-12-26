@@ -588,4 +588,33 @@ const Map<String, String> _simplifiedChineseSettingsExtra = <String, String>{
   'AI Assist Reading Diffs': 'AI Assist 阅读 Diff',
   'Project Worktree Setup': '项目 Worktree 设置',
   'Link Mobile Device': '关联移动设备',
+  'Browser': '浏览器',
+  'Phone': '手机',
+  'The first desktop of an account is approved on its own. Approve every other device here.':
+      '帐号的第一台桌面版会自动批准，其他设备都在这里批准。',
+  'Loading devices.': '正在加载设备。',
+  'This Desktop Needs Approval': '此桌面版需要批准',
+  'Approve it on a desktop that is already approved, or ask the administrator to reset the device approvals.':
+      '请在已批准的桌面版上批准，或请管理员重置设备批准。',
+  'This desktop': '此桌面版',
+  'Waiting for approval': '等待批准',
+  'Has not finished signing in': '尚未完成登录',
+  'Approve Device': '批准设备',
+  'Approve it only if you just signed in there and it shows the same key fingerprint. It will be able to use every approved desktop of this account.':
+      '仅当您刚刚在该设备登录，并且它显示相同的密钥指纹时才批准。批准后它可以使用此帐号所有已批准的桌面版。',
+  'Turn Off Access': '关闭访问',
+  'Its connections end within moments. You can approve it again later.':
+      '它的连接会在片刻内结束，之后可以再次批准。',
+  'Remove Device': '移除设备',
+  'It is signed out. To use it again, sign in there and approve it as a new device.':
+      '它会被登出。若要再次使用，请在该设备登录并作为新设备批准。',
+  'Connect to the private server again.': '重新连接到私人服务器。',
+  'The server administrator manages accounts. Manage your devices under Devices.':
+      '服务器管理员管理帐号，您的设备请在“设备”中管理。',
+  'Stops remote access to this desktop. After signing in again, another approved desktop must approve it.':
+      '停止对此桌面版的远程访问。重新登录后，需要由另一台已批准的桌面版批准。',
+  'Devices': '设备',
+  'Later': '稍后',
+  'Online': '在线',
+  'Approved': '已批准',
 };

@@ -9,6 +9,7 @@ import 'package:alera/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera/src/design_system/layout/alera_settings_group.dart';
 import 'package:alera/src/features/account/application/alera_account_providers.dart';
 import 'package:alera/src/features/account/domain/alera_account_status.dart';
+import 'package:alera/src/features/account/presentation/account_devices_group.dart';
 import 'package:alera/src/features/settings/presentation/rows/settings_rows.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -67,6 +68,14 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
               key: widget.groupKeys['identity'],
               child: _identityGroup(value, busy),
             ),
+            if (value.connected &&
+                (value.privateCloud?.enabled ?? false)) ...<Widget>[
+              const SizedBox(height: AleraTokens.space16),
+              KeyedSubtree(
+                key: widget.groupKeys['devices'],
+                child: const AccountDevicesGroup(),
+              ),
+            ],
             const SizedBox(height: AleraTokens.space16),
             KeyedSubtree(
               key: widget.groupKeys['push'],
@@ -150,7 +159,7 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
               ),
           SettingsButtonRow(
             title: 'Sign Out',
-            description: 'Stops remote relay access from this runtime until you sign in again.',
+            description: 'Stops remote access to this desktop. After signing in again, another approved desktop must approve it.',
             buttonLabel: 'Sign Out',
             onPressed: unavailable ? null : _actions.signOut,
           ),
@@ -222,7 +231,7 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
     if (status.privateCloud != null) {
       return const AleraSettingsGroup(
         title: 'Ownership',
-        description: 'Manage and revoke private cloud accounts and devices using the server administrator CLI.',
+        description: 'The server administrator manages accounts. Manage your devices under Devices.',
         children: <Widget>[],
       );
     }
@@ -298,7 +307,7 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
         if (cloud.enabled)
           SettingsButtonRow(
             title: 'Reconnect',
-            description: 'Approve the runtime key on your private server, then reconnect.',
+            description: 'Connect to the private server again.',
             buttonLabel: 'Reconnect',
             onPressed: busy || cloud.operationPending
                 ? null

@@ -127,6 +127,9 @@ pub(super) trait PrivateStore:
         id: &str,
     ) -> anyhow::Result<()>;
     async fn revoke_account_checked(&self, account: Uuid) -> anyhow::Result<()>;
+    /// Forgets every device key and approval of the account, so the next desktop
+    /// that connects becomes its first approved one again.
+    async fn reset_device_approvals(&self, account: Uuid) -> anyhow::Result<()>;
     fn router(
         &self,
         tokens: TokenService,
@@ -306,6 +309,13 @@ impl PrivateStore for SqliteStore {
         self.revoke_device(account, role, id).await?;
         Ok(())
     }
+    async fn reset_device_approvals(&self, account: Uuid) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.forget_device_keys(account).await?,
+            "account has no devices"
+        );
+        Ok(())
+    }
     async fn revoke_account_checked(&self, account: Uuid) -> anyhow::Result<()> {
         let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?)")
             .bind(account.to_string())
@@ -467,6 +477,13 @@ impl PrivateStore for PrivatePostgresStore {
         .await?;
         anyhow::ensure!(exists, "device not found");
         self.revoke_device(account, role, id).await?;
+        Ok(())
+    }
+    async fn reset_device_approvals(&self, account: Uuid) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.forget_device_keys(account).await?,
+            "account has no devices"
+        );
         Ok(())
     }
     async fn revoke_account_checked(&self, account: Uuid) -> anyhow::Result<()> {
