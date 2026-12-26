@@ -34,6 +34,7 @@ import 'package:alera_mobile/src/features/terminal/domain/terminal_compose_draft
 import 'package:alera_mobile/src/features/terminal/domain/mobile_tab_close_plan.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tab_navigator_screen.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_keys_settings_screen.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/agent_turn_read_receipt.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_view.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache_provider.dart';
@@ -272,57 +273,63 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     final scope = _scope;
     final epoch = _scopeEpoch;
     final tabsProvider = tabsControllerProvider(scope.$1, scope.$2);
-    return TerminalTabView(
+    return AgentTurnReadReceipt(
       key: ValueKey((scope, tab.id)),
       hostId: scope.$1,
-      workspaceId: tab.workspaceId,
       tabId: tab.id,
-      expectedSessionId: tab.terminalSessionId,
       active: active,
-      deferAttachment: deferAttachment,
-      onSwipeTab: onSwipe,
-      replayCache: _replayCache,
-      replayCacheKey: _cacheKey(tab.id),
-      onEvictWarm: () {
-        if (!_sameScope(scope, epoch) ||
-            _selectedTabId == tab.id ||
-            !_warmTabs.containsKey(tab.id)) {
-          return;
-        }
-        setState(() => _warmTabs.remove(tab.id));
-      },
-      initialDraft: client == null
-          ? null
-          : _visits.draftFor(scope, tab, client),
-      draftModel: _drafts.putIfAbsent(
-        tab.id,
-        () => TerminalComposeDraft(
-          client == null ? null : _visits.draftFor(scope, tab, client),
+      child: TerminalTabView(
+        key: ValueKey((scope, tab.id)),
+        hostId: scope.$1,
+        workspaceId: tab.workspaceId,
+        tabId: tab.id,
+        expectedSessionId: tab.terminalSessionId,
+        active: active,
+        deferAttachment: deferAttachment,
+        onSwipeTab: onSwipe,
+        replayCache: _replayCache,
+        replayCacheKey: _cacheKey(tab.id),
+        onEvictWarm: () {
+          if (!_sameScope(scope, epoch) ||
+              _selectedTabId == tab.id ||
+              !_warmTabs.containsKey(tab.id)) {
+            return;
+          }
+          setState(() => _warmTabs.remove(tab.id));
+        },
+        initialDraft: client == null
+            ? null
+            : _visits.draftFor(scope, tab, client),
+        draftModel: _drafts.putIfAbsent(
+          tab.id,
+          () => TerminalComposeDraft(
+            client == null ? null : _visits.draftFor(scope, tab, client),
+          ),
         ),
+        onDraftChanged: (draft) {
+          if (!_sameScope(scope, epoch)) return;
+          final current = ref.read(terminalClientProvider(scope.$1));
+          final confirmed = ref.read(tabsProvider);
+          if (current is! AsyncData ||
+              current.isLoading ||
+              confirmed is! AsyncData ||
+              confirmed.isLoading) {
+            return;
+          }
+          final source = current.value;
+          if (source == null ||
+              !confirmed.requireValue.any(
+                (item) =>
+                    item.workspaceId == scope.$2 &&
+                    item.isTerminal &&
+                    item.id == tab.id &&
+                    item.terminalSessionId == tab.terminalSessionId,
+              )) {
+            return;
+          }
+          _visits.rememberDraft(scope, tab, source, draft);
+        },
       ),
-      onDraftChanged: (draft) {
-        if (!_sameScope(scope, epoch)) return;
-        final current = ref.read(terminalClientProvider(scope.$1));
-        final confirmed = ref.read(tabsProvider);
-        if (current is! AsyncData ||
-            current.isLoading ||
-            confirmed is! AsyncData ||
-            confirmed.isLoading) {
-          return;
-        }
-        final source = current.value;
-        if (source == null ||
-            !confirmed.requireValue.any(
-              (item) =>
-                  item.workspaceId == scope.$2 &&
-                  item.isTerminal &&
-                  item.id == tab.id &&
-                  item.terminalSessionId == tab.terminalSessionId,
-            )) {
-          return;
-        }
-        _visits.rememberDraft(scope, tab, source, draft);
-      },
     );
   }
 

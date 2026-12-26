@@ -76,6 +76,13 @@ class const AgentPresenceSummary({
     return owner.valid ? owner : null;
   }
 
+  /// Microseconds since 1970, or 0 when the Host did not say. The Host drops
+  /// the nanoseconds in the same way when it keeps a finished turn.
+  int get stateStartedMicroseconds =>
+      (DateTime.tryParse(stateStartedAtRevision ?? '') ?? stateStartedAt)
+          ?.microsecondsSinceEpoch ??
+      0;
+
   MobileTerminalPinIdentity get terminalIdentity =>
       (workspaceId: workspaceId, tabId: tabId, sessionId: terminalSessionId);
 

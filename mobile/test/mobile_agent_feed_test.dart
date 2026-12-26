@@ -1,0 +1,310 @@
+import 'dart:async';
+
+import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_activity.dart';
+import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
+import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/agent_turn_read_receipt.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_agent_activity_controller.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_agent_dashboard.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_agent_feed.dart';
+import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support/fake_terminal_client.dart';
+
+const _revision = '2026-12-26T01:02:03.123456789Z';
+final _doneAt = DateTime.parse(_revision).microsecondsSinceEpoch;
+
+MobileAgentActivity _turn(
+  String tab, {
+  int? at,
+  int readAt = 0,
+  int clearedAt = 0,
+  bool assigned = false,
+}) => MobileAgentActivity(
+  tabId: tab,
+  sessionId: 'session-$tab',
+  agentType: 'codex',
+  finishedAt: at ?? _doneAt,
+  workspaceId: 'workspace-1',
+  title: 'Title $tab',
+  readAt: readAt,
+  clearedAt: clearedAt,
+  assigned: assigned,
+  preview: 'Result $tab',
+);
+
+AgentPresenceSummary _presence(String tab, String state) =>
+    AgentPresenceSummary(
+      terminalSessionId: 'session-$tab',
+      workspaceId: 'workspace-1',
+      tabId: tab,
+      agentType: 'codex',
+      state: state,
+      stateStartedAtRevision: _revision,
+      prompt: 'Goal $tab',
+    );
+
+const _workspace = WorkspaceSummary(
+  id: 'workspace-1',
+  projectId: 'project-1',
+  name: 'Main',
+  path: '/repo',
+);
+const _project = ProjectSummary(
+  id: 'project-1',
+  name: 'Alera',
+  repoPath: '/repo',
+);
+
+class _FeedClient extends FakeTerminalClient
+    implements MobileAgentActivityClient {
+  @override
+  bool supportsAgentActivity = true;
+  List<MobileAgentActivity> turns = [];
+  List<AgentPresenceSummary> presence = [];
+  Completer<void>? held;
+  bool refuse = false;
+  final marks = <(MobileAgentActivityMark, List<MobileAgentTurn>)>[];
+
+  @override
+  Future<List<MobileAgentActivity>> listAgentActivity() async => turns;
+
+  @override
+  Future<void> markAgentActivity(
+    MobileAgentActivityMark mark,
+    List<MobileAgentTurn> changed,
+  ) async {
+    marks.add((mark, changed));
+    await held?.future;
+    if (refuse) throw StateError('refused');
+    final at = {for (final turn in changed) turn.tabId: turn.finishedAt};
+    turns = [
+      for (final turn in turns)
+        at[turn.tabId] == null ? turn : turn.marked(mark, at[turn.tabId]!),
+    ];
+  }
+
+  @override
+  Future<WorkspaceSidebarSnapshot> workspaceSidebarSnapshot() async =>
+      WorkspaceSidebarSnapshot(
+        projects: const [_project],
+        workspaces: const [_workspace],
+        tags: const [],
+        activity: const {},
+        viewPrefs: const MobileViewPrefs(),
+        confirmWorkspaceRemoval: true,
+        agentPresence: presence,
+      );
+}
+
+Future<ProviderContainer> _mount(
+  WidgetTester tester,
+  _FeedClient client,
+  Widget home,
+) async {
+  addTearDown(client.dispose);
+  final container = ProviderContainer(
+    overrides: [
+      terminalClientProvider('host-1').overrideWith((ref) async => client),
+      workspaceClientProvider('host-1').overrideWith((ref) async => client),
+    ],
+  );
+  addTearDown(container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(home: home),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return container;
+}
+
+void main() {
+  test('joins live Agents with finished turns', () {
+    final rows = projectMobileAgentFeed(
+      workspaces: const [_workspace],
+      projects: const [_project],
+      presence: [
+        _presence('works', 'working'),
+        _presence('done', 'done'),
+        _presence('new', 'done'),
+        _presence('cleared', 'done'),
+        _presence('asks', 'waiting'),
+      ],
+      activity: {
+        for (final turn in [
+          _turn('done', readAt: _doneAt),
+          _turn('new', at: _doneAt - 1, readAt: _doneAt - 1),
+          _turn('cleared', readAt: _doneAt, clearedAt: _doneAt),
+          _turn('asks', at: 1, readAt: 1),
+          _turn('ended', at: _doneAt - 9, assigned: true),
+        ])
+          turn.tabId: turn,
+      },
+    );
+    expect(
+      [for (final row in rows) (row.tabId, row.group, row.unread)],
+      [
+        ('asks', MobileAgentFeedGroup.needsYou, false),
+        ('done', MobileAgentFeedGroup.finished, false),
+        ('new', MobileAgentFeedGroup.finished, true),
+        ('ended', MobileAgentFeedGroup.finished, true),
+        ('works', MobileAgentFeedGroup.working, false),
+      ],
+    );
+    expect(rows[2].entry, isNull);
+    expect(rows[3].presence, isNull);
+    expect(rows[3].assigned, isTrue);
+    expect(rows[3].text, 'Result ended');
+    expect(rows.last.title, 'Codex');
+  });
+
+  test('the dashboard follows what other devices have read', () {
+    final entry = MobileAgentDashboardEntry(
+      presence: _presence('a', 'done'),
+      workspace: _workspace,
+      projectName: 'Alera',
+    );
+    final told = <bool>[];
+    final view = MobileAgentDashboardViewState()
+      ..onRead = (_, read) => told.add(read);
+    expect(view.isUnread(entry), isTrue);
+    view.followHost([entry], {'a': _turn('a', readAt: _doneAt)});
+    expect(view.isUnread(entry), isFalse);
+    view.followHost([entry], {'a': _turn('a', at: _doneAt - 1)});
+    expect(view.isUnread(entry), isFalse, reason: 'an older turn says nothing');
+    view.followHost([entry], {'a': _turn('a')});
+    expect(view.isUnread(entry), isTrue);
+    expect(told, isEmpty);
+    view.setRead(entry, entry, true);
+    expect(told, [true]);
+  });
+
+  test('a change shows at once and is undone when refused', () async {
+    final client = _FeedClient()..turns = [_turn('a')];
+    addTearDown(client.dispose);
+    final container = ProviderContainer(
+      overrides: [
+        workspaceClientProvider('host-1').overrideWith((ref) async => client),
+      ],
+    );
+    addTearDown(container.dispose);
+    final provider = mobileAgentActivityControllerProvider('host-1');
+    container.listen(provider, (_, _) {});
+    await container.read(provider.future);
+    bool unread() => container.read(provider).value!['a']!.unread;
+
+    client.held = Completer();
+    final saved = container.read(provider.notifier).mark(
+      MobileAgentActivityMark.read,
+      [_turn('a').turn],
+    );
+    expect(unread(), isFalse);
+    client.emitEvent('agentActivityChanged');
+    await pumpEventQueue();
+    expect(unread(), isFalse, reason: 'the list is older than the change');
+    client.refuse = true;
+    client.held!.complete();
+    expect(await saved, isFalse);
+    expect(unread(), isTrue);
+
+    client.turns = [_turn('a', readAt: _doneAt)];
+    client.emitEvent('agentActivityChanged');
+    await pumpEventQueue();
+    expect(unread(), isFalse);
+  });
+
+  test('an older Host keeps no activity', () async {
+    final client = _FeedClient()..supportsAgentActivity = false;
+    addTearDown(client.dispose);
+    final container = ProviderContainer(
+      overrides: [
+        workspaceClientProvider('host-1').overrideWith((ref) async => client),
+      ],
+    );
+    addTearDown(container.dispose);
+    final provider = mobileAgentActivityControllerProvider('host-1');
+    container.listen(provider, (_, _) {});
+    expect(await container.read(provider.future), isNull);
+  });
+
+  testWidgets('the list marks, clears and switches to the dashboard', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FeedClient()
+      ..presence = [_presence('a', 'done'), _presence('b', 'waiting')]
+      ..turns = [_turn('a'), _turn('ended', at: _doneAt - 5, readAt: _doneAt)];
+    final container = await _mount(
+      tester,
+      client,
+      const MobileAgentDashboardScreen(hostId: 'host-1'),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('Needs You (1)'), findsOneWidget);
+    expect(find.text('Finished (2)'), findsOneWidget);
+    expect(find.text('Title a'), findsOneWidget);
+    final count = mobileAgentAttentionCountProvider('host-1');
+    expect(container.read(count), 2);
+
+    await tester.tap(find.byKey(const ValueKey('agent-feed-unread-only')));
+    await tester.pumpAndSettle();
+    expect(find.text('Title ended'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('agent-feed-actions')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark All as Read'));
+    await tester.pumpAndSettle();
+    expect(client.marks.single.$1, MobileAgentActivityMark.read);
+    expect(client.marks.single.$2, [(tabId: 'a', finishedAt: _doneAt)]);
+    expect(find.text('Title a'), findsNothing);
+    expect(container.read(count), 1);
+
+    await tester.tap(find.byKey(const ValueKey('agent-feed-unread-only')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agent-feed-actions')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear Finished'));
+    await tester.pumpAndSettle();
+    expect(find.text('Finished (2)'), findsNothing);
+    expect(client.marks.last.$2, hasLength(2));
+
+    await tester.tap(find.byTooltip('Show Dashboard'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dashboard-needs-you')), findsOneWidget);
+    await tester.tap(find.byTooltip('Show Activity List'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('agent-feed-project')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a shown terminal reads its turn once and a hidden one never', (
+    tester,
+  ) async {
+    final client = _FeedClient()
+      ..turns = [_turn('a'), _turn('b')]
+      ..refuse = true;
+    Widget receipt(String tab, bool active) => AgentTurnReadReceipt(
+      hostId: 'host-1',
+      tabId: tab,
+      active: active,
+      child: const SizedBox(),
+    );
+    await _mount(
+      tester,
+      client,
+      Column(children: [receipt('a', true), receipt('b', false)]),
+    );
+    expect(client.marks, hasLength(1), reason: 'a refusal is not repeated');
+    expect(client.marks.single.$2, [(tabId: 'a', finishedAt: _doneAt)]);
+  });
+}

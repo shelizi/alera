@@ -26,6 +26,7 @@ import 'package:alera_mobile/src/features/terminal/presentation/cross_project_ta
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache_provider.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_keys_settings_screen.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/agent_turn_read_receipt.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_view.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_panel_search.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_side_panel.dart';
@@ -300,43 +301,49 @@ class _CrossProjectTabsScreenState extends ConsumerState<CrossProjectTabsScreen>
     final tab = entry.tab;
     final hostId = widget.hostId;
     final scope = (hostId, entry.workspace.id);
-    return TerminalTabView(
+    return AgentTurnReadReceipt(
       key: ValueKey((hostId, entry.workspace.id, tab.id)),
       hostId: hostId,
-      workspaceId: entry.workspace.id,
       tabId: tab.id,
-      expectedSessionId: tab.terminalSessionId,
       active: active,
-      deferAttachment: deferAttachment,
-      onSwipeTab: onSwipe,
-      replayCache: _replayCache,
-      replayCacheKey: _cacheKey(entry.workspace.id, tab.id),
-      onEvictWarm: () {
-        if (!mounted ||
-            widget.hostId != hostId ||
-            _selectedTabId == tab.id ||
-            !_warmTabs.containsKey(tab.id)) {
-          return;
-        }
-        setState(() => _warmTabs.remove(tab.id));
-      },
-      initialDraft: client == null
-          ? null
-          : _visits.draftFor(scope, tab, client),
-      draftModel: _drafts.putIfAbsent(
-        tab.id,
-        () => TerminalComposeDraft(
-          client == null ? null : _visits.draftFor(scope, tab, client),
+      child: TerminalTabView(
+        key: ValueKey((hostId, entry.workspace.id, tab.id)),
+        hostId: hostId,
+        workspaceId: entry.workspace.id,
+        tabId: tab.id,
+        expectedSessionId: tab.terminalSessionId,
+        active: active,
+        deferAttachment: deferAttachment,
+        onSwipeTab: onSwipe,
+        replayCache: _replayCache,
+        replayCacheKey: _cacheKey(entry.workspace.id, tab.id),
+        onEvictWarm: () {
+          if (!mounted ||
+              widget.hostId != hostId ||
+              _selectedTabId == tab.id ||
+              !_warmTabs.containsKey(tab.id)) {
+            return;
+          }
+          setState(() => _warmTabs.remove(tab.id));
+        },
+        initialDraft: client == null
+            ? null
+            : _visits.draftFor(scope, tab, client),
+        draftModel: _drafts.putIfAbsent(
+          tab.id,
+          () => TerminalComposeDraft(
+            client == null ? null : _visits.draftFor(scope, tab, client),
+          ),
         ),
+        onDraftChanged: (draft) {
+          if (!mounted || widget.hostId != hostId) return;
+          final current = ref.read(terminalClientProvider(hostId));
+          if (current is! AsyncData || current.isLoading) return;
+          final source = current.value;
+          if (source == null) return;
+          _visits.rememberDraft(scope, tab, source, draft);
+        },
       ),
-      onDraftChanged: (draft) {
-        if (!mounted || widget.hostId != hostId) return;
-        final current = ref.read(terminalClientProvider(hostId));
-        if (current is! AsyncData || current.isLoading) return;
-        final source = current.value;
-        if (source == null) return;
-        _visits.rememberDraft(scope, tab, source, draft);
-      },
     );
   }
 

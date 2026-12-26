@@ -1,0 +1,351 @@
+import 'dart:async';
+
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_mobile/src/design_system/badges/alera_badge.dart';
+import 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
+import 'package:alera_mobile/src/design_system/feedback/alera_status_dot.dart';
+import 'package:alera_mobile/src/design_system/forms/alera_dropdown_field.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_activity.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_agent_activity_controller.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_agent_feed.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_search_index.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/agent_identity_icon.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// Every Agent of every project on one Host, one row each, whoever started it.
+class const MobileAgentFeedView({
+  super.key,
+  required final String hostId,
+  required final String query,
+  required final ValueChanged<MobileAgentFeedRow> onOpen,
+  required final VoidCallback onShowDashboard,
+  required final Future<void> Function() onRefresh,
+}) extends ConsumerStatefulWidget {
+  @override
+  ConsumerState<MobileAgentFeedView> createState() =>
+      _MobileAgentFeedViewState();
+}
+
+class _MobileAgentFeedViewState extends ConsumerState<MobileAgentFeedView> {
+  /// One clock for the ages of all rows.
+  late final Timer _clock;
+  String _projectId = '';
+  bool _unreadOnly = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _clock.cancel();
+    super.dispose();
+  }
+
+  Future<void> _mark(
+    MobileAgentActivityMark mark,
+    Iterable<MobileAgentFeedRow> rows,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final saved = await ref
+        .read(mobileAgentActivityControllerProvider(widget.hostId).notifier)
+        .mark(mark, [for (final row in rows) ?row.entry?.turn]);
+    if (saved || !messenger.mounted) return;
+    messenger.showSnackBar(
+      const SnackBar(
+        content: MobileText('Could not save the change. Try again.'),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final all =
+        ref.watch(mobileAgentFeedRowsProvider(widget.hostId)) ??
+        const <MobileAgentFeedRow>[];
+    final projects = {
+      for (final row in all) row.workspace.projectId: row.projectName,
+    };
+    final projectId = projects.containsKey(_projectId) ? _projectId : '';
+    final terms = MobileSearchIndex.terms(widget.query).toList();
+    final rows = [
+      for (final row in all)
+        if ((projectId.isEmpty || row.workspace.projectId == projectId) &&
+            (!_unreadOnly || row.wantsAttention) &&
+            row.matches(terms))
+          row,
+    ];
+    final unread = rows.where((row) => row.unread && row.entry != null);
+    final clearable = rows.where((row) => row.clearable);
+    final items = <Object>[];
+    MobileAgentFeedGroup? last;
+    for (final row in rows) {
+      if (last != row.group) items.add(last = row.group);
+      items.add(row);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AleraTokens.space12,
+            0,
+            AleraTokens.space8,
+            AleraTokens.space4,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: AleraDropdownField<String>(
+                  key: const ValueKey('agent-feed-project'),
+                  value: projectId,
+                  entries: [
+                    AleraDropdownFieldEntry(
+                      value: '',
+                      label: mobileText(context, 'All Projects'),
+                    ),
+                    for (final MapEntry(:key, :value) in projects.entries)
+                      AleraDropdownFieldEntry(value: key, label: value),
+                  ],
+                  onChanged: (id) => setState(() => _projectId = id),
+                ),
+              ),
+              const SizedBox(width: AleraTokens.space8),
+              FilterChip(
+                key: const ValueKey('agent-feed-unread-only'),
+                visualDensity: VisualDensity.compact,
+                showCheckmark: false,
+                selected: _unreadOnly,
+                label: const MobileText('Unread Only'),
+                onSelected: (value) => setState(() => _unreadOnly = value),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: mobileText(context, 'Show Dashboard'),
+                icon: const Icon(Icons.dashboard_outlined),
+                onPressed: widget.onShowDashboard,
+              ),
+              PopupMenuButton<MobileAgentActivityMark>(
+                key: const ValueKey('agent-feed-actions'),
+                tooltip: mobileText(context, 'Activity Actions'),
+                onSelected: (mark) => unawaited(
+                  _mark(
+                    mark,
+                    (mark == MobileAgentActivityMark.read ? unread : clearable)
+                        .toList(),
+                  ),
+                ),
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: MobileAgentActivityMark.read,
+                    enabled: unread.isNotEmpty,
+                    child: const MobileText('Mark All as Read'),
+                  ),
+                  PopupMenuItem(
+                    value: MobileAgentActivityMark.clear,
+                    enabled: clearable.isNotEmpty,
+                    child: const MobileText('Clear Finished'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: widget.onRefresh,
+            child: ListView.builder(
+              key: PageStorageKey((widget.hostId, 'agent-feed')),
+              padding: const EdgeInsets.only(bottom: AleraTokens.space24),
+              physics: const AlwaysScrollableScrollPhysics(),
+              itemCount: items.isEmpty ? 1 : items.length,
+              itemBuilder: (context, index) => items.isEmpty
+                  ? AleraEmptyState(
+                      title: mobileText(
+                        context,
+                        all.isEmpty
+                            ? 'No Agent activity yet'
+                            : 'No matching agents',
+                      ),
+                      message: mobileText(
+                        context,
+                        all.isEmpty
+                            ? 'Open an agent terminal on the host.'
+                            : 'Change the filter or search.',
+                      ),
+                    )
+                  : switch (items[index]) {
+                      final MobileAgentFeedGroup group => _GroupHeader(
+                        group: group,
+                        count: rows.where((row) => row.group == group).length,
+                      ),
+                      final MobileAgentFeedRow row => _FeedRow(
+                        key: ValueKey(row.tabId),
+                        row: row,
+                        onOpen: () => widget.onOpen(row),
+                        onMark: (mark) => unawaited(_mark(mark, [row])),
+                      ),
+                      _ => const SizedBox.shrink(),
+                    },
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class const _GroupHeader({
+  required final MobileAgentFeedGroup group,
+  required final int count,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(
+      AleraTokens.space12,
+      AleraTokens.space12,
+      AleraTokens.space12,
+      AleraTokens.space4,
+    ),
+    child: Text(
+      '${mobileText(context, group.label)} ($count)',
+      style: Theme.of(context).textTheme.labelMedium
+          ?.copyWith(color: AleraTokens.foregroundMuted),
+    ),
+  );
+}
+
+class const _FeedRow({
+  super.key,
+  required final MobileAgentFeedRow row,
+  required final VoidCallback onOpen,
+  required final ValueChanged<MobileAgentActivityMark> onMark,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context).textTheme;
+    final muted = theme.bodySmall?.copyWith(color: AleraTokens.foregroundMuted);
+    final wants = row.wantsAttention;
+    final needsYou = row.group == MobileAgentFeedGroup.needsYou;
+    return InkWell(
+      onTap: onOpen,
+      child: Padding(
+        padding: const EdgeInsets.only(
+          left: AleraTokens.space12,
+          top: AleraTokens.space6,
+          bottom: AleraTokens.space6,
+        ),
+        child: Row(
+          children: [
+            SizedBox.square(
+              dimension: AleraTokens.space8,
+              child: wants
+                  ? Semantics(
+                      label: mobileText(
+                        context,
+                        needsYou ? 'Needs You' : 'Unread',
+                      ),
+                      child: AleraStatusDot(
+                        active: true,
+                        color: needsYou
+                            ? AleraTokens.warning
+                            : AleraTokens.success,
+                      ),
+                    )
+                  : null,
+            ),
+            const SizedBox(width: AleraTokens.space8),
+            AgentIdentityIcon(
+              agentType: row.agentType,
+              size: AleraTokens.space20,
+            ),
+            const SizedBox(width: AleraTokens.space12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          row.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: wants ? theme.titleSmall : theme.bodyMedium,
+                        ),
+                      ),
+                      if (row.assigned) ...[
+                        const SizedBox(width: AleraTokens.space8),
+                        AleraBadge(label: mobileText(context, 'Assigned')),
+                      ],
+                      if (row.interrupted) ...[
+                        const SizedBox(width: AleraTokens.space8),
+                        AleraBadge(label: mobileText(context, 'Interrupted')),
+                      ],
+                    ],
+                  ),
+                  Text(
+                    [
+                      '${row.projectName} / ${row.workspace.name}',
+                      if (row.at > 0) _age(context, row.at),
+                    ].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: muted,
+                  ),
+                  if (row.text.isNotEmpty)
+                    Text(
+                      row.text.replaceAll(RegExp(r'\s+'), ' '),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: muted,
+                    ),
+                ],
+              ),
+            ),
+            if (row.entry != null)
+              PopupMenuButton<MobileAgentActivityMark>(
+                tooltip: mobileText(context, 'Agent actions'),
+                onSelected: onMark,
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: row.unread
+                        ? MobileAgentActivityMark.read
+                        : MobileAgentActivityMark.unread,
+                    child: MobileText(
+                      row.unread ? 'Mark as read' : 'Mark as unread',
+                    ),
+                  ),
+                  if (row.clearable)
+                    const PopupMenuItem(
+                      value: MobileAgentActivityMark.clear,
+                      child: MobileText('Clear'),
+                    ),
+                ],
+              )
+            else
+              const SizedBox(width: AleraTokens.space12),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String _age(BuildContext context, int microseconds) {
+  final age = DateTime.now().difference(
+    DateTime.fromMicrosecondsSinceEpoch(microseconds),
+  );
+  if (age.inMinutes < 1) return mobileText(context, 'Just now');
+  if (age.inHours < 1) {
+    return mobileText(context, '{minutes}m Ago', {'minutes': age.inMinutes});
+  }
+  if (age.inDays < 1) {
+    return mobileText(context, '{hours}h Ago', {'hours': age.inHours});
+  }
+  return mobileText(context, '{days}d Ago', {'days': age.inDays});
+}
