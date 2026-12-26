@@ -157,6 +157,11 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
             true,
             true,
         ),
+        "setConfigOption" => (
+            &["managementSessionId", "generation", "configId", "value"],
+            true,
+            true,
+        ),
         "cancel" => (&["managementSessionId", "generation", "turnId"], true, true),
         "permission" => (
             &[
@@ -342,6 +347,10 @@ mod tests {
             (
                 "rewindSession",
                 json!({"managementSessionId":session,"generation":session,"expectedRevision":1,"cursor":1}),
+            ),
+            (
+                "setConfigOption",
+                json!({"managementSessionId":session,"generation":session,"configId":"model","value":"A"}),
             ),
             (
                 "saveBotSchedule",
