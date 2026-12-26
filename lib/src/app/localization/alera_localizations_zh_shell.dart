@@ -383,6 +383,10 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'Open in Other Pane': '在另一個窗格開啟',
   'Search workspace files': '搜尋工作區檔案',
   'Include Git-ignored files': '包含 Git 忽略的檔案',
+  'Open with Default App': '用預設程式開啟',
+  'Open Folder': '開啟資料夾',
+  'Path not found.': '找不到路徑。',
+  'Checking path...': '正在檢查路徑…',
   'Use Up and Down to navigate, Enter to open, or Escape to close.':
       '使用上、下方向鍵移動，Enter 開啟，Escape 關閉。',
   'Loading workspace files...': '正在載入工作區檔案…',

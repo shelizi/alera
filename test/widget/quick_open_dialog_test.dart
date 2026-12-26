@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show FileSystemEntityType;
 
 import 'package:alera/src/app/providers.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
@@ -865,6 +866,101 @@ void main() {
     expect(find.text('new.dart'), findsOneWidget);
   });
 
+  // These read as full paths on every platform the tests run on.
+  final filePath = p.style == p.Style.windows
+      ? r'C:\docs\100% (a) & ^b.txt'
+      : '/docs/100% (a) & ^b.txt';
+  final folderPath = p.dirname(filePath);
+
+  Future<(_QuickOpenTestController, _QuickOpenFolderOpener, Finder)>
+  openWithPaths(WidgetTester tester) async {
+    final workspace = _workspace('workspace-1', 'Main', '/repo/main');
+    final controller = _QuickOpenTestController(_state(workspace));
+    final opener = _QuickOpenFolderOpener()
+      ..entityTypes[filePath] = Future.value(FileSystemEntityType.file)
+      ..entityTypes[folderPath] = Future.value(FileSystemEntityType.directory);
+    await _pumpQuickOpen(
+      tester,
+      controller: controller,
+      service: _QuickOpenFileService(entries: <String>['lib/main.dart']),
+      folderOpener: opener,
+    );
+    await tester.tap(find.text('Open Quick Open'));
+    await tester.pumpAndSettle();
+    final input = find.descendant(
+      of: find.byKey(const ValueKey('quick-open-query-input')),
+      matching: find.byType(TextField),
+    );
+    return (controller, opener, input);
+  }
+
+  testWidgets('a pasted file path is offered first and opens on Enter', (
+    tester,
+  ) async {
+    final (controller, opener, input) = await openWithPaths(tester);
+    await tester.enterText(input, ' "$filePath" ');
+    await tester.pumpAndSettle();
+    expect(find.text('Open with Default App'), findsOneWidget);
+    expect(find.text(filePath), findsOneWidget);
+    expect(find.text('main.dart'), findsNothing);
+
+    await tester.sendKeyEvent(.enter);
+    await tester.pumpAndSettle();
+    expect(opener.openedPaths, <String>[filePath]);
+    expect(controller.openedFiles, isEmpty);
+    expect(find.text('Quick Open'), findsNothing);
+  });
+
+  testWidgets('Enter right after pasting waits for the path lookup', (
+    tester,
+  ) async {
+    final (controller, opener, input) = await openWithPaths(tester);
+    final lookup = Completer<FileSystemEntityType>();
+    opener.entityTypes[filePath] = lookup.future;
+    await tester.enterText(input, filePath);
+    await tester.sendKeyEvent(.enter);
+    await tester.pump(const Duration(seconds: 1));
+    expect(opener.openedPaths, isEmpty);
+    expect(find.text('Checking path...'), findsOneWidget);
+
+    lookup.complete(FileSystemEntityType.file);
+    await tester.pumpAndSettle();
+    expect(opener.openedPaths, <String>[filePath]);
+    expect(controller.openedFiles, isEmpty);
+    expect(find.text('Quick Open'), findsNothing);
+  });
+
+  testWidgets('a folder path opens with a click', (tester) async {
+    final (_, opener, input) = await openWithPaths(tester);
+    await tester.enterText(input, "'$folderPath'");
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open Folder'));
+    await tester.pumpAndSettle();
+    expect(opener.openedPaths, <String>[folderPath]);
+    expect(find.text('Quick Open'), findsNothing);
+  });
+
+  testWidgets('a missing path opens nothing and a search works again', (
+    tester,
+  ) async {
+    final (controller, opener, input) = await openWithPaths(tester);
+    await tester.enterText(input, '$filePath.missing');
+    await tester.sendKeyEvent(.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('Path not found.'), findsOneWidget);
+    await tester.sendKeyEvent(.enter);
+    await tester.pumpAndSettle();
+    expect(opener.openedPaths, isEmpty);
+    expect(controller.openedFiles, isEmpty);
+    expect(find.text('Quick Open'), findsOneWidget);
+
+    await tester.enterText(input, 'main');
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(.enter);
+    await tester.pumpAndSettle();
+    expect(controller.openedFiles, <String>['lib/main.dart']);
+  });
+
   testWidgets('remembers include Git-ignored files and reuses the index', (
     tester,
   ) async {
@@ -1432,6 +1528,12 @@ class _QuickOpenFolderOpener() extends WorkspaceFolderOpener {
 
   final List<String> revealedPaths = <String>[];
   final List<String> openedPaths = <String>[];
+  final Map<String, Future<FileSystemEntityType>> entityTypes =
+      <String, Future<FileSystemEntityType>>{};
+
+  @override
+  Future<FileSystemEntityType> entityType(String path) =>
+      entityTypes[path] ?? Future.value(FileSystemEntityType.notFound);
 
   @override
   Future<WorkspaceFolderOpenResult> reveal(String path) async {

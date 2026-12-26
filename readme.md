@@ -137,7 +137,7 @@ Prefer your own editor? Workspaces, explorer items, changed files, and pull requ
 
 ### 🗃️ File explorer, search & previews
 
-Browse workspace folders in a tree-based explorer with a file filter, a git-ignored toggle, a Windows hidden-items toggle, and inline rename. On Windows, copy and cut share the file clipboard with File Explorer. Quick Open can optionally index git-ignored files. Search and replace across the workspace with regex and include/exclude patterns. Preview Markdown, PDFs, Mermaid diagrams, and images in dedicated tabs, right next to your terminals.
+Browse workspace folders in a tree-based explorer with a file filter, a git-ignored toggle, a Windows hidden-items toggle, and inline rename. On Windows, copy and cut share the file clipboard with File Explorer. Quick Open can optionally include git-ignored files, and a full path pasted into it opens a file in its default application or a folder in the system file manager. Search and replace across the workspace with regex and include/exclude patterns. Preview Markdown, PDFs, Mermaid diagrams, and images in dedicated tabs, right next to your terminals.
 
 Use Ctrl+Alt+click on Windows/Linux or Cmd+Option+click on macOS to open a file, search match, Git diff, pull request diff, or supported preview action in another workbench pane. The gesture creates a split when necessary and reuses only tabs in the destination pane. Ordinary clicks and Ctrl/Cmd multi-selection keep their existing behavior.
 
