@@ -19,6 +19,7 @@ import 'package:alera/src/features/external_editor/domain/external_editor_spec.d
 import 'package:alera/src/features/keyboard/application/keybinding_resolver.dart';
 import 'package:alera/src/features/keyboard/domain/key_chord.dart';
 import 'package:alera/src/features/keyboard/domain/keyboard_action.dart';
+import 'package:alera/src/features/workbench/application/quick_open_path_check.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_open_coordinator_provider.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_watch_refresh_queue.dart';
@@ -51,6 +52,7 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
   late final FocusNode _queryFocusNode;
   late final WorkspaceFileService _workspaceFiles;
   late final WorkspaceSearchFileWatcher _liveWatcher;
+  late final QuickOpenPathCheck _pathCheck;
   late final _watchRefreshQueue = WorkspaceExplorerWatchRefreshQueue(
     refresh: _refreshWatchedIndex,
   );
@@ -87,6 +89,12 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
     _queryController = TextEditingController();
     _queryFocusNode = FocusNode();
     _workspaceFiles = ref.read(workspaceFileServiceProvider);
+    _pathCheck = QuickOpenPathCheck(
+      entityType: (path) =>
+          ref.read(workspaceFolderOpenerProvider).entityType(path),
+      onChanged: () => setState(() {}),
+      onOpen: (path) => unawaited(_openOutsideAlera(path)),
+    );
     _liveWatcher = WorkspaceSearchFileWatcher(
       files: _workspaceFiles,
       onChanged: (path) {
@@ -131,6 +139,7 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
     _workspaceGeneration++;
     _searchGeneration++;
     _liveWatcher.dispose();
+    _pathCheck.dispose();
     _watchRefreshQueue.dispose();
     _deferredWatchRefreshQueue.dispose();
     _queryController.dispose();
@@ -162,12 +171,13 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
     if (!mounted) {
       return;
     }
+    final isPath = _pathCheck.update(_queryController.text);
     final includeGitignored = ref
         .read(workbenchControllerProvider)
         .viewPrefs
         .quickOpenIncludeGitignored;
     final excludedDirectories = _excludedDirectories();
-    final cached = workspace == null
+    final cached = workspace == null || isPath
         ? null
         : _workspaceFiles.peekQuickOpenMatches(
             workspacePath: workspace.path,
@@ -181,10 +191,10 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
       _matches = cached ?? const <native.WorkspaceQuickOpenMatch>[];
       _selectedIndex = 0;
       _loadError = null;
-      _loading = workspace != null && cached == null;
+      _loading = workspace != null && !isPath && cached == null;
       _rowKeys.clear();
     });
-    if (workspace == null) {
+    if (workspace == null || isPath) {
       return;
     }
     final searchGeneration = ++_searchGeneration;
@@ -323,6 +333,17 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
     final workspace = ref.read(workbenchControllerProvider).activeWorkspace;
     final workspaceGeneration = _workspaceGeneration;
     final searchGeneration = ++_searchGeneration;
+    if (_pathCheck.update(query)) {
+      setState(() {
+        _replaceMatches(
+          const <native.WorkspaceQuickOpenMatch>[],
+          preserveSelection: false,
+        );
+        _loadError = null;
+        _loading = false;
+      });
+      return;
+    }
     final includeGitignored = ref
         .read(workbenchControllerProvider)
         .viewPrefs
@@ -420,7 +441,26 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
     });
   }
 
+  /// The dialog closes first, so a slow program start does not hold it open.
+  Future<void> _openOutsideAlera(String path) async {
+    final opener = ref.read(workspaceFolderOpenerProvider);
+    final navigator = Navigator.of(context);
+    navigator.pop();
+    final result = await opener.openWithDefaultApplication(path);
+    if (!result.ok && navigator.mounted) {
+      AleraToast.show(
+        navigator.context,
+        message: 'Could not open item with the default application.',
+        tone: AleraToastTone.error,
+      );
+    }
+  }
+
   void _openSelected() {
+    if (_pathCheck.path != null) {
+      _pathCheck.accept();
+      return;
+    }
     final workspace = ref.read(workbenchControllerProvider).activeWorkspace;
     if (workspace == null || _matches.isEmpty) {
       return;
@@ -630,11 +670,82 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
     );
   }
 
+  Widget _buildPathResult(ThemeData theme, String path) {
+    final isFolder = _pathCheck.status == .folder;
+    if (!isFolder && _pathCheck.status != .file) {
+      return Center(
+        child: Text(
+          context.tr(
+            _pathCheck.status == .missing
+                ? 'Path not found.'
+                : 'Checking path...',
+          ),
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: AleraTokens.foregroundMuted,
+          ),
+        ),
+      );
+    }
+    return Align(
+      alignment: Alignment.topCenter,
+      child: Material(
+        key: const ValueKey<String>('quick-open-path-result'),
+        color: AleraTokens.accentSubtle,
+        child: InkWell(
+          onTap: _pathCheck.accept,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AleraTokens.space12,
+              vertical: AleraTokens.space8,
+            ),
+            child: Row(
+              children: <Widget>[
+                AleraFileIcon(
+                  pathOrName: path,
+                  kind: isFolder ? .folder : .file,
+                  size: AleraTokens.space16,
+                ),
+                const SizedBox(width: AleraTokens.space12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        context.tr(
+                          isFolder ? 'Open Folder' : 'Open with Default App',
+                        ),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: AleraTokens.space2),
+                      Text(
+                        path,
+                        maxLines: 2,
+                        overflow: .ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: AleraTokens.foregroundMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildResults(
     ThemeData theme, {
     required ExternalEditorSpec? externalEditor,
     required List<ExternalEditorSpec> installedExternalEditors,
   }) {
+    if (_pathCheck.path case final path?) {
+      return _buildPathResult(theme, path);
+    }
     if (_loading && _matches.isEmpty) {
       return Center(
         child: Column(

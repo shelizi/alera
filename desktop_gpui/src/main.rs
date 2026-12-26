@@ -116,6 +116,7 @@ mod native_tray;
 #[cfg(windows)]
 mod native_document_preview_ui;
 mod native_text_references;
+mod native_quick_open_ui;
 mod native_tab_file_actions;
 mod native_editor_requests_ui;
 mod native_ui_icons;
@@ -1045,6 +1046,9 @@ struct Workbench {
     quick_open_selected_index: usize,
     quick_open_selection_query: String,
     quick_open_results_scroll: UniformListScrollHandle,
+    quick_open_include_ignored: bool,
+    quick_open_index: native_quick_open_ui::QuickOpenIndexSlot,
+    quick_open_path: native_quick_open_ui::QuickOpenPathCheck,
     explorer_filter_input: Entity<QuickOpenInput>,
     file_index: Option<Arc<WorkspaceFileIndex>>,
     file_index_loading: bool,
@@ -2021,6 +2025,7 @@ impl Workbench {
                 }
                 self.refresh_git(cx);
                 self.file_index = None;
+                self.quick_open_index.invalidate();
                 if !self
                     .explorer_filter_input
                     .read(cx)
@@ -2981,6 +2986,7 @@ impl Workbench {
         if changes.files {
             self.explorer_watch_pending = true;
             self.file_index_dirty = true;
+            self.quick_open_index.mark_dirty();
         }
         if changes.contents {
             self.content_watch_pending = true;
@@ -2993,9 +2999,11 @@ impl Workbench {
         if self.explorer_watch_pending && !self.explorer_watch_loading {
             self.refresh_watched_explorer(cx);
         }
-        if self.file_index_dirty && (self.quick_open.is_some()
-            || !self.explorer_filter_input.read(cx).query().trim().is_empty()) {
+        if self.file_index_dirty && !self.explorer_filter_input.read(cx).query().trim().is_empty() {
             self.ensure_file_index(cx);
+        }
+        if self.quick_open.is_some() && (self.file_index_dirty || self.quick_open_index.is_dirty()) {
+            self.ensure_quick_open_index(cx);
         }
         if self.content_watch_pending
             && self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Search
@@ -5203,23 +5211,24 @@ impl Workbench {
         self.quick_open_selected_index = 0;
         self.quick_open_selection_query.clear();
         self.quick_open_results_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
-        cx.observe(&input, |view, observed, cx| {
+        cx.observe_in(&input, window, |view, observed, window, cx| {
             if !view.quick_open.as_ref().is_some_and(|current| current.entity_id() == observed.entity_id()) {
                 return;
             }
             let query = observed.read(cx).query().to_owned();
             if view.quick_open_selection_query != query {
                 view.cancel_implicit_code_open();
-                view.quick_open_selection_query = query;
-                view.quick_open_selected_index = 0;
-                view.quick_open_results_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+                view.quick_open_query_changed(query, window, cx);
             }
             cx.notify();
         })
         .detach();
         window.focus(&input.read(cx).focus_handle(cx), cx);
         self.quick_open = Some(input);
-        self.ensure_file_index(cx);
+        self.quick_open_path.clear();
+        // Ignored files change without a Git event, so look again each time.
+        self.quick_open_index.mark_dirty();
+        self.ensure_quick_open_index(cx);
         self.open_kit_quick_open_dialog(window, cx);
         cx.notify();
     }
@@ -5256,17 +5265,9 @@ impl Workbench {
                     view.file_index_loading = false;
                     match result {
                         Ok(index) => {
-                            let selection = view.quick_open.as_ref().and_then(|input| {
-                                let query = input.read(cx).query().to_owned();
-                                view.quick_open_matches(&query).get(view.quick_open_selected_index).cloned()
-                                    .map(|path| (query, path))
-                            });
+                            let selection = view.quick_open_selection(cx);
                             view.file_index = Some(Arc::new(index));
-                            if let Some((query, path)) = selection {
-                                let matches = view.quick_open_matches(&query);
-                                view.quick_open_selected_index = matches.iter().position(|candidate| candidate == &path)
-                                    .unwrap_or_else(|| view.quick_open_selected_index.min(matches.len().saturating_sub(1)));
-                            }
+                            view.restore_quick_open_selection(selection);
                         }
                         Err(error) => view
                             .model
@@ -6765,6 +6766,7 @@ impl Workbench {
             ).replace("{count}", &unopened_files.to_string()));
         }
         self.quick_open = None;
+        self.quick_open_index.invalidate();
         self.file_index = warm_index;
         self.file_index_loading = false;
         self.file_index_dirty = self.file_index.is_some();
@@ -7135,6 +7137,7 @@ impl Workbench {
             agents_as_list: self.sidebar_view_options.agents_as_list,
             git_changes_flat: self.git_sidebar_options.view == GitSidebarViewMode::Flat,
             git_changes_unified: self.git_sidebar_options.grouping == GitSidebarGroupMode::Unified,
+            quick_open_include_ignored: self.quick_open_include_ignored,
         }
     }
 
@@ -7194,6 +7197,7 @@ impl Workbench {
             } else {
                 GitSidebarGroupMode::ByArea
             };
+            self.quick_open_include_ignored = settings.sidebar_layout.quick_open_include_ignored;
             self.right_sidebar_visible = settings.sidebar_layout.context_visible;
             self.right_sidebar_width = settings.sidebar_layout.context_width;
             self.right_sidebar_view = if settings.sidebar_layout.context_is_agent_context {
@@ -7237,9 +7241,11 @@ impl Workbench {
                 .query()
                 .trim()
                 .is_empty()
-                || self.quick_open.is_some()
             {
                 self.ensure_file_index(cx);
+            }
+            if self.quick_open.is_some() {
+                self.ensure_quick_open_index(cx);
             }
         }
         if self.native_settings.auto_git_fetch_enabled != settings.auto_git_fetch_enabled
@@ -16274,6 +16280,9 @@ fn main() {
                             quick_open_selected_index: 0,
                             quick_open_selection_query: String::new(),
                             quick_open_results_scroll: UniformListScrollHandle::new(),
+                            quick_open_include_ignored: native_settings.sidebar_layout.quick_open_include_ignored,
+                            quick_open_index: Default::default(),
+                            quick_open_path: Default::default(),
                             explorer_filter_input,
                             file_index: None,
                             file_index_loading: false,

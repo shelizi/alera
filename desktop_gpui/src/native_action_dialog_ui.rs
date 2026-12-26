@@ -3,9 +3,9 @@
 //! TWO-click confirmation, never a silent file-system operation.
 
 use super::*;
-use alera_gpui_desktop::native_i18n::tr;
+use alera_gpui_desktop::{native_i18n::tr, quick_open_path::absolute_query_path};
 use native_components::action_button;
-use gpui_kit::component::list::ListItem;
+use gpui_kit::component::{checkbox::Checkbox, list::ListItem};
 
 const QUICK_OPEN_ROW_HEIGHT: f32 = 28.0;
 
@@ -147,6 +147,11 @@ impl Workbench {
             let content = owner
                 .upgrade()
                 .and_then(|entity| entity.update(cx, |view, cx| {
+                    // A dialog that is still closing must not show the search
+                    // field of the one opened after it.
+                    if view.quick_open.as_ref() != Some(&input) {
+                        return None;
+                    }
                     view.render_quick_open_dialog(window.viewport_size().height, cx)
                 }))
                 .unwrap_or_else(|| div().into_any_element());
@@ -225,8 +230,8 @@ impl Workbench {
         });
     }
 
-    pub(super) fn quick_open_matches(&self, query: &str) -> Vec<PathBuf> {
-        let excluded = self
+    pub(super) fn quick_open_excluded_directories(&self) -> Vec<String> {
+        self
             .settings_extra_values
             .get("editor.quickOpenExcludedDirectories")
             .and_then(serde_json::Value::as_array)
@@ -241,11 +246,15 @@ impl Workbench {
                     .iter()
                     .map(|name| (*name).to_owned())
                     .collect()
-            });
-        self
-            .file_index
-            .as_ref()
-            .map(|index| index.search_with_exclusions(query, 18, &excluded))
+            })
+    }
+
+    pub(super) fn quick_open_matches(&self, query: &str) -> Vec<PathBuf> {
+        if absolute_query_path(query).is_some() {
+            return Vec::new();
+        }
+        self.quick_open_active_index()
+            .map(|index| index.search_with_exclusions(query, 18, &self.quick_open_excluded_directories()))
             .unwrap_or_default()
     }
 
@@ -312,6 +321,10 @@ impl Workbench {
         if !self.quick_open_input_is_current(input_id, generation, &query, window, cx) {
             return false;
         }
+        if absolute_query_path(&query).is_some() {
+            self.open_quick_open_path(query, window, cx);
+            return true;
+        }
         let matches = self.quick_open_matches(&query);
         if let Some(path) = matches.get(self.quick_open_selected_index.min(matches.len().saturating_sub(1))) {
             self.choose_quick_open_result_with_mode(input_id, generation, &query, path, true, window, cx);
@@ -339,10 +352,14 @@ impl Workbench {
         if !matches!(key, "up" | "down" | "enter") {
             return false;
         }
+        if absolute_query_path(&query).is_some() {
+            if key == "enter" {
+                self.open_quick_open_path(query, window, cx);
+            }
+            return true;
+        }
         if self.quick_open_selection_query != query {
-            self.quick_open_selection_query = query;
-            self.quick_open_selected_index = 0;
-            self.quick_open_results_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+            self.quick_open_query_changed(query, window, cx);
             cx.notify();
             return true;
         }
@@ -378,11 +395,11 @@ impl Workbench {
         let count = matches.len();
         let selected_index = self.quick_open_selected_index.min(count.saturating_sub(1));
         let total = self
-            .file_index
-            .as_ref()
+            .quick_open_active_index()
             .map(|index| index.total())
             .unwrap_or_default();
-        let indexed = if self.file_index_loading {
+        let path_row = self.render_quick_open_path(&query, cx);
+        let indexed = if self.quick_open_index_loading() {
             "Indexing workspace files…".to_owned()
         } else {
             format!("{total} files scanned · {count} matches (Quick Open exclusions applied)")
@@ -408,6 +425,14 @@ impl Workbench {
             .gap_2()
             .child(div().child(input))
             .child(
+                Checkbox::new("native-quick-open-include-ignored")
+                    .label(tr(locale, "Include Git-ignored files"))
+                    .checked(self.quick_open_include_ignored)
+                    .on_change(cx.listener(|view, checked: &bool, window, cx| {
+                        view.set_quick_open_include_ignored(*checked, window, cx);
+                    })),
+            )
+            .child(
                 div()
                     .flex()
                     .items_center()
@@ -418,6 +443,7 @@ impl Workbench {
                     .child(div().min_w_0().truncate().child(indexed))
                     .child(div().flex_shrink_0().child(beside_hint)),
             )
+            .children(path_row)
             .child(
                 gpui::uniform_list(
                     "native-quick-open-results", count,

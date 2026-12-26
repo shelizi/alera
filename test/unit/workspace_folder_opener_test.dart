@@ -431,26 +431,42 @@ void main() {
 
   test('opens a file with the default app on Windows', () async {
     final processRunner = _FakeProcessRunner();
-    final launchedUris = <Uri>[];
+    final openedPaths = <String>[];
     final opener = WorkspaceFolderOpener(
       processRunner: processRunner,
       platform: .windows,
       entityType: (_) async => FileSystemEntityType.file,
-      launchUri: (uri) async {
-        launchedUris.add(uri);
+      openWindowsPath: (path) async {
+        openedPaths.add(path);
         return true;
       },
     );
 
     final result = await opener.openWithDefaultApplication(
-      'C:/repo/My File.txt',
+      'C:/repo/100% (a) & ^b #1.txt',
     );
 
     expect(result.ok, isTrue);
-    expect(launchedUris, <Uri>[
-      Uri.file(r'C:\repo\My File.txt', windows: true),
-    ]);
+    expect(openedPaths, <String>[r'C:\repo\100% (a) & ^b #1.txt']);
     expect(processRunner.calls, isEmpty);
+  });
+
+  test('opens a folder instead of a program with the same name', () async {
+    final openedPaths = <String>[];
+    final opener = WorkspaceFolderOpener(
+      processRunner: _FakeProcessRunner(),
+      platform: .windows,
+      entityType: (_) async => FileSystemEntityType.directory,
+      openWindowsPath: (path) async {
+        openedPaths.add(path);
+        return true;
+      },
+    );
+
+    for (final path in <String>[r'C:\tool', r'C:\tool\', '//server/share']) {
+      expect((await opener.openWithDefaultApplication(path)).ok, isTrue);
+    }
+    expect(openedPaths, <String>[r'C:\tool\', r'C:\tool\', r'\\server\share\']);
   });
 
   test(
@@ -461,7 +477,7 @@ void main() {
         processRunner: processRunner,
         platform: .windows,
         entityType: (_) async => FileSystemEntityType.file,
-        launchUri: (_) async => false,
+        openWindowsPath: (_) async => false,
       );
 
       final result = await opener.openWithDefaultApplication(

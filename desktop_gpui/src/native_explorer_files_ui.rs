@@ -49,6 +49,7 @@ impl Workbench {
             }
         }
         self.file_index = None;
+        self.quick_open_index.invalidate();
         self.file_index_loading = false;
         self.file_index_request = self.file_index_request.wrapping_add(1);
         if !self.explorer_filter_input.read(cx).query().trim().is_empty() {

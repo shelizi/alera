@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:alera/src/shared/infra/files/path_identity.dart';
 import 'package:alera/src/shared/infra/process/process_runner.dart';
+import 'package:alera/src/shared/infra/process/windows_shell_open.dart';
 import 'package:path/path.dart' as p;
-import 'package:url_launcher/url_launcher.dart' show launchUrl;
 
 enum WorkspaceFolderPlatform { macos, windows, linux, other }
 
@@ -21,7 +21,7 @@ class WorkspaceFolderOpener({
   WorkspaceFolderPlatform? platform,
   Future<bool> Function(String path)? directoryExists,
   Future<FileSystemEntityType> Function(String path)? entityType,
-  Future<bool> Function(Uri uri)? launchUri,
+  Future<bool> Function(String path)? openWindowsPath,
   Future<bool> Function(String path)? revealWindowsFile,
 }) {
   this
@@ -29,14 +29,16 @@ class WorkspaceFolderOpener({
       _directoryExists =
           directoryExists ?? ((path) async => Directory(path).exists()),
       _entityType = entityType ?? FileSystemEntity.type,
-      _launchUri = launchUri ?? ((uri) => launchUrl(uri)),
+      _openWindowsPath = openWindowsPath ?? openPathWithWindowsShell,
       _revealWindowsFile = revealWindowsFile ?? _revealFileInWindowsExplorer;
 
   final WorkspaceFolderPlatform _platform;
   final Future<bool> Function(String path) _directoryExists;
   final Future<FileSystemEntityType> Function(String path) _entityType;
-  final Future<bool> Function(Uri uri) _launchUri;
+  final Future<bool> Function(String path) _openWindowsPath;
   final Future<bool> Function(String path) _revealWindowsFile;
+
+  Future<FileSystemEntityType> entityType(String path) => _entityType(path);
 
   String get fileManagerLabel {
     switch (_platform) {
@@ -122,6 +124,7 @@ class WorkspaceFolderOpener({
     );
   }
 
+  /// The default application of a folder is the system file manager.
   Future<WorkspaceFolderOpenResult> openWithDefaultApplication(
     String path,
   ) async {
@@ -136,10 +139,13 @@ class WorkspaceFolderOpener({
 
     if (_platform == WorkspaceFolderPlatform.windows) {
       try {
-        final launched = await _launchUri(
-          Uri.file(_windowsExplorerPath(normalized), windows: true),
-        );
-        if (launched) {
+        final target = _windowsExplorerPath(normalized);
+        // Without the closing separator Windows opens `tool.exe` instead of
+        // the folder `tool` beside it.
+        final closed =
+            entityType != FileSystemEntityType.directory ||
+            target.endsWith(r'\');
+        if (await _openWindowsPath(closed ? target : '$target\\')) {
           return const WorkspaceFolderOpenResult.success();
         }
       } catch (_) {}

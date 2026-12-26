@@ -379,6 +379,10 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'Open in Other Pane': '在另一个窗格打开',
   'Search workspace files': '搜索工作区文件',
   'Include Git-ignored files': '包含 Git 忽略的文件',
+  'Open with Default App': '用默认应用打开',
+  'Open Folder': '打开文件夹',
+  'Path not found.': '找不到路径。',
+  'Checking path...': '正在检查路径…',
   'Use Up and Down to navigate, Enter to open, or Escape to close.':
       '使用上、下方向键移动，Enter 打开，Escape 关闭。',
   'Loading workspace files...': '正在加载工作区文件…',

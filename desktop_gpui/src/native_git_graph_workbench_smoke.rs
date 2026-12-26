@@ -2052,6 +2052,15 @@ impl Scenario {
             }
             return Ok(self.step >= smoke::STEPS);
         }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("quick-open") {
+            use crate::native_quick_open_ui::smoke;
+            match smoke::advance(self.step, entity, window, cx) {
+                Ok(true) => { self.step += 1; self.waited = 0; }
+                Ok(false) => { self.waited += 1; if self.waited > 150 { return Err(format!("quick open step {} timed out", self.step)); } }
+                Err(error) => return Err(format!("quick open step {}: {error}", self.step)),
+            }
+            return Ok(self.step >= smoke::STEPS);
+        }
         if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("resource-manager") {
             use crate::native_resource_ui::smoke;
             match smoke::advance(self.step, entity, window, cx) {

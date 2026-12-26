@@ -40,6 +40,10 @@ index is shared and the exclusion list is applied to Ctrl+P results only.
 The scanner may still walk excluded directories when Explorer search
 needs them. This deliberately preserves Explorer visibility; a separate
 scan/cache would be required if skipping traversal were prioritized.
+Quick Open's **Include Git-ignored files** has that separate scan: it does
+not enter excluded directories, and ignored files have their own quota so
+they cannot displace project files. The choice is stored in GPUI's local
+sidebar layout, because Classic keeps its own in its private view preferences.
 
 **Settings → Projects → Projects** opens the existing Native saved
 projects/worktree management panel and dismisses the Settings modal.

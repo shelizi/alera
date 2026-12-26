@@ -43,6 +43,26 @@ pub fn launch_default_application_file(root: &Path, relative: &Path) -> Result<(
     launch_os_registered_application(&target)
 }
 
+/// Opens a full path the user typed, inside or outside the workspace: a file
+/// in its default application, a folder in the system file manager.
+pub fn launch_absolute_path(path: &Path) -> Result<(), String> {
+    if !path.is_absolute() {
+        return Err("A full path is required".into());
+    }
+    let metadata = std::fs::metadata(path).map_err(|error| error.to_string())?;
+    launch_os_registered_application(&shell_open_target(path, metadata.is_dir()))
+}
+
+/// Without the closing separator Windows opens `tool.exe` instead of the
+/// folder `tool` beside it.
+fn shell_open_target(path: &Path, is_folder: bool) -> PathBuf {
+    if cfg!(windows) && is_folder {
+        path.join("")
+    } else {
+        path.to_path_buf()
+    }
+}
+
 fn launch_os_registered_application(target: &Path) -> Result<(), String> {
     // With no configured editor, use the OS-registered application for this
     // exact file path. FFI arguments are separate strings; no shell parsing.
@@ -1415,6 +1435,17 @@ fn main(){
         std::fs::write(root.join("main.rs"), "fn main() {}").unwrap();
         assert!(prepare_default_external_code_file(root, Path::new("main.rs"), "zed", &previous).unwrap().is_none());
         assert_eq!(store.compare_and_set_external_editor(&prefs, &previous, root).unwrap().external_editor_local, previous);
+    }
+
+    #[test]
+    fn absolute_path_launch_refuses_relative_and_missing_targets() {
+        assert!(launch_absolute_path(Path::new("relative.txt")).is_err());
+        let dir = tempfile::tempdir().unwrap();
+        assert!(launch_absolute_path(&dir.path().join("missing.txt")).is_err());
+        let file = dir.path().join("a & b.txt");
+        assert_eq!(shell_open_target(&file, false).as_os_str(), file.as_os_str());
+        let folder = shell_open_target(dir.path(), true);
+        assert_eq!(folder.to_string_lossy().ends_with('\\'), cfg!(windows));
     }
 
     #[test]

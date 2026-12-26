@@ -387,6 +387,10 @@ const Map<String, String> _japaneseShell = <String, String>{
   'Open in Other Pane': '別のペインで開く',
   'Search workspace files': 'ワークスペースのファイルを検索',
   'Include Git-ignored files': 'Git で無視されたファイルを含める',
+  'Open with Default App': '既定のアプリで開く',
+  'Open Folder': 'フォルダーを開く',
+  'Path not found.': 'パスが見つかりません。',
+  'Checking path...': 'パスを確認しています…',
   'Use Up and Down to navigate, Enter to open, or Escape to close.':
       '上下キーで移動、Enter で開く、Escape で閉じます。',
   'Loading workspace files...': 'ワークスペースのファイルを読み込んでいます…',

@@ -402,7 +402,11 @@ on the GPUI thread, which requires profiling before full-scale adoption.
 - Native **Quick Open** (Ctrl/Cmd+P or Explorer button): asynchronous
   read-only workspace-wide bounded file indexing, case-insensitive Unicode
   fuzzy filename/path search and click-to-open with canonical path recheck.
-  Generated directories and symlinks are excluded; long-running scans and
+  Include Git-ignored files is a remembered local choice with its own bounded
+  index; the excluded directory names of Settings still apply. A pasted full
+  path (quotes and `file://` links included) opens a file in its default
+  application or a folder in the system file manager.
+  Excluded directories and symlinks are left out; long-running scans and
   replaced-workspace results cannot cross workspace boundaries. Live IME
   candidate placement and keyboard-first result navigation remain unverified.
 - Native **Source Control**: every repository in the workspace, with Classic's changes list, commit form, submodule rows and Git Graph. See `docs/gpui-source-control-git-graph-parity-20261109.md` for the current behavior and the remaining differences.

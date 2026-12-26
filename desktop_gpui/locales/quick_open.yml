@@ -1,0 +1,32 @@
+# Hand-maintained labels for Quick Open.
+_version: 2
+"Include Git-ignored files":
+  en: "Include Git-ignored files"
+  zh-TW: "包含 Git 忽略的檔案"
+  zh-CN: "包含 Git 忽略的文件"
+  ja: "Git で無視されたファイルを含める"
+"Open with Default App":
+  en: "Open with Default App"
+  zh-TW: "用預設程式開啟"
+  zh-CN: "用默认应用打开"
+  ja: "既定のアプリで開く"
+"Open Folder":
+  en: "Open Folder"
+  zh-TW: "開啟資料夾"
+  zh-CN: "打开文件夹"
+  ja: "フォルダーを開く"
+"Path not found":
+  en: "Path not found"
+  zh-TW: "找不到路徑"
+  zh-CN: "找不到路径"
+  ja: "パスが見つかりません"
+"Checking path…":
+  en: "Checking path…"
+  zh-TW: "正在檢查路徑…"
+  zh-CN: "正在检查路径…"
+  ja: "パスを確認しています…"
+"Could not open this path: {error}":
+  en: "Could not open this path: {error}"
+  zh-TW: "無法開啟此路徑：{error}"
+  zh-CN: "无法打开此路径：{error}"
+  ja: "このパスを開けませんでした: {error}"

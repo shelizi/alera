@@ -79,6 +79,8 @@ pub struct NativeSidebarLayout {
     pub git_changes_flat: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub git_changes_unified: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quick_open_include_ignored: bool,
 }
 
 impl Default for NativeSidebarLayout {
@@ -96,6 +98,7 @@ impl Default for NativeSidebarLayout {
             agents_as_list: false,
             git_changes_flat: false,
             git_changes_unified: false,
+            quick_open_include_ignored: false,
         }
     }
 }
@@ -1531,6 +1534,7 @@ mod tests {
             agents_as_list: true,
             git_changes_flat: true,
             git_changes_unified: true,
+            quick_open_include_ignored: true,
         };
         let result = store
             .compare_and_set_sidebar_layout(&initial, &next)
