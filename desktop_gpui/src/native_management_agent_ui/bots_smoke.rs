@@ -5,14 +5,18 @@ use std::{cell::RefCell, rc::Rc};
 
 struct Root {
     panel: Entity<NativeManagementPanel>,
+    form: Entity<BotDialogBody>,
 }
 impl Render for Root {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
             .relative()
             .bg(rgb(BG))
             .child(self.panel.clone())
+            .when(self.panel.read(cx).bot_form_open(), |root| {
+                root.child(self.form.clone())
+            })
     }
 }
 
@@ -67,7 +71,8 @@ fn native_bots_mode_hidden_dock() {
                         panel.prime_projects_bots(cx);
                         panel
                     });
-                    cx.new(|_| Root { panel })
+                    let form = cx.new(|cx| BotDialogBody::new(panel.clone(), cx));
+                    cx.new(|_| Root { panel, form })
                 },
             )
             .expect("create hidden Bots dock window");
@@ -96,7 +101,8 @@ fn native_bots_mode_hidden_dock() {
                                         panel.bots.error
                                             == Some("Could not load Bots. Refresh to try again.")
                                             && panel.selected.is_none()
-                                            && panel.mode == Mode::Bots
+                                            && !panel.open
+                                            && !panel.bot_form_open()
                                             && panel.pending_send.is_none(),
                                     );
                                 }
@@ -111,8 +117,9 @@ fn native_bots_mode_hidden_dock() {
                                     panel.use_bots(document, cx);
                                     panel
                                         .run_bot_command(BotCommand::Schedules(bot_id.clone()), cx);
-                                    let listed = panel.open
-                                        && panel.mode == Mode::Bots
+                                    // A dialog, so the dock stays closed.
+                                    let listed = !panel.open
+                                        && panel.bot_form_open()
                                         && panel.bots.schedules_of.as_ref() == Some(&bot_id);
                                     return (!refused || !listed).then_some(false);
                                 }
@@ -121,8 +128,28 @@ fn native_bots_mode_hidden_dock() {
                                     panel.begin_schedule_edit(bot_id.clone(), Some(item), cx);
                                     return None;
                                 }
+                                // Escape goes back to the list, then closes it.
+                                panel.dismiss_bot_form(cx);
+                                let back = panel.bots.schedule_editor.is_none()
+                                    && panel.bots.schedules_of.is_some();
+                                panel.dismiss_bot_form(cx);
+                                if !back || panel.bot_form_open() {
+                                    return Some(false);
+                                }
+                                panel.run_bot_command(BotCommand::Create(None), cx);
+                                if panel.bots.editor.is_none() || !panel.bots.busy {
+                                    return Some(false);
+                                }
+                                // The search for Agents may be abandoned.
+                                panel.dismiss_bot_form(cx);
+                                if panel.bot_form_open() {
+                                    return Some(false);
+                                }
+                                panel.bots.busy = false;
                                 panel.run_bot_command(BotCommand::Details(bot_id.clone()), cx);
-                                if panel.bots.schedule_editor.is_some()
+                                if !panel.bot_form_open()
+                                    || panel.open
+                                    || panel.bots.schedule_editor.is_some()
                                     || panel.bots.schedules_of.is_some()
                                     || panel.selected.is_some()
                                 {

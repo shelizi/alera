@@ -64,8 +64,6 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   String? _about;
   ManagementRoomMessage? _replyTo;
 
-  /// The lead is not asked about this message.
-  bool _note = false;
   List<_Offer> _offered = const [];
   int _selected = 0;
   bool _dismissed = false;
@@ -126,8 +124,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     _startIn = null;
   }
 
-  /// Without a lead, or with a recipient, there is nothing to choose.
-  bool get _canNote =>
+  /// Whether the message being written goes to the lead.
+  bool get _leadAnswers =>
       _rooms.canSaveLead &&
       _rooms.leadName != null &&
       _target == null &&
@@ -244,7 +242,6 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
         _about = offer.target.id;
       } else {
         _clearRecipient();
-        _note = false;
         _target = offer.target;
         _starts = offer.starts;
         if (!_starts && !_target!.bot) _about = null;
@@ -280,7 +277,6 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     final id = message.authorId;
     setState(() {
       _clearRecipient();
-      _note = false;
       _about = null;
       _replyTo = message;
       _target = id == null
@@ -309,14 +305,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       target: _target,
       replyTo: _replyTo?.id,
       startIn: _starts ? _startIn : null,
-      note: _canNote && _note,
     );
     if (!mounted) return;
     if (sent) {
       // What was written while it was sent stays.
       if (_draft.text.trim() == text) _draft.clear();
       _clearRecipient();
-      _note = false;
       _about = null;
       if (_scroll.hasClients) _scroll.jumpTo(0);
     }
@@ -701,49 +695,6 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     );
   }
 
-  Widget _noteChoice(BuildContext context) {
-    final theme = Theme.of(context);
-    final color = _note
-        ? theme.colorScheme.primary
-        : theme.colorScheme.onSurfaceVariant;
-    return Flexible(
-      child: Semantics(
-        button: true,
-        toggled: _note,
-        child: InkWell(
-          key: const Key('management-room-note'),
-          onTap: () => setState(() => _note = !_note),
-          borderRadius: BorderRadius.circular(4),
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: 6,
-              vertical: widget.touch ? 10 : 4,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  _note ? Icons.check_box : Icons.check_box_outline_blank,
-                  size: 14,
-                  color: color,
-                ),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: Text(
-                    managementText(context, 'Only a Note'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(color: color),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _composer(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -834,9 +785,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final target = _target;
-    final name = _canNote && _note ? null : target?.name ?? _rooms.leadName;
-    // It stays when the note hides the Agent, so nothing jumps below a finger.
-    final twoLines = _canNote && width < 480;
+    final name = target?.name ?? _rooms.leadName;
+    final twoLines = _leadAnswers && width < 480;
     final about = [
       const SizedBox(width: 8),
       Expanded(
@@ -859,7 +809,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       if (_startWorktree == null || !_starts) ?_projectChoice(context),
     ];
     final actions = [
-      if (_canNote && !_note)
+      if (_leadAnswers)
         ConstrainedBox(
           constraints: BoxConstraints(maxWidth: width * 0.5),
           child: ManagementLeadPill(
@@ -892,11 +842,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     if (!twoLines) {
       return Row(
         children: [
-          Expanded(
-            child: Row(
-              children: [...about, if (_canNote) _noteChoice(context)],
-            ),
-          ),
+          Expanded(child: Row(children: about)),
           ...actions,
         ],
       );
@@ -905,12 +851,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Row(children: about),
-        Row(
-          children: [
-            Expanded(child: Row(children: [_noteChoice(context)])),
-            ...actions,
-          ],
-        ),
+        Row(children: [const Spacer(), ...actions]),
       ],
     );
   }

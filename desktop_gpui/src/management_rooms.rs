@@ -408,8 +408,6 @@ pub struct RoomDraft {
     pub target: Option<RoomTarget>,
     /// The target is an Agent profile that starts in this worktree.
     pub start_in: Option<String>,
-    /// Only written down, so not even the lead is asked.
-    pub note: bool,
 }
 
 impl RoomDraft {
@@ -445,9 +443,6 @@ impl RoomDraft {
         if let Some(target) = &self.target {
             let kind = if target.bot { "bot" } else { "assignment" };
             request["target"] = json!({"kind":kind,"id":target.id});
-        }
-        if self.note {
-            request["note"] = json!(true);
         }
         request
     }

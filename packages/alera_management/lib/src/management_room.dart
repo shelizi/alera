@@ -390,8 +390,7 @@ extension ManagementRoomRequests on ManagementAgentClient {
     }),
   );
 
-  /// The same [id] is stored once, so a failed request can be repeated. A
-  /// [note] is only written down, so it has no [target].
+  /// The same [id] is stored once, so a failed request can be repeated.
   Future<void> postRoomMessage({
     required String id,
     required String projectId,
@@ -399,7 +398,6 @@ extension ManagementRoomRequests on ManagementAgentClient {
     String? workspaceId,
     String? replyTo,
     ManagementRoomTarget? target,
-    bool note = false,
   }) => request('postRoomMessage', {
     'messageId': id,
     'projectId': projectId,
@@ -408,7 +406,6 @@ extension ManagementRoomRequests on ManagementAgentClient {
     'replyTo': ?replyTo,
     if (target != null)
       'target': {'kind': target.bot ? 'bot' : 'assignment', 'id': target.id},
-    if (note) 'note': true,
   });
 
   /// Starts an Agent with [text] as its task. The same [id] starts it once.

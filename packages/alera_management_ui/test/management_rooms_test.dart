@@ -630,7 +630,6 @@ void main() {
   const nameField = Key('management-lead-name');
   const instructionsField = Key('management-lead-instructions');
   const saveButton = Key('management-lead-save');
-  const note = Key('management-room-note');
   String textOf(WidgetTester tester, Key key) =>
       tester.widget<TextField>(find.byKey(key)).controller!.text;
   Future<void> openRoom(WidgetTester tester, Rooms rooms) async {
@@ -651,7 +650,6 @@ void main() {
   testWidgets('a lead is set up with a recommended Agent', (tester) async {
     final rooms = Rooms();
     await openRoom(tester, rooms);
-    expect(find.byKey(note), findsNothing);
     await tester.tap(find.text('Set Up Lead'));
     await tester.pumpAndSettle();
     expect(textOf(tester, nameField), 'Lead');
@@ -802,63 +800,9 @@ void main() {
     await openRoom(tester, rooms);
     expect(find.text('Lead: Scout'), findsOneWidget);
     expect(find.text('To: Scout'), findsOneWidget);
-    expect(find.byKey(note), findsNothing);
     await tester.tap(find.byKey(leadButton));
     await tester.pumpAndSettle();
     expect(find.text('Lead Settings'), findsNothing);
-    await close(tester);
-  });
-
-  testWidgets('a note does not reach the lead', (tester) async {
-    final rooms = Rooms()
-      ..leadSettings = {
-        'id': bot,
-        'name': 'Scout',
-        'instructions': '',
-        'provider': 'claude',
-        'asksFirst': false,
-        'archived': false,
-      };
-    await openRoom(tester, rooms);
-    final send = find.byKey(const Key('management-room-send'));
-    await tester.enterText(input, 'Remember this');
-    await tester.tap(find.byKey(note));
-    await tester.pump();
-    expect(find.text('Note: nobody is asked to act'), findsOneWidget);
-    rooms.refuse = true;
-    await tester.tap(send);
-    await settle(tester);
-    await tester.tap(send);
-    await settle(tester);
-    expect(rooms.posted[0], rooms.posted[1]);
-    // Without the note it is another message.
-    await tester.tap(find.byKey(note));
-    await tester.pump();
-    await tester.tap(send);
-    await settle(tester);
-    expect(rooms.posted[2]['messageId'], isNot(rooms.posted[1]['messageId']));
-    expect(rooms.posted[2].containsKey('note'), isFalse);
-    rooms.refuse = false;
-    await tester.tap(find.byKey(note));
-    await tester.pump();
-    await tester.tap(send);
-    await settle(tester);
-    expect(rooms.posted.last['note'], isTrue);
-    expect(rooms.posted.last.containsKey('target'), isFalse);
-    expect(find.text('To: Scout'), findsOneWidget);
-
-    // A recipient turns it off, also once the recipient is removed.
-    await tester.tap(find.byKey(note));
-    await tester.pump();
-    await tester.enterText(input, 'Go on @cod');
-    await settle(tester);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await settle(tester);
-    expect(find.text('To: Codex'), findsOneWidget);
-    expect(find.byKey(note), findsNothing);
-    await tester.tap(find.byTooltip('Remove Recipient'));
-    await settle(tester);
-    expect(find.text('To: Scout'), findsOneWidget);
     await close(tester);
   });
 

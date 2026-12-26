@@ -6,9 +6,9 @@ use chrono::{Local, Utc};
 
 pub(super) struct ScheduleEditor {
     item: BotSchedule,
-    creating: bool,
+    pub(super) creating: bool,
     form: ScheduleForm,
-    name: Entity<QuickOpenInput>,
+    pub(super) name: Entity<QuickOpenInput>,
     task: Entity<QuickOpenInput>,
     time: Entity<QuickOpenInput>,
     date: Entity<QuickOpenInput>,
@@ -61,7 +61,7 @@ impl NativeManagementPanel {
         cx.notify();
     }
 
-    fn save_bot_schedule(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn save_bot_schedule(&mut self, cx: &mut Context<Self>) {
         let Some(editor) = &self.bots.schedule_editor else {
             return;
         };
@@ -93,9 +93,8 @@ impl NativeManagementPanel {
     pub(super) fn render_schedule_editor(
         &self,
         editor: &ScheduleEditor,
-        locked: bool,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> gpui::Div {
         let t = |source| bot_text(self.locale, source);
         let caption = |text| div().text_xs().text_color(rgb(MUTED)).child(t(text));
         let chosen = editor.form.frequency;
@@ -126,20 +125,10 @@ impl NativeManagementPanel {
                     })),
             );
         }
-        let title = if editor.creating {
-            "New Schedule"
-        } else {
-            "Edit Schedule"
-        };
         div()
             .flex()
             .flex_col()
             .gap_2()
-            .child(
-                div()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(t(title)),
-            )
             .child(caption("Schedule Name"))
             .child(editor.name.clone())
             .child(caption("Task"))
@@ -164,23 +153,5 @@ impl NativeManagementPanel {
             .child(caption(
                 "Runs while the Alera Host is running and continues in one chat.",
             ))
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .child(
-                        bot_button("bots-save-schedule", t("Save"), locked)
-                            .on_click(cx.listener(|view, _, _, cx| view.save_bot_schedule(cx))),
-                    )
-                    .child(
-                        bot_button("bots-cancel-schedule", t("Cancel"), self.bots.busy).on_click(
-                            cx.listener(|view, _, _, cx| {
-                                view.bots.schedule_editor = None;
-                                view.bots.error = None;
-                                cx.notify();
-                            }),
-                        ),
-                    ),
-            )
     }
 }

@@ -42,8 +42,6 @@ pub(super) struct NativeRooms {
     pub about: Option<String>,
     /// The answered message, how it begins, and its project.
     pub reply: Option<(String, String, String)>,
-    /// The message is only written down.
-    pub note: bool,
     /// Shown in place of the messages.
     pub lead_form: Option<LeadForm>,
     pub lead_menu: Option<LeadMenu>,
@@ -81,7 +79,6 @@ impl Default for NativeRooms {
             start_in: None,
             about: None,
             reply: None,
-            note: false,
             lead_form: None,
             lead_menu: None,
             lead_options: LeadOptions::default(),
@@ -169,16 +166,12 @@ impl NativeManagementPanel {
         state.is_some_and(|state| state.can_set_lead)
     }
 
-    /// Without a lead every message that names nobody is a note already.
-    pub(super) fn offers_note(&self) -> bool {
+    /// Whether the message being written goes to the lead.
+    pub(super) fn lead_answers(&self) -> bool {
         self.can_set_lead()
             && self.room_lead().is_some()
             && self.rooms.target.is_none()
             && self.rooms.reply.is_none()
-    }
-
-    pub(super) fn writes_note(&self) -> bool {
-        self.rooms.note && self.offers_note()
     }
 
     pub(super) fn room_unread(&self) -> u64 {
@@ -533,7 +526,6 @@ impl NativeManagementPanel {
             reply_to: self.rooms.reply.as_ref().map(|(id, ..)| id.clone()),
             target: self.rooms.target.clone(),
             start_in: self.rooms.start_in.clone().filter(|_| self.rooms.starts),
-            note: self.writes_note(),
         }
         .repeats(self.rooms.unsent.as_ref());
         let (method, request) = (message.method(), message.request());

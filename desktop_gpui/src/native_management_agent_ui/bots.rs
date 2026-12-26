@@ -15,6 +15,8 @@ use alera_gpui_desktop::visual_tokens::{
 mod actions;
 #[path = "bots_agent_change.rs"]
 mod agent_change;
+#[path = "bots_dialog.rs"]
+mod dialog;
 #[path = "bots_index.rs"]
 mod index;
 #[path = "bots_menu.rs"]
@@ -32,6 +34,9 @@ mod sidebar;
 mod smoke;
 #[path = "bots_strings.rs"]
 mod strings;
+pub(super) use dialog::follow_bot_forms;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+pub(super) use dialog::BotDialogBody;
 use menu::BotCommand;
 pub(super) use strings::bot_text;
 
@@ -63,9 +68,16 @@ pub(super) struct NativeBots {
     picker: Option<(String, String)>,
     confirm: Option<BotQuestion>,
     agent_change: Option<agent_change::AgentChange>,
+    details: Option<BotDetails>,
     /// The Bot whose schedules are listed.
     schedules_of: Option<String>,
     schedule_editor: Option<schedule_editor::ScheduleEditor>,
+}
+
+/// What the dialog shows when no form covers it.
+enum BotDetails {
+    Templates,
+    Of(String),
 }
 
 struct BotEditor {
@@ -182,19 +194,7 @@ impl NativeManagementPanel {
             .selected_bot
             .as_ref()
             .and_then(|id| self.bots.profiles.iter().find(|bot| &bot.id == id));
-        if let Some(question) = &self.bots.confirm {
-            content = content.child(self.render_bot_question(question, locked, cx));
-        } else if let Some(editor) = &self.bots.editor {
-            content = content.child(self.render_bot_editor(editor, locked, cx));
-        } else if self.bots.picker.is_some() {
-            content = content.child(self.render_worktree_picker(cx));
-        } else if let Some(change) = &self.bots.agent_change {
-            content = content.child(self.render_agent_change(change, locked, cx));
-        } else if let Some(editor) = &self.bots.schedule_editor {
-            content = content.child(self.render_schedule_editor(editor, locked, cx));
-        } else if let Some(bot) = &self.bots.schedules_of {
-            content = content.child(self.render_bot_schedules(bot, locked, cx));
-        } else if let Some(bot) = selected {
+        if let Some(bot) = selected {
             content = content.child(self.render_bot_profile(bot, cx));
         } else if self.bots.ready {
             content = content
@@ -209,32 +209,7 @@ impl NativeManagementPanel {
                         .text_color(rgb(MUTED))
                         .child(t("Give it a job. It remembers what matters.")),
                 );
-            for (index, (avatar, name, purpose)) in BOT_TEMPLATES.iter().enumerate() {
-                content = content.child(
-                    div()
-                        .id(("bots-template", index))
-                        .p_2()
-                        .flex()
-                        .gap_2()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(rgb(BORDER))
-                        .cursor_pointer()
-                        .hover(|row| row.bg(rgb(ELEVATED)))
-                        .child(bot_picture(Some(avatar), BotPresence::Idle))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .child(div().text_sm().child(t(name)))
-                                .child(div().text_xs().text_color(rgb(MUTED)).child(t(purpose))),
-                        )
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.run_bot_command(BotCommand::Create(Some(index)), cx)
-                        })),
-                );
-            }
+            content = content.child(self.render_bot_templates(cx));
         }
         div()
             .id("native-bots-pane")
@@ -247,23 +222,45 @@ impl NativeManagementPanel {
             .child(content)
     }
 
-    fn render_bot_question(
-        &self,
-        question: &BotQuestion,
-        locked: bool,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    pub(super) fn render_bot_templates(&self, cx: &mut Context<Self>) -> gpui::Div {
         let t = |source| bot_text(self.locale, source);
-        let (title, text, yes, no) = match question {
-            BotQuestion::Delete(_) => ("Delete Bot", "The Bot and its schedules are removed and the chats made for it are archived. Chats linked by an earlier version stay in Management Agent. No project files are deleted.", "Delete Bot", "Cancel"),
-            BotQuestion::RemoveChat(..) => ("Remove Chat", "The chat is no longer shown under this Bot. It is archived if it was made for this Bot.", "Remove Chat", "Cancel"),
-            BotQuestion::DeleteSchedule(_) => ("Delete Schedule", "The task no longer runs on its own. Its chat stays.", "Delete Schedule", "Cancel"),
-            BotQuestion::SharePurpose(..) => (
-                "Share the Purpose With Its Agent?",
-                "This Bot was saved when its purpose was only a local note. Bots now use it as their instructions.",
-                "Share",
-                "Keep Private",
-            ),
+        let mut list = div().flex().flex_col().gap_2();
+        for (index, (avatar, name, purpose)) in BOT_TEMPLATES.iter().enumerate() {
+            list = list.child(
+                div()
+                    .id(("bots-template", index))
+                    .p_2()
+                    .flex()
+                    .gap_2()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(rgb(BORDER))
+                    .cursor_pointer()
+                    .hover(|row| row.bg(rgb(ELEVATED)))
+                    .child(bot_picture(Some(avatar), BotPresence::Idle))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(div().text_sm().child(t(name)))
+                            .child(div().text_xs().text_color(rgb(MUTED)).child(t(purpose))),
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.run_bot_command(BotCommand::Create(Some(index)), cx)
+                    })),
+            );
+        }
+        list
+    }
+
+    fn render_bot_question(&self, question: &BotQuestion) -> gpui::Div {
+        let t = |source| bot_text(self.locale, source);
+        let text = match question {
+            BotQuestion::Delete(_) => "The Bot and its schedules are removed and the chats made for it are archived. Chats linked by an earlier version stay in Management Agent. No project files are deleted.",
+            BotQuestion::RemoveChat(..) => "The chat is no longer shown under this Bot. It is archived if it was made for this Bot.",
+            BotQuestion::DeleteSchedule(_) => "The task no longer runs on its own. Its chat stays.",
+            BotQuestion::SharePurpose(..) => "This Bot was saved when its purpose was only a local note. Bots now use it as their instructions.",
         };
         let bot_field = |id: &String, field: fn(&BotProfile) -> &String| {
             let bot = self.bots.profiles.iter().find(|bot| &bot.id == id);
@@ -280,50 +277,17 @@ impl NativeManagementPanel {
                 .map(|item| item.name.clone()),
             BotQuestion::SharePurpose(id, _) => bot_field(id, |bot| &bot.purpose),
         };
-        let (accept, decline) = (question.clone(), question.clone());
         div()
             .flex()
             .flex_col()
             .gap_2()
-            .child(
-                div()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(t(title)),
-            )
             .when_some(name, |card, name| card.child(div().child(name)))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(t(text)))
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .child(
-                        bot_button("bots-answer-yes", t(yes), locked).on_click(cx.listener(
-                            move |view, _, _, cx| {
-                                view.answer_bot_question(accept.clone(), true, cx)
-                            },
-                        )),
-                    )
-                    .child(
-                        bot_button("bots-answer-no", t(no), self.bots.busy).on_click(cx.listener(
-                            move |view, _, _, cx| {
-                                view.answer_bot_question(decline.clone(), false, cx)
-                            },
-                        )),
-                    ),
-            )
+            .child(div().text_sm().text_color(rgb(MUTED)).child(t(text)))
     }
 
-    fn render_bot_editor(
-        &self,
-        editor: &BotEditor,
-        locked: bool,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn render_bot_editor(&self, editor: &BotEditor, cx: &mut Context<Self>) -> gpui::Div {
         let t = |source| bot_text(self.locale, source);
         let caption = |text| div().text_xs().text_color(rgb(MUTED)).child(t(text));
-        let name = editor.name.read(cx).query().trim().encode_utf16().count();
-        let invalid =
-            name == 0 || name > 80 || editor.purpose.read(cx).query().encode_utf16().count() > 500;
         let mut pictures = div().flex().flex_wrap().gap_1();
         for (id, ..) in BOT_PICTURES {
             pictures = pictures.child(
@@ -368,16 +332,10 @@ impl NativeManagementPanel {
             }
             Some(_) => None,
         };
-        let creating = editor.id.is_none();
         div()
             .flex()
             .flex_col()
             .gap_2()
-            .child(
-                div()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(t(if creating { "Create Bot" } else { "Edit Bot" })),
-            )
             .child(caption("Picture"))
             .child(pictures)
             .child(caption("Bot Name"))
@@ -388,56 +346,22 @@ impl NativeManagementPanel {
             .child(agents)
             .children(editor.agents.as_ref().and_then(|_| self.missing_agents(cx)))
             .when_some(agent_hint, |form, hint| form.child(caption(hint)))
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .child(
-                        bot_button(
-                            "bots-save",
-                            t(if creating { "Create Bot" } else { "Save" }),
-                            locked || invalid,
-                        )
-                        .on_click(cx.listener(|view, _, _, cx| view.save_bot(cx))),
-                    )
-                    .child(
-                        bot_button("bots-cancel-edit", t("Cancel"), self.bots.busy).on_click(
-                            cx.listener(|view, _, _, cx| {
-                                view.bots.editor = None;
-                                cx.notify();
-                            }),
-                        ),
-                    ),
-            )
     }
 
-    fn render_worktree_picker(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn bot_editor_valid(&self, editor: &BotEditor, cx: &gpui::App) -> bool {
+        let count = |text: &str| text.encode_utf16().count();
+        (1..=80).contains(&count(editor.name.read(cx).query().trim()))
+            && count(editor.purpose.read(cx).query()) <= 500
+    }
+
+    fn render_worktree_picker(&self, cx: &mut Context<Self>) -> gpui::Div {
         let t = |source| bot_text(self.locale, source);
-        let mut choices = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(t("Choose Worktree"))
-                    .child(
-                        bot_button("bots-close-picker", t("Cancel"), self.bots.busy).on_click(
-                            cx.listener(|view, _, _, cx| {
-                                view.bots.picker = None;
-                                cx.notify();
-                            }),
-                        ),
-                    ),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child(t("A worktree bookmark only changes the view.")),
-            );
+        let mut choices = div().flex().flex_col().gap_1().child(
+            div()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .child(t("A worktree bookmark only changes the view.")),
+        );
         let Some((bot, session)) = &self.bots.picker else {
             return choices;
         };

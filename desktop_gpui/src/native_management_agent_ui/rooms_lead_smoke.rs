@@ -59,9 +59,6 @@ pub(super) fn lead_step(
                 panel.rooms.error = None;
                 poll(panel, lead("Boss"), cx);
                 check(panel.lead_pill(cx).is_some(), "the lead has no pill");
-                panel.rooms.note = true;
-                check(panel.lead_pill(cx).is_none(), "a note shows the pill");
-                panel.rooms.note = false;
                 panel.rooms.target = Some(RoomTarget {
                     bot: true,
                     id: "b".into(),
@@ -155,7 +152,6 @@ pub(super) fn lead_step(
             let draft = panel.room_draft().unwrap().read(cx);
             check(draft.query() == "half", "a refused change lost the message");
             panel.toggle_lead_form(cx);
-            check(panel.lead_pill(cx).is_none(), "the settings show the pill");
             panel.set_lead_menu(LeadMenu::FormAgent, true, cx);
         }),
         7 => page.update(cx, |panel, cx| {

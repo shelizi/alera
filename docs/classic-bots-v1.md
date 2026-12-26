@@ -4,7 +4,7 @@ A Bot is a persistent assistant with its own name, picture, purpose, Agent and c
 
 ## Conversations
 
-* **New Bot** asks for a name, an optional purpose, a picture and an Agent, or starts from a template. The user's default management Agent is preselected when it is available.
+* **New Bot** asks for a name, an optional purpose, a picture and an Agent, or starts from a template. The user's default management Agent is preselected when it is available. Forms, schedules and questions about a Bot open as a dialog over the work area in both desktop apps.
 * Every Bot gets its own conversations. The first one is its Home Chat, and **New Chat** adds more. A conversation of another Bot or of Management Agent is never linked or reused. The conversation ID is reserved before the Host request, so an interrupted creation continues with the same conversation.
 * Clicking a Bot opens its Home Chat as a tab in the main work area. A chat has at most one tab. Tabs belong to no Project: switching or removing a Project or worktree never closes them, and they are saved in `management-bot-tabs-v1.json` (GPUI: `management-bot-tabs-gpui-v1.json`), apart from Workspace tabs.
 * **Workspace** at the start of the tab strip returns to the editor and Terminals. Closing a chat tab closes only the view: the conversation, its Agent and the draft stay. Close Tab, Next Tab and Previous Tab act on Bot chats while one is on screen.
@@ -18,7 +18,7 @@ A Bot is a persistent assistant with its own name, picture, purpose, Agent and c
 
 * `@` lists the Bots, the workers that can go on, and the Agent profiles, in every project. A profile starts a new Agent with the message as its task. If several worktrees are free, one has to be chosen first.
 * `#` lists the projects and says which one a message is about, whatever the filter shows. It also narrows where a new Agent starts. A worker always stays in the project of its work.
-* **Reply** writes to the author of a message. A message that names nobody goes to the **Lead**, or stays a note when there is none. **Only a Note** below the text keeps one message from the lead.
+* **Reply** writes to the author of a message. A message that names nobody goes to the **Lead**, or stays a note when there is none.
 * There is one lead. **Set Up Lead** at the top creates it, and **Lead: ...** opens its settings: name, instructions, Agent, model and **Ask Before Starting Workers**, which is an instruction and not a lock. Claude Code and Codex are recommended, other Agents are not fully tested in this role.
 * Another Agent takes over the instructions, memory, conversation and running work of the lead, and the model last used with that Agent comes back. The models of another Agent that was never used load after saving. **Open Lead Chat** shows the chat in which the lead answers.
 * While a message goes to the lead, the button beside **Send** names its model and changes the Agent, model, effort and other options at once, like in a chat with a Bot. If the lead never ran, opening it starts the Agent without a message, so it reports its models. The lead cannot be changed while it is answering.

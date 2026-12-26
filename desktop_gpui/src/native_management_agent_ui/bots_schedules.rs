@@ -17,7 +17,6 @@ impl NativeManagementPanel {
         self.bots.selected_bot = Some(bot.clone());
         self.bots.schedules_of = Some(bot);
         self.bots.last_presence = None;
-        self.show_bots();
         cx.notify();
     }
 
@@ -76,11 +75,10 @@ impl NativeManagementPanel {
         bot: &str,
         locked: bool,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> gpui::Div {
         let t = |source: &str| bot_text(self.locale, source);
         let caption = |text: String| div().text_xs().text_color(rgb(MUTED)).child(text);
         let profile = self.bots.profiles.iter().find(|row| row.id == bot);
-        let name = profile.map(|row| row.name.clone()).unwrap_or_default();
         let owner = bot.to_owned();
         let items: Vec<_> = self
             .bots
@@ -92,34 +90,14 @@ impl NativeManagementPanel {
             .flex()
             .flex_col()
             .gap_2()
-            .child(
-                div()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(format!("{name} · {}", t("Schedules"))),
-            )
             .child(caption(t(
                 "Runs while the Alera Host is running and continues in one chat.",
             )))
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .child(
-                        bot_button("bots-new-schedule", t("New Schedule"), locked).on_click(
-                            cx.listener(move |view, _, _, cx| {
-                                view.begin_schedule_edit(owner.clone(), None, cx)
-                            }),
-                        ),
-                    )
-                    .child(
-                        bot_button("bots-close-schedules", t("Back"), self.bots.busy).on_click(
-                            cx.listener(|view, _, _, cx| {
-                                view.bots.schedules_of = None;
-                                cx.notify();
-                            }),
-                        ),
-                    ),
-            )
+            .child(div().flex().gap_1().child(
+                bot_button("bots-new-schedule", t("New Schedule"), locked).on_click(cx.listener(
+                    move |view, _, _, cx| view.begin_schedule_edit(owner.clone(), None, cx),
+                )),
+            ))
             .when(items.is_empty(), |list| {
                 list.child(caption(t("No schedules yet.")))
             });

@@ -33,6 +33,8 @@ pub(crate) struct CenterBotTabs {
     directory: PathBuf,
     /// Closed chats keep their panel, and with it their draft.
     panels: HashMap<String, Entity<NativeManagementPanel>>,
+    /// The panel whose form is shown in a dialog.
+    pub(super) dialog: Option<Entity<NativeManagementPanel>>,
 }
 
 impl CenterBotTabs {
@@ -245,6 +247,7 @@ impl Workbench {
                 owner: Some(dock.entity_id()),
                 directory,
                 panels: HashMap::new(),
+                dialog: self.bot_tabs.dialog.take(),
             };
         }
         let mut renamed = false;
@@ -284,6 +287,7 @@ impl Workbench {
                     view.on_bot_chat_event(event, cx);
                 })
                 .detach();
+                bots::follow_bot_forms(&page, cx);
                 self.bot_tabs.panels.insert(chat.clone(), page);
             }
         }

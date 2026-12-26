@@ -304,10 +304,6 @@ void main() {
   ) async {
     final rooms = withLead();
     await open(tester, rooms);
-    final note = find.byKey(const Key('management-room-note'));
-    await tap(tester, note);
-    expect(find.byKey(pill), findsNothing);
-    await tap(tester, note);
     expect(find.byKey(pill), findsOneWidget);
     await tester.enterText(input, '@cod');
     await settle(tester);
@@ -333,7 +329,6 @@ void main() {
     final button = tester.getRect(find.byKey(pill));
     expect(button.right, lessThanOrEqualTo(send.left));
     expect(send.right, lessThanOrEqualTo(360));
-    expect(find.text('Only a Note').hitTestable(), findsOneWidget);
     await tap(tester, find.byKey(pill));
     expect(find.text('Haiku').hitTestable(), findsOneWidget);
     await tester.tapAt(const Offset(4, 4));

@@ -1981,6 +1981,7 @@ impl Workbench {
                 panel.prime_projects_bots(cx);
                 panel
             });
+            bots::follow_bot_forms(&panel, cx);
             // Management polling often repaints its own dock. Propagate only
             // real changes to the compact shared Bot index.
             let mut sidebar = panel.read(cx).projects_bots_snapshot(cx);

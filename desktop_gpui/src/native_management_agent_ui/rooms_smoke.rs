@@ -262,7 +262,7 @@ fn check_step(
                 panel.room_lead().is_none(),
                 "nobody leads, but one is named",
             );
-            check(!panel.offers_note(), "a note is offered without a lead");
+            check(!panel.lead_answers(), "a message goes to a missing lead");
             panel.toggle_lead_form(cx);
             let form = panel.rooms.lead_form.as_ref().unwrap();
             check(
@@ -332,27 +332,22 @@ fn check_step(
             check(panel.rooms.lead_form.is_none(), "an old form came back");
             panel.rooms.loaded = true;
             panel.show_page(sample_page("accepted"));
-            check(panel.offers_note(), "no note is offered");
-            panel.rooms.note = true;
-            check(panel.writes_note(), "the note is not used");
+            check(panel.lead_answers(), "the lead gets no message");
             panel.rooms.target = Some(RoomTarget {
                 bot: true,
                 id: BOT.into(),
                 name: "Scout".into(),
             });
-            check(!panel.writes_note(), "a note was sent to someone");
+            check(!panel.lead_answers(), "the lead gets the message of a Bot");
             panel.clear_recipient();
-            check(!panel.rooms.note, "the note came back after a recipient");
-            panel.rooms.note = true;
             draft
                 .unwrap()
                 .update(cx, |input, cx| input.set_query("remember this", cx));
             panel.send_room_message(cx);
-            check(panel.rooms.busy, "the note was not sent");
+            check(panel.rooms.busy, "the message was not sent");
         }),
         18 => page_view.update(cx, |panel, cx| {
-            check(panel.rooms.error.is_some(), "the unsent note is not shown");
-            check(panel.writes_note(), "the unsent note became a message");
+            check(panel.rooms.error.is_some(), "the failure is not shown");
             panel.center = false;
             panel.open_room(None, cx);
             check(!panel.in_room(), "no way back to the chat");

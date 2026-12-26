@@ -54,7 +54,6 @@ fn management_rooms_repeat_only_the_same_message() {
             name: "Codex".into(),
         }),
         start_in: None,
-        note: false,
     };
     let unsent = draft("1", "Go");
     assert_eq!(draft("2", "Go").repeats(Some(&unsent)).id, "1");
@@ -74,35 +73,6 @@ fn management_rooms_repeat_only_the_same_message() {
         start.request(),
         json!({"messageId":"2","projectId":"p","text":"Go","workspaceId":"w","profileId":"a"})
     );
-}
-
-#[test]
-fn management_rooms_say_only_when_a_message_is_a_note() {
-    let message = RoomDraft {
-        id: "1".into(),
-        project_id: "p".into(),
-        workspace_id: None,
-        text: "Go".into(),
-        reply_to: None,
-        target: None,
-        start_in: None,
-        note: false,
-    };
-    assert_eq!(
-        message.request(),
-        json!({"messageId":"1","projectId":"p","text":"Go"})
-    );
-    let note = RoomDraft {
-        id: "2".into(),
-        note: true,
-        ..message.clone()
-    };
-    assert_eq!(
-        note.request(),
-        json!({"messageId":"2","projectId":"p","text":"Go","note":true})
-    );
-    // Another meaning is another message.
-    assert_eq!(note.repeats(Some(&message)).id, "2");
 }
 
 #[test]

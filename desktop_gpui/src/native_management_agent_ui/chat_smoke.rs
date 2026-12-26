@@ -8,10 +8,26 @@ pub(super) const GENERATION: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 struct Root {
     page: Entity<NativeManagementPanel>,
+    /// Stands for the dialog of the main window.
+    form: Option<Entity<bots::BotDialogBody>>,
 }
 impl Render for Root {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().relative().child(self.page.clone())
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.page.read(cx).bot_form_open() {
+            self.form = None;
+        } else if self.form.is_none() {
+            let page = self.page.clone();
+            self.form = Some(cx.new(|cx| bots::BotDialogBody::new(page, cx)));
+        }
+        let form = self.form.clone().map(|form| {
+            let dialog = div().absolute().inset_0().p_4().bg(rgb(BG));
+            dialog.occlude().child(form)
+        });
+        div()
+            .size_full()
+            .relative()
+            .child(self.page.clone())
+            .children(form)
     }
 }
 
@@ -360,7 +376,7 @@ pub(super) fn run_steps(
                         page.sync_markdown(cx);
                         page
                     });
-                    cx.new(|_| Root { page })
+                    cx.new(|_| Root { page, form: None })
                 },
             )
             .expect("create hidden Bot chat window");

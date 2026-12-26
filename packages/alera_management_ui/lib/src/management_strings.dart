@@ -1534,7 +1534,6 @@ const managementStrings = <String, List<String>>{
     '模型可以在它自己的对话里选。',
     'モデルはリーダー自身のチャットで選べます。',
   ],
-  'Only a Note': ['只當備註', '仅作备注', 'メモのみ'],
   'The lead could not be changed. Wait until it has answered, then try again.':
       [
         '無法更改組長。請等它回答完再試一次。',
