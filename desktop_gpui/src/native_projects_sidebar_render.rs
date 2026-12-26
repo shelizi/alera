@@ -216,6 +216,7 @@ impl Workbench {
                         this.set_projects_sidebar_collapsed(true, cx);
                     }))),
             )
+            .child(self.render_projects_room(cx))
             .child(self.render_projects_bots(cx))
             .child(
                 div()

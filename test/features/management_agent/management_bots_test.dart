@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_navigation.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
+import 'package:alera/src/features/management_agent/application/management_bot_tabs_store.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bot_row.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bots_pane.dart';
@@ -310,6 +311,16 @@ void main() {
     );
     expect(_botRow, findsOneWidget);
     expect(navigation.value, isNull);
+
+    final room = find.byKey(const Key('sidebar-group-chat'));
+    expect(
+      tester.getBottomLeft(room).dy,
+      lessThanOrEqualTo(tester.getTopLeft(bots).dy),
+    );
+    await tester.tap(room);
+    await tester.pumpAndSettle();
+    expect(navigation.value?.sessionId, ManagementBotTab.roomId);
+    expect(navigation.value?.host, same(host));
 
     await tester.tap(find.byKey(const Key('sidebar-bots-collapse')));
     await tester.pumpAndSettle();

@@ -836,10 +836,11 @@ mod tests {
     fn expanded_project_sidebar_keeps_bot_index_above_projects_without_replacing_the_tree() {
         let source = include_str!("native_projects_sidebar_render.rs");
         let brand = source.find(r#".id("projects-brand-header")"#).unwrap();
+        let room = source.find(".child(self.render_projects_room(cx))").unwrap();
         let bots = source.find(".child(self.render_projects_bots(cx))").unwrap();
         let search = source.find(r#".id("projects-sidebar-search")"#).unwrap();
         let projects = source.find(r#".id("project-tree-panel")"#).unwrap();
-        assert!(brand < bots && bots < search && search < projects);
+        assert!(brand < room && room < bots && bots < search && search < projects);
     }
 
     #[test]

@@ -149,9 +149,12 @@ class _ProjectWorkbenchSidebarState
                       isCurrentWorktree: (target) =>
                           _currentBotWorktree(target) != null,
                       onOpenWorktree: _openBotWorktree,
-                      maxListHeight: (constraints.maxHeight * 0.32 - 34)
-                          .clamp(0.0, 240.0)
-                          .toDouble(),
+                      maxListHeight:
+                          (constraints.maxHeight * 0.32 -
+                                  34 -
+                                  ManagementRoomRow.extent)
+                              .clamp(0.0, 240.0)
+                              .toDouble(),
                     ),
                     const Divider(height: 1, color: AleraTokens.borderSubtle),
                     projectsToolbar,

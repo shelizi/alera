@@ -320,6 +320,57 @@ impl Workbench {
         });
     }
 
+    /// The group chat above the Bots. It opens in the main work area.
+    pub(crate) fn render_projects_room(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        let ready = self.management_panel.is_some();
+        let selected =
+            self.bot_chat_visible() && self.bot_tabs.state.active.as_deref() == Some(ROOM_TAB);
+        div()
+            .id("projects-room-entrance")
+            .h(px(30.))
+            .mt_1()
+            .px_1()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_2()
+            .rounded_md()
+            .when(selected, |row| row.bg(rgb(ACTIVE)))
+            .when(!ready, |row| {
+                row.opacity(0.6).tooltip(move |window, cx| {
+                    let reason = bot_text(locale, "A running Runtime Host is required.");
+                    gpui_kit::component::tooltip::Tooltip::new(reason).build(window, cx)
+                })
+            })
+            .when(ready, |row| {
+                row.cursor_pointer()
+                    .hover(|row| row.bg(rgb(ELEVATED)))
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        if let Some(dock) = view.management_panel.clone() {
+                            dock.update(cx, |dock, cx| dock.show_room_as_page(cx));
+                        }
+                    }))
+            })
+            .child(
+                div()
+                    .size(px(20.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icon(UiIcon::Composer, 16., MUTED)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(management_tr(locale, "Group Chat")),
+            )
+            .into_any_element()
+    }
+
     pub(crate) fn bot_page(&self) -> Option<Entity<NativeManagementPanel>> {
         self.bot_tabs
             .panels
