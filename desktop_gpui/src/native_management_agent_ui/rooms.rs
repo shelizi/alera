@@ -1,5 +1,7 @@
 //! What the dock knows about the group chat, and what it asks the Host.
-use super::{center_tabs::BotChatEvent, chat_completion::CompletionChoice, *};
+use super::{
+    center_tabs::BotChatEvent, chat_completion::CompletionChoice, rooms_lead::LeadForm, *,
+};
 use alera_gpui_desktop::{
     management_bot_tabs::ROOM_TAB,
     management_rooms::{
@@ -36,6 +38,10 @@ pub(super) struct NativeRooms {
     pub about: Option<String>,
     /// The answered message, how it begins, and its project.
     pub reply: Option<(String, String, String)>,
+    /// The message is only written down.
+    pub note: bool,
+    /// Shown in place of the messages.
+    pub lead_form: Option<LeadForm>,
     pub error: Option<&'static str>,
     pub busy: bool,
     pub rows: gpui::ListState,
@@ -67,6 +73,8 @@ impl Default for NativeRooms {
             start_in: None,
             about: None,
             reply: None,
+            note: false,
+            lead_form: None,
             error: None,
             busy: false,
             rows: new_rows(),
@@ -89,10 +97,10 @@ fn new_rows() -> gpui::ListState {
     rows
 }
 
-struct RoomLook {
-    rooms: Vec<Room>,
-    state: Option<RoomState>,
-    page: Option<std::io::Result<RoomPage>>,
+pub(super) struct RoomLook {
+    pub rooms: Vec<Room>,
+    pub state: Option<RoomState>,
+    pub page: Option<std::io::Result<RoomPage>>,
 }
 
 fn read_page(
@@ -133,9 +141,33 @@ impl NativeManagementPanel {
         self.rooms.draft.as_ref().filter(|_| self.in_room())
     }
 
-    /// Only an older Host has a lead for each project.
+    /// The name of who gets the messages that name nobody.
     pub(super) fn room_lead(&self) -> Option<&str> {
-        self.rooms.state.as_ref()?.lead.as_deref()
+        let state = self.rooms.state.as_ref()?;
+        if state.can_set_lead {
+            let lead = state.lead.as_ref().filter(|lead| !lead.archived);
+            return lead.map(|lead| lead.name.as_str());
+        }
+        let id = state.lead_bot.as_deref()?;
+        let mut bots = self.room_bots();
+        bots.find(|(bot, _)| *bot == id).map(|(_, name)| name)
+    }
+
+    pub(super) fn can_set_lead(&self) -> bool {
+        let state = self.rooms.state.as_ref();
+        state.is_some_and(|state| state.can_set_lead)
+    }
+
+    /// Without a lead every message that names nobody is a note already.
+    pub(super) fn offers_note(&self) -> bool {
+        self.can_set_lead()
+            && self.room_lead().is_some()
+            && self.rooms.target.is_none()
+            && self.rooms.reply.is_none()
+    }
+
+    pub(super) fn writes_note(&self) -> bool {
+        self.rooms.note && self.offers_note()
     }
 
     pub(super) fn room_unread(&self) -> u64 {
@@ -148,6 +180,10 @@ impl NativeManagementPanel {
     /// Shows one project, or all for an empty one. What is being written stays.
     /// None goes back to the chat.
     pub(super) fn open_room(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        // A filter keeps the settings being edited, coming back does not.
+        if id.is_none() || self.mode != Mode::Chat {
+            self.rooms.lead_form = None;
+        }
         self.mode = Mode::Chat;
         cx.notify();
         if self.rooms.open == id {
@@ -173,6 +209,16 @@ impl NativeManagementPanel {
             .iter()
             .find(|room| room.project_id == project)?;
         Some(room.name.clone())
+    }
+
+    /// Opens the own chat of a Bot from here.
+    pub(super) fn open_room_chat(&mut self, chat: String, cx: &mut Context<Self>) {
+        if self.center {
+            cx.emit(BotChatEvent::Open { chat, focus: true });
+            return;
+        }
+        self.open_room(None, cx);
+        self.select(Some(chat), cx);
     }
 
     /// Hands the group chat over to the main work area.
@@ -261,7 +307,7 @@ impl NativeManagementPanel {
         .detach();
     }
 
-    fn take_rooms(&mut self, look: std::io::Result<RoomLook>, cx: &mut Context<Self>) {
+    pub(super) fn take_rooms(&mut self, look: std::io::Result<RoomLook>, cx: &mut Context<Self>) {
         let look = match look {
             Ok(look) => look,
             Err(error) => {
@@ -269,9 +315,10 @@ impl NativeManagementPanel {
                     self.rooms.unsupported = Some(Instant::now());
                     self.rooms.list.clear();
                     self.rooms.open = None;
+                    self.rooms.lead_form = None;
                     cx.notify();
                 } else if !self.rooms.loaded && self.in_room() {
-                    self.rooms.error = Some(NOT_LOADED);
+                    self.rooms.error.get_or_insert(NOT_LOADED);
                     cx.notify();
                 }
                 return;
@@ -293,7 +340,7 @@ impl NativeManagementPanel {
                 self.show_page(next);
             }
             Some(Err(_)) if !self.rooms.loaded => {
-                self.rooms.error = Some(NOT_LOADED);
+                self.rooms.error.get_or_insert(NOT_LOADED);
                 changed = true;
             }
             _ => {}
@@ -377,6 +424,10 @@ impl NativeManagementPanel {
 
     /// Only a person at the newest message has seen everything.
     fn mark_room_read(&mut self, cx: &mut Context<Self>) {
+        // The settings of the lead cover the messages.
+        if self.rooms.lead_form.is_some() {
+            return;
+        }
         let last = self.rooms.page.messages.last().map(|m| m.sequence);
         let (Some(last), Some(open)) = (last, self.rooms.open.clone()) else {
             return;
@@ -415,7 +466,7 @@ impl NativeManagementPanel {
         method: &'static str,
         payload: Value,
         failure: &'static str,
-        complete: impl FnOnce(&mut Self, bool, &mut Context<Self>) + 'static,
+        complete: impl FnOnce(&mut Self, Option<Value>, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
         if self.rooms.busy {
@@ -426,11 +477,11 @@ impl NativeManagementPanel {
         let relay = self.relay.clone();
         cx.spawn(async move |owner, cx| {
             let done = cx
-                .background_spawn(async move { relay.request(method, payload).is_ok() })
+                .background_spawn(async move { relay.request(method, payload).ok() })
                 .await;
             let _ = owner.update(cx, |panel, cx| {
                 panel.rooms.busy = false;
-                panel.rooms.error = (!done).then_some(failure);
+                panel.rooms.error = done.is_none().then_some(failure);
                 panel.rooms.epoch = panel.rooms.epoch.wrapping_add(1);
                 panel.rooms.looked = None;
                 complete(panel, done, cx);
@@ -468,6 +519,7 @@ impl NativeManagementPanel {
             reply_to: self.rooms.reply.as_ref().map(|(id, ..)| id.clone()),
             target: self.rooms.target.clone(),
             start_in: self.rooms.start_in.clone().filter(|_| self.rooms.starts),
+            note: self.writes_note(),
         }
         .repeats(self.rooms.unsent.as_ref());
         let (method, request) = (message.method(), message.request());
@@ -481,7 +533,7 @@ impl NativeManagementPanel {
             request,
             failure,
             move |panel, sent, cx| {
-                if !sent {
+                if sent.is_none() {
                     return;
                 }
                 panel.rooms.unsent = None;

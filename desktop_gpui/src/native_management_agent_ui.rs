@@ -57,6 +57,7 @@ mod panel_view;
 mod permission_view;
 mod prompt_queue;
 mod rooms;
+mod rooms_lead;
 mod rooms_recipient;
 mod rooms_view;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
@@ -541,6 +542,7 @@ impl NativeManagementPanel {
         if !self.open {
             self.cancel_selected_outgoing(cx);
             self.focus_new_draft = None;
+            self.rooms.lead_form = None;
         }
         self.last_sync_failure = None;
         self.epoch = self.epoch.wrapping_add(1);

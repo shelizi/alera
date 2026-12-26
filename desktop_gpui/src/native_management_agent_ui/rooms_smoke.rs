@@ -1,5 +1,5 @@
 //! Hidden-window test of the group chat in the dock.
-use super::{chat_smoke::*, *};
+use super::{chat_smoke::*, rooms::RoomLook, *};
 use alera_gpui_desktop::{
     management_bots::BotProfile,
     management_rooms::{read_rooms, RoomPage, RoomState, RoomTarget},
@@ -39,6 +39,26 @@ fn page(state: &str) -> RoomPage {
             worker(3, "running", "Fix the login"),
             worker(4, "reported", "**Fixed.** Tests pass.")]}))
     .unwrap()
+}
+
+/// What the Host says about the lead now.
+fn state(lead: Value) -> Option<RoomState> {
+    RoomState::read(&json!({"room":{"workers":[],"unread":4,"lead":lead}}))
+}
+
+/// An answer to the regular look, without a page.
+fn poll(panel: &mut NativeManagementPanel, lead: Value, cx: &mut Context<NativeManagementPanel>) {
+    let look = RoomLook {
+        rooms: panel.rooms.list.clone(),
+        state: state(lead),
+        page: None,
+    };
+    panel.take_rooms(Ok(look), cx);
+}
+
+fn lead(name: &str) -> Value {
+    json!({"id":BOT,"name":name,"instructions":"Plan first.","provider":"claude",
+        "asksFirst":true,"archived":false,"chatId":CHAT,"models":{"claude":"opus"}})
 }
 
 fn check_step(
@@ -220,12 +240,114 @@ fn check_step(
             panel.rooms.error = None;
             cx.notify();
         }),
-        _ => page_view.update(cx, |panel, cx| {
+        13 => page_view.update(cx, |panel, cx| {
             let focus = panel.room_draft().unwrap().read(cx).focus_handle(cx);
             check(
                 focus.is_focused(window),
                 "the page is not ready to write in",
             );
+            check(panel.room_lead() == Some("Scout"), "an older lead is gone");
+            panel.toggle_lead_form(cx);
+            check(
+                panel.rooms.lead_form.is_none(),
+                "an older Host offers settings",
+            );
+            panel.rooms.state = state(Value::Null);
+            check(
+                panel.room_lead().is_none(),
+                "nobody leads, but one is named",
+            );
+            check(!panel.offers_note(), "a note is offered without a lead");
+            panel.toggle_lead_form(cx);
+            let form = panel.rooms.lead_form.as_ref().unwrap();
+            check(
+                form.name.read(cx).query() == "Lead",
+                "a new lead has no name",
+            );
+            check(
+                !form.instructions.read(cx).query().is_empty(),
+                "a new lead has no instructions",
+            );
+            panel.toggle_lead_form(cx);
+            check(panel.rooms.lead_form.is_none(), "the button does not close");
+            panel.rooms.state = state(lead("Boss"));
+            check(panel.room_lead() == Some("Boss"), "the lead is not named");
+            panel.toggle_lead_form(cx);
+        }),
+        14 => {
+            let form = page_view.read(cx).rooms.lead_form.as_ref();
+            let name = form.unwrap().name.clone();
+            window.focus(&name.read(cx).focus_handle(cx), cx);
+        }
+        15 => {
+            for key in ["end", "x"] {
+                window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+            }
+        }
+        16 => {
+            page_view.update(cx, |panel, cx| {
+                let name = panel.rooms.lead_form.as_ref().unwrap().name.clone();
+                check(name.read(cx).query() == "Bossx", "the name was not written");
+                poll(panel, lead("Chief"), cx);
+                panel.open_room(Some("q".into()), cx);
+                panel.open_room(Some(String::new()), cx);
+                check(panel.room_lead() == Some("Chief"), "the poll was not used");
+                let form = panel.rooms.lead_form.as_ref();
+                check(
+                    form.is_some_and(|form| form.name == name && form.asks_first),
+                    "a poll or a filter replaced the form",
+                );
+                check(name.read(cx).query() == "Bossx", "a poll replaced the text");
+                panel.save_lead(cx);
+                check(panel.rooms.busy, "the lead was not saved");
+            });
+        }
+        17 => page_view.update(cx, |panel, cx| {
+            // This Host does not exist either.
+            check(
+                panel
+                    .rooms
+                    .error
+                    .is_some_and(|error| error.starts_with("The lead could not")),
+                "the refused change is not shown",
+            );
+            let form = panel.rooms.lead_form.as_ref();
+            check(
+                form.is_some_and(|form| form.name.read(cx).query() == "Bossx"),
+                "the refused change lost the text",
+            );
+            panel.toggle_lead_form(cx);
+            check(
+                panel.rooms.lead_form.is_none() && panel.rooms.error.is_none(),
+                "the settings did not close",
+            );
+            panel.toggle_lead_form(cx);
+            panel.open_room(None, cx);
+            panel.open_room(Some(String::new()), cx);
+            check(panel.rooms.lead_form.is_none(), "an old form came back");
+            panel.rooms.loaded = true;
+            panel.show_page(page("accepted"));
+            check(panel.offers_note(), "no note is offered");
+            panel.rooms.note = true;
+            check(panel.writes_note(), "the note is not used");
+            panel.rooms.target = Some(RoomTarget {
+                bot: true,
+                id: BOT.into(),
+                name: "Scout".into(),
+            });
+            check(!panel.writes_note(), "a note was sent to someone");
+            panel.clear_recipient();
+            check(!panel.rooms.note, "the note came back after a recipient");
+            panel.rooms.note = true;
+            draft
+                .unwrap()
+                .update(cx, |input, cx| input.set_query("remember this", cx));
+            panel.send_room_message(cx);
+            check(panel.rooms.busy, "the note was not sent");
+        }),
+        _ => page_view.update(cx, |panel, cx| {
+            check(panel.rooms.error.is_some(), "the unsent note is not shown");
+            check(panel.writes_note(), "the unsent note became a message");
             panel.center = false;
             panel.open_room(None, cx);
             check(!panel.in_room(), "no way back to the chat");
@@ -238,5 +360,5 @@ fn check_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_chat_hidden_window() {
-    run_steps("rooms", 14, view("ready"), transcript(), check_step);
+    run_steps("rooms", 19, view("ready"), transcript(), check_step);
 }

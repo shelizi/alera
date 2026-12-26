@@ -16,8 +16,11 @@ pub struct Room {
 /// The chat as a whole, with everyone who can be written to in it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RoomState {
-    /// The Bot that gets the messages which name nobody.
-    pub lead: Option<String>,
+    /// Who gets the messages that name nobody. It may be archived.
+    pub lead: Option<RoomLead>,
+    /// An older Host only names a Bot, whose settings are not known.
+    pub can_set_lead: bool,
+    pub lead_bot: Option<String>,
     pub unread: u64,
     pub read_sequence: i64,
     pub workers: Vec<Assignment>,
@@ -32,12 +35,46 @@ impl RoomState {
         let room = value["room"].as_object().map(|_| &value["room"])?;
         let work = room["workers"].as_array()?;
         Some(Self {
-            lead: known(room, "leadBotId"),
+            lead: RoomLead::read(&room["lead"]),
+            can_set_lead: room.get("lead").is_some(),
+            lead_bot: known(room, "leadBotId"),
             unread: room["unread"].as_u64().unwrap_or(0),
             read_sequence: room["readSequence"].as_i64().unwrap_or(0),
             workers: work.iter().filter_map(Assignment::read).collect(),
             reachable: reachable(work),
             start: RoomStart::read(&room["start"]),
+        })
+    }
+}
+
+/// The one Bot that answers for the group, whatever Agent is behind it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RoomLead {
+    pub id: String,
+    pub name: String,
+    pub instructions: String,
+    pub provider: Option<String>,
+    pub asks_first: bool,
+    pub archived: bool,
+    pub chat: Option<String>,
+    /// The model last used with each Agent.
+    pub models: HashMap<String, String>,
+}
+
+impl RoomLead {
+    pub fn read(value: &Value) -> Option<Self> {
+        let models = value["models"].as_object().into_iter().flatten();
+        Some(Self {
+            id: known(value, "id")?,
+            name: known(value, "name").unwrap_or_default(),
+            instructions: known(value, "instructions").unwrap_or_default(),
+            provider: known(value, "provider"),
+            asks_first: value["asksFirst"] == true,
+            archived: value["archived"] == true,
+            chat: known(value, "chatId"),
+            models: models
+                .filter_map(|(agent, model)| Some((agent.clone(), model.as_str()?.to_owned())))
+                .collect(),
         })
     }
 }
@@ -363,6 +400,8 @@ pub struct RoomDraft {
     pub target: Option<RoomTarget>,
     /// The target is an Agent profile that starts in this worktree.
     pub start_in: Option<String>,
+    /// Only written down, so not even the lead is asked.
+    pub note: bool,
 }
 
 impl RoomDraft {
@@ -399,104 +438,13 @@ impl RoomDraft {
             let kind = if target.bot { "bot" } else { "assignment" };
             request["target"] = json!({"kind":kind,"id":target.id});
         }
+        if self.note {
+            request["note"] = json!(true);
+        }
         request
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn page(sequences: std::ops::RangeInclusive<i64>, more: bool) -> RoomPage {
-        let messages = sequences
-            .map(|n| {
-                json!({"sequence":n,"id":format!("m{n}"),"projectId":"p","author":"worker",
-                    "authorName":"Codex","text":"x","event":"reported","assignmentId":"a"})
-            })
-            .collect::<Vec<_>>();
-        RoomPage::read(&json!({"messages":messages,"hasMore":more,
-            "assignments":[{"id":"a","state":"reported","projectId":"p","workspaceId":"w","workspaceName":"main",
-                "canBeTold":true}],
-            "chats":[{"projectId":"p","botId":"b","chatId":"c"}]}))
-        .unwrap()
-    }
-
-    #[test]
-    fn management_rooms_keep_older_messages_when_the_newest_are_read_again() {
-        let mut shown = page(11..=20, true);
-        shown.add_older(page(1..=10, false));
-        shown.renew(page(13..=22, true));
-        let sequences: Vec<_> = shown.messages.iter().map(|m| m.sequence).collect();
-        assert_eq!(sequences, (1..=22).collect::<Vec<_>>());
-        assert!(!shown.has_more);
-        let newest = |n| shown.is_newest_of_worker(shown.message(n).unwrap());
-        assert!(newest("m22") && !newest("m21"));
-        assert_eq!(shown.worktrees("p"), [("w".into(), "main".into())]);
-        assert!(shown.worktrees("q").is_empty());
-        assert_eq!(shown.chat_of("", "b").map(String::as_str), Some("c"));
-        assert_eq!(shown.reachable, ["a"]);
-    }
-
-    #[test]
-    fn management_rooms_lay_out_only_what_changed() {
-        assert_eq!(changed_rows(&[1, 2, 3], &[1, 2, 3]), (3..3, 0));
-        assert_eq!(changed_rows(&[1, 2], &[1, 2, 3]), (2..2, 1));
-        assert_eq!(changed_rows(&[3, 4], &[1, 2, 3, 4]), (0..0, 2));
-        assert_eq!(changed_rows(&[1, 2, 3], &[1, 9, 3]), (1..2, 1));
-        assert_eq!(changed_rows(&[1, 1], &[1]), (1..2, 0));
-        assert_eq!(changed_rows(&[], &[1]), (0..0, 1));
-    }
-
-    #[test]
-    fn management_rooms_repeat_only_the_same_message() {
-        let draft = |id: &str, text: &str| RoomDraft {
-            id: id.into(),
-            project_id: "p".into(),
-            workspace_id: None,
-            text: text.into(),
-            reply_to: None,
-            target: Some(RoomTarget {
-                bot: false,
-                id: "a".into(),
-                name: "Codex".into(),
-            }),
-            start_in: None,
-        };
-        let unsent = draft("1", "Go");
-        assert_eq!(draft("2", "Go").repeats(Some(&unsent)).id, "1");
-        assert_eq!(draft("2", "Stop").repeats(Some(&unsent)).id, "2");
-        assert_eq!(
-            unsent.request(),
-            json!({"messageId":"1","projectId":"p","text":"Go",
-                "target":{"kind":"assignment","id":"a"}})
-        );
-        let start = RoomDraft {
-            start_in: Some("w".into()),
-            ..draft("2", "Go")
-        };
-        assert_eq!(start.clone().repeats(Some(&unsent)).id, "2");
-        assert_eq!(start.method(), "startRoomWorker");
-        assert_eq!(
-            start.request(),
-            json!({"messageId":"2","projectId":"p","text":"Go","workspaceId":"w","profileId":"a"})
-        );
-    }
-
-    #[test]
-    fn management_rooms_choose_a_worktree_only_when_one_is_free() {
-        let start = |busy: bool| {
-            RoomStart::read(&json!({"agents":[{"id":"c","name":"Codex"}],
-                "workspaces":[{"id":"a","name":"main","projectId":"p","busy":busy},
-                    {"id":"b","name":"fix","projectId":"q","busy":false}]}))
-        };
-        assert_eq!(start(true).only_choice("", None).as_deref(), Some("b"));
-        assert_eq!(start(true).only_choice("", Some("a")).as_deref(), Some("b"));
-        assert_eq!(start(false).only_choice("", None), None);
-        assert_eq!(start(false).only_choice("q", None).as_deref(), Some("b"));
-        assert_eq!(
-            start(false).only_choice("", Some("a")).as_deref(),
-            Some("a")
-        );
-        assert_eq!(RoomStart::read(&Value::Null), RoomStart::default());
-    }
-}
+#[path = "management_rooms_tests.rs"]
+mod tests;

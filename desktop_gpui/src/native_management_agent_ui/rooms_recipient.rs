@@ -34,6 +34,7 @@ impl NativeManagementPanel {
         self.rooms.reply = None;
         self.rooms.starts = false;
         self.rooms.start_in = None;
+        self.rooms.note = false;
     }
 
     /// Another worker may have taken the chosen worktree in the meantime.

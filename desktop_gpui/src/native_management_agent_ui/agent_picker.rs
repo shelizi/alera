@@ -4,7 +4,7 @@ use super::*;
 use alera_gpui_desktop::management_bot_chats::MissingAdapter;
 use alera_gpui_desktop::visual_tokens::ACTIVE;
 
-fn menu_row(
+pub(super) fn menu_row(
     id: impl Into<gpui::ElementId>,
     leading: Option<gpui::AnyElement>,
     label: String,
@@ -51,7 +51,7 @@ fn menu_heading(label: String) -> gpui::Div {
         .child(label)
 }
 
-fn agent_icon(provider: &str, selected: bool) -> gpui::AnyElement {
+pub(super) fn agent_icon(provider: &str, selected: bool) -> gpui::AnyElement {
     crate::native_agent_quota_ui::sidebar_agent_identity_icon(provider, selected)
 }
 

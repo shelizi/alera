@@ -13,7 +13,6 @@ use gpui_kit::component::menu::DropdownMenu as _;
 
 const NOT_ACCEPTED: &str = "The result could not be accepted. Its state may have changed.";
 const NOT_STOPPED: &str = "The worker could not be stopped. Open its Terminal to check it.";
-const NOT_CHANGED: &str = "The Bot could not be changed. Try again.";
 const ON_ITS_WAY: &str = "The message is already on its way.";
 const NOT_INTERRUPTED: &str = "The worker could not be interrupted. Its state may have changed.";
 
@@ -82,6 +81,31 @@ impl NativeManagementPanel {
 
     /// `picker` leads back to the list, which is not beside the room.
     pub(super) fn room_view(&self, picker: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let (body, composer) = match &self.rooms.lead_form {
+            Some(form) => (self.lead_form_view(form, cx), None),
+            None => (self.room_messages(cx), self.room_composer(cx)),
+        };
+        div()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(self.room_header(picker, cx))
+            .child(body)
+            .children(self.rooms.error.map(|error| {
+                div()
+                    .px_3()
+                    .py_1()
+                    .text_xs()
+                    .text_color(rgb(AGENT_BLOCKED))
+                    .child(self.t(error))
+            }))
+            .children(composer)
+            .into_any_element()
+    }
+
+    fn room_messages(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let messages = if self.rooms.page.messages.is_empty() {
             div()
                 .flex_1()
@@ -110,30 +134,12 @@ impl NativeManagementPanel {
             .into_any_element()
         };
         div()
+            .id("management-room-messages")
             .flex_1()
-            .min_w_0()
             .min_h_0()
             .flex()
             .flex_col()
-            .child(self.room_header(picker, cx))
-            .child(
-                div()
-                    .id("management-room-messages")
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .child(messages),
-            )
-            .children(self.rooms.error.map(|error| {
-                div()
-                    .px_3()
-                    .py_1()
-                    .text_xs()
-                    .text_color(rgb(AGENT_BLOCKED))
-                    .child(self.t(error))
-            }))
-            .children(self.room_composer(cx))
+            .child(messages)
             .into_any_element()
     }
 
@@ -212,50 +218,7 @@ impl NativeManagementPanel {
                     })
                 }),
         );
-        let nobody = self.t("Nobody");
-        let lead = self.room_lead().map(str::to_owned);
-        let bots = self
-            .room_bots()
-            .map(|(id, name)| (id.to_owned(), name.to_owned()))
-            .collect::<Vec<_>>();
-        let lead_name = bots
-            .iter()
-            .find(|(id, _)| Some(id) == lead.as_ref())
-            .map_or(nobody.clone(), |(_, name)| name.clone());
-        let project = self.rooms.open.clone().unwrap_or_default();
-        let owner = cx.entity().downgrade();
-        let header = header.child(
-            action(
-                "management-room-lead",
-                self.tf("Lead: {name}", &[("name", &lead_name)]),
-                !self.rooms.busy,
-            )
-            .xsmall()
-            .tooltip(self.t("Gets messages that name nobody"))
-            .dropdown_menu(move |menu, _, _| {
-                let entry = |label: String, value: Option<String>| {
-                    let (owner, project) = (owner.clone(), project.clone());
-                    PopupMenuItem::new(label)
-                        .checked(lead == value)
-                        .on_click(move |_, _, cx| {
-                            let payload = json!({"projectId":project,"botId":value});
-                            let _ = owner.update(cx, |panel, cx| {
-                                panel.change_room(
-                                    "setRoomLead",
-                                    payload,
-                                    NOT_CHANGED,
-                                    |_, _, _| {},
-                                    cx,
-                                );
-                            });
-                        })
-                };
-                bots.iter().fold(
-                    menu.item(entry(nobody.clone(), None)),
-                    |menu, (id, name)| menu.item(entry(name.clone(), Some(id.clone()))),
-                )
-            }),
-        );
+        let header = header.child(self.lead_button(cx));
         let worktrees = self
             .rooms
             .page
@@ -487,15 +450,7 @@ impl NativeManagementPanel {
         if let Some(chat) = chat {
             buttons.push(
                 button("Open Chat").on_click(cx.listener(move |panel, _, _, cx| {
-                    if panel.center {
-                        cx.emit(BotChatEvent::Open {
-                            chat: chat.clone(),
-                            focus: true,
-                        });
-                        return;
-                    }
-                    panel.open_room(None, cx);
-                    panel.select(Some(chat.clone()), cx);
+                    panel.open_room_chat(chat.clone(), cx);
                 })),
             );
         }
@@ -639,10 +594,8 @@ impl NativeManagementPanel {
 
     fn room_composer(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let draft = self.room_draft()?.clone();
-        let lead = self
-            .room_bots()
-            .find(|(id, _)| Some(*id) == self.room_lead())
-            .map(|(_, name)| name);
+        let note = self.writes_note();
+        let lead = self.room_lead().filter(|_| !note);
         let target = self
             .rooms
             .target
@@ -745,6 +698,18 @@ impl NativeManagementPanel {
                             .text_color(rgb(tint))
                             .child(to),
                     )
+                    .when(self.offers_note(), |row| {
+                        let label = self.t("Only a Note");
+                        row.child(
+                            action("management-room-note", label, !self.rooms.busy)
+                                .xsmall()
+                                .selected(note)
+                                .on_click(cx.listener(|panel, _, _, cx| {
+                                    panel.rooms.note = !panel.rooms.note;
+                                    cx.notify();
+                                })),
+                        )
+                    })
                     .children(self.start_worktree_choice(cx))
                     .children(self.project_choice(cx))
                     .when(chosen, |row| {
