@@ -1,0 +1,162 @@
+//! The one lead of the group chat. It is a Bot that stays the same while the
+//! Agent behind it may change, so its instructions, memory and work go on.
+use super::room_requests::stored;
+use super::ServerActor;
+use crate::management_agent::handoff::known_models;
+use crate::management_bot_instructions::{conversation_folder, BotInstructions};
+use crate::terminal_host::host_error::{HostError, HostResult};
+use alera_core::management_acp::ManagementProvider;
+use alera_core::runtime::ManagementBot;
+use chrono::Utc;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+/// What a Bot may hold as its purpose.
+const MAX_INSTRUCTIONS: usize = 500;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct SaveLead {
+    name: String,
+    instructions: String,
+    provider: ManagementProvider,
+    asks_first: bool,
+}
+
+fn agent_name(provider: ManagementProvider) -> &'static str {
+    match provider {
+        ManagementProvider::Claude => "Claude Code",
+        ManagementProvider::Codex => "Codex",
+        ManagementProvider::Antigravity => "Antigravity",
+        ManagementProvider::Devin => "Devin",
+        ManagementProvider::Grok => "Grok",
+        ManagementProvider::Pi => "Pi Agent",
+        ManagementProvider::Vibe => "Mistral Vibe",
+    }
+}
+
+impl ServerActor {
+    /// The chat in which the Bot answers the group, and its Agent.
+    async fn lead_chat(&self, bot: &str) -> HostResult<Option<(String, i64, ManagementProvider)>> {
+        let store = &self.runtime_store;
+        let chats = store.room_chats().await.map_err(stored)?;
+        let Some(chat) = chats
+            .into_iter()
+            .find(|chat| chat.project_id.is_none() && chat.bot_id == bot)
+        else {
+            return Ok(None);
+        };
+        let record = store
+            .management_session(&chat.chat_id)
+            .await
+            .map_err(stored)?;
+        Ok(record
+            .filter(|record| !record.archived)
+            .map(|record| (record.id, record.revision, record.provider)))
+    }
+
+    /// Null without a lead. An archived one can be brought back.
+    pub(super) async fn room_lead(&self) -> HostResult<Value> {
+        let state = self.runtime_store.room_state().await.map_err(stored)?;
+        let all = self.bots().await?;
+        let Some(bot) = state.lead_bot_id.as_deref().and_then(|id| all.bot(id)) else {
+            return Ok(Value::Null);
+        };
+        let mut lead = json!({"id":bot.id,"name":bot.name,"instructions":bot.purpose,
+            "provider":bot.provider,"asksFirst":state.asks_first,"archived":bot.archived});
+        if let Some((chat, _, provider)) = self.lead_chat(&bot.id).await? {
+            let folder = conversation_folder(&self.runtime_dir, &chat);
+            let session = chat.clone();
+            let models =
+                tokio::task::spawn_blocking(move || known_models(&folder, &session, provider))
+                    .await
+                    .unwrap_or_default();
+            lead["chatId"] = json!(chat);
+            lead["provider"] = json!(provider);
+            lead["models"] = json!(models);
+        }
+        Ok(lead)
+    }
+
+    /// Sets the lead up, or changes it. Another Agent takes over first, because
+    /// that is the only step that can be refused.
+    pub(super) async fn save_room_lead(&mut self, request: SaveLead) -> HostResult<Value> {
+        let store = self.runtime_store.clone();
+        let state = store.room_state().await.map_err(stored)?;
+        let all = self.bots().await?;
+        let known = state.lead_bot_id.as_deref().and_then(|id| all.bot(id));
+        let id = known.map_or_else(|| uuid::Uuid::new_v4().to_string(), |bot| bot.id.clone());
+        let name = request.name.trim().to_owned();
+        let instructions = request.instructions.trim().to_owned();
+        if instructions.encode_utf16().count() > MAX_INSTRUCTIONS
+            || BotInstructions::new(&id, &name, &instructions).is_none()
+        {
+            return Err(HostError::format("Invalid lead."));
+        }
+        let mut changed = None;
+        if let Some((chat, revision, previous)) = self.lead_chat(&id).await? {
+            if previous != request.provider {
+                let switch = json!({"managementSessionId":chat,"expectedRevision":revision,
+                    "provider":request.provider});
+                Box::pin(self.dispatch_management_agent("managementAgent.switchAgent", &switch))
+                    .await?;
+                self.rooms.opening.remove(&chat);
+                changed = Some(previous);
+            }
+        }
+        let bot = ManagementBot {
+            id: id.clone(),
+            name: name.clone(),
+            purpose: instructions,
+            provider: json!(request.provider).as_str().map(str::to_owned),
+            shares_purpose: Some(true),
+            ..ManagementBot::default()
+        };
+        let saved = self
+            .edit_bots(None, move |all| {
+                match all.bots.iter_mut().find(|known| known.id == bot.id) {
+                    Some(known) => {
+                        known.name = bot.name;
+                        known.purpose = bot.purpose;
+                        known.provider = bot.provider;
+                        known.shares_purpose = bot.shares_purpose;
+                        known.archived = false;
+                    }
+                    None => all.bots.push(bot),
+                }
+                Ok(())
+            })
+            .await?;
+        store
+            .save_room_lead(&id, request.asks_first)
+            .await
+            .map_err(stored)?;
+        // Its chat exists from now on, so a model can be chosen there.
+        self.room_chat(&id, &name).await.map_err(stored)?;
+        for session in saved.bot(&id).into_iter().flat_map(|bot| &bot.session_ids) {
+            let record = store.management_session(session).await;
+            if !matches!(record, Ok(Some(record)) if !record.archived) {
+                continue;
+            }
+            let Some(bot) = saved.bot(&id) else { continue };
+            // One unavailable chat must not undo a saved edit.
+            if let Err(error) = self.instruct(bot, session).await {
+                tracing::warn!("the lead was not told about a change: {error}");
+            }
+        }
+        if let Some(previous) = changed {
+            let text = format!(
+                "{} → {}",
+                agent_name(previous),
+                agent_name(request.provider)
+            );
+            store
+                .post_room_bot_note(&id, &name, &text, Utc::now())
+                .await
+                .map_err(stored)?;
+        }
+        self.notice_room(None);
+        self.look_at_rooms();
+        self.room_lead().await
+    }
+}

@@ -196,7 +196,7 @@ impl ServerActor {
         Ok(latest)
     }
 
-    async fn edit_bots(
+    pub(super) async fn edit_bots(
         &mut self,
         expected: Option<u64>,
         edit: impl FnOnce(&mut ManagementBots) -> anyhow::Result<()> + Send,
@@ -215,13 +215,15 @@ impl ServerActor {
 
     /// Reaches every chat of the Bot. An idle Agent reloads on its own.
     pub(super) async fn instruct(&mut self, bot: &ManagementBot, session: &str) -> HostResult<()> {
-        Box::pin(self.dispatch_management_agent(
-            "managementAgent.setSessionInstructions",
-            &json!({"managementSessionId":session,"botId":bot.id,"name":bot.name,
-                "purpose":bot.shared_purpose()}),
-        ))
-        .await
-        .map(|_| ())
+        let mut payload = json!({"managementSessionId":session,"botId":bot.id,"name":bot.name,
+            "purpose":bot.shared_purpose()});
+        let room = self.runtime_store.room_state().await.map_err(store_error)?;
+        if room.lead_bot_id.as_ref() == Some(&bot.id) {
+            payload["leadAsksFirst"] = json!(room.asks_first);
+        }
+        Box::pin(self.dispatch_management_agent("managementAgent.setSessionInstructions", &payload))
+            .await
+            .map(|_| ())
     }
 
     /// Creates a chat that belongs to the Bot from the start.

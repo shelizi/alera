@@ -21,7 +21,11 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "access" => (&[], false, false),
         "attention" | "bots" => (&[], false, false),
         "saveBots" => (&["expectedRevision", "bots"], false, false),
-        "createBotSession" => (&["botId", "managementSessionId", "provider", "title"], true, false),
+        "createBotSession" => (
+            &["botId", "managementSessionId", "provider", "title"],
+            true,
+            false,
+        ),
         "saveBotSchedule" => (
             &["id", "botId", "name", "prompt", "schedule", "enabled"],
             false,
@@ -35,7 +39,15 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             false,
         ),
         "postRoomMessage" => (
-            &["messageId", "projectId", "workspaceId", "text", "replyTo", "target"],
+            &[
+                "messageId",
+                "projectId",
+                "workspaceId",
+                "text",
+                "replyTo",
+                "target",
+                "note",
+            ],
             false,
             false,
         ),
@@ -49,6 +61,11 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         }
         "markRoomRead" => (&["projectId", "sequence"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
+        "saveRoomLead" => (
+            &["name", "instructions", "provider", "asksFirst"],
+            false,
+            false,
+        ),
         "sessions" => (&["includeArchived"], false, false),
         "sessionStatus" | "startSession" | "flushHistory" => {
             (&["managementSessionId"], true, false)
@@ -74,12 +91,23 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             false,
         ),
         "rewindSession" => (
-            &["managementSessionId", "expectedRevision", "generation", "cursor"],
+            &[
+                "managementSessionId",
+                "expectedRevision",
+                "generation",
+                "cursor",
+            ],
             true,
             true,
         ),
         "forkBotSession" => (
-            &["sourceSessionId", "managementSessionId", "title", "generation", "cursor"],
+            &[
+                "sourceSessionId",
+                "managementSessionId",
+                "title",
+                "generation",
+                "cursor",
+            ],
             true,
             false,
         ),
@@ -175,18 +203,14 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     match method {
         "access" => true,
         "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
-        | "bots"
-        | "rooms"
-        | "roomMessages"
-        | "toolDetail"
-        | "events" => mode != Disabled,
+        | "bots" | "rooms" | "roomMessages" | "toolDetail" | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
         "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stop"
         | "flushHistory" | "setConfigOption" | "saveBots" | "createBotSession"
         | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "switchAgent"
         | "rewindSession" | "forkBotSession" | "uploadAttachment" | "postRoomMessage"
         | "startRoomWorker" | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
-        | "markRoomRead" | "setRoomLead" => matches!(mode, Control | Review),
+        | "markRoomRead" | "setRoomLead" | "saveRoomLead" => matches!(mode, Control | Review),
         _ => false,
     }
 }
@@ -383,7 +407,8 @@ impl ServerActor {
                     }
                 }
             }
-            "sessionStatus" | "createSession" | "updateSession" | "createBotSession" | "switchAgent" | "rewindSession" | "forkBotSession" => {
+            "sessionStatus" | "createSession" | "updateSession" | "createBotSession"
+            | "switchAgent" | "rewindSession" | "forkBotSession" => {
                 project_status(&mut result, review)
             }
             "events" | "sessionHistory" => project_events(&mut result),
@@ -469,7 +494,11 @@ mod tests {
         let (generation, token) = actor.management_agent.test_named_capability(&id);
         let mut prefs = actor.runtime_store.management_preferences().await.unwrap();
         prefs.preferences.mcp_auto_approve = false;
-        actor.runtime_store.compare_and_set_management_preferences(prefs.revision, prefs.preferences).await.unwrap();
+        actor
+            .runtime_store
+            .compare_and_set_management_preferences(prefs.revision, prefs.preferences)
+            .await
+            .unwrap();
         let (other_generation, _) = actor.management_agent.test_named_capability(&other);
         actor
             .runtime_store

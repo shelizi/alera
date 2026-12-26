@@ -378,17 +378,27 @@ impl ServerActor {
                 result.map_err(manager_error)
             }
             "managementAgent.setSessionInstructions" => {
-                fields(payload, &["managementSessionId", "botId", "name", "purpose"])?;
+                fields(
+                    payload,
+                    &[
+                        "managementSessionId",
+                        "botId",
+                        "name",
+                        "purpose",
+                        "leadAsksFirst",
+                    ],
+                )?;
                 let id = id(payload)?;
                 let purpose = payload["purpose"]
                     .as_str()
                     .ok_or_else(|| HostError::format("Invalid purpose."))?;
-                let bot = BotInstructions::new(
+                let mut bot = BotInstructions::new(
                     input(payload, "botId")?,
                     input(payload, "name")?,
                     purpose,
                 )
                 .ok_or_else(|| HostError::format("Invalid Bot instructions."))?;
+                bot.lead = payload["leadAsksFirst"].as_bool();
                 let record = self
                     .runtime_store
                     .management_session(id)
@@ -408,7 +418,10 @@ impl ServerActor {
                 Ok(json!({"saved":true}))
             }
             "managementAgent.switchAgent" => {
-                fields(payload, &["managementSessionId", "expectedRevision", "provider"])?;
+                fields(
+                    payload,
+                    &["managementSessionId", "expectedRevision", "provider"],
+                )?;
                 let id = id(payload)?;
                 let revision = payload["expectedRevision"]
                     .as_i64()
@@ -433,17 +446,26 @@ impl ServerActor {
                 if record.provider == provider {
                     return Ok(view(&record, self.management_agent.named_status(id), false));
                 }
+                let previous = record.provider;
                 if !self.management_agent.release(id).await {
                     return Err(HostError::state(
                         "Wait for the current response, or cancel it, before changing the Agent.",
                     ));
                 }
-                self.hand_over(id, false).await?;
+                let owner = self.owner_of(id).await?;
+                let mut work = self
+                    .runtime_store
+                    .open_bot_assignments()
+                    .await
+                    .map_err(|_| HostError::state("The conversation could not be handed over."))?;
+                work.retain(|item| Some(&item.bot_id) == owner.as_ref());
+                self.hand_over(id, Some(work)).await?;
                 let record = self
                     .runtime_store
                     .switch_management_provider(id, revision, provider)
                     .await
                     .map_err(|_| HostError::state("The Agent could not be changed."))?;
+                self.keep_agent_choices(id, previous, provider).await;
                 Ok(view(&record, None, false))
             }
             "managementAgent.rewindSession" => self.rewind_session(payload).await,

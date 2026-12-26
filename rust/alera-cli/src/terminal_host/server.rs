@@ -166,6 +166,7 @@ mod bot_wake_queue;
 mod room_delivery;
 #[cfg(test)]
 mod room_delivery_tests;
+mod room_lead;
 mod room_prompt;
 mod room_requests;
 mod room_worker_start;

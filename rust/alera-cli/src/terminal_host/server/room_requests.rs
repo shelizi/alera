@@ -28,6 +28,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.sendRoomMessageNow"
             | "managementAgent.markRoomRead"
             | "managementAgent.setRoomLead"
+            | "managementAgent.saveRoomLead"
     )
 }
 
@@ -54,6 +55,9 @@ struct Post {
     text: String,
     reply_to: Option<String>,
     target: Option<Target>,
+    /// Only written down, even when there is a lead.
+    #[serde(default)]
+    note: bool,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -146,6 +150,7 @@ impl ServerActor {
                 let mut room = json!(store.room_state().await.map_err(stored)?);
                 room["workers"] = json!(self.work_in_room(&[], None).await?);
                 room["start"] = self.room_start_choices(None).await?;
+                room["lead"] = self.room_lead().await?;
                 Ok(json!({"rooms":rooms,"room":room}))
             }
             "managementAgent.roomMessages" => {
@@ -237,6 +242,7 @@ impl ServerActor {
                 self.notice_room(None);
                 Ok(json!({"saved":true}))
             }
+            "managementAgent.saveRoomLead" => self.save_room_lead(parse(payload)?).await,
             _ => Err(HostError::format("Unknown room request.")),
         }
     }
@@ -341,7 +347,11 @@ impl ServerActor {
             }
         }
         let target = match request.target {
+            Some(_) if request.note => {
+                return Err(HostError::format("A note is for nobody."));
+            }
             Some(target) => Some((target.kind, target.id)),
+            None if request.note => None,
             None => self.implied_target(request.reply_to.as_deref()).await?,
         };
         let target = match target {

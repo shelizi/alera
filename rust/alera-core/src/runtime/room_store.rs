@@ -72,6 +72,18 @@ async fn join_rooms(pool: &SqlitePool) -> Result<()> {
             sqlx::query(*statement).execute(&mut *tx).await?;
         }
     }
+    // Checked in the same transaction, because two programs may open the
+    // database at once.
+    let asks: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM pragma_table_info('roomState') WHERE name='asksFirst'",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if asks == 0 {
+        sqlx::query("ALTER TABLE roomState ADD COLUMN asksFirst INTEGER NOT NULL DEFAULT 0")
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await?;
     Ok(())
 }
@@ -220,6 +232,9 @@ pub struct RoomSummary {
 pub struct RoomState {
     /// The Bot that gets the messages which name nobody.
     pub lead_bot_id: Option<String>,
+    /// The lead asks before it starts a worker.
+    #[serde(skip)]
+    pub asks_first: bool,
     pub unread: i64,
     pub read_sequence: i64,
 }
@@ -472,18 +487,23 @@ impl RuntimeStore {
     }
 
     pub async fn room_state(&self) -> Result<RoomState> {
-        let row = sqlx::query("SELECT readSequence,leadBotId FROM roomState")
+        let row = sqlx::query("SELECT readSequence,leadBotId,asksFirst FROM roomState")
             .fetch_optional(self.pool())
             .await?;
-        let (read_sequence, lead_bot_id) = match row {
-            Some(row) => (row.try_get("readSequence")?, row.try_get("leadBotId")?),
-            None => (0, None),
+        let (read_sequence, lead_bot_id, asks_first) = match row {
+            Some(row) => (
+                row.try_get("readSequence")?,
+                row.try_get("leadBotId")?,
+                row.try_get("asksFirst")?,
+            ),
+            None => (0, None, false),
         };
         // What was read in one project alone is not new in the whole either.
         let unread = sqlx::query_scalar("SELECT COUNT(*) FROM roomMessages m LEFT JOIN rooms r ON r.projectId=m.projectId WHERE m.sequence>? AND m.sequence>COALESCE(r.readSequence,0) AND m.author<>'user'")
             .bind(read_sequence).fetch_one(self.pool()).await?;
         Ok(RoomState {
             lead_bot_id,
+            asks_first,
             unread,
             read_sequence,
         })
@@ -592,6 +612,29 @@ impl RuntimeStore {
     pub async fn set_room_lead(&self, bot: Option<&str>) -> Result<()> {
         sqlx::query("INSERT INTO roomState(id,leadBotId) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET leadBotId=excluded.leadBotId")
             .bind(bot).execute(self.pool()).await?;
+        Ok(())
+    }
+
+    pub async fn save_room_lead(&self, bot: &str, asks_first: bool) -> Result<()> {
+        sqlx::query("INSERT INTO roomState(id,leadBotId,asksFirst) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET leadBotId=excluded.leadBotId,asksFirst=excluded.asksFirst")
+            .bind(bot).bind(asks_first).execute(self.pool()).await?;
+        Ok(())
+    }
+
+    /// Something that happened to a Bot, which it did not say itself.
+    pub async fn post_room_bot_note(
+        &self,
+        bot: &str,
+        name: &str,
+        text: &str,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::query("INSERT INTO roomMessages(id,author,authorId,authorName,text,createdAt) VALUES(?,'bot',?,?,?,?)")
+            .bind(uuid::Uuid::new_v4().to_string()).bind(bot).bind(name).bind(text)
+            .bind(format_timestamp(now)).execute(&mut *tx).await?;
+        prune(&mut tx, None).await?;
+        tx.commit().await?;
         Ok(())
     }
 

@@ -9,6 +9,8 @@ use std::{
 
 const MAX_NAME: usize = 80;
 const MAX_PURPOSE: usize = 2000;
+/// Used until the user writes instructions for the lead.
+const LEAD_PURPOSE: &str = "Lead the group chat. Answer short questions yourself. For work on a project, make a short plan, hand each part to the Agent profile that suits it, check what comes back and report the result.";
 const MEMORY_SEED: &str = "# Memory\n";
 pub(crate) const BOTS: &str = "bots";
 
@@ -54,6 +56,9 @@ pub(crate) struct BotInstructions {
     pub bot_id: String,
     pub name: String,
     pub purpose: String,
+    /// Set for the lead of the group chat: whether it asks before it starts a
+    /// worker.
+    pub lead: Option<bool>,
 }
 
 impl BotInstructions {
@@ -69,17 +74,25 @@ impl BotInstructions {
                 bot_id: bot_id.to_owned(),
                 name: name.to_owned(),
                 purpose: purpose.to_owned(),
+                lead: None,
             })
     }
 
     fn render(&self, memory: &Path) -> String {
-        let purpose = if self.purpose.is_empty() {
+        let purpose = if self.purpose.is_empty() && self.lead.is_some() {
+            LEAD_PURPOSE
+        } else if self.purpose.is_empty() {
             "Not set yet. Ask the user what to work on first, then remember it."
         } else {
             &self.purpose
         };
+        let lead = match self.lead {
+            None => "",
+            Some(false) => "\n## Group Chat Lead\n\nYou lead the group chat of this user. Every message there that names nobody reaches you. You may start workers without asking first.\n",
+            Some(true) => "\n## Group Chat Lead\n\nYou lead the group chat of this user. Every message there that names nobody reaches you. Before you start a worker, say in the group chat which Agent would do what and where, then end your turn. Start it only after the user agreed to it there.\n",
+        };
         format!(
-            "# {name}\n\nYou are {name}, a persistent assistant the user created in Alera. Reply in the user's language.\n\n## Purpose\n\n{purpose}\n\n## Memory\n\nYour memory is shared by all of your chats and lives in `{memory}`. Read it before you start. When you learn something that will matter in a later chat, such as a preference, a decision or where a project lives, add a short note there. Never store passwords, tokens or other secrets.\n\n## How To Work\n\nThis folder is only your workspace. When a task concerns a project, use the path the user gives you. When you need a decision, ask one clear question and wait.\n\nWhen the Alera tools are available you can hand work to other Agents: pick a workspace and an Agent profile, start one with alera.propose_worker and tell the user what you started. Then end your turn: Alera sends you a message when a worker reports, needs an answer or fails, so never wait for one or keep reading its Terminal. If the receipt says that a worker does not report automatically, tell the user and look at its Terminal when they ask. Start no more than the task needs. Check what a worker did before you accept it with alera.accept_assignment or call it done.\n",
+            "# {name}\n\nYou are {name}, a persistent assistant the user created in Alera. Reply in the user's language.\n\n## Purpose\n\n{purpose}\n\n## Memory\n\nYour memory is shared by all of your chats and lives in `{memory}`. Read it before you start. When you learn something that will matter in a later chat, such as a preference, a decision or where a project lives, add a short note there. Never store passwords, tokens or other secrets.\n\n## How To Work\n\nThis folder is only your workspace. When a task concerns a project, use the path the user gives you. When you need a decision, ask one clear question and wait.\n\nWhen the Alera tools are available you can hand work to other Agents: pick a workspace and an Agent profile, start one with alera.propose_worker and tell the user what you started. Then end your turn: Alera sends you a message when a worker reports, needs an answer or fails, so never wait for one or keep reading its Terminal. If the receipt says that a worker does not report automatically, tell the user and look at its Terminal when they ask. Start no more than the task needs. Check what a worker did before you accept it with alera.accept_assignment or call it done.\n{lead}",
             name = self.name,
             memory = memory.display(),
         )

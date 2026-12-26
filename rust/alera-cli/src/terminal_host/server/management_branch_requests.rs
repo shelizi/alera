@@ -5,6 +5,7 @@ use super::ServerActor;
 use crate::management_agent::{attachments, handoff};
 use crate::management_bot_instructions::conversation_folder;
 use crate::terminal_host::host_error::{HostError, HostResult};
+use alera_core::{management_acp::ManagementProvider, runtime::BotAssignment};
 use serde_json::{json, Value};
 
 fn unavailable<E>(_: E) -> HostError {
@@ -29,8 +30,40 @@ fn place(payload: &Value) -> HostResult<(&str, i64)> {
 }
 
 impl ServerActor {
+    /// The Bot this chat belongs to.
+    pub(super) async fn owner_of(&self, chat: &str) -> HostResult<Option<String>> {
+        let all = self.bots().await?;
+        let mut bots = all.bots.into_iter();
+        Ok(bots
+            .find(|bot| bot.session_ids.iter().any(|known| known == chat))
+            .map(|bot| bot.id))
+    }
+
+    /// Each Agent gets back what was chosen for it before.
+    pub(super) async fn keep_agent_choices(
+        &self,
+        id: &str,
+        from: ManagementProvider,
+        to: ManagementProvider,
+    ) {
+        let folder = conversation_folder(&self.runtime_dir, id);
+        let session = id.to_owned();
+        let kept = tokio::task::spawn_blocking(move || {
+            handoff::change_choices(&folder, &session, from, to)
+        })
+        .await;
+        if !matches!(kept, Ok(Ok(()))) {
+            tracing::warn!("the choices for the previous Agent were not kept");
+        }
+    }
+
     /// Leaves what is saved of a conversation for its next Agent session.
-    pub(super) async fn hand_over(&self, id: &str, choices: bool) -> HostResult<()> {
+    /// Another Agent also gets a summary with the open `work`.
+    pub(super) async fn hand_over(
+        &self,
+        id: &str,
+        work: Option<Vec<BotAssignment>>,
+    ) -> HostResult<()> {
         let mut events = Vec::new();
         let mut after = 0;
         loop {
@@ -55,7 +88,13 @@ impl ServerActor {
                 handoff::discard(&folder, &session);
                 return Ok(());
             }
-            handoff::prepare(&folder, &session, &handoff::transcript(&events), choices)
+            let brief = work.map(|work| handoff::brief(&events, &work));
+            handoff::prepare(
+                &folder,
+                &session,
+                &handoff::transcript(&events),
+                brief.as_deref().unwrap_or_default(),
+            )
         })
         .await
         .ok()
@@ -97,7 +136,7 @@ impl ServerActor {
                 text if text.contains("revision_conflict") => conflict(),
                 _ => HostError::state("The message is no longer saved."),
             })?;
-        self.hand_over(id, true).await?;
+        self.hand_over(id, None).await?;
         Ok(view(&record, None, false))
     }
 
@@ -135,13 +174,7 @@ impl ServerActor {
         if !running && self.management_agent.flush_named(source).await.is_err() {
             tracing::warn!("a chat was forked without its unsaved end");
         }
-        let owner = self
-            .bots()
-            .await?
-            .bots
-            .iter()
-            .find(|bot| bot.session_ids.iter().any(|known| known == source))
-            .map(|bot| bot.id.clone());
+        let owner = self.owner_of(source).await?;
         let mut create = json!({"managementSessionId":target,"title":input(payload, "title")?,
             "provider":record.provider});
         let method = match owner {
@@ -159,7 +192,7 @@ impl ServerActor {
             .copy_management_history(source, target, before)
             .await
             .map_err(|error| HostError::state(error.to_string()))?;
-        self.hand_over(target, true).await?;
+        self.hand_over(target, None).await?;
         Ok(created)
     }
 

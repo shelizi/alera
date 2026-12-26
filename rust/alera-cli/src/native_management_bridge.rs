@@ -109,7 +109,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
             false,
         ),
         "postRoomMessage" => (
-            &["messageId", "projectId", "workspaceId", "text", "replyTo", "target"],
+            &["messageId", "projectId", "workspaceId", "text", "replyTo", "target", "note"],
             false,
             false,
         ),
@@ -123,6 +123,11 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         }
         "markRoomRead" => (&["projectId", "sequence"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
+        "saveRoomLead" => (
+            &["name", "instructions", "provider", "asksFirst"],
+            false,
+            false,
+        ),
         "agentActivity" => (&[], false, false),
         "markAgentActivityRead" | "markAgentActivityUnread" | "clearAgentActivity" => {
             (&["items"], false, false)

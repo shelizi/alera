@@ -1347,7 +1347,7 @@ async fn run_process(
                     });
                 }
             }
-            if let (Some(p), true) = (&persistence, resume.is_some()) {
+            if let Some(p) = &persistence {
                 state(&shared).stage = "sessionConfig";
                 replay.extend(lifecycle::restore_choices(&mut process.session, p).await?);
             }

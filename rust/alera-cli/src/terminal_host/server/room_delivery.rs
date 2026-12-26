@@ -30,7 +30,7 @@ pub(super) struct RoomCourier {
     /// On once this Host has settled what the last one left.
     pub(super) enabled: bool,
     pub(super) keeps_host: bool,
-    opening: HashMap<String, ChatDelivery>,
+    pub(super) opening: HashMap<String, ChatDelivery>,
     timer: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -240,7 +240,7 @@ impl ServerActor {
     }
 
     /// The chat in which the Bot answers, made when it is first needed.
-    async fn room_chat(&mut self, bot: &str, name: &str) -> Result<String> {
+    pub(super) async fn room_chat(&mut self, bot: &str, name: &str) -> Result<String> {
         let store = self.runtime_store.clone();
         let known = store
             .room_chats()

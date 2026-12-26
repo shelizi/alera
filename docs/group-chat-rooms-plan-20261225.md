@@ -47,7 +47,7 @@
 | `uncertain` | 不知道是否送達，不會重送 |
 | `cancelled` | 使用者取消 |
 
-RPC（`managementAgent.` 前綴，能力 `roomsV1`）：`rooms`、`roomMessages`、`postRoomMessage`、`cancelRoomMessage`、`retryRoomMessage`、`startRoomWorker`、`sendRoomMessageNow`、`markRoomRead`、`setRoomLead`。變更時廣播 `roomsChanged`，只帶專案 ID。協定版本不變。
+RPC（`managementAgent.` 前綴，能力 `roomsV1`）：`rooms`、`roomMessages`、`postRoomMessage`、`cancelRoomMessage`、`retryRoomMessage`、`startRoomWorker`、`sendRoomMessageNow`、`markRoomRead`、`setRoomLead`、`saveRoomLead`。組長只有一個：`rooms` 的 `room.lead` 是它的設定，`saveRoomLead` 建立或修改它（名稱、預設指令、Agent、派工前先問）。更換 Agent 時對話、記憶與派工不變，聊天室留下一行紀錄。`postRoomMessage` 的 `note: true` 只記下訊息，不通知任何人。`setRoomLead` 只留給舊版 App。變更時廣播 `roomsChanged`，只帶專案 ID。協定版本不變。
 
 ## 任務
 

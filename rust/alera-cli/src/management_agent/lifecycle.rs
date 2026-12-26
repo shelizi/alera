@@ -147,7 +147,7 @@ pub(super) fn choice_file(folder: &Path, session: &str) -> Option<PathBuf> {
     )
 }
 
-fn read_choices(path: &Path) -> BTreeMap<String, String> {
+pub(super) fn read_choices(path: &Path) -> BTreeMap<String, String> {
     std::fs::metadata(path)
         .ok()
         .filter(|meta| meta.len() <= MAX_CHOICE_FILE_BYTES)
