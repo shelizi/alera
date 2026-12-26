@@ -1,6 +1,7 @@
 import 'package:alera/src/features/workbench/domain/workspace_section.dart';
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
 import 'package:alera/src/features/projects/domain/project.dart';
+import 'package:alera/src/features/workbench/application/terminal_agent_identity.dart';
 import 'package:alera/src/features/workbench/application/workbench_agent_activity_sort.dart';
 import 'package:alera/src/features/workbench/application/workbench_listing_tree.dart';
 import 'package:alera/src/features/workbench/application/workbench_state.dart';
@@ -27,6 +28,7 @@ List<WorkbenchSidebarRow> buildSidebarRows(
   WorkbenchState state, {
   Map<String, AgentStatusEntry> agentStatuses =
       const <String, AgentStatusEntry>{},
+  Map<String, TerminalAgentIdentity> agentIdentities = const {},
   Map<String, DateTime> lastActivityByWorkspaceId = const <String, DateTime>{},
   Map<String, DateTime> acknowledgedCompletions = const <String, DateTime>{},
   DateTime? now,
@@ -36,6 +38,7 @@ List<WorkbenchSidebarRow> buildSidebarRows(
   return _WorkbenchSidebarRowBuilder(
     state,
     agentStatuses: agentStatuses,
+    agentIdentities: agentIdentities,
     lastActivityByWorkspaceId: lastActivityByWorkspaceId,
     acknowledgedCompletions: acknowledgedCompletions,
     now: now ?? DateTime.now().toUtc(),

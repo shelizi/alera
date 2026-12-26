@@ -12,6 +12,7 @@ import 'package:alera/src/features/settings/application/settings_controller.dart
 import 'package:alera/src/features/settings/domain/alera_settings.dart';
 import 'package:alera/src/features/runtime_host/application/runtime_host_lifecycle_providers.dart';
 import 'package:alera/src/features/runtime_host/application/runtime_host_settings_config.dart';
+import 'package:alera/src/features/workbench/application/terminal_agent_identity_sync.dart';
 import 'package:alera/src/features/workbench/application/terminal_runtime_bindings.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
 import 'package:alera/src/features/workbench/application/workbench_listing.dart';
@@ -156,6 +157,7 @@ List<WorkbenchSidebarRow> workbenchSidebarRows(Ref ref) {
       searchQuery: state.searchQuery,
     ),
     agentStatuses: ref.watch(agentStatusControllerProvider),
+    agentIdentities: ref.watch(terminalAgentIdentitiesProvider),
     agentRunCache: ref.watch(_workspaceAgentRunCacheProvider),
     lastActivityByWorkspaceId: ref.watch(workspaceActivityControllerProvider),
     acknowledgedCompletions: ref.watch(

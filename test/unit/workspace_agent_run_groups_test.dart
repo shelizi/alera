@@ -69,7 +69,7 @@ void main() {
     final groups = groupWorkspaceAgentRuns(
       <WorkspaceAgentRun>[unacked, acked],
       acknowledgedCompletions: <String, DateTime>{
-        acked.status.terminalSessionId: acked.status.stateStartedAt,
+        acked.status!.terminalSessionId: acked.status!.stateStartedAt,
       },
     );
 
@@ -87,7 +87,7 @@ void main() {
     final groups = groupWorkspaceAgentRuns(
       <WorkspaceAgentRun>[run],
       acknowledgedCompletions: <String, DateTime>{
-        run.status.terminalSessionId: _t0.subtract(const Duration(minutes: 1)),
+        run.status!.terminalSessionId: _t0.subtract(const Duration(minutes: 1)),
       },
     );
 
@@ -101,7 +101,7 @@ void main() {
     final groups = groupWorkspaceAgentRuns(
       <WorkspaceAgentRun>[_run('t-3', .working), unacked, acked],
       acknowledgedCompletions: <String, DateTime>{
-        acked.status.terminalSessionId: acked.status.stateStartedAt,
+        acked.status!.terminalSessionId: acked.status!.stateStartedAt,
       },
     );
 

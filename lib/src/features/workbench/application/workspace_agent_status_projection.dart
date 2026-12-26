@@ -1,10 +1,34 @@
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
+import 'package:alera/src/features/workbench/application/terminal_agent_identity.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 
-class const WorkspaceAgentRun({
-  required final WorkspaceTabRecord tab,
-  required final AgentStatusEntry status,
-});
+/// One open Agent tab. It stays listed while its Agent reports nothing, for
+/// example after a restart; [status] is null then and no counter includes it.
+class WorkspaceAgentRun {
+  WorkspaceAgentRun({required this.tab, required AgentStatusEntry this.status})
+    : agentType = status.agentType;
+
+  const WorkspaceAgentRun.withoutStatus({
+    required this.tab,
+    required this.agentType,
+  }) : status = null;
+
+  final WorkspaceTabRecord tab;
+  final AgentStatusEntry? status;
+
+  /// For display only.
+  final AgentType agentType;
+}
+
+WorkspaceAgentRun? _agentRunOf(
+  WorkspaceTabRecord tab,
+  AgentStatusEntry? status,
+  AgentType? agentType,
+) => status != null
+    ? WorkspaceAgentRun(tab: tab, status: status)
+    : agentType != null
+    ? WorkspaceAgentRun.withoutStatus(tab: tab, agentType: agentType)
+    : null;
 
 /// Retains the last visible run list for each workspace. The controller
 /// publishes new entries for changed sessions and reuses unaffected entries.
@@ -17,6 +41,7 @@ class WorkspaceAgentRunProjectionCache {
     required String workspaceId,
     required Iterable<WorkspaceTabRecord> tabs,
     required Map<String, AgentStatusEntry> agentStatuses,
+    Map<String, TerminalAgentIdentity> agentIdentities = const {},
   }) {
     final previous = _byWorkspace[workspaceId] ?? const <WorkspaceAgentRun>[];
     List<WorkspaceAgentRun>? next;
@@ -26,19 +51,22 @@ class WorkspaceAgentRunProjectionCache {
         tab: tab,
         agentStatuses: agentStatuses,
       );
-      if (status == null) {
+      final agentType =
+          status?.agentType ?? displayAgentTypeForTab(tab, agentIdentities);
+      if (agentType == null) {
         continue;
       }
       final old = index < previous.length ? previous[index] : null;
       final unchanged =
           old != null &&
           identical(old.tab, tab) &&
-          identical(old.status, status);
+          identical(old.status, status) &&
+          old.agentType == agentType;
       if (next == null && !unchanged) {
         next = previous.sublist(0, index);
       }
       if (next != null) {
-        next.add(unchanged ? old : WorkspaceAgentRun(tab: tab, status: status));
+        next.add(unchanged ? old : _agentRunOf(tab, status, agentType)!);
       }
       index++;
     }
@@ -68,6 +96,7 @@ class WorkspaceAgentRunProjectionCache {
 List<WorkspaceAgentRun> visibleWorkspaceAgentRuns({
   required Iterable<WorkspaceTabRecord> tabs,
   required Map<String, AgentStatusEntry> agentStatuses,
+  Map<String, TerminalAgentIdentity> agentIdentities = const {},
 }) {
   final runs = <WorkspaceAgentRun>[];
   for (final tab in tabs) {
@@ -75,10 +104,14 @@ List<WorkspaceAgentRun> visibleWorkspaceAgentRuns({
       tab: tab,
       agentStatuses: agentStatuses,
     );
-    if (entry == null) {
-      continue;
+    final run = _agentRunOf(
+      tab,
+      entry,
+      entry == null ? displayAgentTypeForTab(tab, agentIdentities) : null,
+    );
+    if (run != null) {
+      runs.add(run);
     }
-    runs.add(WorkspaceAgentRun(tab: tab, status: entry));
   }
   return runs;
 }
@@ -92,7 +125,8 @@ AgentStatusEntry? aggregateWorkspaceAgentStatus({
   )?.status;
 }
 
-/// Picks the run that should drive the workspace glyph.
+/// Picks the run that should drive the workspace glyph, or null when no Agent
+/// reports a status.
 ///
 /// Visible runs stay in tab order so expanded sidebar rows do not
 /// reshuffle; this ranking is only for the single status shown beside the
@@ -100,15 +134,18 @@ AgentStatusEntry? aggregateWorkspaceAgentStatus({
 WorkspaceAgentRun? mostUrgentWorkspaceAgentRun(
   Iterable<WorkspaceAgentRun> runs,
 ) {
-  final iterator = runs.iterator;
-  if (!iterator.moveNext()) {
-    return null;
-  }
-  var mostUrgent = iterator.current;
-  while (iterator.moveNext()) {
-    final run = iterator.current;
-    if (_compareAgentRuns(run, mostUrgent) < 0) {
+  WorkspaceAgentRun? mostUrgent;
+  AgentStatusEntry? mostUrgentStatus;
+  for (final run in runs) {
+    final status = run.status;
+    if (status == null) {
+      continue;
+    }
+    if (mostUrgent == null ||
+        _compareAgentRuns(run.tab, status, mostUrgent.tab, mostUrgentStatus!) <
+            0) {
       mostUrgent = run;
+      mostUrgentStatus = status;
     }
   }
   return mostUrgent;
@@ -147,24 +184,29 @@ bool agentStatusMatchesTab(WorkspaceTabRecord tab, AgentStatusEntry? entry) {
 
 // Urgency ranking for the aggregate workspace status only; row order stays
 // in tab order.
-int _compareAgentRuns(WorkspaceAgentRun a, WorkspaceAgentRun b) {
-  final aPriority = _workspaceStatusPriority(a.status);
-  final bPriority = _workspaceStatusPriority(b.status);
+int _compareAgentRuns(
+  WorkspaceTabRecord aTab,
+  AgentStatusEntry a,
+  WorkspaceTabRecord bTab,
+  AgentStatusEntry b,
+) {
+  final aPriority = _workspaceStatusPriority(a);
+  final bPriority = _workspaceStatusPriority(b);
   if (aPriority != bPriority) {
     return bPriority.compareTo(aPriority);
   }
-  final recency = b.status.updatedAt.compareTo(a.status.updatedAt);
+  final recency = b.updatedAt.compareTo(a.updatedAt);
   if (recency != 0) {
     return recency;
   }
-  return a.tab.createdAt.compareTo(b.tab.createdAt);
+  return aTab.createdAt.compareTo(bTab.createdAt);
 }
 
 /// Agents that currently need the user: waiting, blocked, or interrupted.
 int pendingReviewAgentCount(Iterable<WorkspaceAgentRun> runs) {
   var count = 0;
   for (final run in runs) {
-    if (agentStatusNeedsYou(run.status)) {
+    if (run.status case final status? when agentStatusNeedsYou(status)) {
       count += 1;
     }
   }

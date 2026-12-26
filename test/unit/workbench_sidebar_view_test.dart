@@ -120,7 +120,7 @@ void main() {
             .agentRuns
             .single
             .status
-            .lastAssistantMessage,
+            ?.lastAssistantMessage,
         '1000',
       );
     },
@@ -136,7 +136,7 @@ void main() {
             _row(
               workspace,
               runs: runs,
-              acknowledged: {runs[index].status.terminalSessionId: _now},
+              acknowledged: {runs[index].status!.terminalSessionId: _now},
             ),
             _row(workspace, runs: runs, pinned: true),
           ],

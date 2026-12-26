@@ -3,8 +3,9 @@ part of 'project_workbench_sidebar.dart';
 class const _AgentRunRow({
   super.key,
   required final WorkspaceTabRecord tab,
-  required final AgentStatusEntry status,
-  required final WorkspaceAgentGroupKind displayKind,
+  required final AgentStatusEntry? status,
+  required final AgentType agentType,
+  required final WorkspaceAgentGroupKind? displayKind,
   required final bool isActive,
   required final VoidCallback onTap,
   required final VoidCallback onClose,
@@ -37,6 +38,7 @@ class _AgentRunRowState extends ConsumerState<_AgentRunRow> {
       context,
       tab: widget.tab,
       status: widget.status,
+      agentType: widget.agentType,
       displayKind: widget.displayKind,
       showTaskSummaries: showTaskSummaries,
       showTabTitle: showTabTitle,
@@ -77,17 +79,23 @@ class _AgentRunRowState extends ConsumerState<_AgentRunRow> {
                   Tooltip(
                     message: tooltip,
                     constraints: const BoxConstraints(maxWidth: 480),
-                    child: WorkspaceAgentGroupGlyph(
-                      kind: widget.displayKind,
-                      size: 12,
-                    ),
+                    child: switch (widget.displayKind) {
+                      final kind? => WorkspaceAgentGroupGlyph(
+                        kind: kind,
+                        size: 12,
+                      ),
+                      null => const SizedBox.square(
+                        dimension: 12,
+                        child: Center(child: AleraStatusDot(active: false)),
+                      ),
+                    },
                   ),
                   const SizedBox(width: AleraTokens.space6),
                   Tooltip(
                     message: tooltip,
                     constraints: const BoxConstraints(maxWidth: 480),
                     child: AgentIdentityIcon(
-                      agentType: widget.status.agentType,
+                      agentType: widget.agentType,
                       size: 13,
                       color: isActive
                           ? AleraTokens.foreground
@@ -192,11 +200,15 @@ typedef _AgentRunText = ({String description, String tooltip, String progress});
 _AgentRunText _agentRunText(
   BuildContext context, {
   required WorkspaceTabRecord tab,
-  required AgentStatusEntry status,
-  required WorkspaceAgentGroupKind displayKind,
+  required AgentStatusEntry? status,
+  required AgentType agentType,
+  required WorkspaceAgentGroupKind? displayKind,
   required bool showTaskSummaries,
   required bool showTabTitle,
 }) {
+  if (status == null || displayKind == null) {
+    return _quietAgentRunText(tab, agentType, showTabTitle: showTabTitle);
+  }
   final groupLabel = context.tr(workspaceAgentGroupLabel(displayKind));
   final presentation = agentSessionPresentation(
     showTaskSummaries: showTaskSummaries,
@@ -221,6 +233,25 @@ _AgentRunText _agentRunText(
             stateLabel: groupLabel,
           ),
     progress: presentation?.progress ?? '',
+  );
+}
+
+/// Without a status only the Agent and its tab are known, so nothing here may
+/// read as a state.
+_AgentRunText _quietAgentRunText(
+  WorkspaceTabRecord tab,
+  AgentType agentType, {
+  required bool showTabTitle,
+}) {
+  final name = agentDisplayName(agentType);
+  final title = tab.title.trim();
+  final hasOwnTitle = title.isNotEmpty && title != name;
+  return (
+    description: hasOwnTitle && (showTabTitle || tab.hasManualTitle)
+        ? title
+        : name,
+    tooltip: hasOwnTitle ? '$name\n\n$title' : name,
+    progress: '',
   );
 }
 

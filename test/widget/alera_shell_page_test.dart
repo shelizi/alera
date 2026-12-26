@@ -50,6 +50,7 @@ import 'package:alera/src/features/workbench/presentation/widgets/agent_run_spin
 import 'package:alera/src/features/workbench/presentation/project_workbench_sidebar.dart';
 import 'package:alera/src/features/workbench/presentation/create_workspace_dialog.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_context_sidebar.dart';
+import 'package:alera/src/features/workbench/presentation/widgets/workspace_agent_group_glyph.dart';
 import 'package:alera/src/features/workbench/presentation/widgets/workspace_agent_icon_strip.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_workbench_view.dart';
 import 'package:alera/src/features/workbench/presentation/workbench_tab_drag_data.dart';

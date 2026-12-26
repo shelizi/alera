@@ -28,7 +28,16 @@ void main() {
     await _pumpStrip(tester, <WorkspaceAgentIconStripItem>[
       for (final kind in WorkspaceAgentGroupKind.values)
         _item(kind.name, kind: kind),
+      _item('no-status', kind: null),
     ]);
+
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('no-status')),
+        matching: find.byType(WorkspaceAgentGroupGlyph),
+      ),
+      findsNothing,
+    );
 
     for (final kind in WorkspaceAgentGroupKind.values) {
       expect(
@@ -65,7 +74,7 @@ void main() {
 
 WorkspaceAgentIconStripItem _item(
   String id, {
-  WorkspaceAgentGroupKind kind = WorkspaceAgentGroupKind.done,
+  WorkspaceAgentGroupKind? kind = WorkspaceAgentGroupKind.done,
   List<String>? events,
 }) => WorkspaceAgentIconStripItem(
   id: id,

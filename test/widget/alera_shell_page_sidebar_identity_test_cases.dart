@@ -167,6 +167,94 @@ void _registerAleraShellSidebarIdentityTests() {
       findsNothing,
     );
   });
+
+  testWidgets('open Agent tabs stay in the sidebar without a status', (
+    tester,
+  ) async {
+    final now = DateTime.utc(2026, 5, 22);
+    WorkspaceTabRecord tab(String id, String title, [String? agentType]) =>
+        WorkspaceTabRecord(
+          id: id,
+          workspaceId: 'workspace-1',
+          title: title,
+          createdAt: now,
+          updatedAt: now,
+          payload: {'agentType': ?agentType, 'manualTitle': agentType != null},
+        );
+    final harness = await _pumpShell(
+      tester,
+      state: _stackedWorkbenchState().copyWith(
+        tabsByWorkspace: {
+          'workspace-1': [
+            tab('tab-1', 'Fix Login', 'codex'),
+            tab('tab-2', 'Terminal 2'),
+            tab('tab-3', 'Claude Code', 'claude'),
+          ],
+        },
+        viewPrefs: WorkbenchViewPrefs.defaults.copyWith(
+          expandedWorkspaceIds: {'workspace-1'},
+        ),
+      ),
+    );
+    final strip = find.byType(WorkspaceAgentIconStrip);
+    final sidebar = find.byType(ProjectWorkbenchSidebar);
+    Finder icon(String id) =>
+        find.descendant(of: strip, matching: find.byKey(ValueKey(id)));
+    Finder glyphs() => find.descendant(
+      of: sidebar,
+      matching: find.byType(WorkspaceAgentGroupGlyph),
+    );
+
+    expect(icon('tab-1'), findsOneWidget);
+    expect(icon('tab-2'), findsNothing);
+    expect(icon('tab-3'), findsOneWidget);
+    expect(glyphs(), findsNothing);
+    expect(
+      find.descendant(of: sidebar, matching: find.text('Fix Login')),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('Codex\n\nFix Login'), findsWidgets);
+
+    await tester.tap(icon('tab-1'));
+    await _pumpShellTransitions(tester);
+    expect(
+      harness.controller.state.activeTabIdByWorkspace['workspace-1'],
+      'tab-1',
+    );
+
+    final before = tester.element(icon('tab-1'));
+    harness.agentStatus.setEntries({
+      'tab-1': _agentStatusEntry(
+        terminalSessionId: 'tab-1',
+        workspaceId: 'workspace-1',
+        tabId: 'tab-1',
+        state: .waiting,
+      ),
+    });
+    await tester.pump();
+    expect(tester.element(icon('tab-1')), same(before));
+    expect(
+      find.descendant(
+        of: icon('tab-1'),
+        matching: find.byType(WorkspaceAgentGroupGlyph),
+      ),
+      findsOneWidget,
+    );
+
+    harness.agentStatus.setEntries(const {});
+    await tester.pump();
+    expect(tester.element(icon('tab-1')), same(before));
+    expect(glyphs(), findsNothing);
+
+    await tester.tap(
+      find
+          .descendant(of: sidebar, matching: find.byTooltip('Close Terminal'))
+          .first,
+    );
+    await _pumpShellTransitions(tester);
+    expect(icon('tab-1'), findsNothing);
+    expect(icon('tab-3'), findsOneWidget);
+  });
 }
 
 String _firstWorkspaceId(WorkbenchState state) {

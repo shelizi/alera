@@ -22,14 +22,19 @@ class const WorkspaceAgentRunGroup({
 /// pill. Interruption wins over the reported state, mirroring the per-row
 /// indicator. [acknowledgedCompletions] maps a terminal session id to the
 /// completion epoch (`stateStartedAt`) the user has already viewed; done runs
-/// past that view land in [WorkspaceAgentGroupKind.doneUnacked].
+/// past that view land in [WorkspaceAgentGroupKind.doneUnacked]. Runs without a
+/// status are in no group.
 List<WorkspaceAgentRunGroup> groupWorkspaceAgentRuns(
   List<WorkspaceAgentRun> runs, {
   Map<String, DateTime> acknowledgedCompletions = const <String, DateTime>{},
 }) {
   final byKind = <WorkspaceAgentGroupKind, List<WorkspaceAgentRun>>{};
   for (final run in runs) {
-    final kind = _groupKindOf(run.status, acknowledgedCompletions);
+    final status = run.status;
+    if (status == null) {
+      continue;
+    }
+    final kind = _groupKindOf(status, acknowledgedCompletions);
     byKind.putIfAbsent(kind, () => <WorkspaceAgentRun>[]).add(run);
   }
   return <WorkspaceAgentRunGroup>[

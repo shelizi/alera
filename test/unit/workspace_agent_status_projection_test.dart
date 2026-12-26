@@ -55,7 +55,7 @@ void main() {
         agentStatuses: statuses,
       );
       expect(changed.first, same(first.first));
-      expect(changed.map((run) => run.status.state), <AgentStatusState>[
+      expect(changed.map((run) => run.status?.state), <AgentStatusState>[
         .working,
         .done,
         .waiting,
@@ -235,7 +235,7 @@ void main() {
         'tab-working',
       ]);
       expect(
-        mostUrgentWorkspaceAgentRun(runs)?.status.state,
+        mostUrgentWorkspaceAgentRun(runs)?.status?.state,
         AgentStatusState.working,
       );
     });

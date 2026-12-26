@@ -48,7 +48,8 @@ WorkspaceAttention workspaceAttentionFromRuns(
   var best = WorkspaceAttention.idle;
   for (final run in runs) {
     final status = run.status;
-    if (now.difference(status.updatedAt) > agentActivityStaleness) {
+    if (status == null ||
+        now.difference(status.updatedAt) > agentActivityStaleness) {
       continue;
     }
     final candidate = WorkspaceAttention(

@@ -66,7 +66,7 @@ class const _WorkspaceAgentRunList({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final kindBySessionId = _agentKindBySessionId(groups);
+    final kindByTabId = _agentKindByTabId(groups);
     return Column(
       crossAxisAlignment: .stretch,
       mainAxisSize: .min,
@@ -78,7 +78,8 @@ class const _WorkspaceAgentRunList({
             key: ValueKey<String>(run.tab.id),
             tab: run.tab,
             status: run.status,
-            displayKind: kindBySessionId[run.status.terminalSessionId]!,
+            agentType: run.agentType,
+            displayKind: kindByTabId[run.tab.id],
             isActive: workspaceIsActive && activeTabId == run.tab.id,
             onTap: () => onSelectTerminal(workspace, run.tab.id),
             onClose: () => onCloseTerminal(workspace, run.tab.id),
@@ -111,7 +112,7 @@ class const _WorkspaceAgentIcons({
         ),
       ),
     );
-    final kindBySessionId = _agentKindBySessionId(groups);
+    final kindByTabId = _agentKindByTabId(groups);
     return WorkspaceAgentIconStrip(
       key: const Key('workspace-agent-icons'),
       expanded: expanded,
@@ -119,16 +120,17 @@ class const _WorkspaceAgentIcons({
       items: <WorkspaceAgentIconStripItem>[
         for (final run in runs)
           () {
-            final kind = kindBySessionId[run.status.terminalSessionId]!;
+            final kind = kindByTabId[run.tab.id];
             return WorkspaceAgentIconStripItem(
               id: run.tab.id,
-              agentType: run.status.agentType,
+              agentType: run.agentType,
               kind: kind,
               active: workspaceIsActive && activeTabId == run.tab.id,
               tooltip: _agentRunText(
                 context,
                 tab: run.tab,
                 status: run.status,
+                agentType: run.agentType,
                 displayKind: kind,
                 showTaskSummaries: showTaskSummaries,
                 showTabTitle: showTabTitle,
@@ -150,9 +152,10 @@ class const _WorkspaceAgentIcons({
   }
 }
 
-Map<String, WorkspaceAgentGroupKind> _agentKindBySessionId(
+/// Tabs whose Agent reports no status are absent.
+Map<String, WorkspaceAgentGroupKind> _agentKindByTabId(
   List<WorkspaceAgentRunGroup> groups,
 ) => <String, WorkspaceAgentGroupKind>{
   for (final group in groups)
-    for (final run in group.runs) run.status.terminalSessionId: group.kind,
+    for (final run in group.runs) run.tab.id: group.kind,
 };

@@ -3,6 +3,7 @@ part of 'workbench_listing.dart';
 class _WorkbenchSidebarRowBuilder(
   final WorkbenchState state, {
   required final Map<String, AgentStatusEntry> agentStatuses,
+  required final Map<String, TerminalAgentIdentity> agentIdentities,
   required final Map<String, DateTime> lastActivityByWorkspaceId,
   required final Map<String, DateTime> acknowledgedCompletions,
   required final DateTime now,
@@ -460,10 +461,12 @@ class _WorkbenchSidebarRowBuilder(
             workspaceId: workspaceId,
             tabs: state.tabsInStripOrder(workspaceId),
             agentStatuses: agentStatuses,
+            agentIdentities: agentIdentities,
           ) ??
           visibleWorkspaceAgentRuns(
             tabs: state.tabsInStripOrder(workspaceId),
             agentStatuses: agentStatuses,
+            agentIdentities: agentIdentities,
           ),
     );
   }

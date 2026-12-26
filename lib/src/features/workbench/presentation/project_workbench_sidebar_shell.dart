@@ -136,6 +136,7 @@ class _ProjectWorkbenchSidebarState
             ),
     );
     if (state.collapsed) return rail;
+    ref.watch(terminalAgentIdentitySyncProvider);
     final sidebarWidth = _transientSidebarWidth ?? state.viewPrefs.sidebarWidth;
     final hasBots = botNavigation != null;
     final projectsToolbar = WorkbenchSidebarToolbar(

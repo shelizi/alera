@@ -11,7 +11,9 @@ import 'package:flutter/material.dart';
 class const WorkspaceAgentIconStripItem({
   required final String id,
   required final AgentType agentType,
-  required final WorkspaceAgentGroupKind kind,
+
+  /// Null when the Agent reports no status.
+  required final WorkspaceAgentGroupKind? kind,
   required final bool active,
   required final String tooltip,
   required final VoidCallback onTap,
@@ -103,7 +105,8 @@ class const _AgentIconButton({
                     ),
                     // An acknowledged completion needs nothing from the user,
                     // so the bare icon is its quiet state.
-                    if (item.kind != WorkspaceAgentGroupKind.done)
+                    if (item.kind case final kind?
+                        when kind != WorkspaceAgentGroupKind.done)
                       Positioned(
                         right: 0,
                         bottom: 0,
@@ -113,7 +116,7 @@ class const _AgentIconButton({
                             shape: BoxShape.circle,
                           ),
                           child: WorkspaceAgentGroupGlyph(
-                            kind: item.kind,
+                            kind: kind,
                             size: _badgeExtent,
                           ),
                         ),
