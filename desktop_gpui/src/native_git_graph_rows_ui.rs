@@ -221,7 +221,7 @@ impl Workbench {
     }
 }
 
-fn relative_commit_time(timestamp: i64, now: i64, locale: alera_gpui_desktop::native_i18n::UiLocale) -> String {
+pub(super) fn relative_commit_time(timestamp: i64, now: i64, locale: alera_gpui_desktop::native_i18n::UiLocale) -> String {
     let ago = |text: &str, count: i64| tr(locale, text).replace("{count}", &count.to_string());
     let age = now.saturating_sub(timestamp).max(0);
     match age {

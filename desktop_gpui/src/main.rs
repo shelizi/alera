@@ -1472,6 +1472,8 @@ struct Workbench {
     /// Shared by the sidebar and the Dashboard; keyed by exact Host identity
     /// and completion epoch, not by the most recent background update.
     agent_completion_acknowledgements: HashMap<(String, String, String), String>,
+    /// Finished turns and their read state, shared by the Host.
+    agent_activity: native_global_agents_ui::AgentActivityUi,
     global_agent_search_input: Entity<QuickOpenInput>,
     global_agent_create_filter_input: Entity<QuickOpenInput>,
     global_agent_create_project: Option<String>,
@@ -5327,6 +5329,7 @@ impl Workbench {
         self.clear_dashboard_popup_state();
         self.global_agent_maximized = true;
         self.global_agent_history_open = false;
+        self.agent_activity.refresh_soon();
         self.refresh_terminals(cx);
         self.refresh_host_tab_pins(cx);
         cx.notify();
@@ -8586,6 +8589,7 @@ impl Workbench {
                             if was_disconnected && !view.terminals.sessions.is_empty() {
                                 view.terminal_poll.reset();
                                 view.agent_notification_delivery.on_host_reconnected();
+                                view.agent_activity.refresh_soon();
                             }
                             // Never fully reconcile/focus tabs on a periodic
                             // Host status refresh. Change only the Hook chip
@@ -12650,6 +12654,7 @@ impl Workbench {
                 }
                 StreamViewUpdate::AgentPresenceChanged { changes } => {
                     // Strict redacted Host status event, not a PTY update.
+                    self.agent_activity.refresh_soon();
                     self.agent_presence_event_generation =
                         self.agent_presence_event_generation.wrapping_add(1);
                     if let Some(changes) = changes {
@@ -13453,6 +13458,7 @@ impl Render for Workbench {
             self.terminals.active().map(|tab| (tab.handle.clone(), tab.workspace_id.clone(), tab.tab_id.clone()))
         } else { None };
         self.sync_visible_agent_completion(active_sidebar_session.as_ref());
+        self.sync_agent_activity_receipts(cx);
 
         let terminal_creating = self.terminal_create_flow.is_creating();
 
@@ -16687,6 +16693,7 @@ fn main() {
                             global_agent_needs_review_only: false,
                             global_agent_expanded_timeline: None,
                             agent_completion_acknowledgements: HashMap::new(),
+                            agent_activity: native_global_agents_ui::AgentActivityUi::new(),
                             global_agent_search_input,
                             global_agent_create_filter_input,
                             global_agent_create_project: None,
@@ -16850,6 +16857,7 @@ fn main() {
                         view.start_pull_request_monitor(cx);
                         view.start_archive_sweep(cx);
                         view.start_remote_hosts_polling(cx);
+                        view.start_agent_activity_polling(cx);
                         view.refresh_resources(cx);
                         // Restore saved Host tab previews immediately after
                         // Native window startup, rather than waiting for the

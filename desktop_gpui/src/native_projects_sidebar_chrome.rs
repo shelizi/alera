@@ -69,11 +69,7 @@ impl Workbench {
                     .items_center()
                     .gap_2()
                     .child(
-                        icon_button(
-                            "projects-sidebar-rail-agents", UiIcon::Bot, "Global Agents", self.global_agent_maximized,
-                        ).on_click(cx.listener(|view, _, _, cx| {
-                            view.open_global_agent_dashboard(cx);
-                        })),
+                        self.global_agents_button("projects-sidebar-rail-agents", cx),
                     )
                     .child(
                         icon_button("native-automations-open-collapsed", UiIcon::History, "Automations", false)
