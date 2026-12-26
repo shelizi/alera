@@ -51,7 +51,9 @@ impl NativeManagementPanel {
         if self.center || !self.elsewhere.contains(id) {
             return false;
         }
-        self.open = false;
+        if !self.hub {
+            self.open = false;
+        }
         self.mode = Mode::Chat;
         cx.emit(BotChatEvent::Open {
             chat: id.to_owned(),
@@ -91,6 +93,12 @@ impl NativeManagementPanel {
             .filter_map(|row| row["record"]["id"].as_str())
             .find(|id| !self.elsewhere.contains(*id))
             .map(str::to_owned)
+    }
+
+    /// The conversation beside the group chat, while one is shown there.
+    pub(super) fn hub_chat(&self) -> Option<&str> {
+        let shown = self.selected.as_deref();
+        shown.filter(|_| self.hub && !self.in_room())
     }
 
     fn set_page_open(&mut self, open: bool, cx: &mut Context<Self>) {
@@ -170,7 +178,20 @@ impl Workbench {
         }
     }
 
+    /// The page of the group chat, when it shows this conversation.
+    fn hub_with(&self, chat: &str, cx: &gpui::App) -> bool {
+        let tabs = &self.bot_tabs;
+        let open = tabs.state.tabs.iter().any(|tab| tab.chat == ROOM_TAB);
+        let page = tabs.panels.get(ROOM_TAB).filter(|_| open);
+        page.is_some_and(|page| page.read(cx).hub_chat() == Some(chat))
+    }
+
     fn open_bot_chat(&mut self, chat: &str, focus: bool, cx: &mut Context<Self>) {
+        let chat = if self.hub_with(chat, cx) {
+            ROOM_TAB
+        } else {
+            chat
+        };
         let label = self
             .management_panel
             .as_ref()
@@ -272,11 +293,13 @@ impl Workbench {
                 let target = chat.clone();
                 let page = cx.new(|cx| {
                     let mut page = NativeManagementPanel::new(relay, locale, cx);
-                    page.center = true;
                     if target == ROOM_TAB {
+                        page.hub = true;
+                        page.expanded = true;
                         page.open_room(Some(String::new()), cx);
                         return page;
                     }
+                    page.center = true;
                     page.select_with_policy(Some(target.clone()), true, cx);
                     if let (Some(draft), Some(local)) = (draft, page.local.get_mut(&target)) {
                         local.fill_draft(draft, cx);
@@ -287,16 +310,43 @@ impl Workbench {
                     view.on_bot_chat_event(event, cx);
                 })
                 .detach();
+                if chat == ROOM_TAB {
+                    // The dock gives up a conversation that is shown here.
+                    let mut shown = None;
+                    cx.observe(&page, move |_, page, cx| {
+                        let next = page.read(cx).hub_chat().map(str::to_owned);
+                        if next != shown {
+                            shown = next;
+                            cx.notify();
+                        }
+                    })
+                    .detach();
+                }
                 bots::follow_bot_forms(&page, cx);
                 self.bot_tabs.panels.insert(chat.clone(), page);
             }
         }
-        for (chat, page) in &self.bot_tabs.panels {
-            let open = shown.as_ref() == Some(chat);
+        let tabs: HashSet<String> = self
+            .bot_tabs
+            .state
+            .tabs
+            .iter()
+            .map(|tab| tab.chat.clone())
+            .collect();
+        let mut elsewhere = tabs.clone();
+        for (tab, page) in &self.bot_tabs.panels {
+            let open = shown.as_ref() == Some(tab);
+            let hub = tab == ROOM_TAB;
+            let beside = page.read(cx).hub_chat().map(str::to_owned);
+            let chat = beside.as_ref().unwrap_or(tab);
             let worktree = dock.read(cx).bot_worktree(chat);
             let bot = dock.read(cx).page_bot_of(chat);
             let work = dock.read(cx).work_of_chat(chat).cloned();
-            let bots = (chat == ROOM_TAB).then(|| dock.read(cx).bots.profiles.clone());
+            let bots = hub.then(|| dock.read(cx).bots.profiles.clone());
+            let works = hub.then(|| dock.read(cx).bots.work.clone());
+            if tabs.contains(tab) {
+                elsewhere.extend(beside);
+            }
             page.update(cx, |page, cx| {
                 page.set_page_open(open, cx);
                 page.drag_generation = generation;
@@ -307,16 +357,16 @@ impl Workbench {
                     page.bots.profiles = bots;
                     cx.notify();
                 }
+                if let Some(works) = works {
+                    if works != page.bots.work {
+                        page.bots.work = works;
+                        cx.notify();
+                    }
+                    page.set_elsewhere(tabs.clone(), cx);
+                }
                 page.set_locale(locale, cx);
             });
         }
-        let elsewhere = self
-            .bot_tabs
-            .state
-            .tabs
-            .iter()
-            .map(|tab| tab.chat.clone())
-            .collect();
         dock.update(cx, |dock, cx| {
             dock.drag_generation = generation;
             dock.center_chat = shown;
@@ -331,6 +381,13 @@ impl Workbench {
     pub(crate) fn show_group_chat(&mut self, cx: &mut Context<Self>) {
         if let Some(dock) = self.management_panel.clone() {
             dock.update(cx, |dock, cx| dock.show_room_as_page(cx));
+        }
+        // It may have shown one of the conversations before.
+        if let Some(page) = self.bot_tabs.panels.get(ROOM_TAB) {
+            page.update(cx, |page, cx| {
+                let shown = page.rooms.open.clone().unwrap_or_default();
+                page.open_room(Some(shown), cx);
+            });
         }
     }
 

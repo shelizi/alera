@@ -3,7 +3,8 @@
 use super::*;
 
 impl NativeManagementPanel {
-    pub(super) fn session_list(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    /// `beside` is a list next to a conversation instead of in its place.
+    pub(super) fn session_list(&self, beside: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
         let query = self.search.read(cx).query().trim().to_lowercase();
         let mut matches = 0;
         let mut rows = div()
@@ -13,7 +14,8 @@ impl NativeManagementPanel {
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap_1();
+            .px(px(6.))
+            .pb(px(6.));
         for item in &self.sessions {
             let r = &item["record"];
             let l = &item["live"];
@@ -63,11 +65,11 @@ impl NativeManagementPanel {
                     .flex_col()
                     .child(div().truncate().child(format!(
                         "{}{}{}",
-                        if r["pinned"] == true { "* " } else { "" },
+                        if r["pinned"] == true { "★ " } else { "" },
                         title,
                         if pending > 0 {
                             format!(
-                                " ({})",
+                                " · {}",
                                 self.tf("{count} pending", &[("count", &pending.to_string())])
                             )
                         } else {
@@ -75,11 +77,11 @@ impl NativeManagementPanel {
                         }
                     )))
                     .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
-                        "{} - {}{}",
+                        "{} · {}{}",
                         provider_label(&provider),
                         self.t(phase_label(l["phase"].as_str().unwrap_or_default())),
                         if r["archived"] == true {
-                            format!(" - {}", self.t("archived"))
+                            format!(" · {}", self.t("archived"))
                         } else {
                             String::new()
                         }
@@ -144,71 +146,85 @@ impl NativeManagementPanel {
                 },
             )));
         }
+        let count = if query.is_empty() {
+            self.tf("{count} sessions", &[("count", &matches.to_string())])
+        } else {
+            self.tf(
+                "{count} of {total} sessions",
+                &[
+                    ("count", &matches.to_string()),
+                    ("total", &self.sessions.len().to_string()),
+                ],
+            )
+        };
         div()
             .flex()
             .flex_col()
             .min_h_0()
             .flex_1()
-            .p_2()
-            .gap_1()
-            .child(
+            .pt_1()
+            .children(beside.then(|| {
                 div()
                     .flex()
+                    .flex_shrink_0()
                     .items_center()
-                    .justify_between()
-                    .child(self.tf(
-                        "Sessions ({count}/{total})",
-                        &[
-                            ("count", &matches.to_string()),
-                            ("total", &self.sessions.len().to_string()),
-                        ],
-                    ))
+                    .pl(px(10.))
+                    .pr_1()
                     .child(
-                        localized_action(
-                            self.locale,
-                            "management-archived",
-                            if self.include_archived {
-                                "Hide archived"
-                            } else {
-                                "Archived"
-                            },
-                            !self.busy,
-                        )
-                        .on_click(cx.listener(|panel, _, _, cx| {
-                            panel.include_archived = !panel.include_archived;
-                            panel.list_due = true;
-                            panel.epoch = panel.epoch.wrapping_add(1);
-                            cx.notify();
-                            panel.refresh(cx);
-                        })),
-                    ),
-            )
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(self.t("Sessions")),
+                    )
+                    .child(self.new_session_button(cx))
+                    .child(self.session_menu("management-list-options", cx))
+            }))
             .child(
                 div()
                     .flex()
+                    .flex_shrink_0()
                     .items_center()
                     .gap_1()
+                    .px_2()
+                    .child(icon(UiIcon::Search, 14., MUTED).flex_shrink_0())
                     .child(div().flex_1().min_w_0().child(self.search.clone()))
                     .when(!query.is_empty(), |row| {
                         row.child(
-                            localized_action(self.locale, "management-clear-search", "Clear", true)
-                                .on_click(cx.listener(|panel, _, _, cx| {
+                            icon_button(
+                                "management-clear-search",
+                                UiIcon::Close,
+                                self.t("Clear search"),
+                                false,
+                            )
+                            .on_click(cx.listener(
+                                |panel, _, _, cx| {
                                     panel.search.update(cx, |input, cx| input.set_query("", cx));
                                     cx.notify();
-                                })),
+                                },
+                            )),
                         )
                     }),
             )
+            .children(self.room_entrance(&query, cx).map(|entrance| {
+                div()
+                    .flex_shrink_0()
+                    .py_1()
+                    .border_b_1()
+                    .border_color(rgb(BORDER))
+                    .child(entrance)
+            }))
             .child(
-                localized_action(
-                    self.locale,
-                    "management-new-options",
-                    "New with options",
-                    !self.busy,
-                )
-                .on_click(cx.listener(|panel, _, _, cx| panel.open_form(Mode::Create, cx))),
+                div()
+                    .flex_shrink_0()
+                    .px_3()
+                    .pt(px(6.))
+                    .pb(px(2.))
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child(count),
             )
-            .children(self.room_entrance(&query, cx))
             .child(rows)
             .into_any_element()
     }

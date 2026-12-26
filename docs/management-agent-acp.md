@@ -62,6 +62,12 @@ A Bot answers in one chat of its own, and the last words of each turn there are 
 
 The other requests are `roomMessages`, `postRoomMessage`, `cancelRoomMessage`, `retryRoomMessage`, `markRoomRead` and `setRoomLead`. `roomsChanged` carries only the project ID. The Host lists `roomsV1`, and `mobileManagementRoomsV1` for phones, which may not accept results or stop workers.
 
+The lead exists from the start. An app that finds none creates it once with Claude Code, else Codex, else the first Agent that is ready. Its settings hold only the instructions and whether it asks before starting workers. Agent, model and effort are chosen below the message, also before the lead exists. An archived lead comes back only when an Agent is chosen for it.
+
+The Host keeps the Agent of the lead running while an app is connected (`room_lead_presence.rs`), so its first answer does not wait for a start. Starting it sends no message and uses no quota. It is exempt from the idle limit, has a slot of its own and does not count as work that blocks stopping the Host. After a failed start the Host waits longer before each further try. An Agent stores a conversation only with its first message, so one that ran without a message cannot be loaded again. `managementSessions.nativeUnused` records this, and `forget_unused_native_session` lets the next start open a new one under the same chat.
+
+The group chat has a page in the main work area with the same layout as the expanded dock: the group chat and the conversations at the left, the chosen one at the right, and the project filter at the left of its header. A conversation has only one composer, so the dock hands over what the page shows. A reply, by the arrow at the right of a message or its context menu, goes to its author, for an own message to its recipient, and to the lead when that one cannot be written to any more. Up and Down in an empty composer walk through the messages sent before.
+
 `tool/debug/test_rooms_live.py` checks this with the installed Claude and Codex and uses their quota.
 
 ## Providers

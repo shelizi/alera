@@ -66,6 +66,7 @@ impl ServerActor {
             }
         }
         self.cancel_shutdown_timer();
+        self.notice_client_for_lead();
         if binary_frames {
             // Queued after this response on the same lane, so the writer emits
             // the response as a line and only then switches. A shared flag

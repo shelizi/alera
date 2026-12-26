@@ -239,6 +239,7 @@ impl ServerActor {
                 .or_else(|| client.relay_client_id.clone());
         }
         self.cancel_shutdown_timer();
+        self.notice_client_for_lead();
         if binary_frames {
             // The response stays ahead of the in-band frame upgrade.
             self.upgrade_client_to_binary(client_id);

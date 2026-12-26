@@ -45,7 +45,12 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
 
   void _showInWorkArea(String id) {
     if (_open) _toggle();
-    widget.onShowChat(id);
+    if (ref.read(managementBotTabsProvider).contains(id)) {
+      widget.onShowChat(id);
+    } else {
+      // The page of the group chat shows it already.
+      widget.onShowRoom();
+    }
   }
 
   @override
@@ -75,13 +80,16 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
             onClose: _toggle,
             expanded: _expanded,
             onToggleSize: _toggleSize,
-            sessionsElsewhere: {for (final tab in tabs.tabs) tab.sessionId},
+            sessionsElsewhere: tabs.shown,
             onShowElsewhere: _showInWorkArea,
             composerBuilder: managementComposerDropTarget,
             platform: managementDesktopChatPlatform(
               ref,
               ManagementAgentClient(host.runtimeRequest),
               openRoom: () {
+                ref
+                    .read(managementBotTabsProvider.notifier)
+                    .showRoom(memory.selectedRoom ?? '');
                 memory.selectedRoom = null;
                 if (_open) _toggle();
                 widget.onShowRoom();
@@ -98,7 +106,7 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
         load: ManagementAgentClient(host.runtimeRequest).attention,
         onTap: (target) {
           if (!_open && target != null) {
-            if (tabs.contains(target)) return _showInWorkArea(target);
+            if (tabs.shown.contains(target)) return _showInWorkArea(target);
             memory.selectedId = target;
           }
           _toggle();

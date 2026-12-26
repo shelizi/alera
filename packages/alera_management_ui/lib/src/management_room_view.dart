@@ -7,7 +7,9 @@ import 'package:flutter/services.dart';
 import 'management_lead_pill.dart';
 import 'management_lead_settings.dart';
 import 'management_localizations.dart';
+import 'management_recall.dart';
 import 'management_room_entry.dart';
+import 'management_room_message_menu.dart';
 import 'management_rooms_controller.dart';
 import 'management_suggestions.dart';
 import 'management_transcript_line.dart';
@@ -26,6 +28,7 @@ class ManagementRoomView extends StatefulWidget {
     this.canControl = true,
     this.canDecide = true,
     this.touch = false,
+    this.titled = false,
     this.onOpenChat,
     this.openWorker,
     this.agentIcon,
@@ -40,6 +43,9 @@ class ManagementRoomView extends StatefulWidget {
   final bool canDecide;
   final bool touch;
 
+  /// Whether the header names the group chat.
+  final bool titled;
+
   /// Shows the chat in which a Bot answers.
   final ValueChanged<String>? onOpenChat;
   final Future<bool> Function(ManagementAssignment worker)? openWorker;
@@ -52,6 +58,7 @@ class ManagementRoomView extends StatefulWidget {
 class _ManagementRoomViewState extends State<ManagementRoomView> {
   final _draft = TextEditingController();
   final _focus = FocusNode();
+  final _recall = ManagementRecall();
   final _scroll = ScrollController();
   String? _shown;
   ManagementRoomTarget? _target;
@@ -82,12 +89,19 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _offerLead();
+  }
+
+  @override
   void didUpdateWidget(ManagementRoomView old) {
     super.didUpdateWidget(old);
     if (identical(old.controller, widget.controller)) return;
     old.controller.removeListener(_changed);
     _rooms.addListener(_changed);
     _enter();
+    _offerLead();
   }
 
   @override
@@ -124,12 +138,18 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     _startIn = null;
   }
 
-  /// Whether the message being written goes to the lead.
+  /// Whether the message being written goes to the lead, which may still have
+  /// to be set up.
   bool get _leadAnswers =>
       _rooms.canSaveLead &&
-      _rooms.leadName != null &&
-      _target == null &&
-      _replyTo == null;
+      !_starts &&
+      (_target == null || _target!.bot && _target!.id == _rooms.lead?.id);
+
+  void _offerLead() {
+    if (widget.canControl) {
+      unawaited(_rooms.offerLead(managementLeadDefaults(context)));
+    }
+  }
 
   /// What the message will be about.
   String get _project => _rooms.projectOf(
@@ -159,6 +179,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     _offer();
     setState(() {});
     _markRead();
+    _offerLead();
   }
 
   /// The list is reversed, so zero is the newest message.
@@ -273,19 +294,21 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     _focus.requestFocus();
   }
 
-  void _reply(ManagementRoomMessage message) {
-    final id = message.authorId;
+  /// Whoever wrote it, or got it from the user. The lead takes the rest.
+  ManagementRoomTarget? _replyTarget(ManagementRoomMessage message) {
+    final id = message.author == ManagementRoomAuthor.user
+        ? message.target?.id
+        : message.authorId;
+    return _rooms.targets.where((target) => target.id == id).firstOrNull ??
+        _rooms.leadTarget;
+  }
+
+  void _reply(ManagementRoomMessage message, ManagementRoomTarget target) {
     setState(() {
       _clearRecipient();
       _about = null;
       _replyTo = message;
-      _target = id == null
-          ? null
-          : (
-              bot: message.author == ManagementRoomAuthor.bot,
-              id: id,
-              name: message.authorName,
-            );
+      _target = target;
     });
     _focus.requestFocus();
   }
@@ -308,6 +331,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     );
     if (!mounted) return;
     if (sent) {
+      _recall.reset();
       // What was written while it was sent stays.
       if (_draft.text.trim() == text) _draft.clear();
       _clearRecipient();
@@ -341,13 +365,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
           ManagementRoomDelivery.interrupted,
         }.contains(message.delivery);
     final decide = control && widget.canDecide && newest;
-    final fromBot = message.author == ManagementRoomAuthor.bot;
+    final answers = control ? _replyTarget(message) : null;
     return (
-      reply:
-          control &&
-              (fromBot || newest && _rooms.isReachable(message.assignmentId))
-          ? () => _reply(message)
-          : null,
+      reply: answers == null ? null : () => _reply(message, answers),
       sendNow:
           control &&
               message.delivery == ManagementRoomDelivery.queued &&
@@ -432,18 +452,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                         constraints: const BoxConstraints(maxWidth: 760),
                         child: SizedBox(
                           width: double.infinity,
-                          child: ManagementRoomEntry(
-                            key: ValueKey(message.id),
-                            message: message,
-                            worker: _rooms.worker(message.assignmentId),
-                            answers: _rooms.message(message.replyTo),
-                            projectName: _rooms.showsAll
-                                ? _rooms.ofProject(message.projectId)?.name
-                                : null,
-                            actions: _actions(
-                              message,
-                              newest[message.assignmentId] == message.id,
-                            ),
+                          child: _entry(
+                            message,
+                            newest[message.assignmentId] == message.id,
                           ),
                         ),
                       ),
@@ -461,6 +472,25 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
           ),
         if (widget.canControl) _composer(context),
       ],
+    );
+  }
+
+  Widget _entry(ManagementRoomMessage message, bool newest) {
+    final actions = _actions(message, newest);
+    return ManagementRoomMessageMenu(
+      key: ValueKey(message.id),
+      text: message.text,
+      touch: widget.touch,
+      reply: actions.reply,
+      child: ManagementRoomEntry(
+        message: message,
+        worker: _rooms.worker(message.assignmentId),
+        answers: _rooms.message(message.replyTo),
+        projectName: _rooms.showsAll
+            ? _rooms.ofProject(message.projectId)?.name
+            : null,
+        actions: actions,
+      ),
     );
   }
 
@@ -494,89 +524,103 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
           bottom: BorderSide(color: theme.colorScheme.outlineVariant),
         ),
       ),
-      child: Row(
-        children: [
-          Flexible(
-            child: PopupMenuButton<String>(
-              key: const Key('management-room-project'),
-              tooltip: managementText(context, 'Show one project only'),
-              onSelected: _rooms.open,
-              itemBuilder: (context) => [
-                PopupMenuItem(value: '', child: ManagementText('All Projects')),
-                for (final room in _rooms.rooms)
-                  PopupMenuItem(
-                    value: room.projectId,
-                    child: Row(
-                      children: [
-                        Expanded(child: Text(room.name)),
-                        if (room.unread > 0) Badge.count(count: room.unread),
+      child: LayoutBuilder(
+        builder: (context, size) => Row(
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  if (widget.titled)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: ManagementText(
+                        'Group Chat',
+                        style: theme.textTheme.titleSmall,
+                      ),
+                    ),
+                  Flexible(
+                    child: PopupMenuButton<String>(
+                      key: const Key('management-room-project'),
+                      tooltip: managementText(context, 'Show one project only'),
+                      onSelected: _rooms.open,
+                      itemBuilder: (context) => [
+                        PopupMenuItem(
+                          value: '',
+                          child: ManagementText('All Projects'),
+                        ),
+                        for (final room in _rooms.rooms)
+                          PopupMenuItem(
+                            value: room.projectId,
+                            child: Row(
+                              children: [
+                                Expanded(child: Text(room.name)),
+                                if (room.unread > 0)
+                                  Badge.count(count: room.unread),
+                              ],
+                            ),
+                          ),
                       ],
+                      child: button(
+                        Icons.filter_list,
+                        _rooms.ofProject(_rooms.project)?.name ??
+                            managementText(context, 'All Projects'),
+                      ),
                     ),
                   ),
-              ],
-              child: button(
-                Icons.filter_list,
-                _rooms.ofProject(_rooms.project)?.name ??
-                    managementText(context, 'All Projects'),
-              ),
-            ),
-          ),
-          Flexible(
-            child: Tooltip(
-              message: managementText(
-                context,
-                'Gets messages that name nobody',
-              ),
-              child: InkWell(
-                key: const Key('management-room-lead'),
-                borderRadius: BorderRadius.circular(4),
-                onTap: widget.canControl && _rooms.canSaveLead
-                    ? () => unawaited(
-                        showManagementLeadSettings(
-                          context,
-                          rooms: _rooms,
-                          touch: widget.touch,
-                          agentIcon: widget.agentIcon,
-                          onOpenChat: widget.onOpenChat,
+                  if (worktrees.length > 1 || chosen != null)
+                    Flexible(
+                      // The value is wrapped, because a menu ignores a null choice.
+                      child: PopupMenuButton<(String?,)>(
+                        key: const Key('management-room-worktree'),
+                        tooltip: managementText(context, 'Filter by worktree'),
+                        onSelected: (choice) => _rooms.filter(choice.$1),
+                        itemBuilder: (context) => [
+                          PopupMenuItem(
+                            value: (null,),
+                            child: ManagementText('All Worktrees'),
+                          ),
+                          for (final worktree in worktrees.entries)
+                            PopupMenuItem(
+                              value: (worktree.key,),
+                              child: Text(worktree.value),
+                            ),
+                        ],
+                        child: button(
+                          Icons.account_tree_outlined,
+                          worktrees[chosen] ??
+                              managementText(context, 'All Worktrees'),
                         ),
-                      )
-                    : null,
-                child: button(
-                  Icons.star_outline,
-                  lead == null && _rooms.canSaveLead
-                      ? managementText(context, 'Set Up Lead')
-                      : managementText(context, 'Lead: {name}', {
-                          'name': lead ?? managementText(context, 'Nobody'),
-                        }),
-                ),
-              ),
-            ),
-          ),
-          if (worktrees.length > 1 || chosen != null)
-            Flexible(
-              // The value is wrapped, because a menu ignores a null choice.
-              child: PopupMenuButton<(String?,)>(
-                key: const Key('management-room-worktree'),
-                tooltip: managementText(context, 'Filter by worktree'),
-                onSelected: (choice) => _rooms.filter(choice.$1),
-                itemBuilder: (context) => [
-                  PopupMenuItem(
-                    value: (null,),
-                    child: ManagementText('All Worktrees'),
-                  ),
-                  for (final worktree in worktrees.entries)
-                    PopupMenuItem(
-                      value: (worktree.key,),
-                      child: Text(worktree.value),
+                      ),
                     ),
                 ],
-                child: button(
-                  Icons.account_tree_outlined,
-                  worktrees[chosen] ?? managementText(context, 'All Worktrees'),
+              ),
+            ),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: size.maxWidth * 0.45),
+              child: Tooltip(
+                message: managementText(
+                  context,
+                  'Gets messages that name nobody',
+                ),
+                child: InkWell(
+                  key: const Key('management-room-lead'),
+                  borderRadius: BorderRadius.circular(4),
+                  onTap: widget.canControl && _rooms.canSaveLead && lead != null
+                      ? () => unawaited(
+                          showManagementLeadSettings(context, rooms: _rooms),
+                        )
+                      : null,
+                  child: button(
+                    Icons.star_outline,
+                    managementText(context, 'Lead: {name}', {
+                      'name': lead ?? managementText(context, 'Nobody'),
+                    }),
+                  ),
                 ),
               ),
             ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -622,6 +666,14 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
         _clearRecipient();
         _about = null;
       });
+      return KeyEventResult.handled;
+    }
+    final step = switch (key) {
+      LogicalKeyboardKey.arrowUp => -1,
+      LogicalKeyboardKey.arrowDown => 1,
+      _ => 0,
+    };
+    if (step != 0 && _recall.step(_draft, step, () => _rooms.sentTexts)) {
       return KeyEventResult.handled;
     }
     if (key != LogicalKeyboardKey.enter) return KeyEventResult.ignored;

@@ -6,6 +6,9 @@ import 'package:uuid/uuid.dart';
 
 import 'management_available_agents.dart';
 
+/// What a lead starts with, in the language of the user.
+typedef ManagementLeadDefaults = ({String name, String instructions});
+
 /// Follows the group chat. The Host announces every change, so nothing is
 /// polled.
 class ManagementRoomsController extends ChangeNotifier {
@@ -52,6 +55,8 @@ class ManagementRoomsController extends ChangeNotifier {
   bool _messagesAgain = false;
   String? _error;
   String? _leadGoesTo;
+  final _sent = <String>[];
+  bool _leadOffered = false;
 
   /// A message whose request failed keeps its ID, so sending it again cannot
   /// store it twice.
@@ -99,6 +104,15 @@ class ManagementRoomsController extends ChangeNotifier {
         ?.name;
   }
 
+  /// The lead as someone to write to.
+  ManagementRoomTarget? get leadTarget {
+    final id = _state == null
+        ? ofProject(_project)?.leadBotId
+        : lead?.id ?? _state!.leadBotId;
+    final name = leadName;
+    return id == null || name == null ? null : (bot: true, id: id, name: name);
+  }
+
   /// What the lead can be. Its Agent stays a choice even when it is not ready,
   /// so the rest can still be changed.
   Future<List<String>> leadAgents() async {
@@ -118,24 +132,48 @@ class ManagementRoomsController extends ChangeNotifier {
   /// The Agent that is taking over the lead right now.
   String? get leadGoesTo => _leadGoesTo;
 
-  /// Leaves everything but the Agent as it is.
-  Future<void> switchLead(String provider) async {
+  /// The group chat has a lead from the start. Asked for only once, so a
+  /// failure is not repeated with every change.
+  Future<void> offerLead(ManagementLeadDefaults defaults) async {
+    if (_leadOffered || !canSaveLead || lead != null) return;
+    _leadOffered = true;
+    final agents = await leadAgents();
+    // Another app may have been faster.
+    if (_disposed || lead != null) return;
+    final provider = const [
+      'claude',
+      'codex',
+    ].where(agents.contains).followedBy(agents).firstOrNull;
+    if (provider != null) return switchLead(provider, defaults);
+    _error = 'No Agent is ready to use. Install and sign in to one first.';
+    _notify();
+  }
+
+  /// Leaves everything but the Agent as it is. Without a lead it creates one,
+  /// and an archived lead comes back.
+  Future<void> switchLead(
+    String provider,
+    ManagementLeadDefaults defaults,
+  ) async {
     final lead = this.lead;
-    if (lead == null || _leadGoesTo != null || provider == lead.provider) {
+    if (_leadGoesTo != null ||
+        lead?.archived == false && provider == lead?.provider) {
       return;
     }
     _leadGoesTo = provider;
     await _act(
       () async {
         await client.saveRoomLead(
-          name: lead.name,
-          instructions: lead.instructions,
+          name: lead?.name ?? defaults.name,
+          instructions: lead?.instructions ?? defaults.instructions,
           provider: provider,
-          asksFirst: lead.asksFirst,
+          asksFirst: lead?.asksFirst ?? false,
         );
         await _loadRooms();
       },
-      'The lead could not be changed. Wait until it has answered, then try again.',
+      lead == null
+          ? 'The lead could not be set up. Choose an Agent at the bottom right.'
+          : 'The lead could not be changed. Wait until it has answered, then try again.',
     );
     _leadGoesTo = null;
     _notify();
@@ -157,19 +195,18 @@ class ManagementRoomsController extends ChangeNotifier {
 
   /// The caller explains a failure, because it still holds what was entered.
   Future<bool> saveLead({
-    required String name,
     required String instructions,
-    required String provider,
     required bool asksFirst,
-    String? model,
   }) async {
+    final lead = this.lead;
+    final provider = lead?.provider;
+    if (lead == null || provider == null) return false;
     try {
       await client.saveRoomLead(
-        name: name,
+        name: lead.name,
         instructions: instructions,
         provider: provider,
         asksFirst: asksFirst,
-        model: model,
       );
     } catch (_) {
       return false;
@@ -185,6 +222,20 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Oldest first.
   List<ManagementRoomMessage> get messages => _messages;
   bool get hasMore => _hasMore;
+
+  /// What the user wrote, also when the filter hides it.
+  List<String> get sentTexts {
+    final loaded = [
+      for (final message in _messages)
+        if (message.author == ManagementRoomAuthor.user) message.text,
+    ];
+    return [
+      for (final text in _sent)
+        if (!loaded.contains(text)) text,
+      ...loaded,
+    ];
+  }
+
   bool get loaded => _loaded;
   String? get error => _error;
   ManagementAssignment? worker(String? id) => _workers[id];
@@ -443,6 +494,7 @@ class ManagementRoomsController extends ChangeNotifier {
             text: text,
           );
           _unsent = null;
+          _sent.add(text);
           return;
         }
         await client.postRoomMessage(
@@ -454,6 +506,7 @@ class ManagementRoomsController extends ChangeNotifier {
           replyTo: replyTo,
         );
         _unsent = null;
+        _sent.add(text);
       },
       startIn == null
           ? 'The message could not be sent. The recipient may be gone.'

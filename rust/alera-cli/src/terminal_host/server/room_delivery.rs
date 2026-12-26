@@ -30,6 +30,7 @@ pub(super) struct RoomCourier {
     pub(super) enabled: bool,
     pub(super) keeps_host: bool,
     pub(super) opening: HashMap<String, ChatDelivery>,
+    pub(super) lead: super::room_lead_presence::LeadPresence,
     timer: Option<tokio::task::JoinHandle<()>>,
 }
 

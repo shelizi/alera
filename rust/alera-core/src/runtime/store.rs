@@ -228,6 +228,9 @@ impl RuntimeStore {
             "TEXT NOT NULL DEFAULT 'acp'",
         )
         .await?;
+        // Null for a conversation from before this was recorded.
+        self.ensure_column("managementSessions", "nativeUnused", "INTEGER")
+            .await?;
         self.ensure_column("sshTargets", "installDir", "TEXT")
             .await?;
         self.ensure_column("sshTargets", "runtimeVersion", "TEXT")

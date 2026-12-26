@@ -14,6 +14,8 @@ final class ManagementBotTabsState {
     this.activeId,
     this.visible = false,
     this.focusRequest,
+    this.pageChat,
+    this.roomRequest,
   });
 
   final List<ManagementBotTab> tabs;
@@ -24,6 +26,19 @@ final class ManagementBotTabsState {
 
   /// A new object each time a person asks to write in the active chat.
   final Object? focusRequest;
+
+  /// The conversation on the page of the group chat, or null for the group
+  /// chat itself.
+  final String? pageChat;
+
+  /// A new object each time the page has to show the group chat.
+  final Object? roomRequest;
+
+  /// Conversations with a composer in the main work area.
+  Set<String> get shown => {
+    for (final tab in tabs) tab.sessionId,
+    if (visible && activeId == ManagementBotTab.roomId) ?pageChat,
+  };
 
   bool contains(String? id) => tabs.any((tab) => tab.sessionId == id);
 }
@@ -39,6 +54,9 @@ class ManagementBotTabs extends _$ManagementBotTabs {
   /// Shared by the tabs and the dock, so a draft follows its conversation.
   /// Another Host never sees the drafts or cached approvals of this one.
   ManagementSessionMemory memory = ManagementSessionMemory();
+
+  /// What the page of the group chat shows is its own.
+  ManagementSessionMemory pageMemory = ManagementSessionMemory();
   Future<void> _saving = Future.value();
   var _epoch = 0;
 
@@ -46,6 +64,7 @@ class ManagementBotTabs extends _$ManagementBotTabs {
   ManagementBotTabsState build() {
     ref.watch(runtimeHostClientProvider);
     memory = ManagementSessionMemory();
+    pageMemory = ManagementSessionMemory.beside(memory)..selectedRoom = '';
     unawaited(_restore(++_epoch));
     return const ManagementBotTabsState();
   }
@@ -66,6 +85,8 @@ class ManagementBotTabs extends _$ManagementBotTabs {
         activeId: state.activeId ?? saved.activeId,
         visible: state.visible,
         focusRequest: state.focusRequest,
+        pageChat: state.pageChat,
+        roomRequest: state.roomRequest,
       );
     } catch (error) {
       _log.warning('Bot tabs were not restored: ${error.runtimeType}');
@@ -91,10 +112,41 @@ class ManagementBotTabs extends _$ManagementBotTabs {
     );
   }
 
+  /// The page shows the group chat again, with [project] or all of them.
+  void showRoom(String project) {
+    pageMemory
+      ..selectedId = null
+      ..selectedRoom = project;
+    state = _with(pageChat: null, roomRequest: Object());
+  }
+
+  void pageShows(String? chat) {
+    if (chat != state.pageChat) {
+      state = _with(pageChat: chat, roomRequest: state.roomRequest);
+    }
+  }
+
+  ManagementBotTabsState _with({
+    required String? pageChat,
+    required Object? roomRequest,
+  }) => ManagementBotTabsState(
+    tabs: state.tabs,
+    activeId: state.activeId,
+    visible: state.visible,
+    focusRequest: state.focusRequest,
+    pageChat: pageChat,
+    roomRequest: roomRequest,
+  );
+
   /// Keeps the tabs and returns to the Workspace.
   void showWorkspace() {
     if (!state.visible) return;
-    state = ManagementBotTabsState(tabs: state.tabs, activeId: state.activeId);
+    state = ManagementBotTabsState(
+      tabs: state.tabs,
+      activeId: state.activeId,
+      pageChat: state.pageChat,
+      roomRequest: state.roomRequest,
+    );
   }
 
   void cycle(int step) {
@@ -160,6 +212,8 @@ class ManagementBotTabs extends _$ManagementBotTabs {
       activeId: activeId,
       visible: visible,
       focusRequest: focusRequest,
+      pageChat: state.pageChat,
+      roomRequest: state.roomRequest,
     );
     final store = ref.read(managementBotTabsRepositoryProvider);
     final record = (tabs: state.tabs, activeId: activeId);

@@ -42,7 +42,8 @@ const ACP_SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
 /// For a provider conversation nobody will open again.
 const ACP_DISCARD_GRACE: Duration = Duration::from_secs(1);
 const HOST_SHUTDOWN_GRACE: Duration = Duration::from_secs(15);
-const MAX_RUNNING_SESSIONS: usize = 4;
+/// One of them is for the group lead, which stays online.
+const MAX_RUNNING_SESSIONS: usize = 5;
 const MAX_RESIDENT_SESSIONS: usize = 8;
 const CHECKPOINT_INTERVAL: Duration = Duration::from_millis(750);
 
@@ -136,6 +137,8 @@ struct State {
     event_bytes: usize,
     cursor: u64,
     last_activity: tokio::time::Instant,
+    /// Stays open while nobody writes to it.
+    kept: bool,
     started_at: std::time::SystemTime,
 }
 
@@ -173,6 +176,7 @@ impl State {
             event_bytes: 0,
             cursor: 0,
             last_activity: tokio::time::Instant::now(),
+            kept: false,
             started_at: std::time::SystemTime::now(),
         }
     }
@@ -470,6 +474,8 @@ pub struct ManagementAgent {
     run: Option<Run>,
     named: BTreeMap<String, Run>,
     probes: BTreeMap<ManagementProvider, AdapterProbe>,
+    /// The conversation that stays open while nobody writes to it.
+    kept: Option<String>,
     /// Agents found on this computer, for the preferences they were found with.
     pub(crate) installed: Option<(tokio::time::Instant, u64, Vec<ManagementProvider>)>,
 }
@@ -814,6 +820,7 @@ impl ManagementAgent {
             }),
             on_finished,
         )?;
+        state(&run.shared).kept = self.kept.as_ref() == Some(&record.id);
         lifecycle::reclaim_when_idle(&run.shared, &run.commands);
         let status = state(&run.shared).status();
         self.named.insert(record.id.clone(), run);

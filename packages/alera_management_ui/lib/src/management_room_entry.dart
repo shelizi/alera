@@ -78,7 +78,6 @@ class ManagementRoomEntry extends StatelessWidget {
       ('Open Agent', actions.openWorker),
       ('Accept', actions.accept),
       ('Stop', actions.stop),
-      ('Reply', actions.reply),
       ('Send Now', actions.sendNow),
       ('Cancel', actions.cancel),
       ('Retry', actions.retry),

@@ -7,9 +7,6 @@ import 'management_chat_flow_test.dart' show id;
 import 'management_rooms_test.dart' hide main;
 
 const pill = Key('management-lead-pill');
-const agentField = Key('management-lead-agent');
-const modelField = Key('management-lead-model');
-const saveButton = Key('management-lead-save');
 
 ManagementJson option(
   String id,
@@ -75,120 +72,6 @@ void main() {
     await settle(tester);
     await settle(tester);
   }
-
-  Future<void> openSettings(WidgetTester tester) =>
-      tap(tester, find.byKey(const Key('management-room-lead')));
-
-  testWidgets('the settings choose an Agent and one of many models', (
-    tester,
-  ) async {
-    final rooms = withLead()
-      ..options['devin'] = [
-        option('model', 'model', 'swe-0', [
-          for (var i = 0; i < 12; i++) 'swe-$i',
-        ]),
-      ];
-    await open(tester, rooms);
-    await openSettings(tester);
-    expect(
-      find.descendant(of: find.byKey(modelField), matching: find.text('Opus')),
-      findsOneWidget,
-    );
-    await tap(tester, find.byKey(modelField));
-    expect(find.byKey(const Key('management-choice-search')), findsNothing);
-    await tap(
-      tester,
-      find.byKey(const ValueKey('management-lead-model-haiku')),
-    );
-    expect(find.text('Haiku'), findsOneWidget);
-
-    // A model of the previous Agent is not kept.
-    await tap(tester, find.byKey(agentField));
-    await tap(
-      tester,
-      find.byKey(const ValueKey('management-lead-agent-devin')),
-    );
-    expect(find.text('Swe-0'), findsOneWidget);
-    await tap(tester, find.byKey(modelField));
-    await tester.enterText(
-      find.byKey(const Key('management-choice-search')),
-      'SWE-7',
-    );
-    await settle(tester);
-    expect(
-      find.byKey(const ValueKey('management-lead-model-swe-1')),
-      findsNothing,
-    );
-    await tap(
-      tester,
-      find.byKey(const ValueKey('management-lead-model-swe-7')),
-    );
-    expect(find.text('Swe-7'), findsOneWidget);
-    await tap(tester, find.byKey(saveButton));
-    expect(rooms.saved.single, {
-      'name': 'Scout',
-      'instructions': 'Be brief.',
-      'provider': 'devin',
-      'asksFirst': true,
-      'model': 'swe-7',
-    });
-    expect(rooms.asked.every((request) => request['load'] == null), isTrue);
-    await close(tester);
-  });
-
-  testWidgets('unknown models load, fail and can be tried again', (
-    tester,
-  ) async {
-    final rooms = withLead();
-    final known = rooms.options.remove('claude')!;
-    rooms.refuseOptions = true;
-    await open(tester, rooms);
-    await openSettings(tester);
-    expect(
-      find.text('The models could not be loaded. Try again.'),
-      findsOneWidget,
-    );
-    rooms.refuseOptions = false;
-    await tap(tester, find.byKey(const Key('management-lead-model-retry')));
-    expect(find.text('Loading models…'), findsOneWidget);
-    expect(rooms.asked.last['load'], isTrue);
-    await tester.pump(const Duration(seconds: 1));
-    await settle(tester);
-    expect(rooms.asked.last.containsKey('load'), isFalse);
-    expect(find.text('Loading models…'), findsOneWidget);
-
-    // Answers for an Agent that is no longer chosen do not count.
-    await tap(tester, find.byKey(agentField));
-    await tap(
-      tester,
-      find.byKey(const ValueKey('management-lead-agent-devin')),
-    );
-    rooms.options['claude'] = known;
-    await tester.pump(const Duration(seconds: 2));
-    await settle(tester);
-    expect(
-      find.text('The models of this Agent load after you save.'),
-      findsOneWidget,
-    );
-    expect(find.text('Agent Default'), findsOneWidget);
-    rooms.options.remove('claude');
-    await tap(tester, find.byKey(agentField));
-    await tap(
-      tester,
-      find.byKey(const ValueKey('management-lead-agent-claude')),
-    );
-    expect(find.text('Loading models…'), findsOneWidget);
-    rooms.options['claude'] = known;
-    await tester.pump(const Duration(seconds: 1));
-    await settle(tester);
-    expect(find.text('Loading models…'), findsNothing);
-    final asked = rooms.asked.length;
-    await tester.pump(const Duration(seconds: 5));
-    expect(rooms.asked, hasLength(asked));
-    await tap(tester, find.byKey(saveButton));
-    expect(rooms.saved.single.containsKey('model'), isFalse);
-    await close(tester);
-  });
 
   testWidgets('the button beside Send switches model, effort and Agent', (
     tester,
@@ -284,10 +167,6 @@ void main() {
       ..remove('modelName')
       ..remove('effortName');
     await open(tester, rooms);
-    await openSettings(tester);
-    expect(find.byKey(agentField), findsOneWidget);
-    expect(find.byKey(modelField), findsNothing);
-    await tap(tester, find.text('Cancel'));
     expect(
       find.descendant(of: find.byKey(pill), matching: find.text('Claude Code')),
       findsOneWidget,
@@ -311,6 +190,82 @@ void main() {
     await settle(tester);
     expect(find.text('To: Codex'), findsOneWidget);
     expect(find.byKey(pill), findsNothing);
+
+    // The lead itself is chosen like any other Bot.
+    await tester.enterText(input, '@sco');
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(find.text('To: Scout'), findsOneWidget);
+    expect(find.byKey(pill), findsOneWidget);
+    await close(tester);
+  });
+
+  const text = 'Answer short questions yourself.';
+
+  testWidgets('the group chat gets a lead by itself, once', (tester) async {
+    final rooms = Rooms()..refuse = true;
+    await open(tester, rooms);
+    expect(find.byKey(pill), findsOneWidget);
+    expect(rooms.saved, hasLength(1));
+    expect(
+      find.textContaining('The lead could not be set up.'),
+      findsOneWidget,
+    );
+    rooms.changes.add(null);
+    await settle(tester);
+    expect(rooms.saved, hasLength(1));
+    // Nothing to set up yet.
+    await tap(tester, find.byKey(const Key('management-room-lead')));
+    expect(find.text('Lead Settings'), findsNothing);
+
+    rooms.refuse = false;
+    await tap(tester, find.byKey(pill));
+    expect(find.text('Choose an Agent for the lead.'), findsOneWidget);
+    expect(rooms.asked, isEmpty);
+    await tap(tester, find.byKey(const ValueKey('management-agent-devin')));
+    expect(rooms.saved.last, {
+      'name': 'Lead',
+      'instructions': startsWith(text),
+      'provider': 'devin',
+      'asksFirst': false,
+    });
+    expect(find.text('Lead: Lead'), findsOneWidget);
+    expect(find.text('To: Lead'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('a new lead prefers an Agent that was tested', (tester) async {
+    final rooms = Rooms();
+    rooms.host.memory.selectedRoom = '';
+    await tester.pumpWidget(
+      rooms.panel(phone: true, providers: ['antigravity', 'codex']),
+    );
+    await settle(tester);
+    expect(rooms.saved.single['provider'], 'codex');
+    expect(
+      find.descendant(of: find.byKey(pill), matching: find.text('Codex')),
+      findsOneWidget,
+    );
+    await close(tester);
+  });
+
+  testWidgets('an archived lead comes back only when asked', (tester) async {
+    final rooms = withLead();
+    rooms.leadSettings!['archived'] = true;
+    await open(tester, rooms);
+    expect(rooms.saved, isEmpty);
+    expect(find.text('Lead: Nobody'), findsOneWidget);
+    await tap(tester, find.byKey(pill));
+    expect(rooms.asked, isEmpty);
+    await tap(tester, find.byKey(const ValueKey('management-agent-claude')));
+    expect(rooms.saved.single, {
+      'name': 'Scout',
+      'instructions': 'Be brief.',
+      'provider': 'claude',
+      'asksFirst': true,
+    });
+    expect(find.text('Lead: Scout'), findsOneWidget);
     await close(tester);
   });
 
@@ -333,13 +288,6 @@ void main() {
     expect(find.text('Haiku').hitTestable(), findsOneWidget);
     await tester.tapAt(const Offset(4, 4));
     await settle(tester);
-    await openSettings(tester);
-    await tap(tester, find.byKey(modelField));
-    final haiku = find.byKey(const ValueKey('management-lead-model-haiku'));
-    expect(haiku.hitTestable(), findsOneWidget);
-    await tap(tester, haiku);
-    await tap(tester, find.byKey(saveButton));
-    expect(rooms.saved.single['model'], 'haiku');
     expect(tester.takeException(), isNull);
     await close(tester);
   });

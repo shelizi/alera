@@ -245,6 +245,12 @@ When planning is needed, use a spec-driven development flow. Do not jump straigh
 - Push payloads may contain the selected agent state plus project and workspace names. They MUST NOT contain prompts, commands, terminal input or output, source code, repository contents, or arbitrary orchestration text.
 - Attention includes waiting and blocked agents, escalation and decision gates, and coordinator stall gates. Agent done and terminal exit remain separate default-off categories. Replayed snapshots, cooldown repeats, and nearby bursts MUST be damped before cloud delivery.
 
+## Runtime Host Version
+
+- The Runtime Host has its own version, `version` in `rust/alera-cli/Cargo.toml`, repeated in `rust/Cargo.lock`. It is what the app shows for the Host, and it is independent of the desktop and phone versions. It started at 1.0.0, above every app version that release builds used to stamp on it, because the app compares the two and offers an update only to a higher one. Release builds MUST NOT set `ALERA_BUILD_VERSION`.
+- Every change to what ships in the Host (`rust/alera-cli/src` or `rust/alera-core/src`, tests excepted) MUST raise it before it reaches `main`, once per branch and not per commit. Raise the patch number for a fix or an internal change, the minor number for a new feature, request, field or setting, and the major number when a strict protocol version changes or an older app can no longer use the Host. A higher number sets the lower ones to zero.
+- `dart tool/quality/runtime_host_version_guard.dart` fails when the sources changed since the version was last raised. It runs in PR checks. Run it before merging to `main` and before every release.
+
 ## Build Flavors
 
 - Alera builds in two flavors selected by the `ALERA_FLAVOR` environment variable: `dev` (default) and `release`.

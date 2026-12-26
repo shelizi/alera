@@ -86,6 +86,33 @@ pub(super) fn is_session_request(method: &str) -> bool {
     )
 }
 impl ServerActor {
+    /// The Agent gets a new conversation of its own and is told what was said
+    /// before.
+    pub(super) async fn continue_with(
+        &mut self,
+        id: &str,
+        revision: i64,
+        provider: ManagementProvider,
+    ) -> HostResult<ManagementSessionRecord> {
+        if !self.management_agent.release(id).await {
+            return Err(HostError::state(
+                "Wait for the current response, or cancel it, before changing the Agent.",
+            ));
+        }
+        let owner = self.owner_of(id).await?;
+        let mut work = self
+            .runtime_store
+            .open_bot_assignments()
+            .await
+            .map_err(|_| HostError::state("The conversation could not be handed over."))?;
+        work.retain(|item| Some(&item.bot_id) == owner.as_ref());
+        self.hand_over(id, Some(work)).await?;
+        self.runtime_store
+            .switch_management_provider(id, revision, provider)
+            .await
+            .map_err(|_| HostError::state("The Agent could not be changed."))
+    }
+
     /// Reached only after the managementAgent desktop-role admission check.
     pub(super) async fn handle_management_session_request(
         &mut self,
@@ -345,6 +372,12 @@ impl ServerActor {
                 // saved Host records, not the opening client's input.
                 fields(payload, &["managementSessionId"])?;
                 let id = id(payload)?;
+                if !self.management_agent.named_is_active(id) {
+                    self.runtime_store
+                        .forget_unused_native_session(id)
+                        .await
+                        .map_err(|_| HostError::state("Management session unavailable."))?;
+                }
                 let record = self
                     .runtime_store
                     .management_session(id)
@@ -447,24 +480,7 @@ impl ServerActor {
                     return Ok(view(&record, self.management_agent.named_status(id), false));
                 }
                 let previous = record.provider;
-                if !self.management_agent.release(id).await {
-                    return Err(HostError::state(
-                        "Wait for the current response, or cancel it, before changing the Agent.",
-                    ));
-                }
-                let owner = self.owner_of(id).await?;
-                let mut work = self
-                    .runtime_store
-                    .open_bot_assignments()
-                    .await
-                    .map_err(|_| HostError::state("The conversation could not be handed over."))?;
-                work.retain(|item| Some(&item.bot_id) == owner.as_ref());
-                self.hand_over(id, Some(work)).await?;
-                let record = self
-                    .runtime_store
-                    .switch_management_provider(id, revision, provider)
-                    .await
-                    .map_err(|_| HostError::state("The Agent could not be changed."))?;
+                let record = self.continue_with(id, revision, provider).await?;
                 self.keep_agent_choices(id, previous, provider).await;
                 Ok(view(&record, None, false))
             }

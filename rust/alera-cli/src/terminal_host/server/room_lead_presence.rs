@@ -1,0 +1,198 @@
+//! Keeps the Agent of the group lead running, so it answers at once and its
+//! models are always known. Starting it sends nothing to it.
+use super::{ServerActor, ServerCommand};
+use anyhow::Result;
+use std::time::Duration;
+use tokio::time::Instant;
+
+/// A command that connects for a moment does not start the lead.
+const SETTLE: Duration = Duration::from_millis(1500);
+const WATCH_EVERY: Duration = Duration::from_secs(1);
+/// Keeps an Agent that ends right after its start from starting in a loop.
+const START_SPACING: Duration = Duration::from_secs(5);
+const WAIT_FOR_SLOT: Duration = Duration::from_secs(30);
+
+#[derive(Default)]
+pub(super) struct LeadPresence {
+    timer: Option<tokio::task::JoinHandle<()>>,
+    starting: bool,
+    failures: u32,
+    /// Its conversation was given up, and the new one has not opened yet.
+    renewed: bool,
+    not_before: Option<Instant>,
+}
+
+impl Drop for LeadPresence {
+    fn drop(&mut self) {
+        if let Some(timer) = self.timer.take() {
+            timer.abort();
+        }
+    }
+}
+
+fn wait_after(failures: u32) -> Duration {
+    Duration::from_secs(match failures {
+        0 => START_SPACING.as_secs(),
+        1 => 60,
+        2 => 5 * 60,
+        _ => 30 * 60,
+    })
+}
+
+impl LeadPresence {
+    /// A change by the user is worth another try right away.
+    pub(super) fn forget_failures(&mut self) {
+        self.failures = 0;
+        self.renewed = false;
+        self.not_before = None;
+    }
+
+    fn started(&mut self, now: Instant) {
+        self.starting = true;
+        self.not_before = Some(now + START_SPACING);
+    }
+
+    fn failed(&mut self, now: Instant) {
+        self.starting = false;
+        self.failures += 1;
+        self.not_before = Some(now + wait_after(self.failures));
+    }
+}
+
+impl ServerActor {
+    fn look_at_lead_in(&mut self, wait: Duration) {
+        let inbox = self.inbox.clone();
+        let timer = tokio::spawn(async move {
+            tokio::time::sleep(wait).await;
+            let _ = inbox.send(ServerCommand::LeadTick);
+        });
+        if let Some(old) = self.rooms.lead.timer.replace(timer) {
+            old.abort();
+        }
+    }
+
+    pub(super) fn notice_client_for_lead(&mut self) {
+        let waits = self.rooms.lead.timer.as_ref();
+        if self.rooms.enabled && waits.is_none_or(|timer| timer.is_finished()) {
+            self.look_at_lead_in(SETTLE);
+        }
+    }
+
+    /// Without an app or a phone the Host may still end by itself.
+    fn lead_is_wanted(&self) -> bool {
+        self.has_authenticated_clients()
+            || self.config.persistent
+            || self.mobile_gateway.is_some()
+            || self.account_push.relay_task.is_some()
+    }
+
+    pub(super) async fn keep_lead_online(&mut self) {
+        if self.disposed || !self.rooms.enabled {
+            return;
+        }
+        if !self.lead_is_wanted() {
+            return self.management_agent.keep_online(None);
+        }
+        if let Err(error) = self.look_at_lead().await {
+            tracing::warn!("the lead could not be kept online: {error}");
+            self.rooms.lead.failed(Instant::now());
+            self.look_at_lead_in(wait_after(self.rooms.lead.failures));
+        }
+    }
+
+    async fn look_at_lead(&mut self) -> Result<()> {
+        let state = self.runtime_store.room_state().await?;
+        let bots = self
+            .bots()
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let lead = state.lead_bot_id.as_deref().and_then(|id| bots.bot(id));
+        let Some(lead) = lead.filter(|bot| !bot.archived) else {
+            self.management_agent.keep_online(None);
+            return Ok(());
+        };
+        // A conversation that broke is replaced once, not with every try.
+        let chat = if self.rooms.lead.failures == 0 {
+            self.room_chat(&lead.id, &lead.name).await?
+        } else {
+            let known = self.lead_chat(&lead.id).await;
+            let known = known.map_err(|error| anyhow::anyhow!("{error}"))?;
+            match known {
+                Some((chat, _, _)) => chat,
+                None => return Ok(()),
+            }
+        };
+        self.management_agent.keep_online(Some(&chat));
+        let live = self.management_agent.named_status(&chat);
+        let phase = live.as_ref().and_then(|live| live["phase"].as_str());
+        let now = Instant::now();
+        if self.management_agent.named_is_active(&chat) {
+            match phase {
+                // Also one whose end is not complete yet.
+                Some("starting" | "stopping" | "stopped" | "failed") => {
+                    self.look_at_lead_in(WATCH_EVERY)
+                }
+                _ => {
+                    self.rooms.lead.failures = 0;
+                    self.rooms.lead.renewed = false;
+                    if std::mem::take(&mut self.rooms.lead.starting) {
+                        self.notice_room(None);
+                    }
+                }
+            }
+            return Ok(());
+        }
+        if self.rooms.lead.starting {
+            let error = live.as_ref().and_then(|live| live["error"].as_str());
+            if !self.rooms.lead.renewed && error.is_some_and(is_refusal) {
+                self.renew_lead_conversation(&chat).await?;
+                self.rooms.lead.starting = false;
+                self.rooms.lead.renewed = true;
+                self.look_at_lead_in(WATCH_EVERY);
+                return Ok(());
+            }
+            self.rooms.lead.failed(now);
+            self.notice_room(None);
+        }
+        if let Some(due) = self.rooms.lead.not_before.filter(|due| *due > now) {
+            self.look_at_lead_in(due - now);
+            return Ok(());
+        }
+        // Another conversation is not closed for this.
+        if !self.management_agent.has_free_slot() {
+            self.look_at_lead_in(WAIT_FOR_SLOT);
+            return Ok(());
+        }
+        self.open_lead(&chat)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        self.rooms.lead.started(now);
+        self.notice_room(None);
+        self.look_at_lead_in(WATCH_EVERY);
+        Ok(())
+    }
+}
+
+impl ServerActor {
+    /// The Agent no longer has the conversation. It would never open again, so
+    /// the lead goes on in a new one that knows what was said.
+    async fn renew_lead_conversation(&mut self, chat: &str) -> Result<()> {
+        let record = self.runtime_store.management_session(chat).await?;
+        if let Some(record) = record.filter(|record| record.native_session_id.is_some()) {
+            tracing::warn!("the lead starts a new conversation, its last one was refused");
+            self.continue_with(chat, record.revision, record.provider)
+                .await
+                .map_err(|error| anyhow::anyhow!("{error}"))?;
+        }
+        Ok(())
+    }
+}
+
+/// The Agent runs and answered, unlike one that is missing or hangs.
+fn is_refusal(error: &str) -> bool {
+    error.starts_with("ACP adapter rejected a request")
+}
+
+#[cfg(test)]
+#[path = "room_lead_presence_tests.rs"]
+mod tests;

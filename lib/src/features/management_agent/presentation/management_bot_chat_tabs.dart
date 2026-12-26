@@ -179,14 +179,22 @@ class ManagementBotChatPage extends ConsumerWidget {
     final id = state.activeId;
     if (id == null) return const SizedBox.shrink();
     if (id == ManagementBotTab.roomId) {
-      return ManagementRoomTab(
-        key: ValueKey((host, id)),
-        client: ManagementAgentClient(host.runtimeRequest),
-        changes: managementRoomChanges(host),
-        memory: tabs.memory,
-        onOpenChat: tabs.open,
-        openWorker: (worker) => openManagementWorker(ref, worker),
-        agentIcon: managementAgentIcon,
+      final client = ManagementAgentClient(host.runtimeRequest);
+      return ManagementAgentPanel(
+        key: ValueKey((host, id, state.roomRequest)),
+        client: client,
+        memory: tabs.pageMemory,
+        page: true,
+        onClose: () => tabs.close(id),
+        onShown: tabs.pageShows,
+        // A chat with a tab of its own is written to there.
+        sessionsElsewhere: {
+          for (final tab in state.tabs)
+            if (tab.sessionId != id) tab.sessionId,
+        },
+        onShowElsewhere: tabs.open,
+        composerBuilder: managementComposerDropTarget,
+        platform: managementDesktopChatPlatform(ref, client),
       );
     }
     return _BotChat(

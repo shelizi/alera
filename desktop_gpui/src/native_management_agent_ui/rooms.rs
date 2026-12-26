@@ -1,15 +1,13 @@
 //! What the dock knows about the group chat, and what it asks the Host.
 use super::{
-    center_tabs::BotChatEvent,
-    chat_completion::CompletionChoice,
-    rooms_lead::LeadForm,
-    rooms_lead_model::{LeadMenu, LeadOptions},
-    *,
+    center_tabs::BotChatEvent, chat_completion::CompletionChoice, rooms_lead::LeadForm,
+    rooms_lead_model::LeadOptions, prompt_queue::PromptRecall, *,
 };
 use alera_gpui_desktop::{
     management_bot_tabs::ROOM_TAB,
     management_rooms::{
-        changed_rows, read_rooms, Room, RoomDraft, RoomPage, RoomState, RoomTarget,
+        changed_rows, read_rooms, Room, RoomAuthor, RoomDraft, RoomMessage, RoomPage, RoomState,
+        RoomTarget,
     },
 };
 use std::collections::BTreeSet;
@@ -43,9 +41,14 @@ pub(super) struct NativeRooms {
     pub about: Option<String>,
     /// The answered message, how it begins, and its project.
     pub reply: Option<(String, String, String)>,
+    pub(super) recall: PromptRecall,
     /// Shown in place of the messages.
     pub lead_form: Option<LeadForm>,
-    pub lead_menu: Option<LeadMenu>,
+    /// Whether the menu of its Agent and model is open.
+    pub lead_menu: bool,
+    /// A missing lead is set up once by itself.
+    pub lead_ensured: bool,
+    pub lead_missing: bool,
     /// What is chosen in the open questions, by message.
     pub choices: HashMap<String, Vec<BTreeSet<usize>>>,
     pub lead_options: LeadOptions,
@@ -82,8 +85,11 @@ impl Default for NativeRooms {
             start_in: None,
             about: None,
             reply: None,
+            recall: PromptRecall::default(),
             lead_form: None,
-            lead_menu: None,
+            lead_menu: false,
+            lead_ensured: false,
+            lead_missing: false,
             choices: HashMap::new(),
             lead_options: LeadOptions::default(),
             lead_agents: None,
@@ -172,10 +178,58 @@ impl NativeManagementPanel {
 
     /// Whether the message being written goes to the lead.
     pub(super) fn lead_answers(&self) -> bool {
-        self.can_set_lead()
-            && self.room_lead().is_some()
-            && self.rooms.target.is_none()
-            && self.rooms.reply.is_none()
+        self.can_set_lead() && self.room_lead().is_some() && self.goes_to_lead()
+    }
+
+    /// Nobody else is chosen for the message being written.
+    pub(super) fn goes_to_lead(&self) -> bool {
+        let lead = self.known_lead().map(|lead| lead.id.as_str());
+        let target = self.rooms.target.as_ref();
+        target.is_none_or(|target| target.bot && Some(target.id.as_str()) == lead)
+    }
+
+    /// Who gets a reply to this message: whoever wrote it, or whoever an own
+    /// message was for. The lead takes over for those who are gone.
+    pub(super) fn reply_target(&self, message: &RoomMessage) -> Option<RoomTarget> {
+        let known = |target: &RoomTarget| {
+            if target.bot {
+                self.room_bots().any(|(id, _)| id == target.id)
+            } else {
+                let state = self.rooms.state.as_ref();
+                self.rooms.page.reachable.contains(&target.id)
+                    || state.is_some_and(|state| state.reachable.contains(&target.id))
+            }
+        };
+        let asked = if message.author == RoomAuthor::User {
+            message.target.clone()
+        } else {
+            message.answer_target()
+        };
+        asked.filter(known).or_else(|| {
+            let lead = self.known_lead().filter(|lead| !lead.archived)?;
+            Some(RoomTarget {
+                bot: true,
+                id: lead.id.clone(),
+                name: lead.name.clone(),
+            })
+        })
+    }
+
+    pub(super) fn reply_to(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(message) = self.rooms.page.message(id) else {
+            return;
+        };
+        let Some(target) = self.reply_target(message) else {
+            return;
+        };
+        let start = message.text.trim().lines().next().unwrap_or_default();
+        let quote = (id.to_owned(), start.to_owned(), message.project_id.clone());
+        self.clear_recipient();
+        self.rooms.about = None;
+        self.rooms.target = Some(target);
+        self.rooms.reply = Some(quote);
+        self.rooms.focus = true;
+        cx.notify();
     }
 
     pub(super) fn room_unread(&self) -> u64 {
@@ -191,7 +245,7 @@ impl NativeManagementPanel {
         // A filter keeps the settings being edited, coming back does not.
         if id.is_none() || self.mode != Mode::Chat {
             self.rooms.lead_form = None;
-            self.rooms.lead_menu = None;
+            self.rooms.lead_menu = false;
         }
         self.mode = Mode::Chat;
         cx.notify();
@@ -325,7 +379,7 @@ impl NativeManagementPanel {
                     self.rooms.list.clear();
                     self.rooms.open = None;
                     self.rooms.lead_form = None;
-                    self.rooms.lead_menu = None;
+                    self.rooms.lead_menu = false;
                     cx.notify();
                 } else if !self.rooms.loaded && self.in_room() {
                     self.rooms.error.get_or_insert(NOT_LOADED);
@@ -339,6 +393,7 @@ impl NativeManagementPanel {
         self.rooms.list = look.rooms;
         self.rooms.state = look.state;
         self.follow_lead(cx);
+        self.ensure_lead(cx);
         match look.page {
             Some(Ok(page)) => {
                 let mut next = self.rooms.page.clone();

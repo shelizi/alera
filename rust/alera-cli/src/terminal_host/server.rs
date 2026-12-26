@@ -168,6 +168,7 @@ mod room_delivery;
 mod room_delivery_tests;
 mod room_lead;
 mod room_lead_options;
+mod room_lead_presence;
 #[cfg(test)]
 mod room_lead_tests;
 mod room_prompt;
@@ -468,14 +469,21 @@ impl ServerActor {
             ServerCommand::ClientLine { id, line } => self.handle_line(id, line).await,
             ServerCommand::BotScheduleTick => self.handle_bot_schedule_tick().await,
             ServerCommand::BotWakeTick => self.handle_bot_wake_tick(chrono::Utc::now()).await,
-            ServerCommand::RoomTick => self.handle_room_tick(chrono::Utc::now()).await,
+            ServerCommand::RoomTick => {
+                self.handle_room_tick(chrono::Utc::now()).await;
+                self.keep_lead_online().await;
+            }
+            ServerCommand::LeadTick => self.keep_lead_online().await,
             ServerCommand::RoomWorkerInterrupted(id) => {
                 self.handle_room_worker_interrupted(&id).await
             }
             ServerCommand::BotWorkerStillWaiting(id) => {
                 self.handle_bot_worker_still_waiting(&id, chrono::Utc::now()).await
             }
-            ServerCommand::ManagementAgentFinished => self.schedule_shutdown_if_idle(),
+            ServerCommand::ManagementAgentFinished => {
+                self.schedule_shutdown_if_idle();
+                self.keep_lead_online().await;
+            }
             ServerCommand::AdmittedClientLine {
                 id,
                 line,

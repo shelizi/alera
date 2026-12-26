@@ -176,6 +176,9 @@ pub(super) struct NativeManagementPanel {
     open: bool,
     /// A page of the main work area, which shows one chat and nothing else.
     center: bool,
+    /// The group chat as a page, with the conversations beside it like in the
+    /// dock.
+    hub: bool,
     /// Chats open in the main work area. They never get a second composer here.
     elsewhere: std::collections::HashSet<String>,
     center_chat: Option<String>,
@@ -247,7 +250,6 @@ pub(super) struct NativeManagementPanel {
     quick_agent_choices: Option<Vec<String>>,
     missing_adapters: Vec<alera_gpui_desktop::management_bot_chats::MissingAdapter>,
     copied_adapter: Option<String>,
-    session_options_open: bool,
     rename: Option<Value>,
     error: Option<String>,
     sync_warning: Option<&'static str>,
@@ -463,6 +465,7 @@ impl NativeManagementPanel {
             last_attention: None,
             open: false,
             center: false,
+            hub: false,
             elsewhere: Default::default(),
             center_chat: None,
             drag_generation: 0,
@@ -524,7 +527,6 @@ impl NativeManagementPanel {
             quick_agent_choices: None,
             missing_adapters: Vec::new(),
             copied_adapter: None,
-            session_options_open: false,
             rename: None,
             error: None,
             sync_warning: None,
@@ -557,7 +559,6 @@ impl NativeManagementPanel {
         self.fresh = false;
         self.quick_agent_choices = None;
         self.config_menu = None;
-        self.session_options_open = false;
         if !self.open && matches!(self.mode, Mode::Receipts | Mode::Bots) {
             self.mode = Mode::Chat;
             self.receipt_page = Value::Null;
@@ -699,7 +700,6 @@ impl NativeManagementPanel {
             return;
         }
         self.quick_agent_choices = None;
-        self.session_options_open = false;
         let policy_changed = self.exact_bot_selection != exact;
         self.exact_bot_selection = exact;
         if self.selected != id || policy_changed {
@@ -859,6 +859,7 @@ impl NativeManagementPanel {
     }
     fn refresh_attention(&mut self, cx: &mut Context<Self>) {
         if self.center
+            || self.hub
             || self.busy
             || self.polling
             || self.attention_polling
@@ -1192,7 +1193,6 @@ impl NativeManagementPanel {
             return;
         }
         self.mode = mode;
-        self.session_options_open = false;
         self.quick_agent_choices = None;
         self.config_menu = None;
         self.probe_polls = 0;
@@ -1632,7 +1632,6 @@ impl NativeManagementPanel {
             return;
         }
         self.mode = Mode::Receipts;
-        self.session_options_open = false;
         self.quick_agent_choices = None;
         self.config_menu = None;
         self.receipt_page = Value::Null;

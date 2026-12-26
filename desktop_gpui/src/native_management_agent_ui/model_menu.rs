@@ -28,7 +28,6 @@ impl NativeManagementPanel {
     fn set_config_menu(&mut self, menu: ConfigMenu, open: bool, cx: &mut Context<Self>) {
         if open {
             self.config_menu = Some(menu);
-            self.session_options_open = false;
             if menu == ConfigMenu::Model {
                 self.model_search
                     .update(cx, |input, cx| input.set_query("", cx));

@@ -25,6 +25,7 @@ import 'src/management_message_rows.dart';
 import 'src/management_permission_card.dart';
 import 'src/management_queue_cards.dart';
 import 'src/management_room_entrance.dart';
+import 'src/management_recall.dart';
 import 'src/management_room_view.dart';
 import 'src/management_rooms_controller.dart';
 import 'src/management_suggestions.dart';
@@ -38,7 +39,6 @@ import 'src/management_turn_status.dart';
 export 'src/management_bot_work_controller.dart';
 export 'src/management_chat_platform.dart';
 export 'src/management_empty_chat.dart' show ManagementChatIdentity;
-export 'src/management_room_tab.dart';
 export 'src/management_room_view.dart';
 export 'src/management_rooms_controller.dart';
 export 'src/management_suggestions.dart' show ManagementSuggestion;
@@ -492,6 +492,8 @@ class ManagementAgentPanel extends StatefulWidget {
     this.active = true,
     this.navigationTarget,
     this.onlySessionId,
+    this.page = false,
+    this.onShown,
     this.sessionsElsewhere = const {},
     this.onShowElsewhere,
     this.composerBuilder,
@@ -512,6 +514,12 @@ class ManagementAgentPanel extends StatefulWidget {
   /// Shows exactly this conversation as a plain page: no other one can be
   /// chosen, and a missing one is explained instead of replaced.
   final String? onlySessionId;
+
+  /// Fills a page, so it neither floats nor can be collapsed.
+  final bool page;
+
+  /// Told which conversation is on screen, or null for the group chat.
+  final ValueChanged<String?>? onShown;
 
   /// Conversations another panel already shows. They are handed to
   /// [onShowElsewhere], so a conversation never has two composers.
@@ -552,6 +560,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   final _openReports = <String>{};
   ManagementBotWorkController? _work;
   ManagementRoomsController? _rooms;
+  (String?,)? _reported;
   bool _tasksOpen = false;
   bool _queueOpen = true;
 
@@ -587,7 +596,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   final _revealed = <String, int>{};
   Set<String>? _knownAnswers;
   final _showJump = ValueNotifier(false);
-  int? _recallIndex;
+  final _recall = ManagementRecall();
 
   /// Set once per turn, so the clock never jumps between two polls.
   ({String turn, DateTime at})? _turnStarted;
@@ -699,7 +708,20 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _draftFocus.addListener(_prepareAgent);
     if (widget.navigationTarget != null) _focusComposer();
     _scroll.addListener(_rememberScroll);
+    _reportShown();
     unawaited(_refresh());
+  }
+
+  /// Later, because the selection may change while the panel is being built.
+  void _reportShown() {
+    if (widget.onShown == null) return;
+    scheduleMicrotask(() {
+      if (!mounted) return;
+      final shown = _inRoom ? null : _sessionId;
+      if (_reported == (shown,)) return;
+      _reported = (shown,);
+      widget.onShown?.call(shown);
+    });
   }
 
   void _workChanged() {
@@ -709,6 +731,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   void _roomsChanged() {
     if (!mounted) return;
     _memory.selectedRoom = _rooms!.project;
+    _reportShown();
     setState(() {});
   }
 
@@ -730,6 +753,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (id == null) _restoreOffset = true;
     if (_showSessions) _toggleSessionList();
     if (id == null) _restoreScroll();
+    // Out of sight, the dock may take the conversation.
+    if (id != null && widget.page) {
+      _select(null, refresh: false, chosen: false);
+    }
   }
 
   /// Opening a chat on purpose is a request to write in it.
@@ -761,7 +788,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       }
     }
     if (_sessionId != null && widget.sessionsElsewhere.contains(_sessionId)) {
-      _select(_firstSession(_sessions));
+      _select(_firstSession(_sessions), chosen: false);
     }
     if (!_canRead ||
         oldWidget.mobileAccess?['mode'] != widget.mobileAccess?['mode'] ||
@@ -1357,16 +1384,21 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       .where((id) => !widget.sessionsElsewhere.contains(id))
       .firstOrNull;
 
-  void _select(String? id, {bool refresh = true}) {
+  /// [chosen] is false when only the list changed. Nobody asked to leave the
+  /// group chat then.
+  void _select(String? id, {bool refresh = true, bool chosen = true}) {
     if (_single && id != widget.onlySessionId) return;
     if (id != null && widget.sessionsElsewhere.contains(id)) {
       if (_showSessions) _toggleSessionList();
       widget.onShowElsewhere?.call(id);
       return;
     }
-    if (_inRoom) _openRoom(null);
+    if (chosen && _inRoom) _openRoom(null);
+    _reportShown();
     if (_sessionId == id) {
-      if (_showSessions) _toggleSessionList();
+      // Another panel may have shown it behind the group chat.
+      if (id != null) _syncDraft(id);
+      if (chosen && _showSessions) _toggleSessionList();
       return;
     }
     _rememberScroll();
@@ -1380,9 +1412,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _sessionId = id;
       _preparedId = null;
       _preparing = null;
-      _showSessions = false;
+      if (chosen) {
+        _showSessions = false;
+        _search.clear();
+      }
       _showReceiptArchive = false;
-      _search.clear();
       _memory.selectedId = id;
       _selectionEpoch++;
       _status = {};
@@ -1398,7 +1432,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _userScrolling = false;
       _knownAnswers = null;
       _revealed.clear();
-      _recallIndex = null;
+      _recall.reset();
       _turnStarted = null;
       final draft = id == null ? '' : _memory.draft(id);
       _draft.value = TextEditingValue(
@@ -1670,8 +1704,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           } else if (pending != null && ids.contains(pending['id'])) {
             _memory.pendingCreate = null;
             _select(pending['id'] as String, refresh: false);
-          } else if (_sessionId == null || !ids.contains(_sessionId)) {
-            _select(_firstSession(sessions), refresh: false);
+          } else if (!(widget.page && _inRoom) &&
+              (_sessionId == null || !ids.contains(_sessionId))) {
+            _select(_firstSession(sessions), refresh: false, chosen: false);
           }
         } catch (_) {
           if (!mounted || !_canRead || requestEpoch != _selectionEpoch || _busy)
@@ -2216,7 +2251,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       );
       return;
     }
-    _recallIndex = null;
+    _recall.reset();
     _suggestions.clear();
     _setDraft(id, const ManagementDraftMessage(''));
     // The keyboard would cover half of the answer.
@@ -2340,34 +2375,18 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     }
   }
 
-  /// Up and Down walk through earlier messages, from an empty composer only.
-  KeyEventResult _recall(int step) {
-    final prompts = [
-      for (final message in _cache?.messages ?? const <ManagementMessage>[])
-        if (message.kind == 'user' && message.text.isNotEmpty) message.text,
-    ];
-    final index = _recallIndex;
-    final untouched = index == null
-        ? _draft.text.isEmpty && step < 0
-        : index < prompts.length && _draft.text == prompts[index];
-    if (!untouched || prompts.isEmpty) {
-      _recallIndex = null;
-      return KeyEventResult.ignored;
-    }
-    final next = (index ?? prompts.length) + step;
-    if (next < 0) return KeyEventResult.handled;
-    if (next >= prompts.length) {
-      _recallIndex = null;
-      _draft.clear();
-    } else {
-      _recallIndex = next;
-      _draft.value = TextEditingValue(
-        text: prompts[next],
-        selection: TextSelection.collapsed(offset: prompts[next].length),
-      );
-    }
-    return KeyEventResult.handled;
-  }
+  KeyEventResult _recallStep(int step) =>
+      _recall.step(
+        _draft,
+        step,
+        () => [
+          for (final message in _cache?.messages ?? const <ManagementMessage>[])
+            if (message.kind == 'user') message.text,
+          ?_memory.outgoing(_sessionId ?? '')?.text,
+        ],
+      )
+      ? KeyEventResult.handled
+      : KeyEventResult.ignored;
 
   Future<bool> _deliver(String id, ManagementDraftMessage draft) async {
     final epoch = _selectionEpoch;
@@ -3940,7 +3959,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     );
   }
 
-  Widget _roomView() => ManagementRoomView(
+  /// [titled] where nothing else on screen names it.
+  Widget _roomView({bool titled = false}) => ManagementRoomView(
+    titled: titled,
     controller: _rooms!,
     memory: _memory,
     canControl: _canControl,
@@ -5099,10 +5120,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         return KeyEventResult.handled;
       }
       if (event is! KeyUpEvent && key == LogicalKeyboardKey.arrowUp) {
-        return _recall(-1);
+        return _recallStep(-1);
       }
       if (event is! KeyUpEvent && key == LogicalKeyboardKey.arrowDown) {
-        return _recall(1);
+        return _recallStep(1);
       }
       if (key != LogicalKeyboardKey.enter) return KeyEventResult.ignored;
       if (event is KeyDownEvent) _submitDraft();
@@ -5245,9 +5266,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   Widget build(BuildContext context) {
     return Material(
       color: Theme.of(context).colorScheme.surface,
-      elevation: _single ? 0 : 12,
-      borderRadius: _single ? null : BorderRadius.circular(12),
-      clipBehavior: _single ? Clip.none : Clip.antiAlias,
+      elevation: _single || widget.page ? 0 : 12,
+      borderRadius: _single || widget.page ? null : BorderRadius.circular(12),
+      clipBehavior: _single || widget.page ? Clip.none : Clip.antiAlias,
       child: Column(
         children: [
           if (!_single)
@@ -5317,11 +5338,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                         size: 18,
                       ),
                     ),
-                  IconButton(
-                    tooltip: managementText(context, 'Collapse'),
-                    onPressed: widget.onClose,
-                    icon: const Icon(Icons.close, size: 18),
-                  ),
+                  if (!widget.page)
+                    IconButton(
+                      tooltip: managementText(context, 'Collapse'),
+                      onPressed: widget.onClose,
+                      icon: const Icon(Icons.close, size: 18),
+                    ),
                 ],
               ),
             ),
@@ -5385,13 +5407,16 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  if (widget.expanded && constraints.maxWidth >= 680) {
+                  if ((widget.expanded || widget.page) &&
+                      constraints.maxWidth >= 680) {
                     return Row(
                       children: [
                         _sidebar(),
                         const VerticalDivider(width: 1),
                         Expanded(
-                          child: _inRoom ? _roomView() : _conversation(),
+                          child: _inRoom
+                              ? _roomView(titled: true)
+                              : _conversation(),
                         ),
                       ],
                     );

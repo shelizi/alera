@@ -274,11 +274,83 @@ void main() {
     await tester.tap(find.byKey(const Key('management-room-open-tab')));
     await settle(tester);
     const id = ManagementBotTab.roomId;
-    expect(find.byType(ManagementAgentPanel), findsNothing);
+    // The dock is closed and the page takes over.
+    expect(find.byType(ManagementAgentPanel), findsOneWidget);
     expect(_tab(id), findsOneWidget);
-    expect(find.text('Group Chat'), findsOneWidget);
     expect(tester.widget<TextField>(input).controller!.text, 'half written');
     expect(store.record.activeId, id);
+    await close(tester);
+  });
+
+  testWidgets('the page of the group chat lists the conversations', (
+    tester,
+  ) async {
+    await pump(tester);
+    tabs()
+      ..open(second, label: 'Helper')
+      ..open(ManagementBotTab.roomId);
+    await settle(tester);
+    final input = find.byKey(const Key('management-room-input'));
+    final page = find.byType(ManagementAgentPanel);
+    Finder row(String id) => find.byKey(ValueKey(id));
+    expect(input, findsOneWidget);
+    expect(find.byTooltip('Collapse'), findsNothing);
+    expect(find.byTooltip('Expand panel'), findsNothing);
+    expect(find.byKey(const Key('management-room-open-tab')), findsNothing);
+    expect(find.byTooltip('Settings'), findsOneWidget);
+    expect(
+      tester.getCenter(find.byKey(const Key('management-room-entrance'))).dy,
+      lessThan(tester.getCenter(row(first)).dy),
+    );
+    // The filter is at the left of the group chat, the lead at the right.
+    expect(
+      tester.getCenter(find.byKey(const Key('management-room-project'))).dx,
+      lessThan(tester.getCenter(page).dx),
+    );
+    await tester.enterText(input, 'to everyone');
+
+    await tester.tap(row(first));
+    await settle(tester);
+    expect(input, findsNothing);
+    await tester.enterText(_input(first), 'half written');
+    // The dock shows another one, and hands this one back to the page.
+    await tester.tap(find.byKey(const Key('management-agent-dock')));
+    await settle(tester);
+    expect(_input(first), findsOneWidget);
+    expect(_input(other), findsOneWidget);
+    await tester.tap(find.byKey(const Key('management-session-selector')));
+    await settle(tester);
+    await tester.tap(find.text('Chat $first').last);
+    await settle(tester);
+    expect(page, findsOneWidget);
+    expect(draft(tester, first), 'half written');
+
+    // It comes back to where it was.
+    tabs().showWorkspace();
+    await settle(tester);
+    expect(page, findsNothing);
+    tabs().open(ManagementBotTab.roomId);
+    await settle(tester);
+    expect(draft(tester, first), 'half written');
+    await tester.tap(find.byKey(const Key('management-room-entrance')));
+    await settle(tester);
+    expect(tester.widget<TextField>(input).controller!.text, 'to everyone');
+
+    // Now the dock may show it.
+    await tester.tap(find.byKey(const Key('management-agent-dock')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-session-selector')));
+    await settle(tester);
+    await tester.tap(find.text('Chat $first').last);
+    await settle(tester);
+    expect(draft(tester, first), 'half written');
+    expect(input, findsOneWidget);
+
+    // One with a tab of its own is written to there.
+    await tester.tap(row(second).first);
+    await settle(tester);
+    expect(container.read(managementBotTabsProvider).activeId, second);
+    expect(_input(second), findsOneWidget);
     await close(tester);
   });
 

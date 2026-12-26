@@ -8,7 +8,7 @@ use super::{
 use alera_gpui_desktop::management_rooms::RoomTarget;
 use gpui::{size, Keystroke};
 
-pub(super) const LEAD_STEPS: usize = 11;
+pub(super) const LEAD_STEPS: usize = 9;
 
 /// What an Agent with many models reports.
 fn options(provider: &str) -> LeadOptions {
@@ -74,8 +74,30 @@ pub(super) fn lead_step(
                     "someone else shows the pill of the lead",
                 );
                 panel.clear_recipient();
-                panel.rooms.reply = Some(("m2".into(), "text".into(), "p".into()));
-                check(panel.lead_pill(cx).is_none(), "a reply shows the pill");
+                panel.reply_to("m3", cx);
+                check(
+                    panel.rooms.reply.is_some() && panel.lead_pill(cx).is_none(),
+                    "a reply to a worker shows the pill of the lead",
+                );
+                panel.reply_to("m1", cx);
+                check(
+                    panel.rooms.target.as_ref().is_some_and(|to| to.bot),
+                    "a reply to an own message forgot whom it was for",
+                );
+                panel.reply_to("m2", cx);
+                check(
+                    panel.lead_pill(cx).is_some(),
+                    "a reply to the lead hides the pill",
+                );
+                // Whoever is gone cannot be told anything.
+                let mut gone = panel.rooms.page.clone();
+                gone.reachable.clear();
+                panel.show_page(gone);
+                panel.reply_to("m4", cx);
+                check(
+                    panel.rooms.reply.is_some() && panel.lead_answers(),
+                    "the lead does not take over for a worker that is gone",
+                );
                 panel.clear_recipient();
                 cx.notify();
             });
@@ -83,7 +105,7 @@ pub(super) fn lead_step(
         1 => page.update(cx, |panel, cx| {
             let draft = panel.room_draft().unwrap().clone();
             draft.update(cx, |input, cx| input.set_query("half", cx));
-            panel.set_lead_menu(LeadMenu::Pill, true, cx);
+            panel.set_lead_menu(true, cx);
             check(
                 panel.rooms.lead_options.loading,
                 "the models are not looked for",
@@ -114,10 +136,7 @@ pub(super) fn lead_step(
                 let mut renamed = lead("Chief");
                 renamed["modelName"] = json!("Model 3");
                 poll(panel, renamed, cx);
-                check(
-                    panel.rooms.lead_menu == Some(LeadMenu::Pill),
-                    "a poll closed the menu",
-                );
+                check(panel.rooms.lead_menu, "a poll closed the menu");
                 check(
                     panel.model_search.read(cx).query() == "1",
                     "a poll dropped the search",
@@ -147,7 +166,7 @@ pub(super) fn lead_step(
                 check(!panel.rooms.busy, "the same Agent was chosen again");
                 panel.switch_lead_agent("codex".into(), cx);
                 check(panel.rooms.busy, "the Agent was not switched");
-                check(panel.rooms.lead_menu.is_none(), "the menu stayed open");
+                check(!panel.rooms.lead_menu, "the menu stayed open");
             });
         }
         5 => page.update(cx, |panel, cx| {
@@ -157,7 +176,7 @@ pub(super) fn lead_step(
             );
             let provider = panel.known_lead().unwrap().provider.as_deref();
             check(provider == Some("claude"), "a refused switch looks done");
-            panel.set_lead_menu(LeadMenu::Pill, true, cx);
+            panel.set_lead_menu(true, cx);
             panel.set_lead_option("model".into(), "m1".into(), cx);
             check(panel.rooms.busy, "the model was not changed");
         }),
@@ -171,68 +190,51 @@ pub(super) fn lead_step(
             );
             let draft = panel.room_draft().unwrap().read(cx);
             check(draft.query() == "half", "a refused change lost the message");
-            panel.toggle_lead_form(cx);
-            panel.set_lead_menu(LeadMenu::FormAgent, true, cx);
+            // The group chat sets up a lead by itself.
+            poll(panel, Value::Null, cx);
+            check(
+                panel.rooms.lead_missing && panel.lead_pill(cx).is_some(),
+                "a missing lead is not set up",
+            );
+            panel.take_lead_agents(vec!["pi".into(), "codex".into()], cx);
+            check(panel.rooms.busy, "the lead was not created");
         }),
         7 => page.update(cx, |panel, cx| {
-            panel.rooms.lead_agents = Some(vec!["claude".into(), "codex".into(), "pi".into()]);
             check(
-                panel.rooms.lead_menu == Some(LeadMenu::FormAgent),
-                "the Agent list closed by itself",
+                panel.rooms.error == Some(NOT_CHANGED),
+                "the refused lead is not shown",
             );
-            cx.notify();
-        }),
-        8 => page.update(cx, |panel, cx| {
-            panel.choose_form_agent("codex".into(), cx);
+            poll(panel, Value::Null, cx);
+            check(!panel.rooms.lead_missing, "the lead is created in a loop");
+            let request = panel.lead_with("codex");
             check(
-                panel.rooms.lead_menu.is_none(),
-                "the Agent list stayed open",
+                request["name"] == "Lead" && request["instructions"] != "",
+                "a new lead lacks its defaults",
             );
-            let form = panel.rooms.lead_form.as_ref().unwrap();
+            let mut archived = lead("Boss");
+            archived["archived"] = json!(true);
+            poll(panel, archived, cx);
+            check(!panel.rooms.busy, "an archived lead came back by itself");
             check(
-                form.provider.as_deref() == Some("codex"),
-                "the Agent was not chosen",
+                panel.lead_pill(cx).is_some(),
+                "an archived lead has no pill",
             );
-            // The answer of an Agent the lead does not have yet.
-            panel.rooms.lead_options = options("codex");
-            panel.set_lead_menu(LeadMenu::FormModel, true, cx);
-            check(
-                panel.rooms.lead_menu == Some(LeadMenu::FormModel),
-                "the model list did not open",
-            );
-        }),
-        9 => page.update(cx, |panel, cx| {
-            panel.rooms.lead_form.as_mut().unwrap().model = Some("m5".into());
-            panel.set_lead_menu(LeadMenu::FormModel, false, cx);
-            let request = panel.lead_request(cx).unwrap();
-            check(
-                request["model"] == "m5" && request["provider"] == "codex",
-                "the chosen model is not saved",
-            );
-            panel.choose_form_agent("pi".into(), cx);
-            let request = panel.lead_request(cx).unwrap();
-            check(
-                request.get("model").is_none(),
-                "a model went to another Agent",
-            );
+            panel.switch_lead_agent("claude".into(), cx);
+            check(panel.rooms.busy, "an archived lead cannot come back");
         }),
         _ => page.update(cx, |panel, cx| {
-            panel.toggle_lead_form(cx);
             // An older Host switches the Agent and nothing else.
             let mut older = lead("Boss");
             older["choosesModel"] = Value::Null;
             poll(panel, older, cx);
-            panel.set_lead_menu(LeadMenu::Pill, true, cx);
+            panel.set_lead_menu(true, cx);
             check(panel.lead_pill(cx).is_some(), "an older Host has no pill");
             check(
                 panel.no_lead_models(cx).is_none(),
                 "an older Host promises models",
             );
             panel.open_room(None, cx);
-            check(
-                panel.rooms.lead_menu.is_none(),
-                "the menu outlived the room",
-            );
+            check(!panel.rooms.lead_menu, "the menu outlived the room");
         }),
     }
     window.draw(cx).clear(cx);

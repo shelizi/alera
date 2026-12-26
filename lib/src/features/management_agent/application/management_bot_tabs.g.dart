@@ -97,7 +97,7 @@ final class ManagementBotTabsProvider
   }
 }
 
-String _$managementBotTabsHash() => r'40ac7039523ab4f04bb0966ae01b622c45a9f99d';
+String _$managementBotTabsHash() => r'aaa42d64f69cf8d5155d17d976459a3a4646e4dd';
 
 /// Bot chats opened in the main work area of this window. Closing a tab only
 /// closes the view: the conversation, its Agent and the draft are untouched.
