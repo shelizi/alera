@@ -118,9 +118,6 @@ jobs:
       - name: Build Windows app
         shell: pwsh
         env:
-          # Stamps the bundled runtime sidecar with the app version instead of
-          # the Cargo crate version.
-          ALERA_BUILD_VERSION: ${{ steps.version.outputs.version }}
           ALERA_FORK_UPDATE_PUBLIC_KEY: ${{ vars.ALERA_FORK_UPDATE_PUBLIC_KEY }}
         run: |
           $flags = @('--dart-define=ALERA_FLAVOR=release',
@@ -240,7 +237,6 @@ jobs:
       - name: Build macOS app
         shell: bash
         env:
-          ALERA_BUILD_VERSION: ${{ steps.version.outputs.version }}
           ALERA_FORK_UPDATE_PUBLIC_KEY: ${{ vars.ALERA_FORK_UPDATE_PUBLIC_KEY }}
         run: |
           set -euo pipefail

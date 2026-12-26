@@ -141,12 +141,22 @@ fn refused(status: u16, code: &str) -> (u16, String) {
 }
 
 pub(super) async fn owner_reviews_renames_disables_and_removes(f: Fixture) {
-    let owner = f.approved("browser", "mobile", Role::Mobile, 1).await;
-    let host = f.approved("host", "runtime", Role::Runtime, 2).await;
+    // The first desktop needs nobody, whoever registered before it.
     let phone = f.device("phone", "mobile", 3).await;
+    let desktop = f.device("desktop", "runtime", 7).await;
+    let owner = f.approved("web-browser", "mobile", Role::Mobile, 1).await;
+    let host = f.approved("host", "runtime", Role::Runtime, 2).await;
+    let host_key = encoded(&host.key);
 
     let devices = f.listed(&owner.token).await;
-    assert_eq!(devices.len(), 3);
+    assert_eq!(devices.len(), 4);
+    for (id, platform) in [
+        ("phone", "phone"),
+        ("web-browser", "web"),
+        ("host", "desktop"),
+    ] {
+        assert_eq!(named(&devices, id)["platform"], platform);
+    }
     assert_eq!(named(&devices, "phone")["approved"], false);
     assert_eq!(named(&devices, "phone")["publicKey"], encoded(&phone.key));
     // An approved Host stays listed while it is offline.
@@ -156,12 +166,17 @@ pub(super) async fn owner_reviews_renames_disables_and_removes(f: Fixture) {
     let reviewed = encoded(&phone.key);
     let other = encoded(&private(9));
     assert_eq!(
-        f.change(&owner, ["approve", "mobile", "phone", &other])
+        f.change(&owner, ["approve", "mobile", "phone", &reviewed])
+            .await,
+        refused(403, "desktop_approval_required")
+    );
+    assert_eq!(
+        f.change(&desktop, ["approve", "mobile", "phone", &other])
             .await,
         refused(409, "device_changed")
     );
     assert_eq!(
-        f.change(&owner, ["approve", "mobile", "phone", &reviewed])
+        f.change(&desktop, ["approve", "mobile", "phone", &reviewed])
             .await,
         ok()
     );
@@ -186,19 +201,26 @@ pub(super) async fn owner_reviews_renames_disables_and_removes(f: Fixture) {
     let devices = f.listed(&owner.token).await;
     assert_eq!(named(&devices, "host")["name"], "辦公室");
     assert_eq!(named(&devices, "host")["approved"], false);
+    // Connecting again does not undo turning a Host off.
+    assert_eq!(f.key(&host.token, public(&host.key), 1).await.status(), 200);
+    let devices = f.listed(&owner.token).await;
+    assert_eq!(named(&devices, "host")["approved"], false);
     assert_eq!(
-        f.change(&owner, ["approve", "runtime", "host", &encoded(&host.key)])
+        f.change(&desktop, ["approve", "runtime", "host", &host_key])
             .await,
         ok()
     );
 
+    // One source may send 32 requests in a row, then five a second.
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
     assert_eq!(
         f.change(&owner, ["remove", "runtime", "host", ""]).await,
         refused(400, "host_not_removable")
     );
     for action in ["disable", "remove"] {
         assert_eq!(
-            f.change(&owner, [action, "mobile", "browser", ""]).await,
+            f.change(&owner, [action, "mobile", "web-browser", ""])
+                .await,
             refused(409, "own_device")
         );
     }
@@ -207,7 +229,7 @@ pub(super) async fn owner_reviews_renames_disables_and_removes(f: Fixture) {
         ok()
     );
     assert_eq!(f.challenge(&phone.token).await.status(), 401);
-    assert_eq!(f.listed(&owner.token).await.len(), 2);
+    assert_eq!(f.listed(&owner.token).await.len(), 3);
     assert_eq!(
         f.change(&owner, ["rename", "mobile", "phone", "Ghost"])
             .await,
@@ -216,7 +238,7 @@ pub(super) async fn owner_reviews_renames_disables_and_removes(f: Fixture) {
 }
 
 pub(super) async fn changes_need_the_approved_key_and_not_just_a_session(f: Fixture) {
-    let owner = f.approved("browser", "mobile", Role::Mobile, 1).await;
+    let owner = f.approved("host", "runtime", Role::Runtime, 1).await;
     let intruder = f.device("intruder", "mobile", 4).await;
     let wanted = encoded(&intruder.key);
     let approve = ["approve", "mobile", "intruder", wanted.as_str()];
@@ -235,8 +257,8 @@ pub(super) async fn changes_need_the_approved_key_and_not_just_a_session(f: Fixt
     // Someone with the password who learned the approved device id signs in
     // under it, but does not hold that device's key.
     let stolen = Actor {
-        id: "browser",
-        token: f.session("browser", "mobile").await,
+        id: "host",
+        token: f.session("host", "runtime").await,
         key: private(4),
     };
     assert_eq!(
@@ -261,13 +283,26 @@ pub(super) async fn changes_need_the_approved_key_and_not_just_a_session(f: Fixt
     let body = f.signed(&owner, approve).await;
     assert_eq!(
         f.send(&intruder.token, body).await,
-        refused(403, "invalid_device_proof")
+        refused(403, "desktop_approval_required")
     );
 
-    let host = f.approved("host", "runtime", Role::Runtime, 2).await;
-    assert_eq!(f.challenge(&host.token).await.status(), 403);
+    // Neither does a second desktop, nor the known one with another key.
+    let second = f.device("second", "runtime", 4).await;
+    assert_eq!(f.challenge(&second.token).await.status(), 403);
     assert_eq!(
-        named(&f.listed(&owner.token).await, "intruder")["approved"],
+        f.key(&stolen.token, public(&stolen.key), 2).await.status(),
+        200
+    );
+    assert_eq!(f.challenge(&stolen.token).await.status(), 403);
+    // The operator can start over; the next desktop is then the first again.
+    assert!(f.store.forget_device_keys(f.account).await.unwrap());
+    assert_eq!(
+        f.key(&second.token, public(&second.key), 1).await.status(),
+        200
+    );
+    assert_eq!(f.challenge(&second.token).await.status(), 200);
+    assert_eq!(
+        named(&f.listed(&second.token).await, "intruder")["approved"],
         false
     );
 }

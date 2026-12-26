@@ -834,27 +834,52 @@ class ManagementPromptQueue {
   }
 }
 
+class _Conversations {
+  final caches = LinkedHashMap<String, ManagementSessionCache>();
+  final drafts = <String, String>{};
+  final attachments = <String, List<ManagementAttachment>>{};
+  final epochs = <String, int>{};
+  final scrolls = <String, double>{};
+  final historyOrigins = <String, String>{};
+  final prompts = <String, ManagementPendingPrompt>{};
+  final outgoing = <String, ManagementOutgoing>{};
+  final queues = <String, ManagementPromptQueue>{};
+  final readingBack = <String>{};
+  String roomDraft = '';
+}
+
 /// View-local data is retained while the panel is collapsed, but belongs
 /// to one Host connection. No selection is persisted back to the Host.
 class ManagementSessionMemory {
   ManagementSessionMemory({this.maxCachedSessions = 4})
-    : assert(maxCachedSessions > 0);
+    : assert(maxCachedSessions > 0),
+      _conversations = _Conversations();
+
+  /// For a second view. It shows something else, but what is known and written
+  /// in a conversation is the same in both.
+  ManagementSessionMemory.beside(ManagementSessionMemory other)
+    : maxCachedSessions = other.maxCachedSessions,
+      _conversations = other._conversations;
   final int maxCachedSessions;
-  final _caches = LinkedHashMap<String, ManagementSessionCache>();
-  final _drafts = <String, String>{};
-  final _attachments = <String, List<ManagementAttachment>>{};
-  final _epochs = <String, int>{};
-  final _scrolls = <String, double>{};
-  final _historyOrigins = <String, String>{};
-  final _prompts = <String, ManagementPendingPrompt>{};
-  final _outgoing = <String, ManagementOutgoing>{};
-  final _queues = <String, ManagementPromptQueue>{};
-  final _readingBack = <String>{};
+  final _Conversations _conversations;
+  LinkedHashMap<String, ManagementSessionCache> get _caches =>
+      _conversations.caches;
+  Map<String, String> get _drafts => _conversations.drafts;
+  Map<String, List<ManagementAttachment>> get _attachments =>
+      _conversations.attachments;
+  Map<String, int> get _epochs => _conversations.epochs;
+  Map<String, double> get _scrolls => _conversations.scrolls;
+  Map<String, String> get _historyOrigins => _conversations.historyOrigins;
+  Map<String, ManagementPendingPrompt> get _prompts => _conversations.prompts;
+  Map<String, ManagementOutgoing> get _outgoing => _conversations.outgoing;
+  Map<String, ManagementPromptQueue> get _queues => _conversations.queues;
+  Set<String> get _readingBack => _conversations.readingBack;
   String? selectedId;
 
   /// The group on screen instead of a chat. Empty for all groups.
   String? selectedRoom;
-  String roomDraft = '';
+  String get roomDraft => _conversations.roomDraft;
+  set roomDraft(String value) => _conversations.roomDraft = value;
   List<ManagementJson> sessionSummaries = const [];
   bool includeArchived = false;
   ManagementJson? pendingCreate;

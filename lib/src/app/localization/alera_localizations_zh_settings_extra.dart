@@ -588,4 +588,33 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
   'AI Assist Reading Diffs': 'AI Assist 閱讀 Diff',
   'Project Worktree Setup': '專案 Worktree 設定',
   'Link Mobile Device': '連結行動裝置',
+  'Browser': '瀏覽器',
+  'Phone': '手機',
+  'The first desktop of an account is approved on its own. Approve every other device here.':
+      '帳號的第一台桌面版會自動核准，其他裝置都在這裡核准。',
+  'Loading devices.': '正在載入裝置。',
+  'This Desktop Needs Approval': '這台桌面版需要核准',
+  'Approve it on a desktop that is already approved, or ask the administrator to reset the device approvals.':
+      '請在已核准的桌面版上核准，或請管理者重設裝置核准。',
+  'This desktop': '這台桌面版',
+  'Waiting for approval': '等待核准',
+  'Has not finished signing in': '尚未完成登入',
+  'Approve Device': '核准裝置',
+  'Approve it only if you just signed in there and it shows the same key fingerprint. It will be able to use every approved desktop of this account.':
+      '只有在您剛剛在該裝置登入，而且它顯示相同的金鑰指紋時才核准。核准後它可以使用此帳號所有已核准的桌面版。',
+  'Turn Off Access': '關閉存取',
+  'Its connections end within moments. You can approve it again later.':
+      '它的連線會在片刻內結束，之後可以再次核准。',
+  'Remove Device': '移除裝置',
+  'It is signed out. To use it again, sign in there and approve it as a new device.':
+      '它會被登出。若要再次使用，請在該裝置登入並當作新裝置核准。',
+  'Connect to the private server again.': '重新連線到私人伺服器。',
+  'The server administrator manages accounts. Manage your devices under Devices.':
+      '伺服器管理者管理帳號，您的裝置請在「裝置」中管理。',
+  'Stops remote access to this desktop. After signing in again, another approved desktop must approve it.':
+      '停止對這台桌面版的遠端存取。重新登入後，需要由另一台已核准的桌面版核准。',
+  'Devices': '裝置',
+  'Later': '稍後',
+  'Online': '在線',
+  'Approved': '已核准',
 };

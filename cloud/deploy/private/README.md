@@ -337,7 +337,7 @@ docker compose --env-file .env.private -f docker-compose.private.yml -f docker-c
 docker compose --env-file .env.private -f docker-compose.private.yml -f docker-compose.private.web.yml up -d --wait
 ```
 
-Rebuild the proxy image when you update an older installation, because the routes and headers are baked into it. Open the configured HTTPS address, sign in with a local account, and approve the browser with `device-policy ACCOUNT_UUID mobile DEVICE_ID relay` as described below. An approved browser can then approve further devices itself.
+Rebuild the proxy image when you update an older installation, because the routes and headers are baked into it. Open the configured HTTPS address, sign in with a local account, and approve the browser in the Alera desktop app of the same account, as described below.
 
 To update the app, copy a new build over `private-web/` and reload the page. Browsers revalidate every file, so no cache needs clearing. Remove the overlay and recreate the proxy to turn the browser client off.
 
@@ -346,6 +346,12 @@ With Option A the existing proxy must forward every path, not only `/v1`, must n
 After changing a Caddy file or a server route, run `node web_app/tool/check_gateway.mjs <caddy>` from the repository root. It needs only Node and a Caddy binary, and checks all three configurations, that every API route is forwarded, and the page headers.
 
 ## Account / device approval
+
+The account owner approves devices in the desktop app, under Settings / Account / Devices. The first desktop that registers its key for an account is approved automatically, as long as the account has no other approved device and no other desktop with a key. After that, every new desktop, browser and phone waits until an approved desktop approves it. A desktop that was turned off, or that has a new key, is never approved automatically. Browsers can list, rename, turn off and remove devices, but not approve them.
+
+Whoever signs in first with an account password therefore owns the first desktop. Sign in on your own desktop right after creating an account.
+
+Signing out of a desktop changes its key, so it needs approval from another approved desktop afterwards. When there is none, use Reset Device Approvals in Web Admin: it forgets the keys and approvals of every device of the account, and the next desktop that connects is the first one again. The command line below stays available for the operator and is the only way to set an MCP policy.
 
 The following examples use Option A; include the HTTPS override consistently
 for Option B. All administration is local Docker CLI. Use the actual immutable
@@ -361,10 +367,11 @@ docker compose --env-file .env.private -f docker-compose.private.yml exec cloud 
 
 1. Desktop Settings / Account / Private Cloud: enter the HTTPS domain,
    restart the Runtime Host, explicitly enable, then sign in.
-2. Verify and approve the Runtime's key fingerprint; reconnect it.
+2. The first Runtime of the account connects without a review. Approve
+   another one from the first, after comparing the key fingerprint.
 3. Mobile Accounts / Cloud Server: set the same HTTPS origin and restart
-   the app. Sign in or redeem the direct-pairing enrollment. Verify and
-   approve the phone's registered key, then refresh discovery.
+   the app. Sign in or redeem the direct-pairing enrollment. Approve the
+   phone in the desktop app, then refresh discovery.
 4. Confirm actual encrypted mobile connection, disconnection and renewal.
    The previous loopback integration runner exercises those paths but not
    this Docker or real OAuth environment.
@@ -386,8 +393,8 @@ mount administration routes on the public Relay listener. It is not started by
 `private serve`. Use the same binary, database, and diagnostic configuration as
 the Relay service. Start the two processes under trusted operator supervision.
 
-Web Admin includes live status, account/device management, reviewed Relay/MCP
-policy changes, history and alerts, database preflight, backup/restore controls,
+Web Admin includes live status, account management, turning off and revoking
+devices, resetting an account's device approvals, history and alerts, database preflight, backup/restore controls,
 server settings, and an operation audit trail. Status/history refresh every ten
 seconds while visible. Local account creation and password reset use the same
 private password service as the CLI. Reset revokes existing login families in
@@ -913,9 +920,8 @@ are random, stored only as hashes in memory, expire after 30 minutes, and use
 HttpOnly / SameSite=Strict cookies (Secure and __Host- prefix for HTTPS).
 Login attempts are globally bounded. The server checks the exact Host, custom
 API header and mutation Origin, limits bodies and connections, and uses strict
-content-security and no-store headers. Device changes preserve the existing
-atomic reviewed-key/previous-policy check; full MCP needs explicit confirmation,
-and phones cannot acquire MCP permissions. No arbitrary shell, environment,
+content-security and no-store headers. Web Admin can turn a device off, but
+cannot approve one or grant MCP permissions. No arbitrary shell, environment,
 filesystem or database management endpoint is exposed. The PWA requires network
 access; offline displays only a generic disconnected page, with no cached admin
 data, session tokens or queued writes. Use browser Add to Home Screen on iOS or

@@ -601,4 +601,32 @@ const Map<String, String> _japaneseSettingsExtra = <String, String>{
   'AI Assist Reading Diffs': 'AI Assist のリーディング Diff',
   'Project Worktree Setup': 'プロジェクトの Worktree セットアップ',
   'Link Mobile Device': 'モバイルデバイスを関連付け',
+  'Browser': 'ブラウザー',
+  'Phone': 'スマートフォン',
+  'The first desktop of an account is approved on its own. Approve every other device here.':
+      'アカウントの最初のデスクトップは自動で承認されます。その他のデバイスはここで承認します。',
+  'Loading devices.': 'デバイスを読み込んでいます。',
+  'This Desktop Needs Approval': 'このデスクトップは承認が必要です',
+  'Approve it on a desktop that is already approved, or ask the administrator to reset the device approvals.':
+      '承認済みのデスクトップで承認するか、管理者にデバイス承認のリセットを依頼してください。',
+  'This desktop': 'このデスクトップ',
+  'Waiting for approval': '承認待ち',
+  'Has not finished signing in': 'サインインが完了していません',
+  'Approve Device': 'デバイスを承認',
+  'Approve it only if you just signed in there and it shows the same key fingerprint. It will be able to use every approved desktop of this account.': 'そのデバイスでサインインした直後で、同じ鍵フィンガープリントが表示されている場合にのみ承認してください。承認すると、このアカウントの承認済みデスクトップをすべて使用できます。',
+  'Turn Off Access': 'アクセスをオフ',
+  'Its connections end within moments. You can approve it again later.':
+      '接続はまもなく終了します。後で再度承認できます。',
+  'Remove Device': 'デバイスを削除',
+  'It is signed out. To use it again, sign in there and approve it as a new device.':
+      'サインアウトされます。再び使用するには、そのデバイスでサインインし、新しいデバイスとして承認してください。',
+  'Connect to the private server again.': 'プライベートサーバーに再接続します。',
+  'The server administrator manages accounts. Manage your devices under Devices.':
+      'アカウントはサーバー管理者が管理します。デバイスは「デバイス」で管理してください。',
+  'Stops remote access to this desktop. After signing in again, another approved desktop must approve it.':
+      'このデスクトップへのリモートアクセスを停止します。再度サインインした後は、別の承認済みデスクトップでの承認が必要です。',
+  'Devices': 'デバイス',
+  'Later': '後で',
+  'Online': 'オンライン',
+  'Approved': '承認済み',
 };

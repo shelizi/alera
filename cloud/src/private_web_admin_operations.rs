@@ -359,6 +359,7 @@ pub(super) async fn audit_request(
         Some("/api/accounts/{account}/revoke") => "account_revoke",
         Some("/api/accounts/{account}/policy") => "device_policy",
         Some("/api/accounts/{account}/device-revoke") => "device_revoke",
+        Some("/api/accounts/{account}/devices") => "device_reset",
         Some("/api/settings") => "settings_save",
         Some("/api/backups/action") => "backup_action",
         Some("/api/database/preflight") => "database_preflight",

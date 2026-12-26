@@ -73,6 +73,7 @@ pub(crate) struct DeviceRecord {
 #[serde(rename_all = "camelCase")]
 struct DeviceSummary {
     kind: String,
+    platform: &'static str,
     id: String,
     name: String,
     public_key: Option<String>,
@@ -83,6 +84,18 @@ struct DeviceSummary {
 #[derive(Serialize)]
 pub(crate) struct DeviceList {
     devices: Vec<DeviceSummary>,
+}
+
+/// What a device calls itself, for display only: browsers and phones share one
+/// kind and the same rights. Browsers from before the `web-` ids go by name.
+pub(crate) fn device_platform(kind: &str, id: &str, name: &str) -> &'static str {
+    if kind == ClientKind::Runtime.as_str() {
+        "desktop"
+    } else if id.starts_with("web-") || name == "Alera Web" {
+        "web"
+    } else {
+        "phone"
+    }
 }
 
 /// A change whose proof was verified against `actor_key`. The adapter must
@@ -125,12 +138,13 @@ fn invalid_proof() -> ApiError {
 fn invalid_change() -> ApiError {
     ApiError::bad_request("invalid_device_change", "The device change is invalid.")
 }
-fn require_mobile(auth: &AuthContext) -> Result<(), ApiError> {
-    auth.require_scope("runtime:discover")?;
-    if auth.client_kind != ClientKind::Mobile {
+/// Devices are approved at a desktop. A browser may list, rename and turn off
+/// devices, so a stolen browser session cannot let another device in.
+fn require_approver(auth: &AuthContext, action: DeviceAction) -> Result<(), ApiError> {
+    if action == DeviceAction::Approve && auth.client_kind != ClientKind::Runtime {
         return Err(ApiError::forbidden(
-            "mobile_client_required",
-            "Device management is available only to mobile and web clients.",
+            "desktop_approval_required",
+            "Approve this device in the Alera desktop app.",
         ));
     }
     Ok(())
@@ -301,7 +315,7 @@ pub(crate) struct DeviceService<'a, R> {
 }
 impl<R: DeviceRepository> DeviceService<'_, R> {
     pub(crate) async fn list(&self, auth: &AuthContext) -> Result<DeviceList, ApiError> {
-        require_mobile(auth)?;
+        auth.require_scope("relay:identity")?;
         let records = self.repository.list(auth).await?;
         let online = self.relay.online_runtimes(auth.account_id);
         let devices = records
@@ -313,6 +327,7 @@ impl<R: DeviceRepository> DeviceService<'_, R> {
                         .ok_or_else(|| ApiError::internal(anyhow::anyhow!("invalid timestamp")))?,
                     public_key: r.public_key.map(|key| URL_SAFE_NO_PAD.encode(key)),
                     approved: r.relay_enabled,
+                    platform: device_platform(&r.kind, &r.id, &r.name),
                     kind: r.kind,
                     id: r.id,
                     name: r.name,
@@ -325,7 +340,7 @@ impl<R: DeviceRepository> DeviceService<'_, R> {
         self.repository.approved_key(auth).await.map(drop)
     }
     pub(crate) async fn challenge(&self, auth: &AuthContext) -> Result<DeviceChallenge, ApiError> {
-        require_mobile(auth)?;
+        auth.require_scope("relay:identity")?;
         self.repository.approved_key(auth).await?;
         self.challenges.issue(auth)
     }
@@ -334,7 +349,8 @@ impl<R: DeviceRepository> DeviceService<'_, R> {
         auth: &AuthContext,
         request: ChangeDeviceRequest,
     ) -> Result<(), ApiError> {
-        require_mobile(auth)?;
+        auth.require_scope("relay:identity")?;
+        require_approver(auth, request.action)?;
         let challenge = self.challenges.take(auth, request.challenge_id)?;
         let actor_key = self.repository.approved_key(auth).await?;
         verify(auth, &challenge, &actor_key, &request)?;

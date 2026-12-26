@@ -1,22 +1,12 @@
-//! Agent and model of the lead: the pill below the group chat, and the two
-//! choices in its settings.
-use super::{agent_picker::agent_icon, model_menu_parts::*, *};
+//! Agent and model of the lead: the pill below the group chat.
+use super::{model_menu_parts::*, *};
 use alera_gpui_desktop::{management_bot_chats::agent_choices, management_rooms::RoomLead};
-use gpui_kit::component::{button::Button, popover::Popover};
 
 pub(super) const NOT_CHANGED: &str =
     "The lead could not be changed. Wait until it has answered, then try again.";
 const MODEL_NOT_CHANGED: &str =
     "The model could not be changed. Wait until the lead has answered, then try again.";
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
-
-/// Only one of them is open.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum LeadMenu {
-    Pill,
-    FormAgent,
-    FormModel,
-}
 
 /// What an Agent offers to the lead, as far as the Host knows.
 #[derive(Default)]
@@ -77,34 +67,26 @@ impl LeadOptions {
     }
 }
 
-/// The Agent and its models as buttons that fill the form.
-struct FormChoice {
-    menu: LeadMenu,
-    icon: Option<gpui::AnyElement>,
-    label: String,
-    enabled: bool,
-}
-
 impl NativeManagementPanel {
     pub(super) fn known_lead(&self) -> Option<&RoomLead> {
         self.rooms.state.as_ref()?.lead.as_ref()
     }
 
-    /// An older Host only switches the Agent. Without a lead there is nothing
-    /// to tell it apart, except that it answers.
-    fn lead_chooses_model(&self) -> bool {
-        let options = &self.rooms.lead_options;
-        self.known_lead().map_or_else(
-            || options.answered && !options.failed,
-            |lead| lead.chooses_model,
-        )
+    /// The lead that gets messages. An archived one comes back when its Agent is
+    /// chosen.
+    fn active_lead(&self) -> Option<&RoomLead> {
+        self.known_lead().filter(|lead| !lead.archived)
     }
 
-    pub(super) fn set_lead_menu(&mut self, menu: LeadMenu, open: bool, cx: &mut Context<Self>) {
+    /// An older Host only switches the Agent.
+    fn lead_chooses_model(&self) -> bool {
+        self.active_lead().is_some_and(|lead| lead.chooses_model)
+    }
+
+    pub(super) fn set_lead_menu(&mut self, open: bool, cx: &mut Context<Self>) {
         if !open {
-            if self.rooms.lead_menu == Some(menu) {
-                self.rooms.lead_menu = None;
-                self.rooms.focus = menu == LeadMenu::Pill;
+            if std::mem::take(&mut self.rooms.lead_menu) {
+                self.rooms.focus = true;
                 cx.notify();
             }
             return;
@@ -112,13 +94,11 @@ impl NativeManagementPanel {
         if self.rooms.busy {
             return;
         }
-        self.rooms.lead_menu = Some(menu);
+        self.rooms.lead_menu = true;
         self.model_search
             .update(cx, |input, cx| input.set_query("", cx));
-        if menu == LeadMenu::Pill {
-            self.load_lead_agents(cx);
-            self.load_current_lead_options(cx);
-        }
+        self.load_lead_agents(cx);
+        self.load_lead_options(cx);
         cx.notify();
     }
 
@@ -142,17 +122,13 @@ impl NativeManagementPanel {
         .detach();
     }
 
-    pub(super) fn load_current_lead_options(&mut self, cx: &mut Context<Self>) {
-        let provider = self.known_lead().and_then(|lead| lead.provider.clone());
-        self.load_lead_options(provider, cx);
-    }
-
-    /// Asks what an Agent offers. That of the lead is started when nobody
-    /// knows it yet.
-    pub(super) fn load_lead_options(&mut self, provider: Option<String>, cx: &mut Context<Self>) {
-        if self.known_lead().is_some_and(|lead| !lead.chooses_model) {
+    /// Asks what the Agent of the lead offers. It is started when nobody knows
+    /// it yet.
+    pub(super) fn load_lead_options(&mut self, cx: &mut Context<Self>) {
+        if !self.lead_chooses_model() {
             return;
         }
+        let provider = self.known_lead().and_then(|lead| lead.provider.clone());
         let known = std::mem::take(&mut self.rooms.lead_options);
         self.rooms.lead_options = LeadOptions {
             turn: known.turn.wrapping_add(1),
@@ -187,7 +163,7 @@ impl NativeManagementPanel {
             if !wait.is_zero() {
                 cx.background_executor().timer(wait).await;
                 let wanted = owner.update(cx, |panel, _| {
-                    panel.rooms.lead_options.turn == turn && panel.follows_lead_options()
+                    panel.rooms.lead_options.turn == turn && panel.rooms.lead_menu
                 });
                 if !wanted.unwrap_or(false) {
                     return;
@@ -205,15 +181,11 @@ impl NativeManagementPanel {
         .detach();
     }
 
-    /// Nobody looks at the options of a closed menu.
-    fn follows_lead_options(&self) -> bool {
-        self.rooms.lead_menu.is_some() || self.rooms.lead_form.is_some()
-    }
-
     fn take_lead_options(&mut self, answer: Option<&Value>, cx: &mut Context<Self>) {
         let next = self.rooms.lead_options.take(answer);
         cx.notify();
-        if next == Next::Done || !self.follows_lead_options() {
+        // Nobody looks at the options of a closed menu.
+        if next == Next::Done || !self.rooms.lead_menu {
             return;
         }
         let wait = if next == Next::Start {
@@ -233,29 +205,27 @@ impl NativeManagementPanel {
 
     /// Another client may have changed who leads while the menu is open.
     pub(super) fn follow_lead(&mut self, cx: &mut Context<Self>) {
-        if self.rooms.lead_menu != Some(LeadMenu::Pill) {
+        if !self.rooms.lead_menu {
             return;
         }
-        if !self.lead_answers() {
-            self.rooms.lead_menu = None;
+        if !self.can_set_lead() || !self.goes_to_lead() {
+            self.rooms.lead_menu = false;
             return;
         }
         let provider = self.known_lead().and_then(|lead| lead.provider.as_ref());
         if self.rooms.lead_options.provider.as_ref() != provider {
-            self.load_current_lead_options(cx);
+            self.load_lead_options(cx);
         }
     }
 
+    /// Also sets up a lead that is missing, or brings an archived one back.
     pub(super) fn switch_lead_agent(&mut self, provider: String, cx: &mut Context<Self>) {
-        let Some(lead) = self.known_lead() else {
-            return;
-        };
-        if self.rooms.busy || lead.provider.as_ref() == Some(&provider) {
+        let own = self.active_lead().and_then(|lead| lead.provider.as_ref());
+        if self.rooms.busy || own == Some(&provider) {
             return;
         }
-        let request = json!({"name":lead.name,"instructions":lead.instructions,
-            "provider":provider,"asksFirst":lead.asks_first});
-        self.set_lead_menu(LeadMenu::Pill, false, cx);
+        let request = self.lead_with(&provider);
+        self.set_lead_menu(false, cx);
         self.change_room(
             "saveRoomLead",
             request,
@@ -273,7 +243,7 @@ impl NativeManagementPanel {
         if self.rooms.busy {
             return;
         }
-        self.set_lead_menu(LeadMenu::Pill, false, cx);
+        self.set_lead_menu(false, cx);
         self.change_room(
             "setRoomLeadOption",
             json!({"configId":id,"value":value}),
@@ -309,57 +279,65 @@ impl NativeManagementPanel {
             "Loading models…"
         } else if options.failed {
             "The models could not be loaded. Try again."
-        } else if !options.current {
-            "The models of this Agent load after you save."
         } else {
             "Model: no options reported"
         };
         let again = options.failed && !options.loading;
         let row = div().flex().flex_wrap().items_center().gap_2();
         Some(row.child(menu_caption(self.t(text))).when(again, |row| {
-            let provider = options.provider.clone();
             row.child(
                 action("management-lead-models-retry", self.t("Retry"), true)
                     .xsmall()
-                    .on_click(cx.listener(move |panel, _, _, cx| {
-                        panel.load_lead_options(provider.clone(), cx)
-                    })),
+                    .on_click(cx.listener(|panel, _, _, cx| panel.load_lead_options(cx))),
             )
         }))
     }
 
+    /// Always there while the lead gets the message, also before one exists.
     pub(super) fn lead_pill(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let lead = self.known_lead().filter(|_| self.lead_answers())?;
-        let provider = lead.provider.as_deref().unwrap_or_default();
+        // The Host has not said yet whether it knows leads.
+        let unknown = !self.rooms.loaded && self.rooms.state.is_none();
+        if !unknown && !self.can_set_lead() || !self.goes_to_lead() {
+            return None;
+        }
+        let lead = self.known_lead();
+        let provider = lead.and_then(|lead| lead.provider.as_deref());
+        let provider = provider.unwrap_or_default();
         let agent = if provider.is_empty() {
             self.t("Agent")
         } else {
             provider_label(provider).to_owned()
         };
-        let open = self.rooms.lead_menu == Some(LeadMenu::Pill);
-        let model = lead.model_name.clone().filter(|_| lead.chooses_model);
+        let open = self.rooms.lead_menu;
+        let own = self.active_lead().filter(|lead| lead.chooses_model);
         let pill = ModelPill {
             prefix: "management-lead",
             provider,
-            label: model.unwrap_or(agent),
-            effort: lead.effort_name.clone().filter(|_| lead.chooses_model),
+            label: own
+                .and_then(|lead| lead.model_name.clone())
+                .unwrap_or(agent),
+            effort: own.and_then(|lead| lead.effort_name.clone()),
             open,
-            disabled: self.rooms.busy,
+            disabled: self.rooms.busy || unknown,
         };
-        let menu = open.then(|| self.lead_menu(lead, provider, cx));
-        let on_open = cx.listener(|panel, open: &bool, _, cx| {
-            panel.set_lead_menu(LeadMenu::Pill, *open, cx);
-        });
+        let menu = open.then(|| self.lead_menu(cx));
+        let on_open = cx.listener(|panel, open: &bool, _, cx| panel.set_lead_menu(*open, cx));
         let pill = self.pill_with_menu(pill, menu, on_open);
         Some(div().min_w_0().flex().justify_end().child(pill))
     }
 
-    fn lead_menu(&self, lead: &RoomLead, provider: &str, cx: &mut Context<Self>) -> gpui::Div {
+    fn lead_menu(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let lead = self.active_lead();
+        let provider = lead.and_then(|lead| lead.provider.as_deref());
         let agents = self.agent_buttons(
             AgentButtons {
                 prefix: "management-lead",
-                known: self.rooms.lead_agents.as_deref(),
-                current: provider,
+                // Without a lead there is no current one to show meanwhile.
+                known: match (&self.rooms.lead_agents, provider) {
+                    (None, None) => Some(&[]),
+                    (agents, _) => agents.as_deref(),
+                },
+                current: provider.unwrap_or_default(),
                 enabled: !self.rooms.busy,
                 hint: None,
                 choose: Rc::new(|panel, provider, cx| panel.switch_lead_agent(provider, cx)),
@@ -367,7 +345,7 @@ impl NativeManagementPanel {
             cx,
         );
         let options = &self.rooms.lead_options;
-        let own = lead.chooses_model && options.provider == lead.provider;
+        let own = lead.is_some_and(|lead| lead.chooses_model && options.provider == lead.provider);
         let source = ConfigChoices {
             prefix: "management-lead",
             options: if own { &options.options } else { &[] },
@@ -376,135 +354,6 @@ impl NativeManagementPanel {
         };
         let no_model = self.no_lead_models(cx);
         self.config_menu_view(&source, agents, no_model, cx)
-    }
-
-    fn form_choice(
-        &self,
-        choice: FormChoice,
-        menu: impl FnOnce(&Self, &mut Context<Self>) -> gpui::Div,
-        cx: &mut Context<Self>,
-    ) -> Popover {
-        let which = choice.menu;
-        let open = self.rooms.lead_menu == Some(which);
-        let id = if which == LeadMenu::FormAgent {
-            "management-lead-form-agent"
-        } else {
-            "management-lead-form-model"
-        };
-        let trigger = Button::new(id)
-            .outline()
-            .w_full()
-            .h(px(32.))
-            .px_2()
-            .selected(open)
-            .disabled(!choice.enabled)
-            .child(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .text_sm()
-                    .children(choice.icon)
-                    .child(div().flex_1().min_w_0().truncate().child(choice.label))
-                    .child(icon(UiIcon::ChevronDown, 14., MUTED).flex_shrink_0()),
-            );
-        let enabled = choice.enabled;
-        Popover::new(gpui::SharedString::from(format!("{id}-popover")))
-            .open(open)
-            .trigger(trigger)
-            .trigger_style(gpui::StyleRefinement::default().w_full())
-            .w(px(320.))
-            .p_1()
-            .on_open_change(cx.listener(move |panel, open: &bool, _, cx| {
-                // The button is only drawn as disabled.
-                if enabled || !*open {
-                    panel.set_lead_menu(which, *open, cx);
-                }
-            }))
-            .children(open.then(|| menu(self, cx)))
-    }
-
-    pub(super) fn lead_agent_choice(&self, cx: &mut Context<Self>) -> Option<Popover> {
-        let form = self.rooms.lead_form.as_ref()?;
-        let chosen = form.provider.as_deref();
-        let choice = FormChoice {
-            menu: LeadMenu::FormAgent,
-            icon: chosen.map(|id| agent_icon(id, true)),
-            label: chosen.map_or_else(|| self.t("Agent"), |id| provider_label(id).to_owned()),
-            enabled: !self.rooms.busy,
-        };
-        Some(self.form_choice(choice, |panel, cx| panel.lead_agent_list(cx), cx))
-    }
-
-    /// The model of the chosen Agent, and why there may be none to choose.
-    pub(super) fn lead_model_choice(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let form = self.rooms.lead_form.as_ref()?;
-        let provider = form.provider.as_ref()?;
-        if !self.lead_chooses_model() {
-            return None;
-        }
-        let options = &self.rooms.lead_options;
-        let model = options
-            .model()
-            .filter(|_| options.provider.as_ref() == Some(provider))
-            .map(|model| {
-                let mut model = model.clone();
-                if let Some(chosen) = &form.model {
-                    model["currentValue"] = json!(chosen);
-                }
-                model
-            });
-        let last = self.known_lead().and_then(|lead| lead.models.get(provider));
-        let label = model
-            .as_ref()
-            .map(current_name)
-            .filter(|name| !name.is_empty())
-            .or_else(|| last.cloned())
-            .unwrap_or_else(|| self.t("Agent Default"));
-        let choice = FormChoice {
-            menu: LeadMenu::FormModel,
-            icon: None,
-            label,
-            enabled: !self.rooms.busy && model.is_some(),
-        };
-        let list = |panel: &Self, cx: &mut Context<Self>| {
-            let source = ConfigChoices {
-                prefix: "management-lead-form",
-                options: &[],
-                enabled: !panel.rooms.busy,
-                choose: Rc::new(|panel, _, value, cx| {
-                    if let Some(form) = panel.rooms.lead_form.as_mut() {
-                        form.model = Some(value);
-                    }
-                    panel.set_lead_menu(LeadMenu::FormModel, false, cx);
-                }),
-            };
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .children(model.as_ref().map(|model| {
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .when(is_searchable(model), |list| {
-                            list.child(panel.model_search.clone())
-                        })
-                        .child(panel.model_list(&source, model, cx))
-                }))
-        };
-        let button = self.form_choice(choice, list, cx);
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(button)
-                .children(self.no_lead_models(cx)),
-        )
     }
 }
 

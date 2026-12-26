@@ -1,4 +1,6 @@
 mod configuration;
+mod devices;
+pub(crate) use devices::DeviceChange;
 
 use std::path::PathBuf;
 use std::sync::Arc;

@@ -85,6 +85,8 @@ impl ServerActor {
             lead["effortName"] = json!(known_options::chosen_name(&options, |option| {
                 option.category == "thought_level"
             }));
+            let live = self.management_agent.named_status(&chat);
+            lead["phase"] = json!(live.and_then(|live| live["phase"].as_str().map(str::to_owned)));
             lead["chatId"] = json!(chat);
             lead["provider"] = json!(provider);
             lead["models"] = json!(models);
@@ -177,6 +179,7 @@ impl ServerActor {
                 .await
                 .map_err(stored)?;
         }
+        self.rooms.lead.forget_failures();
         // Its models are known only after it ran once.
         if self
             .lead_choices(&chat, request.provider, true)

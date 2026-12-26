@@ -415,6 +415,7 @@ void main() {
       ..events.addAll([
         {'kind': 'userPrompt', 'text': 'one'},
         {'kind': 'userPrompt', 'text': 'two'},
+        {'kind': 'userPrompt', 'text': 'two'},
       ]);
     await tester.pumpWidget(chat(host));
     await wait(tester);
@@ -435,7 +436,24 @@ void main() {
     await tester.enterText(input, 'typing');
     await tester.pump();
     await press(LogicalKeyboardKey.arrowUp);
-    expect(draft(tester), isNot('two'));
+    expect(draft(tester), 'typing');
+
+    // From the very start of a draft, which comes back afterwards.
+    tester.widget<TextField>(input).controller!.selection =
+        const TextSelection.collapsed(offset: 0);
+    await press(LogicalKeyboardKey.arrowUp);
+    expect(draft(tester), 'two');
+    await press(LogicalKeyboardKey.arrowDown);
+    expect(draft(tester), 'typing');
+    await press(LogicalKeyboardKey.arrowDown);
+    expect(draft(tester), 'typing');
+    // An edited text is a new draft.
+    await tester.enterText(input, '');
+    await press(LogicalKeyboardKey.arrowUp);
+    await tester.enterText(input, 'two and more');
+    await tester.pump();
+    await press(LogicalKeyboardKey.arrowUp);
+    expect(draft(tester), 'two and more');
     await close(tester);
   });
 

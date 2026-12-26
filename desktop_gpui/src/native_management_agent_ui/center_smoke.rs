@@ -136,6 +136,24 @@ fn native_bot_page_hidden_window() {
                             "dock shows a chat that is open in a tab",
                         );
                         window.draw(cx).clear(cx);
+
+                        // The page of the group chat hands it over too, but stays.
+                        *asked.borrow_mut() = None;
+                        dock.update(cx, |hub, cx| {
+                            hub.hub = true;
+                            hub.open = true;
+                            hub.select(Some(CHAT.into()), cx);
+                        });
+                        let hub = dock.read(cx);
+                        check(hub.open, "the page of the group chat closed itself");
+                        check(hub.hub_chat() == Some(OTHER), "the page lost its chat");
+                        window.draw(cx).clear(cx);
+                        dock.update(cx, |hub, cx| hub.open_room(Some(String::new()), cx));
+                        check(
+                            dock.read(cx).hub_chat().is_none(),
+                            "the group chat counts as a conversation",
+                        );
+                        window.draw(cx).clear(cx);
                         (failures, asked)
                     })
                     .expect("check hidden Bot page");

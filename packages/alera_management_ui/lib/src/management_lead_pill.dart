@@ -6,6 +6,7 @@ import 'management_agent_options.dart';
 import 'management_agent_picker.dart';
 import 'management_bot_labels.dart';
 import 'management_lead_models.dart';
+import 'management_lead_settings.dart';
 import 'management_localizations.dart';
 import 'management_rooms_controller.dart';
 
@@ -29,9 +30,8 @@ class ManagementLeadPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lead = rooms.lead;
-    if (lead == null) return const SizedBox.shrink();
     final next = rooms.leadGoesTo;
-    final provider = next ?? lead.provider;
+    final provider = next ?? lead?.provider;
     final agent = provider == null
         ? managementText(context, 'Agent')
         : managementBotProviderName(provider);
@@ -39,8 +39,8 @@ class ManagementLeadPill extends StatelessWidget {
       key: const Key('management-lead-pill'),
       agent: agent,
       icon: provider == null ? null : agentIcon?.call(provider, 12),
-      model: next == null ? lead.modelName : null,
-      effort: next == null ? lead.effortName : null,
+      model: next == null ? lead?.modelName : null,
+      effort: next == null ? lead?.effortName : null,
       tooltip: managementText(context, 'Agent: {agent}', {'agent': agent}),
       touch: touch,
       onPressed: !enabled || next != null
@@ -102,7 +102,12 @@ class _LeadPickerState extends State<_LeadPicker> {
   /// Another app may change the Agent while this is open.
   void _follow() {
     final lead = widget.rooms.lead;
-    if (lead == null || !lead.choosesModel || lead.provider == _shown) return;
+    if (lead == null ||
+        lead.archived ||
+        !lead.choosesModel ||
+        lead.provider == _shown) {
+      return;
+    }
     _shown = lead.provider;
     unawaited(_models.show());
   }
@@ -120,7 +125,9 @@ class _LeadPickerState extends State<_LeadPicker> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([widget.rooms, _models]),
     builder: (context, _) {
-      final lead = widget.rooms.lead;
+      // An archived one comes back with any Agent, also its own.
+      final known = widget.rooms.lead;
+      final lead = known?.archived ?? true ? null : known;
       return ManagementAgentPicker(
         agents: _agents,
         agent: lead?.provider,
@@ -133,18 +140,19 @@ class _LeadPickerState extends State<_LeadPicker> {
         options: _models.options,
         unavailable: managementText(
           context,
-          lead?.choosesModel ?? false
+          lead == null
+              ? 'Choose an Agent for the lead.'
+              : lead.choosesModel
               ? _models.problem
               : 'Model: no options reported',
         ),
         touch: widget.touch,
-        onAgent: lead == null
-            ? null
-            : (agent) {
-                if (agent == lead.provider) return;
-                Navigator.pop(context);
-                unawaited(widget.rooms.switchLead(agent));
-              },
+        onAgent: (agent) {
+          if (agent == lead?.provider) return;
+          final defaults = managementLeadDefaults(context);
+          Navigator.pop(context);
+          unawaited(widget.rooms.switchLead(agent, defaults));
+        },
         onOption: lead == null || _models.choosing ? null : _choose,
       );
     },

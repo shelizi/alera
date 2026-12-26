@@ -34,6 +34,9 @@ impl CloudRequestError {
     pub(crate) fn is_permanent_authorization_failure(&self) -> bool {
         self.status == StatusCode::UNAUTHORIZED || self.status == StatusCode::FORBIDDEN
     }
+    pub(crate) fn is_unapproved_device(&self) -> bool {
+        self.status == StatusCode::FORBIDDEN && self.code.as_deref() == Some("relay_disabled")
+    }
     pub(crate) fn is_relay_key_rotation_conflict(&self) -> bool {
         self.status == StatusCode::CONFLICT
             && self.code.as_deref() == Some("relay_key_rotation_conflict")
@@ -436,7 +439,7 @@ impl CloudAccountClient {
             .with_context(|| format!("invalid response from {path}"))
     }
 
-    async fn empty(
+    pub(super) async fn empty(
         &self,
         method: Method,
         path: &str,

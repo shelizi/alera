@@ -185,47 +185,14 @@ function historyChart(title, unit, samples, lines, fixedMax) {
 }
 function deviceCard(row, accountId, disabled) {
   const card = panel(row.name || row.id);
-  card.append(details([['裝置 ID',row.id],['類型',row.kind],['連線觀測',row.online===true?'已連線':row.online===false?'未連線':'未取得'],['有效登入工作階段',row.activeLoginFamilies],['Relay',row.relayEnabled],['MCP',row.mcpAccess],['金鑰版本',row.keyVersion],['撤銷',row.revokedAt != null]]));
+  card.append(details([['裝置 ID',row.id],['類型',{desktop:'電腦版',web:'網頁版',phone:'手機版'}[row.platform]||row.kind],['連線觀測',row.online===true?'已連線':row.online===false?'未連線':'未取得'],['有效登入工作階段',row.activeLoginFamilies],['Relay',row.relayEnabled],['MCP',row.mcpAccess],['金鑰版本',row.keyVersion],['撤銷',row.revokedAt != null]]));
   card.append(el('p','SHA-256: ' + display(row.keyFingerprintSha256),'fingerprint'));
   if (disabled || row.revokedAt != null) return card;
   card.append(actionForm('撤銷裝置（不可逆）','REVOKE DEVICE','accounts/'+encodeURIComponent(accountId)+'/device-revoke','已撤銷裝置及其授權。',()=>()=>({kind:row.kind,deviceId:row.id})));
-  if (!row.keyFingerprintSha256 || row.keyVersion == null) return card;
-  const form = el('form',undefined,'device-form');
-  const select = el('select');
-  select.setAttribute('aria-label','裝置權限');
-  const choices = [['off','停用'],['relay','僅 Relay'],['read','Relay + MCP 唯讀'],['full','Relay + MCP 完整']];
-  for (const [value,label] of choices.filter(x => row.kind !== 'mobile' || ['off','relay'].includes(x[0]))) {
-    const opt = el('option',label); opt.value = value; select.append(opt);
-  }
-  select.value = row.relayEnabled ? (row.mcpAccess === 'off' ? 'relay' : row.mcpAccess) : 'off';
-  const confirm = el('input'); confirm.required = true; confirm.autocomplete = 'off';
-  confirm.setAttribute('aria-label','輸入確認文字');
-  const help = el('p',undefined,'confirm');
-  const phrase = () => select.value === 'full' ? 'APPROVE FULL' : 'APPLY';
-  function change() { help.textContent = '確認金鑰與權限後，輸入 ' + phrase(); confirm.value = ''; }
-  select.addEventListener('change',change); change();
-  const submit = el('button','套用權限'); submit.type = 'submit';
-  form.append(select,help,confirm,submit);
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
-    if (confirm.value !== phrase()) { note('確認文字不正確。',true); return; }
-    submit.disabled = true;
-    const current = generation;
-    try {
-      await api('accounts/' + encodeURIComponent(accountId) + '/policy', {
-        kind:row.kind,deviceId:row.id,keyFingerprintSha256:row.keyFingerprintSha256,
-        keyVersion:row.keyVersion,relayEnabled:row.relayEnabled,mcpAccess:row.mcpAccess,
-        policy:select.value,confirmation:confirm.value,
-      });
-      if (current === generation) { await loadPage(); note('裝置權限已更新。'); }
-    } catch (error) {
-      if (current === generation) {
-        if (error.status === 401) showLogin(errorMessage(error));
-        else note(errorMessage(error),true);
-      }
-    } finally { submit.disabled = false; confirm.value = ''; }
-  });
-  card.append(form);
+  if (row.relayEnabled) card.append(actionForm('停用裝置','APPLY','accounts/'+encodeURIComponent(accountId)+'/policy','裝置已停用。',()=>()=>({
+    kind:row.kind,deviceId:row.id,keyFingerprintSha256:row.keyFingerprintSha256,keyVersion:row.keyVersion,
+    relayEnabled:row.relayEnabled,mcpAccess:row.mcpAccess,policy:'off'})));
+  else if (row.keyFingerprintSha256) card.append(el('p','請在已核准的 Alera 電腦版核准此裝置。','muted'));
   return card;
 }
 async function renderAccounts(current) {
@@ -241,7 +208,7 @@ async function renderAccounts(current) {
   form.addEventListener('submit',async event=>{
     event.preventDefault();if(password.value!==repeat.value){note('密碼不一致。',true);return;}
     const current=generation,body={email:email.value,password:password.value};password.value='';repeat.value='';submit.disabled=true;
-    try{const data=await api('accounts',body);if(current===generation){account=data.accountId;await loadPage();note('帳號已建立，裝置仍需核准。');}}
+    try{const data=await api('accounts',body);if(current===generation){account=data.accountId;await loadPage();note('帳號已建立。第一台登入的電腦會自動核准。');}}
     catch(error){if(current===generation){if(error.status===401)showLogin(errorMessage(error));else note(errorMessage(error),true);}}
     finally{submit.disabled=false;}
   });create.append(form);
@@ -267,6 +234,9 @@ async function renderAccounts(current) {
   }
   const devices = await api('accounts/' + encodeURIComponent(selected.id) + '/devices');
   const title = el('h2','已註冊裝置');
+  if (selected.revokedAt == null && devices.some(d => d.revokedAt == null)) actions.append(
+    el('p','沒有電腦能核准裝置時使用。所有裝置會立即失去連線權限，下一台連線的電腦自動核准，其他裝置再由該電腦核准。','muted'),
+    actionForm('重設裝置核准','RESET DEVICES','accounts/'+encodeURIComponent(selected.id)+'/devices','裝置核准已重設，請先連線要使用的電腦。'));
   return [create,p,actions,title,...(devices.length ? devices.map(d => deviceCard(d,selected.id,selected.revokedAt != null)) : [el('p','尚無裝置。')])];
 }
 function renderHistory(data) {
@@ -476,14 +446,14 @@ function renderBackups(data) {
       card.append(actionForm('驗證備份','VERIFY','backups/action','備份完整性驗證通過。',()=>()=>({action:'verify',id:row.id}),false));
       if(!postgres){
         card.append(actionForm('還原至新候選檔','RESTORE NEW','backups/action','已建立還原候選檔，尚未切換資料庫。',()=>()=>({action:'restore',id:row.id}),false));
-        card.append(el('p','還原候選檔需在停機後由本機管理員指定為新資料庫。舊登入憑證及裝置權限不會恢復，必須重新登入與核准。','muted'));
+        card.append(el('p','還原候選檔需在停機後由本機管理員指定為新資料庫。舊登入憑證及裝置權限不會恢復，必須重新登入並重設裝置核准。','muted'));
       }
     }
     return card;
   });
   return [p,manual,el('h2','備份清單'),...(cards.length?cards:[el('p','尚無備份。')])];
 }
-const auditActions={login:'管理員登入',logout:'登出',account_create:'新增帳號',password_reset:'密碼重設',account_revoke:'帳號停用',device_policy:'裝置權限',device_revoke:'撤銷裝置',settings_save:'儲存設定',backup_action:'備份操作',database_preflight:'資料庫預檢',maintenance_queue:'提交維護任務',maintenance_cancel:'取消維護任務',supervisor_restart:'請求服務重啟'};
+const auditActions={login:'管理員登入',logout:'登出',account_create:'新增帳號',password_reset:'密碼重設',account_revoke:'帳號停用',device_policy:'停用裝置',device_revoke:'撤銷裝置',device_reset:'重設裝置核准',settings_save:'儲存設定',backup_action:'備份操作',database_preflight:'資料庫預檢',maintenance_queue:'提交維護任務',maintenance_cancel:'取消維護任務',supervisor_restart:'請求服務重啟'};
 function renderSecurity(data) {
   const p=panel('管理員安全');
   p.append(details([['身分','獨立管理員金鑰'],['工作階段','30 分鐘'],['稽核儲存',data.persistent?'持久化檔案':'程序記憶體（重啟消失）'],['近期事件上限',data.recentLimit]]));

@@ -136,6 +136,12 @@ pub struct RoomMessage {
     pub quote: Option<(String, String)>,
 }
 
+impl RoomMessage {
+    pub fn mine(&self) -> bool {
+        self.author == RoomAuthor::User
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RoomQuestion {
     pub question: String,

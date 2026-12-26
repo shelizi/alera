@@ -12,6 +12,17 @@ pub(super) struct PageBot {
     pub home: bool,
 }
 
+#[derive(Clone, Copy)]
+enum SessionOption {
+    New,
+    Rename,
+    Pin,
+    Archive,
+    Find,
+    Receipts,
+    ShowArchived,
+}
+
 fn first_paragraph(text: &str) -> &str {
     let text = text.trim();
     let end = text.find("\n\n").or_else(|| text.find("\r\n\r\n"));
@@ -58,23 +69,194 @@ impl NativeManagementPanel {
         )
     }
 
-    fn options_button(&self, cx: &mut Context<Self>) -> gpui_kit::component::button::Button {
+    pub(super) fn new_session_button(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::component::button::Button {
         icon_button(
-            "management-session-options",
-            UiIcon::More,
-            self.t("Session options"),
-            self.session_options_open,
+            "management-new",
+            UiIcon::Add,
+            self.t("New session (default Agent)"),
+            false,
         )
-        .disabled(!self.fresh || self.busy)
-        .on_click(cx.listener(|panel, _, _, cx| {
-            panel.session_options_open = !panel.session_options_open;
-            panel.quick_agent_choices = None;
-            panel.config_menu = None;
-            cx.notify();
-        }))
+        .disabled(self.busy)
+        .on_click(cx.listener(|panel, _, _, cx| panel.create_quick(cx)))
     }
 
-    /// `picker` puts the session picker where the title is.
+    /// The same choices in the same order as in the Classic app.
+    pub(super) fn session_menu(
+        &self,
+        id: &'static str,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let record = match &self.selected {
+            Some(selected) if !self.in_room() => self.chat_record(selected),
+            _ => Value::Null,
+        };
+        let known = self.fresh && !record.is_null();
+        let stopped = !phase_active(self.phase());
+        let archives = self.view["receiptArchiveVersion"] == 1;
+        let (listed, all) = (!self.center, self.include_archived);
+        let (locale, owner) = (self.locale, cx.entity().downgrade());
+        icon_button(id, UiIcon::More, self.t("Session options"), false)
+            .disabled(self.busy)
+            .dropdown_menu(move |mut menu, _, _| {
+                let item = |label: &str, run: SessionOption| {
+                    let (owner, record) = (owner.clone(), record.clone());
+                    PopupMenuItem::new(management_tr(locale, label)).on_click(
+                        move |_, window, cx| {
+                            let _ = owner.update(cx, |panel, cx| {
+                                panel.run_session_option(run, &record, window, cx)
+                            });
+                        },
+                    )
+                };
+                if listed {
+                    menu = menu.item(item("New session with options", SessionOption::New));
+                }
+                if known {
+                    menu = menu.item(item("Rename", SessionOption::Rename));
+                }
+                if known && listed {
+                    let pin = if record["pinned"] == true {
+                        "Unpin"
+                    } else {
+                        "Pin"
+                    };
+                    let archive = if record["archived"] == true {
+                        "Restore archived session"
+                    } else {
+                        "Archive"
+                    };
+                    menu = menu
+                        .item(item(pin, SessionOption::Pin))
+                        .item(item(archive, SessionOption::Archive).disabled(!stopped));
+                }
+                if known && archives {
+                    menu = menu
+                        .item(item("Find in Chat", SessionOption::Find))
+                        .item(item("Operation history", SessionOption::Receipts));
+                }
+                if listed {
+                    menu =
+                        menu.item(item("Show archived", SessionOption::ShowArchived).checked(all));
+                }
+                menu
+            })
+            .into_any_element()
+    }
+
+    fn run_session_option(
+        &mut self,
+        option: SessionOption,
+        record: &Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy {
+            return;
+        }
+        // The menu may have stayed open while another chat was chosen.
+        let current = self.selected.as_deref() == record["id"].as_str();
+        let (pinned, archived) = (record["pinned"] == true, record["archived"] == true);
+        match option {
+            SessionOption::New => self.open_form(Mode::Create, cx),
+            SessionOption::ShowArchived => {
+                self.include_archived = !self.include_archived;
+                self.list_due = true;
+                self.epoch = self.epoch.wrapping_add(1);
+                self.refresh(cx);
+            }
+            _ if !current || !self.fresh => return,
+            SessionOption::Rename => {
+                self.rename = Some(record.clone());
+                let placeholder = self.t("Session title");
+                self.title.update(cx, |input, cx| {
+                    input.set_placeholder(placeholder, cx);
+                    input.set_query(record["title"].as_str().unwrap_or_default(), cx);
+                });
+                self.mode = Mode::Rename;
+            }
+            SessionOption::Pin => self.update_record(
+                record.clone(),
+                field(record, "title"),
+                !pinned,
+                archived,
+                cx,
+            ),
+            SessionOption::Archive => self.update_record(
+                record.clone(),
+                field(record, "title"),
+                pinned,
+                !archived,
+                cx,
+            ),
+            SessionOption::Find => self.show_find(window, cx),
+            SessionOption::Receipts => self.open_receipts(cx),
+        }
+        cx.notify();
+    }
+
+    /// The line above a conversation that has no list beside it. It leads to
+    /// the list, and from the list `back` to the conversation.
+    pub(super) fn dock_selector(
+        &self,
+        title: String,
+        back: bool,
+        status: Option<gpui::AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let (kind, title) = if back {
+            (UiIcon::ChevronLeft, self.t("Back to conversation"))
+        } else {
+            (UiIcon::History, title)
+        };
+        let room = self.in_room();
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .px_1()
+            .min_h(px(32.))
+            .child(
+                div()
+                    .id("management-picker")
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(28.))
+                    .px_2()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .hover(|style| style.bg(rgb(ELEVATED)))
+                    .child(icon(kind, 16., MUTED).flex_shrink_0())
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .child(title),
+                    )
+                    .on_click(cx.listener(|panel, _, _, cx| {
+                        panel.mode = if panel.mode == Mode::Sessions {
+                            Mode::Chat
+                        } else {
+                            Mode::Sessions
+                        };
+                        cx.notify();
+                    })),
+            )
+            .children(status)
+            .children(room.then(|| self.room_as_page(cx)).flatten())
+            .child(self.new_session_button(cx))
+            .when(!room, |row| {
+                row.child(self.session_menu("management-session-options", cx))
+            })
+    }
+
+    /// `picker` leads to the session list, which is not beside the chat then.
     pub(super) fn dock_header(
         &self,
         id: &str,
@@ -83,52 +265,43 @@ impl NativeManagementPanel {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let title = self.display_title(record);
-        let phase = self.phase();
-        let header = div()
+        // A request of our own is not a lost connection.
+        let phase = self.t(if self.fresh || self.busy {
+            phase_label(self.phase())
+        } else {
+            "Reconnecting"
+        });
+        let status = div()
             .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1()
+            .px_1()
+            .child(div().text_xs().text_color(rgb(MUTED)).child(phase))
+            .children(self.try_again(id, cx));
+        if picker {
+            return self.dock_selector(title, false, Some(status.into_any_element()), cx);
+        }
+        div()
+            .px_3()
+            .min_h(px(32.))
+            .flex()
+            .flex_shrink_0()
             .items_center()
             .gap_2()
-            .min_h(px(30.))
-            .child(if picker {
-                self.session_picker(title, cx)
-            } else {
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(title)
-                    .into_any_element()
-            })
             .child(
                 div()
                     .flex_1()
-                    .flex_shrink_0()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    // A request of our own is not a lost connection.
-                    .child(self.t(if self.fresh || self.busy {
-                        phase_label(phase)
-                    } else {
-                        "Reconnecting"
-                    })),
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .child(title),
             )
-            .children(self.try_again(id, cx))
-            .child(self.options_button(cx));
-        div()
-            .px_2()
-            .border_b_1()
-            .border_color(rgb(BORDER))
-            .child(header)
-            .children(self.chat_options(record, cx))
+            .child(status)
     }
 
     /// Floats over the transcript of a Bot page, whose tab already names it.
-    pub(super) fn page_header(
-        &self,
-        id: &str,
-        record: &Value,
-        cx: &mut Context<Self>,
-    ) -> Vec<gpui::AnyElement> {
+    pub(super) fn page_header(&self, id: &str, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
         let note = if self.phase() == "failed" {
             Some("Failed")
         } else if !self.fresh && !self.busy && self.last_sync_failure.is_some() {
@@ -179,123 +352,15 @@ impl NativeManagementPanel {
                     .into_any_element(),
             );
         }
-        let menu = self.chat_options(record, cx);
         parts.push(
             div()
                 .absolute()
                 .top_2()
                 .right_2()
-                .flex()
-                .flex_col()
-                .items_end()
-                .gap_1()
-                .child(self.options_button(cx))
-                .children(menu.map(|menu| {
-                    menu.occlude()
-                        .p_1()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(rgb(BORDER_ACTIVE))
-                        .bg(rgb(ELEVATED))
-                        .shadow_md()
-                }))
+                .child(self.session_menu("management-session-options", cx))
                 .into_any_element(),
         );
         parts
-    }
-
-    fn chat_options(&self, record: &Value, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        if !self.session_options_open {
-            return None;
-        }
-        let enabled = self.fresh && !self.busy;
-        let known = enabled && !record.is_null();
-        let (rename, pin, archive) = (record.clone(), record.clone(), record.clone());
-        let option = |id: &'static str, label: &str, enabled: bool| {
-            localized_action(self.locale, id, label.to_owned(), enabled)
-        };
-        let mut options = div().flex().flex_wrap().gap_1().child(
-            option("management-rename", "Rename", known).on_click(cx.listener(
-                move |panel, _, _, cx| {
-                    panel.session_options_open = false;
-                    panel.rename = Some(rename.clone());
-                    let placeholder = panel.t("Session title");
-                    panel.title.update(cx, |input, cx| {
-                        input.set_placeholder(placeholder, cx);
-                        input.set_query(rename["title"].as_str().unwrap_or_default(), cx);
-                    });
-                    panel.mode = Mode::Rename;
-                    cx.notify();
-                },
-            )),
-        );
-        if !self.center {
-            let pin_label = if record["pinned"] == true {
-                "Unpin"
-            } else {
-                "Pin"
-            };
-            let archive_label = if record["archived"] == true {
-                "Restore"
-            } else {
-                "Archive"
-            };
-            options = options
-                .child(
-                    option("management-pin", pin_label, known).on_click(cx.listener(
-                        move |panel, _, _, cx| {
-                            panel.update_record(
-                                pin.clone(),
-                                field(&pin, "title"),
-                                pin["pinned"] != true,
-                                pin["archived"] == true,
-                                cx,
-                            )
-                        },
-                    )),
-                )
-                .child(
-                    option(
-                        "management-archive",
-                        archive_label,
-                        known && !phase_active(self.phase()),
-                    )
-                    .on_click(cx.listener(move |panel, _, _, cx| {
-                        panel.update_record(
-                            archive.clone(),
-                            field(&archive, "title"),
-                            archive["pinned"] == true,
-                            archive["archived"] != true,
-                            cx,
-                        )
-                    })),
-                );
-        }
-        if self.view["receiptArchiveVersion"] == 1 {
-            options = options.child(
-                option("management-receipt-history", "Operation history", enabled)
-                    .on_click(cx.listener(|panel, _, _, cx| panel.open_receipts(cx))),
-            );
-        }
-        Some(options)
-    }
-
-    fn session_picker(&self, title: String, cx: &mut Context<Self>) -> gpui::AnyElement {
-        div()
-            .id("management-picker")
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap_1()
-            .cursor_pointer()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-            .child(div().min_w_0().truncate().child(title))
-            .child(icon(UiIcon::ChevronDown, 14., MUTED).flex_shrink_0())
-            .on_click(cx.listener(|panel, _, _, cx| {
-                panel.mode = Mode::Sessions;
-                cx.notify();
-            }))
-            .into_any_element()
     }
 
     /// Only once it is certain that nothing was said yet.

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera/src/features/account/domain/account_device.dart';
 import 'package:alera/src/features/account/domain/alera_account_status.dart';
 import 'package:alera/src/features/account/infra/runtime_alera_account_repository.dart';
 import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
@@ -125,6 +126,49 @@ void main() {
         'terminalExit': true,
       },
     });
+  });
+
+  test('approves exactly the device key that was reviewed', () async {
+    final client = _FakeRuntimeHostClient(<String, Object?>{
+      'account.devices.list': <String, Object?>{
+        'approved': true,
+        'runtimeId': 'runtime',
+        'fingerprint': 'ab',
+        'devices': <Object?>[
+          <String, Object?>{
+            'kind': 'mobile',
+            'id': 'web-1',
+            'name': 'Alera Web',
+            'platform': 'web',
+            'approved': false,
+            'publicKey': 'key',
+            'fingerprint': 'cd',
+          },
+          <String, Object?>{'kind': 'runtime', 'id': 'runtime'},
+        ],
+      },
+      'account.devices.change': const <String, Object?>{},
+    });
+    final repository = RuntimeAleraAccountRepository(client);
+
+    final report = await repository.devices();
+    final [browser, desktop] = report.devices;
+    expect(browser.platform, AccountDevicePlatform.web);
+    expect(browser.awaitsApproval, isTrue);
+    expect(desktop.platform, AccountDevicePlatform.desktop);
+    // Without a registered key there is nothing to review.
+    expect(desktop.awaitsApproval, isFalse);
+    expect(report.isThisDesktop(desktop), isTrue);
+
+    await repository.changeDevice(browser, .approve);
+    await repository.changeDevice(browser, .remove);
+    expect(client.calls[1].payload, <String, Object?>{
+      'action': 'approve',
+      'kind': 'mobile',
+      'id': 'web-1',
+      'value': 'key',
+    });
+    expect(client.calls[2].payload['value'], '');
   });
 
   test('surfaces sign-in failure events', () async {

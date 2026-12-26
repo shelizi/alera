@@ -103,7 +103,7 @@ impl NativeManagementPanel {
         if writing {
             return false;
         }
-        if self.config_menu.take().is_some() || std::mem::take(&mut self.session_options_open) {
+        if self.config_menu.take().is_some() {
             cx.notify();
             return true;
         }
@@ -196,6 +196,32 @@ impl NativeManagementPanel {
         local
             .draft
             .update(cx, |input, cx| input.set_query(&text, cx));
+        true
+    }
+
+    /// The same in the group chat, with what the user wrote there.
+    pub(super) fn recall_room_message(&mut self, older: bool, cx: &mut Context<Self>) -> bool {
+        let Some(draft) = self.room_draft().cloned() else {
+            return false;
+        };
+        let input = draft.read(cx);
+        if input.composing() {
+            return false;
+        }
+        let rooms = &mut self.rooms;
+        let mut texts: Vec<&str> = rooms
+            .page
+            .messages
+            .iter()
+            .rev()
+            .filter(|message| message.mine() && !message.text.is_empty())
+            .map(|message| message.text.as_str())
+            .collect::<Vec<_>>();
+        texts.dedup();
+        let Some(text) = rooms.recall.step(&texts, input.query(), older) else {
+            return false;
+        };
+        draft.update(cx, |input, cx| input.set_query(&text, cx));
         true
     }
 }

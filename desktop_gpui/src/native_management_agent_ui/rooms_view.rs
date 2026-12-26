@@ -48,9 +48,11 @@ impl NativeManagementPanel {
             .items_center()
             .gap_2()
             .px_2()
+            .flex_shrink_0()
             .min_h(px(32.))
             .rounded_md()
             .cursor_pointer()
+            .mx(px(6.))
             .when(self.in_room(), |row| row.bg(rgb(ELEVATED)))
             .hover(|style| style.bg(rgb(ELEVATED)))
             .child(icon(UiIcon::Composer, 14., MUTED).flex_shrink_0())
@@ -89,6 +91,7 @@ impl NativeManagementPanel {
             .min_h_0()
             .flex()
             .flex_col()
+            .children(picker.then(|| self.dock_selector(self.t("Group Chat"), false, None, cx)))
             .child(self.room_header(picker, cx))
             .child(self.room_messages(cx))
             .children(error.map(|error| {
@@ -113,13 +116,14 @@ impl NativeManagementPanel {
                 .p_4()
                 .text_xs()
                 .text_color(rgb(MUTED))
-                .child(self.t(if !self.rooms.loaded {
+                .text_center()
+                .child(div().min_w_0().child(self.t(if !self.rooms.loaded {
                     "Loading…"
                 } else if !self.shows_all_projects() {
                     "Nothing was written about this project yet."
                 } else {
                     "Write @ to choose a Bot or a worker. Work they start and finish appears here."
-                }))
+                })))
                 .into_any_element()
         } else {
             gpui::list(
@@ -141,6 +145,21 @@ impl NativeManagementPanel {
             .into_any_element()
     }
 
+    pub(super) fn room_as_page(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui_kit::component::button::Button> {
+        (!self.center && !self.hub).then(|| {
+            icon_button(
+                "management-room-open-tab",
+                UiIcon::External,
+                self.t("Open in a Tab"),
+                false,
+            )
+            .on_click(cx.listener(|panel, _, _, cx| panel.show_room_as_page(cx)))
+        })
+    }
+
     fn room_header(&self, picker: bool, cx: &mut Context<Self>) -> gpui::Div {
         let header = div()
             .flex()
@@ -150,39 +169,19 @@ impl NativeManagementPanel {
             .py_1()
             .border_b_1()
             .border_color(rgb(BORDER))
-            .when(picker, |row| {
+            // The row above names it where the list is not beside it.
+            .when(!picker, |row| {
                 row.child(
-                    icon_button(
-                        "management-room-picker",
-                        UiIcon::List,
-                        self.t("Choose session"),
-                        false,
-                    )
-                    .on_click(cx.listener(|panel, _, _, cx| {
-                        panel.mode = Mode::Sessions;
-                        cx.notify();
-                    })),
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .child(self.t("Group Chat")),
                 )
-            })
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .child(self.t("Group Chat")),
-            );
-        let header = header.when(!self.center, |row| {
-            row.child(
-                icon_button(
-                    "management-room-open-tab",
-                    UiIcon::External,
-                    self.t("Open in a Tab"),
-                    false,
-                )
-                .on_click(cx.listener(|panel, _, _, cx| panel.show_room_as_page(cx))),
-            )
-        });
+            });
+        let lead = self.lead_button(cx);
+        let as_page = (!picker).then(|| self.room_as_page(cx)).flatten();
+        let end = |header: gpui::Div| header.child(div().flex_1()).child(lead).children(as_page);
         let every = self.t("All Projects");
         let shown = self.rooms.open.clone().unwrap_or_default();
         let shown_name = self.room_name(&shown).unwrap_or_else(|| every.clone());
@@ -200,6 +199,7 @@ impl NativeManagementPanel {
         let header = header.child(
             action("management-room-project", shown_name, true)
                 .xsmall()
+                .child(icon(UiIcon::ChevronDown, 12., MUTED).flex_shrink_0())
                 .tooltip(self.t("Show one project only"))
                 .dropdown_menu(move |menu, _, _| {
                     projects.iter().fold(menu, |menu, (id, label)| {
@@ -216,14 +216,13 @@ impl NativeManagementPanel {
                     })
                 }),
         );
-        let header = header.child(self.lead_button(cx));
         let worktrees = self
             .rooms
             .page
             .worktrees(self.rooms.open.as_deref().unwrap_or_default());
         let chosen = self.rooms.worktree.clone();
         if worktrees.len() < 2 && chosen.is_none() {
-            return header;
+            return end(header);
         }
         let all = self.t("All Worktrees");
         let label = worktrees
@@ -231,9 +230,10 @@ impl NativeManagementPanel {
             .find(|(id, _)| Some(id) == chosen.as_ref())
             .map_or(all.clone(), |(_, name)| name.clone());
         let owner = cx.entity().downgrade();
-        header.child(
+        end(header.child(
             action("management-room-worktree", label, true)
                 .xsmall()
+                .child(icon(UiIcon::ChevronDown, 12., MUTED).flex_shrink_0())
                 .tooltip(self.t("Filter by worktree"))
                 .dropdown_menu(move |menu, _, _| {
                     let entry = |label: String, value: Option<String>| {
@@ -251,7 +251,7 @@ impl NativeManagementPanel {
                             menu.item(entry(name.clone(), Some(id.clone())))
                         })
                 }),
-        )
+        ))
     }
 
     fn room_entry(&self, index: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -386,7 +386,57 @@ impl NativeManagementPanel {
             foot = foot.child(muted().child(line.join(" · ")));
         }
         let entry = entry.child(foot.children(self.room_actions(message, cx)));
-        column(entry).into_any_element()
+        column(self.with_reply(message, entry, cx)).into_any_element()
+    }
+
+    /// The arrow at the right, and the same with the right button.
+    fn with_reply(
+        &self,
+        message: &RoomMessage,
+        entry: gpui::Div,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let id = message.id.clone();
+        let replies = self.reply_target(message).is_some();
+        let arrow = replies.then(|| {
+            let id = id.clone();
+            icon_button(
+                gpui::SharedString::from(format!("room-reply-{id}")),
+                UiIcon::Reply,
+                self.t("Reply"),
+                false,
+            )
+            .on_click(cx.listener(move |panel, _, _, cx| panel.reply_to(&id, cx)))
+        });
+        let text = message.text.clone();
+        let (reply, copy) = (self.t("Reply"), self.t("Copy message"));
+        let owner = cx.entity().downgrade();
+        div()
+            .id(gpui::SharedString::from(format!("room-entry-{id}")))
+            .w_full()
+            .min_w_0()
+            .flex()
+            .items_start()
+            .gap_1()
+            .child(entry.flex_1())
+            .child(div().w(px(28.)).pt(px(2.)).flex_shrink_0().children(arrow))
+            .context_menu(move |menu, _, _| {
+                let (owner, id, text) = (owner.clone(), id.clone(), text.clone());
+                let menu = if replies {
+                    menu.item(PopupMenuItem::new(reply.clone()).on_click(move |_, _, cx| {
+                        let _ = owner.update(cx, |panel, cx| panel.reply_to(&id, cx));
+                    }))
+                } else {
+                    menu
+                };
+                if text.is_empty() {
+                    return menu;
+                }
+                menu.item(PopupMenuItem::new(copy.clone()).on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
+                }))
+            })
+            .into_any_element()
     }
 
     fn room_words(&self, message: &RoomMessage, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -515,29 +565,6 @@ impl NativeManagementPanel {
             }
             _ => {}
         }
-        let reachable = worker.is_some_and(|item| page.reachable.contains(&item.id));
-        if let Some(target) = message
-            .answer_target()
-            .filter(|target| target.bot || reachable)
-        {
-            let reply = (
-                message.id.clone(),
-                first_line(&message.text),
-                message.project_id.clone(),
-            );
-            buttons.push(
-                button("Reply").on_click(cx.listener(move |panel, _, window, cx| {
-                    panel.clear_recipient();
-                    panel.rooms.target = Some(target.clone());
-                    panel.rooms.about = None;
-                    panel.rooms.reply = Some(reply.clone());
-                    if let Some(draft) = panel.room_draft() {
-                        window.focus(&draft.read(cx).focus_handle(cx), cx);
-                    }
-                    cx.notify();
-                })),
-            );
-        }
         buttons
     }
 
@@ -643,12 +670,16 @@ impl NativeManagementPanel {
             )
             // Captured, because the field itself would consume these keys.
             .capture_action(cx.listener(|panel, _: &MoveUp, _, cx| {
-                if panel.step_room_completion(Some(false), cx) {
+                if panel.step_room_completion(Some(false), cx)
+                    || panel.recall_room_message(true, cx)
+                {
                     cx.stop_propagation();
                 }
             }))
             .capture_action(cx.listener(|panel, _: &MoveDown, _, cx| {
-                if panel.step_room_completion(Some(true), cx) {
+                if panel.step_room_completion(Some(true), cx)
+                    || panel.recall_room_message(false, cx)
+                {
                     cx.stop_propagation();
                 }
             }))
@@ -658,8 +689,8 @@ impl NativeManagementPanel {
                 }
             }))
             .capture_action(cx.listener(|panel, _: &Escape, _, cx| {
-                let open =
-                    panel.step_room_completion(None, cx) || panel.rooms.lead_menu.take().is_some();
+                let open = panel.step_room_completion(None, cx)
+                    || std::mem::take(&mut panel.rooms.lead_menu);
                 let rooms = &panel.rooms;
                 let chosen =
                     rooms.target.is_some() || rooms.reply.is_some() || rooms.about.is_some();

@@ -1,0 +1,100 @@
+use super::super::actor_test_harness::local_client;
+use super::super::bot_worker_dispatch_tests::Fixture;
+use super::super::room_delivery_tests::{call, room};
+use super::*;
+use crate::terminal_host::client::ClientHandle;
+use serde_json::json;
+use tokio::sync::mpsc;
+
+async fn led() -> Fixture {
+    let mut fixture = room().await;
+    let bot = json!({"projectId":"project","botId":fixture.bot});
+    call(&mut fixture, "setRoomLead", bot).await.unwrap();
+    fixture
+}
+
+fn connect(fixture: &mut Fixture) {
+    let (control, _) = mpsc::unbounded_channel();
+    let (terminal, _) = mpsc::channel(8);
+    let handle = ClientHandle::new(control, terminal);
+    let id = 4242;
+    fixture.actor.clients.insert(id, local_client(handle));
+}
+
+#[test]
+fn a_lead_that_cannot_start_is_tried_less_and_less() {
+    let now = Instant::now();
+    let mut presence = LeadPresence::default();
+    presence.started(now);
+    assert!(presence.starting);
+    let mut last = Duration::ZERO;
+    for _ in 0..3 {
+        presence.failed(now);
+        let wait = presence.not_before.unwrap() - now;
+        assert!(!presence.starting && wait > last);
+        last = wait;
+    }
+    presence.failed(now);
+    assert_eq!(presence.not_before.unwrap() - now, last);
+    presence.forget_failures();
+    assert!(presence.not_before.is_none() && presence.failures == 0);
+}
+
+#[tokio::test]
+async fn the_lead_stays_online_only_while_someone_is_connected() {
+    let mut fixture = led().await;
+    let chat = fixture.chat.clone();
+    fixture.actor.clients.clear();
+    fixture.actor.keep_lead_online().await;
+    assert!(!fixture.actor.management_agent.is_kept_online(&chat));
+
+    connect(&mut fixture);
+    fixture.actor.rooms.lead.starting = true;
+    fixture.actor.keep_lead_online().await;
+    assert!(fixture.actor.management_agent.is_kept_online(&chat));
+    // It is ready, so there is nothing left to wait for.
+    assert!(!fixture.actor.rooms.lead.starting);
+    assert!(fixture.actor.rooms.lead.timer.is_none());
+    // Being ready is no work that keeps an app from closing the Host.
+    assert_eq!(fixture.actor.management_agent.working_count(), 0);
+    assert_eq!(fixture.actor.management_agent.active_count(), 1);
+
+    fixture.actor.clients.clear();
+    fixture.actor.keep_lead_online().await;
+    assert!(!fixture.actor.management_agent.is_kept_online(&chat));
+}
+
+#[tokio::test]
+async fn a_lead_whose_conversation_is_gone_gets_a_new_one() {
+    let mut fixture = led().await;
+    let chat = fixture.chat.clone();
+    fixture.actor.management_agent = Default::default();
+    let store = fixture.actor.runtime_store.clone();
+    // The fixture launched its Agent, but none ever told its conversation.
+    let launched = store.management_session(&chat).await.unwrap().unwrap();
+    let generation = launched.last_generation.unwrap();
+    store
+        .bind_management_native_session(&chat, &generation, "gone", true)
+        .await
+        .unwrap();
+    let before = store.management_session(&chat).await.unwrap().unwrap();
+    fixture.actor.renew_lead_conversation(&chat).await.unwrap();
+    let after = store.management_session(&chat).await.unwrap().unwrap();
+    assert_eq!(after.provider, before.provider);
+    assert!(after.native_session_id.is_none() && !after.launch_attempted);
+    let refused = crate::management_acp_transport::AcpError::Remote(-32002);
+    assert!(is_refusal(&refused.to_string()));
+    assert!(!is_refusal("ACP adapter ended"));
+}
+
+#[tokio::test]
+async fn a_lead_that_ended_too_early_waits_before_it_starts_again() {
+    let mut fixture = led().await;
+    connect(&mut fixture);
+    fixture.actor.management_agent = Default::default();
+    fixture.actor.rooms.lead.starting = true;
+    fixture.actor.keep_lead_online().await;
+    assert_eq!(fixture.actor.rooms.lead.failures, 1);
+    assert_eq!(fixture.actor.management_agent.active_count(), 0);
+    assert!(fixture.actor.rooms.lead.timer.is_some());
+}

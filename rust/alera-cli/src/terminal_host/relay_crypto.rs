@@ -45,6 +45,14 @@ impl IdentityKeyPair {
         self.public
     }
 
+    /// The X25519 secret shared with `peer`, or `None` when that key is invalid.
+    pub(crate) fn agree(&self, peer: &[u8; KEY_BYTES]) -> Option<Zeroizing<[u8; KEY_BYTES]>> {
+        let shared = self.secret().diffie_hellman(&PublicKey::from(*peer));
+        shared
+            .was_contributory()
+            .then(|| Zeroizing::new(shared.to_bytes()))
+    }
+
     fn secret(&self) -> StaticSecret {
         StaticSecret::from(*self.private)
     }

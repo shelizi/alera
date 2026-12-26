@@ -2829,11 +2829,6 @@
     "组长设置",
     "リーダー設定"
   ],
-  "Set Up Lead": [
-    "設定組長",
-    "设置组长",
-    "リーダーを設定"
-  ],
   "Lead": [
     "組長",
     "组长",
@@ -2869,11 +2864,6 @@
     "尚未完整测试",
     "検証は一部のみ"
   ],
-  "Last model: {model}": [
-    "上次的模型：{model}",
-    "上次的模型：{model}",
-    "前回のモデル：{model}"
-  ],
   "Model": [
     "模型",
     "模型",
@@ -2889,11 +2879,6 @@
     "正在加载模型…",
     "モデルを読み込み中…"
   ],
-  "The models of this Agent load after you save.": [
-    "儲存後就會載入這個代理的模型。",
-    "保存后就会加载这个代理的模型。",
-    "保存すると、この Agent のモデルが読み込まれます。"
-  ],
   "The models could not be loaded. Try again.": [
     "無法載入模型，請再試一次。",
     "无法加载模型，请重试。",
@@ -2904,11 +2889,6 @@
     "无法更改模型。请等组长回答完再试一次。",
     "モデルを変更できませんでした。リーダーの返事が終わってからもう一度お試しください。"
   ],
-  "Changing the Agent keeps the instructions, memory, conversation and running work. The model you last used with it comes back too.": [
-    "更換 Agent 會保留指令、記憶、對話和進行中的工作，也會自動恢復上次用它時選的模型。",
-    "更换 Agent 会保留指令、记忆、对话和进行中的工作，也会自动恢复上次用它时选的模型。",
-    "Agent を変えても、指示、記憶、会話、進行中の作業は残ります。前回選んだモデルも自動で戻ります。"
-  ],
   "Ask Before Starting Workers": [
     "派工前先問我",
     "派工前先问我",
@@ -2918,16 +2898,6 @@
     "組長會先在聊天室問你，等你回答再派工。這是給它的指示，不是強制限制。",
     "组长会先在聊天室问你，等你回答再派工。这是给它的指示，不是强制限制。",
     "リーダーはグループチャットで確認し、返事を待ちます。これは指示であり、強制的な制限ではありません。"
-  ],
-  "Open Lead Chat": [
-    "開啟組長對話",
-    "打开组长对话",
-    "リーダーのチャットを開く"
-  ],
-  "Choose its model in its own chat.": [
-    "模型可以在它自己的對話裡選。",
-    "模型可以在它自己的对话里选。",
-    "モデルはリーダー自身のチャットで選べます。"
   ],
   "The lead could not be changed. Wait until it has answered, then try again.": [
     "無法更改組長。請等它回答完再試一次。",
@@ -3163,5 +3133,15 @@
     "由雲端供應商計費。",
     "由云服务商计费。",
     "クラウドプロバイダーから課金されます。"
+  ],
+  "Choose an Agent for the lead.": [
+    "請選擇組長使用的 Agent。",
+    "请选择组长使用的 Agent。",
+    "リーダーの Agent を選んでください。"
+  ],
+  "The lead could not be set up. Choose an Agent at the bottom right.": [
+    "無法設定組長，請在右下角選擇 Agent。",
+    "无法设置组长，请在右下角选择 Agent。",
+    "リーダーを設定できませんでした。右下で Agent を選んでください。"
   ]
 }

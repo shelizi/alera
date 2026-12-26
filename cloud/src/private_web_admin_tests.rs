@@ -697,8 +697,13 @@ async fn authentication_origin_host_and_logout_are_enforced() {
 }
 
 #[tokio::test]
-async fn reviewed_policy_rejects_stale_review_cross_origin_and_mobile_mcp() {
+async fn web_admin_turns_off_reviewed_devices_and_resets_but_never_approves() {
     let (_dir, store, account, app) = fixture().await;
+    let read = crate::mcp_relay::McpAccess::Read;
+    store
+        .set_policy(account, Role::Runtime, "desktop", true, read)
+        .await
+        .unwrap();
     let cookie = login(&app).await;
     let path = format!("/api/accounts/{account}/devices");
     let response = request(
@@ -737,17 +742,17 @@ async fn reviewed_policy_rejects_stale_review_cross_origin_and_mobile_mcp() {
     for (origin, body, expected) in [
         (
             "https://evil.test",
-            reviewed(device, "read", "APPLY"),
+            reviewed(device, "off", "APPLY"),
             StatusCode::FORBIDDEN,
         ),
         (
             ORIGIN,
-            reviewed(device, "full", "APPLY"),
+            reviewed(device, "relay", "APPLY"),
             StatusCode::BAD_REQUEST,
         ),
         (
             ORIGIN,
-            reviewed(mobile, "full", "APPROVE FULL"),
+            reviewed(mobile, "relay", "APPLY"),
             StatusCode::BAD_REQUEST,
         ),
     ] {
@@ -764,7 +769,7 @@ async fn reviewed_policy_rejects_stale_review_cross_origin_and_mobile_mcp() {
         .await;
         assert_eq!(r.status(), expected);
     }
-    let body = reviewed(device, "read", "APPLY");
+    let body = reviewed(device, "off", "APPLY");
     let r = request(
         &app,
         Method::POST,
@@ -791,8 +796,28 @@ async fn reviewed_policy_rejects_stale_review_cross_origin_and_mobile_mcp() {
     assert_eq!(r.status(), StatusCode::CONFLICT);
     let rows = store.devices(account).await.unwrap();
     let row = rows.iter().find(|row| row.1 == "desktop").unwrap();
-    assert!(row.5);
-    assert_eq!(row.6, "read");
+    assert!(!row.5);
+    assert_eq!(row.6, "off");
+    let path = format!("/api/accounts/{account}/devices");
+    for (confirmation, expected) in [
+        ("APPLY", StatusCode::BAD_REQUEST),
+        ("RESET DEVICES", StatusCode::OK),
+    ] {
+        let r = request(
+            &app,
+            Method::POST,
+            &path,
+            HOST,
+            Some(ORIGIN),
+            true,
+            Some(&cookie),
+            Some(json!({"confirmation":confirmation})),
+        )
+        .await;
+        assert_eq!(r.status(), expected);
+    }
+    let rows = store.devices(account).await.unwrap();
+    assert!(rows.iter().all(|row| row.3.is_none() && !row.5));
     store.close().await;
 }
 

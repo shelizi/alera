@@ -270,7 +270,7 @@ async fn private_api_auth_registration_account_and_key_reapproval() {
     let identity: Value = response.json().await.unwrap();
     assert_eq!(identity["clientId"], "runtime");
     assert_eq!(identity["publicKey"], URL_SAFE_NO_PAD.encode([2; 32]));
-    assert_eq!(f.grant(t, "runtime").await.status(), 404);
+    assert_eq!(f.grant(t, "runtime").await.status(), 200);
     f.store
         .set_policy(f.account, Role::Runtime, "runtime", true, McpAccess::Read)
         .await
@@ -518,12 +518,8 @@ async fn private_api_mobile_pairing_one_use_pending_approval_and_issuer_revocati
         json!({"runtimeId":"runtime","deviceId":"paired-mobile","deviceName":"Paired Phone"});
     let create = || f.post("/v1/mobile/enrollments", request.clone(), Some(t));
     assert_eq!(create().send().await.unwrap().status(), 403);
+    // Registering its key approves the first desktop, which may then pair.
     assert_eq!(f.key(t, [2; 32], 1).await.status(), 200);
-    assert_eq!(create().send().await.unwrap().status(), 403);
-    f.store
-        .set_policy(f.account, Role::Runtime, "runtime", true, McpAccess::Off)
-        .await
-        .unwrap();
     let enrollment: Value = create()
         .send()
         .await

@@ -3,6 +3,7 @@ import 'package:alera/src/app/providers.dart';
 import 'package:alera/src/app/theme/alera_dark_theme.dart';
 import 'package:alera/src/core/build_flavor.dart';
 import 'package:alera/src/design_system/feedback/alera_toast_host.dart';
+import 'package:alera/src/features/account/presentation/account_device_approval_watch.dart';
 import 'package:alera/src/features/app_window/presentation/app_window_lifecycle_scope.dart';
 import 'package:alera/src/features/ai_dictation/presentation/ai_dictation_download_bootstrap.dart';
 import 'package:alera/src/features/diagnostics/presentation/diagnostics_settings_scope.dart';
@@ -37,7 +38,9 @@ class const AleraApp({super.key}) extends ConsumerWidget {
       localeResolutionCallback: (locale, supportedLocales) =>
           resolveAleraLocale(AppLanguage.system, locale),
       home: const RuntimeHostQuitGateScope(
-        child: DesktopPresenceScope(child: AleraShellPage()),
+        child: DesktopPresenceScope(
+          child: AccountDeviceApprovalWatch(child: AleraShellPage()),
+        ),
       ),
       debugShowCheckedModeBanner: false,
       builder: (context, child) {

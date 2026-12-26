@@ -12,15 +12,24 @@ impl NativeManagementPanel {
             return div()
                 .flex_1()
                 .flex()
+                .flex_col()
+                .gap_2()
                 .items_center()
                 .justify_center()
                 .p_4()
-                .child(self.t(if !self.center {
+                .text_center()
+                .child(self.t(if !self.center && !self.fresh && self.sessions.is_empty() {
+                    "Loading management sessions…"
+                } else if !self.center {
                     "Create a management session to get started."
                 } else if self.fresh {
                     "This chat was archived or removed, so it cannot be shown here. Archived chats are listed in Management Agent."
                 } else {
                     "Loading"
+                }))
+                .children((!self.center).then(|| {
+                    localized_action(self.locale, "management-first", "New session", !self.busy)
+                        .on_click(cx.listener(|panel, _, _, cx| panel.create_quick(cx)))
                 }))
                 .into_any_element();
         };
@@ -133,7 +142,7 @@ impl NativeManagementPanel {
                     .children(self.message_rail(id, cx))
                     .children(self.jump_button(id, cx))
                     .when(self.center, |transcript| {
-                        transcript.children(self.page_header(id, &record, cx))
+                        transcript.children(self.page_header(id, cx))
                     }),
             )
             .child(self.composer(id, archived, cx))
@@ -151,7 +160,8 @@ impl Render for NativeManagementPanel {
             .min((f32::from(viewport.width) - 16.).max(1.));
         let h = (if self.expanded { 760.0_f32 } else { 520.0 })
             .min((f32::from(viewport.height) - STATUS_BAR_HEIGHT - 20.).max(1.));
-        self.half_height = if self.center {
+        let page = self.center || self.hub;
+        self.half_height = if page {
             viewport.height * 0.4
         } else {
             px(h * 0.5)
@@ -169,7 +179,7 @@ impl Render for NativeManagementPanel {
             )
             .on_action(cx.listener(|panel, _: &HideChatFind, _, cx| panel.hide_find(cx)))
             .map(|panel| {
-                if self.center {
+                if page {
                     return panel.size_full();
                 }
                 panel
@@ -194,9 +204,12 @@ impl Render for NativeManagementPanel {
                         .flex()
                         .items_center()
                         .gap_1()
-                        .p_2()
+                        .pl(px(10.))
+                        .pr(px(2.))
+                        .pt_1()
                         .border_b_1()
                         .border_color(rgb(BORDER))
+                        .child(icon(UiIcon::Bot, 18., TEXT).flex_shrink_0())
                         .child(
                             div()
                                 .flex_1()
@@ -209,25 +222,15 @@ impl Render for NativeManagementPanel {
                                     self.t("Management Agent")
                                 }),
                         )
-                        .when(self.bots.bridge.is_some(), |header| {
+                        // Bots have their own list, opened from the sidebar.
+                        .when(bots_mode, |header| {
                             header.child(
                                 native_components::compact_action(
                                     "management-bots-mode",
-                                    bot_text(
-                                        self.locale,
-                                        if bots_mode { "Sessions" } else { "Bots" },
-                                    ),
+                                    bot_text(self.locale, "Sessions"),
                                     !self.busy && self.pending_send.is_none(),
                                 )
-                                .on_click(cx.listener(
-                                    |panel, _, _, cx| {
-                                        if panel.mode == Mode::Bots {
-                                            panel.leave_bots_mode(cx);
-                                        } else {
-                                            panel.enter_bots_mode(cx);
-                                        }
-                                    },
-                                )),
+                                .on_click(cx.listener(|panel, _, _, cx| panel.leave_bots_mode(cx))),
                             )
                         })
                         .when(!bots_mode, |header| {
@@ -252,18 +255,6 @@ impl Render for NativeManagementPanel {
                         .when(!bots_mode, |header| {
                             header.child(
                                 icon_button(
-                                    "management-new",
-                                    UiIcon::Add,
-                                    self.t("New session (default Agent)"),
-                                    false,
-                                )
-                                .disabled(self.busy)
-                                .on_click(cx.listener(|panel, _, _, cx| panel.create_quick(cx))),
-                            )
-                        })
-                        .when(!bots_mode, |header| {
-                            header.child(
-                                icon_button(
                                     "management-settings",
                                     UiIcon::Settings,
                                     self.t("Settings"),
@@ -275,32 +266,40 @@ impl Render for NativeManagementPanel {
                                 )),
                             )
                         })
-                        .child(
-                            icon_button(
-                                "management-expand",
-                                if self.expanded {
-                                    UiIcon::PanelRight
-                                } else {
-                                    UiIcon::Maximize
-                                },
-                                self.t(if self.expanded {
-                                    "Compact panel"
-                                } else {
-                                    "Expand panel"
-                                }),
-                                self.expanded,
-                            )
-                            .on_click(cx.listener(
-                                |panel, _, _, cx| {
-                                    panel.expanded = !panel.expanded;
-                                    cx.notify();
-                                },
-                            )),
-                        )
-                        .child(
-                            icon_button("management-close", UiIcon::Close, self.t("Close"), false)
-                                .on_click(cx.listener(|panel, _, _, cx| panel.toggle(cx))),
-                        ),
+                        .when(!self.hub, |header| {
+                            header
+                                .child(
+                                    icon_button(
+                                        "management-expand",
+                                        if self.expanded {
+                                            UiIcon::PanelRight
+                                        } else {
+                                            UiIcon::Maximize
+                                        },
+                                        self.t(if self.expanded {
+                                            "Compact panel"
+                                        } else {
+                                            "Expand panel"
+                                        }),
+                                        self.expanded,
+                                    )
+                                    .on_click(cx.listener(
+                                        |panel, _, _, cx| {
+                                            panel.expanded = !panel.expanded;
+                                            cx.notify();
+                                        },
+                                    )),
+                                )
+                                .child(
+                                    icon_button(
+                                        "management-close",
+                                        UiIcon::Close,
+                                        self.t("Collapse"),
+                                        false,
+                                    )
+                                    .on_click(cx.listener(|panel, _, _, cx| panel.toggle(cx))),
+                                )
+                        }),
                 )
             });
         if bots_mode {
@@ -407,7 +406,13 @@ impl Render for NativeManagementPanel {
                 }
             }
         }
-        if self.expanded && w >= 680. {
+        // Beside a page there are the project list and more.
+        let wide = if self.hub {
+            f32::from(viewport.width) >= 1000.
+        } else {
+            self.expanded && w >= 680.
+        };
+        if wide {
             panel = panel.child(
                 div()
                     .flex_1()
@@ -415,14 +420,14 @@ impl Render for NativeManagementPanel {
                     .flex()
                     .child(
                         div()
-                            .w(px(225.))
+                            .w(px(222.))
                             .min_h_0()
                             .flex_shrink_0()
                             .border_r_1()
                             .border_color(rgb(BORDER))
                             .flex()
                             .flex_col()
-                            .child(self.session_list(cx)),
+                            .child(self.session_list(true, cx)),
                     )
                     .child(if self.in_room() {
                         self.room_view(false, cx)
@@ -433,24 +438,11 @@ impl Render for NativeManagementPanel {
         } else {
             let sessions = self.mode == Mode::Sessions;
             if !self.center && (sessions || self.selected.is_none() && !self.in_room()) {
-                let label = self.t(if sessions {
-                    "Back to conversation"
-                } else {
-                    "Choose session"
-                });
-                panel = panel.child(action("management-picker", label, true).on_click(
-                    cx.listener(|panel, _, _, cx| {
-                        panel.mode = if panel.mode == Mode::Sessions {
-                            Mode::Chat
-                        } else {
-                            Mode::Sessions
-                        };
-                        cx.notify();
-                    }),
-                ));
+                let label = self.t("Choose session");
+                panel = panel.child(self.dock_selector(label, sessions, None, cx));
             }
             panel = panel.child(if sessions {
-                self.session_list(cx)
+                self.session_list(false, cx)
             } else if self.in_room() {
                 self.room_view(!self.center, cx)
             } else {

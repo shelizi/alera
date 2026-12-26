@@ -247,21 +247,13 @@ async fn private_cloud_server_interop_fixture() {
     wait_marker(&dir, "runtime-pending.json", 60).await;
     let enabled:bool=sqlx::query_scalar("SELECT relay_enabled FROM relay_devices WHERE account_id=? AND kind='runtime' AND id=? AND public_key IS NOT NULL")
         .bind(f.account.to_string()).bind(&runtime_id).fetch_one(f.store.pool()).await.unwrap();
-    assert!(!enabled);
-    f.store
-        .set_policy(f.account, Role::Runtime, &runtime_id, true, McpAccess::Off)
-        .await
-        .unwrap();
+    assert!(enabled, "the first desktop of an account needs nobody");
     write_marker(&dir, "runtime-approved.json", &json!({}));
-    wait_marker(&dir, "mobile-pending.json", 65).await;
+    // The desktop approves the phone through the public API.
+    wait_marker(&dir, "mobile-approved.json", 65).await;
     let enabled:bool=sqlx::query_scalar("SELECT relay_enabled FROM relay_devices WHERE account_id=? AND kind='mobile' AND id='cloud-phone' AND public_key IS NOT NULL")
         .bind(f.account.to_string()).fetch_one(f.store.pool()).await.unwrap();
-    assert!(!enabled);
-    f.store
-        .set_policy(f.account, Role::Mobile, "cloud-phone", true, McpAccess::Off)
-        .await
-        .unwrap();
-    write_marker(&dir, "mobile-approved.json", &json!({}));
+    assert!(enabled);
     wait_marker(&dir, "mobile-drop-request.json", 215).await;
     let fault = f.fault.as_ref().unwrap();
     fault.set_available(false);
@@ -603,7 +595,7 @@ async fn private_api_auth_registration_account_and_key_reapproval() {
     let identity: Value = response.json().await.unwrap();
     assert_eq!(identity["clientId"], "runtime");
     assert_eq!(identity["publicKey"], URL_SAFE_NO_PAD.encode([2; 32]));
-    assert_eq!(f.grant(t, "runtime").await.status(), 404);
+    assert_eq!(f.grant(t, "runtime").await.status(), 200);
     f.store
         .set_policy(f.account, Role::Runtime, "runtime", true, McpAccess::Read)
         .await
@@ -849,12 +841,8 @@ async fn private_api_mobile_pairing_one_use_pending_approval_and_issuer_revocati
         json!({"runtimeId":"runtime","deviceId":"paired-mobile","deviceName":"Paired Phone"});
     let create = || f.post("/v1/mobile/enrollments", request.clone(), Some(t));
     assert_eq!(create().send().await.unwrap().status(), 403);
+    // Registering its key approves the first desktop, which may then pair.
     assert_eq!(f.key(t, [2; 32], 1).await.status(), 200);
-    assert_eq!(create().send().await.unwrap().status(), 403);
-    f.store
-        .set_policy(f.account, Role::Runtime, "runtime", true, McpAccess::Off)
-        .await
-        .unwrap();
     let enrollment: Value = create()
         .send()
         .await

@@ -245,6 +245,14 @@ impl PrivatePostgresStore {
         tx.commit().await?;
         Ok(())
     }
+    /// Every device of the account needs a new approval. False without devices.
+    pub(crate) async fn forget_device_keys(&self, account: Uuid) -> Result<bool, StoreError> {
+        let mut tx = self.write().await?;
+        let result = sqlx::query("UPDATE relay_devices SET public_key=NULL,key_version=NULL,relay_enabled=FALSE,mcp_access='off',updated_at=$1 WHERE account_id=$2 AND revoked_at IS NULL AND EXISTS(SELECT 1 FROM accounts WHERE id=relay_devices.account_id AND revoked_at IS NULL)")
+            .bind(Utc::now().timestamp()).bind(account.to_string()).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(result.rows_affected() > 0)
+    }
     pub(crate) async fn revoke_account(&self, account: Uuid) -> Result<(), StoreError> {
         let mut tx = self.write().await?;
         let now = Utc::now().timestamp();

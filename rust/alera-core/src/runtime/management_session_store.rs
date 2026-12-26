@@ -253,8 +253,8 @@ impl RuntimeStore {
         {
             bail!("Management native conversation cannot be reopened safely");
         }
-        sqlx::query("UPDATE managementSessions SET launchAttempted=1,lastGeneration=?,connection=?,historyCursor=0,updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
-            .bind(generation).bind(connection.wire()).bind(id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE managementSessions SET launchAttempted=1,lastGeneration=?,connection=?,nativeUnused=CASE WHEN ? THEN 1 ELSE nativeUnused END,historyCursor=0,updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
+            .bind(generation).bind(connection.wire()).bind(resume.is_none()).bind(id).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -278,6 +278,15 @@ impl RuntimeStore {
             bail!("Stale management native binding");
         }
         Ok(())
+    }
+
+    /// Gives up a provider session in which nothing was ever said. The provider
+    /// saves it only with the first message, so it could not be opened again,
+    /// and nothing is lost by starting a new one.
+    pub async fn forget_unused_native_session(&self, id: &str) -> Result<bool> {
+        let result = sqlx::query("UPDATE managementSessions SET nativeSessionId=NULL,loadSession=0,launchAttempted=0 WHERE id=? AND archived=0 AND nativeSessionId IS NOT NULL AND (nativeUnused=1 OR (nativeUnused IS NULL AND historyPruned=0 AND NOT EXISTS(SELECT 1 FROM managementSessionHistory WHERE sessionId=managementSessions.id)))")
+            .bind(id).execute(self.pool()).await?;
+        Ok(result.rows_affected() > 0)
     }
 
     /// Append a bounded, generation-fenced batch. No capability, pending
@@ -352,7 +361,7 @@ impl RuntimeStore {
             pruned|=sqlx::query("DELETE FROM managementSessionHistory WHERE sessionId=? AND sequence IN (SELECT sequence FROM (SELECT sequence,SUM(bytes) OVER(ORDER BY sequence DESC) AS retained FROM managementSessionHistory WHERE sessionId=?) WHERE retained>?)")
                 .bind(id).bind(id).bind(MAX_HISTORY_BYTES).execute(&mut *tx).await?.rows_affected()>0;
         }
-        sqlx::query("UPDATE managementSessions SET updatedAt=CASE WHEN historyCursor<? THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE updatedAt END,historyCursor=?,historyPruned=MAX(historyPruned,?) WHERE id=?")
+        sqlx::query("UPDATE managementSessions SET updatedAt=CASE WHEN historyCursor<? THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE updatedAt END,historyCursor=?,historyPruned=MAX(historyPruned,?),nativeUnused=0 WHERE id=?")
             .bind(high).bind(high).bind(pruned).bind(id).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())
@@ -489,6 +498,60 @@ mod tests {
         assert!(archived.archived);
         assert!(b.list_management_sessions(false).await.unwrap().is_empty());
         assert_eq!(b.list_management_sessions(true).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn management_native_session_without_a_word_can_be_given_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let session = id();
+        store
+            .create_management_session(&session, ManagementProvider::Claude, "Lead", true)
+            .await
+            .unwrap();
+        let open = |generation: String, native: &'static str| {
+            let (store, session) = (store.clone(), session.clone());
+            async move {
+                store
+                    .begin_management_native_open(&session, &generation, None)
+                    .await
+                    .unwrap();
+                store
+                    .bind_management_native_session(&session, &generation, native, true)
+                    .await
+                    .unwrap();
+                generation
+            }
+        };
+        open(id(), "first").await;
+        assert!(store.forget_unused_native_session(&session).await.unwrap());
+        let second = open(id(), "second").await;
+        // One from before this was recorded, in which nothing was said.
+        sqlx::query("UPDATE managementSessions SET nativeUnused=NULL")
+            .execute(store.pool())
+            .await
+            .unwrap();
+        assert!(store.forget_unused_native_session(&session).await.unwrap());
+        assert!(!store.forget_unused_native_session(&session).await.unwrap());
+
+        let third = open(id(), "third").await;
+        assert_ne!(second, third);
+        let said = ManagementStoredEvent {
+            cursor: 1,
+            event: json!({"kind":"userPrompt","text":"Hi"}),
+        };
+        store
+            .append_management_history(&session, &third, &[said])
+            .await
+            .unwrap();
+        assert!(!store.forget_unused_native_session(&session).await.unwrap());
+        // Another Agent knows the history, but nothing was said to it yet.
+        store
+            .switch_management_provider(&session, 0, ManagementProvider::Codex)
+            .await
+            .unwrap();
+        open(id(), "fourth").await;
+        assert!(store.forget_unused_native_session(&session).await.unwrap());
     }
 
     #[tokio::test]

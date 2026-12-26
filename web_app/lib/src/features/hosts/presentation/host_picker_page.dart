@@ -26,6 +26,47 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
       .read(workbenchPlaceControllerProvider)
       ?.runtimeId;
 
+  static const _recheckInterval = Duration(seconds: 5);
+
+  late final Timer _recheck;
+
+  @override
+  void initState() {
+    super.initState();
+    _recheck = Timer.periodic(_recheckInterval, (_) => _recheckWaiting());
+  }
+
+  @override
+  void dispose() {
+    _recheck.cancel();
+    super.dispose();
+  }
+
+  /// Approval and a returning Host happen elsewhere, and nothing announces
+  /// them. Asks again only while this page shows that it waits for one.
+  void _recheckWaiting() {
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    final hosts = ref.read(onlineHostsProvider);
+    if (hosts.isLoading) return;
+    final waiting = hosts.hasError
+        ? hosts.error is BrowserApprovalRequired
+        : hosts.value!.isEmpty || _offline(hosts.value!).isNotEmpty;
+    if (waiting) _refresh();
+  }
+
+  void _refresh() => ref
+    ..invalidate(onlineHostsProvider)
+    ..invalidate(accountDevicesProvider);
+
+  List<CloudDevice> _offline(List<CloudRuntimeProfile> online) {
+    final onlineIds = {for (final host in online) host.id};
+    return [
+      for (final device in ref.read(accountDevicesProvider).value ?? const [])
+        if (device.isHost && device.approved && !onlineIds.contains(device.id))
+          device,
+    ];
+  }
+
   void _open(CloudRuntimeProfile host, {bool animated = true}) {
     final place = ref.read(workbenchPlaceControllerProvider.notifier)
       ..openHost(host.id);
@@ -72,21 +113,15 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
     final session = ref.watch(webAccountControllerProvider);
     if (session == null) return const SizedBox.shrink();
     final hosts = ref.watch(onlineHostsProvider);
-    final approved = hosts.hasValue && !hosts.isLoading && !hosts.hasError;
+    final approved = hosts.hasValue && !hosts.hasError;
     // Extra detail only: an older server without it still lists online Hosts.
     final devices = approved
         ? ref.watch(accountDevicesProvider).value ?? const <CloudDevice>[]
         : const <CloudDevice>[];
     final waiting = devices.where((device) => !device.approved).length;
-    final onlineIds = {for (final host in hosts.value ?? const []) host.id};
-    final offline = [
-      for (final device in devices)
-        if (device.isHost && device.approved && !onlineIds.contains(device.id))
-          device,
-    ];
-    void refresh() => ref
-      ..invalidate(onlineHostsProvider)
-      ..invalidate(accountDevicesProvider);
+    final offline = approved
+        ? _offline(hosts.requireValue)
+        : const <CloudDevice>[];
     return Scaffold(
       appBar: AppBar(
         title: const Text('My Hosts'),
@@ -107,7 +142,7 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
             ),
           IconButton(
             tooltip: 'Refresh',
-            onPressed: refresh,
+            onPressed: _refresh,
             icon: const Icon(LucideIcons.refreshCw),
           ),
           TextButton(
@@ -118,26 +153,26 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
         ],
       ),
       body: switch (hosts) {
-        AsyncValue(isLoading: true) => const Center(
-          child: CircularProgressIndicator(),
-        ),
+        // A repeated check keeps the page that is already there.
+        AsyncValue(isLoading: true, hasValue: false, hasError: false) =>
+          const Center(child: CircularProgressIndicator()),
         AsyncValue(error: BrowserApprovalRequired()) => AleraEmptyState(
           icon: LucideIcons.shieldCheck,
           title: 'Approve This Browser',
           message:
-              'Approve it from Manage Devices in a browser you already use, or '
-              'ask an administrator. Compare the key fingerprint first.\n\n'
+              'Alera on your desktop asks about it, and lists it in Settings > '
+              'Account > Devices. Compare the key fingerprint first.\n\n'
               'Device ${session.identity.deviceId}\n'
               '${session.identity.fingerprint}',
           action: FilledButton(
-            onPressed: refresh,
+            onPressed: _refresh,
             child: const Text('Check Again'),
           ),
         ),
         AsyncValue(error: final error?) => AleraEmptyState(
           icon: LucideIcons.triangleAlert,
           message: '$error',
-          action: FilledButton(onPressed: refresh, child: const Text('Retry')),
+          action: FilledButton(onPressed: _refresh, child: const Text('Retry')),
         ),
         AsyncValue(value: final hosts?)
             when hosts.isNotEmpty || offline.isNotEmpty =>
@@ -178,7 +213,7 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
               'No approved Host is online. Sign in on the desktop app, enable '
               'the private cloud and turn on the mobile gateway.',
           action: FilledButton(
-            onPressed: refresh,
+            onPressed: _refresh,
             child: const Text('Refresh'),
           ),
         ),

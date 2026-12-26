@@ -126,6 +126,8 @@ pub enum ServerCommand {
     /// A Bot may have to be told about its workers.
     BotWakeTick,
     RoomTick,
+    /// The Agent of the group lead may have to be started.
+    LeadTick,
     /// A worker had a moment after its interrupt and gets this message now.
     RoomWorkerInterrupted(String),
     /// A worker of a Bot has waited for an answer long enough to say so.

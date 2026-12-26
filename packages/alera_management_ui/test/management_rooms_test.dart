@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -229,6 +230,7 @@ class Rooms {
     bool expanded = true,
     bool phone = false,
     List<String> providers = const [],
+    Set<String> elsewhere = const {},
   }) => MaterialApp(
     home: Scaffold(
       body: SizedBox(
@@ -248,6 +250,7 @@ class Rooms {
                 }
               : null,
           onClose: () {},
+          sessionsElsewhere: elsewhere,
           platform: ManagementChatPlatform(roomChanges: changes.stream),
         ),
       ),
@@ -268,6 +271,7 @@ Future<void> close(WidgetTester tester) async {
 
 final input = find.byKey(const Key('management-room-input'));
 const entrance = Key('management-room-entrance');
+final arrow = find.widgetWithIcon(IconButton, Icons.reply);
 
 Future<void> show(WidgetTester tester, String project) async {
   await tester.tap(find.byKey(const Key('management-room-project')));
@@ -278,7 +282,9 @@ Future<void> show(WidgetTester tester, String project) async {
 
 void main() {
   testWidgets('a mention chooses who gets the message', (tester) async {
-    final rooms = Rooms()..report('Build fixed');
+    final rooms = Rooms()
+      ..settings = false
+      ..report('Build fixed');
     await tester.pumpWidget(rooms.panel());
     await settle(tester);
     expect(find.text('2'), findsOneWidget);
@@ -320,7 +326,7 @@ void main() {
     await tester.tap(find.byKey(entrance));
     await settle(tester);
     expect(find.text('Accept'), findsOneWidget);
-    await tester.tap(find.text('Reply'));
+    await tester.tap(arrow.first);
     await tester.pump();
     expect(find.text('To: Codex'), findsOneWidget);
     await tester.enterText(input, 'Add a test');
@@ -334,6 +340,157 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('every message can be replied to and copied', (tester) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    final rooms = Rooms()
+      ..say('To myself')
+      ..say(
+        'For the worker',
+        more: {
+          'author': 'user',
+          'authorName': 'You',
+          'target': {'kind': 'assignment', 'id': worker, 'name': 'Codex'},
+        },
+      );
+    Future<void> rightClick(String text) async {
+      await tester.tap(
+        find.textContaining(text, findRichText: true).last,
+        buttons: kSecondaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    rooms.host.memory.selectedRoom = '';
+    rooms.settings = false;
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+    // Nobody else is there to answer the first one.
+    expect(arrow, findsOneWidget);
+    rooms.lead = bot;
+    rooms.changes.add(null);
+    await settle(tester);
+    expect(arrow, findsNWidgets(2));
+    await rightClick('For the worker');
+    await tester.tap(find.text('Reply'));
+    await tester.pumpAndSettle();
+    expect(find.text('To: Codex'), findsOneWidget);
+    await rightClick('To myself');
+    await tester.tap(find.text('Copy message'));
+    await tester.pumpAndSettle();
+    expect(copied, 'To myself');
+    await rightClick('To myself');
+    await tester.tap(find.text('Reply'));
+    await tester.pumpAndSettle();
+    expect(find.text('To: Scout'), findsOneWidget);
+    await tester.enterText(input, 'And now');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(rooms.posted.single['target'], {'kind': 'bot', 'id': bot});
+    expect(rooms.posted.single['replyTo'], 'message-1');
+
+    // Marked words can still be copied on their own.
+    final words = find.textContaining('To myself', findRichText: true).last;
+    final at = tester.getTopLeft(words) + const Offset(6, 8);
+    await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 500));
+    await rightClick('To myself');
+    await tester.tap(find.text('Copy'));
+    await tester.pumpAndSettle();
+    expect(copied, 'To');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      null,
+    );
+    await close(tester);
+  });
+
+  for (final (name, empty) in [
+    ('without a session', true),
+    ('with its only session in a tab', false),
+  ]) {
+    testWidgets('the group chat stays open $name', (tester) async {
+      final rooms = Rooms();
+      if (empty) {
+        rooms.host.answers['sessions'] = (_) => {'items': <Object?>[]};
+      }
+      await tester.pumpWidget(rooms.panel(elsewhere: empty ? {} : {id}));
+      await settle(tester);
+      await tester.tap(find.byKey(entrance));
+      await settle(tester);
+      expect(input, findsOneWidget);
+      int lists() => rooms.host.requests
+          .where((request) => request.$1 == 'sessions')
+          .length;
+      final before = lists();
+      // The list is read again by the clock of the computer.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 2300)),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+      expect(lists(), greaterThan(before));
+      expect(input, findsOneWidget);
+      expect(rooms.host.memory.selectedRoom, '');
+      await close(tester);
+    });
+  }
+
+  testWidgets('Up and Down bring back what was sent', (tester) async {
+    final rooms = Rooms()
+      ..say('For the app')
+      ..report('Not mine')
+      ..say('For the site', project: 'site');
+    rooms.host.memory.selectedRoom = '';
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+    String text() => tester.widget<TextField>(input).controller!.text;
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await settle(tester);
+    }
+
+    await tester.enterText(input, 'Later @');
+    await settle(tester);
+    // The list of people comes first.
+    await press(LogicalKeyboardKey.arrowUp);
+    expect(text(), 'Later @');
+    await tester.enterText(input, 'Later');
+    await settle(tester);
+    tester.widget<TextField>(input).controller!.selection =
+        const TextSelection.collapsed(offset: 0);
+    await press(LogicalKeyboardKey.arrowUp);
+    expect(text(), 'For the site');
+    await press(LogicalKeyboardKey.arrowUp);
+    await press(LogicalKeyboardKey.arrowUp);
+    expect(text(), 'For the app');
+    await press(LogicalKeyboardKey.arrowDown);
+    await press(LogicalKeyboardKey.arrowDown);
+    expect(text(), 'Later');
+    await tester.enterText(input, 'Now');
+    await press(LogicalKeyboardKey.enter);
+    expect(rooms.posted.single['text'], 'Now');
+    // Also what the filter hides.
+    await show(tester, 'SITE');
+    await tester.tap(input);
+    await press(LogicalKeyboardKey.arrowUp);
+    expect(text(), 'For the site');
+    await press(LogicalKeyboardKey.arrowUp);
+    expect(text(), 'Now');
+    await close(tester);
+  });
+
   testWidgets('a phone answers workers but does not decide about them', (
     tester,
   ) async {
@@ -341,8 +498,13 @@ void main() {
     rooms.host.memory.selectedRoom = '';
     await tester.pumpWidget(rooms.panel(expanded: false, phone: true));
     await settle(tester);
-    expect(find.text('Reply'), findsOneWidget);
+    expect(arrow, findsOneWidget);
     expect(find.text('Accept'), findsNothing);
+    await tester.longPress(find.text('Fixed', findRichText: true));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reply'));
+    await tester.pumpAndSettle();
+    expect(find.text('To: Codex'), findsOneWidget);
     await close(tester);
   });
 
@@ -627,7 +789,6 @@ void main() {
   });
 
   const leadButton = Key('management-room-lead');
-  const nameField = Key('management-lead-name');
   const instructionsField = Key('management-lead-instructions');
   const saveButton = Key('management-lead-save');
   String textOf(WidgetTester tester, Key key) =>
@@ -647,46 +808,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('a lead is set up with a recommended Agent', (tester) async {
-    final rooms = Rooms();
-    await openRoom(tester, rooms);
-    await tester.tap(find.text('Set Up Lead'));
-    await tester.pumpAndSettle();
-    expect(textOf(tester, nameField), 'Lead');
-    expect(
-      textOf(tester, instructionsField),
-      startsWith('Answer short questions yourself.'),
-    );
-    await tapSeen(tester, find.byKey(const Key('management-lead-agent')));
-    expect(find.text('Recommended'), findsOneWidget);
-    expect(find.text('Not Fully Tested'), findsOneWidget);
-    await tester.tap(
-      find.byKey(const ValueKey('management-lead-agent-claude')),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Open Lead Chat'), findsNothing);
-    await tester.enterText(find.byKey(nameField), ' ');
-    await tester.pump();
-    expect(
-      tester.widget<FilledButton>(find.byKey(saveButton)).onPressed,
-      isNull,
-    );
-    await tester.enterText(find.byKey(nameField), 'Captain');
-    await tapSeen(tester, find.byKey(const Key('management-lead-asks')));
-    await tester.tap(find.byKey(saveButton));
-    await tester.pumpAndSettle();
-    expect(rooms.saved.single, {
-      'name': 'Captain',
-      'instructions': startsWith('Answer short questions yourself.'),
-      'provider': 'claude',
-      'asksFirst': true,
-    });
-    expect(find.text('Lead Settings'), findsNothing);
-    expect(find.text('Lead: Captain'), findsOneWidget);
-    expect(find.text('To: Captain'), findsOneWidget);
-    await close(tester);
-  });
-
   testWidgets('a refused change keeps what was entered', (tester) async {
     final rooms = Rooms()
       ..leadSettings = {
@@ -704,20 +825,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(textOf(tester, instructionsField), 'Be brief.');
     await tester.enterText(find.byKey(instructionsField), 'Plan first.');
-    await tapSeen(tester, find.byKey(const Key('management-lead-agent')));
-    expect(find.text('Not Fully Tested · Last model: swe'), findsOneWidget);
 
     // Another app changes the lead meanwhile.
     rooms.leadSettings = {
       ...rooms.leadSettings!,
       'instructions': 'Other text',
-      'models': {'devin': 'swe-2'},
+      'provider': 'devin',
     };
     rooms.changes.add(null);
     await settle(tester);
-    expect(find.textContaining('Last model: swe-2'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('management-lead-agent-devin')));
-    await tester.pumpAndSettle();
     expect(textOf(tester, instructionsField), 'Plan first.');
 
     rooms.refuse = true;
@@ -733,8 +849,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Lead Settings'), findsNothing);
     expect(rooms.saved, hasLength(2));
-    expect(rooms.saved.last['provider'], 'devin');
-    expect(rooms.saved.last['instructions'], 'Plan first.');
+    expect(rooms.saved.last, {
+      'name': 'Scout',
+      'instructions': 'Plan first.',
+      'provider': 'devin',
+      'asksFirst': false,
+    });
 
     await tester.tap(find.byKey(leadButton));
     await tester.pumpAndSettle();
@@ -743,53 +863,9 @@ void main() {
       textOf(tester, instructionsField),
       startsWith('Answer short questions yourself.'),
     );
-    await tapSeen(tester, find.text('Open Lead Chat'));
-    expect(find.text('Lead Settings'), findsNothing);
-    expect(input, findsNothing);
-    expect(rooms.host.memory.selectedId, id);
-    await close(tester);
-  });
-
-  testWidgets('an archived lead can be set up again on a phone', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(360, 640);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final rooms = Rooms()
-      ..leadSettings = {
-        'id': bot,
-        'name': 'Scout',
-        'instructions': 'Be brief.',
-        'provider': 'codex',
-        'asksFirst': true,
-        'archived': true,
-      };
-    rooms.host.memory.selectedRoom = '';
-    await tester.pumpWidget(
-      rooms.panel(expanded: false, phone: true, providers: ['devin', 'claude']),
-    );
-    await settle(tester);
-    expect(find.text('Note: nobody is asked to act'), findsOneWidget);
-    await tester.tap(find.text('Set Up Lead'));
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    expect(textOf(tester, nameField), 'Scout');
-    // This lead is from a Host that cannot choose its model here.
-    expect(find.byKey(const Key('management-lead-model')), findsNothing);
-    await tapSeen(tester, find.byKey(const Key('management-lead-agent')));
-    for (final agent in ['claude', 'devin', 'codex']) {
-      expect(
-        find.byKey(ValueKey('management-lead-agent-$agent')),
-        findsOneWidget,
-      );
-    }
-    await tester.tap(find.byKey(const ValueKey('management-lead-agent-codex')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(saveButton));
-    await tester.pumpAndSettle();
-    expect(rooms.saved.single['provider'], 'codex');
-    expect(find.text('Lead: Scout'), findsOneWidget);
+    await tapSeen(tester, find.byKey(const Key('management-lead-asks')));
+    await tapSeen(tester, find.byKey(saveButton));
+    expect(rooms.saved.last['asksFirst'], isTrue);
     await close(tester);
   });
 

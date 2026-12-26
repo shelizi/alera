@@ -120,6 +120,7 @@ impl ServerActor {
         if mobile_disconnected {
             self.broadcast_authenticated(event("mobileDevicesChanged", json!({})));
         }
+        self.keep_lead_online().await;
         self.schedule_shutdown_if_idle();
         let receipts_left_pending =
             super::requests::idempotency_receipts::pending_count(&self.runtime_store)

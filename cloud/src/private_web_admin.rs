@@ -2,7 +2,7 @@
 //! Never mounted on the public Relay router.
 use super::{
     account_id, admin, admin_console, configured_secret, diagnostics_overview::Observation,
-    optional_value, policy, role, shutdown_signal, storage::PrivateStore, valid,
+    optional_value, role, shutdown_signal, storage::PrivateStore, valid,
 };
 use anyhow::Context;
 use axum::{
@@ -182,16 +182,9 @@ async fn update_policy<S: PrivateStore>(
 ) -> ApiResult {
     let account = account_id(&account).map_err(|_| StatusCode::BAD_REQUEST)?;
     role(&body.kind).map_err(|_| StatusCode::BAD_REQUEST)?;
-    let (enabled, access) = policy(&body.policy).map_err(|_| StatusCode::BAD_REQUEST)?;
-    if !valid(&body.device_id, 128)
-        || (body.kind == "mobile" && matches!(body.policy.as_str(), "read" | "full"))
-        || body.confirmation
-            != if body.policy == "full" {
-                "APPROVE FULL"
-            } else {
-                "APPLY"
-            }
-    {
+    // Web Admin can take access away. Only a desktop of the account, or the
+    // operator CLI on the server, can grant it.
+    if !valid(&body.device_id, 128) || body.policy != "off" || body.confirmation != "APPLY" {
         return Err(StatusCode::BAD_REQUEST);
     }
     let rows = state
@@ -216,13 +209,36 @@ async fn update_policy<S: PrivateStore>(
     // Atomic compare-and-set also rejects key/policy changes after our lookup.
     state
         .store
-        .set_reviewed_policy(account, &reviewed, enabled, access)
+        .set_reviewed_policy(account, &reviewed, false, crate::mcp_relay::McpAccess::Off)
         .await
         .map_err(|_| StatusCode::CONFLICT)?;
     tracing::info!(
         action = "device_policy",
-        "Web Admin operator updated reviewed policy"
+        "Web Admin operator turned off a device"
     );
+    Ok(Json(json!({"updated":true})))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ResetDevices {
+    confirmation: String,
+}
+
+async fn reset_devices<S: PrivateStore>(
+    State(state): State<WebState<S>>,
+    Path(account): Path<String>,
+    Json(body): Json<ResetDevices>,
+) -> ApiResult {
+    let account = account_id(&account).map_err(|_| StatusCode::BAD_REQUEST)?;
+    if body.confirmation != "RESET DEVICES" {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    state
+        .store
+        .reset_device_approvals(account)
+        .await
+        .map_err(|_| StatusCode::CONFLICT)?;
     Ok(Json(json!({"updated":true})))
 }
 
@@ -344,7 +360,10 @@ fn router_with_ops<S: PrivateStore>(
             "/api/accounts/{account}/device-revoke",
             post(operations::revoke_device::<S>),
         )
-        .route("/api/accounts/{account}/devices", get(devices::<S>))
+        .route(
+            "/api/accounts/{account}/devices",
+            get(devices::<S>).post(reset_devices::<S>),
+        )
         .route("/api/accounts/{account}/policy", post(update_policy::<S>))
         .route("/api/backups", get(backups::<S>))
         .route("/api/backups/action", post(operations::backup_action::<S>))

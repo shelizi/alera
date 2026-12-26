@@ -13,4 +13,4 @@ pub(crate) use cloud_client::{parse_retry_after, CloudRequestError};
 pub(crate) use cloud_client::{AuthProvider, AuthTransaction, PushEventRequest, RelayGrant};
 pub(crate) use loopback_callback::{bind_callback_listener, wait_for_callback};
 pub(crate) use pkce::Pkce;
-pub(crate) use service::AleraAccountService;
+pub(crate) use service::{AleraAccountService, DeviceChange};

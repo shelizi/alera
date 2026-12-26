@@ -57,6 +57,14 @@ pub(crate) enum AccountCommand {
     SubscriptionSyncFinished {
         result: HostResult<usize>,
     },
+    /// Not counted as a cloud job: the app reads the list on a timer, and that
+    /// must not refuse a sign-in or grey out the account settings.
+    DevicesFinished {
+        client_id: u64,
+        request_id: i64,
+        changed: bool,
+        result: HostResult<Value>,
+    },
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -97,6 +105,18 @@ impl ServerActor {
             AccountCommand::SubscriptionSyncFinished { result } => {
                 self.handle_push_subscription_sync_finished(result)
             }
+            AccountCommand::DevicesFinished {
+                client_id,
+                request_id,
+                changed,
+                result,
+            } => {
+                // Restarting the relay holds a large future; keep it off the stack.
+                Box::pin(self.handle_account_devices_finished(
+                    client_id, request_id, changed, result,
+                ))
+                .await
+            }
         }
     }
 
@@ -121,13 +141,19 @@ impl ServerActor {
                     | "account.signIn.local"
                     | "account.signIn.cancel"
                     | "account.signOut"
+                    | "account.devices.list"
+                    | "account.devices.change"
                     | "mobile.cloudEnrollment.create"
             ) {
                 return Err(HostError::state(
                     "This operation is not supported by the private cloud server.",
                 ));
             }
-            if request_type != "account.signIn.cancel" && self.account_push.cloud_jobs != 0 {
+            if !matches!(
+                request_type,
+                "account.signIn.cancel" | "account.devices.list" | "account.devices.change"
+            ) && self.account_push.cloud_jobs != 0
+            {
                 return Err(HostError::state(
                     "A cloud account operation is already in progress.",
                 ));
@@ -135,6 +161,10 @@ impl ServerActor {
         }
         match request_type {
             "account.signIn.cancel" => Ok(false),
+            "account.devices.list" | "account.devices.change" => {
+                self.start_account_devices_request(client_id, request_id, request_type, payload)?;
+                Ok(true)
+            }
             "account.signIn.local" => {
                 // Password sign-in may never be initiated by a mobile/relay peer.
                 self.require_auth(client_id)?;

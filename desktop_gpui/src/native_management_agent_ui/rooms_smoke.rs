@@ -276,25 +276,18 @@ fn check_step(
             );
             check(!panel.lead_answers(), "a message goes to a missing lead");
             panel.toggle_lead_form(cx);
-            let form = panel.rooms.lead_form.as_ref().unwrap();
             check(
-                form.name.read(cx).query() == "Lead",
-                "a new lead has no name",
+                panel.rooms.lead_form.is_none(),
+                "a missing lead offers settings",
             );
-            check(
-                !form.instructions.read(cx).query().is_empty(),
-                "a new lead has no instructions",
-            );
-            panel.toggle_lead_form(cx);
-            check(panel.rooms.lead_form.is_none(), "the button does not close");
             panel.rooms.state = state(lead("Boss"));
             check(panel.room_lead() == Some("Boss"), "the lead is not named");
             panel.toggle_lead_form(cx);
         }),
         14 => {
             let form = page_view.read(cx).rooms.lead_form.as_ref();
-            let name = form.unwrap().name.clone();
-            window.focus(&name.read(cx).focus_handle(cx), cx);
+            let text = form.unwrap().instructions.clone();
+            window.focus(&text.read(cx).focus_handle(cx), cx);
         }
         15 => {
             for key in ["end", "x"] {
@@ -303,18 +296,29 @@ fn check_step(
         }
         16 => {
             page_view.update(cx, |panel, cx| {
-                let name = panel.rooms.lead_form.as_ref().unwrap().name.clone();
-                check(name.read(cx).query() == "Bossx", "the name was not written");
+                let text = panel.rooms.lead_form.as_ref().unwrap().instructions.clone();
+                check(
+                    text.read(cx).query() == "Plan first.x",
+                    "the instructions were not written",
+                );
                 poll(panel, lead("Chief"), cx);
                 panel.open_room(Some("q".into()), cx);
                 panel.open_room(Some(String::new()), cx);
                 check(panel.room_lead() == Some("Chief"), "the poll was not used");
                 let form = panel.rooms.lead_form.as_ref();
                 check(
-                    form.is_some_and(|form| form.name == name && form.asks_first),
+                    form.is_some_and(|form| form.instructions == text && form.asks_first),
                     "a poll or a filter replaced the form",
                 );
-                check(name.read(cx).query() == "Bossx", "a poll replaced the text");
+                check(
+                    text.read(cx).query() == "Plan first.x",
+                    "a poll replaced the text",
+                );
+                let request = panel.lead_request(cx).unwrap();
+                check(
+                    request["name"] == "Chief" && request["provider"] == "claude",
+                    "the instructions changed more than themselves",
+                );
                 panel.save_lead(cx);
                 check(panel.rooms.busy, "the lead was not saved");
             });
@@ -330,7 +334,7 @@ fn check_step(
             );
             let form = panel.rooms.lead_form.as_ref();
             check(
-                form.is_some_and(|form| form.name.read(cx).query() == "Bossx"),
+                form.is_some_and(|form| form.instructions.read(cx).query() == "Plan first.x"),
                 "the refused change lost the text",
             );
             panel.toggle_lead_form(cx);
@@ -347,14 +351,26 @@ fn check_step(
             check(panel.lead_answers(), "the lead gets no message");
             panel.rooms.target = Some(RoomTarget {
                 bot: true,
-                id: BOT.into(),
+                id: "another-bot".into(),
                 name: "Scout".into(),
             });
             check(!panel.lead_answers(), "the lead gets the message of a Bot");
             panel.clear_recipient();
-            draft
-                .unwrap()
-                .update(cx, |input, cx| input.set_query("remember this", cx));
+            let draft = draft.unwrap();
+            draft.update(cx, |input, cx| input.set_query("", cx));
+            let mine = panel.rooms.page.messages.iter().rev();
+            let mine = mine.filter(|message| message.mine()).map(|m| m.text.clone());
+            let mine = mine.collect::<Vec<_>>();
+            check(
+                !mine.is_empty() && panel.recall_room_message(true, cx),
+                "Up does not bring the last message back",
+            );
+            check(draft.read(cx).query() == mine[0], "Up brings another message");
+            check(
+                panel.recall_room_message(false, cx) && draft.read(cx).query().is_empty(),
+                "Down does not leave the earlier messages",
+            );
+            draft.update(cx, |input, cx| input.set_query("remember this", cx));
             panel.send_room_message(cx);
             check(panel.rooms.busy, "the message was not sent");
         }),

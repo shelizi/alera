@@ -50,13 +50,44 @@ impl ManagementAgent {
             .values()
             .filter_map(|run| {
                 let s = state(&run.shared);
-                s.reclaimable().then_some((s.last_activity, run))
+                // The one that should stay open goes last.
+                s.reclaimable().then_some(((s.kept, s.last_activity), run))
             })
             .min_by_key(|(at, _)| *at)
             .map(|(_, run)| run)
             .ok_or(ManagerError::Busy)?;
         oldest.request_stop();
         Ok(())
+    }
+
+    /// Keeps this conversation open while it is idle, and no other.
+    pub fn keep_online(&mut self, id: Option<&str>) {
+        for (known, run) in &self.named {
+            state(&run.shared).kept = Some(known.as_str()) == id;
+        }
+        self.kept = id.map(str::to_owned);
+    }
+
+    pub fn has_free_slot(&self) -> bool {
+        self.occupied_count() < MAX_RUNNING_SESSIONS
+    }
+
+    /// Like `active_count`, without one that is only kept open.
+    pub fn working_count(&self) -> usize {
+        let waits = |run: &&Run| {
+            let s = state(&run.shared);
+            s.kept
+                && matches!(s.phase, Phase::Starting | Phase::Ready)
+                && s.turn.is_none()
+                && s.pending.is_empty()
+                && !s.actions.has_active()
+        };
+        self.active_count() - self.named.values().filter(waits).count()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_kept_online(&self, id: &str) -> bool {
+        self.kept.as_deref() == Some(id) && state(&self.named[id].shared).kept
     }
 
     /// New instructions only reach an Agent when it loads the conversation, so
@@ -112,7 +143,9 @@ fn reclaim_after(shared: &Shared, commands: &mpsc::Sender<Command>, idle: Durati
                 }
                 let due = s.last_activity + idle;
                 let now = tokio::time::Instant::now();
-                if due > now {
+                if s.kept && idle == IDLE_RECLAIM {
+                    now + RECLAIM_RETRY
+                } else if due > now {
                     due
                 } else if s.reclaimable() {
                     // Reserve delivery before revoking, or a full queue would
@@ -310,13 +343,16 @@ mod tests {
         let mut owner = ManagementAgent::default();
         let mut receivers = Vec::new();
         let start = tokio::time::Instant::now();
-        for (age, id) in ["a", "b", "c", "d"].into_iter().enumerate() {
+        for (age, id) in ["lead", "a", "b", "c", "d"].into_iter().enumerate() {
             let (run, receiver) = idle_run(id);
             state(&run.shared).last_activity = start + Duration::from_secs(age as u64);
             owner.named.insert(id.into(), run);
             receivers.push(receiver);
         }
-        // The oldest is waiting for the user, so the next oldest is closed.
+        // The oldest stays online while there is another to close.
+        owner.keep_online(Some("lead"));
+        assert_eq!((owner.active_count(), owner.working_count()), (5, 4));
+        // The next one is waiting for the user, so the next oldest is closed.
         state(&owner.named["a"].shared).phase = Phase::Running;
         owner.make_room().unwrap();
         assert_eq!(state(&owner.named["b"].shared).phase, Phase::Stopping);
@@ -327,6 +363,8 @@ mod tests {
         for id in ["c", "d"] {
             state(&owner.named[id].shared).phase = Phase::Running;
         }
+        state(&owner.named["lead"].shared).phase = Phase::Running;
+        assert_eq!(owner.working_count(), 5);
         state(&owner.named["b"].shared).phase = Phase::Running;
         assert!(matches!(owner.make_room(), Err(ManagerError::Busy)));
     }

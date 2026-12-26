@@ -6,13 +6,11 @@ import 'management_agent_options.dart';
 import 'management_localizations.dart';
 import 'management_transcript_line.dart';
 
-/// Opens [builder] above [anchor], aligned with its right edge. A [dropdown]
-/// opens below unless there is clearly more room above.
+/// Opens [builder] above [anchor], aligned with its right edge.
 Future<void> showManagementPopover(
   BuildContext anchor, {
   required double width,
   required WidgetBuilder builder,
-  bool dropdown = false,
 }) {
   final box = anchor.findRenderObject()! as RenderBox;
   final overlay = Navigator.of(anchor).overlay!.context.findRenderObject()!;
@@ -38,7 +36,7 @@ Future<void> showManagementPopover(
             bottom: MediaQuery.viewInsetsOf(context).bottom,
           ),
           child: CustomSingleChildLayout(
-            delegate: _BesideAnchor(target, width, dropdown),
+            delegate: _AboveAnchor(target, width),
             child: Builder(builder: builder),
           ),
         ),
@@ -49,22 +47,15 @@ Future<void> showManagementPopover(
   );
 }
 
-class _BesideAnchor extends SingleChildLayoutDelegate {
-  const _BesideAnchor(this.target, this.width, this.dropdown);
+class _AboveAnchor extends SingleChildLayoutDelegate {
+  const _AboveAnchor(this.target, this.width);
   final Rect target;
   final double width;
-  final bool dropdown;
-
-  double _above(double height) => math.min(target.top, height) - 12;
-  double _below(double height) => height - target.bottom - 12;
-  bool _opensBelow(double height) =>
-      dropdown && _below(height) >= math.min(240, _above(height));
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
     final widest = math.min(width, constraints.maxWidth - 16);
-    final height = constraints.maxHeight;
-    final room = _opensBelow(height) ? _below(height) : _above(height);
+    final room = math.min(target.top, constraints.maxHeight) - 12;
     return BoxConstraints(
       minWidth: widest,
       maxWidth: widest,
@@ -78,16 +69,12 @@ class _BesideAnchor extends SingleChildLayoutDelegate {
       8,
       math.max(8, size.width - child.width - 8),
     ),
-    _opensBelow(size.height)
-        ? target.bottom + 4
-        : math.max(8, math.min(target.top, size.height) - child.height - 4),
+    math.max(8, math.min(target.top, size.height) - child.height - 4),
   );
 
   @override
-  bool shouldRelayout(_BesideAnchor oldDelegate) =>
-      target != oldDelegate.target ||
-      width != oldDelegate.width ||
-      dropdown != oldDelegate.dropdown;
+  bool shouldRelayout(_AboveAnchor oldDelegate) =>
+      target != oldDelegate.target || width != oldDelegate.width;
 }
 
 /// Everything about who answers: the Agent at the left, its models beside it,

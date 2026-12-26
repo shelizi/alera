@@ -141,7 +141,7 @@ impl NativeManagementPanel {
     fn bot_form_field(&self) -> Option<Entity<QuickOpenInput>> {
         let bots = &self.bots;
         if let Some(form) = &self.rooms.lead_form {
-            return Some(form.name.clone());
+            return Some(form.instructions.clone());
         }
         if bots.confirm.is_some() {
             return None;
