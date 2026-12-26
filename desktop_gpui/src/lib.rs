@@ -50,6 +50,7 @@ pub mod git_compare_tabs;
 pub mod git_working_diff_tabs;
 pub mod git_conflict_compare;
 pub mod git_external_open;
+pub mod quick_open_path;
 pub mod git_file_interop;
 pub mod git_file_revision_compare;
 pub mod git_file_split_diff;

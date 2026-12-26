@@ -6,7 +6,7 @@ use crate::explorer_visibility::{
 };
 use alera_core::workspace_files::top_matches::TopMatches;
 use std::cmp::Reverse;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::ffi::OsStr;
 
 use std::fs;
@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 const MAX_INDEXED_FILES: usize = 30_000;
+// A separate quota, so ignored build output cannot displace project files.
+const MAX_IGNORED_FILES: usize = 25_000;
 const MAX_SCANNED_ENTRIES: usize = 75_000;
 const MAX_DEPTH: usize = 20;
 const MAX_CACHED_QUERY_BYTES: usize = 4096;
@@ -394,15 +396,101 @@ impl WorkspaceFileIndex {
         workers: Option<usize>,
         minimum: usize,
     ) -> io::Result<Self> {
-        let root = dunce::canonicalize(root)?;
-        if !root.is_dir() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "Not a workspace",
-            ));
+        let root = canonical_workspace(root)?;
+        let (files, directories, truncated) =
+            Self::collect_visible(&root, options, limits, workers, minimum)?;
+        Ok(Self::from_paths(root, files, directories, truncated))
+    }
+
+    /// Quick Open with Git-ignored files. Project files keep their own scan
+    /// and budget; the ignored ones are added from the top folders down.
+    /// Excluded directories are not entered, as they hold most ignored files.
+    pub fn scan_with_ignored(
+        root: &Path,
+        show_hidden: bool,
+        excluded_directory_names: &[String],
+    ) -> io::Result<Self> {
+        let limits = IndexScanLimits::default();
+        let ignored = IndexScanLimits { files: MAX_IGNORED_FILES, ..limits };
+        Self::scan_with_ignored_limits(root, show_hidden, excluded_directory_names, limits, ignored)
+    }
+
+    fn scan_with_ignored_limits(
+        root: &Path,
+        show_hidden: bool,
+        excluded_directory_names: &[String],
+        limits: IndexScanLimits,
+        ignored: IndexScanLimits,
+    ) -> io::Result<Self> {
+        let root = canonical_workspace(root)?;
+        let options = ExplorerVisibilityOptions { show_ignored: false, show_hidden };
+        let (mut files, mut directories, mut truncated) =
+            Self::collect_visible(&root, options, limits, None, MIN_PARALLEL_INDEX_ROWS)?;
+        let known: HashSet<PathBuf> = files.iter().cloned().collect();
+        let known_directories: HashSet<PathBuf> = directories.iter().cloned().collect();
+        let excluded: HashSet<String> = excluded_directory_names
+            .iter()
+            .map(|name| name.to_lowercase())
+            .chain([".hg".to_owned(), ".svn".to_owned()])
+            .collect();
+        let worktrees = alera_core::workspace_files::nested_git_worktree_paths(&root);
+        let visibility = ExplorerVisibility::new(
+            &root,
+            ExplorerVisibilityOptions { show_ignored: true, show_hidden },
+        );
+        let mut queue = VecDeque::from([(root.clone(), 0)]);
+        let mut visits = ignored.visits;
+        let mut added = 0;
+        'folders: while let Some((directory, depth)) = queue.pop_front() {
+            // Build output changes while it is read. Skip what disappeared.
+            let Ok(entries) = fs::read_dir(&directory) else { continue };
+            for entry in entries {
+                if visits == 0 || added == ignored.files {
+                    truncated = true;
+                    break 'folders;
+                }
+                visits -= 1;
+                let Ok(entry) = entry else { continue };
+                let Ok(kind) = entry.file_type() else { continue };
+                if kind.is_symlink() || (!kind.is_dir() && !kind.is_file()) {
+                    continue;
+                }
+                let path = entry.path();
+                if !visibility.includes_entry_at_path(&entry, &path, kind.is_dir()) {
+                    continue;
+                }
+                let relative = path.strip_prefix(&root).unwrap().to_path_buf();
+                if kind.is_file() {
+                    if !known.contains(&relative) {
+                        files.push(relative);
+                        added += 1;
+                    }
+                } else if !worktrees.contains(&path)
+                    && !excluded.contains(&entry.file_name().to_string_lossy().to_lowercase())
+                {
+                    if !known_directories.contains(&relative) {
+                        directories.push(relative);
+                    }
+                    if depth < ignored.depth {
+                        queue.push_back((path, depth + 1));
+                    }
+                }
+            }
         }
-        let visibility = ExplorerVisibility::new(&root, options);
-        let mut stack = vec![(root.clone(), 0)];
+        files.sort();
+        directories.sort();
+        Ok(Self::from_paths(root, files, directories, truncated))
+    }
+
+    fn collect_visible(
+        root: &Path,
+        options: ExplorerVisibilityOptions,
+        limits: IndexScanLimits,
+        workers: Option<usize>,
+        minimum: usize,
+    ) -> io::Result<(Vec<PathBuf>, Vec<PathBuf>, bool)> {
+        let visibility = ExplorerVisibility::new(root, options);
+        let mut stack = vec![(root.to_path_buf(), 0)];
         let mut files = Vec::new();
         let mut directories = Vec::new();
         let workers = workers.unwrap_or_else(|| visibility.parallel_worker_count());
@@ -422,12 +510,12 @@ impl WorkspaceFileIndex {
                 minimum,
                 |path, is_directory| {
                     if is_directory {
-                        directories.push(path.strip_prefix(&root).unwrap().to_path_buf());
+                        directories.push(path.strip_prefix(root).unwrap().to_path_buf());
                         if depth < limits.depth {
                             stack.push((path, depth + 1));
                         }
                     } else {
-                        files.push(path.strip_prefix(&root).unwrap().to_path_buf());
+                        files.push(path.strip_prefix(root).unwrap().to_path_buf());
                     }
                 },
             )?;
@@ -437,7 +525,7 @@ impl WorkspaceFileIndex {
         }
         files.sort();
         directories.sort();
-        Ok(Self::from_paths(root, files, directories, truncated))
+        Ok((files, directories, truncated))
     }
 
     pub fn root(&self) -> &Path {
@@ -605,6 +693,14 @@ impl WorkspaceFileIndex {
         }
         results
     }
+}
+
+fn canonical_workspace(root: &Path) -> io::Result<PathBuf> {
+    let root = dunce::canonicalize(root)?;
+    if !root.is_dir() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Not a workspace"));
+    }
+    Ok(root)
 }
 
 /// A conservative query-independent signature. Equal bytes map to equal bits;
@@ -1983,6 +2079,56 @@ mod tests {
                 .components()
                 .all(|component| component.as_os_str() != std::ffi::OsStr::new(".git"))
         }));
+    }
+
+    #[test]
+    fn ignored_scan_adds_ignored_files_without_displacing_project_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        git2::Repository::init(root).unwrap();
+        for folder in ["src", "out/deep", "node_modules/pkg", ".worktrees/other", ".hg"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        for (path, text) in [
+            (".gitignore", "out/\nnode_modules/\n*.log\n.env\n"),
+            (".env", ""),
+            ("trace.log", ""),
+            ("src/main.rs", ""),
+            ("out/result.txt", ""),
+            ("out/deep/nested.txt", ""),
+            ("node_modules/pkg/index.js", ""),
+            (".worktrees/other/copy.rs", ""),
+            (".hg/store.txt", ""),
+        ] {
+            fs::write(root.join(path), text).unwrap();
+        }
+        let excluded = vec!["Node_Modules".to_owned()];
+        let names = |index: &WorkspaceFileIndex| {
+            index.search_with_exclusions("", 60, &excluded).into_iter()
+                .map(|path| path.strip_prefix(index.root()).unwrap().to_string_lossy().replace('\\', "/"))
+                .collect::<HashSet<_>>()
+        };
+        let set = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect::<HashSet<_>>();
+
+        let options = ExplorerVisibilityOptions { show_ignored: false, show_hidden: true };
+        let visible = WorkspaceFileIndex::scan_with_options(root, options).unwrap();
+        assert_eq!(names(&visible), set(&[".gitignore", "src/main.rs"]));
+
+        let all = WorkspaceFileIndex::scan_with_ignored(root, true, &excluded).unwrap();
+        assert!(!all.truncated);
+        assert_eq!(names(&all), set(&[
+            ".gitignore", ".env", "trace.log", "src/main.rs", "out/result.txt", "out/deep/nested.txt",
+        ]));
+        // The setting is what hides it, not Git.
+        let open = WorkspaceFileIndex::scan_with_ignored(root, true, &[]).unwrap();
+        assert_eq!(open.search_with_exclusions("index.js", 60, &[]).len(), 1);
+
+        let limits = IndexScanLimits::default();
+        let ignored = IndexScanLimits { files: 1, ..limits };
+        let bounded = WorkspaceFileIndex::scan_with_ignored_limits(root, true, &excluded, limits, ignored).unwrap();
+        assert!(bounded.truncated);
+        assert_eq!(bounded.total(), visible.total() + 1);
+        assert!(names(&bounded).is_superset(&names(&visible)));
     }
 
     #[test]
