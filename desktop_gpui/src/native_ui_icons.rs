@@ -21,6 +21,9 @@ pub enum UiIcon {
     Blocked,
     Loading,
     Composer,
+    Layers,
+    Bell,
+    CalendarClock,
     PanelTop,
     PanelBottom,
     Add,
@@ -208,7 +211,7 @@ impl UiIcon {
             | Self::Stash | Self::StashPop | Self::Tag | Self::Archive | Self::Inactive | Self::Stop | Self::Reset
             | Self::Worktree | Self::Star | Self::Checks | Self::Secure | Self::Download
             | Self::Warning | Self::Success | Self::Error | Self::Blocked | Self::Loading
-            | Self::Composer | Self::PanelTop | Self::PanelBottom => '\u{eab2}',
+            | Self::Composer | Self::Layers | Self::Bell | Self::CalendarClock | Self::PanelTop | Self::PanelBottom => '\u{eab2}',
         }
     }
 }
@@ -350,7 +353,7 @@ fn lucide_name(kind: UiIcon) -> Option<LucideIcon> {
         | UiIcon::Success
         | UiIcon::Error
         | UiIcon::Blocked
-        | UiIcon::Loading | UiIcon::Composer | UiIcon::PanelTop | UiIcon::PanelBottom => return None,
+        | UiIcon::Loading | UiIcon::Composer | UiIcon::Layers | UiIcon::Bell | UiIcon::CalendarClock | UiIcon::PanelTop | UiIcon::PanelBottom => return None,
     })
 }
 
@@ -517,6 +520,9 @@ fn lucide_file(kind: UiIcon) -> Option<&'static [u8]> {
         UiIcon::Blocked => lucide!("ban"),
         UiIcon::Loading => lucide!("loader-circle"),
         UiIcon::Composer => lucide!("message-square-plus"),
+        UiIcon::Layers => lucide!("layers"),
+        UiIcon::Bell => lucide!("bell"),
+        UiIcon::CalendarClock => lucide!("calendar-clock"),
         UiIcon::PanelTop => lucide!("panel-top"),
         UiIcon::PanelBottom => lucide!("panel-bottom"),
         _ => return None,

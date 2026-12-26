@@ -267,8 +267,8 @@ impl Workbench {
             .child(
                 icon_button(
                     id,
-                    UiIcon::Bot,
-                    "Global Agents",
+                    UiIcon::Bell,
+                    tr(self.settings_menu_locale, "Global Agents"),
                     self.global_agent_maximized,
                 )
                 .on_click(cx.listener(|view, _, _, cx| view.open_global_agent_dashboard(cx))),

@@ -21,7 +21,10 @@ import 'package:alera/src/design_system/menus/alera_dropdown_submenu_entry.dart'
 import 'package:alera/src/design_system/typography/alera_search_highlighted_text.dart';
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bots_pane.dart';
-import 'package:alera/src/features/management_agent/presentation/management_room_row.dart';
+import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
+import 'package:alera/src/features/management_agent/application/management_bot_tabs_store.dart';
+import 'package:alera/src/features/keyboard/domain/keyboard_action.dart';
+import 'package:alera/src/features/keyboard/presentation/keyboard_command_dispatcher.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_navigation.dart';
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
@@ -49,6 +52,7 @@ import 'package:alera/src/features/pull_requests/application/pull_request_provid
 import 'package:alera/src/features/pull_requests/application/workspace_pull_request_monitor_providers.dart';
 import 'package:alera/src/features/pull_requests/presentation/workspace_pull_request_status_indicator.dart';
 import 'package:alera/src/shared/git_hosting/domain/git_hosting_provider.dart';
+import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_relative_path.dart';
@@ -71,7 +75,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 
-part 'project_workbench_collapsed_sidebar.dart';
+part 'project_workbench_sidebar_rail.dart';
 part 'project_workbench_sidebar_body.dart';
 part 'project_workbench_sidebar_tiles.dart';
 part 'project_workbench_sidebar_commands.dart';

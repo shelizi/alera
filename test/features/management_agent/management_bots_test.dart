@@ -312,10 +312,10 @@ void main() {
     expect(_botRow, findsOneWidget);
     expect(navigation.value, isNull);
 
-    final room = find.byKey(const Key('sidebar-group-chat'));
+    final room = find.byKey(const Key('sidebar-rail-group-chat'));
     expect(
-      tester.getBottomLeft(room).dy,
-      lessThanOrEqualTo(tester.getTopLeft(bots).dy),
+      tester.getTopRight(room).dx,
+      lessThanOrEqualTo(tester.getTopLeft(bots).dx),
     );
     await tester.tap(room);
     await tester.pumpAndSettle();

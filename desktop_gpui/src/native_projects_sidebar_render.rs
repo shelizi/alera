@@ -208,15 +208,8 @@ impl Workbench {
                     .border_b_1()
                     .border_color(rgb(BORDER))
                     .child(gpui::img(classic_brand_logo()).w(px(16.0)).h(px(16.0)))
-                    .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child("Alera"))
-                    .child(div().flex_1())
-                    .child(icon_button(
-                        "projects-sidebar-collapse", UiIcon::PanelLeft, "Collapse Sidebar", false,
-                    ).on_click(cx.listener(|this, _, _, cx| {
-                        this.set_projects_sidebar_collapsed(true, cx);
-                    }))),
+                    .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child("Alera")),
             )
-            .child(self.render_projects_room(cx))
             .child(self.render_projects_bots(cx))
             .child(
                 div()
@@ -1066,8 +1059,6 @@ impl Workbench {
                 div().h(px(0.0)).into_any_element()
             })
             )
-            // Match Classic: keep Settings anchored at the bottom of
-            // the left sidebar rather than consuming a whole title row.
             .child(
                 div()
                     .id("projects-sidebar-footer")
@@ -1087,27 +1078,6 @@ impl Workbench {
                                 view.pick_workspace(cx);
                             })),
                     )
-                    .child(div().flex_1())
-                    .child(
-                        self.global_agents_button("projects-footer-global-agents", cx),
-                    )
-                    .child(
-                        icon_button("native-automations-open", UiIcon::History, "Automations", false)
-                            .on_click(cx.listener(|view, _, window, cx| view.open_automations(window, cx))),
-                    )
-                    .child(
-                        icon_button("native-command-palette-open", UiIcon::Keyboard, tr(self.settings_menu_locale, "Command Palette"), false)
-                            .on_click(cx.listener(|view, _, window, cx| view.open_command_palette(window, cx))),
-                    )
-                    .child(
-                        icon_button("native-settings-open", UiIcon::Settings, "Settings", self.settings_section.is_some())
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                if let Err(code) = view.show_native_settings_section("application", cx) {
-                                    view.model.set_status(format!("Native settings unavailable: {code}"));
-                                    cx.notify();
-                                }
-                            })),
-                    ),
             )
     }
 }

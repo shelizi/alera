@@ -59,6 +59,8 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
       '无法删除 Bot，请等当前回复完成后再试。',
   'Home Chat': '主对话',
   'Bot Chat': 'Bot 聊天',
+  'Expand Sidebar': '展开侧边栏',
+  'Collapse Sidebar': '收起侧边栏',
   'Global Agents': '所有 Agent',
   'All Projects': '所有项目',
   'Unread': '未读',

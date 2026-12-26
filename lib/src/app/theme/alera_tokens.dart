@@ -61,7 +61,6 @@ abstract final class AleraTokens {
   static const double usageTokensColumnWidth = 120.0;
   static const double usageCostColumnWidth = 100.0;
   static const double usageSessionsColumnWidth = 90.0;
-  static const double collapsedSidebarFooterHeight = 72.0;
   static const double dividerExtent = 1.0;
   static const double iconXs = 10.0;
   static const double iconSm = space12;

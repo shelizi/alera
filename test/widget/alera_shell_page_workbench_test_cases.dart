@@ -214,6 +214,9 @@ void _registerAleraShellWorkbenchTests() {
     expect(dot(first, 'Codex done (unacked)'), findsOneWidget);
     expect(tester.widget(workbench), same(originalWorkbench));
 
+    // The strip is narrow here and has scrolled to the active second tab.
+    await tester.ensureVisible(first);
+    await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(of: first, matching: find.text('Terminal 1')),
     );
@@ -814,6 +817,32 @@ void _registerAleraShellWorkbenchTests() {
 
     expect(harness.controller.state.collapsed, isFalse);
     expect(find.byTooltip('Collapse Sidebar'), findsOneWidget);
+  });
+
+  testWidgets('the icon rail keeps its place when the list is collapsed', (
+    tester,
+  ) async {
+    await _pumpShell(tester, state: _populatedWorkbenchState());
+    final entries = [
+      for (final name in [
+        'Workspace',
+        'Group Chat',
+        'Global Agents',
+        'Automations',
+        'Command Palette',
+        'Settings',
+      ])
+        find.byTooltip(name),
+    ];
+    final before = [for (final entry in entries) tester.getCenter(entry)];
+
+    await tester.tap(find.byTooltip('Collapse Sidebar'));
+    await _pumpShellTransitions(tester);
+    expect([for (final entry in entries) tester.getCenter(entry)], before);
+
+    await tester.tap(find.byTooltip('Command Palette'));
+    await _pumpShellTransitions(tester);
+    expect(find.text('Search commands'), findsOneWidget);
   });
 
   testWidgets('sidebar search shows the empty-results state', (tester) async {

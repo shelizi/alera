@@ -24,7 +24,8 @@ pub const TOP_BAR_HEIGHT: f32 = 52.0;
 pub const SECTION_HEADER_HEIGHT: f32 = 44.0;
 pub const STATUS_BAR_HEIGHT: f32 = 30.0;
 pub const PROJECTS_SIDEBAR_WIDTH: f32 = 300.0;
-pub const PROJECTS_COLLAPSED_WIDTH: f32 = 52.0; // Classic sidebarCollapsedWidth.
+/// Classic sidebarCollapsedWidth. The icon rail, with or without the list.
+pub const PROJECTS_COLLAPSED_WIDTH: f32 = 52.0;
 pub const RIGHT_SIDEBAR_WIDTH: f32 = 315.0;
 pub const SIDEBAR_MIN_WIDTH: f32 = 220.0;
 pub const SIDEBAR_MAX_WIDTH: f32 = 460.0;
@@ -184,6 +185,15 @@ pub fn clamp_projects_sidebar_width(requested: f32, viewport: f32, context: f32)
         .max(SIDEBAR_MIN_WIDTH)
         .min(SIDEBAR_MAX_WIDTH);
     requested.clamp(SIDEBAR_MIN_WIDTH, max)
+}
+
+/// The icon rail and, unless it is collapsed, the Projects list beside it.
+pub fn projects_area_width(collapsed: bool, requested: f32, viewport: f32, context: f32) -> f32 {
+    if collapsed {
+        return PROJECTS_COLLAPSED_WIDTH;
+    }
+    PROJECTS_COLLAPSED_WIDTH
+        + clamp_projects_sidebar_width(requested, viewport - PROJECTS_COLLAPSED_WIDTH, context)
 }
 
 pub fn clamp_context_sidebar_width(requested: f32, viewport: f32, projects: f32) -> f32 {
@@ -711,6 +721,10 @@ mod tests {
     fn sidebar_resize_preserves_editor_space_and_bounds() {
         assert_eq!(clamp_projects_sidebar_width(100.0, 1600.0, 315.0), 220.0);
         assert_eq!(clamp_projects_sidebar_width(900.0, 1600.0, 315.0), 460.0);
+        assert_eq!(projects_area_width(true, 300.0, 1600.0, 315.0), 52.0);
+        assert_eq!(projects_area_width(false, 300.0, 1600.0, 315.0), 352.0);
+        // The rail counts as well when the editor needs the room.
+        assert_eq!(projects_area_width(false, 460.0, 1000.0, 315.0), 311.0);
         assert_eq!(clamp_context_sidebar_width(900.0, 1000.0, 300.0), 326.0);
         assert_eq!(clamp_context_sidebar_width(900.0, 2400.0, 300.0), 900.0);
         assert_eq!(clamp_context_sidebar_width(5000.0, 3500.0, 300.0), 1600.0);
@@ -741,9 +755,12 @@ mod tests {
         assert!(handle.contains("start_width: this.projects_sidebar_width"));
         assert!(handle.contains("cx.stop_propagation()"));
         assert!(rail.contains(r#".id("projects-sidebar-rail")"#));
-        assert!(rail.contains(".when(!self.projects_sidebar_collapsed, |rail| rail.hidden())"));
+        assert!(!rail.contains(".hidden()"), "the rail stays beside the open list");
         assert!(rail.contains(".w(px(PROJECTS_COLLAPSED_WIDTH))"));
-        assert!(rail.contains("this.set_projects_sidebar_collapsed(false, cx)"));
+        assert!(rail.contains("this.set_projects_sidebar_collapsed(!this.projects_sidebar_collapsed, cx)"));
+        for page in ["show_workspace(cx)", "show_group_chat(cx)", "global_agents_button(", "open_automations(window, cx)"] {
+            assert!(rail.contains(page), "missing {page}");
+        }
         assert!(rail.contains("this.pick_workspace(cx)"));
         assert!(rail.contains("view.open_command_palette(window, cx)"));
         let shortcuts = include_str!("native_workbench_shortcuts.rs");
@@ -760,13 +777,10 @@ mod tests {
             "native-right-sidebar-scroll",
             "right-sidebar-rail",
             "projects-sidebar-expanded",
-            "projects-sidebar-rail",
         ] {
             let needle = format!(r#".id("{id}")"#);
             let source = if id == "projects-sidebar-expanded" {
                 include_str!("native_projects_sidebar_render.rs")
-            } else if id == "projects-sidebar-rail" {
-                include_str!("native_projects_sidebar_chrome.rs")
             } else {
                 source
             };
@@ -836,11 +850,10 @@ mod tests {
     fn expanded_project_sidebar_keeps_bot_index_above_projects_without_replacing_the_tree() {
         let source = include_str!("native_projects_sidebar_render.rs");
         let brand = source.find(r#".id("projects-brand-header")"#).unwrap();
-        let room = source.find(".child(self.render_projects_room(cx))").unwrap();
         let bots = source.find(".child(self.render_projects_bots(cx))").unwrap();
         let search = source.find(r#".id("projects-sidebar-search")"#).unwrap();
         let projects = source.find(r#".id("project-tree-panel")"#).unwrap();
-        assert!(brand < room && room < bots && bots < search && search < projects);
+        assert!(brand < bots && bots < search && search < projects);
     }
 
     #[test]

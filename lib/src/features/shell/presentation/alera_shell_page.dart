@@ -171,9 +171,9 @@ double _maxContextSidebarWidth({
   required bool collapsed,
   required WorkbenchViewPrefs prefs,
 }) {
-  final leftWidth = collapsed
-      ? AleraTokens.sidebarCollapsedWidth
-      : prefs.sidebarWidth;
+  // The icon rail stays beside the open list.
+  final leftWidth =
+      AleraTokens.sidebarCollapsedWidth + (collapsed ? 0 : prefs.sidebarWidth);
   // Reserve space for the editor before sizing the context sidebar. In
   // particular, do not hide the panel after the user enlarges it.
   return (shellWidth -

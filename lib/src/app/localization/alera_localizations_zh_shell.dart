@@ -60,6 +60,8 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
       '無法刪除 Bot，請等目前的回覆完成後再試。',
   'Home Chat': '主對話',
   'Bot Chat': 'Bot 聊天',
+  'Expand Sidebar': '展開側邊欄',
+  'Collapse Sidebar': '收合側邊欄',
   'Global Agents': '所有 Agent',
   'All Projects': '所有專案',
   'Unread': '未讀',

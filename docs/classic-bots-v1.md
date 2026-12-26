@@ -14,7 +14,7 @@ A Bot is a persistent assistant with its own name, picture, purpose, Agent and c
 
 ## Group chat
 
-**Group Chat** above the Bots in the sidebar opens the group chat in the main work area. The same entry is above the session list of Management Agent. It is one chat for all projects: you write, hand out work and get reports in the same place. Choose a project at the top to show only the messages about it. **Open in a Tab** moves the chat to the main work area. Paired phones show the same chat when the desktop gives them access to Management Agent.
+**Group Chat** in the icon bar at the far left opens the group chat in the main work area. The same entry is above the session list of Management Agent. It is one chat for all projects: you write, hand out work and get reports in the same place. Choose a project at the top to show only the messages about it. **Open in a Tab** moves the chat to the main work area. Paired phones show the same chat when the desktop gives them access to Management Agent.
 
 * `@` lists the Bots, the workers that can go on, and the Agent profiles, in every project. A profile starts a new Agent with the message as its task. If several worktrees are free, one has to be chosen first.
 * `#` lists the projects and says which one a message is about, whatever the filter shows. It also narrows where a new Agent starts. A worker always stays in the project of its work.

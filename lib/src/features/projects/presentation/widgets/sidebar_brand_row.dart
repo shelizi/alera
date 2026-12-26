@@ -5,12 +5,8 @@ import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/features/app_menu/presentation/alera_app_menu_scope.dart';
 import 'package:flutter/material.dart';
 
-class const SidebarBrandRow({
-  super.key,
-  required final bool collapsed,
-  required final VoidCallback onToggleCollapsed,
-  this.onAddProject,
-}) extends StatelessWidget {
+class const SidebarBrandRow({super.key, this.onAddProject})
+    extends StatelessWidget {
   /// Optional add-project handler. The expanded workbench sidebar moves this
   /// action to the footer, while older callers can still wire it here.
   final VoidCallback? onAddProject;
@@ -18,17 +14,6 @@ class const SidebarBrandRow({
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final toggle = AleraIconButton(
-      tooltip: collapsed ? 'Expand Sidebar' : 'Collapse Sidebar',
-      onPressed: onToggleCollapsed,
-      icon: collapsed ? AleraIcons.sidebarToggle : AleraIcons.sidebarToggle,
-    );
-    if (collapsed) {
-      return SizedBox(
-        height: AleraTokens.sidebarHeaderHeight,
-        child: Align(alignment: Alignment.centerRight, child: toggle),
-      );
-    }
     return Container(
       height: AleraTokens.sidebarHeaderHeight,
       padding: const EdgeInsets.symmetric(horizontal: AleraTokens.space12),
@@ -63,9 +48,7 @@ class const SidebarBrandRow({
               onPressed: onAddProject!,
               icon: AleraIcons.newFolder,
             ),
-            const SizedBox(width: AleraTokens.space4),
           ],
-          toggle,
         ],
       ),
     );

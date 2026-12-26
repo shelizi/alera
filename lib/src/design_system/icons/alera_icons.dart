@@ -181,6 +181,9 @@ abstract final class const AleraIcons._() {
   static const IconData tune = LucideIcons.slidersHorizontal;
   static const IconData agent = LucideIcons.bot;
   static const IconData groupChat = LucideIcons.messagesSquare;
+  static const IconData workspacePage = LucideIcons.layers;
+  static const IconData agentFeed = LucideIcons.bell;
+  static const IconData automations = LucideIcons.calendarClock;
   static const IconData quota = LucideIcons.gauge;
   static const IconData resources = LucideIcons.activity;
   static const IconData keepAlive = LucideIcons.coffee;

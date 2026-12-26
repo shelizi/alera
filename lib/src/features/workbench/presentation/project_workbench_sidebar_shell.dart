@@ -103,25 +103,47 @@ class _ProjectWorkbenchSidebarState
       moveWorkspace: controller.moveWorkspaceInSidebar,
     );
     final workspaceFolderOpener = ref.read(workspaceFolderOpenerProvider);
-    if (state.collapsed) {
-      return _CollapsedSidebar(
-        state: state,
-        commands: commands,
-        onAddProject: _addProject,
-        onOpenSettings: () => unawaited(_openSettings()),
-        onOpenGlobalAgents: () =>
-            ref.read(globalAgentDashboardNavigationProvider.notifier).open(),
-        onOpenAutomations: () => unawaited(_openAutomations()),
-      );
-    }
+    final botNavigation = widget.botNavigation;
+    final rail = _SidebarRail(
+      collapsed: state.collapsed,
+      onToggleCollapsed: () => controller.setCollapsed(!state.collapsed),
+      onOpenGroupChat: botNavigation == null
+          ? null
+          : () => botNavigation.open(
+              ref.read(runtimeHostClientProvider),
+              ManagementBotTab.roomId,
+            ),
+      onOpenAutomations: () => unawaited(_openAutomations()),
+      onOpenCommandPalette: () => KeyboardCommandDispatcher(
+        ref: ref,
+        context: context,
+      ).dispatch(KeyboardActionId.openCommandPalette),
+      onOpenSettings: () => unawaited(_openSettings()),
+      projects: !state.collapsed
+          ? null
+          : SidebarCollapsedRail(
+              projects: state.projects,
+              activeProjectId: state.activeProjectId,
+              workspaceCountByProject: {
+                for (final project in state.projects)
+                  project.id: state.workspacesFor(project.id).length,
+              },
+              onSelectProject: (project) {
+                controller.setCollapsed(false);
+                unawaited(controller.activateProject(project));
+              },
+              onAddProject: _addProject,
+            ),
+    );
+    if (state.collapsed) return rail;
     final sidebarWidth = _transientSidebarWidth ?? state.viewPrefs.sidebarWidth;
-    final hasBots = widget.botNavigation != null;
+    final hasBots = botNavigation != null;
     final projectsToolbar = WorkbenchSidebarToolbar(
       key: hasBots ? const Key('sidebar-projects-section') : null,
       sectionTitle: hasBots ? context.tr('Projects') : null,
       onAddWorkspace: _createWorkspaceForActiveProject,
     );
-    return SizedBox(
+    final list = SizedBox(
       width: sidebarWidth,
       child: Stack(
         children: <Widget>[
@@ -136,25 +158,18 @@ class _ProjectWorkbenchSidebarState
               builder: (context, constraints) => Column(
                 crossAxisAlignment: .stretch,
                 children: <Widget>[
-                  SidebarBrandRow(
-                    collapsed: false,
-                    onToggleCollapsed: () =>
-                        controller.setCollapsed(!state.collapsed),
-                  ),
+                  const SidebarBrandRow(),
                   const Divider(height: 1, color: AleraTokens.borderSubtle),
                   if (hasBots) ...[
                     ManagementBotsPane(
-                      navigation: widget.botNavigation!,
+                      navigation: botNavigation,
                       worktrees: managementBotWorktreeChoices(state),
                       isCurrentWorktree: (target) =>
                           _currentBotWorktree(target) != null,
                       onOpenWorktree: _openBotWorktree,
-                      maxListHeight:
-                          (constraints.maxHeight * 0.32 -
-                                  34 -
-                                  ManagementRoomRow.extent)
-                              .clamp(0.0, 240.0)
-                              .toDouble(),
+                      maxListHeight: (constraints.maxHeight * 0.32 - 34)
+                          .clamp(0.0, 240.0)
+                          .toDouble(),
                     ),
                     const Divider(height: 1, color: AleraTokens.borderSubtle),
                     projectsToolbar,
@@ -314,14 +329,7 @@ class _ProjectWorkbenchSidebarState
                     ),
                   ),
                   const Divider(height: 1, color: AleraTokens.borderSubtle),
-                  _SidebarFooter(
-                    onAddProject: _addProject,
-                    onOpenSettings: () => unawaited(_openSettings()),
-                    onOpenGlobalAgents: () => ref
-                        .read(globalAgentDashboardNavigationProvider.notifier)
-                        .open(),
-                    onOpenAutomations: () => unawaited(_openAutomations()),
-                  ),
+                  _SidebarFooter(onAddProject: _addProject),
                 ],
               ),
             ),
@@ -348,6 +356,11 @@ class _ProjectWorkbenchSidebarState
           ),
         ],
       ),
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [rail, list],
     );
   }
 }

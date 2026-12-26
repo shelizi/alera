@@ -892,11 +892,12 @@ impl Workbench {
         } else {
             PROJECTS_COLLAPSED_WIDTH
         };
-        let projects = if self.projects_sidebar_collapsed {
-            PROJECTS_COLLAPSED_WIDTH
-        } else {
-            clamp_projects_sidebar_width(self.projects_sidebar_width, width, context_initial)
-        };
+        let projects = projects_area_width(
+            self.projects_sidebar_collapsed,
+            self.projects_sidebar_width,
+            width,
+            context_initial,
+        );
         let context = if self.right_sidebar_visible {
             clamp_context_sidebar_width(self.right_sidebar_width, width, projects)
         } else {

@@ -9,7 +9,6 @@ import 'package:alera/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_navigation.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
-import 'package:alera/src/features/management_agent/application/management_bot_tabs_store.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
 import 'package:alera_management_ui/management_bots.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bot_avatar.dart';
@@ -20,12 +19,11 @@ import 'package:alera/src/features/management_agent/presentation/management_bot_
 import 'package:alera/src/features/management_agent/presentation/management_bots_empty_card.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bots_header.dart';
 import 'package:alera/src/features/management_agent/presentation/management_chat_platform.dart';
-import 'package:alera/src/features/management_agent/presentation/management_room_row.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// The group chat and the Bots section above Projects.
+/// The Bots section above Projects.
 class ManagementBotsPane extends ConsumerWidget {
   const ManagementBotsPane({
     super.key,
@@ -45,14 +43,13 @@ class ManagementBotsPane extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final host = ref.watch(runtimeHostClientProvider);
     bool current() => identical(ref.read(runtimeHostClientProvider), host);
-    final visibleChat = ref.watch(
-      managementBotTabsProvider.select(
-        (state) => state.visible ? state.activeId : null,
-      ),
-    );
-    final bots = _ManagementBotsSection(
+    return _ManagementBotsSection(
       key: ObjectKey(host),
-      visibleChat: visibleChat,
+      visibleChat: ref.watch(
+        managementBotTabsProvider.select(
+          (state) => state.visible ? state.activeId : null,
+        ),
+      ),
       client: ManagementAgentClient(host.runtimeRequest),
       workChanges: managementWorkChanges(host),
       maxListHeight: maxListHeight,
@@ -70,19 +67,6 @@ class ManagementBotsPane extends ConsumerWidget {
       onRemoved: (ids) {
         if (current()) navigation.onChatsRemoved?.call(ids);
       },
-    );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ManagementRoomRow(
-          selected: visibleChat == ManagementBotTab.roomId,
-          onTap: () {
-            if (current()) navigation.open(host, ManagementBotTab.roomId);
-          },
-        ),
-        bots,
-      ],
     );
   }
 }

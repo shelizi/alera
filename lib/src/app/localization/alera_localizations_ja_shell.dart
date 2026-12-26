@@ -62,6 +62,8 @@ const Map<String, String> _japaneseShell = <String, String>{
       'Bot を削除できませんでした。現在の返信が終わってから再試行してください。',
   'Home Chat': 'ホームチャット',
   'Bot Chat': 'Bot チャット',
+  'Expand Sidebar': 'サイドバーを展開',
+  'Collapse Sidebar': 'サイドバーを折りたたむ',
   'Global Agents': 'すべての Agent',
   'All Projects': 'すべてのプロジェクト',
   'Unread': '未読',

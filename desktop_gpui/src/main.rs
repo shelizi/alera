@@ -260,7 +260,7 @@ use alera_gpui_desktop::terminal_stream_bridge::{
     TerminalStreamRetryGate,
 };
 use alera_gpui_desktop::visual_tokens::{
-    clamp_context_sidebar_width, clamp_projects_sidebar_width, context_sidebar_expanded,
+    clamp_context_sidebar_width, clamp_projects_sidebar_width, context_sidebar_expanded, projects_area_width,
     primary_inner_terminal_render_size,
     mixed_pane_content_heights, ACTIVE, AGENT_BLOCKED, AGENT_DONE,
     AGENT_WAITING, BG, BORDER, BORDER_ACTIVE, EDITOR_TOOLBAR_HEIGHT, ELEVATED, MUTED, PANEL,
@@ -13575,15 +13575,12 @@ impl Render for Workbench {
         } else {
             PROJECTS_COLLAPSED_WIDTH
         };
-        let projects_width = if self.projects_sidebar_collapsed {
-            PROJECTS_COLLAPSED_WIDTH
-        } else {
-            clamp_projects_sidebar_width(
-                self.projects_sidebar_width,
-                window_width,
-                initial_context_width,
-            )
-        };
+        let projects_width = projects_area_width(
+            self.projects_sidebar_collapsed,
+            self.projects_sidebar_width,
+            window_width,
+            initial_context_width,
+        );
         let context_expanded =
             context_sidebar_expanded(self.right_sidebar_visible, window_width, projects_width);
         let context_width = if context_expanded {
@@ -13784,14 +13781,14 @@ impl Render for Workbench {
                             PROJECTS_COLLAPSED_WIDTH
                         };
                         this.projects_sidebar_width = clamp_projects_sidebar_width(
-                            drag.start_width + delta, viewport, context,
+                            drag.start_width + delta, viewport - PROJECTS_COLLAPSED_WIDTH, context,
                         );
                     }
                     SidebarResizeSide::Context => {
                         let projects = if this.projects_sidebar_collapsed {
                             PROJECTS_COLLAPSED_WIDTH
                         } else {
-                            this.projects_sidebar_width
+                            PROJECTS_COLLAPSED_WIDTH + this.projects_sidebar_width
                         };
                         this.right_sidebar_width = clamp_context_sidebar_width(
                             drag.start_width - delta, viewport, projects,
@@ -15717,7 +15714,7 @@ impl Render for Workbench {
                     ))
                     .child(self.render_projects_resize_handle(cx))
                     .child(self.render_projects_sidebar(
-                        projects_width,
+                        projects_width - PROJECTS_COLLAPSED_WIDTH,
                         workspace_root,
                         show_agent_task_summaries,
                         agent_inventory_current,
