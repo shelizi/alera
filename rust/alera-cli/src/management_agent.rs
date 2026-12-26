@@ -1361,7 +1361,7 @@ async fn run_process(
                 s.native_session_id = process.session.session_id().map(str::to_owned);
                 s.config_options = process.session.config_options().to_vec();
                 if let Some(p) = &persistence {
-                    known_options::remember(p, provider, s.config_options.clone());
+                    known_options::remember(p, provider, s.config_options.clone(), true);
                 }
                 s.native_bound = persistence.is_some();
                 s.load_session = process.session.capabilities.load_session;
@@ -1683,7 +1683,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         if s.phase==Phase::Stopping {continue}
                         s.last_activity=tokio::time::Instant::now();
                         s.config_options=session.config_options().to_vec();
-                        if let Some(p)=persistence {known_options::remember(p,s.provider,s.config_options.clone());}
+                        if let Some(p)=persistence {known_options::remember(p,s.provider,s.config_options.clone(),false);}
                         s.config_change_pending=false;
                         s.config_change_error=if confirmed {None}else{Some("Agent did not confirm the configuration change.")};
                         for update in updates {
@@ -1743,7 +1743,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         let mut s=state(shared);
                         if acp::is_management_config_update(&update) {
                             s.config_options=session.config_options().to_vec();
-                            if let Some(p)=persistence {known_options::remember(p,s.provider,s.config_options.clone());}
+                            if let Some(p)=persistence {known_options::remember(p,s.provider,s.config_options.clone(),false);}
                             continue;
                         }
                         s.observe_tool_review(&update);

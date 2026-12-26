@@ -24,20 +24,43 @@ pub(crate) fn read(folder: &Path, provider: ManagementProvider) -> Vec<Managemen
 }
 
 /// Losing this only means that the Agent has to be asked again.
+///
+/// Every chat shares it, so what one chat chose must not become what another
+/// one seems to use. Only a chat that chose nothing tells the `defaults`.
 pub(super) fn remember(
     persistence: &SessionPersistence,
     provider: ManagementProvider,
-    options: Vec<ManagementConfigOption>,
+    mut options: Vec<ManagementConfigOption>,
+    defaults: bool,
 ) {
     let folder = persistence.folder.clone();
+    let choices = persistence.choices.clone();
     if options.is_empty() {
         return;
     }
     tokio::task::spawn_blocking(move || {
+        if !defaults || choices.is_some_and(|path| !lifecycle::read_choices(&path).is_empty()) {
+            keep_defaults(&mut options, &read(&folder, provider));
+        }
         if let Err(error) = write(&folder, provider, &options) {
             tracing::warn!("the choices an Agent offers were not saved: {error}");
         }
     });
+}
+
+fn keep_defaults(options: &mut [ManagementConfigOption], known: &[ManagementConfigOption]) {
+    for option in options {
+        let Some(old) = known.iter().find(|old| old.id == option.id) else {
+            continue;
+        };
+        if option
+            .options
+            .iter()
+            .any(|choice| choice.value == old.current_value)
+        {
+            option.current_value.clone_from(&old.current_value);
+        }
+    }
 }
 
 pub(crate) fn write(
@@ -99,4 +122,30 @@ pub(crate) fn chosen_name(
         .iter()
         .find(|choice| choice.value == option.current_value)?;
     Some(choice.name.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_one_chat_chose_is_not_the_default_of_another() {
+        let options = |current: &str, values: &[&str]| -> Vec<ManagementConfigOption> {
+            let values: Vec<_> = values
+                .iter()
+                .map(|value| json!({"value":value,"name":value}))
+                .collect();
+            serde_json::from_value(json!([{"id":"model","name":"Model","category":"model",
+                "currentValue":current,"options":values}]))
+            .unwrap()
+        };
+        let known = options("default", &["default", "small"]);
+        let mut chosen = options("small", &["default", "small", "new"]);
+        keep_defaults(&mut chosen, &known);
+        assert_eq!(chosen, options("default", &["default", "small", "new"]));
+        // A default that is gone is not kept.
+        let mut other = options("new", &["small", "new"]);
+        keep_defaults(&mut other, &known);
+        assert_eq!(other[0].current_value, "new");
+    }
 }
