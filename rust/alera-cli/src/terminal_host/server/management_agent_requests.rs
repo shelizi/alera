@@ -1,7 +1,8 @@
 //! Desktop-owned management conversation RPC, separate from Terminal MCP.
 use crate::management_agent::{
-    adapter_discovery_details, resolve_preset, AdapterFileStamp, ManagerError,
+    adapter_discovery_details, AdapterFileStamp, ManagerError,
 };
+use crate::management_native::resolve_launch;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::management_acp::ManagementProvider;
 use alera_core::runtime::ManagementPreferences;
@@ -157,7 +158,9 @@ impl ServerActor {
                                 .adapter_paths
                                 .get(&provider)
                                 .map(PathBuf::from);
-                            let resolved = resolve_preset(provider, configured.clone()).ok();
+                            let launch = resolve_launch(provider, configured.clone(), None);
+                            let connection = launch.as_ref().map(|launch| launch.connection);
+                            let resolved = launch.map(|launch| launch.executable);
                             let stamp = resolved.as_deref().and_then(AdapterFileStamp::read);
                             (
                                 provider,
@@ -166,7 +169,7 @@ impl ServerActor {
                                 json!({"provider":provider,"executableName":preset.executable,
                         "arguments":preset.arguments,"primary":preset.primary,
                         "configuredPath":configured,"resolvedPath":resolved,
-                        "available":resolved.is_some(),"handshakeVerified":false,
+                        "available":resolved.is_some(),"connection":connection,"handshakeVerified":false,
                         "discovery":adapter_discovery_details(provider, configured.is_some(), resolved.is_some())}),
                             )
                         })

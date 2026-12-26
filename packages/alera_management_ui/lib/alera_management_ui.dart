@@ -2496,6 +2496,20 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             isDense: true,
           ),
         ),
+        if (provider?['connection'] case final String connection)
+          ManagementText(
+            connection == 'native'
+                ? 'Connected directly to the installed program.'
+                : 'Connected through the ACP adapter.',
+          ),
+        if (switch (probe['signIn']) {
+              'subscription' => 'Signed in with a subscription.',
+              'usage' => 'Signed in with an API key, billed by usage.',
+              'provider' => 'Billed by a cloud provider.',
+              _ => null,
+            }
+            case final String signIn)
+          ManagementText(signIn),
         if (provider?['available'] == false) ...[
           ManagementText(switch (discovery['status']) {
             'cliOnly' => 'CLI found, but its separate ACP adapter is missing.',

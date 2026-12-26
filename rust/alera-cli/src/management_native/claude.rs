@@ -1,0 +1,596 @@
+//! `claude -p` with streamed JSON in both directions, checked with 2.1.358.
+//! Requests that are neither a message nor its stream are "control requests".
+use super::{
+    bounded,
+    choices::{Choices, Model},
+    claude_tools as tools, initialized, parts, Outbox, Part, Translator,
+};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+
+const REFUSED: i64 = -32603;
+const MAX_CALLS: usize = 512;
+const USUAL: &str = "default";
+const ARGUMENTS: [&str; 11] = [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-partial-messages",
+    "--permission-prompt-tool",
+    "stdio",
+    // Its questions need a form. Without the tool it asks in the chat.
+    "--disallowedTools",
+    "AskUserQuestion",
+];
+
+/// What an answer of Claude Code is for.
+enum Asked {
+    Initialize,
+    Settings,
+    Servers,
+    Model { id: Value, value: String },
+    Effort { id: Value, value: String },
+    Title,
+    Nothing,
+}
+
+struct Turn {
+    request: Value,
+    message: String,
+    cancelled: bool,
+    spoke: bool,
+}
+
+struct Question {
+    input: Value,
+    suggestions: Value,
+}
+
+#[derive(Default)]
+pub(super) struct Claude {
+    asked: BTreeMap<String, Asked>,
+    /// The request to open a conversation, until it is answered.
+    opening: Option<Value>,
+    servers: Value,
+    session: String,
+    fresh: bool,
+    choices: Choices,
+    probing: bool,
+    turn: Option<Turn>,
+    calls: BTreeMap<String, Value>,
+    questions: BTreeMap<String, Question>,
+    /// Messages whose text already arrived piece by piece.
+    streamed: BTreeSet<String>,
+    /// The kind of text that came last, to keep two blocks apart.
+    speaking: Option<String>,
+    /// The model of the last answer, which may be another than the chosen one.
+    answering: String,
+}
+
+impl Claude {
+    fn ask(&mut self, out: &mut Outbox, request: Value, asked: Asked) {
+        let id = uuid::Uuid::new_v4().to_string();
+        out.to_agent
+            .push(json!({"type":"control_request","request_id":id,"request":request}));
+        self.asked.insert(id, asked);
+    }
+
+    fn open(&mut self, out: &mut Outbox, id: Value, params: &Value) {
+        if self.opening.is_some() || !self.session.is_empty() {
+            return out.refuse(&id, REFUSED, "A conversation is already open");
+        }
+        let resumed = params["sessionId"].as_str();
+        // It becomes an argument, so nothing but an identity may pass.
+        if resumed.is_some_and(|id| uuid::Uuid::parse_str(id).is_err()) {
+            return out.refuse(&id, -32602, "Not a Claude Code conversation");
+        }
+        self.fresh = resumed.is_none();
+        self.session = resumed.map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned);
+        self.servers = params["mcpServers"].clone();
+        self.choices.model = USUAL.into();
+        self.choices.effort = USUAL.into();
+        self.opening = Some(id);
+        let mut arguments = ARGUMENTS.map(str::to_owned).to_vec();
+        arguments.push(
+            if self.fresh {
+                "--session-id"
+            } else {
+                "--resume"
+            }
+            .into(),
+        );
+        arguments.push(self.session.clone());
+        out.launch = Some(arguments);
+        self.ask(out, json!({"subtype":"initialize"}), Asked::Initialize);
+    }
+
+    fn opened(&mut self, out: &mut Outbox) {
+        if let Some(id) = self.opening.take() {
+            out.reply(
+                &id,
+                json!({"sessionId":self.session,"configOptions":self.choices.options()}),
+            );
+        }
+    }
+
+    fn choose(&mut self, out: &mut Outbox, id: Value, option: &str, value: String) {
+        if !self.choices.offers(option, &value) {
+            return out.refuse(&id, -32602, "Claude Code does not offer this choice");
+        }
+        if option == "effort" {
+            return self.set_effort(out, id, value);
+        }
+        let model = if value == USUAL {
+            Value::Null
+        } else {
+            json!(value)
+        };
+        self.ask(
+            out,
+            json!({"subtype":"set_model","model":model}),
+            Asked::Model { id, value },
+        );
+    }
+
+    fn set_effort(&mut self, out: &mut Outbox, id: Value, value: String) {
+        let level = if value == USUAL {
+            Value::Null
+        } else {
+            json!(value)
+        };
+        self.ask(
+            out,
+            json!({"subtype":"apply_flag_settings","settings":{"effortLevel":level}}),
+            Asked::Effort { id, value },
+        );
+    }
+
+    fn prompt(&mut self, out: &mut Outbox, id: Value, params: &Value) {
+        if self.turn.is_some() || self.opening.is_some() || self.session.is_empty() {
+            return out.refuse(&id, REFUSED, "A turn is already running");
+        }
+        let mut said = String::new();
+        let content: Vec<Value> = parts(&params["prompt"])
+            .into_iter()
+            .map(|part| match part {
+                Part::Text(text) => {
+                    said.push_str(&text);
+                    json!({"type":"text","text":text})
+                }
+                Part::Picture { mime, data } => json!({"type":"image",
+                    "source":{"type":"base64","media_type":mime,"data":data}}),
+            })
+            .collect();
+        let message = uuid::Uuid::new_v4().to_string();
+        out.to_agent.push(
+            json!({"type":"user","uuid":message,"session_id":self.session,
+            "parent_tool_use_id":null,"message":{"role":"user","content":content}}),
+        );
+        self.turn = Some(Turn {
+            request: id,
+            message,
+            cancelled: false,
+            spoke: false,
+        });
+        if std::mem::take(&mut self.fresh) {
+            let start: String = said.chars().take(1000).collect();
+            self.ask(
+                out,
+                json!({"subtype":"generate_session_title","description":start}),
+                Asked::Title,
+            );
+        }
+    }
+
+    fn answered(&mut self, out: &mut Outbox, response: &Value) {
+        let Some(asked) = response["request_id"]
+            .as_str()
+            .and_then(|id| self.asked.remove(id))
+        else {
+            return;
+        };
+        let done = response["subtype"] == "success";
+        let result = &response["response"];
+        match asked {
+            Asked::Initialize => {
+                if !done {
+                    if let Some(id) = self.opening.take() {
+                        out.refuse(&id, REFUSED, "Claude Code could not start");
+                    }
+                    return;
+                }
+                if self.probing {
+                    if let Some(id) = self.opening.take() {
+                        out.reply(&id, initialized(tools::sign_in(&result["account"])));
+                    }
+                    return;
+                }
+                self.choices.models = models(&result["models"]);
+                if self.choices.current().is_none() {
+                    if let Some(first) = self.choices.models.first() {
+                        self.choices.model = first.id.clone();
+                    }
+                }
+                out.update(&self.session, tools::commands(&result["commands"]));
+                self.ask(out, json!({"subtype":"get_settings"}), Asked::Settings);
+            }
+            // Without these the conversation works, only without Alera's tools.
+            Asked::Servers => {
+                let failed = result["errors"].as_object().is_some_and(|e| !e.is_empty());
+                if !done || failed {
+                    tracing::warn!("Claude Code did not accept the tools of Alera");
+                }
+            }
+            Asked::Settings => {
+                // Like in a terminal: automatic review unless the person
+                // chose a mode of their own.
+                let chosen = &result["effective"]["permissions"]["defaultMode"];
+                let automatic = self.choices.current().is_some_and(|model| model.automatic);
+                if done && chosen.is_null() && automatic {
+                    self.ask(
+                        out,
+                        json!({"subtype":"set_permission_mode","mode":"auto"}),
+                        Asked::Nothing,
+                    );
+                }
+                // The program works through these in order. A server that
+                // does not answer delays the first message, not the opening.
+                let servers = tools::servers(&self.servers);
+                if servers.as_object().is_some_and(|s| !s.is_empty()) {
+                    self.ask(
+                        out,
+                        json!({"subtype":"mcp_set_servers","servers":servers}),
+                        Asked::Servers,
+                    );
+                }
+                self.opened(out);
+            }
+            Asked::Model { id, value } => {
+                if !done {
+                    return out.refuse(&id, REFUSED, "Claude Code did not change the model");
+                }
+                self.choices.model = value;
+                let effort = &self.choices.effort;
+                let fits = effort == USUAL || self.choices.offers_effort(effort);
+                if fits {
+                    out.reply(&id, json!({"configOptions":self.choices.options()}));
+                } else {
+                    self.set_effort(out, id, USUAL.into());
+                }
+            }
+            Asked::Effort { id, value } => {
+                if !done {
+                    return out.refuse(&id, REFUSED, "Claude Code did not change the effort");
+                }
+                self.choices.effort = value;
+                out.reply(&id, json!({"configOptions":self.choices.options()}));
+            }
+            Asked::Title => {
+                if let Some(title) = result["title"].as_str().filter(|_| done) {
+                    out.update(
+                        &self.session,
+                        json!({"sessionUpdate":"session_info_update","title":super::line(title)}),
+                    );
+                }
+            }
+            Asked::Nothing => {}
+        }
+    }
+
+    fn requested(&mut self, out: &mut Outbox, message: &Value) {
+        let (id, request) = (&message["request_id"], &message["request"]);
+        let answer = |response: Value| {
+            json!({"type":"control_response","response":
+                {"subtype":"success","request_id":id,"response":response}})
+        };
+        match request["subtype"].as_str() {
+            Some("can_use_tool") if self.turn.as_ref().is_some_and(|turn| !turn.cancelled) => {}
+            Some("can_use_tool") => {
+                return out.to_agent.push(answer(tools::denied(
+                    "Nobody is here to approve this. Ask in your next answer.",
+                    false,
+                )))
+            }
+            Some("elicitation") => return out.to_agent.push(answer(json!({"action":"decline"}))),
+            _ => {
+                return out
+                    .to_agent
+                    .push(json!({"type":"control_response","response":
+                    {"subtype":"error","request_id":id,"error":"Not supported by Alera"}}))
+            }
+        }
+        let Some(key) = id.as_str() else { return };
+        let (name, input) = (
+            request["tool_name"].as_str().unwrap_or_default(),
+            &request["input"],
+        );
+        let call = request["tool_use_id"].as_str().unwrap_or(key);
+        let mut shown = if self.calls.contains_key(call) {
+            json!({"toolCallId":call})
+        } else {
+            tools::call(call, name, input, "tool_call_update")
+        };
+        // Its input may have been changed by a hook after it was announced.
+        if self
+            .calls
+            .get(call)
+            .is_some_and(|known| known["rawInput"] != *input)
+        {
+            shown = tools::call(&format!("{call}:changed"), name, input, "tool_call_update");
+        }
+        if let Some(fields) = shown.as_object_mut() {
+            fields.remove("sessionUpdate");
+            fields.remove("status");
+        }
+        if let Some(reason) = request["decision_reason"].as_str() {
+            shown["_meta"] = json!({"alera/reason":super::line(reason)});
+        }
+        let suggestions = &request["permission_suggestions"];
+        out.to_client.push(json!({"jsonrpc":"2.0","id":key,"method":"session/request_permission",
+            "params":{"sessionId":self.session,"toolCall":shown,"options":tools::options(suggestions)}}));
+        self.questions.insert(
+            key.to_owned(),
+            Question {
+                input: input.clone(),
+                suggestions: suggestions.clone(),
+            },
+        );
+    }
+
+    fn decided(&mut self, out: &mut Outbox, id: &Value, outcome: &Value) {
+        let Some(question) = id.as_str().and_then(|id| self.questions.remove(id)) else {
+            return;
+        };
+        let response = match outcome["optionId"].as_str() {
+            Some("allow") => json!({"behavior":"allow","updatedInput":question.input}),
+            Some("always") => json!({"behavior":"allow","updatedInput":question.input,
+                "updatedPermissions":question.suggestions}),
+            Some("reject") => tools::denied("The person rejected this.", false),
+            _ => tools::denied("The person stopped this turn.", true),
+        };
+        out.to_agent
+            .push(json!({"type":"control_response","response":
+            {"subtype":"success","request_id":id,"response":response}}));
+    }
+
+    fn say(&mut self, out: &mut Outbox, kind: &str, text: &str) {
+        if let Some(turn) = &mut self.turn {
+            turn.spoke |= kind == "agent_message_chunk" && !text.is_empty();
+        }
+        self.speaking = Some(kind.to_owned());
+        out.text(&self.session, kind, text);
+    }
+
+    fn separate(&mut self, out: &mut Outbox, kind: &str) {
+        if self.speaking.as_deref() == Some(kind) {
+            out.text(&self.session, kind, "\n\n");
+        }
+    }
+
+    fn streaming(&mut self, out: &mut Outbox, message: &Value) {
+        let event = &message["event"];
+        let part = |value: &Value| match value["type"].as_str() {
+            Some("text" | "text_delta") => Some(("agent_message_chunk", "text")),
+            Some("thinking" | "thinking_delta") => Some(("agent_thought_chunk", "thinking")),
+            _ => None,
+        };
+        let (value, first) = match event["type"].as_str() {
+            Some("content_block_start") => (&event["content_block"], true),
+            Some("content_block_delta") => (&event["delta"], false),
+            _ => return,
+        };
+        let Some((kind, field)) = part(value) else {
+            return;
+        };
+        if let Some(id) = message["api_message_id"].as_str() {
+            self.streamed.insert(id.to_owned());
+        }
+        if first {
+            self.separate(out, kind);
+        }
+        let text = value[field].as_str().unwrap_or_default();
+        if !text.is_empty() {
+            self.say(out, kind, text);
+        }
+    }
+
+    fn wrote(&mut self, out: &mut Outbox, message: &Value) {
+        if let Some(model) = message["model"].as_str() {
+            self.answering = model.to_owned();
+        }
+        let streamed = message["id"]
+            .as_str()
+            .is_some_and(|id| self.streamed.contains(id));
+        for block in message["content"].as_array().into_iter().flatten() {
+            match block["type"].as_str() {
+                Some("text") if !streamed => {
+                    self.separate(out, "agent_message_chunk");
+                    let text = block["text"].as_str().unwrap_or_default().to_owned();
+                    self.say(out, "agent_message_chunk", &text);
+                }
+                Some("tool_use") => {
+                    let (Some(id), Some(name)) = (block["id"].as_str(), block["name"].as_str())
+                    else {
+                        continue;
+                    };
+                    if self.calls.contains_key(id) || self.calls.len() >= MAX_CALLS {
+                        continue;
+                    }
+                    if let Some(plan) = tools::plan(name, &block["input"]) {
+                        out.update(&self.session, plan);
+                    }
+                    let call = tools::call(id, name, &block["input"], "tool_call");
+                    out.update(&self.session, call.clone());
+                    self.calls.insert(id.to_owned(), call);
+                    self.speaking = None;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn returned(&mut self, out: &mut Outbox, message: &Value) {
+        let blocks = message["message"]["content"].as_array();
+        for block in blocks.into_iter().flatten() {
+            let Some(call) = block["tool_use_id"]
+                .as_str()
+                .filter(|_| block["type"] == "tool_result")
+                .and_then(|id| self.calls.get(id))
+            else {
+                continue;
+            };
+            out.update(
+                &self.session,
+                tools::result(call, block, &message["tool_use_result"]),
+            );
+        }
+    }
+
+    fn finished(&mut self, out: &mut Outbox, result: &Value) {
+        if let Some(usage) = tools::usage(result, &self.answering) {
+            out.update(&self.session, usage);
+        }
+        // Work in the background can start turns of its own, which nobody in
+        // the chat is waiting for.
+        let ours = self.turn.as_ref().is_some_and(|turn| {
+            match result["user_message_uuids"]
+                .as_array()
+                .filter(|u| !u.is_empty())
+            {
+                Some(messages) => messages.iter().any(|m| *m == turn.message),
+                None => result["user_message_uuid"]
+                    .as_str()
+                    .map_or(result["origin"].is_null(), |m| m == turn.message),
+            }
+        });
+        if !ours {
+            return;
+        }
+        let Some(turn) = self.turn.take() else { return };
+        self.calls.clear();
+        self.questions.clear();
+        self.streamed.clear();
+        self.speaking = None;
+        if turn.cancelled {
+            return out.reply(&turn.request, json!({"stopReason":"cancelled"}));
+        }
+        if result["subtype"] == "success" && result["is_error"] != true {
+            if let Some(text) = result["result"].as_str().filter(|_| !turn.spoke) {
+                out.text(&self.session, "agent_message_chunk", &bounded(text));
+            }
+            return out.reply(&turn.request, json!({"stopReason":"end_turn"}));
+        }
+        if !turn.spoke {
+            let text = result["result"]
+                .as_str()
+                .or_else(|| result["errors"][0].as_str())
+                .filter(|text| !text.trim().is_empty())
+                .unwrap_or("Claude Code could not finish this turn.");
+            out.text(&self.session, "agent_message_chunk", &bounded(text));
+        }
+        out.refuse(
+            &turn.request,
+            REFUSED,
+            "Claude Code could not finish this turn",
+        );
+    }
+}
+
+impl Translator for Claude {
+    fn probe(&mut self) {
+        self.probing = true;
+    }
+    fn client(&mut self, message: Value, out: &mut Outbox) {
+        let (id, params) = (message["id"].clone(), &message["params"]);
+        match message["method"].as_str() {
+            // The program needs to know its conversation when it starts.
+            Some("initialize") if !self.probing => out.reply(&id, initialized(None)),
+            Some("initialize") => {
+                self.opening = Some(id);
+                let mut arguments = ARGUMENTS.map(str::to_owned).to_vec();
+                // A test leaves no conversation and runs nobody's commands.
+                arguments.push("--no-session-persistence".into());
+                arguments.push("--settings".into());
+                arguments.push(r#"{"disableAllHooks":true}"#.into());
+                out.launch = Some(arguments);
+                self.ask(out, json!({"subtype":"initialize"}), Asked::Initialize);
+            }
+            Some("session/new" | "session/load") => self.open(out, id, params),
+            Some("session/set_config_option") => {
+                let text = |key: &str| params[key].as_str().unwrap_or_default().to_owned();
+                self.choose(out, id, &text("configId"), text("value"));
+            }
+            Some("session/prompt") => self.prompt(out, id, params),
+            Some("session/cancel") => {
+                if let Some(turn) = self.turn.as_mut().filter(|turn| !turn.cancelled) {
+                    turn.cancelled = true;
+                    self.ask(out, json!({"subtype":"interrupt"}), Asked::Nothing);
+                }
+            }
+            Some(_) if !id.is_null() => out.refuse(&id, -32601, "Not supported"),
+            Some(_) => {}
+            None => self.decided(out, &id, &message["result"]["outcome"]),
+        }
+    }
+
+    fn agent(&mut self, message: Value, out: &mut Outbox) {
+        // What a helper says and does belongs to the call that started it.
+        let helper = !message["parent_tool_use_id"].is_null();
+        match message["type"].as_str() {
+            Some("control_response") => self.answered(out, &message["response"]),
+            Some("control_request") => self.requested(out, &message),
+            Some("control_cancel_request") => {
+                if let Some(id) = message["request_id"].as_str() {
+                    self.questions.remove(id);
+                }
+            }
+            Some("stream_event") if !helper => self.streaming(out, &message),
+            Some("assistant") if !helper => self.wrote(out, &message["message"]),
+            Some("user") if !helper => self.returned(out, &message),
+            Some("result") => self.finished(out, &message),
+            _ => {}
+        }
+    }
+
+    fn ended(&mut self, out: &mut Outbox) {
+        if let Some(id) = self.opening.take() {
+            // It says why on its error output only, most often that it no
+            // longer has the conversation.
+            out.refuse(&id, -32002, "Claude Code could not open the conversation");
+        }
+        for (_, asked) in std::mem::take(&mut self.asked) {
+            if let Asked::Model { id, .. } | Asked::Effort { id, .. } = asked {
+                out.refuse(&id, REFUSED, "Claude Code ended");
+            }
+        }
+    }
+}
+
+fn models(list: &Value) -> Vec<Model> {
+    let model = |model: &Value| {
+        let levels = model["supportedEffortLevels"].as_array();
+        let mut efforts: Vec<String> = levels
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.as_str().map(str::to_owned))
+            .collect();
+        if !efforts.is_empty() {
+            efforts.insert(0, USUAL.into());
+        }
+        Some(Model {
+            id: model["value"].as_str()?.to_owned(),
+            name: model["displayName"].as_str()?.to_owned(),
+            automatic: model["supportsAutoMode"] == true,
+            usual_effort: USUAL.into(),
+            efforts,
+        })
+    };
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(model)
+        .collect()
+}

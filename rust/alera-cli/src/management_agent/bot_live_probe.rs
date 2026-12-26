@@ -3,6 +3,13 @@
 use super::*;
 use crate::management_bot_instructions::{conversation_folder, BotInstructions};
 
+/// The connection a new conversation gets, or the adapter when
+/// `ALERA_BOT_PROBE_ADAPTER` is set.
+fn chosen_adapter(provider: ManagementProvider) -> Option<PathBuf> {
+    std::env::var_os("ALERA_BOT_PROBE_ADAPTER")
+        .map(|_| resolve_preset(provider, None).expect("adapter unavailable"))
+}
+
 struct Reply {
     text: String,
     permissions: Vec<String>,
@@ -96,21 +103,22 @@ async fn installed_agent_uses_bot_memory_and_purpose() {
         .create_management_session(&id, provider, "Bot probe", false)
         .await
         .unwrap();
-    let executable = resolve_preset(provider, None).expect("adapter unavailable");
-    let mut report = json!({"provider":provider,"modes":[null,null]});
+    let executable = chosen_adapter(provider);
+    let mut report = json!({"provider":provider,"connection":null,"modes":[null,null]});
     for round in 0..2 {
         let mut owner = ManagementAgent::default();
         owner
             .start_named(
                 &record,
                 store.clone(),
-                Some(executable.clone()),
+                executable.clone(),
                 conversation_folder(&runtime, &id),
                 || {},
             )
             .unwrap();
         wait_ready(&owner, &id).await;
         let status = owner.named_status(&id).unwrap();
+        report["connection"] = status["connection"].clone();
         let mode = status["configOptions"].as_array().into_iter().flatten()
             .find(|option| option["category"] == "mode")
             .map(|option| option["currentValue"].clone());
@@ -178,13 +186,13 @@ async fn installed_agent_reads_attachments_and_reports_details() {
         .create_management_session(&id, provider, "Attachment probe", false)
         .await
         .unwrap();
-    let executable = resolve_preset(provider, None).expect("adapter unavailable");
+    let executable = chosen_adapter(provider);
     let mut owner = ManagementAgent::default();
     owner
         .start_named(
             &record,
             store.clone(),
-            Some(executable),
+            executable,
             folder.clone(),
             || {},
         )
@@ -242,7 +250,7 @@ async fn installed_agent_reads_attachments_and_reports_details() {
     let next = ask(&owner, &id, "Reply only with the word NEXT.").await;
     println!(
         "ATTACHMENT_PROBE {}",
-        json!({"provider":provider,"seen":seen.text,"permissions":seen.permissions,
+        json!({"provider":provider,"connection":status["connection"],"seen":seen.text,"permissions":seen.permissions,
             "images":status["imagesSupported"],"usage":status["usage"],
             "commands":status["commands"].as_array().map(Vec::len),
             "calls":calls.len(),"input":detail.as_ref().and_then(|d| d.input.as_ref().map(String::len)),

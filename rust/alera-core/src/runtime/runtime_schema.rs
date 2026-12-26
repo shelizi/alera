@@ -34,6 +34,7 @@ pub(super) const RUNTIME_SCHEMA: &[&str] = &[
         historyCursor INTEGER NOT NULL DEFAULT 0,
         historyPruned INTEGER NOT NULL DEFAULT 0,
         historyEpoch INTEGER NOT NULL DEFAULT 0,
+        connection TEXT NOT NULL DEFAULT 'acp',
         createdAt TEXT NOT NULL,
         updatedAt TEXT NOT NULL
     );",

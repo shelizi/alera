@@ -2065,6 +2065,7 @@ void main() {
               {
                 'provider': 'codex',
                 'available': adapterAvailable,
+                'connection': adapterAvailable ? 'native' : null,
                 'discovery': {
                   'status': adapterAvailable ? 'available' : 'cliOnly',
                   'cliAvailable': true,
@@ -2136,6 +2137,10 @@ void main() {
         find.text('CLI found, but its separate ACP adapter is missing.'),
         findsNothing,
       );
+      expect(
+        find.text('Connected directly to the installed program.'),
+        findsOneWidget,
+      );
       expect(tester.widget<OutlinedButton>(testButton).onPressed, isNotNull);
       await tester.ensureVisible(testButton);
       await tester.tap(testButton);
@@ -2150,6 +2155,7 @@ void main() {
         'status': 'initializedWithExitWarning',
         'handshakeVerified': true,
         'shutdownOutcome': 'forced',
+        'signIn': 'subscription',
         'protocolVersion': 1,
         'loadSession': true,
         'sessionVerified': false,
@@ -2168,6 +2174,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Adapter exit: forced termination'), findsOneWidget);
+      expect(find.text('Signed in with a subscription.'), findsOneWidget);
       expect(find.textContaining('Resume: supported'), findsOneWidget);
       expect(
         tester.widget<TextField>(path).controller!.text,

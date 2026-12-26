@@ -2,7 +2,7 @@
 //! A scheduled run is an ordinary message in one of the Bot's own chats.
 use super::bot_chat_delivery::{ChatDelivery, DeliveryProgress};
 use super::{ServerActor, ServerCommand};
-use crate::management_agent::resolve_preset;
+use crate::management_native::resolve_launch;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::event;
 use alera_core::management_acp::ManagementProvider;
@@ -261,7 +261,7 @@ impl ServerActor {
         tokio::task::spawn_blocking(move || {
             ManagementProvider::ALL.into_iter().find(|provider| {
                 let configured = preferences.adapter_paths.get(provider).map(PathBuf::from);
-                resolve_preset(*provider, configured).is_ok()
+                resolve_launch(*provider, configured, None).is_some()
             })
         })
         .await

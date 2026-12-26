@@ -438,6 +438,19 @@ impl NativeManagementPanel {
                 .iter()
                 .find(|p| p["provider"].as_str() == self.provider.as_deref())
             {
+                let connection = provider["connection"].as_str().map(|kind| match kind {
+                    "native" => "Connected directly to the installed program.",
+                    _ => "Connected through the ACP adapter.",
+                });
+                let sign_in = match provider["probe"]["signIn"].as_str() {
+                    Some("subscription") => Some("Signed in with a subscription."),
+                    Some("usage") => Some("Signed in with an API key, billed by usage."),
+                    Some("provider") => Some("Billed by a cloud provider."),
+                    _ => None,
+                };
+                for text in connection.into_iter().chain(sign_in) {
+                    form = form.child(div().text_xs().child(self.t(text)));
+                }
                 if provider["available"] == false {
                     let discovery = &provider["discovery"];
                     form = form.child(div().text_xs().child(self.t(match discovery["status"].as_str() {

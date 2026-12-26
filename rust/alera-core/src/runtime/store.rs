@@ -221,6 +221,12 @@ impl RuntimeStore {
             "INTEGER NOT NULL DEFAULT 0",
         )
         .await?;
+        self.ensure_column(
+            "managementSessions",
+            "connection",
+            "TEXT NOT NULL DEFAULT 'acp'",
+        )
+        .await?;
         self.ensure_column("sshTargets", "installDir", "TEXT")
             .await?;
         self.ensure_column("sshTargets", "runtimeVersion", "TEXT")

@@ -2,8 +2,11 @@
 //! process owners. No Terminal handle or Workspace identity is manufactured.
 use crate::management_acp_transport::{AcpError, AcpEvent, AcpProcess, AcpSession};
 use crate::management_actions::{ActionBook, Decision, ManagementAction, Outcome};
+use crate::management_native::{resolve_launch, Launch};
 use crate::management_permission_review::{self, ToolReviewCache};
-use alera_core::management_acp::{self as acp, ManagementConfigOption, ManagementProvider};
+use alera_core::management_acp::{
+    self as acp, ManagementConfigOption, ManagementConnection, ManagementProvider,
+};
 use alera_core::runtime::{ManagementSessionRecord, ManagementStoredEvent, RuntimeStore};
 use serde_json::{json, Value};
 use std::{
@@ -107,6 +110,7 @@ struct State {
     history_error: bool,
     native_bound: bool,
     provider: ManagementProvider,
+    connection: Option<ManagementConnection>,
     phase: Phase,
     native_session_id: Option<String>,
     config_options: Vec<ManagementConfigOption>,
@@ -143,6 +147,7 @@ impl State {
             history_error: false,
             native_bound: false,
             provider,
+            connection: None,
             phase: Phase::Starting,
             native_session_id: None,
             config_options: Vec::new(),
@@ -195,6 +200,7 @@ impl State {
     fn status(&self) -> Value {
         let mut status = json!({
             "generation": self.generation, "provider": self.provider,
+            "connection": self.connection,
             "managementSessionId": self.management_session_id,
             "historySavedThroughCursor": self.saved_cursor,
             "historyError": self.history_error,
@@ -518,18 +524,20 @@ impl ManagementAgent {
             let directory = cwd.clone();
             let resolved = tokio::task::spawn_blocking(move || {
                 alera_core::runtime::prepare_private_runtime_directory(&directory)?;
-                let path = resolve_preset(provider, path_override)?;
-                let stamp = AdapterFileStamp::read(&path).ok_or(AcpError::InvalidLaunch)?;
-                Ok::<_, AcpError>((path, stamp))
+                let launch =
+                    resolve_launch(provider, path_override, None).ok_or(AcpError::InvalidLaunch)?;
+                let stamp =
+                    AdapterFileStamp::read(&launch.executable).ok_or(AcpError::InvalidLaunch)?;
+                Ok::<_, AcpError>((launch, stamp))
             })
             .await;
             let (path, mut outcome) = match resolved {
-                Ok(Ok((path, stamp))) => {
+                Ok(Ok((launch, stamp))) => {
                     let outcome = crate::management_acp_transport::probe_initialized_adapter(
-                        provider, &path, &cwd,
+                        provider, &launch, &cwd,
                     )
                     .await;
-                    let after = tokio::task::spawn_blocking(move || AdapterFileStamp::read(&path))
+                    let after = tokio::task::spawn_blocking(move || AdapterFileStamp::read(&launch.executable))
                         .await
                         .ok()
                         .flatten();
@@ -791,7 +799,10 @@ impl ManagementAgent {
             record.provider,
             executable,
             cwd,
-            record.native_session_id.clone(),
+            record
+                .native_session_id
+                .clone()
+                .map(|id| (id, record.connection)),
             record.mcp_enabled,
             Some(SessionPersistence {
                 store,
@@ -833,7 +844,7 @@ impl ManagementAgent {
             provider,
             executable,
             cwd,
-            resume,
+            resume.map(|id| (id, ManagementConnection::Acp)),
             enable_mcp,
             None,
             on_finished,
@@ -845,7 +856,7 @@ impl ManagementAgent {
         provider: ManagementProvider,
         executable: Option<PathBuf>,
         cwd: PathBuf,
-        resume: Option<String>,
+        resume: Option<(String, ManagementConnection)>,
         enable_mcp: bool,
         persistence: Option<SessionPersistence>,
         on_finished: impl FnOnce() + Send + 'static,
@@ -855,7 +866,7 @@ impl ManagementAgent {
             .is_some_and(|p| !valid_preset_path(provider, p))
             || resume
                 .as_ref()
-                .is_some_and(|s| s.is_empty() || s.len() > 1024 || s.chars().any(char::is_control))
+                .is_some_and(|(s, _)| s.is_empty() || s.len() > 1024 || s.chars().any(char::is_control))
             || !cwd.is_absolute()
         {
             return Err(ManagerError::Input);
@@ -1266,7 +1277,7 @@ async fn run_process(
     provider: ManagementProvider,
     executable: Option<PathBuf>,
     cwd: PathBuf,
-    resume: Option<String>,
+    resume: Option<(String, ManagementConnection)>,
     receiver: mpsc::Receiver<Command>,
     persistence: Option<SessionPersistence>,
     _guard: FinishGuard,
@@ -1274,14 +1285,16 @@ async fn run_process(
     let result = async {
         // Do not block the server actor on directory ACLs / executable discovery.
         let path = cwd.clone();
-        let executable = tokio::task::spawn_blocking(move || {
+        let (resume, kept) = resume.unzip();
+        let launch: Launch = tokio::task::spawn_blocking(move || {
             alera_core::runtime::prepare_private_runtime_directory(&path)?;
-            resolve_preset(provider, executable)
+            resolve_launch(provider, executable, kept).ok_or(AcpError::InvalidLaunch)
         })
         .await
         .map_err(|_| AcpError::Failed)??;
+        state(&shared).connection = Some(launch.connection);
         let mut process =
-            AcpProcess::spawn(provider, &executable, &cwd, env!("CARGO_PKG_VERSION")).await?;
+            AcpProcess::launch(provider, &launch, &cwd, env!("CARGO_PKG_VERSION"), false).await?;
         let result = async {
             let generation = state(&shared).generation.clone();
             let servers = management_mcp_servers(&shared, &cwd, provider)?;
@@ -1296,7 +1309,12 @@ async fn run_process(
                 }
                 state(&shared).stage = "historyBind";
                 p.store
-                    .begin_management_native_open(&p.id, &generation, resume.as_deref())
+                    .begin_management_open_through(
+                        &p.id,
+                        &generation,
+                        resume.as_deref(),
+                        launch.connection,
+                    )
                     .await
                     .map_err(|_| AcpError::Storage)?;
             }
@@ -1948,16 +1966,16 @@ mod tests {
     async fn management_installed_adapter_initialize_probe() {
         let dir = tempfile::tempdir().unwrap();
         for provider in ManagementProvider::ALL {
-            let result = match resolve_preset(provider, None) {
-                Ok(path) => {
+            let result = match resolve_launch(provider, None, None) {
+                Some(launch) => {
                     crate::management_acp_transport::probe_initialized_adapter(
                         provider,
-                        &path,
+                        &launch,
                         dir.path(),
                     )
                     .await
                 }
-                Err(_) => {
+                None => {
                     json!({"status":"adapterUnavailable","handshakeVerified":false,"sessionVerified":false,"promptVerified":false})
                 }
             };

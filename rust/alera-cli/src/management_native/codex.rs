@@ -1,0 +1,503 @@
+//! `codex app-server`, checked with version 0.178.0.
+use super::{
+    choices::{Choices, Model},
+    codex_approvals::{self, Approval},
+    codex_items as items, initialized, line, parts, Outbox, Part, Translator,
+};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+
+const REFUSED: i64 = -32603;
+const MAX_CALLS: usize = 512;
+
+/// What an answer of Codex is for.
+enum Asked {
+    Initialize { id: Value },
+    Account { id: Value },
+    Models { id: Value, open: Box<Value> },
+    Open { id: Value, resumed: Option<String> },
+    Turn,
+    Skills,
+    Nothing,
+}
+
+/// The message Codex is working on.
+#[derive(Default)]
+struct Turn {
+    request: Value,
+    id: Option<String>,
+    cancelled: bool,
+}
+
+pub(super) struct Codex {
+    version: String,
+    next: u64,
+    asked: BTreeMap<u64, Asked>,
+    thread: String,
+    cwd: Value,
+    choices: Choices,
+    probing: bool,
+    turn: Option<Turn>,
+    titled: bool,
+    /// Calls the Host was told about, with the arguments it was told.
+    calls: BTreeMap<String, Value>,
+    streamed: BTreeSet<String>,
+    approvals: BTreeMap<String, Approval>,
+    /// Two messages in a row would otherwise run into each other.
+    speaking: Option<String>,
+}
+
+impl Codex {
+    pub(super) fn new(version: &str) -> Self {
+        Self {
+            version: version.to_owned(),
+            next: 1,
+            asked: BTreeMap::new(),
+            thread: String::new(),
+            cwd: Value::Null,
+            choices: Choices::default(),
+            probing: false,
+            turn: None,
+            titled: false,
+            calls: BTreeMap::new(),
+            streamed: BTreeSet::new(),
+            approvals: BTreeMap::new(),
+            speaking: None,
+        }
+    }
+
+    fn ask(&mut self, out: &mut Outbox, method: &str, params: Value, asked: Asked) {
+        let id = self.next;
+        self.next += 1;
+        self.asked.insert(id, asked);
+        out.to_agent
+            .push(json!({"id":id,"method":method,"params":params}));
+    }
+
+    fn open(&mut self, out: &mut Outbox, id: Value, params: &Value) {
+        let servers: serde_json::Map<String, Value> = params["mcpServers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|server| {
+                let env: serde_json::Map<String, Value> = server["env"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|e| Some((e["name"].as_str()?.to_owned(), e["value"].clone())))
+                    .collect();
+                Some((
+                    server["name"].as_str()?.to_owned(),
+                    json!({"command":server["command"],"args":server["args"],"env":env}),
+                ))
+            })
+            .collect();
+        // The mode the adapter starts in: work inside its own folder, and
+        // anything beyond that is reviewed first.
+        let mut request = json!({"cwd":params["cwd"],"approvalPolicy":"on-request",
+            "approvalsReviewer":"auto_review","sandbox":"workspace-write",
+            "config":{"mcp_servers":servers}});
+        let resumed = params["sessionId"].as_str().map(str::to_owned);
+        let method = if let Some(thread) = &resumed {
+            request["threadId"] = json!(thread);
+            request["excludeTurns"] = json!(true);
+            "thread/resume"
+        } else {
+            "thread/start"
+        };
+        self.cwd = params["cwd"].clone();
+        self.titled = resumed.is_some();
+        self.ask(out, method, request, Asked::Open { id, resumed });
+    }
+
+    fn choose(&mut self, option: &str, value: &str) -> bool {
+        if !self.choices.offers(option, value) {
+            return false;
+        }
+        if option == "effort" {
+            self.choices.effort = value.to_owned();
+            return true;
+        }
+        self.choices.model = value.to_owned();
+        if !self.choices.offers_effort(&self.choices.effort) {
+            self.choices.effort = self
+                .choices
+                .current()
+                .map_or_else(String::new, |model| model.usual_effort.clone());
+        }
+        true
+    }
+
+    fn prompt(&mut self, out: &mut Outbox, id: Value, params: &Value) {
+        if self.turn.is_some() || self.thread.is_empty() {
+            return out.refuse(&id, REFUSED, "A turn is already running");
+        }
+        // The only command of its terminal that makes sense in a chat.
+        if params["prompt"][0]["text"].as_str().map(str::trim) == Some("/compact") {
+            self.turn = Some(Turn {
+                request: id,
+                ..Turn::default()
+            });
+            let request = json!({"threadId":self.thread});
+            return self.ask(out, "thread/compact/start", request, Asked::Turn);
+        }
+        let mut input = Vec::new();
+        for part in parts(&params["prompt"]) {
+            input.push(match part {
+                Part::Text(text) => {
+                    // The chat offers skills like commands, as "/$name".
+                    let text = match text.strip_prefix('/') {
+                        Some(skill) if skill.starts_with('$') => skill.to_owned(),
+                        _ => text,
+                    };
+                    if !self.titled {
+                        self.titled = true;
+                        out.update(
+                            &self.thread,
+                            json!({"sessionUpdate":"session_info_update","title":title(&text)}),
+                        );
+                    }
+                    json!({"type":"text","text":text,"text_elements":[]})
+                }
+                Part::Picture { mime, data } => {
+                    json!({"type":"image","url":format!("data:{mime};base64,{data}")})
+                }
+            });
+        }
+        let mut request = json!({"threadId":self.thread,"input":input,"summary":"auto"});
+        if self.choices.current().is_some() {
+            request["model"] = json!(self.choices.model);
+            if !self.choices.effort.is_empty() {
+                request["effort"] = json!(self.choices.effort);
+            }
+        }
+        self.turn = Some(Turn {
+            request: id,
+            ..Turn::default()
+        });
+        self.ask(out, "turn/start", request, Asked::Turn);
+    }
+
+    /// Codex names a turn in its answer or, for some, only when it starts.
+    fn named(&mut self, out: &mut Outbox, started: &Value) {
+        if let (Some(turn), Some(id)) = (&mut self.turn, started["id"].as_str()) {
+            if turn.id.is_none() {
+                turn.id = Some(id.to_owned());
+                self.interrupt(out);
+            }
+        }
+    }
+
+    fn interrupt(&mut self, out: &mut Outbox) {
+        // Codex names the turn in its answer, which may still be on its way.
+        let Some(id) = self
+            .turn
+            .as_ref()
+            .filter(|turn| turn.cancelled)
+            .and_then(|turn| turn.id.clone())
+        else {
+            return;
+        };
+        let request = json!({"threadId":self.thread,"turnId":id});
+        self.ask(out, "turn/interrupt", request, Asked::Nothing);
+    }
+
+    fn finish(&mut self, out: &mut Outbox, status: &str, error: &Value) {
+        let Some(turn) = self.turn.take() else { return };
+        self.calls.clear();
+        self.streamed.clear();
+        self.approvals.clear();
+        self.speaking = None;
+        if status == "failed" && !turn.cancelled {
+            let message = error["message"]
+                .as_str()
+                .filter(|m| !m.trim().is_empty())
+                .unwrap_or("Codex could not finish this turn.");
+            out.text(
+                &self.thread,
+                "agent_message_chunk",
+                &super::bounded(message),
+            );
+            return out.refuse(&turn.request, REFUSED, "Codex could not finish this turn");
+        }
+        let reason = if turn.cancelled || status == "interrupted" {
+            "cancelled"
+        } else {
+            "end_turn"
+        };
+        out.reply(&turn.request, json!({"stopReason":reason}));
+    }
+
+    fn answered(&mut self, out: &mut Outbox, message: &Value) {
+        let Some(asked) = message["id"].as_u64().and_then(|id| self.asked.remove(&id)) else {
+            return;
+        };
+        let error = message.get("error").filter(|error| !error.is_null());
+        let code = error.map(|e| e["code"].as_i64().unwrap_or(REFUSED));
+        let result = &message["result"];
+        match asked {
+            Asked::Initialize { id } => match code {
+                Some(code) => out.refuse(&id, code, "Codex could not start"),
+                None => {
+                    out.to_agent.push(json!({"method":"initialized"}));
+                    if self.probing {
+                        return self.ask(out, "account/read", json!({}), Asked::Account { id });
+                    }
+                    out.reply(&id, initialized(None));
+                }
+            },
+            Asked::Account { id } => {
+                let sign_in = match result["account"]["type"].as_str() {
+                    Some("chatgpt") => Some("subscription"),
+                    Some("apiKey") => Some("usage"),
+                    Some(_) => Some("provider"),
+                    None => None,
+                };
+                out.reply(&id, initialized(sign_in));
+            }
+            // A picker without models is better than no conversation.
+            Asked::Models { id, open } => {
+                self.choices.models = models(result);
+                self.open(out, id, &open);
+            }
+            Asked::Open { id, resumed } => {
+                let thread = result["thread"]["id"].as_str().unwrap_or_default();
+                if let Some(code) = code {
+                    return out.refuse(&id, code, "Codex could not open the conversation");
+                }
+                if thread.is_empty() || resumed.as_deref().is_some_and(|r| r != thread) {
+                    return out.refuse(&id, REFUSED, "Codex opened another conversation");
+                }
+                self.thread = thread.to_owned();
+                self.choices.model = result["model"].as_str().unwrap_or_default().to_owned();
+                self.choices.effort = result["reasoningEffort"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .or_else(|| self.choices.current().map(|m| m.usual_effort.clone()))
+                    .unwrap_or_default();
+                out.reply(
+                    &id,
+                    json!({"sessionId":thread,"configOptions":self.choices.options()}),
+                );
+                let request = json!({"cwds":[self.cwd]});
+                self.ask(out, "skills/list", request, Asked::Skills);
+            }
+            Asked::Turn => {
+                if error.is_some() {
+                    let error = error.cloned().unwrap_or_default();
+                    return self.finish(out, "failed", &error);
+                }
+                self.named(out, &result["turn"]);
+            }
+            Asked::Skills => out.update(&self.thread, items::commands(result)),
+            Asked::Nothing => {}
+        }
+    }
+
+    fn observed(&mut self, out: &mut Outbox, method: &str, params: &Value) {
+        if method == "serverRequest/resolved" {
+            self.approvals.remove(&params["requestId"].to_string());
+            return;
+        }
+        // Threads of helpers report here too. Their call is already shown.
+        if params["threadId"]
+            .as_str()
+            .is_some_and(|t| t != self.thread)
+        {
+            return;
+        }
+        let thread = self.thread.clone();
+        let item = params["itemId"].as_str().unwrap_or_default();
+        let delta = params["delta"].as_str().unwrap_or_default();
+        match method {
+            "item/agentMessage/delta" | "item/plan/delta" => {
+                self.say(out, item, "agent_message_chunk", delta);
+            }
+            "item/reasoning/summaryTextDelta" => {
+                self.say(out, item, "agent_thought_chunk", delta);
+            }
+            "item/reasoning/summaryPartAdded" if self.streamed.contains(item) => {
+                self.say(out, item, "agent_thought_chunk", "\n\n");
+            }
+            "item/started" => self.started(out, &params["item"]),
+            "item/completed" => self.completed(out, &params["item"]),
+            "turn/plan/updated" => out.update(&thread, items::plan(&params["plan"])),
+            "thread/tokenUsage/updated" => {
+                let usage = &params["tokenUsage"];
+                out.update(
+                    &thread,
+                    json!({"sessionUpdate":"usage_update","used":usage["last"]["totalTokens"],
+                        "size":usage["modelContextWindow"]}),
+                );
+            }
+            "thread/name/updated" if params["threadName"].is_string() => out.update(
+                &thread,
+                json!({"sessionUpdate":"session_info_update","title":params["threadName"]}),
+            ),
+            "turn/started" => self.named(out, &params["turn"]),
+            "turn/completed" => {
+                let turn = &params["turn"];
+                let ours = self
+                    .turn
+                    .as_ref()
+                    .is_some_and(|t| t.id.is_none() || t.id.as_deref() == turn["id"].as_str());
+                if ours {
+                    let status = turn["status"].as_str().unwrap_or("failed");
+                    self.finish(out, status, &turn["error"]);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn say(&mut self, out: &mut Outbox, item: &str, kind: &str, text: &str) {
+        let thread = self.thread.clone();
+        if self.streamed.insert(item.to_owned()) && self.speaking.as_deref() == Some(kind) {
+            out.text(&thread, kind, "\n\n");
+        }
+        self.speaking = Some(kind.to_owned());
+        out.text(&thread, kind, text);
+    }
+
+    fn started(&mut self, out: &mut Outbox, item: &Value) {
+        let Some((id, call)) = items::call(item) else {
+            return;
+        };
+        if self.calls.contains_key(&id) || self.calls.len() >= MAX_CALLS {
+            return;
+        }
+        self.speaking = None;
+        out.update(&self.thread, call.clone());
+        self.calls.insert(id, call);
+    }
+
+    fn completed(&mut self, out: &mut Outbox, item: &Value) {
+        let id = item["id"].as_str().unwrap_or_default();
+        match item["type"].as_str() {
+            Some("agentMessage" | "plan") if !self.streamed.contains(id) => {
+                let text = item["text"].as_str().unwrap_or_default().to_owned();
+                self.say(out, id, "agent_message_chunk", &text);
+            }
+            _ => {
+                self.started(out, item);
+                if self.calls.contains_key(id) {
+                    out.update(&self.thread, items::result(item));
+                }
+            }
+        }
+    }
+
+    fn requested(&mut self, out: &mut Outbox, message: &Value) {
+        let (id, params) = (&message["id"], &message["params"]);
+        let method = message["method"].as_str().unwrap_or_default();
+        let Some(approval) = codex_approvals::approval(method, params, &self.calls) else {
+            return out.to_agent.push(codex_approvals::unanswerable(id, method));
+        };
+        if self.turn.is_none() {
+            out.to_agent
+                .push(json!({"id":id,"result":approval.withdrawn}));
+            return;
+        }
+        out.to_client.push(json!({"jsonrpc":"2.0","id":id,"method":"session/request_permission",
+            "params":{"sessionId":self.thread,"toolCall":approval.call,"options":approval.options}}));
+        self.approvals.insert(id.to_string(), approval);
+    }
+}
+
+impl Translator for Codex {
+    fn probe(&mut self) {
+        self.probing = true;
+    }
+
+    fn client(&mut self, message: Value, out: &mut Outbox) {
+        let (id, params) = (message["id"].clone(), &message["params"]);
+        match message["method"].as_str() {
+            Some("initialize") => {
+                out.launch = Some(vec!["app-server".into()]);
+                let info = json!({"clientInfo":{"name":"alera","title":"Alera","version":self.version},
+                    "capabilities":{"experimentalApi":true}});
+                self.ask(out, "initialize", info, Asked::Initialize { id });
+            }
+            Some("session/new" | "session/load") => {
+                let open = Box::new(params.clone());
+                self.ask(out, "model/list", json!({}), Asked::Models { id, open });
+            }
+            Some("session/set_config_option") => {
+                let text = |key: &str| params[key].as_str().unwrap_or_default().to_owned();
+                if self.choose(&text("configId"), &text("value")) {
+                    out.reply(&id, json!({"configOptions":self.choices.options()}));
+                } else {
+                    out.refuse(&id, -32602, "Codex does not offer this choice");
+                }
+            }
+            Some("session/prompt") => self.prompt(out, id, params),
+            Some("session/cancel") => {
+                if let Some(turn) = self.turn.as_mut().filter(|turn| !turn.cancelled) {
+                    turn.cancelled = true;
+                    self.interrupt(out);
+                }
+            }
+            Some(_) if !id.is_null() => out.refuse(&id, -32601, "Not supported"),
+            Some(_) => {}
+            None => {
+                if let Some(approval) = self.approvals.remove(&id.to_string()) {
+                    let answer = approval.answer(&message["result"]["outcome"]);
+                    out.to_agent.push(json!({"id":id,"result":answer}));
+                }
+            }
+        }
+    }
+
+    fn agent(&mut self, message: Value, out: &mut Outbox) {
+        match (message["method"].as_str(), message.get("id")) {
+            (Some(_), Some(_)) => self.requested(out, &message),
+            (Some(method), None) => self.observed(out, method, &message["params"]),
+            (None, _) => self.answered(out, &message),
+        }
+    }
+
+    fn ended(&mut self, out: &mut Outbox) {
+        for (_, asked) in std::mem::take(&mut self.asked) {
+            if let Asked::Initialize { id }
+            | Asked::Account { id }
+            | Asked::Models { id, .. }
+            | Asked::Open { id, .. } = asked
+            {
+                out.refuse(&id, REFUSED, "Codex ended");
+            }
+        }
+    }
+}
+
+fn title(text: &str) -> String {
+    let title = line(text);
+    if title.chars().count() <= 60 {
+        return title;
+    }
+    title.chars().take(59).chain(['…']).collect()
+}
+
+fn models(result: &Value) -> Vec<Model> {
+    result["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|model| model["hidden"] != true)
+        .filter_map(|model| {
+            Some(Model {
+                id: model["model"].as_str()?.to_owned(),
+                name: model["displayName"].as_str()?.to_owned(),
+                usual_effort: model["defaultReasoningEffort"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+                efforts: model["supportedReasoningEfforts"]
+                    .as_array()?
+                    .iter()
+                    .filter_map(|e| e["reasoningEffort"].as_str().map(str::to_owned))
+                    .collect(),
+                ..Model::default()
+            })
+        })
+        .collect()
+}

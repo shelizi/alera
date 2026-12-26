@@ -38,6 +38,7 @@ mod managed_workspace;
 mod acp_live_acceptance;
 mod management_acp_transport;
 mod management_agent;
+mod management_native;
 mod management_bot_instructions;
 mod management_permission_review;
 mod management_actions;

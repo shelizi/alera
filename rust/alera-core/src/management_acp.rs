@@ -24,6 +24,33 @@ pub enum ManagementProvider {
     Vibe,
 }
 
+/// How the Host talks to an Agent. A conversation keeps the one it began with.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ManagementConnection {
+    /// Through a separate ACP adapter.
+    #[default]
+    Acp,
+    /// The program of the vendor itself, over its own protocol.
+    Native,
+}
+
+impl ManagementConnection {
+    pub fn wire(self) -> &'static str {
+        match self {
+            Self::Acp => "acp",
+            Self::Native => "native",
+        }
+    }
+}
+
+/// The vendor program that needs no adapter, and the oldest checked version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NativeProgram {
+    pub executable: &'static str,
+    pub minimum: [u64; 3],
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LaunchPreset {
     pub executable: &'static str,
@@ -41,6 +68,18 @@ impl ManagementProvider {
         Self::Pi,
         Self::Vibe,
     ];
+
+    pub fn native_program(self) -> Option<NativeProgram> {
+        let (executable, minimum) = match self {
+            Self::Claude => ("claude", [2, 1, 358]),
+            Self::Codex => ("codex", [0, 178, 0]),
+            _ => return None,
+        };
+        Some(NativeProgram {
+            executable,
+            minimum,
+        })
+    }
 
     /// Preferred native mode for newly created management sessions.
     /// Never choose the provider's unrestricted permission bypass.

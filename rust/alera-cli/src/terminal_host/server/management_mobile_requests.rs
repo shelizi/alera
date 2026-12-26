@@ -2,7 +2,7 @@
 //! policy grants access only to already authenticated mobile identities.
 //! Never forwards desktop adapter paths, arbitrary RPCs or unscoped runs.
 use super::{ClientKind, ServerActor};
-use crate::management_agent::resolve_preset;
+use crate::management_native::resolve_launch;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::{
     management_acp::ManagementProvider,
@@ -270,7 +270,7 @@ impl ServerActor {
                 .into_iter()
                 .filter(|provider| {
                     let configured = paths.get(provider).map(std::path::PathBuf::from);
-                    resolve_preset(*provider, configured).is_ok()
+                    resolve_launch(*provider, configured, None).is_some()
                 })
                 .collect::<Vec<_>>()
         })

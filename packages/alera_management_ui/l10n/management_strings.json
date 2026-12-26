@@ -3003,5 +3003,30 @@
     "請先選擇專案。Host 的版本比這個 App 舊。",
     "请先选择项目。Host 的版本比这个应用旧。",
     "先にプロジェクトを選択してください。Host がこのアプリより古いバージョンです。"
+  ],
+  "Connected directly to the installed program.": [
+    "直接連線到已安裝的程式。",
+    "直接连接到已安装的程序。",
+    "インストール済みのプログラムに直接接続しています。"
+  ],
+  "Connected through the ACP adapter.": [
+    "透過 ACP 介接器連線。",
+    "通过 ACP 适配器连接。",
+    "ACP アダプター経由で接続しています。"
+  ],
+  "Signed in with a subscription.": [
+    "以訂閱方案登入。",
+    "以订阅方案登录。",
+    "サブスクリプションでサインインしています。"
+  ],
+  "Signed in with an API key, billed by usage.": [
+    "以 API 金鑰登入，依用量計費。",
+    "以 API 密钥登录，按用量计费。",
+    "API キーでサインインしています。使用量に応じて課金されます。"
+  ],
+  "Billed by a cloud provider.": [
+    "由雲端供應商計費。",
+    "由云服务商计费。",
+    "クラウドプロバイダーから課金されます。"
   ]
 }

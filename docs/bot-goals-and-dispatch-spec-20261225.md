@@ -279,6 +279,7 @@ Orca 的現況（2026-12-25 查證）：回覆中可內嵌 agent 自己寫的網
 - 原生連線不可用或版本過舊時，沿用 ACP，並在設定中顯示目前使用哪一種。同一個對話不會在中途切換。
 - 動工前要驗證：既有 ACP 對話能否以原生方式繼續、Claude 的權限詢問格式，以及 Alera MCP 的注入方式。不能繼續的舊對話維持 ACP。
 - 原生連線由 CLI 自己處理登入，Alera 不讀取或保存憑證。
+- 已實作（2026-12-26）。舊對話維持 ACP，新對話在程式夠新時使用原生連線；在設定中填寫介接器路徑，可讓新對話留在 ACP。細節見 [`management-agent-acp.md`](management-agent-acp.md)。
 
 ### 原廠條款
 
@@ -290,6 +291,11 @@ Orca 的現況（2026-12-25 查證）：回覆中可內嵌 agent 自己寫的網
 |---|---|---|
 | Anthropic | 使用 Agent SDK 的產品應採用 API key，未經核准不得在產品中提供 claude.ai 登入或訂閱額度，也不得代使用者以訂閱憑證轉送請求。使用者可以自行登入未修改的 Claude Code | 只啟動使用者安裝的官方 `claude`，沿用它自己的登入。由第三方桌面 App 控制它並使用訂閱是否允許，文件沒有明說，列為已知風險 |
 | OpenAI | app-server 登入從未允許用於商業或代管服務。已有的本機或開源 App 可以繼續使用，但建議改用 Sign in with ChatGPT | 只啟動使用者安裝的官方 `codex app-server`，沿用它自己的登入。Alera 若改為商業或代管服務，必須重新確認 |
+
+2026-12-26 動工前重新確認，結論不變：
+
+- Anthropic：第三方不得提供 claude.ai 登入、不得以使用者的訂閱憑證轉送請求、不得收集或保存憑證，也不得修改程式。條款同時說明，這不妨礙使用者以自己的訂閱登入未修改的 Claude Code。文件也記載以 `-p` 子行程執行 CLI。由第三方程式控制並使用訂閱仍沒有明說，維持為已知風險。
+- OpenAI：app-server 文件（現址為 `learn.chatgpt.com/docs/app-server`，只讀到摘要）要求以 `clientInfo.name` 標示用戶端，沒有明確允許或禁止第三方本機用戶端。
 
 - 換成 ACP 不會改變條款。`claude-agent-acp` 同樣以 Agent SDK 控制 Claude，因此**現有**管理對話以訂閱登入使用時，也有同樣的疑問。
 - 自動喚醒和排程屬於自動化使用，原廠可能與互動使用分開看待。維持每日上限，並可由使用者關閉。
@@ -368,10 +374,10 @@ Orca 的現況（2026-12-25 查證）：回覆中可內嵌 agent 自己寫的網
 
 **階段一之後：原生連線**
 
-- [ ] 動工前重新確認原廠條款
-- [ ] 從 `management_agent.rs` 抽出不含協定的連線介面
-- [ ] Codex app-server
-- [ ] Claude stream-json
+- [x] 動工前重新確認原廠條款
+- [x] 從 `management_agent.rs` 抽出不含協定的連線介面
+- [x] Codex app-server
+- [x] Claude stream-json
 
 **階段五：聊天中的互動介面**
 

@@ -1,4 +1,4 @@
-# Global Management Agent (ACP only)
+# Global Management Agent
 
 ## Scope
 
@@ -66,6 +66,21 @@ The other requests are `roomMessages`, `postRoomMessage`, `cancelRoomMessage`, `
 | Devin | devin | devin acp |
 | Grok | grok | grok agent stdio |
 | Mistral Vibe | vibe | vibe-acp |
+
+### Claude Code and Codex without an adapter
+
+A new conversation with Claude Code or Codex uses the program itself when it is on PATH and recent enough (Claude Code 2.1.358, Codex 0.178.0). Otherwise it uses the ACP adapter. Saving an adapter path in Settings keeps new conversations on that adapter.
+
+- `managementSessions.connection` is written with the launch fence when a conversation begins with its Agent. It never changes afterwards, so a native conversation whose program disappeared fails instead of continuing through an adapter. Older conversations are `acp`. Switching the Agent, or rewinding, begins a new native conversation and decides again.
+- `rust/alera-cli/src/management_native` speaks `codex app-server` or `claude -p` with streamed JSON, and presents the ACP vocabulary to `AcpSession`. Chats, dispatching, schedules and approvals therefore have one path and do not know the connection. The translators are plain state machines without input or output; `bridge.rs` owns the process.
+- The program does its own sign-in. Alera reads no credentials, calls no model by itself, does not modify the program, and names itself (`clientInfo.name` is `alera`, `CLAUDE_AGENT_SDK_CLIENT_APP` is `alera/<version>`).
+- The token of the management MCP travels over stdin, never in the arguments or the environment of the program.
+- Both start in the mode the adapters use: Codex in `workspace-write` with automatic review, Claude Code in `auto` unless the person chose a default mode of their own.
+- Codex offers its skills and `/compact` as commands. The other commands of `codex-acp` (`/status`, `/review`, `/plan`, `/goal`, `/mcp`, `/rename`, `/logout`) are not offered. Questions that need a form are declined, and Claude Code asks in the chat instead of using `AskUserQuestion`.
+- `managementAgent.providers` and the status of a conversation report `connection` (`native` or `acp`). A connection test reports `signIn` (`subscription`, `usage` or `provider`) for native connections, which Settings shows. All are additive.
+- The version check runs `<program> --version` once for each installed file. This is the only thing that discovery runs.
+
+For live checks set `ALERA_BOT_PROBE` to `claude` or `codex` and run the ignored tests of `bot_live_probe.rs`; `ALERA_BOT_PROBE_ADAPTER=1` compares with the adapter. `tool/debug/test_bot_dispatch_live.py` covers the whole dispatch flow.
 
 Select an installed adapter. The Host only resolves these fixed presets on
 absolute PATH entries or an explicit absolute path with the matching preset

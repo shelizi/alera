@@ -1,7 +1,7 @@
 //! Durable, local management session identity. Live process ownership remains
 //! in the Host; persisted generation is a fence, never proof of liveness.
 use super::RuntimeStore;
-use crate::management_acp::ManagementProvider;
+use crate::management_acp::{ManagementConnection, ManagementProvider};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -34,6 +34,9 @@ pub struct ManagementSessionRecord {
     /// Grows whenever saved messages were taken back.
     #[serde(default)]
     pub history_epoch: i64,
+    /// Decided when the conversation begins with its Agent, then kept.
+    #[serde(default)]
+    pub connection: ManagementConnection,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -80,12 +83,16 @@ fn decode(row: sqlx::sqlite::SqliteRow) -> Result<ManagementSessionRecord> {
         launch_attempted: row.try_get("launchAttempted")?,
         last_generation: row.try_get("lastGeneration")?,
         history_epoch: row.try_get("historyEpoch")?,
+        connection: serde_json::from_value(json!(row.try_get::<String, _>("connection")?))?,
         created_at: row.try_get("createdAt")?,
         updated_at: row.try_get("updatedAt")?,
     })
 }
 
-pub(super) async fn find(tx: &mut sqlx::Transaction<'_, Sqlite>, id: &str) -> Result<ManagementSessionRecord> {
+pub(super) async fn find(
+    tx: &mut sqlx::Transaction<'_, Sqlite>,
+    id: &str,
+) -> Result<ManagementSessionRecord> {
     decode(
         sqlx::query("SELECT * FROM managementSessions WHERE id=?")
             .bind(id)
@@ -220,6 +227,19 @@ impl RuntimeStore {
         generation: &str,
         resume: Option<&str>,
     ) -> Result<()> {
+        self.begin_management_open_through(id, generation, resume, ManagementConnection::Acp)
+            .await
+    }
+
+    /// The connection is stored with the fence, so a conversation can never be
+    /// continued through another one than it began with.
+    pub async fn begin_management_open_through(
+        &self,
+        id: &str,
+        generation: &str,
+        resume: Option<&str>,
+        connection: ManagementConnection,
+    ) -> Result<()> {
         if !valid_uuid(generation) {
             bail!("Invalid management generation");
         }
@@ -229,12 +249,12 @@ impl RuntimeStore {
             || record.last_generation.as_deref() == Some(generation)
             || record.native_session_id.as_deref() != resume
             || (resume.is_none() && record.launch_attempted)
-            || (resume.is_some() && !record.load_session)
+            || (resume.is_some() && (!record.load_session || record.connection != connection))
         {
             bail!("Management native conversation cannot be reopened safely");
         }
-        sqlx::query("UPDATE managementSessions SET launchAttempted=1,lastGeneration=?,historyCursor=0,updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
-            .bind(generation).bind(id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE managementSessions SET launchAttempted=1,lastGeneration=?,connection=?,historyCursor=0,updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
+            .bind(generation).bind(connection.wire()).bind(id).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -477,18 +497,48 @@ mod tests {
         let store = RuntimeStore::open(dir.path()).await.unwrap();
         let session = id();
         let generation = id();
-        store.create_management_session(&session, ManagementProvider::Claude, "New session", true).await.unwrap();
-        assert!(!store.apply_management_agent_title(&session, &generation, "Agent title").await.unwrap());
-        store.begin_management_native_open(&session, &generation, None).await.unwrap();
-        store.bind_management_native_session(&session, &generation, "native-title", true).await.unwrap();
-        assert!(!store.apply_management_agent_title(&session, &id(), "Wrong generation").await.unwrap());
-        assert!(store.apply_management_agent_title(&session, &generation, "Agent title").await.unwrap());
-        assert!(!store.apply_management_agent_title(&session, &generation, "Another title").await.unwrap());
+        store
+            .create_management_session(&session, ManagementProvider::Claude, "New session", true)
+            .await
+            .unwrap();
+        assert!(!store
+            .apply_management_agent_title(&session, &generation, "Agent title")
+            .await
+            .unwrap());
+        store
+            .begin_management_native_open(&session, &generation, None)
+            .await
+            .unwrap();
+        store
+            .bind_management_native_session(&session, &generation, "native-title", true)
+            .await
+            .unwrap();
+        assert!(!store
+            .apply_management_agent_title(&session, &id(), "Wrong generation")
+            .await
+            .unwrap());
+        assert!(store
+            .apply_management_agent_title(&session, &generation, "Agent title")
+            .await
+            .unwrap());
+        assert!(!store
+            .apply_management_agent_title(&session, &generation, "Another title")
+            .await
+            .unwrap());
         let record = store.management_session(&session).await.unwrap().unwrap();
         assert_eq!(record.title, "Agent title");
-        let manual = store.update_management_session(&session, record.revision, "New session", false, false).await.unwrap();
-        assert!(!store.apply_management_agent_title(&session, &generation, "Overwrite").await.unwrap());
-        assert_eq!(store.management_session(&session).await.unwrap().unwrap(), manual);
+        let manual = store
+            .update_management_session(&session, record.revision, "New session", false, false)
+            .await
+            .unwrap();
+        assert!(!store
+            .apply_management_agent_title(&session, &generation, "Overwrite")
+            .await
+            .unwrap());
+        assert_eq!(
+            store.management_session(&session).await.unwrap().unwrap(),
+            manual
+        );
     }
 
     #[tokio::test]
@@ -621,5 +671,48 @@ mod tests {
             .unwrap();
         assert_eq!(older["items"][0]["generation"], gen);
         assert_eq!(older["hasOlder"], false);
+    }
+
+    #[tokio::test]
+    async fn a_conversation_keeps_the_connection_it_began_with() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open(&dir.path().join("db")).await.unwrap();
+        let id = Uuid::new_v4().to_string();
+        let open = |resume: Option<&'static str>, connection| {
+            let (store, id) = (store.clone(), id.clone());
+            async move {
+                let generation = Uuid::new_v4().to_string();
+                store
+                    .begin_management_open_through(&id, &generation, resume, connection)
+                    .await
+                    .map(|()| generation)
+            }
+        };
+        let made = store
+            .create_management_session(&id, ManagementProvider::Codex, "Test", false)
+            .await
+            .unwrap();
+        assert_eq!(made.connection, ManagementConnection::Acp);
+        let generation = open(None, ManagementConnection::Native).await.unwrap();
+        store
+            .bind_management_native_session(&id, &generation, "thread", true)
+            .await
+            .unwrap();
+        let record = store.management_session(&id).await.unwrap().unwrap();
+        assert_eq!(record.connection, ManagementConnection::Native);
+        assert!(open(Some("thread"), ManagementConnection::Acp)
+            .await
+            .is_err());
+        open(Some("thread"), ManagementConnection::Native)
+            .await
+            .unwrap();
+        // Another Agent begins a new conversation, which may connect otherwise.
+        store
+            .switch_management_provider(&id, record.revision, ManagementProvider::Grok)
+            .await
+            .unwrap();
+        open(None, ManagementConnection::Acp).await.unwrap();
+        let record = store.management_session(&id).await.unwrap().unwrap();
+        assert_eq!(record.connection, ManagementConnection::Acp);
     }
 }
