@@ -70,8 +70,8 @@ impl Auth {
             "Web Admin requires an HTTPS origin (HTTP only on loopback)"
         );
         ensure!(
-            operator_key.len() == 64 && operator_key.bytes().all(|b| b.is_ascii_hexdigit()),
-            "Web Admin key must be 64 hexadecimal characters generated from 32 random bytes"
+            crate::local_credentials::valid_password(operator_key),
+            "Web Admin key must have at least 12 characters and at most 1024 UTF-8 bytes; no control characters"
         );
         Ok(Self {
             origin: url.origin().ascii_serialization(),
@@ -165,7 +165,7 @@ impl Auth {
             return Err(StatusCode::TOO_MANY_REQUESTS);
         }
         state.attempts += 1;
-        if key.len() != 64 || !bool::from(self.key_digest.ct_eq(&digest(key))) {
+        if !bool::from(self.key_digest.ct_eq(&digest(key))) {
             return Err(StatusCode::UNAUTHORIZED);
         }
         state.sessions.retain(|_, expires| *expires > now);
