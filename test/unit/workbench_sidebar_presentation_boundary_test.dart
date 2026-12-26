@@ -12,8 +12,8 @@ void main() {
       final shellSource = File(
         'lib/src/features/workbench/presentation/project_workbench_sidebar_shell.dart',
       ).readAsStringSync();
-      final collapsedSource = File(
-        'lib/src/features/workbench/presentation/project_workbench_collapsed_sidebar.dart',
+      final railSource = File(
+        'lib/src/features/workbench/presentation/project_workbench_sidebar_rail.dart',
       ).readAsStringSync();
       final actionsSource = File(
         'lib/src/features/workbench/presentation/project_workbench_sidebar_actions.dart',
@@ -26,12 +26,8 @@ void main() {
       expect(bodySource, isNot(contains('WorkbenchController controller')));
       expect(bodySource, isNot(contains('controller.')));
       expect(shellSource, contains('_WorkbenchSidebarCommands('));
-      expect(collapsedSource, contains('_WorkbenchSidebarCommands commands'));
-      expect(
-        collapsedSource,
-        isNot(contains('WorkbenchController controller')),
-      );
-      expect(collapsedSource, isNot(contains('controller.')));
+      expect(railSource, isNot(contains('WorkbenchController controller')));
+      expect(railSource, isNot(contains('controller.')));
       expect(
         actionsSource,
         contains('WorkbenchSidebarTerminalSelectionCoordinator('),

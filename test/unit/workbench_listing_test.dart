@@ -153,8 +153,9 @@ void main() {
         state,
         agentStatuses: _agentStatuses(state, <String>['t-1', 't-2']),
       );
-      // alera: open Main, then Not Active feature. orca: Not Active Main.
-      expect(rows, hasLength(7));
+      // alera: open Main, then Not Active feature. orca: Main, which never
+      // folds away although nothing runs in it.
+      expect(rows, hasLength(6));
       expect(rows[0], isA<WorkbenchProjectHeaderRow>());
       expect((rows[0] as WorkbenchProjectHeaderRow).project.name, 'alera');
       expect(rows[1], isA<WorkbenchWorkspaceRow>());
@@ -166,9 +167,8 @@ void main() {
       expect((rows[3] as WorkbenchWorkspaceRow).workspace.name, 'feature');
       expect(rows[4], isA<WorkbenchProjectHeaderRow>());
       expect((rows[4] as WorkbenchProjectHeaderRow).project.name, 'orca');
-      expect(rows[5], isA<WorkbenchInactiveHeaderRow>());
-      expect(rows[6], isA<WorkbenchWorkspaceRow>());
-      expect((rows[6] as WorkbenchWorkspaceRow).workspace.name, 'Main');
+      expect(rows[5], isA<WorkbenchWorkspaceRow>());
+      expect((rows[5] as WorkbenchWorkspaceRow).workspace.name, 'Main');
     });
 
     test('main worktree is pinned to the top regardless of name sort', () {
@@ -351,9 +351,9 @@ void main() {
           .whereType<WorkbenchWorkspaceRow>()
           .map((r) => r.workspace.id)
           .toList();
-      // The open workspace stays in the expanded list. Not Active keeps
-      // recent order: feature (offset 4) then orca-main (offset 3).
-      expect(ids, <String>['w-alera-main', 'w-alera-feature', 'w-orca-main']);
+      // Both main checkouts stay in the expanded list in recent order. The
+      // idle feature follows in Not Active although it is the newest.
+      expect(ids, <String>['w-orca-main', 'w-alera-main', 'w-alera-feature']);
     });
 
     test('recent sort prefers recorded activity over updatedAt', () {
@@ -373,7 +373,7 @@ void main() {
           .whereType<WorkbenchWorkspaceRow>()
           .map((r) => r.workspace.id)
           .toList();
-      expect(ids, <String>['w-alera-main', 'w-alera-feature', 'w-orca-main']);
+      expect(ids, <String>['w-alera-main', 'w-orca-main', 'w-alera-feature']);
     });
   });
 

@@ -274,9 +274,9 @@ int countVisibleWorkspaces(WorkbenchState state) {
 /// Splits an already-sorted workspace list into the expanded active list and
 /// the Not Active section.
 ///
-/// A workspace stays expanded when it is the open workspace or it has a
-/// terminal. Ancestors of those stay with them so a running child keeps its
-/// tree. Every other workspace in [workspaces] belongs to Not Active.
+/// A workspace stays expanded when it is the main checkout, the open workspace
+/// or it has a terminal. Ancestors of those stay with them so a running child
+/// keeps its tree. Every other workspace in [workspaces] belongs to Not Active.
 ({List<Workspace> active, List<Workspace> inactive})
 partitionSidebarWorkspacesByActivity(
   List<Workspace> workspaces, {
@@ -306,7 +306,9 @@ partitionSidebarWorkspacesByActivity(
   }
 
   for (final workspace in workspaces) {
-    if (workspace.id == selectedWorkspaceId || hasTerminal(workspace.id)) {
+    if (workspace.isMain ||
+        workspace.id == selectedWorkspaceId ||
+        hasTerminal(workspace.id)) {
       includeWithAncestors(workspace);
     }
   }

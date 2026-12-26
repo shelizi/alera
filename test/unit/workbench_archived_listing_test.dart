@@ -74,14 +74,13 @@ void main() {
 
     expect(_rowKeys(rows), <String>[
       'project:alera',
-      'inactive:alera',
       'workspace:all:alera-main',
+      'inactive:alera',
       'workspace:all:feature',
       'archived:alera',
       'workspace:all:old-side',
       'workspace:all:pinned-old',
       'project:orca',
-      'inactive:orca',
       'workspace:all:orca-main',
       'archived:orca',
       'workspace:all:stale',
@@ -257,7 +256,6 @@ void main() {
     );
     expect(collapsedKeys, <String>{
       'inactive:alera',
-      'inactive:orca',
       'archived:alera',
       'archived:orca',
     });
@@ -273,11 +271,7 @@ void main() {
       rows,
       const <String>{'archived:alera'},
     );
-    expect(expandedKeys, <String>{
-      'inactive:alera',
-      'inactive:orca',
-      'archived:orca',
-    });
+    expect(expandedKeys, <String>{'inactive:alera', 'archived:orca'});
     final visible = collapseArchivedSidebarRows(rows, expandedKeys);
     expect(
       visible
@@ -294,10 +288,11 @@ void main() {
     });
     expect(_rowKeys(initial), <String>[
       'project:alera',
+      'workspace:all:alera-main',
       'inactive:alera',
       'archived:alera',
       'project:orca',
-      'inactive:orca',
+      'workspace:all:orca-main',
       'archived:orca',
     ]);
     final expanded = collapseArchivedSidebarRows(rows, const <String>{
@@ -306,12 +301,13 @@ void main() {
     });
     expect(_rowKeys(expanded), <String>[
       'project:alera',
+      'workspace:all:alera-main',
       'inactive:alera',
       'archived:alera',
       'workspace:all:old-side',
       'workspace:all:pinned-old',
       'project:orca',
-      'inactive:orca',
+      'workspace:all:orca-main',
       'archived:orca',
     ]);
   });
@@ -325,12 +321,11 @@ void main() {
 
     expect(_rowKeys(collapsed), <String>[
       'project:alera',
-      'inactive:alera',
       'workspace:all:alera-main',
+      'inactive:alera',
       'workspace:all:feature',
       'archived:alera',
       'project:orca',
-      'inactive:orca',
       'workspace:all:orca-main',
       'archived:orca',
       'workspace:all:stale',
@@ -372,26 +367,35 @@ void main() {
     );
     final editorOnly = WorkspaceTabRecord(
       id: 'tab-editor',
-      workspaceId: 'alera-main',
+      workspaceId: 'notes',
       title: 'readme',
       kind: WorkspaceTabKind.editor,
       createdAt: _now,
       updatedAt: _now,
     );
-    final state = _state().copyWith(
+    final seeded = _state();
+    final state = seeded.copyWith(
       activeWorkspaceId: 'orca-main',
+      workspacesByProject: <String, List<Workspace>>{
+        ...seeded.workspacesByProject,
+        'alera': <Workspace>[
+          ...seeded.workspacesByProject['alera']!,
+          _workspace('notes', 'alera'),
+        ],
+      },
       tabsByWorkspace: <String, List<WorkspaceTabRecord>>{
         'feature': <WorkspaceTabRecord>[featureTab],
-        'alera-main': <WorkspaceTabRecord>[editorOnly],
+        'notes': <WorkspaceTabRecord>[editorOnly],
       },
     );
 
     final rows = buildSidebarRows(state);
     expect(_rowKeys(rows), <String>[
       'project:alera',
+      'workspace:all:alera-main',
       'workspace:all:feature',
       'inactive:alera',
-      'workspace:all:alera-main',
+      'workspace:all:notes',
       'archived:alera',
       'workspace:all:old-side',
       'workspace:all:pinned-old',
@@ -407,7 +411,7 @@ void main() {
     expect(
       rows
           .whereType<WorkbenchWorkspaceRow>()
-          .where((row) => row.workspace.id == 'alera-main')
+          .where((row) => row.workspace.id == 'notes')
           .single
           .indent,
       2,
@@ -420,20 +424,36 @@ void main() {
       collapsed.whereType<WorkbenchWorkspaceRow>().map(
         (row) => row.workspace.id,
       ),
-      <String>['feature', 'orca-main'],
+      <String>['alera-main', 'feature', 'orca-main'],
     );
     final searching = collapseArchivedSidebarRows(
       rows,
       archivedSidebarCollapseKeysForQuery(const <String>{
         workbenchArchivedInitiallyCollapsedMarker,
-      }, 'main'),
+      }, 'notes'),
     );
     expect(
       searching.whereType<WorkbenchWorkspaceRow>().map(
         (row) => row.workspace.id,
       ),
-      contains('alera-main'),
+      contains('notes'),
     );
+  });
+
+  test('an idle main checkout is never folded away', () {
+    for (final grouping in WorkbenchGroupBy.values) {
+      final rows = buildSidebarRows(
+        _state(prefs: WorkbenchViewPrefs.defaults.copyWith(groupBy: grouping)),
+      );
+      final shown = collapseArchivedSidebarRows(rows, const <String>{
+        workbenchArchivedInitiallyCollapsedMarker,
+      }).whereType<WorkbenchWorkspaceRow>().map((row) => row.workspace.id);
+      expect(
+        shown,
+        unorderedEquals(<String>['alera-main', 'orca-main']),
+        reason: grouping.name,
+      );
+    }
   });
 
   test('an active child keeps its parent in the expanded list', () {
