@@ -116,7 +116,7 @@ class const _RailButton({
   Widget build(BuildContext context) => Semantics(
     selected: selected,
     child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: AleraTokens.space2),
+      padding: const EdgeInsets.symmetric(vertical: AleraTokens.space6),
       child: AleraIconButton(
         tooltip: tooltip,
         icon: icon,
