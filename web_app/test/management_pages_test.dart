@@ -232,4 +232,25 @@ void main() {
       isNotEmpty,
     );
   });
+
+  _testPage('the group chat asks for no lead when it can only read', (
+    tester,
+  ) async {
+    final client = _Client('readOnly');
+    await _pump(
+      tester,
+      client,
+      GroupChatPage(
+        runtimeId: 'runtime',
+        onOpenTerminal: (_, {tabId}) {},
+        onOpenChat: (_) {},
+      ),
+    );
+    expect(client.calls, contains('rooms'));
+    expect(
+      client.calls.toSet().intersection(mobileManagementControls),
+      isEmpty,
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

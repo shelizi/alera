@@ -36,13 +36,13 @@ class const GroupChatPage({
     }
     return Material(
       color: AleraTokens.surface,
-      child: ManagementRoomTab(
+      child: _GroupChat(
         client: management.client,
         changes: management.roomChanges,
         memory: ref.watch(managementDraftsProvider(runtimeId)).room,
+        canControl: scope.connected && scope.access!['canControl'] == true,
         onOpenChat: onOpenChat,
         openWorker: _openWorker,
-        agentIcon: managementAgentIcon,
       ),
     );
   }
@@ -53,4 +53,40 @@ class const GroupChatPage({
     onOpenTerminal(worker.workspaceId, tabId: tabId);
     return true;
   }
+}
+
+class const _GroupChat({
+  required final ManagementAgentClient client,
+  required final Stream<String?> changes,
+  required final ManagementSessionMemory memory,
+  required final bool canControl,
+  required final ValueChanged<String> onOpenChat,
+  required final Future<bool> Function(ManagementAssignment worker) openWorker,
+}) extends StatefulWidget {
+  @override
+  State<_GroupChat> createState() => _GroupChatState();
+}
+
+class _GroupChatState extends State<_GroupChat> {
+  late final _rooms = ManagementRoomsController(widget.client, widget.changes)
+    ..open('');
+
+  @override
+  void dispose() {
+    _rooms.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ManagementRoomView(
+    titled: true,
+    controller: _rooms,
+    memory: widget.memory,
+    canControl: widget.canControl,
+    // The Host lets paired devices neither accept results nor stop workers.
+    canDecide: false,
+    onOpenChat: widget.onOpenChat,
+    openWorker: widget.openWorker,
+    agentIcon: managementAgentIcon,
+  );
 }
