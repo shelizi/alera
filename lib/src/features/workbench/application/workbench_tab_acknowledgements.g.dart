@@ -8,35 +8,35 @@ part of 'workbench_tab_acknowledgements.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// Session-local acknowledgement of the exact completion epoch a user viewed.
+/// The exact completion epoch a user viewed, by terminal session.
 ///
 /// Kept as a provider rather than widget state so the sidebar row builder can
 /// bucket unacked completions next to the tab strip that marks them read.
-/// Deliberately not persisted: a done status restored on the next launch reads
-/// as unread again.
+/// The Host keeps it for every window and device. With an older Host it lasts
+/// only as long as this window, and a restored done status reads as unread.
 
 @ProviderFor(WorkbenchTabCompletionAcknowledgementsController)
 final workbenchTabCompletionAcknowledgementsControllerProvider =
     WorkbenchTabCompletionAcknowledgementsControllerProvider._();
 
-/// Session-local acknowledgement of the exact completion epoch a user viewed.
+/// The exact completion epoch a user viewed, by terminal session.
 ///
 /// Kept as a provider rather than widget state so the sidebar row builder can
 /// bucket unacked completions next to the tab strip that marks them read.
-/// Deliberately not persisted: a done status restored on the next launch reads
-/// as unread again.
+/// The Host keeps it for every window and device. With an older Host it lasts
+/// only as long as this window, and a restored done status reads as unread.
 final class WorkbenchTabCompletionAcknowledgementsControllerProvider
     extends
         $NotifierProvider<
           WorkbenchTabCompletionAcknowledgementsController,
           Map<String, DateTime>
         > {
-  /// Session-local acknowledgement of the exact completion epoch a user viewed.
+  /// The exact completion epoch a user viewed, by terminal session.
   ///
   /// Kept as a provider rather than widget state so the sidebar row builder can
   /// bucket unacked completions next to the tab strip that marks them read.
-  /// Deliberately not persisted: a done status restored on the next launch reads
-  /// as unread again.
+  /// The Host keeps it for every window and device. With an older Host it lasts
+  /// only as long as this window, and a restored done status reads as unread.
   WorkbenchTabCompletionAcknowledgementsControllerProvider._()
     : super(
         from: null,
@@ -67,14 +67,14 @@ final class WorkbenchTabCompletionAcknowledgementsControllerProvider
 }
 
 String _$workbenchTabCompletionAcknowledgementsControllerHash() =>
-    r'39465e67af8a7b0e4df51ae133d346f50cd98162';
+    r'996e90267821ed523b5790205be0f68becf35a37';
 
-/// Session-local acknowledgement of the exact completion epoch a user viewed.
+/// The exact completion epoch a user viewed, by terminal session.
 ///
 /// Kept as a provider rather than widget state so the sidebar row builder can
 /// bucket unacked completions next to the tab strip that marks them read.
-/// Deliberately not persisted: a done status restored on the next launch reads
-/// as unread again.
+/// The Host keeps it for every window and device. With an older Host it lasts
+/// only as long as this window, and a restored done status reads as unread.
 
 abstract class _$WorkbenchTabCompletionAcknowledgementsController
     extends $Notifier<Map<String, DateTime>> {

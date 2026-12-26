@@ -4,6 +4,15 @@ part of 'alera_localizations.dart';
 // Lookup order: static table first, then these rules. Mirrors the rule set in
 // `_translateDynamicTraditionalChinese`.
 String? _translateDynamicJapanese(String source) {
+  final age = RegExp(r'^(\d+)([mhd]) ago$').firstMatch(source);
+  if (age != null) {
+    final unit = switch (age.group(2)) {
+      'm' => '分前',
+      'h' => '時間前',
+      _ => '日前',
+    };
+    return '${age.group(1)} $unit';
+  }
   final sleepProject = RegExp(
     r'^This closes all tabs and terminal sessions for all (\d+) workspaces in "(.+)"\. Worktrees, branches, and files will be preserved\.(.*)$',
   ).firstMatch(source);

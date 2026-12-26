@@ -19,6 +19,53 @@ class _RecordingT2ShellController extends _ShellTestWorkbenchController {
 }
 
 void _registerAleraShellSidebarStateTests() {
+  testWidgets('the Global Agents button counts results nobody has seen', (
+    tester,
+  ) async {
+    final seeded = _linkedWorkbenchState();
+    final workspaceId = seeded.workspacesByProject.values.first.first.id;
+    final now = DateTime.utc(2026, 12, 26);
+    await _pumpShell(
+      tester,
+      state: seeded.copyWith(
+        tabsByWorkspace: {
+          ...seeded.tabsByWorkspace,
+          workspaceId: [
+            ...?seeded.tabsByWorkspace[workspaceId],
+            WorkspaceTabRecord(
+              id: 'ended-agent',
+              workspaceId: workspaceId,
+              title: 'Ended Agent',
+              createdAt: now,
+              updatedAt: now,
+            ),
+          ],
+        },
+      ),
+    );
+    final badge = find.byKey(const Key('global-agents-badge'));
+    expect(tester.widget<Badge>(badge).isLabelVisible, isFalse);
+
+    final activity = ProviderScope.containerOf(tester.element(badge))
+        .read(agentActivityControllerProvider.notifier);
+    AgentActivityEntry entry({int readAt = 0}) => AgentActivityEntry(
+      tabId: 'ended-agent',
+      sessionId: 'ended-session',
+      agentType: AgentType.codex,
+      finishedAt: 10,
+      readAt: readAt,
+    );
+    activity.replace([entry()], (_, _) async => null);
+    await tester.pump();
+    expect(
+      find.descendant(of: badge, matching: find.text('1')),
+      findsOneWidget,
+    );
+    activity.replace([entry(readAt: 10)], (_, _) async => null);
+    await tester.pump();
+    expect(tester.widget<Badge>(badge).isLabelVisible, isFalse);
+  });
+
   testWidgets(
     'narrow context rail survives expansion and restores saved width',
     (tester) async {

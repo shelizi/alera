@@ -285,7 +285,15 @@ impl ServerActor {
                     "interrupted": presence.interrupted,
                 })
             });
+            let finished = super::agent_activity_requests::finished_turn(&presence)
+                .filter(|turn| {
+                    previous.and_then(super::agent_activity_requests::finished_turn).as_ref()
+                        != Some(turn)
+                });
             self.agent_presence.update_full(handle, presence);
+            if let Some(turn) = finished {
+                self.record_agent_activity(handle, &agent_type, turn).await;
+            }
             if let Some(change) = presence_change {
                 presence_changes.push(change);
             }

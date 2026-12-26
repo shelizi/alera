@@ -275,6 +275,10 @@ pub const RUNTIME_HOST_RESOURCE_MONITOR_CAPABILITY: &str = "resourceMonitorV1";
 pub const RUNTIME_HOST_BOT_WORK_CAPABILITY: &str = "botWorkV1";
 /// The host has a group chat for each project and answers `managementAgent.rooms`.
 pub const RUNTIME_HOST_ROOMS_CAPABILITY: &str = "roomsV1";
+/// The host keeps the last finished turn of each Agent and answers `agentActivity.list`.
+pub const RUNTIME_HOST_AGENT_ACTIVITY_CAPABILITY: &str = "agentActivityV1";
+/// A paired phone may read and mark the same list.
+pub const RUNTIME_HOST_MOBILE_AGENT_ACTIVITY_CAPABILITY: &str = "mobileAgentActivityV1";
 pub const RUNTIME_HOST_AGENT_STATUS_CAPABILITY: &str = "runtimeAgentStatusV1";
 // Advertised once the host writes a rotated log file and reports its directory
 // through `status.get`, so the desktop can collect runtime logs into a

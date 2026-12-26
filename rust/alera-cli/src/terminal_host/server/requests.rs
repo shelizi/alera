@@ -1220,6 +1220,13 @@ impl ServerActor {
             "workbenchViewPrefs.update" => {
                 self.update_workbench_view_prefs(client_id, payload).await
             }
+            "agentActivity.list"
+            | "agentActivity.markRead"
+            | "agentActivity.markUnread"
+            | "agentActivity.clear" => {
+                self.agent_activity_request(client_id, request_type, payload)
+                    .await
+            }
             "workspaceActivity.list" => self.workspace_activity(client_id).await,
             "workspaceActivity.upsertAll" => {
                 self.upsert_workspace_activity(client_id, payload).await

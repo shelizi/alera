@@ -139,6 +139,7 @@
       "mobileProjectGitFavoritesV1",
       "mobileTabPinV1",
       "mobileAgentInterruptV1",
+      "mobileAgentActivityV1",
       "mobileAgentSteerV1",
       "mobileAgentContextV1",
       "mobileAgentHistoryV1",
