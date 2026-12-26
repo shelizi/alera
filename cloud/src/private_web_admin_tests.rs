@@ -796,6 +796,23 @@ async fn reviewed_policy_rejects_stale_review_cross_origin_and_mobile_mcp() {
     store.close().await;
 }
 
+#[test]
+fn operator_can_sign_in_with_a_chosen_password() {
+    const PASSWORD: &str = "Chosen@Pass1";
+    let auth = Auth::new(ORIGIN, PASSWORD).unwrap();
+    let headers = axum::http::HeaderMap::new();
+    assert!(auth.login(&headers, PASSWORD).is_ok());
+    for wrong in ["", "chosen@pass1", "Chosen@Pass", "Chosen@Pass1 ", KEY] {
+        assert_eq!(
+            auth.login(&headers, wrong).unwrap_err(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    assert!(Auth::new(ORIGIN, "Chosen@Pass").is_err());
+    assert!(Auth::new(ORIGIN, &"a".repeat(1025)).is_err());
+    assert!(Auth::new(ORIGIN, "Chosen\tPass12").is_err());
+}
+
 #[tokio::test]
 async fn bad_login_is_rate_limited_and_http_requires_loopback() {
     assert!(Auth::new("http://example.test", KEY).is_err());

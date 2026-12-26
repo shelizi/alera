@@ -905,7 +905,10 @@ This uses a temporary CA, separate named volumes, random loopback ports, real
 Caddy TLS and Chromium, and removes its own test containers and volumes. It
 does not change the user's OS trust store or existing deployment.
 
-The operator key is distinct from ordinary Alera account credentials. Sessions
+The operator key is distinct from ordinary Alera account credentials. A random
+64-character key is recommended. The key file may instead hold a chosen password
+of at least 12 characters; it is easier to guess, so use it only when the
+management origin is limited to a VPN or fixed addresses. Sessions
 are random, stored only as hashes in memory, expire after 30 minutes, and use
 HttpOnly / SameSite=Strict cookies (Secure and __Host- prefix for HTTPS).
 Login attempts are globally bounded. The server checks the exact Host, custom

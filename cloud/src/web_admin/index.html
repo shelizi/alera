@@ -21,10 +21,10 @@
   <p id="notice" role="status" aria-live="polite"></p>
   <section id="login-panel" class="login-card panel" hidden>
     <h1>管理員登入</h1>
-    <p class="muted">使用伺服器管理金鑰登入。一般 Alera 帳號無管理權限。</p>
+    <p class="muted">使用伺服器管理密碼或金鑰登入。一般 Alera 帳號無管理權限。</p>
     <form id="login-form" method="post" action="/api/login">
-      <label for="operator-key">管理金鑰</label>
-      <input id="operator-key" type="password" required minlength="64" maxlength="64" autocomplete="current-password" spellcheck="false">
+      <label for="operator-key">管理密碼或金鑰</label>
+      <input id="operator-key" type="password" required minlength="12" maxlength="1024" autocomplete="current-password" spellcheck="false">
       <button type="submit">登入</button>
     </form>
     <p class="muted">管理工作階段有效期限為 30 分鐘。</p>
