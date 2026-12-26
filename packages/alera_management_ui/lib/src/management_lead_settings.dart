@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
+import 'management_agent_options.dart';
 import 'management_bot_labels.dart';
+import 'management_choice_field.dart';
+import 'management_lead_models.dart';
 import 'management_localizations.dart';
 import 'management_rooms_controller.dart';
 
@@ -18,6 +21,8 @@ const _maxInstructions = 500;
 Future<void> showManagementLeadSettings(
   BuildContext context, {
   required ManagementRoomsController rooms,
+  bool touch = false,
+  Widget Function(String provider, double size)? agentIcon,
   ValueChanged<String>? onOpenChat,
 }) {
   // A route is outside of the locale around the group chat.
@@ -31,6 +36,8 @@ Future<void> showManagementLeadSettings(
       child: ManagementLeadSettings(
         rooms: rooms,
         locale: locale,
+        touch: touch,
+        agentIcon: agentIcon,
         onOpenChat: onOpenChat,
       ),
     ),
@@ -42,10 +49,14 @@ class ManagementLeadSettings extends StatefulWidget {
     super.key,
     required this.rooms,
     required this.locale,
+    this.touch = false,
+    this.agentIcon,
     this.onOpenChat,
   });
   final ManagementRoomsController rooms;
   final Locale locale;
+  final bool touch;
+  final Widget Function(String provider, double size)? agentIcon;
   final ValueChanged<String>? onOpenChat;
 
   @override
@@ -66,6 +77,11 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
   late String? _provider = _original?.provider;
   late bool _asksFirst = _original?.asksFirst ?? false;
 
+  late final _models = ManagementLeadModels(widget.rooms);
+
+  /// Only what was chosen here. The Host remembers the rest.
+  String? _model;
+
   /// Null while they are being read.
   List<String>? _agents;
   bool _saving = false;
@@ -74,6 +90,7 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
   @override
   void initState() {
     super.initState();
+    _loadModels();
     unawaited(_loadAgents());
   }
 
@@ -81,29 +98,40 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
   void dispose() {
     _name.dispose();
     _instructions.dispose();
+    _models.dispose();
     super.dispose();
   }
 
   Future<void> _loadAgents() async {
-    var agents = const <String>[];
-    try {
-      agents = await widget.rooms.availableAgents();
-    } catch (_) {
-      // Shown as none, which says what to check.
-    }
+    final agents = await widget.rooms.leadAgents();
     if (!mounted) return;
+    final chosen = _provider;
     setState(() {
-      // The current Agent stays a choice, so the rest can still be changed.
-      final current = _original?.provider;
-      _agents = [
-        ...agents,
-        if (current != null && !agents.contains(current)) current,
-      ];
+      _agents = agents;
       _provider ??= const [
         'claude',
         'codex',
       ].where(agents.contains).followedBy(agents).firstOrNull;
     });
+    if (_provider != chosen) _loadModels();
+  }
+
+  /// Unknown before there is a lead, until the Host answers.
+  bool get _choosesModel => _original?.choosesModel ?? true;
+
+  void _loadModels() {
+    if (_provider case final provider? when _choosesModel) {
+      unawaited(_models.show(provider));
+    }
+  }
+
+  void _chooseAgent(String id) {
+    if (id == _provider) return;
+    setState(() {
+      _provider = id;
+      _model = null;
+    });
+    _loadModels();
   }
 
   bool get _valid {
@@ -129,6 +157,7 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
       instructions: _instructions.text.trim(),
       provider: _provider!,
       asksFirst: _asksFirst,
+      model: _model,
     );
     if (!mounted) return;
     if (saved) return _close();
@@ -194,11 +223,14 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
                 child: const ManagementText('Restore Default'),
               ),
             ),
-            ManagementText('Agent', style: theme.textTheme.titleSmall),
             // The Host learns of the chat and its models only later.
             ListenableBuilder(
               listenable: widget.rooms,
-              builder: (context, _) => _agentChoices(context),
+              builder: (context, _) => _agentChoice(context),
+            ),
+            ListenableBuilder(
+              listenable: Listenable.merge([widget.rooms, _models]),
+              builder: (context, _) => _modelChoice(context),
             ),
             if (_original != null)
               _hint(
@@ -250,7 +282,7 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
     );
   }
 
-  Widget _agentChoices(BuildContext context) {
+  Widget _agentChoice(BuildContext context) {
     final agents = _agents;
     if (agents == null) return _hint(context, 'Loading…');
     if (agents.isEmpty) {
@@ -259,39 +291,89 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
         'No Agent is ready to use. Install and sign in to one first.',
       );
     }
-    final models = widget.rooms.lead?.models ?? const {};
-    return RadioGroup<String>(
-      groupValue: _provider,
-      onChanged: (id) {
-        if (!_saving) setState(() => _provider = id);
-      },
-      child: Column(
-        children: [
-          for (final id in agents)
-            RadioListTile<String>(
-              key: ValueKey('management-lead-agent-$id'),
-              value: id,
-              enabled: !_saving,
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              title: Text(managementBotProviderName(id)),
-              subtitle: Text(
-                [
-                  managementText(
-                    context,
-                    id == 'claude' || id == 'codex'
-                        ? 'Recommended'
-                        : 'Not Fully Tested',
-                  ),
-                  if (models[id] case final model?)
-                    managementText(context, 'Last model: {model}', {
-                      'model': model,
-                    }),
-                ].join(' · '),
+    final provider = _provider;
+    return ManagementChoiceField(
+      key: const Key('management-lead-agent'),
+      name: 'management-lead-agent',
+      label: 'Agent',
+      shown: managementBotProviderName(provider),
+      icon: provider == null ? null : widget.agentIcon?.call(provider, 16),
+      value: provider,
+      changes: widget.rooms,
+      touch: widget.touch,
+      choices: () => [
+        for (final id in agents)
+          (
+            value: id,
+            name: managementBotProviderName(id),
+            detail: [
+              managementText(context, managementLeadAgentNote(id)),
+              if (widget.rooms.lead?.models[id] case final model?)
+                managementText(context, 'Last model: {model}', {
+                  'model': model,
+                }),
+            ].join(' · '),
+            icon: widget.agentIcon?.call(id, 16),
+          ),
+      ],
+      onChosen: _saving ? null : _chooseAgent,
+    );
+  }
+
+  Widget _modelChoice(BuildContext context) {
+    if (_provider == null ||
+        !_choosesModel ||
+        _original == null && !_models.answered) {
+      return const SizedBox.shrink();
+    }
+    final model = _models.model;
+    final value = _model ?? model?.value;
+    final failed = _models.state == ManagementLeadModelsState.failed;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 4,
+      children: [
+        ManagementChoiceField(
+          key: const Key('management-lead-model'),
+          name: 'management-lead-model',
+          label: 'Model',
+          shown:
+              model?.choices
+                  .where((choice) => choice.value == value)
+                  .firstOrNull
+                  ?.name ??
+              widget.rooms.lead?.models[_provider] ??
+              managementText(context, 'Agent Default'),
+          value: value,
+          changes: _models,
+          touch: widget.touch,
+          choices: () => [
+            for (final choice
+                in _models.model?.choices ?? const <ManagementOptionChoice>[])
+              (
+                value: choice.value,
+                name: choice.name,
+                detail: choice.description,
+                icon: null,
               ),
-            ),
-        ],
-      ),
+          ],
+          onChosen: _saving || model == null
+              ? null
+              : (value) => setState(() => _model = value),
+        ),
+        if (model == null)
+          Row(
+            children: [
+              Expanded(child: _hint(context, _models.problem)),
+              if (failed)
+                TextButton(
+                  key: const Key('management-lead-model-retry'),
+                  onPressed: _saving ? null : _loadModels,
+                  child: const ManagementText('Try Again'),
+                ),
+            ],
+          ),
+      ],
     );
   }
 
@@ -301,20 +383,16 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
     final open = widget.onOpenChat;
     if (chat == null || open == null || lead!.archived)
       return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        OutlinedButton(
-          key: const Key('management-lead-chat'),
-          onPressed: () {
-            _close();
-            open(chat);
-          },
-          child: const ManagementText('Open Lead Chat'),
-        ),
-        const SizedBox(height: 4),
-        _hint(context, 'Choose its model in its own chat.'),
-      ],
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: OutlinedButton(
+        key: const Key('management-lead-chat'),
+        onPressed: () {
+          _close();
+          open(chat);
+        },
+        child: const ManagementText('Open Lead Chat'),
+      ),
     );
   }
 }

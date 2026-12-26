@@ -51,6 +51,7 @@ class ManagementRoomsController extends ChangeNotifier {
   bool _readingMessages = false;
   bool _messagesAgain = false;
   String? _error;
+  String? _leadGoesTo;
 
   /// A message whose request failed keeps its ID, so sending it again cannot
   /// store it twice.
@@ -99,8 +100,61 @@ class ManagementRoomsController extends ChangeNotifier {
         ?.name;
   }
 
-  Future<List<String>> availableAgents() =>
-      _agents?.call() ?? managementAvailableAgents(client);
+  /// What the lead can be. Its Agent stays a choice even when it is not ready,
+  /// so the rest can still be changed.
+  Future<List<String>> leadAgents() async {
+    var agents = const <String>[];
+    try {
+      agents = await (_agents?.call() ?? managementAvailableAgents(client));
+    } catch (_) {
+      // Shown as none, which says what to check.
+    }
+    final current = lead?.provider;
+    return [
+      ...agents,
+      if (current != null && !agents.contains(current)) current,
+    ];
+  }
+
+  /// The Agent that is taking over the lead right now.
+  String? get leadGoesTo => _leadGoesTo;
+
+  /// Leaves everything but the Agent as it is.
+  Future<void> switchLead(String provider) async {
+    final lead = this.lead;
+    if (lead == null || _leadGoesTo != null || provider == lead.provider) {
+      return;
+    }
+    _leadGoesTo = provider;
+    await _act(
+      () async {
+        await client.saveRoomLead(
+          name: lead.name,
+          instructions: lead.instructions,
+          provider: provider,
+          asksFirst: lead.asksFirst,
+        );
+        await _loadRooms();
+      },
+      'The lead could not be changed. Wait until it has answered, then try again.',
+    );
+    _leadGoesTo = null;
+    _notify();
+  }
+
+  /// Null when it could not be changed.
+  Future<ManagementRoomLeadOptions?> setLeadOption(
+    String option,
+    String value,
+  ) async {
+    ManagementRoomLeadOptions? answer;
+    await _act(
+      () async => answer = await client.setRoomLeadOption(option, value),
+      'The model could not be changed. Wait until the lead has answered, then try again.',
+    );
+    if (answer != null) unawaited(_loadRooms());
+    return answer;
+  }
 
   /// The caller explains a failure, because it still holds what was entered.
   Future<bool> saveLead({
@@ -108,6 +162,7 @@ class ManagementRoomsController extends ChangeNotifier {
     required String instructions,
     required String provider,
     required bool asksFirst,
+    String? model,
   }) async {
     try {
       await client.saveRoomLead(
@@ -115,6 +170,7 @@ class ManagementRoomsController extends ChangeNotifier {
         instructions: instructions,
         provider: provider,
         asksFirst: asksFirst,
+        model: model,
       );
     } catch (_) {
       return false;

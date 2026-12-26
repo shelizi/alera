@@ -107,9 +107,31 @@ class Rooms {
         ...request,
         'chatId': id,
         'models': {'claude': 'opus'},
+        if (choosesModel) 'choosesModel': true,
       };
       changes.add(null);
       return leadSettings!;
+    };
+    host.answers['roomLeadOptions'] = (request) {
+      asked.add(request);
+      if (refuseOptions) throw StateError('no adapter');
+      final provider = request['provider'] ?? leadSettings?['provider'];
+      if (request['load'] == true) loading = true;
+      return leadOptions(provider as String);
+    };
+    host.answers['setRoomLeadOption'] = (request) {
+      chosen.add(request);
+      if (refuse) throw StateError('answering');
+      final provider = leadSettings!['provider'] as String;
+      for (final option in options[provider]!) {
+        if (option['id'] == request['configId']) {
+          option['currentValue'] = request['value'];
+        }
+      }
+      if (request['configId'] == 'model') {
+        leadSettings = {...leadSettings!, 'modelName': 'Haiku'};
+      }
+      return leadOptions(provider);
     };
     host.answers['acceptAssignment'] = (_) {
       state = 'accepted';
@@ -146,6 +168,29 @@ class Rooms {
   bool settings = true;
   ManagementJson? leadSettings;
   final saved = <ManagementJson>[];
+
+  /// False for a Host where only the chat of the lead changes its model.
+  bool choosesModel = true;
+  bool refuseOptions = false;
+  bool loading = false;
+  final asked = <ManagementJson>[];
+  final chosen = <ManagementJson>[];
+
+  /// What each Agent has reported.
+  final options = <String, List<ManagementJson>>{};
+
+  ManagementJson leadOptions(String provider) {
+    final current = provider == leadSettings?['provider'];
+    final known = options[provider] ?? const [];
+    return {
+      'provider': provider,
+      'current': current,
+      'phase': current ? (loading ? 'starting' : 'stopped') : null,
+      'loading': current && loading && known.isEmpty,
+      'changePending': false,
+      'configOptions': known,
+    };
+  }
 
   /// What can start.
   ManagementJson? start;
@@ -614,8 +659,13 @@ void main() {
       textOf(tester, instructionsField),
       startsWith('Answer short questions yourself.'),
     );
+    await tapSeen(tester, find.byKey(const Key('management-lead-agent')));
     expect(find.text('Recommended'), findsOneWidget);
     expect(find.text('Not Fully Tested'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('management-lead-agent-claude')),
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Open Lead Chat'), findsNothing);
     await tester.enterText(find.byKey(nameField), ' ');
     await tester.pump();
@@ -655,12 +705,9 @@ void main() {
     await tester.tap(find.byKey(leadButton));
     await tester.pumpAndSettle();
     expect(textOf(tester, instructionsField), 'Be brief.');
-    expect(find.text('Not Fully Tested · Last model: swe'), findsOneWidget);
     await tester.enterText(find.byKey(instructionsField), 'Plan first.');
-    await tapSeen(
-      tester,
-      find.byKey(const ValueKey('management-lead-agent-devin')),
-    );
+    await tapSeen(tester, find.byKey(const Key('management-lead-agent')));
+    expect(find.text('Not Fully Tested · Last model: swe'), findsOneWidget);
 
     // Another app changes the lead meanwhile.
     rooms.leadSettings = {
@@ -671,6 +718,8 @@ void main() {
     rooms.changes.add(null);
     await settle(tester);
     expect(find.textContaining('Last model: swe-2'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('management-lead-agent-devin')));
+    await tester.pumpAndSettle();
     expect(textOf(tester, instructionsField), 'Plan first.');
 
     rooms.refuse = true;
@@ -728,12 +777,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(textOf(tester, nameField), 'Scout');
+    // This lead is from a Host that cannot choose its model here.
+    expect(find.byKey(const Key('management-lead-model')), findsNothing);
+    await tapSeen(tester, find.byKey(const Key('management-lead-agent')));
     for (final agent in ['claude', 'devin', 'codex']) {
       expect(
         find.byKey(ValueKey('management-lead-agent-$agent')),
         findsOneWidget,
       );
     }
+    await tester.tap(find.byKey(const ValueKey('management-lead-agent-codex')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(saveButton));
     await tester.pumpAndSettle();
     expect(rooms.saved.single['provider'], 'codex');

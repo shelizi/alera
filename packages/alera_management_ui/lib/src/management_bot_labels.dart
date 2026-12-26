@@ -11,6 +11,10 @@ String managementBotProviderName(String? id) => switch (id) {
   _ => id ?? '',
 };
 
+/// How well an Agent is known to do as the lead of the group chat.
+String managementLeadAgentNote(String id) =>
+    id == 'claude' || id == 'codex' ? 'Recommended' : 'Not Fully Tested';
+
 /// Pictures are stored by ID, so they can be redrawn without touching Bots.
 const managementBotIcons = <String, IconData>{
   'bot': Icons.smart_toy_outlined,

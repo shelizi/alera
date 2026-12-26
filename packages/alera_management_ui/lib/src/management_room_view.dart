@@ -4,6 +4,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'management_lead_pill.dart';
 import 'management_lead_settings.dart';
 import 'management_localizations.dart';
 import 'management_room_entry.dart';
@@ -27,6 +28,7 @@ class ManagementRoomView extends StatefulWidget {
     this.touch = false,
     this.onOpenChat,
     this.openWorker,
+    this.agentIcon,
   });
   final ManagementRoomsController controller;
 
@@ -41,6 +43,7 @@ class ManagementRoomView extends StatefulWidget {
   /// Shows the chat in which a Bot answers.
   final ValueChanged<String>? onOpenChat;
   final Future<bool> Function(ManagementAssignment worker)? openWorker;
+  final Widget Function(String provider, double size)? agentIcon;
 
   @override
   State<ManagementRoomView> createState() => _ManagementRoomViewState();
@@ -537,6 +540,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                         showManagementLeadSettings(
                           context,
                           rooms: _rooms,
+                          touch: widget.touch,
+                          agentIcon: widget.agentIcon,
                           onOpenChat: widget.onOpenChat,
                         ),
                       )
@@ -742,8 +747,6 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   Widget _composer(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final target = _target;
-    final name = _canNote && _note ? null : target?.name ?? _rooms.leadName;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
       child: Column(
@@ -815,60 +818,100 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                     ),
                   ),
                 ),
-                Row(
-                  children: [
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        name == null
-                            ? managementText(
-                                context,
-                                'Note: nobody is asked to act',
-                              )
-                            : managementText(
-                                context,
-                                _starts ? 'New: {name}' : 'To: {name}',
-                                {'name': name},
-                              ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: name == null
-                              ? colors.onSurfaceVariant
-                              : colors.primary,
-                        ),
-                      ),
-                    ),
-                    if (_starts) _worktreeChoice(context),
-                    if (_startWorktree == null || !_starts)
-                      ?_projectChoice(context),
-                    if (_canNote) _noteChoice(context),
-                    if (target != null || _replyTo != null)
-                      IconButton(
-                        tooltip: managementText(context, 'Remove Recipient'),
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.close, size: 14),
-                        onPressed: () => setState(_clearRecipient),
-                      ),
-                    IconButton(
-                      key: const Key('management-room-send'),
-                      tooltip: managementText(context, 'Send'),
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.arrow_upward, size: 18),
-                      onPressed:
-                          _sending ||
-                              _draft.text.trim().isEmpty ||
-                              _starts && _startWorktree == null
-                          ? null
-                          : () => unawaited(_send()),
-                    ),
-                  ],
+                LayoutBuilder(
+                  builder: (context, size) => _footer(context, size.maxWidth),
                 ),
               ],
             ),
           ),
         ],
       ),
+    );
+  }
+
+  /// Who gets it at the left, and who answers as the lead at the right.
+  Widget _footer(BuildContext context, double width) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final target = _target;
+    final name = _canNote && _note ? null : target?.name ?? _rooms.leadName;
+    // It stays when the note hides the Agent, so nothing jumps below a finger.
+    final twoLines = _canNote && width < 480;
+    final about = [
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text(
+          name == null
+              ? managementText(context, 'Note: nobody is asked to act')
+              : managementText(
+                  context,
+                  _starts ? 'New: {name}' : 'To: {name}',
+                  {'name': name},
+                ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: name == null ? colors.onSurfaceVariant : colors.primary,
+          ),
+        ),
+      ),
+      if (_starts) _worktreeChoice(context),
+      if (_startWorktree == null || !_starts) ?_projectChoice(context),
+    ];
+    final actions = [
+      if (_canNote && !_note)
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: width * 0.5),
+          child: ManagementLeadPill(
+            rooms: _rooms,
+            touch: widget.touch,
+            enabled: widget.canControl,
+            agentIcon: widget.agentIcon,
+          ),
+        ),
+      if (target != null || _replyTo != null)
+        IconButton(
+          tooltip: managementText(context, 'Remove Recipient'),
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.close, size: 14),
+          onPressed: () => setState(_clearRecipient),
+        ),
+      IconButton(
+        key: const Key('management-room-send'),
+        tooltip: managementText(context, 'Send'),
+        visualDensity: VisualDensity.compact,
+        icon: const Icon(Icons.arrow_upward, size: 18),
+        onPressed:
+            _sending ||
+                _draft.text.trim().isEmpty ||
+                _starts && _startWorktree == null
+            ? null
+            : () => unawaited(_send()),
+      ),
+    ];
+    if (!twoLines) {
+      return Row(
+        children: [
+          Expanded(
+            child: Row(
+              children: [...about, if (_canNote) _noteChoice(context)],
+            ),
+          ),
+          ...actions,
+        ],
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(children: about),
+        Row(
+          children: [
+            Expanded(child: Row(children: [_noteChoice(context)])),
+            ...actions,
+          ],
+        ),
+      ],
     );
   }
 }

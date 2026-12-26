@@ -244,6 +244,9 @@ class ManagementRoomLead {
     this.archived = false,
     this.chatId,
     this.models = const {},
+    this.choosesModel = false,
+    this.modelName,
+    this.effortName,
   });
 
   factory ManagementRoomLead.fromJson(ManagementJson json) {
@@ -261,6 +264,9 @@ class ManagementRoomLead {
           for (final MapEntry(:key, :value) in models.entries)
             if (key is String && value is String) key: value,
       },
+      choosesModel: json['choosesModel'] == true,
+      modelName: json['modelName'] as String?,
+      effortName: json['effortName'] as String?,
     );
   }
 
@@ -273,11 +279,47 @@ class ManagementRoomLead {
   final bool asksFirst;
   final bool archived;
 
-  /// The chat in which it answers, where its model can be chosen.
+  /// The chat in which it answers.
   final String? chatId;
 
   /// The model last used with each provider.
   final Map<String, String> models;
+
+  /// False for an older Host, where only the chat of the lead can do it.
+  final bool choosesModel;
+
+  /// What it uses now, or with its next answer.
+  final String? modelName;
+  final String? effortName;
+}
+
+/// What can be chosen for an Agent of the lead.
+class ManagementRoomLeadOptions {
+  const ManagementRoomLeadOptions({
+    this.current = false,
+    this.phase,
+    this.loading = false,
+    this.changePending = false,
+    this.configOptions = const [],
+  });
+
+  factory ManagementRoomLeadOptions.fromJson(ManagementJson json) =>
+      ManagementRoomLeadOptions(
+        current: json['current'] == true,
+        phase: json['phase'] as String?,
+        loading: json['loading'] == true,
+        changePending: json['changePending'] == true,
+        configOptions: managementItems(json['configOptions']),
+      );
+
+  /// Whether this is the Agent the lead has now.
+  final bool current;
+  final String? phase;
+  final bool loading;
+  final bool changePending;
+
+  /// As the Agent last reported them, or empty when it never did.
+  final List<ManagementJson> configOptions;
 }
 
 /// The group chat as a whole, with everyone who can be written to in it.
@@ -401,10 +443,35 @@ extension ManagementRoomRequests on ManagementAgentClient {
     required String instructions,
     required String provider,
     required bool asksFirst,
+    String? model,
   }) => request('saveRoomLead', {
     'name': name,
     'instructions': instructions,
     'provider': provider,
     'asksFirst': asksFirst,
+    'model': ?model,
   }, const Duration(seconds: 60));
+
+  /// Without [provider], for the Agent of the lead. [load] starts that Agent
+  /// without a message, so it reports what can be chosen.
+  Future<ManagementRoomLeadOptions> roomLeadOptions({
+    String? provider,
+    bool load = false,
+  }) async => ManagementRoomLeadOptions.fromJson(
+    await request('roomLeadOptions', {
+      'provider': ?provider,
+      if (load) 'load': true,
+    }, const Duration(seconds: 60)),
+  );
+
+  /// The Host refuses while the lead answers.
+  Future<ManagementRoomLeadOptions> setRoomLeadOption(
+    String configId,
+    String value,
+  ) async => ManagementRoomLeadOptions.fromJson(
+    await request('setRoomLeadOption', {
+      'configId': configId,
+      'value': value,
+    }, const Duration(seconds: 60)),
+  );
 }

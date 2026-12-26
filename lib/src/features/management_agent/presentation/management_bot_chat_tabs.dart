@@ -186,6 +186,7 @@ class ManagementBotChatPage extends ConsumerWidget {
         memory: tabs.memory,
         onOpenChat: tabs.open,
         openWorker: (worker) => openManagementWorker(ref, worker),
+        agentIcon: managementAgentIcon,
       );
     }
     return _BotChat(

@@ -38,7 +38,7 @@ ManagementChatPlatform managementDesktopChatPlatform(
   ),
   openChat: openChat,
   identity: identity,
-  agentIcon: _agentIcon,
+  agentIcon: managementAgentIcon,
   workChanges: managementWorkChanges(ref.read(runtimeHostClientProvider)),
   roomChanges: managementRoomChanges(ref.read(runtimeHostClientProvider)),
   openRoom: openRoom,
@@ -95,7 +95,7 @@ Future<bool> openManagementWorker(
   return true;
 }
 
-Widget _agentIcon(String provider, double size) {
+Widget managementAgentIcon(String provider, double size) {
   final type = AgentType.values.where((t) => t.key == provider).firstOrNull;
   return type == null
       ? Icon(Icons.smart_toy_outlined, size: size)

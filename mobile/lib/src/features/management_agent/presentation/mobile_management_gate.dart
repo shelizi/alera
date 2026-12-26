@@ -53,6 +53,9 @@ const mobileManagementControls = {
   'markRoomRead',
   'setRoomLead',
   'saveRoomLead',
+  // It can start the Agent, so reading is not enough.
+  'roomLeadOptions',
+  'setRoomLeadOption',
 };
 
 /// The identity is independent of a WebSocket object; direct reconnects retain

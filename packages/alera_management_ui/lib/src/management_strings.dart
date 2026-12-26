@@ -1496,6 +1496,25 @@ const managementStrings = <String, List<String>>{
   'Recommended': ['推薦', '推荐', 'おすすめ'],
   'Not Fully Tested': ['尚未完整測試', '尚未完整测试', '検証は一部のみ'],
   'Last model: {model}': ['上次的模型：{model}', '上次的模型：{model}', '前回のモデル：{model}'],
+  'Model': ['模型', '模型', 'モデル'],
+  'Agent Default': ['代理預設', '代理默认', 'Agent の既定'],
+  'Loading models…': ['正在載入模型…', '正在加载模型…', 'モデルを読み込み中…'],
+  'The models of this Agent load after you save.': [
+    '儲存後就會載入這個代理的模型。',
+    '保存后就会加载这个代理的模型。',
+    '保存すると、この Agent のモデルが読み込まれます。',
+  ],
+  'The models could not be loaded. Try again.': [
+    '無法載入模型，請再試一次。',
+    '无法加载模型，请重试。',
+    'モデルを読み込めませんでした。もう一度お試しください。',
+  ],
+  'The model could not be changed. Wait until the lead has answered, then try again.':
+      [
+        '無法更改模型。請等組長回答完再試一次。',
+        '无法更改模型。请等组长回答完再试一次。',
+        'モデルを変更できませんでした。リーダーの返事が終わってからもう一度お試しください。',
+      ],
   'Changing the Agent keeps the instructions, memory, conversation and running work. The model you last used with it comes back too.':
       [
         '更換 Agent 會保留指令、記憶、對話和進行中的工作，也會自動恢復上次用它時選的模型。',

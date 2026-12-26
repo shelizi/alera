@@ -13,6 +13,7 @@ class ManagementRoomTab extends StatefulWidget {
     required this.memory,
     this.onOpenChat,
     this.openWorker,
+    this.agentIcon,
   });
   final ManagementAgentClient client;
 
@@ -21,6 +22,7 @@ class ManagementRoomTab extends StatefulWidget {
   final ManagementSessionMemory memory;
   final ValueChanged<String>? onOpenChat;
   final Future<bool> Function(ManagementAssignment worker)? openWorker;
+  final Widget Function(String provider, double size)? agentIcon;
 
   @override
   State<ManagementRoomTab> createState() => _ManagementRoomTabState();
@@ -42,5 +44,6 @@ class _ManagementRoomTabState extends State<ManagementRoomTab> {
     memory: widget.memory,
     onOpenChat: widget.onOpenChat,
     openWorker: widget.openWorker,
+    agentIcon: widget.agentIcon,
   );
 }

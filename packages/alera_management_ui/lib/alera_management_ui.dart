@@ -3948,6 +3948,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     touch: _mobile,
     onOpenChat: _select,
     openWorker: widget.platform.openWorker,
+    agentIcon: widget.platform.agentIcon,
   );
 
   Widget _conversation({bool inlineSessionSelector = false}) {
