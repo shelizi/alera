@@ -53,11 +53,15 @@ mod markdown_view;
 mod message_actions;
 mod message_rail;
 mod model_menu;
+mod model_menu_parts;
 mod panel_view;
 mod permission_view;
 mod prompt_queue;
 mod rooms;
 mod rooms_lead;
+mod rooms_lead_model;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_lead_smoke;
 mod rooms_recipient;
 mod rooms_view;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]

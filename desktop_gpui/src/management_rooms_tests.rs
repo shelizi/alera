@@ -118,18 +118,23 @@ fn management_rooms_know_the_lead_and_whether_it_can_be_set() {
     assert!(none.can_set_lead && none.lead.is_none());
     let full = state(json!({"leadBotId":"b","lead":{"id":"b","name":"Lead",
         "instructions":"Plan first.","provider":"codex","asksFirst":true,"archived":false,
-        "chatId":"c","models":{"codex":"gpt","claude":"opus"}}}));
+        "chatId":"c","models":{"codex":"gpt","claude":"opus"},"choosesModel":true,
+        "modelName":"GPT","effortName":"High"}}));
     let lead = full.lead.unwrap();
     assert!(full.can_set_lead && lead.asks_first && !lead.archived);
     assert_eq!(lead.chat.as_deref(), Some("c"));
     assert_eq!(lead.provider.as_deref(), Some("codex"));
     assert_eq!(lead.models["claude"], "opus");
+    assert!(lead.chooses_model);
+    assert_eq!(lead.model_name.as_deref(), Some("GPT"));
+    assert_eq!(lead.effort_name.as_deref(), Some("High"));
     // Before its chat exists, and without a chosen Agent.
     let bare = state(json!({"lead":{"id":"b","name":"Lead","instructions":"",
         "provider":null,"asksFirst":false,"archived":true}}));
     let bare = bare.lead.unwrap();
     assert!(bare.archived && bare.chat.is_none() && bare.models.is_empty());
     assert!(bare.provider.is_none() && bare.instructions.is_empty());
+    assert!(!bare.chooses_model && bare.model_name.is_none());
 }
 
 #[test]

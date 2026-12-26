@@ -59,6 +59,11 @@ pub struct RoomLead {
     pub chat: Option<String>,
     /// The model last used with each Agent.
     pub models: HashMap<String, String>,
+    /// An older Host does not know its models.
+    pub chooses_model: bool,
+    /// What it uses now, or from its next start on.
+    pub model_name: Option<String>,
+    pub effort_name: Option<String>,
 }
 
 impl RoomLead {
@@ -75,6 +80,9 @@ impl RoomLead {
             models: models
                 .filter_map(|(agent, model)| Some((agent.clone(), model.as_str()?.to_owned())))
                 .collect(),
+            chooses_model: value["choosesModel"] == true,
+            model_name: known(value, "modelName"),
+            effort_name: known(value, "effortName"),
         })
     }
 }

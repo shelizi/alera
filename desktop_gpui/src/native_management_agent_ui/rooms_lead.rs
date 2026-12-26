@@ -1,16 +1,12 @@
 //! The settings of the one lead of the group chat.
 use super::{
     agent_picker::{agent_icon, menu_row},
+    rooms_lead_model::{LeadMenu, NOT_CHANGED},
     *,
 };
-use alera_gpui_desktop::{
-    management_bot_chats::{agent_choices, NO_AGENT},
-    management_rooms::RoomLead,
-};
+use alera_gpui_desktop::{management_bot_chats::NO_AGENT, management_rooms::RoomLead};
 use gpui_kit::component::switch::Switch;
 
-const NOT_CHANGED: &str =
-    "The lead could not be changed. Wait until it has answered, then try again.";
 const DEFAULT_INSTRUCTIONS: &str = "Answer short questions yourself. For work on a project, make a short plan first, hand each part to the Agent that suits it, check what comes back and report the result briefly.";
 /// Tried from beginning to end with the group chat.
 const RECOMMENDED: [&str; 2] = ["claude", "codex"];
@@ -21,8 +17,8 @@ pub(super) struct LeadForm {
     pub name: Entity<QuickOpenInput>,
     pub instructions: Entity<QuickOpenInput>,
     pub provider: Option<String>,
-    /// None until the Host has answered.
-    pub agents: Option<Vec<String>>,
+    /// None keeps what the Agent uses anyway.
+    pub model: Option<String>,
     pub asks_first: bool,
 }
 
@@ -67,6 +63,7 @@ impl NativeManagementPanel {
             return;
         }
         self.rooms.error = None;
+        self.rooms.lead_menu = None;
         cx.notify();
         if self.rooms.lead_form.take().is_some() || !self.can_set_lead() {
             return;
@@ -91,44 +88,58 @@ impl NativeManagementPanel {
             name: field(self.t("Name"), false, &lead.name),
             instructions: field(self.t("Instructions"), true, &lead.instructions),
             provider: lead.provider,
-            agents: None,
+            model: None,
             asks_first: lead.asks_first,
         });
-        let relay = self.relay.clone();
-        cx.spawn(async move |owner, cx| {
-            let choices = cx
-                .background_spawn(async move {
-                    agent_choices(&|method, payload| relay.request(method, payload))
-                })
-                .await;
-            let _ = owner.update(cx, |panel, cx| {
-                let Some(form) = panel.rooms.lead_form.as_mut() else {
-                    return;
-                };
-                let (agents, missing) = choices.unwrap_or_default();
-                if form.provider.is_none() {
-                    form.provider = first_choice(&agents);
-                }
-                form.agents = Some(agents);
-                panel.remember_missing(missing);
-                cx.notify();
-            });
-        })
-        .detach();
+        self.load_lead_agents(cx);
+        self.load_form_options(cx);
+    }
+
+    fn load_form_options(&mut self, cx: &mut Context<Self>) {
+        let form = self.rooms.lead_form.as_ref();
+        if let Some(provider) = form.and_then(|form| form.provider.clone()) {
+            self.load_lead_options(Some(provider), cx);
+        }
+    }
+
+    pub(super) fn take_lead_agents(&mut self, agents: Vec<String>, cx: &mut Context<Self>) {
+        let first = first_choice(&agents);
+        self.rooms.lead_agents = Some(agents);
+        if let Some(form) = self.rooms.lead_form.as_mut() {
+            if form.provider.is_none() {
+                form.provider = first;
+                self.load_form_options(cx);
+            }
+        }
+    }
+
+    pub(super) fn choose_form_agent(&mut self, id: String, cx: &mut Context<Self>) {
+        let Some(form) = self.rooms.lead_form.as_mut().filter(|_| !self.rooms.busy) else {
+            return;
+        };
+        if form.provider.as_ref() != Some(&id) {
+            form.provider = Some(id);
+            form.model = None;
+            self.load_form_options(cx);
+        }
+        self.set_lead_menu(LeadMenu::FormAgent, false, cx);
     }
 
     /// None while something is missing or still being composed.
-    fn lead_request(&self, cx: &gpui::App) -> Option<Value> {
+    pub(super) fn lead_request(&self, cx: &gpui::App) -> Option<Value> {
         let form = self.rooms.lead_form.as_ref()?;
         let (name, instructions) = (form.name.read(cx), form.instructions.read(cx));
         let ready = !name.composing()
             && !instructions.composing()
             && fits(name.query(), instructions.query());
         let provider = form.provider.as_ref().filter(|_| ready)?;
-        Some(
-            json!({"name":name.query().trim(),"instructions":instructions.query().trim(),
-            "provider":provider,"asksFirst":form.asks_first}),
-        )
+        let mut request = json!({"name":name.query().trim(),
+            "instructions":instructions.query().trim(),
+            "provider":provider,"asksFirst":form.asks_first});
+        if let Some(model) = &form.model {
+            request["model"] = json!(model);
+        }
+        Some(request)
     }
 
     pub(super) fn save_lead(&mut self, cx: &mut Context<Self>) {
@@ -144,15 +155,11 @@ impl NativeManagementPanel {
                 let Some(answer) = answer else {
                     return;
                 };
-                // The next look at the Host comes later than another click.
-                if let (Some(lead), Some(state)) =
-                    (RoomLead::read(&answer), panel.rooms.state.as_mut())
-                {
-                    state.lead = Some(lead);
-                }
+                panel.take_lead(&answer);
                 // The room may have been left and the form opened again.
                 if panel.lead_form_id() == saved {
                     panel.rooms.lead_form = None;
+                    panel.rooms.lead_menu = None;
                 }
             },
             cx,
@@ -164,11 +171,11 @@ impl NativeManagementPanel {
         Some(form.name.entity_id())
     }
 
-    fn lead_agents(&self, form: &LeadForm, cx: &mut Context<Self>) -> gpui::Div {
-        let lead = self.rooms.state.as_ref();
-        let lead = lead.and_then(|state| state.lead.as_ref());
-        let mut agents = form.agents.clone().unwrap_or_default();
-        if let Some(chosen) = form.provider.as_ref().filter(|id| !agents.contains(id)) {
+    pub(super) fn lead_agent_list(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let form = self.rooms.lead_form.as_ref();
+        let chosen = form.and_then(|form| form.provider.as_ref());
+        let mut agents = self.rooms.lead_agents.clone().unwrap_or_default();
+        if let Some(chosen) = chosen.filter(|id| !agents.contains(id)) {
             agents.push(chosen.clone());
         }
         let rows = agents.into_iter().map(|id| {
@@ -178,30 +185,34 @@ impl NativeManagementPanel {
             } else {
                 "Not Fully Tested"
             });
-            if let Some(model) = lead.and_then(|lead| lead.models.get(&id)) {
+            if let Some(model) = self.known_lead().and_then(|lead| lead.models.get(&id)) {
                 let model = self.tf("Last model: {model}", &[("model", model)]);
                 note = format!("{note} · {model}");
             }
-            let chosen = form.provider.as_ref() == Some(&id);
+            let selected = chosen == Some(&id);
             menu_row(
                 gpui::SharedString::from(format!("management-lead-agent-{id}")),
-                Some(agent_icon(&id, chosen)),
+                Some(agent_icon(&id, selected)),
                 provider_label(&id).to_owned(),
                 Some(note),
-                chosen,
+                selected,
                 !self.rooms.busy,
             )
-            .on_click(cx.listener(move |panel, _, _, cx| {
-                if panel.rooms.busy {
-                    return;
-                }
-                if let Some(form) = panel.rooms.lead_form.as_mut() {
-                    form.provider = Some(id.clone());
-                }
-                cx.notify();
-            }))
+            .on_click(cx.listener(move |panel, _, _, cx| panel.choose_form_agent(id.clone(), cx)))
         });
-        div().flex().flex_col().gap(px(2.)).children(rows)
+        let list = div()
+            .id("management-lead-agents")
+            .max_h(px(280.))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .children(rows);
+        div()
+            .flex()
+            .flex_col()
+            .child(list)
+            .children(self.missing_agents(cx))
     }
 
     pub(super) fn lead_form_view(
@@ -216,7 +227,7 @@ impl NativeManagementPanel {
                 .child(self.t(text))
         };
         let busy = self.rooms.busy;
-        let hint = match &form.agents {
+        let hint = match &self.rooms.lead_agents {
             None => Some("Checking available Agents…"),
             Some(agents) if agents.is_empty() => Some(NO_AGENT),
             Some(_) => None,
@@ -224,19 +235,13 @@ impl NativeManagementPanel {
         let state = self.rooms.state.as_ref();
         let chat = state.and_then(|state| state.lead.as_ref()?.chat.clone());
         let chat = chat.map(|chat| {
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .child(
-                    action("management-lead-chat", self.t("Open Lead Chat"), !busy)
-                        .xsmall()
-                        .on_click(cx.listener(move |panel, _, _, cx| {
-                            panel.open_room_chat(chat.clone(), cx);
-                        })),
-                )
-                .child(caption(self.t("Choose its model in its own chat.")))
+            div().flex().child(
+                action("management-lead-chat", self.t("Open Lead Chat"), !busy)
+                    .xsmall()
+                    .on_click(cx.listener(move |panel, _, _, cx| {
+                        panel.open_room_chat(chat.clone(), cx);
+                    })),
+            )
         });
         let instructions = div()
             .flex()
@@ -272,6 +277,14 @@ impl NativeManagementPanel {
                         cx.notify();
                     })),
             );
+        let model = self.lead_model_choice(cx).map(|choice| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(label("Model"))
+                .child(choice)
+        });
         let can_save = !busy && self.lead_request(cx).is_some();
         let buttons = div()
             .flex()
@@ -304,9 +317,9 @@ impl NativeManagementPanel {
             .child(instructions)
             .child(form.instructions.clone())
             .child(label("Agent"))
-            .child(self.lead_agents(form, cx))
-            .children(form.agents.as_ref().and_then(|_| self.missing_agents(cx)))
+            .children(self.lead_agent_choice(cx))
             .children(hint.map(|hint| caption(bot_text(self.locale, hint))))
+            .children(model)
             .child(caption(self.t(
                 "Changing the Agent keeps the instructions, memory, conversation and running work. The model you last used with it comes back too.",
             )))

@@ -651,15 +651,16 @@ impl NativeManagementPanel {
                 }
             }))
             .capture_action(cx.listener(|panel, _: &Escape, _, cx| {
-                let open = panel.step_room_completion(None, cx);
+                let open =
+                    panel.step_room_completion(None, cx) || panel.rooms.lead_menu.take().is_some();
                 let rooms = &panel.rooms;
                 let chosen =
                     rooms.target.is_some() || rooms.reply.is_some() || rooms.about.is_some();
                 if open || chosen {
+                    cx.notify();
                     if !open {
                         panel.clear_recipient();
                         panel.rooms.about = None;
-                        cx.notify();
                     }
                     cx.stop_propagation();
                 }
@@ -712,6 +713,7 @@ impl NativeManagementPanel {
                     })
                     .children(self.start_worktree_choice(cx))
                     .children(self.project_choice(cx))
+                    .children(self.lead_pill(cx))
                     .when(chosen, |row| {
                         row.child(
                             icon_button(

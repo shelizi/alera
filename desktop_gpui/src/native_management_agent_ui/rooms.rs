@@ -1,6 +1,10 @@
 //! What the dock knows about the group chat, and what it asks the Host.
 use super::{
-    center_tabs::BotChatEvent, chat_completion::CompletionChoice, rooms_lead::LeadForm, *,
+    center_tabs::BotChatEvent,
+    chat_completion::CompletionChoice,
+    rooms_lead::LeadForm,
+    rooms_lead_model::{LeadMenu, LeadOptions},
+    *,
 };
 use alera_gpui_desktop::{
     management_bot_tabs::ROOM_TAB,
@@ -42,6 +46,10 @@ pub(super) struct NativeRooms {
     pub note: bool,
     /// Shown in place of the messages.
     pub lead_form: Option<LeadForm>,
+    pub lead_menu: Option<LeadMenu>,
+    pub lead_options: LeadOptions,
+    /// None until the Host has answered.
+    pub lead_agents: Option<Vec<String>>,
     pub error: Option<&'static str>,
     pub busy: bool,
     pub rows: gpui::ListState,
@@ -75,6 +83,9 @@ impl Default for NativeRooms {
             reply: None,
             note: false,
             lead_form: None,
+            lead_menu: None,
+            lead_options: LeadOptions::default(),
+            lead_agents: None,
             error: None,
             busy: false,
             rows: new_rows(),
@@ -183,6 +194,7 @@ impl NativeManagementPanel {
         // A filter keeps the settings being edited, coming back does not.
         if id.is_none() || self.mode != Mode::Chat {
             self.rooms.lead_form = None;
+            self.rooms.lead_menu = None;
         }
         self.mode = Mode::Chat;
         cx.notify();
@@ -316,6 +328,7 @@ impl NativeManagementPanel {
                     self.rooms.list.clear();
                     self.rooms.open = None;
                     self.rooms.lead_form = None;
+                    self.rooms.lead_menu = None;
                     cx.notify();
                 } else if !self.rooms.loaded && self.in_room() {
                     self.rooms.error.get_or_insert(NOT_LOADED);
@@ -328,6 +341,7 @@ impl NativeManagementPanel {
         let mut changed = self.rooms.list != look.rooms || self.rooms.state != look.state;
         self.rooms.list = look.rooms;
         self.rooms.state = look.state;
+        self.follow_lead(cx);
         match look.page {
             Some(Ok(page)) => {
                 let mut next = self.rooms.page.clone();

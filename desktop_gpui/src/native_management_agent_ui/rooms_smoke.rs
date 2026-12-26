@@ -1,5 +1,5 @@
 //! Hidden-window test of the group chat in the dock.
-use super::{chat_smoke::*, rooms::RoomLook, *};
+use super::{chat_smoke::*, rooms::RoomLook, rooms_lead_smoke::*, *};
 use alera_gpui_desktop::{
     management_bots::BotProfile,
     management_rooms::{read_rooms, RoomPage, RoomState, RoomTarget},
@@ -12,7 +12,7 @@ fn work(state: &str) -> Value {
         "workspaceName":"main","profileName":"Codex","tabId":"t","canBeTold":true})
 }
 
-fn page(state: &str) -> RoomPage {
+pub(super) fn sample_page(state: &str) -> RoomPage {
     let entry = |n: i64, more: Value| {
         let mut entry = json!({"sequence":n,"id":format!("m{n}"),"projectId":"p",
             "createdAt":"2026-12-25T10:00:00Z"});
@@ -47,7 +47,11 @@ fn state(lead: Value) -> Option<RoomState> {
 }
 
 /// An answer to the regular look, without a page.
-fn poll(panel: &mut NativeManagementPanel, lead: Value, cx: &mut Context<NativeManagementPanel>) {
+pub(super) fn poll(
+    panel: &mut NativeManagementPanel,
+    lead: Value,
+    cx: &mut Context<NativeManagementPanel>,
+) {
     let look = RoomLook {
         rooms: panel.rooms.list.clone(),
         state: state(lead),
@@ -56,9 +60,10 @@ fn poll(panel: &mut NativeManagementPanel, lead: Value, cx: &mut Context<NativeM
     panel.take_rooms(Ok(look), cx);
 }
 
-fn lead(name: &str) -> Value {
+pub(super) fn lead(name: &str) -> Value {
     json!({"id":BOT,"name":name,"instructions":"Plan first.","provider":"claude",
-        "asksFirst":true,"archived":false,"chatId":CHAT,"models":{"claude":"opus"}})
+        "asksFirst":true,"archived":false,"chatId":CHAT,"models":{"claude":"opus"},
+        "choosesModel":true,"modelName":"A Model With a Long Name","effortName":"High"})
 }
 
 fn check_step(
@@ -100,7 +105,7 @@ fn check_step(
             check(panel.room_unread() == 4, "the unread count is wrong");
             panel.open_room(Some(String::new()), cx);
             panel.rooms.loaded = true;
-            panel.show_page(page("reported"));
+            panel.show_page(sample_page("reported"));
             check(panel.rooms.rows.item_count() == 4, "entries are missing");
             cx.notify();
         }),
@@ -143,7 +148,7 @@ fn check_step(
                 draft.as_ref().unwrap().read(cx).query().trim() == "go",
                 "the text was lost",
             );
-            panel.show_page(page("accepted"));
+            panel.show_page(sample_page("accepted"));
             panel.expanded = false;
             panel.rooms.error = None;
             draft
@@ -194,7 +199,7 @@ fn check_step(
             );
             panel.open_room(Some(String::new()), cx);
             panel.rooms.loaded = true;
-            panel.show_page(page("accepted"));
+            panel.show_page(sample_page("accepted"));
             panel.clear_recipient();
             draft
                 .unwrap()
@@ -326,7 +331,7 @@ fn check_step(
             panel.open_room(Some(String::new()), cx);
             check(panel.rooms.lead_form.is_none(), "an old form came back");
             panel.rooms.loaded = true;
-            panel.show_page(page("accepted"));
+            panel.show_page(sample_page("accepted"));
             check(panel.offers_note(), "no note is offered");
             panel.rooms.note = true;
             check(panel.writes_note(), "the note is not used");
@@ -345,13 +350,14 @@ fn check_step(
             panel.send_room_message(cx);
             check(panel.rooms.busy, "the note was not sent");
         }),
-        _ => page_view.update(cx, |panel, cx| {
+        18 => page_view.update(cx, |panel, cx| {
             check(panel.rooms.error.is_some(), "the unsent note is not shown");
             check(panel.writes_note(), "the unsent note became a message");
             panel.center = false;
             panel.open_room(None, cx);
             check(!panel.in_room(), "no way back to the chat");
         }),
+        _ => return lead_step(step - 19, page_view, window, cx),
     }
     window.draw(cx).clear(cx);
     failures
@@ -360,5 +366,11 @@ fn check_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_chat_hidden_window() {
-    run_steps("rooms", 19, view("ready"), transcript(), check_step);
+    run_steps(
+        "rooms",
+        19 + LEAD_STEPS,
+        view("ready"),
+        transcript(),
+        check_step,
+    );
 }
