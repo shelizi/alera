@@ -1927,6 +1927,8 @@ impl NativeManagementPanel {
             return;
         }
         self.config_menu = None;
+        // The closing menu gives the focus back to what had it, often a terminal.
+        self.focus_new_draft = self.selected.clone();
         self.request(
             "setConfigOption",
             scope.payload(json!({"configId":config_id,"value":value})),
