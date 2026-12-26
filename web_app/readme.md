@@ -8,7 +8,7 @@ The package lives in `web_app/`, not `web/`: Flutter reserves `web/` at the repo
 
 - `package:alera_mobile/remote_client.dart` is the only library imported from `mobile/`. It exports the account API, relay encryption, runtime RPC client and theme.
 - A browser cannot set `Authorization` on a WebSocket. The relay grant travels as an extra subprotocol, `alera-relay-grant.<grant>`, that the server never echoes. Only mobile-role grants are accepted this way. The private server supports it; the hosted `edge/` Worker does not yet.
-- The server sees a browser as a `mobile` device, so it uses the existing approval, revocation and Host allowlist.
+- The server sees a browser as a `mobile` device, so it uses the existing approval, revocation and Host allowlist. Its device id starts with `web-`, which is how device lists tell it from a phone.
 
 ## Run locally
 
@@ -42,7 +42,7 @@ The private cloud's own proxy can serve `build/web` over HTTPS from the same ori
 
 ## Managing devices
 
-An approved browser can approve, rename, turn off and remove the devices of its own account under Manage Devices. A password alone is not enough: the server also asks the browser to prove that it holds its approved key, once per change (`/v1/devices` in `cloud/src/relay/devices.rs`). Hosts can be turned off but not removed, because removal is permanent for a device id and a Host keeps its id. A removed browser signs in again as a new device.
+Only an approved desktop approves devices: Alera on the desktop asks about each new one, and lists them in Settings > Account > Devices. The first desktop of an account is approved on its own. While a browser waits, its host page checks again every few seconds. An approved browser can rename, turn off and remove the devices of its own account under Manage Devices. A password alone is not enough: the server also asks the browser to prove that it holds its approved key, once per change (`/v1/devices` in `cloud/src/relay/devices.rs`). Hosts can be turned off but not removed, because removal is permanent for a device id and a Host keeps its id. A removed browser signs in again as a new device.
 
 ## Security limits
 
@@ -55,7 +55,7 @@ An approved browser can approve, rename, turn off and remove the devices of its 
 ## Known gaps
 
 - Two tabs of one browser share a device id, so opening the same Host in the second replaces the first.
-- The first browser of an account still needs an administrator. Phones do not show their key fingerprint yet, so approving one relies on recognizing the sign-in.
+- A browser needs an approved desktop of the same account. Phones do not show their key fingerprint yet, so approving one relies on recognizing the sign-in.
 - Flutter downloads fallback glyphs, including Chinese, from `fonts.gstatic.com`.
 - Files over 256 KiB, files that are not UTF-8 and files that mix line breaks are read-only. Unsaved edits are lost on reload; the browser asks first.
 - Code is highlighted on the page's own thread, so opening a file near the 64 KiB highlighting limit can pause it briefly.

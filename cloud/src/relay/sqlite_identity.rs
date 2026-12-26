@@ -1,8 +1,9 @@
-//! Private identity adapter. Key rotations clear the operator's prior
+//! Private identity adapter. Key rotations clear the owner's prior
 //! approval; discovery requires a live mobile device and a live relay socket.
 use super::identity::{DeviceIdentityRepository, DeviceKey, RuntimeRecord};
 use crate::{
     accounts::sqlite::MAX_DEVICES,
+    api_models::ClientKind,
     auth::{sqlite::require_live, AuthContext},
     error::ApiError,
     mcp_relay::McpRelay,
@@ -42,8 +43,15 @@ impl DeviceIdentityRepository for SqliteIdentity<'_> {
             return Err(denied());
         };
         let changed = key.check_existing(old_key.as_deref(), old_version)?;
-        sqlx::query("UPDATE relay_devices SET public_key=?,key_version=?,updated_at=?,relay_enabled=CASE WHEN ? THEN 0 ELSE relay_enabled END,mcp_access=CASE WHEN ? THEN 'off' ELSE mcp_access END WHERE account_id=? AND kind=? AND id=?")
-            .bind(&key.bytes).bind(key.version).bind(Utc::now().timestamp()).bind(changed).bind(changed)
+        // The first desktop of an account has nobody to approve it. A Host that
+        // was turned off or changed its key is not a first one, and neither is
+        // one beside another keyed Host: it could approve that Host again.
+        let first_host = old_key.is_none()
+            && auth.client_kind == ClientKind::Runtime
+            && !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM relay_devices WHERE account_id=? AND revoked_at IS NULL AND (relay_enabled=1 OR (kind='runtime' AND public_key IS NOT NULL)))")
+                .bind(auth.account_id.to_string()).fetch_one(&mut *tx).await?;
+        sqlx::query("UPDATE relay_devices SET public_key=?,key_version=?,updated_at=?,relay_enabled=CASE WHEN ? THEN 1 WHEN ? THEN 0 ELSE relay_enabled END,mcp_access=CASE WHEN ? THEN 'off' ELSE mcp_access END WHERE account_id=? AND kind=? AND id=?")
+            .bind(&key.bytes).bind(key.version).bind(Utc::now().timestamp()).bind(first_host).bind(changed).bind(changed)
             .bind(auth.account_id.to_string()).bind(auth.client_kind.as_str()).bind(&auth.client_id).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())

@@ -266,7 +266,7 @@ async fn devices(
     State(s): State<ApiState>,
     headers: HeaderMap,
 ) -> Result<Json<DeviceList>, ApiError> {
-    let auth = s.backend.authenticate(&headers, "runtime:discover").await?;
+    let auth = s.backend.authenticate(&headers, "relay:identity").await?;
     Ok(Json(s.backend.devices(&auth).await?))
 }
 
@@ -274,7 +274,7 @@ async fn device_challenge(
     State(s): State<ApiState>,
     headers: HeaderMap,
 ) -> Result<Json<DeviceChallenge>, ApiError> {
-    let auth = s.backend.authenticate(&headers, "runtime:discover").await?;
+    let auth = s.backend.authenticate(&headers, "relay:identity").await?;
     Ok(Json(s.backend.device_challenge(&auth).await?))
 }
 
@@ -283,7 +283,7 @@ async fn change_device(
     headers: HeaderMap,
     Json(request): Json<ChangeDeviceRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let auth = s.backend.authenticate(&headers, "runtime:discover").await?;
+    let auth = s.backend.authenticate(&headers, "relay:identity").await?;
     s.backend.change_device(&auth, request).await?;
     Ok(StatusCode::NO_CONTENT)
 }

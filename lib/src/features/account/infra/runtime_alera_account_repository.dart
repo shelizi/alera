@@ -1,3 +1,4 @@
+import 'package:alera/src/features/account/domain/account_device.dart';
 import 'package:alera/src/features/account/domain/alera_account_status.dart';
 import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_change_coalescer.dart';
@@ -93,6 +94,34 @@ final class RuntimeAleraAccountRepository(
     await _client.runtimeRequest('privateCloud.setEnabled', <String, Object?>{
       'expectedOrigin': expectedOrigin,
       'enabled': enabled,
+    });
+  }
+
+  Future<AccountDeviceReport> devices() async {
+    return AccountDeviceReport.fromRuntime(
+      _map(
+        await _client.runtimeRequest('account.devices.list'),
+        'account devices',
+      ),
+    );
+  }
+
+  Stream<void> watchDeviceChanges() {
+    return _client.runtimeEvents
+        .where((event) => event.name == 'accountDevicesChanged')
+        .map((_) {});
+  }
+
+  Future<void> changeDevice(
+    AccountDevice device,
+    AccountDeviceAction action,
+  ) async {
+    await _client.runtimeRequest('account.devices.change', <String, Object?>{
+      'action': action.name,
+      'kind': device.kind,
+      'id': device.id,
+      // The server refuses the approval if the key changed after the review.
+      'value': action == .approve ? device.publicKey : '',
     });
   }
 

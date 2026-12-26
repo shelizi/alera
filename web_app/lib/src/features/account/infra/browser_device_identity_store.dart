@@ -86,7 +86,8 @@ class BrowserDeviceIdentityStore implements DeviceIdentityStore {
         .exportKey('raw', pair.publicKey)
         .toDart;
     return _Record(
-      deviceId: const Uuid().v4(),
+      // The prefix lets device lists tell browsers from phones.
+      deviceId: 'web-${const Uuid().v4()}',
       publicKey: (public! as JSArrayBuffer).toDart.asUint8List().toJS,
       privateKey: pair.privateKey,
     );

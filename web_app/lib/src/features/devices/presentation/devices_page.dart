@@ -1,15 +1,14 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
-import 'package:alera_web/src/features/account/infra/device_identity_store.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-/// Lets the account owner approve, rename and turn off their own devices.
+/// Lets the account owner rename and turn off their own devices. Only a
+/// desktop can approve one.
 class const DevicesPage({super.key}) extends ConsumerStatefulWidget {
   @override
   ConsumerState<DevicesPage> createState() => _DevicesPageState();
@@ -32,13 +31,6 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
       );
     }
     final (title, message, label) = switch (action) {
-      .approve => (
-        'Approve ${device.name}?',
-        '${device.isHost ? 'Your approved devices will be able to use this Host.' : 'It will be able to use every approved Host of this account and manage devices.'} '
-            'Approve it only if you just signed in there. If that device '
-            'shows a key fingerprint, it must match this one.\n\n${_fingerprint(device)}',
-        'Approve',
-      ),
       .remove => (
         'Remove ${device.name}?',
         'It is signed out. To use it again, sign in there and approve it as '
@@ -57,8 +49,7 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
       message: message,
       action: label,
     );
-    if (!confirmed) return null;
-    return action == .approve ? device.publicKey : '';
+    return confirmed ? '' : null;
   }
 
   Future<void> _run(CloudDevice device, CloudDeviceAction action) async {
@@ -83,11 +74,6 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
       }
     }
   }
-
-  static String _fingerprint(CloudDevice device) => switch (device.publicKey) {
-    final key? => keyFingerprint(base64Url.decode(base64Url.normalize(key))),
-    null => '',
-  };
 
   @override
   Widget build(BuildContext context) {
@@ -167,41 +153,39 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
       if (!own && device.approved) (.disable, 'Turn Off Access'),
       if (!own && !device.isHost) (.remove, 'Remove'),
     ];
+    final type = device.isHost
+        ? 'Desktop'
+        : device.isBrowser
+        ? 'Browser'
+        : 'Phone';
+    final state = own
+        ? 'This browser'
+        : device.online
+        ? 'Online'
+        : device.publicKey == null
+        ? 'Has not finished signing in'
+        : !device.approved
+        ? 'Approve it in the Alera desktop app'
+        : 'Last used $seen';
     return Card(
       child: ListTile(
         leading: Icon(
-          device.isHost ? LucideIcons.monitor : LucideIcons.smartphone,
+          device.isHost
+              ? LucideIcons.monitor
+              : device.isBrowser
+              ? LucideIcons.globe
+              : LucideIcons.smartphone,
         ),
         title: Text(device.name),
-        subtitle: Text(
-          own
-              ? 'This browser'
-              : device.online
-              ? 'Online'
-              : device.publicKey == null
-              ? 'Has not finished signing in'
-              : 'Last used $seen',
-        ),
-        trailing: Row(
-          mainAxisSize: .min,
-          children: [
-            if (!device.approved && device.publicKey != null)
-              FilledButton(
-                onPressed: _busy
-                    ? null
-                    : () => unawaited(_run(device, .approve)),
-                child: const Text('Approve'),
-              ),
-            PopupMenuButton<CloudDeviceAction>(
-              tooltip: 'Device Actions',
-              enabled: !_busy,
-              icon: const Icon(LucideIcons.ellipsisVertical),
-              onSelected: (action) => unawaited(_run(device, action)),
-              itemBuilder: (_) => [
-                for (final (action, label) in actions)
-                  PopupMenuItem(value: action, child: Text(label)),
-              ],
-            ),
+        subtitle: Text('$type · $state'),
+        trailing: PopupMenuButton<CloudDeviceAction>(
+          tooltip: 'Device Actions',
+          enabled: !_busy,
+          icon: const Icon(LucideIcons.ellipsisVertical),
+          onSelected: (action) => unawaited(_run(device, action)),
+          itemBuilder: (_) => [
+            for (final (action, label) in actions)
+              PopupMenuItem(value: action, child: Text(label)),
           ],
         ),
       ),
