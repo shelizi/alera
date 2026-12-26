@@ -120,7 +120,7 @@ impl NativeManagementPanel {
                     .iter()
                     .any(|profile| profile.id == bot && profile.archived);
                 if archived {
-                    self.show_bot_details(Some(bot), cx);
+                    self.show_bot_details(bot, cx);
                 } else {
                     self.open_bot_chat(bot, ChatTarget::Home, cx);
                 }
@@ -128,11 +128,11 @@ impl NativeManagementPanel {
             BotCommand::OpenChat(bot, chat) => self.open_bot_chat(bot, ChatTarget::Exact(chat), cx),
             BotCommand::NewChat(bot) => self.open_bot_chat(bot, ChatTarget::New, cx),
             BotCommand::Browse => {
-                self.show_bot_details(None, cx);
+                self.close_bot_forms();
+                self.bots.details = Some(BotDetails::Templates);
+                cx.notify();
             }
-            BotCommand::Details(bot) => {
-                self.show_bot_details(Some(bot), cx);
-            }
+            BotCommand::Details(bot) => self.show_bot_details(bot, cx),
             BotCommand::Create(template) => self.begin_bot_edit(None, template, cx),
             BotCommand::Edit(bot) => self.begin_bot_edit(Some(bot), None, cx),
             BotCommand::Pin(bot, pinned) => self.edit_bot(BotEdit::Pin(bot, pinned), cx),
@@ -181,16 +181,20 @@ impl NativeManagementPanel {
         }
     }
 
-    fn show_bot_details(&mut self, bot: Option<String>, cx: &mut Context<Self>) {
+    /// The dock shows them beside its list. Elsewhere they get a dialog.
+    fn show_bot_details(&mut self, bot: String, cx: &mut Context<Self>) {
         self.close_bot_forms();
-        self.bots.selected_bot = bot;
-        self.show_bots();
+        if !(self.open && self.mode == Mode::Bots) {
+            self.bots.details = Some(BotDetails::Of(bot.clone()));
+        }
+        self.bots.selected_bot = Some(bot);
         cx.notify();
     }
 
     /// Everything that covers the details of a Bot.
     pub(super) fn close_bot_forms(&mut self) {
         self.bots.confirm = None;
+        self.bots.details = None;
         self.bots.editor = None;
         self.bots.picker = None;
         self.bots.agent_change = None;
@@ -200,7 +204,6 @@ impl NativeManagementPanel {
 
     pub(super) fn ask_about_bot(&mut self, question: BotQuestion, cx: &mut Context<Self>) {
         self.bots.confirm = Some(question);
-        self.show_bots();
         cx.notify();
     }
 
@@ -646,19 +649,21 @@ impl NativeManagementPanel {
             .or(template.map(|(avatar, ..)| (*avatar).to_owned()))
             .unwrap_or_else(|| "bot".into());
         let provider = prior.and_then(|bot| bot.provider.clone());
-        let mut field = |hint: &str, value: String| {
+        let mut field = |hint: &str, value: String, multiline: bool| {
             let input = cx.new(|cx| {
-                let mut field = QuickOpenInput::with_placeholder(bot_text(locale, hint), cx);
+                let mut field =
+                    QuickOpenInput::automation_input(bot_text(locale, hint), multiline, cx);
                 field.set_query(&value, cx);
                 field
             });
             cx.observe(&input, |_, _, cx| cx.notify()).detach();
             input
         };
-        let name = field("Bot Name", initial_name);
+        let name = field("Bot Name", initial_name, false);
         let purpose = field(
             "Optional. You can also tell it in its first chat.",
             initial_purpose,
+            true,
         );
         self.close_bot_forms();
         self.bots.editor = Some(BotEditor {
@@ -669,7 +674,6 @@ impl NativeManagementPanel {
             provider,
             agents: None,
         });
-        self.show_bots();
         self.bots_task(
             |relay| agent_choices(&|method, payload| relay.request(method, payload)),
             |view, agents, _| {
@@ -797,7 +801,6 @@ impl NativeManagementPanel {
         self.close_bot_forms();
         self.bots.picker = Some((bot, chat));
         self.bots.catalog = None;
-        self.show_bots();
         self.bots_task(
             move |_| bridge.list_runtime_catalog().ok(),
             |view, catalog, _| {
@@ -821,6 +824,7 @@ impl NativeManagementPanel {
             },
             |view, path, cx| {
                 if let Some(path) = path {
+                    view.close_bot_forms();
                     cx.emit(BotWorktreeNavigation(path));
                 } else {
                     view.bots.error = Some("This worktree is no longer available.");

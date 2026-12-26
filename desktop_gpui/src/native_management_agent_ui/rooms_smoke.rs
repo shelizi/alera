@@ -41,6 +41,18 @@ pub(super) fn sample_page(state: &str) -> RoomPage {
     .unwrap()
 }
 
+fn question_page(answers: Value) -> RoomPage {
+    let item = |multiple: bool| {
+        json!({"question":"Which database fits this project, and why does it?","multiple":multiple,
+            "options":[{"label":"SQLite","description":"One file"},{"label":"Postgres"}]})
+    };
+    RoomPage::read(&json!({"hasMore":false,"assignments":[],"messages":[{"sequence":9,
+        "id":"ask","projectId":"","author":"bot","authorId":BOT,"authorName":"Scout",
+        "text":"Which database?","question":{"items":[item(false),item(true)],
+        "open":answers.is_null(),"answers":answers}}]}))
+    .unwrap()
+}
+
 /// What the Host says about the lead now.
 fn state(lead: Value) -> Option<RoomState> {
     RoomState::read(&json!({"room":{"workers":[],"unread":4,"lead":lead}}))
@@ -262,7 +274,7 @@ fn check_step(
                 panel.room_lead().is_none(),
                 "nobody leads, but one is named",
             );
-            check(!panel.offers_note(), "a note is offered without a lead");
+            check(!panel.lead_answers(), "a message goes to a missing lead");
             panel.toggle_lead_form(cx);
             let form = panel.rooms.lead_form.as_ref().unwrap();
             check(
@@ -332,32 +344,50 @@ fn check_step(
             check(panel.rooms.lead_form.is_none(), "an old form came back");
             panel.rooms.loaded = true;
             panel.show_page(sample_page("accepted"));
-            check(panel.offers_note(), "no note is offered");
-            panel.rooms.note = true;
-            check(panel.writes_note(), "the note is not used");
+            check(panel.lead_answers(), "the lead gets no message");
             panel.rooms.target = Some(RoomTarget {
                 bot: true,
                 id: BOT.into(),
                 name: "Scout".into(),
             });
-            check(!panel.writes_note(), "a note was sent to someone");
+            check(!panel.lead_answers(), "the lead gets the message of a Bot");
             panel.clear_recipient();
-            check(!panel.rooms.note, "the note came back after a recipient");
-            panel.rooms.note = true;
             draft
                 .unwrap()
                 .update(cx, |input, cx| input.set_query("remember this", cx));
             panel.send_room_message(cx);
-            check(panel.rooms.busy, "the note was not sent");
+            check(panel.rooms.busy, "the message was not sent");
         }),
         18 => page_view.update(cx, |panel, cx| {
-            check(panel.rooms.error.is_some(), "the unsent note is not shown");
-            check(panel.writes_note(), "the unsent note became a message");
+            check(panel.rooms.error.is_some(), "the failure is not shown");
+            panel.show_page(question_page(json!(null)));
+            panel.send_room_choices("ask", cx);
+            check(!panel.rooms.busy, "an empty answer was sent");
+            for option in [0, 1] {
+                panel.choose_in_room("ask", 0, option, cx);
+                panel.choose_in_room("ask", 1, option, cx);
+            }
+            panel.choose_in_room("ask", 1, 0, cx);
+            let chosen: Vec<Vec<usize>> = panel.rooms.choices["ask"]
+                .iter()
+                .map(|marked| marked.iter().copied().collect())
+                .collect();
+            check(chosen == [vec![1], vec![1]], "the choices are wrong");
+            panel.send_room_choices("ask", cx);
+            check(panel.rooms.busy, "the answer was not sent");
+        }),
+        19 => page_view.update(cx, |panel, cx| {
+            check(panel.rooms.error.is_some(), "the unsent answer is not shown");
+            check(panel.rooms.choices.contains_key("ask"), "the choices are lost");
+            panel.show_page(question_page(json!([[0], [0, 1]])));
+            panel.choose_in_room("ask", 0, 1, cx);
+            let asked = panel.rooms.page.messages[0].question.clone().unwrap();
+            check(!asked.open && asked.answers.is_some(), "the answer is not shown");
             panel.center = false;
             panel.open_room(None, cx);
             check(!panel.in_room(), "no way back to the chat");
         }),
-        _ => return lead_step(step - 19, page_view, window, cx),
+        _ => return lead_step(step - 20, page_view, window, cx),
     }
     window.draw(cx).clear(cx);
     failures
@@ -368,7 +398,7 @@ fn check_step(
 fn native_room_chat_hidden_window() {
     run_steps(
         "rooms",
-        19 + LEAD_STEPS,
+        20 + LEAD_STEPS,
         view("ready"),
         transcript(),
         check_step,

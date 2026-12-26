@@ -62,6 +62,8 @@ mod rooms_lead;
 mod rooms_lead_model;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_lead_smoke;
+mod rooms_question_view;
+mod effort_slider;
 mod rooms_recipient;
 mod rooms_view;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
@@ -233,6 +235,7 @@ pub(super) struct NativeManagementPanel {
     creation: Option<Creation>,
     pending_send: Option<PendingSend>,
     config_menu: Option<model_menu::ConfigMenu>,
+    effort_drag: effort_slider::EffortDrag,
     model_search: Entity<QuickOpenInput>,
     /// The Bot this page belongs to, as far as the dock knows it.
     page_bot: Option<chat_header::PageBot>,
@@ -512,6 +515,7 @@ impl NativeManagementPanel {
             creation: None,
             pending_send: None,
             config_menu: None,
+            effort_drag: None,
             model_search,
             page_bot: None,
             rooms: Default::default(),
@@ -1981,6 +1985,7 @@ impl Workbench {
                 panel.prime_projects_bots(cx);
                 panel
             });
+            bots::follow_bot_forms(&panel, cx);
             // Management polling often repaints its own dock. Propagate only
             // real changes to the compact shared Bot index.
             let mut sidebar = panel.read(cx).projects_bots_snapshot(cx);

@@ -1,5 +1,10 @@
 //! Steps of the group chat test about the Agent and the model of its lead.
-use super::{rooms_lead_model::*, rooms_smoke::*, *};
+use super::{
+    model_menu_parts::{Choose, Rc},
+    rooms_lead_model::*,
+    rooms_smoke::*,
+    *,
+};
 use alera_gpui_desktop::management_rooms::RoomTarget;
 use gpui::{size, Keystroke};
 
@@ -59,9 +64,6 @@ pub(super) fn lead_step(
                 panel.rooms.error = None;
                 poll(panel, lead("Boss"), cx);
                 check(panel.lead_pill(cx).is_some(), "the lead has no pill");
-                panel.rooms.note = true;
-                check(panel.lead_pill(cx).is_none(), "a note shows the pill");
-                panel.rooms.note = false;
                 panel.rooms.target = Some(RoomTarget {
                     bot: true,
                     id: "b".into(),
@@ -126,6 +128,21 @@ pub(super) fn lead_step(
                 );
                 let draft = panel.room_draft().unwrap().read(cx);
                 check(draft.query() == "half", "a poll replaced the message");
+                let values = ["low".to_owned(), "high".to_owned()];
+                let choose: Choose = Rc::new(NativeManagementPanel::set_lead_option);
+                for (stop, option, changes) in [
+                    (0, "other", false),
+                    (1, "effort", false),
+                    (0, "effort", true),
+                ] {
+                    panel.effort_drag = Some(("effort".into(), stop));
+                    panel.drop_effort(&choose, option, &values, 1, cx);
+                    check(
+                        panel.rooms.busy == changes,
+                        "the slider changed the wrong thing",
+                    );
+                }
+                panel.rooms.busy = false;
                 panel.switch_lead_agent("claude".into(), cx);
                 check(!panel.rooms.busy, "the same Agent was chosen again");
                 panel.switch_lead_agent("codex".into(), cx);
@@ -155,7 +172,6 @@ pub(super) fn lead_step(
             let draft = panel.room_draft().unwrap().read(cx);
             check(draft.query() == "half", "a refused change lost the message");
             panel.toggle_lead_form(cx);
-            check(panel.lead_pill(cx).is_none(), "the settings show the pill");
             panel.set_lead_menu(LeadMenu::FormAgent, true, cx);
         }),
         7 => page.update(cx, |panel, cx| {

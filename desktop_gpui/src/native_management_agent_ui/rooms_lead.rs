@@ -215,11 +215,7 @@ impl NativeManagementPanel {
             .children(self.missing_agents(cx))
     }
 
-    pub(super) fn lead_form_view(
-        &self,
-        form: &LeadForm,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
+    pub(super) fn lead_form_view(&self, form: &LeadForm, cx: &mut Context<Self>) -> gpui::Div {
         let caption = |text: String| div().text_xs().text_color(rgb(MUTED)).child(text);
         let label = |text: &str| {
             div()
@@ -239,6 +235,9 @@ impl NativeManagementPanel {
                 action("management-lead-chat", self.t("Open Lead Chat"), !busy)
                     .xsmall()
                     .on_click(cx.listener(move |panel, _, _, cx| {
+                        // Or it would open again with the group chat.
+                        panel.rooms.lead_form = None;
+                        panel.rooms.lead_menu = None;
                         panel.open_room_chat(chat.clone(), cx);
                     })),
             )
@@ -285,30 +284,12 @@ impl NativeManagementPanel {
                 .child(label("Model"))
                 .child(choice)
         });
-        let can_save = !busy && self.lead_request(cx).is_some();
-        let buttons = div()
-            .flex()
-            .gap_1()
-            .child(
-                action("management-lead-save", self.t("Save"), can_save)
-                    .on_click(cx.listener(|panel, _, _, cx| panel.save_lead(cx))),
-            )
-            .child(
-                action("management-lead-cancel", self.t("Cancel"), !busy)
-                    .on_click(cx.listener(|panel, _, _, cx| panel.toggle_lead_form(cx))),
-            );
-        let content = div()
+        div()
             .w_full()
             .min_w_0()
-            .py_3()
             .flex()
             .flex_col()
             .gap_2()
-            .child(
-                div()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(self.t("Lead Settings")),
-            )
             .child(caption(self.t(
                 "The lead gets every message that names nobody. You can still write to others with @.",
             )))
@@ -328,14 +309,6 @@ impl NativeManagementPanel {
                 "The lead asks in the group chat and waits for your answer. This is an instruction to it, not a lock.",
             )))
             .children(chat)
-            .child(buttons);
-        div()
-            .id("management-lead-form")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .child(transcript_view::column(content))
-            .into_any_element()
     }
 }
 

@@ -9,7 +9,7 @@ const SEARCHABLE: usize = 8;
 
 type Panel = NativeManagementPanel;
 /// Takes the ID of the option and the chosen value.
-type Choose = Rc<dyn Fn(&mut Panel, String, String, &mut Context<Panel>)>;
+pub(super) type Choose = Rc<dyn Fn(&mut Panel, String, String, &mut Context<Panel>)>;
 type ChooseAgent = Rc<dyn Fn(&mut Panel, String, &mut Context<Panel>)>;
 
 /// The options an Agent reported and who changes them.
@@ -166,6 +166,12 @@ impl NativeManagementPanel {
             {
                 continue;
             }
+            if is_kind(option, "thought_level") {
+                if choices(option).len() > 1 {
+                    menu = menu.child(self.effort_slider(source, option, cx));
+                }
+                continue;
+            }
             menu = menu
                 .child(menu_caption(field(option, "name")))
                 .child(self.choice_segments(index, source, option, cx));
@@ -284,7 +290,7 @@ impl NativeManagementPanel {
             })
     }
 
-    /// Few and short choices, such as how long to think, side by side.
+    /// Few and short choices side by side.
     fn choice_segments(
         &self,
         index: usize,

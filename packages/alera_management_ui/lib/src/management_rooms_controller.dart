@@ -62,7 +62,6 @@ class ManagementRoomsController extends ChangeNotifier {
     String? target,
     String? replyTo,
     String? startIn,
-    bool note,
   })?
   _unsent;
 
@@ -408,7 +407,6 @@ class ManagementRoomsController extends ChangeNotifier {
     ManagementRoomTarget? target,
     String? replyTo,
     String? startIn,
-    bool note = false,
   }) {
     final known = _unsent;
     final id =
@@ -417,8 +415,7 @@ class ManagementRoomsController extends ChangeNotifier {
             known.project == project &&
             known.target == target?.id &&
             known.replyTo == replyTo &&
-            known.startIn == startIn &&
-            known.note == note
+            known.startIn == startIn
         ? known.id
         : const Uuid().v4();
     final worker = target == null || target.bot ? null : _workers[target.id];
@@ -434,7 +431,6 @@ class ManagementRoomsController extends ChangeNotifier {
       target: target?.id,
       replyTo: replyTo,
       startIn: startIn,
-      note: note,
     );
     return _act(
       () async {
@@ -456,7 +452,6 @@ class ManagementRoomsController extends ChangeNotifier {
           text: text,
           target: target,
           replyTo: replyTo,
-          note: note,
         );
         _unsent = null;
       },
@@ -474,6 +469,15 @@ class ManagementRoomsController extends ChangeNotifier {
     () => client.sendRoomMessageNow(message.id),
     'The worker could not be interrupted. Its state may have changed.',
   );
+  Future<bool> answer(ManagementRoomMessage message, List<List<int>> choices) =>
+      _act(
+        () => client.answerRoomQuestion(
+          id: const Uuid().v4(),
+          questionId: message.id,
+          choices: choices,
+        ),
+        'The answer could not be sent. The question may be closed.',
+      );
   Future<bool> retry(ManagementRoomMessage message) => _act(
     () => client.retryRoomMessage(message.id),
     'The message could not be sent. The recipient may be gone.',

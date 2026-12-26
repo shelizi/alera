@@ -171,8 +171,14 @@ mod room_lead_options;
 #[cfg(test)]
 mod room_lead_tests;
 mod room_prompt;
+mod room_questions;
+#[cfg(test)]
+mod room_questions_tests;
 mod room_requests;
 mod room_worker_start;
+mod bot_followed_agents;
+#[cfg(test)]
+mod bot_followed_agents_tests;
 mod bot_work_requests;
 #[cfg(test)]
 mod bot_work_requests_tests;

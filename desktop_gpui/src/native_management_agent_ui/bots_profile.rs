@@ -28,7 +28,7 @@ impl NativeManagementPanel {
         &self,
         bot: &BotProfile,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> gpui::Stateful<gpui::Div> {
         let t = |source| bot_text(self.locale, source);
         let mut card = div()
             .id(gpui::SharedString::from(format!("bot-profile-{}", bot.id)))

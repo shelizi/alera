@@ -40,6 +40,14 @@ The Host alone decides when a Bot is told. It collects the updates of a Bot into
 
 `botWork` returns the assignments of one Bot without their task text. `setBotWorkPaused`, `acceptAssignment` and `stopAssignment` are for the user. A Bot has `alera.list_assignments`, `alera.get_assignment` and `alera.accept_assignment` for its own workers. The Host lists `botWorkV1`; an older Host rejects these requests and the apps then hide the workers.
 
+`alera.list_agents` shows every Agent in all projects, whoever started it, from `AgentPresenceRegistry` and `agentActivity`. `alera.follow_agent` makes the exact Terminal process of one of them an assignment with the profile `followed`, so the Bot is told about it like about its own worker. A followed Agent takes no worker slot and keeps no worktree busy, nothing is posted when following begins, and closing its Terminal ends it as `stopped`. A Bot follows at most 20, one Terminal has one Bot, and only what the user asked for should be followed because every message costs a turn. `alera.message_worker` stores an instruction in the group chat that waits until the worker or followed Agent is idle. It is refused while MCP actions are reviewed or the work of the Bot is paused.
+
+### Questions With Choices
+
+`alera.ask_user` posts one to four questions with two to ten options in the group chat. The message text holds the same question and options, so an older app shows all of it. `roomQuestions` keeps the options and the answer, and `roomMessages` adds `question` (`items`, `answers`, `open`) to the message. `answerRoomQuestion` stores the chosen positions once, together with the reply that starts the next turn of the Bot. A reply in words closes the question too.
+
+When a worker shows a question in its Terminal, its status Hook carries the options and the Host posts them the same way. An answer uses the path of **Send Now**: it interrupts the Agent and types the choice as a message, because no Agent accepts an answer to its Terminal menu from outside. The question closes as soon as the worker goes on. A question that is secret, has no options or does not fit is not posted as choices; the worker is then only reported as waiting.
+
 `tool/debug/test_bot_dispatch_live.py` checks the whole path with the installed Claude and Codex and uses their quota. Its header lists what it needs.
 
 ### Group chat
@@ -76,7 +84,7 @@ A new conversation with Claude Code or Codex uses the program itself when it is 
 - The program does its own sign-in. Alera reads no credentials, calls no model by itself, does not modify the program, and names itself (`clientInfo.name` is `alera`, `CLAUDE_AGENT_SDK_CLIENT_APP` is `alera/<version>`).
 - The token of the management MCP travels over stdin, never in the arguments or the environment of the program.
 - Both start in the mode the adapters use: Codex in `workspace-write` with automatic review, Claude Code in `auto` unless the person chose a default mode of their own.
-- Codex offers its skills and `/compact` as commands. The other commands of `codex-acp` (`/status`, `/review`, `/plan`, `/goal`, `/mcp`, `/rename`, `/logout`) are not offered. Questions that need a form are declined, and Claude Code asks in the chat instead of using `AskUserQuestion`.
+- Codex offers its skills and `/compact` as commands. The other commands of `codex-acp` (`/status`, `/review`, `/plan`, `/goal`, `/mcp`, `/rename`, `/logout`) are not offered. Questions that need a form are declined, and Claude Code asks in the chat, or with `alera.ask_user` in the group chat, instead of using `AskUserQuestion`.
 - `managementAgent.providers` and the status of a conversation report `connection` (`native` or `acp`). A connection test reports `signIn` (`subscription`, `usage` or `provider`) for native connections, which Settings shows. All are additive.
 - The version check runs `<program> --version` once for each installed file. This is the only thing that discovery runs.
 

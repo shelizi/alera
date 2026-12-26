@@ -3,6 +3,7 @@ mod codex_terminal_wrapper;
 mod fx_herdr_receiver;
 mod hook_receiver;
 mod hook_relay;
+mod human_question;
 mod identity;
 mod integration_config;
 mod integration_hook_scripts;
@@ -14,6 +15,7 @@ pub use codex_terminal_launcher::{codex_terminal_wrapper_arguments, run_codex_te
 pub use fx_herdr_receiver::start_fx_herdr_receiver;
 pub use hook_receiver::{start_hook_receiver, AgentHookEvent};
 pub use hook_relay::run_hook_relay;
+pub(crate) use human_question::asked_questions;
 pub use identity::{resolve_agent_status_identity, AGENT_STATUS_IDENTITY_STALE_THRESHOLD};
 pub(crate) use integration_config::{agy_cli_history_roots, agy_cli_roots_for_launcher};
 pub use integration_config::{reconcile_agent_integrations, start_agent_integrations};

@@ -252,7 +252,7 @@ impl ServerActor {
     }
 
     /// Whether the Agent tells Alera when it finishes a turn.
-    async fn reports_automatically(&self, agent: &str) -> bool {
+    pub(super) async fn reports_automatically(&self, agent: &str) -> bool {
         agent_descriptor(agent).is_some_and(|agent| agent.hook_strategy != AgentHookStrategy::None)
             && self
                 .runtime_store

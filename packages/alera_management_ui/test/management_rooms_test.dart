@@ -630,7 +630,6 @@ void main() {
   const nameField = Key('management-lead-name');
   const instructionsField = Key('management-lead-instructions');
   const saveButton = Key('management-lead-save');
-  const note = Key('management-room-note');
   String textOf(WidgetTester tester, Key key) =>
       tester.widget<TextField>(find.byKey(key)).controller!.text;
   Future<void> openRoom(WidgetTester tester, Rooms rooms) async {
@@ -651,7 +650,6 @@ void main() {
   testWidgets('a lead is set up with a recommended Agent', (tester) async {
     final rooms = Rooms();
     await openRoom(tester, rooms);
-    expect(find.byKey(note), findsNothing);
     await tester.tap(find.text('Set Up Lead'));
     await tester.pumpAndSettle();
     expect(textOf(tester, nameField), 'Lead');
@@ -802,63 +800,105 @@ void main() {
     await openRoom(tester, rooms);
     expect(find.text('Lead: Scout'), findsOneWidget);
     expect(find.text('To: Scout'), findsOneWidget);
-    expect(find.byKey(note), findsNothing);
     await tester.tap(find.byKey(leadButton));
     await tester.pumpAndSettle();
     expect(find.text('Lead Settings'), findsNothing);
     await close(tester);
   });
 
-  testWidgets('a note does not reach the lead', (tester) async {
-    final rooms = Rooms()
-      ..leadSettings = {
-        'id': bot,
-        'name': 'Scout',
-        'instructions': '',
-        'provider': 'claude',
-        'asksFirst': false,
-        'archived': false,
-      };
+  testWidgets('a question is answered with its choices', (tester) async {
+    final rooms = Rooms();
+    final question = <String, Object?>{
+      'open': true,
+      'answers': null,
+      'items': [
+        {
+          'question': 'Which database?',
+          'multiple': false,
+          'options': [
+            {'label': 'SQLite', 'description': 'One file'},
+            {'label': 'Postgres', 'description': ''},
+          ],
+        },
+        {
+          'question': 'Which tests?',
+          'multiple': true,
+          'options': [
+            {'label': 'Unit', 'description': ''},
+            {'label': 'Window', 'description': ''},
+          ],
+        },
+      ],
+    };
+    rooms.say(
+      'As text',
+      id: 'ask',
+      more: {
+        'author': 'bot',
+        'authorId': bot,
+        'authorName': 'Scout',
+        'question': question,
+      },
+    );
+    final answers = <ManagementJson>[];
+    rooms.host.answers['answerRoomQuestion'] = (request) {
+      answers.add(request);
+      if (rooms.refuse) throw StateError('closed');
+      question['open'] = false;
+      question['answers'] = request['choices'];
+      return {'message': rooms.messages.last};
+    };
     await openRoom(tester, rooms);
-    final send = find.byKey(const Key('management-room-send'));
-    await tester.enterText(input, 'Remember this');
-    await tester.tap(find.byKey(note));
+    expect(find.text('As text'), findsNothing);
+    expect(find.text('One file'), findsOneWidget);
+    Finder option(int question, int option) =>
+        find.byKey(ValueKey('management-room-choice-$question-$option'));
+    final send = find.byKey(const Key('management-room-answer'));
+    await tester.tap(option(0, 0));
+    await tester.tap(option(0, 1));
     await tester.pump();
-    expect(find.text('Note: nobody is asked to act'), findsOneWidget);
+    await tester.tap(send);
+    await settle(tester);
+    expect(answers, isEmpty);
+    await tester.tap(option(1, 1));
+    await tester.tap(option(1, 0));
+    await tester.pump();
     rooms.refuse = true;
     await tester.tap(send);
     await settle(tester);
-    await tester.tap(send);
-    await settle(tester);
-    expect(rooms.posted[0], rooms.posted[1]);
-    // Without the note it is another message.
-    await tester.tap(find.byKey(note));
-    await tester.pump();
-    await tester.tap(send);
-    await settle(tester);
-    expect(rooms.posted[2]['messageId'], isNot(rooms.posted[1]['messageId']));
-    expect(rooms.posted[2].containsKey('note'), isFalse);
+    expect(
+      find.text('The answer could not be sent. The question may be closed.'),
+      findsOneWidget,
+    );
     rooms.refuse = false;
-    await tester.tap(find.byKey(note));
-    await tester.pump();
     await tester.tap(send);
+    rooms.changes.add('app');
     await settle(tester);
-    expect(rooms.posted.last['note'], isTrue);
-    expect(rooms.posted.last.containsKey('target'), isFalse);
-    expect(find.text('To: Scout'), findsOneWidget);
+    expect(answers.last['questionId'], 'ask');
+    expect(answers.last['choices'], [
+      [1],
+      [0, 1],
+    ]);
+    expect(send, findsNothing);
+    expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
+    expect(find.byIcon(Icons.check_box), findsNWidgets(2));
+    await close(tester);
+  });
 
-    // A recipient turns it off, also once the recipient is removed.
-    await tester.tap(find.byKey(note));
-    await tester.pump();
-    await tester.enterText(input, 'Go on @cod');
-    await settle(tester);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await settle(tester);
-    expect(find.text('To: Codex'), findsOneWidget);
-    expect(find.byKey(note), findsNothing);
-    await tester.tap(find.byTooltip('Remove Recipient'));
-    await settle(tester);
-    expect(find.text('To: Scout'), findsOneWidget);
+  testWidgets('what a Bot tells a worker names the worker', (tester) async {
+    final rooms = Rooms()
+      ..say(
+        'Add a test',
+        more: {
+          'author': 'bot',
+          'authorId': bot,
+          'authorName': 'Scout',
+          'target': {'kind': 'assignment', 'id': worker, 'name': 'Codex'},
+          'delivery': 'queued',
+        },
+      );
+    await openRoom(tester, rooms);
+    expect(find.text('To: Codex · Queued'), findsOneWidget);
     await close(tester);
   });
 

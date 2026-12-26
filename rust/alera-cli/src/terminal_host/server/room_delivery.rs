@@ -4,7 +4,6 @@
 use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
 use super::management_bot_requests::can_continue;
 use super::room_prompt::{compose, TurnReader};
-use super::room_requests::can_be_told;
 use super::room_worker_start::AFTER_INTERRUPT;
 use super::{ServerActor, ServerCommand};
 use crate::management_actions::Outcome;
@@ -153,16 +152,7 @@ impl ServerActor {
 
     pub(super) async fn live_room_worker(&self, assignment: &str) -> Result<Option<BotAssignment>> {
         let item = self.runtime_store.bot_assignment(assignment).await?;
-        Ok(item.filter(|item| {
-            let live = item
-                .session_id
-                .as_deref()
-                .and_then(|id| self.sessions.get(id));
-            can_be_told(item)
-                && live.is_some_and(|live| {
-                    live.running() && Some(live.instance_id()) == item.session_instance
-                })
-        }))
+        Ok(item.filter(|item| self.can_reach(item)))
     }
 
     fn is_in_turn(&self, chat: &str) -> bool {

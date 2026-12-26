@@ -62,7 +62,7 @@ fn reported() -> Event {
     }
 }
 
-async fn tool(fixture: &mut Fixture, name: &str, arguments: Value) -> Result<Value, String> {
+pub(super) async fn tool(fixture: &mut Fixture, name: &str, arguments: Value) -> Result<Value, String> {
     let request = json!({"generation":fixture.generation,"capability":fixture.token,
         "tool":name,"arguments":arguments});
     fixture

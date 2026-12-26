@@ -90,11 +90,6 @@ impl NativeManagementPanel {
         self.rooms.state.as_ref()?.lead.as_ref()
     }
 
-    /// Whether the message being written goes to the lead.
-    pub(super) fn shows_lead_pill(&self) -> bool {
-        self.offers_note() && !self.writes_note() && self.rooms.lead_form.is_none()
-    }
-
     /// An older Host only switches the Agent. Without a lead there is nothing
     /// to tell it apart, except that it answers.
     fn lead_chooses_model(&self) -> bool {
@@ -241,7 +236,7 @@ impl NativeManagementPanel {
         if self.rooms.lead_menu != Some(LeadMenu::Pill) {
             return;
         }
-        if !self.shows_lead_pill() {
+        if !self.lead_answers() {
             self.rooms.lead_menu = None;
             return;
         }
@@ -334,7 +329,7 @@ impl NativeManagementPanel {
     }
 
     pub(super) fn lead_pill(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let lead = self.known_lead().filter(|_| self.shows_lead_pill())?;
+        let lead = self.known_lead().filter(|_| self.lead_answers())?;
         let provider = lead.provider.as_deref().unwrap_or_default();
         let agent = if provider.is_empty() {
             self.t("Agent")

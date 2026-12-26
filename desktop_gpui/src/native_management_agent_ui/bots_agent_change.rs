@@ -4,14 +4,13 @@ use alera_gpui_desktop::management_bot_chats::{agent_choices, change_agent, read
 
 pub(super) struct AgentChange {
     chat: String,
-    agents: Option<Vec<String>>,
+    pub(super) agents: Option<Vec<String>>,
 }
 
 impl NativeManagementPanel {
     pub(super) fn begin_agent_change(&mut self, chat: String, cx: &mut Context<Self>) {
         self.close_bot_forms();
         self.bots.agent_change = Some(AgentChange { chat, agents: None });
-        self.show_bots();
         self.bots_task(
             |relay| agent_choices(&|method, payload| relay.request(method, payload)),
             |view, agents, _| {
@@ -54,7 +53,7 @@ impl NativeManagementPanel {
         change: &AgentChange,
         locked: bool,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> gpui::Div {
         let t = |source| bot_text(self.locale, source);
         let caption = |text| div().text_xs().text_color(rgb(MUTED)).child(t(text));
         let known = self.bots.sessions.iter().find(|row| row.id == change.chat);
@@ -85,11 +84,6 @@ impl NativeManagementPanel {
             .flex()
             .flex_col()
             .gap_2()
-            .child(
-                div()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(t("Change Agent")),
-            )
             .when_some(self.bot_chat_title(&change.chat), |card, title| {
                 card.child(div().child(title))
             })
@@ -99,13 +93,5 @@ impl NativeManagementPanel {
             .child(agents)
             .children(change.agents.as_ref().and_then(|_| self.missing_agents(cx)))
             .when_some(hint, |card, hint| card.child(caption(hint)))
-            .child(div().flex().child(
-                bot_button("bots-cancel-agent", t("Cancel"), self.bots.busy).on_click(cx.listener(
-                    |view, _, _, cx| {
-                        view.bots.agent_change = None;
-                        cx.notify();
-                    },
-                )),
-            ))
     }
 }

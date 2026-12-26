@@ -410,6 +410,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.updateSession"
         | "mobile.management.saveBots"
         | "mobile.management.postRoomMessage"
+        | "mobile.management.answerRoomQuestion"
         | "mobile.management.cancelRoomMessage"
         | "mobile.management.startRoomWorker"
         | "mobile.management.sendRoomMessageNow"

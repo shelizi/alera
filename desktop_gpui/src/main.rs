@@ -13050,6 +13050,7 @@ impl Render for Workbench {
         let _render_timer = native_render_metrics::timer(native_render_metrics::Cost::WorkbenchRender);
         self.ensure_management_panel(cx);
         self.sync_bot_tabs(cx);
+        self.sync_bot_dialog(window, cx);
         self.sync_mixed_tabs(cx);
         self.show_pending_toasts(cx);
         self.ask_forced_branch_deletion(window, cx);

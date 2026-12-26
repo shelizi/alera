@@ -2,7 +2,7 @@ use super::bot_assignment_store_tests::{id, reach, start, store};
 use super::*;
 use BotAssignmentState as State;
 
-async fn room() -> (tempfile::TempDir, RuntimeStore) {
+pub(super) async fn room() -> (tempfile::TempDir, RuntimeStore) {
     let (dir, store) = store().await;
     for project in ["project", "other"] {
         store

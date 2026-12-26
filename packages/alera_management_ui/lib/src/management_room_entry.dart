@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'management_assignment_card.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
+import 'management_room_question.dart';
 import 'management_transcript_line.dart';
 
 /// What a person can do with an entry. Anything left out is hidden.
@@ -17,6 +18,7 @@ typedef ManagementRoomEntryActions = ({
   VoidCallback? accept,
   VoidCallback? stop,
   VoidCallback? showProject,
+  Future<bool> Function(List<List<int>> choices)? answer,
 });
 
 String? _deliveryLabel(ManagementRoomDelivery? state) => switch (state) {
@@ -191,10 +193,25 @@ class ManagementRoomEntry extends StatelessWidget {
               style: muted,
             ),
           ),
+        // The words of the question are in its card.
+        if (message.question case final asked?)
+          ManagementRoomQuestionCard(asked: asked, onAnswer: actions.answer)
         // The start only repeats the title above.
-        if (message.text.isNotEmpty &&
+        else if (message.text.isNotEmpty &&
             !(event == ManagementAssignmentState.running && worker != null))
           _mine ? _bubble(context) : _words(context),
+        // What a Bot tells a worker is on its way like a message of the user.
+        if (message.target case final target? when !_mine)
+          Padding(
+            padding: const EdgeInsets.only(left: 20, top: 2),
+            child: Text(
+              [
+                managementText(context, 'To: {name}', {'name': target.name}),
+                if (delivery != null) managementText(context, delivery),
+              ].join(' · '),
+              style: muted,
+            ),
+          ),
         if (message.problem case final problem?)
           Padding(
             padding: const EdgeInsets.only(top: 2),

@@ -81,10 +81,8 @@ impl NativeManagementPanel {
 
     /// `picker` leads back to the list, which is not beside the room.
     pub(super) fn room_view(&self, picker: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let (body, composer) = match &self.rooms.lead_form {
-            Some(form) => (self.lead_form_view(form, cx), None),
-            None => (self.room_messages(cx), self.room_composer(cx)),
-        };
+        // The settings of the lead show their errors themselves.
+        let error = self.rooms.error.filter(|_| self.rooms.lead_form.is_none());
         div()
             .flex_1()
             .min_w_0()
@@ -92,8 +90,8 @@ impl NativeManagementPanel {
             .flex()
             .flex_col()
             .child(self.room_header(picker, cx))
-            .child(body)
-            .children(self.rooms.error.map(|error| {
+            .child(self.room_messages(cx))
+            .children(error.map(|error| {
                 div()
                     .px_3()
                     .py_1()
@@ -101,7 +99,7 @@ impl NativeManagementPanel {
                     .text_color(rgb(AGENT_BLOCKED))
                     .child(self.t(error))
             }))
-            .children(composer)
+            .children(self.room_composer(cx))
             .into_any_element()
     }
 
@@ -356,7 +354,10 @@ impl NativeManagementPanel {
         }
         // The start only repeats the title above.
         let started = message.event == Some(AssignmentState::Running) && worker.is_some();
-        if !message.text.is_empty() && !started {
+        // The words of the question are in its card.
+        if let Some(asked) = &message.question {
+            entry = entry.child(self.room_question(message, asked, cx));
+        } else if !message.text.is_empty() && !started {
             entry = entry.child(self.room_words(message, cx));
         }
         if let Some(problem) = &message.problem {
@@ -365,6 +366,13 @@ impl NativeManagementPanel {
                     .when(!mine, |line| line.pl(px(20.)))
                     .child(self.t(problem)),
             );
+        }
+        // What a Bot tells a worker is on its way like a message of the user.
+        if let (false, Some(target)) = (mine, &message.target) {
+            let to = self.tf("To: {name}", &[("name", &target.name)]);
+            let state = message.delivery_label().map(|label| self.t(label));
+            let line = std::iter::once(to).chain(state).collect::<Vec<_>>();
+            entry = entry.child(muted().pl(px(20.)).child(line.join(" · ")));
         }
         let mut foot = div()
             .flex()
@@ -594,8 +602,7 @@ impl NativeManagementPanel {
 
     fn room_composer(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let draft = self.room_draft()?.clone();
-        let note = self.writes_note();
-        let lead = self.room_lead().filter(|_| !note);
+        let lead = self.room_lead();
         let target = self
             .rooms
             .target
@@ -699,18 +706,6 @@ impl NativeManagementPanel {
                             .text_color(rgb(tint))
                             .child(to),
                     )
-                    .when(self.offers_note(), |row| {
-                        let label = self.t("Only a Note");
-                        row.child(
-                            action("management-room-note", label, !self.rooms.busy)
-                                .xsmall()
-                                .selected(note)
-                                .on_click(cx.listener(|panel, _, _, cx| {
-                                    panel.rooms.note = !panel.rooms.note;
-                                    cx.notify();
-                                })),
-                        )
-                    })
                     .children(self.start_worktree_choice(cx))
                     .children(self.project_choice(cx))
                     .children(self.lead_pill(cx))

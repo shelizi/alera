@@ -1,7 +1,10 @@
 //! The group chat, as the Host reports it. A project only filters it.
 use crate::management_bot_work::{Assignment, AssignmentState};
 use serde_json::{json, Value};
-use std::{collections::HashMap, ops::Range};
+use std::{
+    collections::{BTreeSet, HashMap},
+    ops::Range,
+};
 
 /// What the chat holds about one project.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,8 +130,49 @@ pub struct RoomMessage {
     pub delivery: Option<String>,
     pub problem: Option<String>,
     pub created_at: Option<String>,
+    /// The choices it offers. The text says the same.
+    pub question: Option<RoomQuestions>,
     /// Who wrote the message it answers, and how that begins.
     pub quote: Option<(String, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RoomQuestion {
+    pub question: String,
+    pub multiple: bool,
+    /// Label and description.
+    pub options: Vec<(String, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RoomQuestions {
+    pub items: Vec<RoomQuestion>,
+    /// The chosen positions of each question.
+    pub answers: Option<Vec<BTreeSet<usize>>>,
+    pub open: bool,
+}
+
+impl RoomQuestions {
+    fn read(value: &Value) -> Option<Self> {
+        let items = value["items"].as_array()?.iter().map(|item| {
+            let options = item["options"].as_array()?.iter().map(|option| {
+                Some((
+                    known(option, "label")?,
+                    known(option, "description").unwrap_or_default(),
+                ))
+            });
+            Some(RoomQuestion {
+                question: known(item, "question")?,
+                multiple: item["multiple"] == true,
+                options: options.collect::<Option<_>>()?,
+            })
+        });
+        Some(Self {
+            items: items.collect::<Option<_>>()?,
+            answers: serde_json::from_value(value["answers"].clone()).ok()?,
+            open: value["open"] == true,
+        })
+    }
 }
 
 fn known(value: &Value, key: &str) -> Option<String> {
@@ -165,6 +209,7 @@ impl RoomMessage {
             delivery: known(value, "delivery"),
             problem: known(value, "problem"),
             created_at: known(value, "createdAt"),
+            question: RoomQuestions::read(&value["question"]),
             quote: known(&value["quote"], "text").map(|text| {
                 (
                     known(&value["quote"], "authorName").unwrap_or_default(),
@@ -408,8 +453,6 @@ pub struct RoomDraft {
     pub target: Option<RoomTarget>,
     /// The target is an Agent profile that starts in this worktree.
     pub start_in: Option<String>,
-    /// Only written down, so not even the lead is asked.
-    pub note: bool,
 }
 
 impl RoomDraft {
@@ -445,9 +488,6 @@ impl RoomDraft {
         if let Some(target) = &self.target {
             let kind = if target.bot { "bot" } else { "assignment" };
             request["target"] = json!({"kind":kind,"id":target.id});
-        }
-        if self.note {
-            request["note"] = json!(true);
         }
         request
     }

@@ -1,0 +1,298 @@
+//! What a Bot can see of all Agents, whoever started them, and how it follows
+//! one of them. A followed Agent is an assignment from then on, so the Bot is
+//! told when it finishes, asks or stops.
+use super::management_action_requests::action_error;
+use super::room_requests::{can_be_told, stored};
+use super::ServerActor;
+use crate::terminal_host::host_error::{HostError, HostResult};
+use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
+use alera_core::agent_descriptor::agent_descriptor;
+use alera_core::runtime::{
+    BotAssignment, FollowedTerminal, NewBotAssignment, Workspace, FOLLOWED_AGENT,
+};
+use chrono::{DateTime, Utc};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+
+const MAX_PREVIEW_CHARS: usize = 300;
+
+fn preview(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    line.chars().take(MAX_PREVIEW_CHARS).collect()
+}
+
+/// What needs the user comes first, then what finished, then what goes on.
+fn rank(state: &str) -> u8 {
+    match state {
+        "waiting" | "blocked" => 0,
+        "done" => 1,
+        _ => 2,
+    }
+}
+
+impl ServerActor {
+    pub(super) async fn list_all_agents(
+        &self,
+        generation: &str,
+        project: Option<&str>,
+        limit: usize,
+    ) -> HostResult<Value> {
+        let chat = self
+            .management_agent
+            .mcp_session_owner(generation)
+            .map_err(action_error)?;
+        let bot = self.bot_of_chat(chat.as_deref()).await?;
+        let store = &self.runtime_store;
+        let workspaces: HashMap<String, Workspace> = store
+            .list_all_workspaces()
+            .await
+            .map_err(stored)?
+            .into_iter()
+            .map(|workspace| (workspace.id.clone(), workspace))
+            .collect();
+        let projects: HashMap<String, String> = store
+            .list_projects()
+            .await
+            .map_err(stored)?
+            .into_iter()
+            .map(|project| (project.id, project.name))
+            .collect();
+        let work = store.open_bot_assignments().await.map_err(stored)?;
+        let mut titles: HashMap<String, String> = HashMap::new();
+        for workspace in self
+            .sessions
+            .iter()
+            .filter(|(handle, _)| self.agent_presence.get(handle).is_some())
+            .map(|(_, session)| session.workspace_id.clone())
+            .collect::<HashSet<_>>()
+        {
+            let tabs = store.list_workspace_tabs(&workspace).await;
+            titles.extend(
+                tabs.map_err(stored)?
+                    .into_iter()
+                    .map(|tab| (tab.id, tab.title)),
+            );
+        }
+        let place = |workspace: &str| {
+            let workspace = workspaces.get(workspace)?;
+            project
+                .is_none_or(|project| project == workspace.project_id)
+                .then(|| {
+                    json!({"projectId":workspace.project_id,
+                    "projectName":projects.get(&workspace.project_id),
+                    "workspaceId":workspace.id,"workspaceName":workspace.name})
+                })
+        };
+        let mut found: Vec<(u8, DateTime<Utc>, Value)> = Vec::new();
+        let mut live = HashSet::new();
+        for (handle, session) in &self.sessions {
+            let Some(presence) = self.agent_presence.get(handle) else {
+                continue;
+            };
+            let Some(mut item) = place(&session.workspace_id) else {
+                continue;
+            };
+            live.insert(session.tab_id.clone());
+            let state = presence.state.as_str();
+            item["tabId"] = json!(session.tab_id);
+            item["handle"] = json!(handle);
+            item["title"] = json!(titles.get(&session.tab_id));
+            item["agent"] = json!(presence.agent_type);
+            item["state"] = json!(state);
+            item["interrupted"] = json!(presence.interrupted == Some(true));
+            item["since"] = json!(presence.state_started_at);
+            item["running"] = json!(session.running());
+            item["prompt"] = json!(preview(&presence.prompt));
+            item["lastAnswer"] = json!(presence.last_assistant_message.as_deref().map(preview));
+            // The work of another Bot is only marked as taken.
+            if let Some(work) = work.iter().find(|work| {
+                work.session_id.as_deref() == Some(handle)
+                    && work.session_instance == Some(session.instance_id())
+            }) {
+                if Some(&work.bot_id) == bot.as_ref() {
+                    item["assignmentId"] = json!(work.id);
+                } else {
+                    item["assignedElsewhere"] = json!(true);
+                }
+            }
+            found.push((rank(state), presence.state_started_at, item));
+        }
+        for turn in store.agent_activity().await.map_err(stored)? {
+            let Some(mut item) = place(&turn.workspace_id).filter(|_| !live.contains(&turn.tab_id))
+            else {
+                continue;
+            };
+            let at = DateTime::from_timestamp_micros(turn.finished_at).unwrap_or_default();
+            item["tabId"] = json!(turn.tab_id);
+            item["title"] = json!(turn.title);
+            item["agent"] = json!(turn.agent_type);
+            item["state"] = json!("done");
+            item["interrupted"] = json!(turn.interrupted);
+            item["since"] = json!(at);
+            item["running"] = json!(false);
+            item["lastAnswer"] = json!(turn.preview);
+            found.push((rank("done"), at, item));
+        }
+        found.sort_by_key(|(rank, at, _)| (*rank, std::cmp::Reverse(*at)));
+        let total = found.len();
+        let items: Vec<_> = found
+            .into_iter()
+            .take(limit)
+            .map(|(_, _, item)| item)
+            .collect();
+        Ok(json!({"kind":"agents","items":items,"total":total,"untrustedText":true}))
+    }
+
+    pub(super) async fn follow_agent(
+        &self,
+        generation: &str,
+        workspace_id: &str,
+        tab_id: &str,
+        handle: &str,
+        title: Option<String>,
+    ) -> HostResult<Value> {
+        let bot = self.calling_bot(generation).await?;
+        let chat = self
+            .management_agent
+            .mcp_session_owner(generation)
+            .map_err(action_error)?
+            .ok_or_else(|| HostError::state("Only a chat of a Bot can follow an Agent."))?;
+        let workspace = self.management_workspace_target(workspace_id).await?;
+        let session = self
+            .sessions
+            .get(handle)
+            .filter(|session| {
+                session.running()
+                    && session.workspace_id == workspace_id
+                    && session.tab_id == tab_id
+            })
+            .ok_or_else(|| HostError::state("This Terminal is not running there."))?;
+        let presence = self.agent_presence.get(handle).ok_or_else(|| {
+            HostError::state("This Terminal has not reported an Agent, so it cannot be followed.")
+        })?;
+        if !self.reports_automatically(&presence.agent_type).await {
+            return Err(HostError::state(
+                "Status Hooks are off for this Agent, so it cannot be followed. Read its Terminal instead.",
+            ));
+        }
+        let waits = matches!(
+            presence.state,
+            AgentPresenceState::Waiting | AgentPresenceState::Blocked
+        );
+        let name = agent_descriptor(&presence.agent_type)
+            .map_or(presence.agent_type.as_str(), |agent| agent.display_name)
+            .to_owned();
+        let task = Some(presence.prompt.trim())
+            .filter(|prompt| !prompt.is_empty())
+            .map_or_else(|| format!("Work of {name}"), preview);
+        let item = self
+            .runtime_store
+            .follow_agent(
+                NewBotAssignment {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    bot_id: bot.clone(),
+                    chat_id: chat,
+                    title,
+                    task,
+                    project_id: workspace.project_id,
+                    workspace_id: workspace.workspace_id,
+                    workspace_instance_id: workspace.instance_id,
+                    workspace_name: workspace.name,
+                    profile_id: FOLLOWED_AGENT.into(),
+                    profile_name: name,
+                    agent_type: presence.agent_type.clone(),
+                },
+                FollowedTerminal {
+                    tab_id: tab_id.to_owned(),
+                    session_id: handle.to_owned(),
+                    session_instance: session.instance_id(),
+                    finished: (presence.state == AgentPresenceState::Done)
+                        .then(|| presence.last_assistant_message.clone()),
+                },
+                Utc::now(),
+            )
+            .await
+            .map_err(stored)?;
+        if waits {
+            self.expect_bot_worker(&item.id, Utc::now())
+                .await
+                .map_err(stored)?;
+        }
+        self.notice_bot_work(&bot);
+        self.notice_room(None);
+        Ok(
+            json!({"kind":"agentFollowed","assignmentId":item.id,"state":item.state,
+            "note":"Alera sends you a message when this Agent finishes a turn, needs an answer or fails. The user keeps using its Terminal."}),
+        )
+    }
+
+    pub(super) async fn unfollow_agent(&self, generation: &str, id: &str) -> HostResult<Value> {
+        let bot = self.calling_bot(generation).await?;
+        if !self
+            .runtime_store
+            .unfollow_agent(&bot, id)
+            .await
+            .map_err(stored)?
+        {
+            return Err(HostError::state("This Bot does not follow such an Agent."));
+        }
+        self.notice_bot_work(&bot);
+        self.notice_room(None);
+        Ok(json!({"kind":"agentUnfollowed","assignmentId":id}))
+    }
+
+    /// Waits until the Agent is idle, and is shown in the group chat.
+    pub(super) async fn message_worker(
+        &self,
+        generation: &str,
+        id: &str,
+        text: &str,
+    ) -> HostResult<Value> {
+        let item = self.own_assignment(generation, id).await?;
+        let store = &self.runtime_store;
+        let preferences = store.management_preferences().await.map_err(stored)?;
+        if !preferences.preferences.mcp_auto_approve {
+            return Err(HostError::state(
+                "The user reviews every action. Use alera.propose_agent_message when the Agent is idle.",
+            ));
+        }
+        let state = store
+            .bot_dispatch_state(&item.bot_id)
+            .await
+            .map_err(stored)?;
+        if state.paused_reason.is_some() {
+            return Err(HostError::state(
+                "This Bot is paused. Only the user can resume it.",
+            ));
+        }
+        if !self.can_reach(&item) {
+            return Err(HostError::state("This worker is no longer there."));
+        }
+        let bots = self.bots().await?;
+        let name = bots
+            .bot(&item.bot_id)
+            .map_or_else(String::new, |bot| bot.name.clone());
+        let message = store
+            .post_bot_instruction(&name, &item, text, Utc::now())
+            .await
+            .map_err(stored)?;
+        self.notice_room(message.project_id.as_deref());
+        self.look_at_rooms();
+        Ok(
+            json!({"kind":"messageQueued","assignmentId":id,"messageId":message.id,
+            "note":"It is sent as soon as the Agent is idle. Alera sends you a message when the Agent has answered, so end your turn."}),
+        )
+    }
+
+    /// Whether the Terminal the assignment names is still the same process.
+    pub(super) fn can_reach(&self, item: &BotAssignment) -> bool {
+        let live = item
+            .session_id
+            .as_deref()
+            .and_then(|id| self.sessions.get(id));
+        can_be_told(item)
+            && live.is_some_and(|live| {
+                live.running() && Some(live.instance_id()) == item.session_instance
+            })
+    }
+}

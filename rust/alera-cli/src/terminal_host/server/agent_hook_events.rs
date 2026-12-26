@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use crate::agent_status::{
-    hook_event_closes_session, hook_event_resets_session, normalize_hook_event,
+    asked_questions, hook_event_closes_session, hook_event_resets_session, normalize_hook_event,
     resolve_agent_status_identity, AgentHookEvent, AGENT_STATUS_IDENTITY_STALE_THRESHOLD,
 };
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
@@ -225,6 +225,7 @@ impl ServerActor {
                     interrupted: normalized.interrupted == Some(true),
                     was_busy,
                     report: fresh_report.clone(),
+                    questions: asked_questions(&event),
                 },
                 now,
             )
