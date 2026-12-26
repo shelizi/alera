@@ -148,7 +148,8 @@ async fn the_question_of_a_worker_is_answered_in_its_terminal() {
     let mut typed = session.capture_test_input();
     let chosen = choose(&mut fixture, &asked[0], json!([[1]])).await.unwrap();
     assert_eq!(state(&fixture, &chosen).await, Some(RoomDelivery::Sending));
-    assert_eq!(typed().unwrap().0, b"\x03");
+    // Ctrl+C does not close a question of Claude Code.
+    assert_eq!(typed().unwrap().0, b"\x1b");
     let message = chosen["id"].as_str().unwrap();
     fixture.actor.handle_room_worker_interrupted(message).await;
     let (text, _) = typed().unwrap();

@@ -6,6 +6,7 @@ use super::room_requests::{check_text, stored};
 use super::{ServerActor, ServerCommand};
 use crate::management_actions::{Outcome, WorkerTarget};
 use crate::terminal_host::host_error::{HostError, HostResult};
+use crate::terminal_host::orchestration::agent_presence::{AgentPresence, AgentPresenceState};
 use crate::terminal_host::orchestration::agent_prompt_injection::{
     build_agent_prompt_paste_bytes, AGENT_PROMPT_SUBMIT,
 };
@@ -24,6 +25,9 @@ use std::time::Duration;
 
 /// An Agent needs a moment after its interrupt before it takes text again.
 pub(super) const AFTER_INTERRUPT: Duration = Duration::from_millis(1500);
+/// Claude Code ignores Ctrl+C while its question is on screen, and
+/// text typed there becomes the answer to its first question.
+const CLOSE_PROMPT: &[u8] = b"\x1b";
 const GONE: &str = "The worker is no longer there.";
 const NO_REPORTS: &str = "Status Hooks are off for this Agent, so its reports do not appear here.";
 
@@ -35,6 +39,20 @@ pub(super) struct Start {
     workspace_id: String,
     profile_id: String,
     text: String,
+}
+
+/// What makes a busy Agent take a new message.
+pub(super) fn stop_key(seen: &AgentPresence) -> Option<&'static [u8]> {
+    let agent = agent_descriptor(&seen.agent_type)?;
+    let asks = matches!(
+        seen.state,
+        AgentPresenceState::Waiting | AgentPresenceState::Blocked
+    );
+    Some(if asks && agent.id == "claude" {
+        CLOSE_PROMPT
+    } else {
+        agent.interrupt_bytes
+    })
 }
 
 impl ServerActor {
@@ -195,10 +213,10 @@ impl ServerActor {
             .agent_presence
             .get(&session)
             .filter(|seen| !seen.state.accepts_injection())
-            .and_then(|seen| agent_descriptor(&seen.agent_type));
-        if let Some(agent) = busy {
+            .and_then(stop_key);
+        if let Some(key) = busy {
             self.agent_presence.invalidate_management_input(&session);
-            if let Err(error) = self.queue_orchestration_control(&session, agent.interrupt_bytes) {
+            if let Err(error) = self.queue_orchestration_control(&session, key) {
                 store
                     .move_room_message(id, Sending, Queued, None)
                     .await

@@ -1,9 +1,9 @@
 //! What Bots and the desktop apps can see and decide about workers.
 use super::bot_wake_queue::{today, MAX_WAKES};
 use super::management_action_requests::action_error;
+use super::room_worker_start::stop_key;
 use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
-use alera_core::agent_descriptor::agent_descriptor;
 use alera_core::runtime::{
     BotAssignment, BotAssignmentAccepter, BotAssignmentEvent, BotAssignmentState,
     MAX_ACTIVE_BOT_ASSIGNMENTS,
@@ -86,7 +86,11 @@ impl ServerActor {
     }
 
     /// Never tells a Bot that the assignment of another one exists.
-    pub(super) async fn own_assignment(&self, generation: &str, id: &str) -> HostResult<BotAssignment> {
+    pub(super) async fn own_assignment(
+        &self,
+        generation: &str,
+        id: &str,
+    ) -> HostResult<BotAssignment> {
         let bot = self.calling_bot(generation).await?;
         self.runtime_store
             .bot_assignment(id)
@@ -246,10 +250,10 @@ impl ServerActor {
                 .agent_presence
                 .get(session)
                 .filter(|seen| !seen.state.accepts_injection())
-                .and_then(|seen| agent_descriptor(&seen.agent_type));
-            if let Some(agent) = busy.filter(|_| same) {
+                .and_then(stop_key);
+            if let Some(key) = busy.filter(|_| same) {
                 self.agent_presence.invalidate_management_input(session);
-                self.queue_orchestration_control(session, agent.interrupt_bytes)?;
+                self.queue_orchestration_control(session, key)?;
             }
         }
         let (item, _) = self

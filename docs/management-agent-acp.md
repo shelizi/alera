@@ -46,7 +46,7 @@ The Host alone decides when a Bot is told. It collects the updates of a Bot into
 
 `alera.ask_user` posts one to four questions with two to ten options in the group chat. The message text holds the same question and options, so an older app shows all of it. `roomQuestions` keeps the options and the answer, and `roomMessages` adds `question` (`items`, `answers`, `open`) to the message. `answerRoomQuestion` stores the chosen positions once, together with the reply that starts the next turn of the Bot. A reply in words closes the question too.
 
-When a worker shows a question in its Terminal, its status Hook carries the options and the Host posts them the same way. An answer uses the path of **Send Now**: it interrupts the Agent and types the choice as a message, because no Agent accepts an answer to its Terminal menu from outside. The question closes as soon as the worker goes on. A question that is secret, has no options or does not fit is not posted as choices; the worker is then only reported as waiting.
+When a worker shows a question in its Terminal, its status Hook carries the options and the Host posts them the same way. An answer uses the path of **Send Now**: it interrupts the Agent and types the choice as a message, because no Agent accepts an answer to its Terminal menu from outside. Claude Code ignores Ctrl+C while its question is on screen (checked with 2.1.358), so a waiting Claude Code gets Esc instead. The question closes as soon as the worker goes on. A question that is secret, has no options or does not fit is not posted as choices; the worker is then only reported as waiting.
 
 `tool/debug/test_bot_dispatch_live.py` checks the whole path with the installed Claude and Codex and uses their quota. Its header lists what it needs.
 
