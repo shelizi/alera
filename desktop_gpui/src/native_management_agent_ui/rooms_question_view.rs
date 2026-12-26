@@ -1,0 +1,173 @@
+//! A question with choices in the group chat.
+use super::*;
+use alera_gpui_desktop::management_rooms::{RoomMessage, RoomQuestions};
+use std::collections::BTreeSet;
+
+const NOT_ANSWERED: &str = "The answer could not be sent. The question may be closed.";
+
+impl NativeManagementPanel {
+    /// What is marked: the answer, or what is chosen so far.
+    fn room_choices(&self, message: &str, asked: &RoomQuestions) -> Vec<BTreeSet<usize>> {
+        let sent = asked.answers.as_ref();
+        sent.or_else(|| self.rooms.choices.get(message).filter(|_| asked.open))
+            .cloned()
+            .unwrap_or_else(|| vec![BTreeSet::new(); asked.items.len()])
+    }
+
+    pub(super) fn choose_in_room(
+        &mut self,
+        message: &str,
+        question: usize,
+        option: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let asked = self.rooms.page.message(message);
+        let Some(asked) = asked.and_then(|message| message.question.as_ref()) else {
+            return;
+        };
+        let mut chosen = self.room_choices(message, asked);
+        let (Some(item), Some(marked)) = (asked.items.get(question), chosen.get_mut(question))
+        else {
+            return;
+        };
+        if !asked.open || self.rooms.busy {
+            return;
+        }
+        if item.multiple {
+            if !marked.remove(&option) {
+                marked.insert(option);
+            }
+        } else {
+            *marked = BTreeSet::from([option]);
+        }
+        self.rooms.choices.insert(message.to_owned(), chosen);
+        cx.notify();
+    }
+
+    pub(super) fn send_room_choices(&mut self, message: &str, cx: &mut Context<Self>) {
+        let Some(chosen) = self.rooms.choices.get(message).cloned() else {
+            return;
+        };
+        if chosen.iter().any(BTreeSet::is_empty) {
+            return;
+        }
+        let id = message.to_owned();
+        self.change_room(
+            "answerRoomQuestion",
+            json!({"messageId":uuid::Uuid::new_v4().to_string(),"questionId":id,"choices":chosen}),
+            NOT_ANSWERED,
+            move |panel, sent, _| {
+                if sent.is_some() {
+                    panel.rooms.choices.remove(&id);
+                    panel.rooms.rows.set_follow_mode(gpui::FollowMode::Tail);
+                }
+            },
+            cx,
+        );
+    }
+
+    pub(super) fn room_question(
+        &self,
+        message: &RoomMessage,
+        asked: &RoomQuestions,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let chosen = self.room_choices(&message.id, asked);
+        let muted = || div().text_xs().text_color(rgb(MUTED));
+        let mut card = div()
+            .ml(px(20.))
+            .max_w(px(560.))
+            .p_3()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .rounded(px(10.))
+            .border_1()
+            .border_color(rgb(BORDER));
+        for (at, item) in asked.items.iter().enumerate() {
+            card = card.child(div().child(item.question.clone()));
+            if asked.open {
+                card = card.child(muted().child(self.t(if item.multiple {
+                    "Choose one or more"
+                } else {
+                    "Choose one"
+                })));
+            }
+            for (option, (label, description)) in item.options.iter().enumerate() {
+                let marked = chosen
+                    .get(at)
+                    .is_some_and(|marked| marked.contains(&option));
+                // A dot for one choice and a tick for several, as in a form.
+                let mark = div()
+                    .flex_shrink_0()
+                    .mt(px(3.))
+                    .size(px(14.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .border_1()
+                    .border_color(rgb(if marked { TEXT } else { BORDER_ACTIVE }))
+                    .map(|mark| {
+                        if item.multiple {
+                            mark.rounded(px(3.))
+                                .when(marked, |mark| mark.child(icon(UiIcon::Check, 10., TEXT)))
+                        } else {
+                            mark.rounded_full().when(marked, |mark| {
+                                mark.child(div().size(px(6.)).rounded_full().bg(rgb(TEXT)))
+                            })
+                        }
+                    });
+                let id = message.id.clone();
+                card = card.child(
+                    div()
+                        .id(gpui::SharedString::from(format!(
+                            "room-choice-{id}-{at}-{option}"
+                        )))
+                        .flex()
+                        .items_start()
+                        .gap_2()
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .when(marked, |row| row.bg(rgb(ELEVATED)))
+                        .child(mark)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(div().child(label.clone()))
+                                .when(!description.is_empty(), |text| {
+                                    text.child(muted().child(description.clone()))
+                                }),
+                        )
+                        .when(asked.open, |row| {
+                            row.cursor_pointer()
+                                .hover(|style| style.bg(rgb(ELEVATED)))
+                                .on_click(cx.listener(move |panel, _, _, cx| {
+                                    panel.choose_in_room(&id, at, option, cx)
+                                }))
+                        }),
+                );
+            }
+        }
+        if asked.open {
+            let ready = !self.rooms.busy && chosen.iter().all(|marked| !marked.is_empty());
+            let id = message.id.clone();
+            card = card.child(
+                div().flex().child(
+                    localized_action(
+                        self.locale,
+                        gpui::SharedString::from(format!("room-answer-{id}")),
+                        "Send Answer",
+                        ready,
+                    )
+                    .xsmall()
+                    .on_click(cx.listener(move |panel, _, _, cx| panel.send_room_choices(&id, cx))),
+                ),
+            );
+        } else if asked.answers.is_none() {
+            card = card.child(muted().child(self.t("This question is closed.")));
+        }
+        card.into_any_element()
+    }
+}

@@ -41,6 +41,18 @@ pub(super) fn sample_page(state: &str) -> RoomPage {
     .unwrap()
 }
 
+fn question_page(answers: Value) -> RoomPage {
+    let item = |multiple: bool| {
+        json!({"question":"Which database fits this project, and why does it?","multiple":multiple,
+            "options":[{"label":"SQLite","description":"One file"},{"label":"Postgres"}]})
+    };
+    RoomPage::read(&json!({"hasMore":false,"assignments":[],"messages":[{"sequence":9,
+        "id":"ask","projectId":"","author":"bot","authorId":BOT,"authorName":"Scout",
+        "text":"Which database?","question":{"items":[item(false),item(true)],
+        "open":answers.is_null(),"answers":answers}}]}))
+    .unwrap()
+}
+
 /// What the Host says about the lead now.
 fn state(lead: Value) -> Option<RoomState> {
     RoomState::read(&json!({"room":{"workers":[],"unread":4,"lead":lead}}))
@@ -348,11 +360,34 @@ fn check_step(
         }),
         18 => page_view.update(cx, |panel, cx| {
             check(panel.rooms.error.is_some(), "the failure is not shown");
+            panel.show_page(question_page(json!(null)));
+            panel.send_room_choices("ask", cx);
+            check(!panel.rooms.busy, "an empty answer was sent");
+            for option in [0, 1] {
+                panel.choose_in_room("ask", 0, option, cx);
+                panel.choose_in_room("ask", 1, option, cx);
+            }
+            panel.choose_in_room("ask", 1, 0, cx);
+            let chosen: Vec<Vec<usize>> = panel.rooms.choices["ask"]
+                .iter()
+                .map(|marked| marked.iter().copied().collect())
+                .collect();
+            check(chosen == [vec![1], vec![1]], "the choices are wrong");
+            panel.send_room_choices("ask", cx);
+            check(panel.rooms.busy, "the answer was not sent");
+        }),
+        19 => page_view.update(cx, |panel, cx| {
+            check(panel.rooms.error.is_some(), "the unsent answer is not shown");
+            check(panel.rooms.choices.contains_key("ask"), "the choices are lost");
+            panel.show_page(question_page(json!([[0], [0, 1]])));
+            panel.choose_in_room("ask", 0, 1, cx);
+            let asked = panel.rooms.page.messages[0].question.clone().unwrap();
+            check(!asked.open && asked.answers.is_some(), "the answer is not shown");
             panel.center = false;
             panel.open_room(None, cx);
             check(!panel.in_room(), "no way back to the chat");
         }),
-        _ => return lead_step(step - 19, page_view, window, cx),
+        _ => return lead_step(step - 20, page_view, window, cx),
     }
     window.draw(cx).clear(cx);
     failures
@@ -363,7 +398,7 @@ fn check_step(
 fn native_room_chat_hidden_window() {
     run_steps(
         "rooms",
-        19 + LEAD_STEPS,
+        20 + LEAD_STEPS,
         view("ready"),
         transcript(),
         check_step,

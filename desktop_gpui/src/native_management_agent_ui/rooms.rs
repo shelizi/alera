@@ -12,6 +12,7 @@ use alera_gpui_desktop::{
         changed_rows, read_rooms, Room, RoomDraft, RoomPage, RoomState, RoomTarget,
     },
 };
+use std::collections::BTreeSet;
 
 const SHOWN_INTERVAL: Duration = Duration::from_millis(1200);
 const LIST_INTERVAL: Duration = Duration::from_secs(4);
@@ -45,6 +46,8 @@ pub(super) struct NativeRooms {
     /// Shown in place of the messages.
     pub lead_form: Option<LeadForm>,
     pub lead_menu: Option<LeadMenu>,
+    /// What is chosen in the open questions, by message.
+    pub choices: HashMap<String, Vec<BTreeSet<usize>>>,
     pub lead_options: LeadOptions,
     /// None until the Host has answered.
     pub lead_agents: Option<Vec<String>>,
@@ -81,6 +84,7 @@ impl Default for NativeRooms {
             reply: None,
             lead_form: None,
             lead_menu: None,
+            choices: HashMap::new(),
             lead_options: LeadOptions::default(),
             lead_agents: None,
             error: None,

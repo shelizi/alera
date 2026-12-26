@@ -354,7 +354,10 @@ impl NativeManagementPanel {
         }
         // The start only repeats the title above.
         let started = message.event == Some(AssignmentState::Running) && worker.is_some();
-        if !message.text.is_empty() && !started {
+        // The words of the question are in its card.
+        if let Some(asked) = &message.question {
+            entry = entry.child(self.room_question(message, asked, cx));
+        } else if !message.text.is_empty() && !started {
             entry = entry.child(self.room_words(message, cx));
         }
         if let Some(problem) = &message.problem {
@@ -363,6 +366,13 @@ impl NativeManagementPanel {
                     .when(!mine, |line| line.pl(px(20.)))
                     .child(self.t(problem)),
             );
+        }
+        // What a Bot tells a worker is on its way like a message of the user.
+        if let (false, Some(target)) = (mine, &message.target) {
+            let to = self.tf("To: {name}", &[("name", &target.name)]);
+            let state = message.delivery_label().map(|label| self.t(label));
+            let line = std::iter::once(to).chain(state).collect::<Vec<_>>();
+            entry = entry.child(muted().pl(px(20.)).child(line.join(" · ")));
         }
         let mut foot = div()
             .flex()
