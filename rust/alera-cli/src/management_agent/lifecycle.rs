@@ -161,18 +161,19 @@ pub(super) async fn remember_choice(persistence: &SessionPersistence, id: &str, 
         return;
     };
     let (id, value) = (id.to_owned(), value.to_owned());
-    let saved = tokio::task::spawn_blocking(move || -> std::io::Result<()> {
-        let mut choices = read_choices(&path);
-        choices.insert(id, value);
-        if let Some(parent) = path.parent() {
-            alera_core::runtime::prepare_private_runtime_directory(parent)?;
-        }
-        std::fs::write(&path, serde_json::to_vec(&choices)?)
-    })
-    .await;
+    let saved = tokio::task::spawn_blocking(move || save_choice(&path, &id, &value)).await;
     if !matches!(saved, Ok(Ok(()))) {
         tracing::warn!("management session choice was not saved");
     }
+}
+
+pub(super) fn save_choice(path: &Path, id: &str, value: &str) -> std::io::Result<()> {
+    let mut choices = read_choices(path);
+    choices.insert(id.to_owned(), value.to_owned());
+    if let Some(parent) = path.parent() {
+        alera_core::runtime::prepare_private_runtime_directory(parent)?;
+    }
+    std::fs::write(path, serde_json::to_vec(&choices)?)
 }
 
 /// Adapters may forget a model on load. An advertised value is reapplied; a
@@ -188,7 +189,15 @@ pub(super) async fn restore_choices<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>
         .await
         .unwrap_or_default();
     let mut updates = Vec::new();
-    for (id, value) in choices {
+    // Another model may offer other choices, so it comes first.
+    let models = session.config_options().iter();
+    let models: Vec<_> = models
+        .filter(|option| known_options::is_model(option))
+        .map(|option| option.id.clone())
+        .collect();
+    let (first, rest): (Vec<_>, Vec<_>) =
+        choices.into_iter().partition(|(id, _)| models.contains(id));
+    for (id, value) in first.into_iter().chain(rest) {
         let differs = session
             .config_options()
             .iter()

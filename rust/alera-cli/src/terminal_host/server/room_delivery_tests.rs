@@ -10,7 +10,7 @@ fn id() -> String {
 }
 
 /// A Bot whose room chat is free for its next message.
-async fn room() -> Fixture {
+pub(super) async fn room() -> Fixture {
     let mut fixture = Fixture::new(true).await;
     fixture.actor.rooms.enabled = true;
     let chat = fixture.chat.clone();
@@ -31,7 +31,7 @@ async fn room() -> Fixture {
     fixture
 }
 
-async fn call(fixture: &mut Fixture, method: &str, payload: Value) -> Result<Value, String> {
+pub(super) async fn call(fixture: &mut Fixture, method: &str, payload: Value) -> Result<Value, String> {
     fixture
         .actor
         .handle_management_agent_request(1, &format!("managementAgent.{method}"), &payload)
@@ -39,7 +39,7 @@ async fn call(fixture: &mut Fixture, method: &str, payload: Value) -> Result<Val
         .map_err(|error| error.to_string())
 }
 
-async fn post(fixture: &mut Fixture, text: &str, more: Value) -> Result<Value, String> {
+pub(super) async fn post(fixture: &mut Fixture, text: &str, more: Value) -> Result<Value, String> {
     let mut payload = json!({"messageId":id(),"projectId":"project","text":text});
     for (key, value) in more.as_object().unwrap() {
         payload[key] = value.clone();
@@ -55,14 +55,14 @@ async fn page(fixture: &mut Fixture) -> Value {
         .unwrap()
 }
 
-async fn state(fixture: &Fixture, message: &Value) -> Option<RoomDelivery> {
+pub(super) async fn state(fixture: &Fixture, message: &Value) -> Option<RoomDelivery> {
     let id = message["id"].as_str().unwrap();
     let store = &fixture.actor.runtime_store;
     store.room_message(id).await.unwrap().unwrap().delivery
 }
 
 /// Ends the turn the way a real chat does, with everything saved.
-async fn answer(fixture: &mut Fixture, first: i64, origin: Option<&str>, text: &str) {
+pub(super) async fn answer(fixture: &mut Fixture, first: i64, origin: Option<&str>, text: &str) {
     let mut prompt = json!({"kind":"userPrompt","text":"x\nAssignment: assignment\nTitle: y"});
     if let Some(origin) = origin {
         prompt["origin"] = json!(origin);
@@ -479,85 +479,4 @@ async fn send_now_interrupts_a_busy_worker_and_then_types() {
     assert!(String::from_utf8(text).unwrap().contains("Do this first"));
     assert!(typed().is_none());
     assert_eq!(state(&fixture, &message).await, Some(RoomDelivery::Sending));
-}
-
-#[tokio::test]
-async fn the_lead_stays_the_same_when_its_agent_changes() {
-    let mut fixture = room().await;
-    let rooms = call(&mut fixture, "rooms", json!({})).await.unwrap();
-    assert_eq!(rooms["room"].get("lead"), Some(&Value::Null));
-    let bot = json!({"projectId":"project","botId":fixture.bot});
-    call(&mut fixture, "setRoomLead", bot).await.unwrap();
-    let chat = fixture.chat.clone();
-    let save = |provider: &str, asks: bool| {
-        json!({"name":"Lead","instructions":"Plan first.",
-        "provider":provider,"asksFirst":asks})
-    };
-    let first = post(&mut fixture, "Plan the release", json!({}))
-        .await
-        .unwrap();
-    // It works on an answer, so nothing changes yet.
-    assert!(call(&mut fixture, "saveRoomLead", save("claude", true))
-        .await
-        .is_err());
-    let rooms = call(&mut fixture, "rooms", json!({})).await.unwrap();
-    assert_eq!(rooms["room"]["lead"]["name"], "Scout");
-    answer(&mut fixture, 1, Some("room"), "Three steps.").await;
-    assert_eq!(state(&fixture, &first).await, Some(RoomDelivery::Answered));
-
-    fixture.actor.management_agent = Default::default();
-    let choices = fixture.actor.runtime_dir.join("management-agent-choices");
-    std::fs::create_dir_all(&choices).unwrap();
-    let file = choices.join(format!("management-agent-{chat}.json"));
-    std::fs::write(&file, br#"{"model":"gpt"}"#).unwrap();
-    let lead = call(&mut fixture, "saveRoomLead", save("claude", true))
-        .await
-        .unwrap();
-    assert_eq!(lead["id"], json!(fixture.bot));
-    assert_eq!(lead["chatId"], json!(chat));
-    assert_eq!(
-        (&lead["provider"], &lead["asksFirst"]),
-        (&json!("claude"), &json!(true))
-    );
-    assert_eq!(lead["models"], json!({"codex":"gpt"}));
-    let messages = call(&mut fixture, "roomMessages", json!({})).await.unwrap()["messages"].clone();
-    let last = messages.as_array().unwrap().last().unwrap();
-    assert_eq!(last["text"], "Codex → Claude Code");
-    let home =
-        crate::management_bot_instructions::conversation_folder(&fixture.actor.runtime_dir, &chat);
-    let text = std::fs::read_to_string(home.join("AGENTS.md")).unwrap();
-    assert!(text.contains("Plan first.") && text.contains("Before you start a worker"));
-    let kept = fixture
-        .actor
-        .runtime_dir
-        .join("management-agent-handoffs")
-        .join(&chat);
-    let brief = std::fs::read_to_string(kept).unwrap();
-    assert!(brief.contains("Three steps."), "{brief}");
-
-    // What was chosen before comes back by itself.
-    let lead = call(&mut fixture, "saveRoomLead", save("codex", false))
-        .await
-        .unwrap();
-    assert_eq!(lead["provider"], "codex");
-    assert!(std::fs::read_to_string(&file).unwrap().contains("gpt"));
-    let text = std::fs::read_to_string(home.join("AGENTS.md")).unwrap();
-    assert!(text.contains("without asking first"));
-
-    let note = post(&mut fixture, "Only for me", json!({"note":true}))
-        .await
-        .unwrap();
-    assert_eq!(note["delivery"], Value::Null);
-}
-
-#[tokio::test]
-async fn a_lead_can_be_set_up_without_a_bot() {
-    let mut fixture = room().await;
-    let new = json!({"name":"Lead","instructions":"","provider":"claude","asksFirst":false});
-    let lead = call(&mut fixture, "saveRoomLead", new).await.unwrap();
-    assert_ne!(lead["id"], json!(fixture.bot));
-    assert!(lead["chatId"].is_string());
-    let long =
-        json!({"name":"Lead","instructions":"x".repeat(501),"provider":"claude","asksFirst":false});
-    assert!(call(&mut fixture, "saveRoomLead", long).await.is_err());
 }

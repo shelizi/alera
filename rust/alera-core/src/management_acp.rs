@@ -323,7 +323,7 @@ pub fn cancel(session: &str) -> Result<Value, ProtocolError> {
 
 /// Bounded, display-safe projection of provider-advertised model settings.
 /// Never treat arbitrary session modes (including permission modes) as models.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagementConfigOption {
     pub id: String,
@@ -333,7 +333,7 @@ pub struct ManagementConfigOption {
     pub options: Vec<ManagementConfigChoice>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ManagementConfigChoice {
     pub value: String,
     pub name: String,

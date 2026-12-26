@@ -124,10 +124,12 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         "markRoomRead" => (&["projectId", "sequence"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
         "saveRoomLead" => (
-            &["name", "instructions", "provider", "asksFirst"],
+            &["name", "instructions", "provider", "asksFirst", "model"],
             false,
             false,
         ),
+        "roomLeadOptions" => (&["provider", "load"], false, false),
+        "setRoomLeadOption" => (&["configId", "value"], false, false),
         "agentActivity" => (&[], false, false),
         "markAgentActivityRead" | "markAgentActivityUnread" | "clearAgentActivity" => {
             (&["items"], false, false)

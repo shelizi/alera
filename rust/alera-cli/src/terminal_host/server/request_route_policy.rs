@@ -416,6 +416,8 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.retryRoomMessage"
         | "mobile.management.setRoomLead"
         | "mobile.management.saveRoomLead"
+        | "mobile.management.roomLeadOptions"
+        | "mobile.management.setRoomLeadOption"
         | "mobile.management.createBotSession"
         | "mobile.management.switchAgent"
         | "mobile.management.rewindSession"

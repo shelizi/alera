@@ -29,6 +29,8 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.markRoomRead"
             | "managementAgent.setRoomLead"
             | "managementAgent.saveRoomLead"
+            | "managementAgent.roomLeadOptions"
+            | "managementAgent.setRoomLeadOption"
     )
 }
 
@@ -243,6 +245,10 @@ impl ServerActor {
                 Ok(json!({"saved":true}))
             }
             "managementAgent.saveRoomLead" => self.save_room_lead(parse(payload)?).await,
+            "managementAgent.roomLeadOptions" => self.room_lead_options(parse(payload)?).await,
+            "managementAgent.setRoomLeadOption" => {
+                self.set_room_lead_option(parse(payload)?).await
+            }
             _ => Err(HostError::format("Unknown room request.")),
         }
     }

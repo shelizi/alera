@@ -172,20 +172,38 @@ fn choices_of(current: &Path, provider: ManagementProvider) -> PathBuf {
     current.with_extension(format!("{}.json", name.as_str().unwrap_or_default()))
 }
 
-/// The model last chosen for each Agent of this chat.
+/// What was chosen for an Agent of this chat. The `current` one has its own
+/// file, because its session writes it.
+pub(super) fn choices(
+    folder: &Path,
+    session: &str,
+    provider: ManagementProvider,
+    current: bool,
+) -> BTreeMap<String, String> {
+    let Some(file) = lifecycle::choice_file(folder, session) else {
+        return BTreeMap::new();
+    };
+    let own = choices_of(&file, provider);
+    lifecycle::read_choices(if current { &file } else { &own })
+}
+
+/// The name of the model last chosen for each Agent of this chat.
 pub(crate) fn known_models(
     folder: &Path,
     session: &str,
     current: ManagementProvider,
 ) -> BTreeMap<String, String> {
-    let Some(file) = lifecycle::choice_file(folder, session) else {
-        return BTreeMap::new();
-    };
     let known = ManagementProvider::ALL.into_iter().filter_map(|provider| {
-        let own = choices_of(&file, provider);
-        let path = if provider == current { &file } else { &own };
-        let model = lifecycle::read_choices(path).remove("model")?;
-        Some((json!(provider).as_str()?.to_owned(), model))
+        let chosen = choices(folder, session, provider, provider == current);
+        if chosen.is_empty() {
+            return None;
+        }
+        let options = known_options::read(folder, provider);
+        let model = options.iter().find(|o| known_options::is_model(o));
+        let value = chosen.get(model.map_or("model", |model| &model.id))?;
+        let choice = model.and_then(|model| model.options.iter().find(|c| c.value == *value));
+        let name = choice.map_or_else(|| value.clone(), |choice| choice.name.clone());
+        Some((json!(provider).as_str()?.to_owned(), name))
     });
     known.collect()
 }

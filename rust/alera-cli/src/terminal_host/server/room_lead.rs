@@ -2,7 +2,7 @@
 //! Agent behind it may change, so its instructions, memory and work go on.
 use super::room_requests::stored;
 use super::ServerActor;
-use crate::management_agent::handoff::known_models;
+use crate::management_agent::{handoff::known_models, known_options};
 use crate::management_bot_instructions::{conversation_folder, BotInstructions};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::management_acp::ManagementProvider;
@@ -21,6 +21,8 @@ pub(super) struct SaveLead {
     instructions: String,
     provider: ManagementProvider,
     asks_first: bool,
+    /// A value of the model option this Agent offers.
+    model: Option<String>,
 }
 
 fn agent_name(provider: ManagementProvider) -> &'static str {
@@ -37,7 +39,10 @@ fn agent_name(provider: ManagementProvider) -> &'static str {
 
 impl ServerActor {
     /// The chat in which the Bot answers the group, and its Agent.
-    async fn lead_chat(&self, bot: &str) -> HostResult<Option<(String, i64, ManagementProvider)>> {
+    pub(super) async fn lead_chat(
+        &self,
+        bot: &str,
+    ) -> HostResult<Option<(String, i64, ManagementProvider)>> {
         let store = &self.runtime_store;
         let chats = store.room_chats().await.map_err(stored)?;
         let Some(chat) = chats
@@ -63,14 +68,23 @@ impl ServerActor {
             return Ok(Value::Null);
         };
         let mut lead = json!({"id":bot.id,"name":bot.name,"instructions":bot.purpose,
-            "provider":bot.provider,"asksFirst":state.asks_first,"archived":bot.archived});
+            "provider":bot.provider,"asksFirst":state.asks_first,"archived":bot.archived,
+            "choosesModel":true});
         if let Some((chat, _, provider)) = self.lead_chat(&bot.id).await? {
             let folder = conversation_folder(&self.runtime_dir, &chat);
             let session = chat.clone();
+            let options = self.lead_choices(&chat, provider, true).await;
             let models =
                 tokio::task::spawn_blocking(move || known_models(&folder, &session, provider))
                     .await
                     .unwrap_or_default();
+            lead["modelName"] = json!(known_options::chosen_name(
+                &options,
+                known_options::is_model
+            ));
+            lead["effortName"] = json!(known_options::chosen_name(&options, |option| {
+                option.category == "thought_level"
+            }));
             lead["chatId"] = json!(chat);
             lead["provider"] = json!(provider);
             lead["models"] = json!(models);
@@ -92,6 +106,10 @@ impl ServerActor {
             || BotInstructions::new(&id, &name, &instructions).is_none()
         {
             return Err(HostError::format("Invalid lead."));
+        }
+        // Refused before anything is changed.
+        if let Some(model) = &request.model {
+            self.check_lead_model(&id, request.provider, model).await?;
         }
         let mut changed = None;
         if let Some((chat, revision, previous)) = self.lead_chat(&id).await? {
@@ -132,7 +150,11 @@ impl ServerActor {
             .await
             .map_err(stored)?;
         // Its chat exists from now on, so a model can be chosen there.
-        self.room_chat(&id, &name).await.map_err(stored)?;
+        let chat = self.room_chat(&id, &name).await.map_err(stored)?;
+        if let Some(model) = &request.model {
+            self.choose_lead_model(&chat, request.provider, model)
+                .await?;
+        }
         for session in saved.bot(&id).into_iter().flat_map(|bot| &bot.session_ids) {
             let record = store.management_session(session).await;
             if !matches!(record, Ok(Some(record)) if !record.archived) {
@@ -154,6 +176,16 @@ impl ServerActor {
                 .post_room_bot_note(&id, &name, &text, Utc::now())
                 .await
                 .map_err(stored)?;
+        }
+        // Its models are known only after it ran once.
+        if self
+            .lead_choices(&chat, request.provider, true)
+            .await
+            .is_empty()
+        {
+            if let Err(error) = self.open_lead(&chat).await {
+                tracing::warn!("the lead could not be started for its models: {error}");
+            }
         }
         self.notice_room(None);
         self.look_at_rooms();
