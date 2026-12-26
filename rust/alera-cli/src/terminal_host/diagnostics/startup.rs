@@ -14,13 +14,25 @@ use super::rotating_writer::RotatingFileWriter;
 
 const MAX_BYTES: u64 = 512 * 1024;
 const MAX_FILES: usize = 3;
+/// A journal entry must not hold up the start of a Host.
+const LOCK_WAIT: Duration = Duration::from_millis(250);
 
 pub(super) fn write(runtime_dir: &Path, level: &str, stage: &str, message: &str) -> io::Result<()> {
+    write_within(runtime_dir, level, stage, message, LOCK_WAIT)
+}
+
+fn write_within(
+    runtime_dir: &Path,
+    level: &str,
+    stage: &str,
+    message: &str,
+    lock_wait: Duration,
+) -> io::Result<()> {
     let directory = runtime_dir.join("logs");
     prepare_private_runtime_directory(runtime_dir)?;
     prepare_private_runtime_directory(&directory)?;
     let lock = open_private_runtime_file(&directory.join("startup.lock"))?;
-    let deadline = Instant::now() + Duration::from_millis(250);
+    let deadline = Instant::now() + lock_wait;
     loop {
         match lock.try_lock() {
             Ok(()) => break,
@@ -82,7 +94,9 @@ mod tests {
                 let path = dir.path();
                 scope.spawn(move || {
                     for _ in 0..8 {
-                        write(path, "INFO", "attempt", "starting").unwrap();
+                        // Completeness is checked here, not the speed of the disk.
+                        let wait = Duration::from_secs(60);
+                        write_within(path, "INFO", "attempt", "starting", wait).unwrap();
                     }
                 });
             }

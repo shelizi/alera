@@ -371,8 +371,12 @@ mod tests {
         repo
     }
 
+    /// SCOPE_GATE refuses a second operation instead of waiting for the first.
+    static TEST_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     #[tokio::test]
     async fn reviewed_nested_integration_resolves_before_checkout_and_preserves_outer() {
+        let _alone = TEST_GATE.lock().await;
         use MobileWorkspaceFileOperation::*;
         let dir = tempfile::tempdir().unwrap();
         let workspace = dir.path().join("workspace");
@@ -1226,6 +1230,7 @@ mod tests {
 
     #[tokio::test]
     async fn reviewed_nested_stash_and_discard_preserve_index_and_outer_repo() {
+        let _alone = TEST_GATE.lock().await;
         use MobileWorkspaceFileOperation::*;
         let dir = tempfile::tempdir().unwrap();
         let workspace = dir.path().join("workspace");
@@ -1653,6 +1658,7 @@ mod tests {
 
     #[tokio::test]
     async fn reviewed_nested_sync_round_trip_preserves_outer_and_rejects_stale_pull() {
+        let _alone = TEST_GATE.lock().await;
         use MobileWorkspaceFileOperation::*;
         let dir = tempfile::tempdir().unwrap();
         let workspace = dir.path().join("workspace");
@@ -2767,6 +2773,7 @@ mod tests {
 
     #[tokio::test]
     async fn linked_worktree_and_submodule_reads_are_exact_and_mutations_stay_blocked() {
+        let _alone = TEST_GATE.lock().await;
         use MobileWorkspaceFileOperation::*;
         let temp = tempfile::tempdir().unwrap();
         let workspace = temp.path().join("workspace");
@@ -3856,6 +3863,7 @@ mod tests {
 
     #[tokio::test]
     async fn nested_scope_status_and_patch_never_fall_back_to_outer_repository() {
+        let _alone = TEST_GATE.lock().await;
         use MobileWorkspaceFileOperation::*;
         let dir = tempfile::tempdir().unwrap();
         let workspace = dir.path().join("workspace");

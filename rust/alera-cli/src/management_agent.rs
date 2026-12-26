@@ -2583,7 +2583,8 @@ mod tests {
             }})
         }
 
-        timeout(Duration::from_secs(20), async {
+        // Only against a hang: the four databases are slow on a busy disk.
+        timeout(Duration::from_secs(120), async {
             for early in [true, false] {
                 let dir = tempfile::tempdir().unwrap();
                 let store = RuntimeStore::open(dir.path()).await.unwrap();

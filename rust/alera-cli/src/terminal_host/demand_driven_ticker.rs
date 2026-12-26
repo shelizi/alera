@@ -131,7 +131,7 @@ mod tests {
             // Stop on the third tick, standing in for a receiver going away.
             counted.fetch_add(1, Ordering::SeqCst) < 2
         });
-        tokio::time::sleep(Duration::from_millis(60)).await;
+        ticker.task.take().unwrap().await.unwrap();
 
         assert_eq!(ticks.load(Ordering::SeqCst), 3);
     }

@@ -433,6 +433,10 @@ pub struct NativeToastComRegistration {
 
 impl NativeToastComRegistration {
     pub fn register() -> Result<Self> {
+        Self::register_as(NATIVE_ACTIVATOR_CLSID)
+    }
+
+    fn register_as(class: GUID) -> Result<Self> {
         let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel::<Result<()>>(1);
         let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
         let worker = std::thread::Builder::new()
@@ -446,7 +450,7 @@ impl NativeToastComRegistration {
                     ComObject::new(NativeNotificationClassFactory).into_interface();
                 let registered = unsafe {
                     CoRegisterClassObject(
-                        &NATIVE_ACTIVATOR_CLSID,
+                        &class,
                         &factory,
                         CLSCTX_LOCAL_SERVER,
                         REGCLS_MULTIPLEUSE,
@@ -615,9 +619,14 @@ mod tests {
                 .ok()
                 .expect("child COM MTA");
         }
+        let class = std::env::var("ALERA_H03_COM_CLASS")
+            .ok()
+            .and_then(|class| u128::from_str_radix(&class, 16).ok())
+            .map(GUID::from_u128)
+            .expect("test class");
         let callback: INotificationActivationCallback = unsafe {
             windows::Win32::System::Com::CoCreateInstance(
-                &NATIVE_ACTIVATOR_CLSID,
+                &class,
                 None::<&IUnknown>,
                 CLSCTX_LOCAL_SERVER,
             )
@@ -652,7 +661,10 @@ mod tests {
         if std::env::var("ALERA_H03_COM_CHILD").as_deref() == Ok("1") {
             return;
         }
-        let registration = NativeToastComRegistration::register()
+        // An Alera that is open on this computer answers for the real class
+        // and would receive the token of this test.
+        let class = GUID::new().expect("test class");
+        let registration = NativeToastComRegistration::register_as(class)
             .expect("parent Native COM LocalServer registration");
         let temp = tempfile::tempdir().expect("isolated per-user activation state");
         let store = NativeToastActivationStore::new(temp.path());
@@ -674,6 +686,7 @@ mod tests {
                 "--nocapture",
             ])
             .env("ALERA_H03_COM_CHILD", "1")
+            .env("ALERA_H03_COM_CLASS", format!("{:032x}", class.to_u128()))
             .env("ALERA_H03_COM_TOKEN", &token)
             .output()
             .expect("spawn isolated COM client process");
