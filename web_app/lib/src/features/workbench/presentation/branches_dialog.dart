@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/workbench/application/workspace_branch_actions.dart';
+import 'package:alera_web/src/features/workbench/application/workspace_merge.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -19,7 +20,7 @@ class const BranchesDialog({
   State<BranchesDialog> createState() => _BranchesDialogState();
 }
 
-enum _BranchAction { create, rename, delete }
+enum _BranchAction { create, merge, rebase, rename, delete }
 
 class _BranchesDialogState extends State<BranchesDialog> {
   static const _width = 480.0;
@@ -29,6 +30,37 @@ class _BranchesDialogState extends State<BranchesDialog> {
   String _filter = '';
   bool _busy = false;
   String? _error;
+
+  WorkspaceMerge get _merge => .new(
+    client: widget.actions.client,
+    workspaceId: widget.actions.workspaceId,
+  );
+
+  Future<void> _integrate(
+    MobileLocalBranchCatalog catalog,
+    MobileLocalBranch branch, {
+    required bool rebase,
+  }) async {
+    final confirmed = await confirmAction(
+      context,
+      title: rebase
+          ? 'Rebase ${catalog.branch} Onto ${branch.name}?'
+          : 'Merge ${branch.name} Into ${catalog.branch}?',
+      message: rebase
+          ? 'The commits of ${catalog.branch} are written again on top of '
+                '${branch.name}. Do not do this to commits others already use.'
+          : 'This can create a merge commit on ${catalog.branch}.',
+      action: rebase ? 'Rebase' : 'Merge',
+    );
+    if (!confirmed || !mounted) return;
+    String? notice;
+    final done = await _run(
+      () async => notice = rebase
+          ? await _merge.rebaseOnto(branch)
+          : await _merge.merge(branch),
+    );
+    if (mounted && done && notice != null) setState(() => _error = notice);
+  }
 
   /// Runs one change. True when it was made.
   Future<bool> _run(Future<void> Function() change) async {
@@ -104,6 +136,8 @@ class _BranchesDialogState extends State<BranchesDialog> {
     switch (action) {
       case .create:
         await _create(catalog, branch);
+      case .merge || .rebase:
+        await _integrate(catalog, branch, rebase: action == .rebase);
       case .rename:
         final name = await askName(
           context,
@@ -256,6 +290,16 @@ class _BranchesDialogState extends State<BranchesDialog> {
             value: .create,
             child: Text('New Branch From Here'),
           ),
+          if (widget.actions.client.supportsWorkspaceGitIntegrate)
+            for (final (action, label) in [
+              (_BranchAction.merge, 'Merge Into Current Branch'),
+              (_BranchAction.rebase, 'Rebase Current Branch Onto This'),
+            ])
+              PopupMenuItem(
+                value: action,
+                enabled: !isCurrent,
+                child: Text(label),
+              ),
           PopupMenuItem(
             value: .rename,
             enabled: !isCurrent && !branch.protected,

@@ -1,0 +1,42 @@
+import 'package:alera_mobile/management_client.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Map<String, Object?> _access(String mode) => {
+  'mode': mode,
+  'enabled': mode != 'disabled',
+  'canControl': mode == 'control' || mode == 'review',
+  'canReview': mode == 'review',
+};
+
+void main() {
+  test('each mode allows what it says and no more', () {
+    bool allows(String mode, Set<String> methods) => methods.every(
+      (method) => mobileManagementAllows(_access(mode), method),
+    );
+    bool refuses(String mode, Set<String> methods) =>
+        !methods.any((method) => mobileManagementAllows(_access(mode), method));
+    expect(refuses('disabled', mobileManagementReads), isTrue);
+    expect(allows('readOnly', mobileManagementReads), isTrue);
+    expect(refuses('readOnly', mobileManagementControls), isTrue);
+    expect(allows('control', mobileManagementControls), isTrue);
+    expect(refuses('control', mobileManagementReviews), isTrue);
+    expect(allows('review', mobileManagementReviews), isTrue);
+    expect(mobileManagementAllows(_access('review'), 'unknown'), isFalse);
+    expect(mobileManagementAllows(null, mobileManagementReads.first), isFalse);
+  });
+
+  test('an answer that contradicts itself is refused', () {
+    expect(verifiedMobileManagementAccess(_access('control')), isNotEmpty);
+    for (final wrong in [
+      {..._access('readOnly'), 'canControl': true},
+      {..._access('disabled'), 'enabled': true},
+      {..._access('control'), 'canReview': true},
+      {..._access('control'), 'mode': 'admin'},
+    ]) {
+      expect(
+        () => verifiedMobileManagementAccess(wrong),
+        throwsFormatException,
+      );
+    }
+  });
+}

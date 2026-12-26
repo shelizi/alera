@@ -15,7 +15,8 @@ import 'package:alera_mobile/src/features/management_agent/presentation/mobile_c
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_gate.dart';
 import 'package:flutter/material.dart';
 
-const mobileBotsCapability = 'mobileManagementBotsV1';
+export 'package:alera_mobile/src/features/management_agent/domain/mobile_management_policy.dart'
+    show mobileBotsCapability;
 
 enum _BotAction {
   newChat('New Chat', Icons.add),
@@ -42,24 +43,6 @@ enum _ChatAction {
   final IconData icon;
 }
 
-/// The Host lists the Agents it can start. An older one lists all it supports
-/// and refuses the others when they are used.
-class _BotsClient extends ManagementAgentClient {
-  const _BotsClient(super.rpc, this._access) : super.mobile();
-  final ManagementJson? Function() _access;
-
-  @override
-  Future<List<ManagementJson>> providers() async => [
-    for (final id in _access()?['providers'] as List? ?? const [])
-      {'provider': id, 'available': true},
-  ];
-
-  @override
-  Future<ManagementJson> preferences() async => {
-    'preferences': {'defaultProvider': _access()?['defaultProvider']},
-  };
-}
-
 /// Bots of a paired Host: the list, one chat, or the schedules of one Bot.
 /// They share one page, so access is verified once for all of them.
 class MobileBotsScreen extends StatefulWidget {
@@ -75,7 +58,7 @@ class _MobileBotsScreenState extends State<MobileBotsScreen> {
 
   final _gate = GlobalKey<MobileManagementGateState>();
   late final _controller = ManagementBotsController(
-    _BotsClient(
+    MobileBotsClient(
       (type, payload, timeout) =>
           _gate.currentState?.requestCurrent(type, payload, timeout) ??
           Future.error(StateError('The page was closed.')),

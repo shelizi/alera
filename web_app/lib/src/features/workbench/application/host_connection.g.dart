@@ -163,7 +163,7 @@ final class HostCatalogProvider
   }
 }
 
-String _$hostCatalogHash() => r'27a73557e43f1fe425904d8ac14f2f94a35b8051';
+String _$hostCatalogHash() => r'f0c42340ce8e2c8cec0c83cf690aa95cbd75c765';
 
 final class HostCatalogFamily extends $Family
     with $FunctionalFamilyOverride<FutureOr<HostCatalog>, String> {

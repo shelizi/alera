@@ -32,6 +32,7 @@ Future<String?> askName(
   required String title,
   required String current,
   String action = 'Rename',
+  String label = 'Name',
   int? maxLength,
   String? Function(String name)? invalid,
 }) async {
@@ -41,6 +42,7 @@ Future<String?> askName(
       title: title,
       current: current,
       action: action,
+      label: label,
       maxLength: maxLength,
       invalid: invalid,
     ),
@@ -61,6 +63,7 @@ class const _NameDialog({
   required final String title,
   required final String current,
   required final String action,
+  required final String label,
   required final int? maxLength,
   required final String? Function(String name)? invalid,
 }) extends StatefulWidget {
@@ -95,7 +98,7 @@ class _NameDialogState extends State<_NameDialog> {
       maxLength: widget.maxLength,
       onChanged: (_) => setState(() {}),
       decoration: InputDecoration(
-        labelText: 'Name',
+        labelText: widget.label,
         errorText: _problem,
         errorMaxLines: 2,
       ),

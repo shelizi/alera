@@ -5,6 +5,7 @@ import 'package:alera_web/src/features/workbench/application/host_connection.dar
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/presentation/document_editor.dart';
 import 'package:alera_web/src/features/workbench/presentation/document_text_view.dart';
+import 'package:alera_web/src/features/workbench/presentation/image_document.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -141,8 +142,17 @@ class const DocumentPane({
         _ => const Center(child: CircularProgressIndicator()),
       };
 
-  Widget _text(MobileWorkspaceTextPreview preview) => !preview.isText
-      ? const AleraEmptyState(message: 'Only text files can be shown here.')
+  Widget _text(MobileWorkspaceTextPreview preview) =>
+      !preview.isText && isPicture(document.path)
+      ? ImageDocument(
+          runtimeId: runtimeId,
+          workspaceId: workspaceId,
+          path: document.path,
+        )
+      : !preview.isText
+      ? const AleraEmptyState(
+          message: 'Only text and pictures can be shown here.',
+        )
       : DocumentTextView(preview: preview, document: document);
 }
 

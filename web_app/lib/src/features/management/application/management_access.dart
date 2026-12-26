@@ -1,0 +1,191 @@
+import 'dart:async';
+
+import 'package:alera_management/alera_management.dart';
+import 'package:alera_mobile/management_client.dart';
+import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/features/account/application/web_account_controller.dart';
+import 'package:alera_web/src/features/account/application/web_account_session.dart';
+import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+part 'management_access.g.dart';
+
+/// What the Host currently lets this browser see and do with Bots.
+typedef ManagementScope = ({
+  /// Null until the Host confirmed access, and again when it takes it back.
+  ManagementJson? access,
+
+  /// Whether requests can be made right now.
+  bool connected,
+
+  /// Explains a missing [access].
+  String message,
+});
+
+/// Unsent text and attachments, kept while other pages are shown. They go with
+/// the access or the session.
+class ManagementDrafts {
+  final bots = ManagementSessionMemory();
+  final room = ManagementSessionMemory();
+
+  void clear() {
+    bots.clear();
+    room.clear();
+  }
+}
+
+@Riverpod(keepAlive: true)
+ManagementDrafts managementDrafts(Ref ref, String runtimeId) {
+  ref.watch(webAccountControllerProvider);
+  final drafts = ManagementDrafts();
+  ref.onDispose(drafts.clear);
+  return drafts;
+}
+
+/// Asks the Host for management access and keeps asking while a page shows it.
+/// Bots and the group chat never talk to the Host around it.
+@riverpod
+class ManagementAccess extends _$ManagementAccess {
+  static const _checkEvery = Duration(seconds: 3);
+  static const _checkTimeout = Duration(seconds: 10);
+
+  final _roomChanges = StreamController<String?>.broadcast();
+  WebAccountSession? _session;
+  MobileRuntimeClient? _client;
+  MobileRuntimeClient? _authorized;
+  ManagementJson? _access;
+  bool _checking = false;
+
+  /// Projects whose messages changed, and null when any may have.
+  Stream<String?> get roomChanges => _roomChanges.stream;
+
+  bool get supportsRoom =>
+      _client?.runtimeCapabilities.contains(mobileRoomsCapability) ?? false;
+
+  /// Uses whichever connection is authorized at the time of a request, so it
+  /// outlives a reconnect.
+  late final client = MobileBotsClient(_request, () => _access);
+
+  @override
+  ManagementScope build(String runtimeId) {
+    final session = ref.watch(webAccountControllerProvider);
+    if (!identical(session, _session)) {
+      _session = session;
+      _access = null;
+    }
+    final connection = ref.watch(hostConnectionProvider(runtimeId));
+    final client = _client = connection.isLoading || connection.hasError
+        ? null
+        : connection.value;
+    _authorized = null;
+    // A request must not outlive the page that asked for it.
+    ref.onDispose(() => _authorized = null);
+    if (client != null) {
+      final timer = Timer.periodic(_checkEvery, (_) => unawaited(check()));
+      final events = client.events.listen((event) {
+        if (event.name == 'roomsChanged') {
+          _roomChanges.add(event.payload['projectId'] as String?);
+        }
+      }, onError: (Object _) {});
+      ref.onDispose(() {
+        timer.cancel();
+        unawaited(events.cancel());
+      });
+      unawaited(Future.microtask(check));
+    }
+    return (
+      access: _access,
+      connected: false,
+      message: 'Checking management access...',
+    );
+  }
+
+  void _withdraw() {
+    _access = null;
+    _authorized = null;
+    ref.read(managementDraftsProvider(runtimeId)).clear();
+  }
+
+  Future<void> check() async {
+    final client = _client;
+    if (_checking || client == null || !ref.mounted) return;
+    if (!client.runtimeCapabilities.contains(mobileManagementCapability)) {
+      _withdraw();
+      _publish('Update Alera on the computer to use this here.');
+      return;
+    }
+    _checking = true;
+    try {
+      final access = verifiedMobileManagementAccess(
+        await client.request(
+          'mobile.management.access',
+          const {},
+          _checkTimeout,
+        ),
+      );
+      if (!ref.mounted || !identical(client, _client)) return;
+      if (access['enabled'] != true) {
+        _withdraw();
+        _publish(mobileManagementDisabledMessage);
+        return;
+      }
+      final reconnected = !identical(_authorized, client);
+      _access = access;
+      _authorized = client;
+      _publish('');
+      // Whatever happened in the meantime was missed.
+      if (reconnected) _roomChanges.add(null);
+    } on Object {
+      if (!ref.mounted || !identical(client, _client)) return;
+      // The browser may have been revoked, so nothing private stays on screen.
+      _withdraw();
+      _publish('Management access could not be verified.');
+    } finally {
+      _checking = false;
+      // A connection that arrived meanwhile was turned away above.
+      if (ref.mounted && !identical(client, _client)) {
+        unawaited(Future.microtask(check));
+      }
+    }
+  }
+
+  void _publish(String message) {
+    if (!ref.mounted) return;
+    final next = (
+      access: _access,
+      connected: _authorized != null,
+      message: message,
+    );
+    // The answer is a new object every time, but mostly says the same.
+    if (state.connected == next.connected &&
+        state.message == next.message &&
+        '${state.access}' == '${next.access}') {
+      return;
+    }
+    state = next;
+  }
+
+  Future<Object?> _request(
+    String type,
+    ManagementJson payload,
+    Duration timeout,
+  ) async {
+    const prefix = 'mobile.management.';
+    final client = _authorized;
+    bool allowed() =>
+        client != null &&
+        identical(client, _authorized) &&
+        type.startsWith(prefix) &&
+        mobileManagementAllows(_access, type.substring(prefix.length));
+    if (!allowed()) {
+      throw StateError(
+        'Management session is not authorized on this connection',
+      );
+    }
+    final result = await client!.request(type, payload, timeout);
+    if (!allowed()) {
+      throw StateError('Management request outcome requires verification');
+    }
+    return result;
+  }
+}

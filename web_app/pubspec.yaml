@@ -8,6 +8,10 @@ environment:
   flutter: ">=3.47.2"
 
 dependencies:
+  alera_management:
+    path: ../packages/alera_management
+  alera_management_ui:
+    path: ../packages/alera_management_ui
   alera_mobile:
     path: ../mobile
   crypto: ^3.0.7

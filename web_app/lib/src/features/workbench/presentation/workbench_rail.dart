@@ -1,0 +1,92 @@
+import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/features/workbench/application/agent_activity.dart';
+import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
+import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
+import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+/// Pages and tools of the whole workbench, at the far left as on the desktop.
+class const WorkbenchRail({
+  super.key,
+  required final String runtimeId,
+  required final bool sidebarOpen,
+  required final VoidCallback onToggleSidebar,
+  required final VoidCallback onCommandPalette,
+  required final VoidCallback onSettings,
+  required final VoidCallback onHosts,
+}) extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final view = ref.watch(currentWorkbenchViewProvider);
+    final attention = ref.watch(agentAttentionCountProvider(runtimeId));
+    Widget button(
+      String tooltip,
+      IconData icon,
+      VoidCallback onPressed, {
+      bool selected = false,
+    }) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: AleraTokens.space6),
+      child: IconAction(
+        tooltip: tooltip,
+        icon: icon,
+        selected: selected,
+        onPressed: onPressed,
+      ),
+    );
+    Widget page(String tooltip, IconData icon, WorkbenchView target) => button(
+      tooltip,
+      icon,
+      () => ref.read(currentWorkbenchViewProvider.notifier).show(target),
+      selected: view == target,
+    );
+    return Container(
+      width: AleraWebTokens.railWidth,
+      decoration: const BoxDecoration(
+        color: AleraTokens.surface,
+        border: Border(right: BorderSide(color: AleraTokens.borderSubtle)),
+      ),
+      child: Column(
+        children: [
+          SizedBox(
+            height: AleraWebTokens.headerHeight,
+            child: Center(
+              child: IconAction(
+                tooltip: sidebarOpen ? 'Collapse Sidebar' : 'Expand Sidebar',
+                icon: LucideIcons.panelLeft,
+                onPressed: onToggleSidebar,
+              ),
+            ),
+          ),
+          const Divider(height: 1, color: AleraTokens.borderSubtle),
+          // A short window scrolls the pages instead of cutting them off.
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                children: [
+                  const SizedBox(height: AleraTokens.space4),
+                  page('Workspace', LucideIcons.layers, .workspace),
+                  page('Group Chat', LucideIcons.messagesSquare, .groupChat),
+                  page('Bots', LucideIcons.bot, .bots),
+                  Badge.count(
+                    count: attention,
+                    isLabelVisible: attention > 0,
+                    backgroundColor: AleraTokens.warning,
+                    textColor: AleraTokens.bg,
+                    child: page('Global Agents', LucideIcons.bell, .agents),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          button('Command Palette', LucideIcons.keyboard, onCommandPalette),
+          button('My Hosts', LucideIcons.server, onHosts),
+          button('Settings', LucideIcons.settings, onSettings),
+          const SizedBox(height: AleraTokens.space4),
+        ],
+      ),
+    );
+  }
+}

@@ -12,7 +12,13 @@ class const HostCatalog({
   required final List<ProjectSummary> projects,
   required final List<WorkspaceSummary> workspaces,
   final List<AgentPresenceSummary> agents = const [],
+
+  /// Sections, tags and view preferences. Null with an older Host.
+  final WorkspaceSidebarSnapshot? snapshot,
 }) {
+  WorkspaceSummary? workspace(String? id) =>
+      workspaces.where((workspace) => workspace.id == id).firstOrNull;
+
   List<AgentPresenceSummary> agentsOf(String workspaceId) => [
     for (final agent in agents)
       if (agent.workspaceId == workspaceId) agent,
@@ -117,6 +123,11 @@ Future<HostCatalog> hostCatalog(Ref ref, String runtimeId) async {
       'workspacesChanged',
       'workspaceRelationsChanged',
       'agentPresenceChanged',
+      'workspaceSectionsChanged',
+      'workspaceTagsChanged',
+      'workspaceTabsChanged',
+      'workspaceActivityChanged',
+      'runtimeSettingsChanged',
     },
     () async {
       if (client.supportsWorkspaceSidebarParity) {
@@ -125,6 +136,7 @@ Future<HostCatalog> hostCatalog(Ref ref, String runtimeId) async {
           projects: snapshot.projects,
           workspaces: snapshot.workspaces,
           agents: snapshot.agentPresence,
+          snapshot: snapshot,
         );
       }
       final (projects, workspaces) = await (

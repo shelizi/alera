@@ -52,6 +52,11 @@ class const WorkspaceGitActions({
     await client.reviewWorkspaceGitDiscard(workspaceId, path),
   );
 
+  /// Adds the untracked file to `.gitignore`.
+  Future<void> ignore(String path) async => client.ignoreWorkspaceGitFile(
+    await client.reviewWorkspaceGitIgnore(workspaceId, path),
+  );
+
   Future<void> sync(
     MobileGitSyncState observed,
     MobileGitSyncAction action,

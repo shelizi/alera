@@ -32,14 +32,14 @@ packages:
     source: path
     version: "0.1.0"
   alera_management:
-    dependency: transitive
+    dependency: "direct main"
     description:
       path: "../packages/alera_management"
       relative: true
     source: path
     version: "0.1.0"
   alera_management_ui:
-    dependency: transitive
+    dependency: "direct main"
     description:
       path: "../packages/alera_management_ui"
       relative: true

@@ -30,14 +30,22 @@ The private cloud's own proxy can serve `build/web` over HTTPS from the same ori
 
 ## What it can do
 
+- The window is arranged like the desktop app: a rail, the projects sidebar with sections, tags, pins and nested workspaces, tabs, a side panel and a status bar. Widths, collapsed sides and the order of tabs are kept in this browser; how the sidebar is sorted and grouped is shared with the Host.
+- Split the middle into up to four panes from a menu, a shortcut or by dropping a tab at the side of a pane. Splits last until the page is reloaded.
+- Use the desktop's keyboard shortcuts, the command palette and Quick Open. Where a browser keeps a key for itself, such as Ctrl+T or Ctrl+W, the shortcut uses Ctrl+Alt instead. Open Settings lists them.
+- Right-click projects, workspaces, tabs, files and changes for their actions.
+- See every Agent of the Host in one list. What has been read is shared with the desktop and the phone.
+- Chat with Bots, manage their schedules, and use the group chat, as far as the Management Agent settings on the desktop allow paired devices to.
 - Open terminals and start the Agents installed on the Host. The sidebar shows what each Agent is doing.
 - Attach files to a prompt: choose, drop or paste them in a terminal. They are uploaded to the Host and their paths are typed, without Enter. The Host accepts up to 32 MiB per file, 128 MiB together, and removes an upload after a day.
 - Search files by name or content, and read and edit text files. A content match opens the file at its line. A save is refused when the file changed on the Host, until you choose to overwrite it. Line breaks and a byte order mark are kept.
-- Create, rename and delete files and folders. Unsaved edits follow a rename. Deleted items can be restored from Recently Deleted.
+- Create, upload, copy, move, rename and delete files and folders, and look at pictures. Unsaved edits follow a rename. Deleted items can be restored from Recently Deleted.
 - Stage, unstage, discard, commit, fetch, pull and push. A commit is refused when other files were staged in the meantime.
+- Stash changes to tracked files and bring them back. Add an untracked file to `.gitignore`.
+- Merge a branch, or rebase onto one. A merge with conflicts is finished or aborted in Source Control; a rebase with conflicts is undone.
 - Switch, create, rename and delete branches, and check out a remote one. Only merged branches can be deleted.
-- Read the commit graph of this branch or of all branches, and the changes of each commit.
-- Create, rename, archive and restore workspaces.
+- Read the commit graph of this branch or of all branches, the changes of each commit, and the history of one file. Open pull requests on their website.
+- Add projects, by a folder on the Host or by cloning, and create, rename, archive, remove and restore workspaces.
 - Changes made on the Host appear on their own.
 
 ## Managing devices
@@ -60,6 +68,9 @@ An approved browser can approve, rename, turn off and remove the devices of its 
 - Files over 256 KiB, files that are not UTF-8 and files that mix line breaks are read-only. Unsaved edits are lost on reload; the browser asks first.
 - Code is highlighted on the page's own thread, so opening a file near the 64 KiB highlighting limit can pause it briefly.
 - Content search lists at most 500 lines, and the history ends at 1000 commits.
-- Moving files to another folder, stashes, merges and conflict resolution need a terminal or another Alera app.
+- Conflicts are resolved in the file editor or a terminal; there is no view that compares both sides. Cherry-pick, revert, reset, tags and blame need a terminal or another Alera app.
+- A file is moved under its own name, so moving and renaming it takes two steps. An upload is limited to 64 MiB per file and never replaces a file.
+- Pull requests cannot be reviewed or merged here.
+- Accounts, credentials, updates and the other settings of the desktop app can only be changed there. Bots and the group chat stay locked until the desktop allows paired devices to use them.
 - Renaming and deleting are refused for a file over 64 MiB and for a folder with more than 4096 entries, and a rename cannot change only upper and lower case. The Host keeps at most 64 deleted items per workspace, 1 GiB together, and restoring is the only way to free that space here.
 - Hosts older than this change disconnect a browser that opens a terminal with a long history. Update the Host together with the web app.

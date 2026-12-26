@@ -1,15 +1,21 @@
 import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/application/workspace_git_actions.dart';
+import 'package:alera_web/src/features/workbench/application/workspace_merge.dart';
 import 'package:alera_web/src/features/workbench/domain/changed_files.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/presentation/branches_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/commit_box.dart';
+import 'package:alera_web/src/features/workbench/presentation/file_history_dialog.dart';
+import 'package:alera_web/src/features/workbench/presentation/merge_banner.dart';
+import 'package:alera_web/src/features/workbench/presentation/stashes_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/git_sync_bar.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -38,9 +44,14 @@ class _GitChangesPanelState extends ConsumerState<GitChangesPanel> {
     } finally {
       if (mounted) {
         setState(() => _busy = false);
-        refreshWorkspaceFiles(ref.invalidate);
+        _refresh();
       }
     }
+  }
+
+  void _refresh() {
+    refreshWorkspaceFiles(ref.invalidate);
+    ref.invalidate(workspaceMergeStateProvider);
   }
 
   void _stage(List<String> paths, {required bool stage}) =>
@@ -60,13 +71,121 @@ class _GitChangesPanelState extends ConsumerState<GitChangesPanel> {
     }
   }
 
+  Future<void> _showStashes(MobileRuntimeClient client) => showDialog<void>(
+    context: context,
+    builder: (_) => StashesDialog(
+      stashes: .new(client: client, workspaceId: widget.workspace.id),
+      onChanged: () {
+        if (mounted) _refresh();
+      },
+    ),
+  );
+
+  Future<void> _ignore(String path) async {
+    final confirmed = await confirmAction(
+      context,
+      title: 'Ignore This File?',
+      message: '$path is added to .gitignore.',
+      action: 'Ignore',
+    );
+    if (confirmed && mounted) await _run((git) => git.ignore(path));
+  }
+
+  Future<void> _merge({required bool finish}) async {
+    if (!finish) {
+      final confirmed = await confirmAction(
+        context,
+        title: 'Abort Merge?',
+        message: 'The workspace returns to how it was before the merge.',
+        action: 'Abort Merge',
+      );
+      if (!confirmed || !mounted) return;
+    }
+    await _run((git) {
+      final merge = WorkspaceMerge(
+        client: git.client,
+        workspaceId: git.workspaceId,
+      );
+      return finish ? merge.finish() : merge.abort();
+    });
+  }
+
+  void _showMenu(
+    Offset position,
+    MobileWorkspaceGitStatusEntry item,
+    MobileGitDiffArea area, {
+    required bool canStage,
+    required bool canDiscard,
+  }) {
+    final client = ref.read(hostConnectionProvider(widget.runtimeId)).value;
+    final path = item.relativePath;
+    unawaited(
+      showContextMenu(context, position, [
+        .new(
+          label: 'Open Changes',
+          icon: LucideIcons.fileDiff,
+          onSelected: () => widget.onOpen(.new(path: path, area: area)),
+        ),
+        .new(
+          label: 'Open File',
+          icon: LucideIcons.fileText,
+          onSelected: () => widget.onOpen(.new(path: path)),
+        ),
+        MenuEntry.divider,
+        .new(
+          label: area == .staged ? 'Unstage' : 'Stage',
+          icon: area == .staged ? LucideIcons.minus : LucideIcons.plus,
+          onSelected: canStage
+              ? () => _stage([path], stage: area != .staged)
+              : null,
+        ),
+        if (area == .unstaged)
+          .new(
+            label: 'Discard Changes',
+            icon: LucideIcons.undo2,
+            onSelected: canDiscard ? () => unawaited(_discard(item)) : null,
+          ),
+        if (area == .untracked && (client?.supportsWorkspaceGitIgnore ?? false))
+          .new(
+            label: 'Add to .gitignore',
+            icon: LucideIcons.eyeOff,
+            onSelected: _busy ? null : () => unawaited(_ignore(path)),
+          ),
+        MenuEntry.divider,
+        if (area != .untracked &&
+            client != null &&
+            client.supportsWorkspaceGitFileHistory)
+          .new(
+            label: 'View File History',
+            icon: LucideIcons.history,
+            onSelected: () => unawaited(
+              showDialog<void>(
+                context: context,
+                builder: (_) => FileHistoryDialog(
+                  client: client,
+                  workspaceId: widget.workspace.id,
+                  path: path,
+                  onOpen: widget.onOpen,
+                ),
+              ),
+            ),
+          ),
+        .new(
+          label: 'Copy Relative Path',
+          icon: LucideIcons.copy,
+          onSelected: () => unawaited(Clipboard.setData(.new(text: path))),
+        ),
+      ]),
+    );
+  }
+
   Future<void> _showBranches(MobileRuntimeClient client) => showDialog<void>(
     context: context,
     builder: (_) => BranchesDialog(
       actions: .new(client: client, workspaceId: widget.workspace.id),
       onChanged: () {
         if (!mounted) return;
-        refreshWorkspaceFiles(ref.invalidate);
+        _refresh();
         ref.invalidate(hostCatalogProvider(widget.runtimeId));
       },
     ),
@@ -80,6 +199,11 @@ class _GitChangesPanelState extends ConsumerState<GitChangesPanel> {
     );
     final client = ref.watch(hostConnectionProvider(widget.runtimeId)).value;
     final status = ref.watch(provider);
+    final merge = ref
+        .watch(
+          workspaceMergeStateProvider(widget.runtimeId, widget.workspace.id),
+        )
+        .value;
     final files = status.value?.items ?? const [];
     final changes = changedFiles(files);
     final staged = [
@@ -112,6 +236,13 @@ class _GitChangesPanelState extends ConsumerState<GitChangesPanel> {
                   : null,
               onSync: (state, action) =>
                   unawaited(_run((git) => git.sync(state, action))),
+            ),
+          if (merge != null && merge.merging)
+            MergeBanner(
+              state: merge,
+              enabled: !_busy,
+              onFinish: () => unawaited(_merge(finish: true)),
+              onAbort: () => unawaited(_merge(finish: false)),
             ),
           if (client?.supportsWorkspaceGitCommit ?? false)
             CommitBox(
@@ -146,11 +277,13 @@ class _GitChangesPanelState extends ConsumerState<GitChangesPanel> {
                       ? () => _stage(staged, stage: false)
                       : null,
                 ),
-                _action(
-                  'Refresh Changes',
-                  LucideIcons.refreshCw,
-                  () => refreshWorkspaceFiles(ref.invalidate),
-                ),
+                if (client?.supportsWorkspaceGitStash ?? false)
+                  _action(
+                    'Stashes',
+                    LucideIcons.archive,
+                    _busy ? null : () => unawaited(_showStashes(client!)),
+                  ),
+                _action('Refresh Changes', LucideIcons.refreshCw, _refresh),
               ],
             ),
           ),
@@ -191,33 +324,42 @@ class _GitChangesPanelState extends ConsumerState<GitChangesPanel> {
     final (item, area) = change;
     final path = item.relativePath;
     final isStaged = area == .staged;
-    return ListTile(
+    return GestureDetector(
       key: ValueKey((path, area)),
-      dense: true,
-      visualDensity: .compact,
-      contentPadding: const EdgeInsets.only(left: AleraTokens.space12),
-      title: Text(path, overflow: .ellipsis),
-      subtitle: Text(
-        area == .untracked ? area.label : '${area.label} - ${item.status}',
+      onSecondaryTapDown: (tap) => _showMenu(
+        tap.globalPosition,
+        item,
+        area,
+        canStage: canStage,
+        canDiscard: canDiscard,
       ),
-      trailing: Row(
-        mainAxisSize: .min,
-        children: [
-          // Discarding an untracked file would delete its only copy.
-          if (area == .unstaged)
+      child: ListTile(
+        dense: true,
+        visualDensity: .compact,
+        contentPadding: const EdgeInsets.only(left: AleraTokens.space12),
+        title: Text(path, overflow: .ellipsis),
+        subtitle: Text(
+          area == .untracked ? area.label : '${area.label} - ${item.status}',
+        ),
+        trailing: Row(
+          mainAxisSize: .min,
+          children: [
+            // Discarding an untracked file would delete its only copy.
+            if (area == .unstaged)
+              _action(
+                'Discard Changes',
+                LucideIcons.undo2,
+                canDiscard ? () => unawaited(_discard(item)) : null,
+              ),
             _action(
-              'Discard Changes',
-              LucideIcons.undo2,
-              canDiscard ? () => unawaited(_discard(item)) : null,
+              isStaged ? 'Unstage' : 'Stage',
+              isStaged ? LucideIcons.minus : LucideIcons.plus,
+              canStage ? () => _stage([path], stage: !isStaged) : null,
             ),
-          _action(
-            isStaged ? 'Unstage' : 'Stage',
-            isStaged ? LucideIcons.minus : LucideIcons.plus,
-            canStage ? () => _stage([path], stage: !isStaged) : null,
-          ),
-        ],
+          ],
+        ),
+        onTap: () => widget.onOpen(.new(path: path, area: area)),
       ),
-      onTap: () => widget.onOpen(.new(path: path, area: area)),
     );
   }
 

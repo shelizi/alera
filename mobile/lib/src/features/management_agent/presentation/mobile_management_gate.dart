@@ -5,59 +5,13 @@ import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/hosts/application/paired_hosts_controller.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
+import 'package:alera_mobile/src/features/management_agent/domain/mobile_management_policy.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-const mobileManagementCapability = 'mobileManagementAgentV1';
-const mobileRoomsCapability = 'mobileManagementRoomsV1';
-
-/// What pages may ask for, by the access it needs. The Host decides the same
-/// again; a method missing here fails before it leaves the phone.
-const mobileManagementReads = {
-  'sessions',
-  'sessionStatus',
-  'sessionHistory',
-  'actionReceipts',
-  'events',
-  'bots',
-  'rooms',
-  'roomMessages',
-  'toolDetail',
-};
-const mobileManagementReviews = {'permission', 'actionDecision'};
-const mobileManagementControls = {
-  'createSession',
-  'updateSession',
-  'startSession',
-  'prompt',
-  'cancel',
-  'stop',
-  'flushHistory',
-  'setConfigOption',
-  'saveBots',
-  'createBotSession',
-  'saveBotSchedule',
-  'deleteBotSchedule',
-  'runBotSchedule',
-  'switchAgent',
-  'uploadAttachment',
-  'rewindSession',
-  'forkBotSession',
-  'postRoomMessage',
-  'cancelRoomMessage',
-  'retryRoomMessage',
-  'answerRoomQuestion',
-  'startRoomWorker',
-  'sendRoomMessageNow',
-  'markRoomRead',
-  'setRoomLead',
-  'saveRoomLead',
-  // It can start the Agent, so reading is not enough.
-  'roomLeadOptions',
-  'setRoomLeadOption',
-};
+export 'package:alera_mobile/src/features/management_agent/domain/mobile_management_policy.dart';
 
 /// The identity is independent of a WebSocket object; direct reconnects retain
 /// cache, but re-pairing, account changes and different Hosts do not.
@@ -253,7 +207,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
         }
         return;
       }
-      final access = managementJson(
+      final access = verifiedMobileManagementAccess(
         await client.request(
           'mobile.management.access',
           const {},
@@ -266,21 +220,13 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
           !identical(client, _usableClient())) {
         return;
       }
-      final mode = access['mode'];
-      final enabled = access['enabled'];
-      if (!['disabled', 'readOnly', 'control', 'review'].contains(mode) ||
-          enabled != (mode != 'disabled') ||
-          access['canControl'] != (mode == 'control' || mode == 'review') ||
-          access['canReview'] != (mode == 'review')) {
-        throw const FormatException('Invalid management access policy');
-      }
       if (!identical(_authorizedClient, client)) _followRooms(client);
       setState(() {
         _access = access;
         _authorizedClient = client;
         _unsupported = false;
         _error = null;
-        _denied = enabled != true;
+        _denied = access['enabled'] != true;
         if (_denied) widget.memory.clear();
       });
     } catch (_) {
@@ -302,16 +248,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
     }
   }
 
-  bool _allowed(String method) {
-    final access = _access;
-    if (access == null || access['enabled'] != true) return false;
-    if (mobileManagementReads.contains(method)) return true;
-    if (mobileManagementReviews.contains(method)) {
-      return access['canReview'] == true;
-    }
-    return access['canControl'] == true &&
-        mobileManagementControls.contains(method);
-  }
+  bool _allowed(String method) => mobileManagementAllows(_access, method);
 
   Future<Object?> _request(
     MobileRuntimeClient? connection,
@@ -413,7 +350,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
       message: _unsupported
           ? widget.unsupportedMessage
           : _denied
-          ? 'Enable paired mobile management access in the desktop Management Agent settings.'
+          ? mobileManagementDisabledMessage
           : _error ?? 'Checking management access...',
       refresh: () => unawaited(_checkAccess()),
     ));

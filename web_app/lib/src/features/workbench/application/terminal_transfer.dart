@@ -15,9 +15,15 @@ abstract interface class TerminalTransfer {
   /// Lets the user choose files. They arrive at the current receiver.
   void pick();
 
-  /// Returns a function that stops receiving. A paste is only taken while
-  /// [acceptsPaste] is true, so other text fields keep theirs.
+  /// Lets the user choose files for something other than a terminal. Never
+  /// completes when they choose none in a browser that does not say so.
+  Future<List<LocalFile>> choose();
+
+  /// Returns a function that stops receiving. Files go to the receiver that is
+  /// current. A paste is only taken while its [acceptsPaste] is true, so other
+  /// text fields keep theirs.
   void Function() receive({
+    required bool Function() isCurrent,
     required bool Function() acceptsPaste,
     required void Function(String text) onText,
     required void Function(List<LocalFile> files) onFiles,

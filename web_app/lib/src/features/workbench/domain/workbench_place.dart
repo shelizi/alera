@@ -73,6 +73,9 @@ class const WorkbenchDocument({
 
   String get name => path.split('/').last;
 
+  /// Tells this document from every other one, also after a reload.
+  String get key => ['file', path, area?.name, commit, baseCommit].join('\n');
+
   @override
   bool operator ==(Object other) =>
       other is WorkbenchDocument &&

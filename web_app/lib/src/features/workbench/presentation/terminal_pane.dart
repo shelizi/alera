@@ -4,6 +4,8 @@ import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
 import 'package:alera_web/src/features/workbench/application/web_terminal_session.dart';
+import 'package:alera_web/src/features/workbench/presentation/terminal_search_bar.dart';
+import 'package:alera_web/src/features/workbench/presentation/workbench_shortcuts.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,16 +16,23 @@ class const TerminalPane({
   super.key,
   required final MobileRuntimeClient client,
   required final String tabId,
+
+  /// Whether this is the pane the user works in. Takes the keyboard when it
+  /// becomes that.
+  required final bool focused,
 }) extends ConsumerStatefulWidget {
   @override
-  ConsumerState<TerminalPane> createState() => _TerminalPaneState();
+  ConsumerState<TerminalPane> createState() => TerminalPaneState();
 }
 
-class _TerminalPaneState extends ConsumerState<TerminalPane> {
+class TerminalPaneState extends ConsumerState<TerminalPane> {
   static const _fontSize = 13.0;
 
   late WebTerminalSession _session = _open();
   final _focus = FocusNode();
+  final _controller = TerminalController();
+  final _scroll = ScrollController();
+  bool _searching = false;
   late final void Function() _stopReceiving;
   bool _uploading = false;
 
@@ -33,10 +42,41 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
     _stopReceiving = ref
         .read(terminalTransferProvider)
         .receive(
+          isCurrent: () => widget.focused,
           acceptsPaste: () => _focus.hasFocus,
           onText: (text) => _session.terminal.paste(text),
           onFiles: (files) => unawaited(_attach(files)),
         );
+  }
+
+  @override
+  void didUpdateWidget(TerminalPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.focused == oldWidget.focused) return;
+    if (widget.focused) {
+      _takeKeyboard();
+    } else {
+      // Until the other pane is ready, keys must not end up here.
+      _focus.unfocus();
+    }
+  }
+
+  /// Moves the keyboard here unless the user is typing into a text field.
+  void _takeKeyboard() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted || !widget.focused || _session.phase.value != .ready) return;
+    final typing =
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<EditableText>() !=
+        null;
+    final covered = !(ModalRoute.of(context)?.isCurrent ?? true);
+    if (!typing && !covered) _focus.requestFocus();
+  });
+
+  void search() => setState(() => _searching = true);
+
+  void _closeSearch() {
+    setState(() => _searching = false);
+    _focus.requestFocus();
   }
 
   /// Uploads the files and types their paths, leaving Enter to the user.
@@ -62,6 +102,7 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
   /// Leaves the paste shortcut to the browser. Its paste event carries files
   /// and, unlike reading the clipboard, needs no permission.
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
+    if (WorkbenchShortcuts.handle(context, event) == .handled) return .handled;
     final keys = HardwareKeyboard.instance;
     final paste =
         event is! KeyUpEvent &&
@@ -78,6 +119,7 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
       client: widget.client,
       tabId: widget.tabId,
     );
+    session.phase.addListener(_takeKeyboard);
     unawaited(session.attach());
     return session;
   }
@@ -87,6 +129,8 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
     _stopReceiving();
     _focus.dispose();
     _session.dispose();
+    _controller.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -112,7 +156,8 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
           TerminalView(
             _session.terminal,
             focusNode: _focus,
-            autofocus: true,
+            controller: _controller,
+            scrollController: _scroll,
             onKeyEvent: _onKey,
             padding: const EdgeInsets.all(AleraTokens.space8),
             textStyle: const TerminalStyle(
@@ -120,6 +165,18 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
               fontSize: _fontSize,
             ),
           ),
+          if (_searching)
+            Positioned(
+              top: AleraTokens.space8,
+              left: AleraTokens.space8,
+              right: AleraTokens.space16,
+              child: TerminalSearchBar(
+                terminal: _session.terminal,
+                controller: _controller,
+                scroll: _scroll,
+                onClose: _closeSearch,
+              ),
+            ),
           if (_uploading)
             const Align(
               alignment: .topCenter,

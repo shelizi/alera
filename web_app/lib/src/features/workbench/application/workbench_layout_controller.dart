@@ -1,0 +1,59 @@
+import 'dart:convert';
+
+import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+part 'workbench_layout_controller.g.dart';
+
+/// `main` supplies the browser store, which only compiles for the web.
+@Riverpod(keepAlive: true)
+WorkbenchLayoutStore workbenchLayoutStore(Ref ref) =>
+    throw UnimplementedError('Override workbenchLayoutStoreProvider.');
+
+@Riverpod(keepAlive: true)
+class WorkbenchLayoutController extends _$WorkbenchLayoutController {
+  @override
+  WorkbenchLayout build() {
+    final saved = ref.watch(workbenchLayoutStoreProvider).read();
+    if (saved == null) return const .new();
+    try {
+      return .fromJson(jsonDecode(saved) as Map<String, Object?>);
+    } on Object {
+      return const .new();
+    }
+  }
+
+  void toggleSidebar() =>
+      _set(state.copyWith(sidebarCollapsed: !state.sidebarCollapsed));
+
+  void togglePanel() =>
+      _set(state.copyWith(panelCollapsed: !state.panelCollapsed));
+
+  void showPanel(WorkbenchPanel panel) =>
+      _set(state.copyWith(panel: panel, panelCollapsed: false));
+
+  /// Called for every pixel of a drag, so it is only saved by [saveWidths].
+  void resizeSidebar(double width) =>
+      state = state.copyWith(sidebarWidth: width);
+
+  void resizePanel(double width) => state = state.copyWith(panelWidth: width);
+
+  void orderTabs(String workspaceId, List<String> keys) =>
+      _set(state.withTabOrder(workspaceId, keys));
+
+  void saveWidths() => _set(state);
+
+  void _set(WorkbenchLayout layout) {
+    state = layout;
+    ref.read(workbenchLayoutStoreProvider).write(jsonEncode(layout.toJson()));
+  }
+}
+
+/// The page in the middle. Every visit starts with the terminals.
+@Riverpod(keepAlive: true)
+class CurrentWorkbenchView extends _$CurrentWorkbenchView {
+  @override
+  WorkbenchView build() => .workspace;
+
+  void show(WorkbenchView view) => state = view;
+}
