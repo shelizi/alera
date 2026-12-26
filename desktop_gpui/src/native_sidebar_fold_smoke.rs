@@ -45,6 +45,7 @@ fn install(view: &mut Workbench) {
     let root = view.model.root().to_path_buf();
     let names = ["main", "running", "idle-one", "idle-two", "pinned", "archived"];
     let path = |name: &str| if name == "main" { root.clone() } else { root.join("fixture-worktrees").join(name) };
+    let other = root.join("fixture-other");
     view.project_tree_loading = true;
     view.saved_projects.clear();
     view.collapsed_project_roots.clear();
@@ -55,6 +56,14 @@ fn install(view: &mut Workbench) {
             is_primary: *name == "main",
         }).collect(),
         error: None,
+    }, ProjectTreeGroup {
+        // Its quiet main checkout never folds, so it must not add a header.
+        root: other.clone(), label: "Other".into(), is_saved: false, is_active: false,
+        worktrees: vec![WorktreeEntry {
+            path: other.clone(), branch: Some("main".into()), detached: false, locked: false, prunable: false,
+            is_primary: true,
+        }],
+        error: None,
     }];
     let mut catalog = RuntimeCatalog::default();
     catalog.projects.push(RuntimeProject { id: "sample".into(), name: "Sample".into(), root: root.clone() });
@@ -63,6 +72,12 @@ fn install(view: &mut Workbench) {
         branch: Some((*name).into()), is_pinned: *name == "pinned", tag_names: vec![], tag_ids: vec![],
         section_id: None, parent_workspace_id: None, is_archived: *name == "archived",
     }).collect();
+    catalog.projects.push(RuntimeProject { id: "other".into(), name: "Other".into(), root: other.clone() });
+    catalog.workspaces.push(RuntimeWorkspace {
+        id: "other-main".into(), project_id: "other".into(), name: "main".into(), path: other,
+        branch: Some("main".into()), is_pinned: false, tag_names: vec![], tag_ids: vec![],
+        section_id: None, parent_workspace_id: None, is_archived: false,
+    });
     view.runtime_catalog = Some(Arc::new(catalog));
     view.terminals.update_sessions(vec![session("running")]);
 }

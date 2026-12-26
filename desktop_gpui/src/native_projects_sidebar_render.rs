@@ -401,6 +401,7 @@ impl Workbench {
                                             if registered.first().is_some_and(|workspace| workspace.is_archived) {
                                                 SidebarRowState::Archived
                                             } else if !sidebar_terminals_known
+                                                || row.entry.is_primary
                                                 || row.entry.path == workspace_root
                                                 || registered.iter().any(|workspace| workspace.is_pinned
                                                     || sidebar_terminal_workspaces.contains(workspace.id.as_str()))
