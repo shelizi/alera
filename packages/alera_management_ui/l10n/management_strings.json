@@ -2824,6 +2824,91 @@
     "输入 @ 选择 Bot 或 worker。开始和完成的工作会显示在这里。",
     "@ を入力して Bot またはワーカーを選びます。開始や完了した作業がここに表示されます。"
   ],
+  "Lead Settings": [
+    "組長設定",
+    "组长设置",
+    "リーダー設定"
+  ],
+  "Set Up Lead": [
+    "設定組長",
+    "设置组长",
+    "リーダーを設定"
+  ],
+  "Lead": [
+    "組長",
+    "组长",
+    "リーダー"
+  ],
+  "The lead gets every message that names nobody. You can still write to others with @.": [
+    "沒有指定對象的訊息都會交給組長。你還是可以用 @ 直接找其他人。",
+    "没有指定对象的消息都会交给组长。你仍然可以用 @ 直接找其他人。",
+    "宛先のないメッセージはすべてリーダーに届きます。@ でほかの相手に直接送ることもできます。"
+  ],
+  "Instructions": [
+    "預設指令",
+    "默认指令",
+    "指示"
+  ],
+  "Restore Default": [
+    "還原預設值",
+    "恢复默认",
+    "既定に戻す"
+  ],
+  "Answer short questions yourself. For work on a project, make a short plan first, hand each part to the Agent that suits it, check what comes back and report the result briefly.": [
+    "簡單的問題自己回答。專案的工作先列出簡短計畫，再把每一部分派給合適的 Agent，檢查交回來的結果，最後簡短回報。",
+    "简单的问题自己回答。项目的工作先列出简短计划，再把每一部分派给合适的 Agent，检查交回来的结果，最后简短汇报。",
+    "簡単な質問には自分で答えてください。プロジェクトの作業は、まず短い計画を立て、各部分を適した Agent に任せ、結果を確認してから簡潔に報告してください。"
+  ],
+  "Recommended": [
+    "推薦",
+    "推荐",
+    "おすすめ"
+  ],
+  "Not Fully Tested": [
+    "尚未完整測試",
+    "尚未完整测试",
+    "検証は一部のみ"
+  ],
+  "Last model: {model}": [
+    "上次的模型：{model}",
+    "上次的模型：{model}",
+    "前回のモデル：{model}"
+  ],
+  "Changing the Agent keeps the instructions, memory, conversation and running work. The model you last used with it comes back too.": [
+    "更換 Agent 會保留指令、記憶、對話和進行中的工作，也會自動恢復上次用它時選的模型。",
+    "更换 Agent 会保留指令、记忆、对话和进行中的工作，也会自动恢复上次用它时选的模型。",
+    "Agent を変えても、指示、記憶、会話、進行中の作業は残ります。前回選んだモデルも自動で戻ります。"
+  ],
+  "Ask Before Starting Workers": [
+    "派工前先問我",
+    "派工前先问我",
+    "ワーカー開始前に確認"
+  ],
+  "The lead asks in the group chat and waits for your answer. This is an instruction to it, not a lock.": [
+    "組長會先在聊天室問你，等你回答再派工。這是給它的指示，不是強制限制。",
+    "组长会先在聊天室问你，等你回答再派工。这是给它的指示，不是强制限制。",
+    "リーダーはグループチャットで確認し、返事を待ちます。これは指示であり、強制的な制限ではありません。"
+  ],
+  "Open Lead Chat": [
+    "開啟組長對話",
+    "打开组长对话",
+    "リーダーのチャットを開く"
+  ],
+  "Choose its model in its own chat.": [
+    "模型可以在它自己的對話裡選。",
+    "模型可以在它自己的对话里选。",
+    "モデルはリーダー自身のチャットで選べます。"
+  ],
+  "Only a Note": [
+    "只當備註",
+    "仅作备注",
+    "メモのみ"
+  ],
+  "The lead could not be changed. Wait until it has answered, then try again.": [
+    "無法更改組長。請等它回答完再試一次。",
+    "无法更改组长。请等它回答完再试一次。",
+    "リーダーを変更できませんでした。返事が終わってからもう一度お試しください。"
+  ],
   "Gets messages that name nobody": [
     "接收未指定對象的訊息",
     "接收未指定对象的消息",

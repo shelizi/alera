@@ -18,7 +18,10 @@ A Bot is a persistent assistant with its own name, picture, purpose, Agent and c
 
 * `@` lists the Bots, the workers that can go on, and the Agent profiles, in every project. A profile starts a new Agent with the message as its task. If several worktrees are free, one has to be chosen first.
 * `#` lists the projects and says which one a message is about, whatever the filter shows. It also narrows where a new Agent starts. A worker always stays in the project of its work.
-* **Reply** writes to the author of a message. A message that names nobody goes to the **Lead**, or stays a note when there is none.
+* **Reply** writes to the author of a message. A message that names nobody goes to the **Lead**, or stays a note when there is none. **Only a Note** below the text keeps one message from the lead.
+* There is one lead. **Set Up Lead** at the top creates it, and **Lead: ...** opens its settings: name, instructions, Agent and **Ask Before Starting Workers**, which is an instruction and not a lock. Claude Code and Codex are recommended, other Agents are not fully tested in this role.
+* Another Agent takes over the instructions, memory, conversation and running work of the lead, and the model last used with that Agent comes back. The model is chosen in the chat of the lead, which **Open Lead Chat** shows. The lead cannot be changed while it is answering.
+* With an older Host the lead is only named and cannot be changed.
 * A message to a busy worker waits. **Send Now** interrupts the worker and gives it the message.
 * A worker that reports shows **Accept**, because a report is not yet a checked result.
 

@@ -4,12 +4,18 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import 'management_available_agents.dart';
+
 /// Follows the group chat. The Host announces every change, so nothing is
 /// polled.
 class ManagementRoomsController extends ChangeNotifier {
   /// [changes] names the project a changed message is about, or null when any
-  /// may have changed.
-  ManagementRoomsController(this.client, Stream<String?> changes) {
+  /// may have changed. [agents] is needed where [client] cannot list them.
+  ManagementRoomsController(
+    this.client,
+    Stream<String?> changes, {
+    Future<List<String>> Function()? agents,
+  }) : _agents = agents {
     _changes = changes.listen((project) {
       _supported = true;
       unawaited(_loadRooms());
@@ -23,6 +29,7 @@ class ManagementRoomsController extends ChangeNotifier {
 
   /// A phone gets a new one with every connection.
   ManagementAgentClient client;
+  final Future<List<String>> Function()? _agents;
   late final StreamSubscription<String?> _changes;
   List<ManagementRoom> _rooms = const [];
   ManagementRoomState? _state;
@@ -54,6 +61,7 @@ class ManagementRoomsController extends ChangeNotifier {
     String? target,
     String? replyTo,
     String? startIn,
+    bool note,
   })?
   _unsent;
 
@@ -69,8 +77,52 @@ class ManagementRoomsController extends ChangeNotifier {
   bool get showsAll => _project == '';
   int get unread =>
       _state?.unread ?? _rooms.fold(0, (sum, room) => sum + room.unread);
-  String? get leadBotId =>
-      _state == null ? ofProject(_project)?.leadBotId : _state!.leadBotId;
+
+  /// Null without one. An archived lead gets no messages but can be set up
+  /// again with what it had.
+  ManagementRoomLead? get lead => _state?.lead;
+
+  /// False for an older Host, which only names its lead.
+  bool get canSaveLead => _state?.canSaveLead ?? false;
+
+  /// Who gets the messages that name nobody, or null when nobody does.
+  String? get leadName {
+    if (_state case final state? when state.canSaveLead) {
+      return state.lead?.archived == false ? state.lead!.name : null;
+    }
+    final id = _state == null
+        ? ofProject(_project)?.leadBotId
+        : _state!.leadBotId;
+    return _bots
+        .where((bot) => bot.id == id && !bot.archived)
+        .firstOrNull
+        ?.name;
+  }
+
+  Future<List<String>> availableAgents() =>
+      _agents?.call() ?? managementAvailableAgents(client);
+
+  /// The caller explains a failure, because it still holds what was entered.
+  Future<bool> saveLead({
+    required String name,
+    required String instructions,
+    required String provider,
+    required bool asksFirst,
+  }) async {
+    try {
+      await client.saveRoomLead(
+        name: name,
+        instructions: instructions,
+        provider: provider,
+        asksFirst: asksFirst,
+      );
+    } catch (_) {
+      return false;
+    }
+    unawaited(_loadRooms());
+    return true;
+  }
+
   ManagementRoom? ofProject(String? id) =>
       _rooms.where((room) => room.projectId == id).firstOrNull;
   String? get worktree => _worktree;
@@ -300,6 +352,7 @@ class ManagementRoomsController extends ChangeNotifier {
     ManagementRoomTarget? target,
     String? replyTo,
     String? startIn,
+    bool note = false,
   }) {
     final known = _unsent;
     final id =
@@ -308,7 +361,8 @@ class ManagementRoomsController extends ChangeNotifier {
             known.project == project &&
             known.target == target?.id &&
             known.replyTo == replyTo &&
-            known.startIn == startIn
+            known.startIn == startIn &&
+            known.note == note
         ? known.id
         : const Uuid().v4();
     final worker = target == null || target.bot ? null : _workers[target.id];
@@ -324,6 +378,7 @@ class ManagementRoomsController extends ChangeNotifier {
       target: target?.id,
       replyTo: replyTo,
       startIn: startIn,
+      note: note,
     );
     return _act(
       () async {
@@ -345,6 +400,7 @@ class ManagementRoomsController extends ChangeNotifier {
           text: text,
           target: target,
           replyTo: replyTo,
+          note: note,
         );
         _unsent = null;
       },
@@ -365,10 +421,6 @@ class ManagementRoomsController extends ChangeNotifier {
   Future<bool> retry(ManagementRoomMessage message) => _act(
     () => client.retryRoomMessage(message.id),
     'The message could not be sent. The recipient may be gone.',
-  );
-  Future<bool> setLead(String? bot) => _act(
-    () => client.setRoomLead(_project!, bot),
-    'The Bot could not be changed. Try again.',
   );
   Future<bool> accept(ManagementAssignment item) => _act(
     () => client.acceptAssignment(item.id, 'Accepted by the user in Alera.'),

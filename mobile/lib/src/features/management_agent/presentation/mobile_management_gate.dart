@@ -52,6 +52,7 @@ const mobileManagementControls = {
   'sendRoomMessageNow',
   'markRoomRead',
   'setRoomLead',
+  'saveRoomLead',
 };
 
 /// The identity is independent of a WebSocket object; direct reconnects retain

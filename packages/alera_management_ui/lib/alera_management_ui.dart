@@ -13,6 +13,7 @@ import 'src/management_bot_work_controller.dart';
 import 'src/management_agent_options.dart';
 import 'src/management_agent_picker.dart';
 import 'src/management_attachments.dart';
+import 'src/management_available_agents.dart';
 import 'src/management_changed_files.dart';
 import 'src/management_chat_find.dart';
 import 'src/management_chat_platform.dart';
@@ -682,9 +683,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         ..addListener(_workChanged);
     }
     if (widget.platform.roomChanges case final changes? when !_single) {
-      _rooms = ManagementRoomsController(widget.client, changes)
-        ..open(_memory.selectedRoom)
-        ..addListener(_roomsChanged);
+      _rooms =
+          ManagementRoomsController(
+              widget.client,
+              changes,
+              agents: _mobile ? _phoneAgents : null,
+            )
+            ..open(_memory.selectedRoom)
+            ..addListener(_roomsChanged);
     }
     _draft
       ..addListener(_rememberDraft)
@@ -705,6 +711,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _memory.selectedRoom = _rooms!.project;
     setState(() {});
   }
+
+  /// A phone learns them together with its access.
+  Future<List<String>> _phoneAgents() async => managementAgentsInOrder(
+    (widget.mobileAccess?['providers'] as List? ?? const [])
+        .whereType<String>(),
+    widget.mobileAccess?['defaultProvider'],
+  );
 
   bool get _inRoom => _rooms?.project != null && _rooms!.supported;
 

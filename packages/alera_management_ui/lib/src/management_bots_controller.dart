@@ -4,6 +4,8 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import 'management_available_agents.dart';
+
 typedef ManagementBotDraft = ({
   String name,
   String purpose,
@@ -181,17 +183,8 @@ class ManagementBotsController extends ChangeNotifier {
   }
 
   /// The default Agent of the user comes first when it can be used.
-  Future<List<String>> availableProviders() async {
-    final rows = await _client.providers();
-    final available = {
-      for (final row in rows)
-        if (row['available'] == true && row['provider'] is String)
-          row['provider']! as String,
-    }.toList()..sort();
-    final chosen = (await _preferences())['defaultProvider'];
-    if (available.remove(chosen)) available.insert(0, chosen! as String);
-    return available;
-  }
+  Future<List<String>> availableProviders() =>
+      managementAvailableAgents(_client);
 
   /// Creates the Bot together with its own Home and returns the Home ID.
   Future<String?> create(ManagementBotDraft draft) => _serial(
@@ -297,13 +290,6 @@ class ManagementBotsController extends ChangeNotifier {
       await _setChat(known, archived: false);
     }
     return id;
-  }
-
-  Future<Map<String, Object?>> _preferences() async {
-    final result = await _client.preferences();
-    return result['preferences'] is Map
-        ? managementJson(result['preferences'])
-        : const {};
   }
 
   Future<String?> _providerFor(ManagementBot bot) async {

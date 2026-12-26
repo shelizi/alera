@@ -4,6 +4,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'management_lead_settings.dart';
 import 'management_localizations.dart';
 import 'management_room_entry.dart';
 import 'management_rooms_controller.dart';
@@ -59,6 +60,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   /// The project chosen after a `#`.
   String? _about;
   ManagementRoomMessage? _replyTo;
+
+  /// The lead is not asked about this message.
+  bool _note = false;
   List<_Offer> _offered = const [];
   int _selected = 0;
   bool _dismissed = false;
@@ -118,6 +122,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     _starts = false;
     _startIn = null;
   }
+
+  /// Without a lead, or with a recipient, there is nothing to choose.
+  bool get _canNote =>
+      _rooms.canSaveLead &&
+      _rooms.leadName != null &&
+      _target == null &&
+      _replyTo == null;
 
   /// What the message will be about.
   String get _project => _rooms.projectOf(
@@ -230,6 +241,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
         _about = offer.target.id;
       } else {
         _clearRecipient();
+        _note = false;
         _target = offer.target;
         _starts = offer.starts;
         if (!_starts && !_target!.bot) _about = null;
@@ -265,6 +277,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     final id = message.authorId;
     setState(() {
       _clearRecipient();
+      _note = false;
       _about = null;
       _replyTo = message;
       _target = id == null
@@ -293,12 +306,14 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       target: _target,
       replyTo: _replyTo?.id,
       startIn: _starts ? _startIn : null,
+      note: _canNote && _note,
     );
     if (!mounted) return;
     if (sent) {
       // What was written while it was sent stays.
       if (_draft.text.trim() == text) _draft.clear();
       _clearRecipient();
+      _note = false;
       _about = null;
       if (_scroll.hasClients) _scroll.jumpTo(0);
     }
@@ -453,8 +468,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
 
   Widget _header(BuildContext context) {
     final theme = Theme.of(context);
-    final bots = _rooms.bots.where((bot) => !bot.archived).toList();
-    final lead = bots.where((bot) => bot.id == _rooms.leadBotId).firstOrNull;
+    final lead = _rooms.leadName;
     final worktrees = _rooms.worktrees;
     final chosen = _rooms.worktree;
     Widget button(IconData icon, String label) => Padding(
@@ -510,30 +524,37 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
             ),
           ),
           Flexible(
-            // The value is wrapped, because a menu ignores a null choice.
-            child: PopupMenuButton<(String?,)>(
-              key: const Key('management-room-lead'),
-              tooltip: managementText(
+            child: Tooltip(
+              message: managementText(
                 context,
                 'Gets messages that name nobody',
               ),
-              enabled: widget.canControl,
-              onSelected: (choice) => unawaited(_rooms.setLead(choice.$1)),
-              itemBuilder: (context) => [
-                PopupMenuItem(value: (null,), child: ManagementText('Nobody')),
-                for (final bot in bots)
-                  PopupMenuItem(value: (bot.id,), child: Text(bot.name)),
-              ],
-              child: button(
-                Icons.star_outline,
-                managementText(context, 'Lead: {name}', {
-                  'name': lead?.name ?? managementText(context, 'Nobody'),
-                }),
+              child: InkWell(
+                key: const Key('management-room-lead'),
+                borderRadius: BorderRadius.circular(4),
+                onTap: widget.canControl && _rooms.canSaveLead
+                    ? () => unawaited(
+                        showManagementLeadSettings(
+                          context,
+                          rooms: _rooms,
+                          onOpenChat: widget.onOpenChat,
+                        ),
+                      )
+                    : null,
+                child: button(
+                  Icons.star_outline,
+                  lead == null && _rooms.canSaveLead
+                      ? managementText(context, 'Set Up Lead')
+                      : managementText(context, 'Lead: {name}', {
+                          'name': lead ?? managementText(context, 'Nobody'),
+                        }),
+                ),
               ),
             ),
           ),
           if (worktrees.length > 1 || chosen != null)
             Flexible(
+              // The value is wrapped, because a menu ignores a null choice.
               child: PopupMenuButton<(String?,)>(
                 key: const Key('management-room-worktree'),
                 tooltip: managementText(context, 'Filter by worktree'),
@@ -675,14 +696,54 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     );
   }
 
+  Widget _noteChoice(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = _note
+        ? theme.colorScheme.primary
+        : theme.colorScheme.onSurfaceVariant;
+    return Flexible(
+      child: Semantics(
+        button: true,
+        toggled: _note,
+        child: InkWell(
+          key: const Key('management-room-note'),
+          onTap: () => setState(() => _note = !_note),
+          borderRadius: BorderRadius.circular(4),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: 6,
+              vertical: widget.touch ? 10 : 4,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  _note ? Icons.check_box : Icons.check_box_outline_blank,
+                  size: 14,
+                  color: color,
+                ),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    managementText(context, 'Only a Note'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(color: color),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _composer(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final target = _target;
-    final lead = _rooms.bots
-        .where((bot) => bot.id == _rooms.leadBotId && !bot.archived)
-        .firstOrNull;
-    final name = target?.name ?? lead?.name;
+    final name = _canNote && _note ? null : target?.name ?? _rooms.leadName;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
       child: Column(
@@ -781,6 +842,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                     if (_starts) _worktreeChoice(context),
                     if (_startWorktree == null || !_starts)
                       ?_projectChoice(context),
+                    if (_canNote) _noteChoice(context),
                     if (target != null || _replyTo != null)
                       IconButton(
                         tooltip: managementText(context, 'Remove Recipient'),

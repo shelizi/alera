@@ -232,10 +232,60 @@ class ManagementRoomPage {
   final List<ManagementRoomStartWorktree> worktrees;
 }
 
+/// Who gets the messages that name nobody. The lead stays the same Bot while
+/// the Agent behind it changes.
+class ManagementRoomLead {
+  const ManagementRoomLead({
+    required this.id,
+    required this.name,
+    this.instructions = '',
+    this.provider,
+    this.asksFirst = false,
+    this.archived = false,
+    this.chatId,
+    this.models = const {},
+  });
+
+  factory ManagementRoomLead.fromJson(ManagementJson json) {
+    final models = json['models'];
+    return ManagementRoomLead(
+      id: json['id'] as String,
+      name: json['name'] as String? ?? '',
+      instructions: json['instructions'] as String? ?? '',
+      provider: json['provider'] as String?,
+      asksFirst: json['asksFirst'] == true,
+      archived: json['archived'] == true,
+      chatId: json['chatId'] as String?,
+      models: {
+        if (models is Map)
+          for (final MapEntry(:key, :value) in models.entries)
+            if (key is String && value is String) key: value,
+      },
+    );
+  }
+
+  final String id;
+  final String name;
+  final String instructions;
+  final String? provider;
+
+  /// Whether it is told to ask before it starts a worker.
+  final bool asksFirst;
+  final bool archived;
+
+  /// The chat in which it answers, where its model can be chosen.
+  final String? chatId;
+
+  /// The model last used with each provider.
+  final Map<String, String> models;
+}
+
 /// The group chat as a whole, with everyone who can be written to in it.
 class ManagementRoomState {
   const ManagementRoomState({
     this.leadBotId,
+    this.lead,
+    this.canSaveLead = false,
     this.unread = 0,
     this.readSequence = 0,
     this.people = const ManagementRoomPage(),
@@ -244,6 +294,10 @@ class ManagementRoomState {
   factory ManagementRoomState.fromJson(ManagementJson json) =>
       ManagementRoomState(
         leadBotId: json['leadBotId'] as String?,
+        lead: json['lead'] is Map
+            ? ManagementRoomLead.fromJson(managementJson(json['lead']))
+            : null,
+        canSaveLead: json.containsKey('lead'),
         unread: json['unread'] as int? ?? 0,
         readSequence: json['readSequence'] as int? ?? 0,
         people: ManagementRoomPage.fromJson({
@@ -254,6 +308,10 @@ class ManagementRoomState {
 
   /// Gets the messages that name nobody.
   final String? leadBotId;
+  final ManagementRoomLead? lead;
+
+  /// False for an older Host, which says nothing about [lead].
+  final bool canSaveLead;
   final int unread;
   final int readSequence;
 
@@ -290,7 +348,8 @@ extension ManagementRoomRequests on ManagementAgentClient {
     }),
   );
 
-  /// The same [id] is stored once, so a failed request can be repeated.
+  /// The same [id] is stored once, so a failed request can be repeated. A
+  /// [note] is only written down, so it has no [target].
   Future<void> postRoomMessage({
     required String id,
     required String projectId,
@@ -298,6 +357,7 @@ extension ManagementRoomRequests on ManagementAgentClient {
     String? workspaceId,
     String? replyTo,
     ManagementRoomTarget? target,
+    bool note = false,
   }) => request('postRoomMessage', {
     'messageId': id,
     'projectId': projectId,
@@ -306,6 +366,7 @@ extension ManagementRoomRequests on ManagementAgentClient {
     'replyTo': ?replyTo,
     if (target != null)
       'target': {'kind': target.bot ? 'bot' : 'assignment', 'id': target.id},
+    if (note) 'note': true,
   });
 
   /// Starts an Agent with [text] as its task. The same [id] starts it once.
@@ -332,6 +393,18 @@ extension ManagementRoomRequests on ManagementAgentClient {
       request('retryRoomMessage', {'messageId': id});
   Future<void> markRoomRead(String projectId, int sequence) =>
       request('markRoomRead', {'projectId': projectId, 'sequence': sequence});
-  Future<void> setRoomLead(String projectId, String? botId) =>
-      request('setRoomLead', {'projectId': projectId, 'botId': botId});
+
+  /// Creates the lead or changes it. The Host refuses while the lead answers,
+  /// and another Agent takes a while to take over.
+  Future<void> saveRoomLead({
+    required String name,
+    required String instructions,
+    required String provider,
+    required bool asksFirst,
+  }) => request('saveRoomLead', {
+    'name': name,
+    'instructions': instructions,
+    'provider': provider,
+    'asksFirst': asksFirst,
+  }, const Duration(seconds: 60));
 }

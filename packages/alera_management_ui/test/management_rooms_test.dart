@@ -44,6 +44,7 @@ class Rooms {
       if (!old)
         'room': {
           'leadBotId': lead,
+          if (settings) 'lead': leadSettings,
           'unread': unread,
           'readSequence': 0,
           'workers': work,
@@ -97,10 +98,18 @@ class Rooms {
       changes.add('app');
       return {'saved': true};
     };
-    host.answers['setRoomLead'] = (request) {
-      lead = request['botId'] as String?;
-      changes.add('app');
-      return {'saved': true};
+    host.answers['saveRoomLead'] = (request) {
+      saved.add(request);
+      if (refuse) throw StateError('answering');
+      leadSettings = {
+        'id': bot,
+        'archived': false,
+        ...request,
+        'chatId': id,
+        'models': {'claude': 'opus'},
+      };
+      changes.add(null);
+      return leadSettings!;
     };
     host.answers['acceptAssignment'] = (_) {
       state = 'accepted';
@@ -132,6 +141,11 @@ class Rooms {
 
   /// A Host from when each project had its own group.
   bool old = false;
+
+  /// False for a Host that only names its lead.
+  bool settings = true;
+  ManagementJson? leadSettings;
+  final saved = <ManagementJson>[];
 
   /// What can start.
   ManagementJson? start;
@@ -166,7 +180,11 @@ class Rooms {
     },
   );
 
-  Widget panel({bool expanded = true, bool phone = false}) => MaterialApp(
+  Widget panel({
+    bool expanded = true,
+    bool phone = false,
+    List<String> providers = const [],
+  }) => MaterialApp(
     home: Scaffold(
       body: SizedBox(
         width: expanded ? 760 : 400,
@@ -176,7 +194,8 @@ class Rooms {
           memory: host.memory,
           expanded: expanded,
           mobileAccess: phone
-              ? const {
+              ? {
+                  'providers': providers,
                   'enabled': true,
                   'mode': 'control',
                   'canControl': true,
@@ -559,6 +578,233 @@ void main() {
     expect(rooms.interrupted, [
       {'messageId': 'message-2'},
     ]);
+    await close(tester);
+  });
+
+  const leadButton = Key('management-room-lead');
+  const nameField = Key('management-lead-name');
+  const instructionsField = Key('management-lead-instructions');
+  const saveButton = Key('management-lead-save');
+  const note = Key('management-room-note');
+  String textOf(WidgetTester tester, Key key) =>
+      tester.widget<TextField>(find.byKey(key)).controller!.text;
+  Future<void> openRoom(WidgetTester tester, Rooms rooms) async {
+    rooms.host.memory.selectedRoom = '';
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+  }
+
+  Future<void> tapSeen(WidgetTester tester, Finder finder) async {
+    // Typing scrolls to the caret first.
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a lead is set up with a recommended Agent', (tester) async {
+    final rooms = Rooms();
+    await openRoom(tester, rooms);
+    expect(find.byKey(note), findsNothing);
+    await tester.tap(find.text('Set Up Lead'));
+    await tester.pumpAndSettle();
+    expect(textOf(tester, nameField), 'Lead');
+    expect(
+      textOf(tester, instructionsField),
+      startsWith('Answer short questions yourself.'),
+    );
+    expect(find.text('Recommended'), findsOneWidget);
+    expect(find.text('Not Fully Tested'), findsOneWidget);
+    expect(find.text('Open Lead Chat'), findsNothing);
+    await tester.enterText(find.byKey(nameField), ' ');
+    await tester.pump();
+    expect(
+      tester.widget<FilledButton>(find.byKey(saveButton)).onPressed,
+      isNull,
+    );
+    await tester.enterText(find.byKey(nameField), 'Captain');
+    await tapSeen(tester, find.byKey(const Key('management-lead-asks')));
+    await tester.tap(find.byKey(saveButton));
+    await tester.pumpAndSettle();
+    expect(rooms.saved.single, {
+      'name': 'Captain',
+      'instructions': startsWith('Answer short questions yourself.'),
+      'provider': 'claude',
+      'asksFirst': true,
+    });
+    expect(find.text('Lead Settings'), findsNothing);
+    expect(find.text('Lead: Captain'), findsOneWidget);
+    expect(find.text('To: Captain'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('a refused change keeps what was entered', (tester) async {
+    final rooms = Rooms()
+      ..leadSettings = {
+        'id': bot,
+        'name': 'Scout',
+        'instructions': 'Be brief.',
+        'provider': 'claude',
+        'asksFirst': false,
+        'archived': false,
+        'chatId': id,
+        'models': {'devin': 'swe'},
+      };
+    await openRoom(tester, rooms);
+    await tester.tap(find.byKey(leadButton));
+    await tester.pumpAndSettle();
+    expect(textOf(tester, instructionsField), 'Be brief.');
+    expect(find.text('Not Fully Tested · Last model: swe'), findsOneWidget);
+    await tester.enterText(find.byKey(instructionsField), 'Plan first.');
+    await tapSeen(
+      tester,
+      find.byKey(const ValueKey('management-lead-agent-devin')),
+    );
+
+    // Another app changes the lead meanwhile.
+    rooms.leadSettings = {
+      ...rooms.leadSettings!,
+      'instructions': 'Other text',
+      'models': {'devin': 'swe-2'},
+    };
+    rooms.changes.add(null);
+    await settle(tester);
+    expect(find.textContaining('Last model: swe-2'), findsOneWidget);
+    expect(textOf(tester, instructionsField), 'Plan first.');
+
+    rooms.refuse = true;
+    await tester.tap(find.byKey(saveButton));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('The lead could not be changed.'),
+      findsOneWidget,
+    );
+    expect(textOf(tester, instructionsField), 'Plan first.');
+    rooms.refuse = false;
+    await tester.tap(find.byKey(saveButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Lead Settings'), findsNothing);
+    expect(rooms.saved, hasLength(2));
+    expect(rooms.saved.last['provider'], 'devin');
+    expect(rooms.saved.last['instructions'], 'Plan first.');
+
+    await tester.tap(find.byKey(leadButton));
+    await tester.pumpAndSettle();
+    await tapSeen(tester, find.text('Restore Default'));
+    expect(
+      textOf(tester, instructionsField),
+      startsWith('Answer short questions yourself.'),
+    );
+    await tapSeen(tester, find.text('Open Lead Chat'));
+    expect(find.text('Lead Settings'), findsNothing);
+    expect(input, findsNothing);
+    expect(rooms.host.memory.selectedId, id);
+    await close(tester);
+  });
+
+  testWidgets('an archived lead can be set up again on a phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final rooms = Rooms()
+      ..leadSettings = {
+        'id': bot,
+        'name': 'Scout',
+        'instructions': 'Be brief.',
+        'provider': 'codex',
+        'asksFirst': true,
+        'archived': true,
+      };
+    rooms.host.memory.selectedRoom = '';
+    await tester.pumpWidget(
+      rooms.panel(expanded: false, phone: true, providers: ['devin', 'claude']),
+    );
+    await settle(tester);
+    expect(find.text('Note: nobody is asked to act'), findsOneWidget);
+    await tester.tap(find.text('Set Up Lead'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(textOf(tester, nameField), 'Scout');
+    for (final agent in ['claude', 'devin', 'codex']) {
+      expect(
+        find.byKey(ValueKey('management-lead-agent-$agent')),
+        findsOneWidget,
+      );
+    }
+    await tester.tap(find.byKey(saveButton));
+    await tester.pumpAndSettle();
+    expect(rooms.saved.single['provider'], 'codex');
+    expect(find.text('Lead: Scout'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('an older Host only names its lead', (tester) async {
+    final rooms = Rooms()
+      ..settings = false
+      ..lead = bot;
+    await openRoom(tester, rooms);
+    expect(find.text('Lead: Scout'), findsOneWidget);
+    expect(find.text('To: Scout'), findsOneWidget);
+    expect(find.byKey(note), findsNothing);
+    await tester.tap(find.byKey(leadButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Lead Settings'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a note does not reach the lead', (tester) async {
+    final rooms = Rooms()
+      ..leadSettings = {
+        'id': bot,
+        'name': 'Scout',
+        'instructions': '',
+        'provider': 'claude',
+        'asksFirst': false,
+        'archived': false,
+      };
+    await openRoom(tester, rooms);
+    final send = find.byKey(const Key('management-room-send'));
+    await tester.enterText(input, 'Remember this');
+    await tester.tap(find.byKey(note));
+    await tester.pump();
+    expect(find.text('Note: nobody is asked to act'), findsOneWidget);
+    rooms.refuse = true;
+    await tester.tap(send);
+    await settle(tester);
+    await tester.tap(send);
+    await settle(tester);
+    expect(rooms.posted[0], rooms.posted[1]);
+    // Without the note it is another message.
+    await tester.tap(find.byKey(note));
+    await tester.pump();
+    await tester.tap(send);
+    await settle(tester);
+    expect(rooms.posted[2]['messageId'], isNot(rooms.posted[1]['messageId']));
+    expect(rooms.posted[2].containsKey('note'), isFalse);
+    rooms.refuse = false;
+    await tester.tap(find.byKey(note));
+    await tester.pump();
+    await tester.tap(send);
+    await settle(tester);
+    expect(rooms.posted.last['note'], isTrue);
+    expect(rooms.posted.last.containsKey('target'), isFalse);
+    expect(find.text('To: Scout'), findsOneWidget);
+
+    // A recipient turns it off, also once the recipient is removed.
+    await tester.tap(find.byKey(note));
+    await tester.pump();
+    await tester.enterText(input, 'Go on @cod');
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(find.text('To: Codex'), findsOneWidget);
+    expect(find.byKey(note), findsNothing);
+    await tester.tap(find.byTooltip('Remove Recipient'));
+    await settle(tester);
+    expect(find.text('To: Scout'), findsOneWidget);
     await close(tester);
   });
 
