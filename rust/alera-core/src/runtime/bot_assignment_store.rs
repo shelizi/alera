@@ -3,6 +3,7 @@
 //! together and finished work can never be left without a notice.
 use super::{
     bot_assignment_models::*,
+    bot_followed_store::FOLLOWED_AGENT,
     bot_wake_store::{enqueue, from_column, to_column, BotWakeCause},
     management_bot_store::bots_in,
     room_store::{forget_bot, post_assignment_event, post_start, NewRoomMessage},
@@ -122,7 +123,10 @@ fn assignment(row: &SqliteRow) -> Result<BotAssignment> {
     })
 }
 
-async fn find(connection: &mut SqliteConnection, id: &str) -> Result<Option<BotAssignment>> {
+pub(super) async fn find(
+    connection: &mut SqliteConnection,
+    id: &str,
+) -> Result<Option<BotAssignment>> {
     sqlx::query("SELECT * FROM botAssignments WHERE id=?")
         .bind(id)
         .fetch_optional(connection)
@@ -147,7 +151,7 @@ fn title(given: Option<&str>, task: &str) -> String {
 }
 
 /// Keeps the start and the end, where Agents put the result.
-fn excerpt(report: &str) -> (String, bool) {
+pub(super) fn excerpt(report: &str) -> (String, bool) {
     const GAP: &str = "\n[...]\n";
     let report = report.trim();
     if report.len() <= MAX_REPORT_BYTES {
@@ -226,7 +230,7 @@ async fn refuse_dispatch(
         bail!(BOT_WORK_PAUSED);
     }
     let active: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT COUNT(*) FROM botAssignments WHERE botId=? AND state IN {ACTIVE}"
+        "SELECT COUNT(*) FROM botAssignments WHERE botId=? AND state IN {ACTIVE} AND profileId<>'{FOLLOWED_AGENT}'"
     )))
     .bind(bot)
     .fetch_one(&mut *connection)
@@ -240,7 +244,7 @@ async fn refuse_dispatch(
 /// Another worker would edit the same files just as well, whoever started it.
 async fn refuse_busy_worktree(connection: &mut SqliteConnection, workspace: &str) -> Result<()> {
     let busy: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT COUNT(*) FROM botAssignments WHERE workspaceId=? AND state IN {ACTIVE}"
+        "SELECT COUNT(*) FROM botAssignments WHERE workspaceId=? AND state IN {ACTIVE} AND profileId<>'{FOLLOWED_AGENT}'"
     )))
     .bind(workspace)
     .fetch_one(connection)
@@ -251,7 +255,7 @@ async fn refuse_busy_worktree(connection: &mut SqliteConnection, workspace: &str
     Ok(())
 }
 
-async fn insert(
+pub(super) async fn insert(
     connection: &mut SqliteConnection,
     new: &NewBotAssignment,
     now: DateTime<Utc>,
@@ -470,7 +474,7 @@ impl RuntimeStore {
     /// Worktrees in which a new worker is refused.
     pub async fn busy_assignment_workspaces(&self) -> Result<Vec<String>> {
         Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT DISTINCT workspaceId FROM botAssignments WHERE state IN {ACTIVE}"
+            "SELECT DISTINCT workspaceId FROM botAssignments WHERE state IN {ACTIVE} AND profileId<>'{FOLLOWED_AGENT}'"
         )))
         .fetch_all(self.pool())
         .await?)
@@ -488,7 +492,7 @@ impl RuntimeStore {
         session: &str,
         instance: u64,
     ) -> Result<Option<BotAssignment>> {
-        sqlx::query("SELECT * FROM botAssignments WHERE sessionId=? AND sessionInstance=?")
+        sqlx::query("SELECT * FROM botAssignments WHERE sessionId=? AND sessionInstance=? ORDER BY createdAt DESC,rowid DESC LIMIT 1")
             .bind(session)
             .bind(instance as i64)
             .fetch_optional(self.pool())

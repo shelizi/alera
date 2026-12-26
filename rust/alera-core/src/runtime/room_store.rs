@@ -4,6 +4,7 @@
 use super::{
     bot_assignment_models::{BotAssignment, BotAssignmentState},
     bot_wake_store::{from_column, to_column},
+    room_question_store::{close, ROOM_QUESTION_TABLE},
     store::{format_timestamp, parse_timestamp},
     RuntimeStore,
 };
@@ -93,6 +94,8 @@ pub(super) async fn migrate_rooms(pool: &SqlitePool) -> Result<()> {
         sqlx::query(*statement).execute(pool).await?;
     }
     join_rooms(pool).await?;
+    // Refers to the messages, so it is made when they have their final table.
+    sqlx::query(ROOM_QUESTION_TABLE).execute(pool).await?;
     for statement in ROOM_INDEXES {
         sqlx::query(*statement).execute(pool).await?;
     }
@@ -314,7 +317,10 @@ fn room_chat(row: &SqliteRow) -> Result<RoomChat> {
     })
 }
 
-async fn find(connection: &mut SqliteConnection, id: &str) -> Result<Option<RoomMessage>> {
+pub(super) async fn find(
+    connection: &mut SqliteConnection,
+    id: &str,
+) -> Result<Option<RoomMessage>> {
     sqlx::query("SELECT * FROM roomMessages WHERE id=?")
         .bind(id)
         .fetch_optional(connection)
@@ -337,7 +343,7 @@ fn shorten(text: &str) -> String {
 }
 
 /// A message that is still on its way always stays.
-async fn prune(connection: &mut SqliteConnection, project: Option<&str>) -> Result<()> {
+pub(super) async fn prune(connection: &mut SqliteConnection, project: Option<&str>) -> Result<()> {
     sqlx::query("DELETE FROM roomMessages WHERE projectId IS ? AND (delivery IS NULL OR delivery NOT IN ('queued','sending','answering')) AND sequence<=(SELECT sequence FROM roomMessages WHERE projectId IS ? ORDER BY sequence DESC LIMIT 1 OFFSET ?)")
         .bind(project).bind(project).bind(KEEP_PER_PROJECT)
         .execute(connection).await?;
@@ -388,7 +394,7 @@ pub(super) async fn post_assignment_event(
 }
 
 /// Stores what the user wrote. False when it was stored before.
-async fn post(
+pub(super) async fn post(
     connection: &mut SqliteConnection,
     new: &NewRoomMessage,
     delivery: Option<RoomDelivery>,
@@ -407,6 +413,7 @@ async fn post(
         if find(connection, reply).await?.is_none() {
             bail!("The answered message is gone");
         }
+        close(connection, reply, now).await?;
     }
     let target = new.target.as_ref();
     sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorName,text,replyTo,targetKind,targetId,targetName,delivery,createdAt) VALUES(?,?,?,'user','You',?,?,?,?,?,?,?)")

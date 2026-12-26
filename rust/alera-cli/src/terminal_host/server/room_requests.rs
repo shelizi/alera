@@ -22,6 +22,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
         "managementAgent.rooms"
             | "managementAgent.roomMessages"
             | "managementAgent.postRoomMessage"
+            | "managementAgent.answerRoomQuestion"
             | "managementAgent.cancelRoomMessage"
             | "managementAgent.retryRoomMessage"
             | "managementAgent.startRoomWorker"
@@ -203,6 +204,10 @@ impl ServerActor {
                 let message = self.post_room_message(parse(payload)?).await?;
                 Ok(json!({"message":message}))
             }
+            "managementAgent.answerRoomQuestion" => {
+                let message = self.answer_room_question(parse(payload)?).await?;
+                Ok(json!({"message":message}))
+            }
             "managementAgent.startRoomWorker" => {
                 let message = self.start_room_worker(parse(payload)?).await?;
                 Ok(json!({"message":message}))
@@ -279,6 +284,10 @@ impl ServerActor {
                         "text":text.chars().take(200).collect::<String>()});
                 }
             }
+            let question = self.runtime_store.room_questions(&message.id).await;
+            if let Some(question) = question.map_err(stored)? {
+                value["question"] = json!(question);
+            }
             found.push(value);
         }
         Ok(found)
@@ -318,14 +327,7 @@ impl ServerActor {
         Ok(found
             .iter()
             .map(|item| {
-                let live = item
-                    .session_id
-                    .as_deref()
-                    .and_then(|id| self.sessions.get(id));
-                let reachable = can_be_told(item)
-                    && live.is_some_and(|live| {
-                        live.running() && Some(live.instance_id()) == item.session_instance
-                    });
+                let reachable = self.can_reach(item);
                 json!({"id":item.id,"botId":item.bot_id,"chatId":item.chat_id,"title":item.title,
                     "state":item.state,"projectId":item.project_id,"workspaceId":item.workspace_id,
                     "workspaceInstanceId":item.workspace_instance_id,"createdAt":item.created_at,
@@ -424,7 +426,7 @@ impl ServerActor {
         Ok(active.then_some((RoomTargetKind::Bot, lead)))
     }
 
-    async fn room_target(
+    pub(super) async fn room_target(
         &self,
         kind: RoomTargetKind,
         id: String,

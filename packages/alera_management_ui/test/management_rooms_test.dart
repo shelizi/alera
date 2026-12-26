@@ -806,6 +806,102 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a question is answered with its choices', (tester) async {
+    final rooms = Rooms();
+    final question = <String, Object?>{
+      'open': true,
+      'answers': null,
+      'items': [
+        {
+          'question': 'Which database?',
+          'multiple': false,
+          'options': [
+            {'label': 'SQLite', 'description': 'One file'},
+            {'label': 'Postgres', 'description': ''},
+          ],
+        },
+        {
+          'question': 'Which tests?',
+          'multiple': true,
+          'options': [
+            {'label': 'Unit', 'description': ''},
+            {'label': 'Window', 'description': ''},
+          ],
+        },
+      ],
+    };
+    rooms.say(
+      'As text',
+      id: 'ask',
+      more: {
+        'author': 'bot',
+        'authorId': bot,
+        'authorName': 'Scout',
+        'question': question,
+      },
+    );
+    final answers = <ManagementJson>[];
+    rooms.host.answers['answerRoomQuestion'] = (request) {
+      answers.add(request);
+      if (rooms.refuse) throw StateError('closed');
+      question['open'] = false;
+      question['answers'] = request['choices'];
+      return {'message': rooms.messages.last};
+    };
+    await openRoom(tester, rooms);
+    expect(find.text('As text'), findsNothing);
+    expect(find.text('One file'), findsOneWidget);
+    Finder option(int question, int option) =>
+        find.byKey(ValueKey('management-room-choice-$question-$option'));
+    final send = find.byKey(const Key('management-room-answer'));
+    await tester.tap(option(0, 0));
+    await tester.tap(option(0, 1));
+    await tester.pump();
+    await tester.tap(send);
+    await settle(tester);
+    expect(answers, isEmpty);
+    await tester.tap(option(1, 1));
+    await tester.tap(option(1, 0));
+    await tester.pump();
+    rooms.refuse = true;
+    await tester.tap(send);
+    await settle(tester);
+    expect(
+      find.text('The answer could not be sent. The question may be closed.'),
+      findsOneWidget,
+    );
+    rooms.refuse = false;
+    await tester.tap(send);
+    rooms.changes.add('app');
+    await settle(tester);
+    expect(answers.last['questionId'], 'ask');
+    expect(answers.last['choices'], [
+      [1],
+      [0, 1],
+    ]);
+    expect(send, findsNothing);
+    expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
+    expect(find.byIcon(Icons.check_box), findsNWidgets(2));
+    await close(tester);
+  });
+
+  testWidgets('what a Bot tells a worker names the worker', (tester) async {
+    final rooms = Rooms()
+      ..say(
+        'Add a test',
+        more: {
+          'author': 'bot',
+          'authorId': bot,
+          'authorName': 'Scout',
+          'target': {'kind': 'assignment', 'id': worker, 'name': 'Codex'},
+          'delivery': 'queued',
+        },
+      );
+    await openRoom(tester, rooms);
+    expect(find.text('To: Codex · Queued'), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets('a Host without a group chat shows no entrance', (tester) async {
     final rooms = Rooms();
     rooms.host.answers['rooms'] = (_) =>

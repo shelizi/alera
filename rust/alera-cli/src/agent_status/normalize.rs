@@ -325,7 +325,7 @@ fn starts_new_turn(event: &AgentHookEvent, name: &str) -> bool {
     )
 }
 
-fn is_human_input_tool(value: &str) -> bool {
+pub(super) fn is_human_input_tool(value: &str) -> bool {
     let normalized = value
         .chars()
         .filter(|char| char.is_ascii_alphanumeric())
@@ -347,7 +347,7 @@ fn is_human_input_tool(value: &str) -> bool {
     .any(|candidate| normalized.contains(candidate))
 }
 
-fn tool_name(payload: &Value) -> Option<String> {
+pub(super) fn tool_name(payload: &Value) -> Option<String> {
     first_string(payload, &["tool_name", "toolName", "name", "tool"])
         .or_else(|| {
             nested_value(payload, &["tool_call", "toolCall"])
@@ -359,7 +359,7 @@ fn tool_name(payload: &Value) -> Option<String> {
         })
 }
 
-fn tool_input(payload: &Value) -> Option<&Value> {
+pub(super) fn tool_input(payload: &Value) -> Option<&Value> {
     const INPUT_KEYS: &[&str] = &[
         "tool_input",
         "toolInput",

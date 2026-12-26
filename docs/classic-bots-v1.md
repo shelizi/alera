@@ -23,6 +23,8 @@ A Bot is a persistent assistant with its own name, picture, purpose, Agent and c
 * Another Agent takes over the instructions, memory, conversation and running work of the lead, and the model last used with that Agent comes back. The models of another Agent that was never used load after saving. **Open Lead Chat** shows the chat in which the lead answers.
 * While a message goes to the lead, the button beside **Send** names its model and changes the Agent, model, effort and other options at once, like in a chat with a Bot. If the lead never ran, opening it starts the Agent without a message, so it reports its models. The lead cannot be changed while it is answering.
 * With an older Host the lead is only named and cannot be changed, or its model can only be chosen in its own chat.
+* A Bot or a worker can ask with choices. Choose one or several options and press **Send Answer**, or use **Reply** to answer in your own words. Answering a worker interrupts what it shows in its Terminal and types the answer.
+* The lead knows all Agents, also those you started. Ask it to follow one, and it hears when that Agent finishes, needs an answer or fails, and can give it another instruction.
 * A message to a busy worker waits. **Send Now** interrupts the worker and gives it the message.
 * A worker that reports shows **Accept**, because a report is not yet a checked result.
 

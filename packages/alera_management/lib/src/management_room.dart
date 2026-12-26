@@ -30,6 +30,65 @@ typedef ManagementRoomStartWorktree = ({
   bool busy,
 });
 
+typedef ManagementRoomOption = ({String label, String description});
+typedef ManagementRoomQuestion = ({
+  String question,
+  bool multiple,
+  List<ManagementRoomOption> options,
+});
+
+/// The choices a Bot or a worker offers. The text of the message says the same.
+class ManagementRoomQuestions {
+  const ManagementRoomQuestions({
+    required this.items,
+    this.answers,
+    this.open = false,
+  });
+
+  /// Nothing unless all of it can be shown, so the text is shown instead.
+  static ManagementRoomQuestions? fromJson(Object? json) {
+    if (json is! Map || json['items'] is! List) return null;
+    final items = <ManagementRoomQuestion>[];
+    for (final item in managementItems(json['items'])) {
+      if (item case {
+        'question': final String question,
+        'options': final List<Object?> options,
+      }) {
+        items.add((
+          question: question,
+          multiple: item['multiple'] == true,
+          options: [
+            for (final option in managementItems(options))
+              (
+                label: option['label'] as String? ?? '',
+                description: option['description'] as String? ?? '',
+              ),
+          ],
+        ));
+      } else {
+        return null;
+      }
+    }
+    final answers = json['answers'];
+    return ManagementRoomQuestions(
+      items: items,
+      answers: answers is List && answers.length == items.length
+          ? [
+              for (final chosen in answers)
+                {...(chosen as List<Object?>).whereType<int>()},
+            ]
+          : null,
+      open: json['open'] == true,
+    );
+  }
+
+  final List<ManagementRoomQuestion> items;
+
+  /// The chosen positions of each question.
+  final List<Set<int>>? answers;
+  final bool open;
+}
+
 /// One entry in the group chat.
 class ManagementRoomMessage {
   const ManagementRoomMessage({
@@ -49,6 +108,7 @@ class ManagementRoomMessage {
     this.problem,
     this.createdAt,
     this.quote,
+    this.question,
   });
 
   static ManagementRoomMessage? fromJson(ManagementJson json) {
@@ -103,6 +163,7 @@ class ManagementRoomMessage {
                 text: quote['text'] as String? ?? '',
               )
             : null,
+        question: ManagementRoomQuestions.fromJson(json['question']),
       );
     }
     return null;
@@ -130,6 +191,7 @@ class ManagementRoomMessage {
 
   /// How the message it answers begins, which may not be loaded.
   final ({String author, String text})? quote;
+  final ManagementRoomQuestions? question;
 }
 
 /// What the group chat holds about one project.
@@ -428,6 +490,19 @@ extension ManagementRoomRequests on ManagementAgentClient {
       request('sendRoomMessageNow', {'messageId': id});
   Future<void> cancelRoomMessage(String id) =>
       request('cancelRoomMessage', {'messageId': id});
+
+  /// [choices] holds the chosen positions of each question. The answer is a
+  /// message with this [id].
+  Future<void> answerRoomQuestion({
+    required String id,
+    required String questionId,
+    required List<List<int>> choices,
+  }) => request('answerRoomQuestion', {
+    'messageId': id,
+    'questionId': questionId,
+    'choices': choices,
+  });
+
   Future<void> retryRoomMessage(String id) =>
       request('retryRoomMessage', {'messageId': id});
   Future<void> markRoomRead(String projectId, int sequence) =>

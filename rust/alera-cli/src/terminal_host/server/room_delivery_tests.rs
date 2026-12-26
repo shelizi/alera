@@ -49,7 +49,7 @@ pub(super) async fn post(fixture: &mut Fixture, text: &str, more: Value) -> Resu
     Ok(message)
 }
 
-async fn page(fixture: &mut Fixture) -> Value {
+pub(super) async fn page(fixture: &mut Fixture) -> Value {
     call(fixture, "roomMessages", json!({"projectId":"project"}))
         .await
         .unwrap()
@@ -89,7 +89,7 @@ pub(super) async fn answer(fixture: &mut Fixture, first: i64, origin: Option<&st
     fixture.actor.handle_room_tick(Utc::now()).await;
 }
 
-fn prompts(fixture: &Fixture) -> Vec<Value> {
+pub(super) fn prompts(fixture: &Fixture) -> Vec<Value> {
     let events = fixture
         .actor
         .management_agent

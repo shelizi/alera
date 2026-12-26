@@ -75,7 +75,7 @@ fn for_bot(item: &BotAssignment, full: bool) -> Value {
 }
 
 impl ServerActor {
-    async fn calling_bot(&self, generation: &str) -> HostResult<String> {
+    pub(super) async fn calling_bot(&self, generation: &str) -> HostResult<String> {
         let chat = self
             .management_agent
             .mcp_session_owner(generation)
@@ -86,7 +86,7 @@ impl ServerActor {
     }
 
     /// Never tells a Bot that the assignment of another one exists.
-    async fn own_assignment(&self, generation: &str, id: &str) -> HostResult<BotAssignment> {
+    pub(super) async fn own_assignment(&self, generation: &str, id: &str) -> HostResult<BotAssignment> {
         let bot = self.calling_bot(generation).await?;
         self.runtime_store
             .bot_assignment(id)
@@ -300,6 +300,10 @@ impl ServerActor {
                 State::Preparing => BotAssignmentEvent::Uncertain {
                     error: "Alera closed while the worker started.".into(),
                 },
+                // The user closed what the user ran.
+                State::Running | State::NeedsInput if item.is_followed() => {
+                    BotAssignmentEvent::Stopped
+                }
                 State::Running | State::NeedsInput => BotAssignmentEvent::Lost {
                     error: "Alera closed before the worker reported.".into(),
                 },

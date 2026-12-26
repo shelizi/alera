@@ -381,6 +381,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
           ? () => unawaited(_rooms.stop(worker!))
           : null,
       showProject: () => _rooms.open(message.projectId),
+      answer: control ? (choices) => _rooms.answer(message, choices) : null,
     );
   }
 

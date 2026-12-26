@@ -3,7 +3,7 @@
 //! notifications.
 use super::{ServerActor, ServerCommand};
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
-use alera_core::runtime::{BotAssignment, BotAssignmentEvent, BotAssignmentState};
+use alera_core::runtime::{BotAssignment, BotAssignmentEvent, BotAssignmentState, RoomQuestion};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use std::time::Duration;
@@ -21,6 +21,8 @@ pub(super) struct WorkerStatus<'a> {
     /// they are idle before they have received their task.
     pub was_busy: bool,
     pub report: Option<String>,
+    /// The question with choices its Terminal shows.
+    pub questions: Option<Vec<RoomQuestion>>,
 }
 
 impl ServerActor {
@@ -52,6 +54,20 @@ impl ServerActor {
         }
         use BotAssignmentState as State;
         let under_way = matches!(item.state, State::Running | State::NeedsInput);
+        match (&status.questions, status.state) {
+            (Some(items), AgentPresenceState::Waiting | AgentPresenceState::Blocked)
+                if under_way =>
+            {
+                self.show_worker_question(&item, items, now).await?;
+            }
+            // Only a worker that waited can have asked something.
+            (_, AgentPresenceState::Working | AgentPresenceState::Done)
+                if item.waiting_since.is_some() || item.state == State::NeedsInput =>
+            {
+                self.hide_worker_question(&item, now).await?;
+            }
+            _ => {}
+        }
         let event = match status.state {
             AgentPresenceState::Working if item.state == State::Running => {
                 if item.waiting_since.is_some() {
@@ -133,17 +149,20 @@ impl ServerActor {
                 item.state,
                 BotAssignmentState::Running | BotAssignmentState::NeedsInput
             ) {
-                let error = format!("The Terminal closed before the Agent reported: {reason}");
+                // A followed Agent belongs to the user, who may close it.
+                let event = if item.is_followed() {
+                    BotAssignmentEvent::Stopped
+                } else {
+                    BotAssignmentEvent::Lost {
+                        error: format!("The Terminal closed before the Agent reported: {reason}"),
+                    }
+                };
                 self.runtime_store
-                    .advance_bot_assignment(
-                        &item.id,
-                        BotAssignmentEvent::Lost { error },
-                        Utc::now(),
-                    )
+                    .advance_bot_assignment(&item.id, event, Utc::now())
                     .await?;
                 self.notice_bot_work(&item.bot_id);
             }
-            Ok(())
+            self.hide_worker_question(&item, Utc::now()).await
         }
         .await;
         if let Err(error) = result {

@@ -76,6 +76,15 @@ impl ServerActor {
             _ => None,
         };
         let mut result = match request {
+            ExtraRequest::ListAgents { project_id, limit } =>
+                self.list_all_agents(generation, project_id.as_deref(), limit).await?,
+            ExtraRequest::FollowAgent { workspace_id, tab_id, handle, title } =>
+                self.follow_agent(generation, &workspace_id, &tab_id, &handle, title).await?,
+            ExtraRequest::UnfollowAgent { assignment_id } =>
+                self.unfollow_agent(generation, &assignment_id).await?,
+            ExtraRequest::MessageWorker { assignment_id, text } =>
+                self.message_worker(generation, &assignment_id, &text).await?,
+            ExtraRequest::AskUser { questions } => self.ask_user(generation, questions).await?,
             ExtraRequest::ListAssignments => self.list_own_assignments(generation).await?,
             ExtraRequest::GetAssignment { assignment_id } =>
                 self.read_own_assignment(generation, &assignment_id).await?,

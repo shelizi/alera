@@ -1,0 +1,302 @@
+//! Questions with choices in the group chat. The message itself holds the same
+//! question as text, so an app that knows no choices still shows all of it.
+use super::{
+    bot_assignment_models::BotAssignment,
+    room_store::{find, post, prune, NewRoomMessage, RoomChat, RoomDelivery, RoomMessage},
+    store::format_timestamp,
+    RuntimeStore,
+};
+use anyhow::{bail, Context, Result};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::{Row, SqliteConnection};
+use std::collections::BTreeSet;
+use uuid::Uuid;
+
+const MAX_QUESTIONS: usize = 4;
+const MAX_OPTIONS: usize = 10;
+const MAX_QUESTION_CHARS: usize = 1000;
+const MAX_LABEL_CHARS: usize = 200;
+const MAX_DESCRIPTION_CHARS: usize = 500;
+
+/// `answers` holds the chosen positions of each question. A question that was
+/// closed without one was answered in words or is no longer asked.
+pub(super) const ROOM_QUESTION_TABLE: &str = "CREATE TABLE IF NOT EXISTS roomQuestions (
+    messageId TEXT PRIMARY KEY REFERENCES roomMessages(id) ON DELETE CASCADE,
+    assignmentId TEXT,
+    questions TEXT NOT NULL,
+    answers TEXT,
+    closedAt TEXT
+);";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RoomQuestion {
+    pub question: String,
+    pub options: Vec<RoomOption>,
+    #[serde(default)]
+    pub multiple: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RoomOption {
+    pub label: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomQuestions {
+    pub items: Vec<RoomQuestion>,
+    pub answers: Option<Vec<Vec<usize>>>,
+    pub open: bool,
+}
+
+/// A question that does not fit is refused, because part of one misleads.
+pub fn check_room_questions(items: &[RoomQuestion]) -> Result<()> {
+    let fits = |text: &str, most: usize| {
+        text.chars().count() <= most && !text.chars().any(|c| c.is_control() && c != '\n')
+    };
+    let asks = |item: &RoomQuestion| {
+        let labels: BTreeSet<_> = item.options.iter().map(|o| o.label.trim()).collect();
+        !item.question.trim().is_empty()
+            && fits(&item.question, MAX_QUESTION_CHARS)
+            && (2..=MAX_OPTIONS).contains(&item.options.len())
+            && labels.len() == item.options.len()
+            && item.options.iter().all(|option| {
+                !option.label.trim().is_empty()
+                    && !option.label.contains('\n')
+                    && fits(&option.label, MAX_LABEL_CHARS)
+                    && fits(&option.description, MAX_DESCRIPTION_CHARS)
+            })
+    };
+    if !(1..=MAX_QUESTIONS).contains(&items.len()) || !items.iter().all(asks) {
+        bail!("Expected 1-{MAX_QUESTIONS} questions, each with 2-{MAX_OPTIONS} different options");
+    }
+    Ok(())
+}
+
+fn written(items: &[RoomQuestion]) -> String {
+    let mut text = String::new();
+    for item in items {
+        if !text.is_empty() {
+            text.push_str("\n\n");
+        }
+        text.push_str(item.question.trim());
+        text.push('\n');
+        for option in &item.options {
+            text.push_str(&format!("\n- {}", option.label.trim()));
+            if !option.description.trim().is_empty() {
+                text.push_str(&format!(": {}", option.description.trim()));
+            }
+        }
+    }
+    text
+}
+
+/// What the author of the question reads.
+fn chosen(items: &[RoomQuestion], answers: &[Vec<usize>]) -> Result<String> {
+    if items.len() != answers.len() {
+        bail!("Every question needs an answer");
+    }
+    let mut lines = Vec::new();
+    for (item, picked) in items.iter().zip(answers) {
+        let different: BTreeSet<_> = picked.iter().collect();
+        if picked.is_empty()
+            || different.len() != picked.len()
+            || (picked.len() > 1 && !item.multiple)
+        {
+            bail!("Every question needs an answer");
+        }
+        let labels: Option<Vec<_>> = different
+            .into_iter()
+            .map(|at| item.options.get(*at).map(|option| option.label.trim()))
+            .collect();
+        let labels = labels.context("Unknown choice")?.join(", ");
+        lines.push(if items.len() == 1 {
+            labels
+        } else {
+            format!("{} {labels}", item.question.trim())
+        });
+    }
+    Ok(lines.join("\n"))
+}
+
+/// Runs in the transaction that stores an answer in words.
+pub(super) async fn close(
+    connection: &mut SqliteConnection,
+    message: &str,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    sqlx::query("UPDATE roomQuestions SET closedAt=? WHERE messageId=? AND closedAt IS NULL")
+        .bind(format_timestamp(now))
+        .bind(message)
+        .execute(connection)
+        .await?;
+    Ok(())
+}
+
+async fn read(connection: &mut SqliteConnection, message: &str) -> Result<Option<RoomQuestions>> {
+    let row = sqlx::query("SELECT questions,answers,closedAt FROM roomQuestions WHERE messageId=?")
+        .bind(message)
+        .fetch_optional(connection)
+        .await?;
+    row.map(|row| -> Result<_> {
+        Ok(RoomQuestions {
+            items: serde_json::from_str(&row.try_get::<String, _>("questions")?)?,
+            answers: row
+                .try_get::<Option<String>, _>("answers")?
+                .map(|text| serde_json::from_str(&text))
+                .transpose()?,
+            open: row.try_get::<Option<String>, _>("closedAt")?.is_none(),
+        })
+    })
+    .transpose()
+}
+
+async fn keep(
+    connection: &mut SqliteConnection,
+    message: &str,
+    assignment: Option<&str>,
+    items: &[RoomQuestion],
+) -> Result<()> {
+    sqlx::query("INSERT INTO roomQuestions(messageId,assignmentId,questions) VALUES(?,?,?)")
+        .bind(message)
+        .bind(assignment)
+        .bind(serde_json::to_string(items)?)
+        .execute(connection)
+        .await?;
+    Ok(())
+}
+
+impl RuntimeStore {
+    pub async fn room_questions(&self, message: &str) -> Result<Option<RoomQuestions>> {
+        read(&mut *self.pool().acquire().await?, message).await
+    }
+
+    /// A Bot asks in its turn. The question belongs to the message it answers.
+    pub async fn ask_in_room(
+        &self,
+        chat: &RoomChat,
+        bot_name: &str,
+        items: &[RoomQuestion],
+        now: DateTime<Utc>,
+    ) -> Result<String> {
+        check_room_questions(items)?;
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let about: Option<String> = sqlx::query_scalar("SELECT id FROM roomMessages WHERE chatId=? AND delivery IN ('sending','answering') ORDER BY sequence DESC LIMIT 1")
+            .bind(&chat.chat_id).fetch_optional(&mut *tx).await?;
+        let about = match about {
+            Some(id) => find(&mut tx, &id).await?,
+            None => None,
+        };
+        let project = match &about {
+            Some(about) => about.project_id.clone(),
+            None => chat.project_id.clone(),
+        };
+        let id = Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,createdAt) VALUES(?,?,?,'bot',?,?,?,?,?)")
+            .bind(&id).bind(&project)
+            .bind(about.as_ref().and_then(|about| about.workspace_id.as_ref()))
+            .bind(&chat.bot_id).bind(bot_name).bind(written(items))
+            .bind(about.as_ref().map(|about| &about.id)).bind(format_timestamp(now))
+            .execute(&mut *tx).await?;
+        keep(&mut tx, &id, None, items).await?;
+        prune(&mut tx, project.as_deref()).await?;
+        tx.commit().await?;
+        Ok(id)
+    }
+
+    /// The question a worker shows in its Terminal. Several Hooks may announce
+    /// the same one, which is posted once.
+    pub async fn post_worker_question(
+        &self,
+        item: &BotAssignment,
+        items: &[RoomQuestion],
+        now: DateTime<Utc>,
+    ) -> Result<bool> {
+        check_room_questions(items)?;
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let shown: Option<String> = sqlx::query_scalar(
+            "SELECT questions FROM roomQuestions WHERE assignmentId=? AND closedAt IS NULL",
+        )
+        .bind(&item.id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if shown.as_deref() == Some(&serde_json::to_string(items)?) {
+            return Ok(false);
+        }
+        sqlx::query(
+            "UPDATE roomQuestions SET closedAt=? WHERE assignmentId=? AND closedAt IS NULL",
+        )
+        .bind(format_timestamp(now))
+        .bind(&item.id)
+        .execute(&mut *tx)
+        .await?;
+        let id = Uuid::new_v4().to_string();
+        // The project may be gone while its worker still asks.
+        let added = sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,assignmentId,createdAt) SELECT ?,?,?,'worker',?,?,?,?,? WHERE EXISTS(SELECT 1 FROM projects WHERE id=?)")
+            .bind(&id).bind(&item.project_id).bind(&item.workspace_id).bind(&item.id)
+            .bind(&item.profile_name).bind(written(items)).bind(&item.id)
+            .bind(format_timestamp(now)).bind(&item.project_id)
+            .execute(&mut *tx).await?.rows_affected() == 1;
+        if added {
+            keep(&mut tx, &id, Some(&item.id), items).await?;
+            prune(&mut tx, Some(&item.project_id)).await?;
+        }
+        tx.commit().await?;
+        Ok(added)
+    }
+
+    /// The worker went on, so nobody can answer it here any more.
+    pub async fn close_worker_question(
+        &self,
+        assignment: &str,
+        now: DateTime<Utc>,
+    ) -> Result<bool> {
+        Ok(sqlx::query(
+            "UPDATE roomQuestions SET closedAt=? WHERE assignmentId=? AND closedAt IS NULL",
+        )
+        .bind(format_timestamp(now))
+        .bind(assignment)
+        .execute(self.pool())
+        .await?
+        .rows_affected()
+            > 0)
+    }
+
+    /// What the answer will say, for a check before it is stored.
+    pub async fn room_answer_text(&self, question: &str, answers: &[Vec<usize>]) -> Result<String> {
+        let asked = self.room_questions(question).await?;
+        chosen(&asked.context("Question not found")?.items, answers)
+    }
+
+    /// Stores the choices together with the message that carries them. The
+    /// same message ID is stored once, and a question is answered once.
+    pub async fn answer_room_question(
+        &self,
+        mut new: NewRoomMessage,
+        answers: &[Vec<usize>],
+        now: DateTime<Utc>,
+    ) -> Result<(RoomMessage, bool)> {
+        let question = new.reply_to.clone().context("Question not found")?;
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let asked = read(&mut tx, &question)
+            .await?
+            .context("Question not found")?;
+        new.text = chosen(&asked.items, answers)?;
+        if find(&mut tx, &new.id).await?.is_none() {
+            let closed = sqlx::query("UPDATE roomQuestions SET answers=?,closedAt=? WHERE messageId=? AND closedAt IS NULL")
+                .bind(serde_json::to_string(answers)?).bind(format_timestamp(now)).bind(&question)
+                .execute(&mut *tx).await?;
+            if closed.rows_affected() != 1 {
+                bail!("The question is no longer open");
+            }
+        }
+        let stored = post(&mut tx, &new, Some(RoomDelivery::Queued), now).await?;
+        tx.commit().await?;
+        Ok(stored)
+    }
+}
