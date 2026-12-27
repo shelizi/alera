@@ -30,9 +30,9 @@ void main() {
   test('publishes one fingerprint everywhere it is quoted', () {
     // A rotation that updates the script but not the documentation leaves users
     // verifying against a key that no longer signs anything.
+    // The readme describes the downloads of the fork, which has no repository.
     for (final path in <String>[
       _script,
-      'readme.md',
       'docs/release-trust.md',
       'landing/src/pages/download.astro',
     ]) {
