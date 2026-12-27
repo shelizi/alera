@@ -3749,10 +3749,10 @@
     "Agent 几分钟没动静时确认",
     "応答がない Agent を確認するまでの分数"
   ],
-  "Where no cache is kept alive.": [
-    "用於沒有保溫的 Agent。",
-    "用于没有保温的 Agent。",
-    "キャッシュを維持していない場合に使います。"
+  "Tells the lead when an Agent works without a sign of life. Keeping caches alive does not change this.": [
+    "Agent 正在工作卻沒有動靜時通知組長，不受保溫影響。",
+    "Agent 正在工作却没有动静时通知组长，不受保温影响。",
+    "作業中の Agent が応答しないときにリードへ知らせます。キャッシュの維持とは関係なく動作します。"
   ],
   "Asked today: {count}. This does not use up the automatic turns.": [
     "今天已確認 {count} 次，不占用每日自動通知次數。",

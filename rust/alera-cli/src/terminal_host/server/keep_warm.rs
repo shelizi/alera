@@ -59,8 +59,6 @@ pub(super) struct KeepWarm {
     answered: HashMap<String, DateTime<Utc>>,
     missed: HashMap<String, Option<DateTime<Utc>>>,
     failures: HashMap<String, (u32, DateTime<Utc>)>,
-    /// The Bot that is asked by itself, so its silent workers are found then.
-    pub(super) kept_lead: Option<String>,
     /// What the apps show, by chat or Terminal.
     shown: HashMap<String, Value>,
     watched: HashMap<String, DateTime<Utc>>,
@@ -384,7 +382,6 @@ impl ServerActor {
         let user = user.max(self.rooms.warm.user_wrote);
         let idle = user.is_none_or(|at| now - at >= Duration::hours(settings.idle_hours));
         let mut shown = HashMap::new();
-        let mut kept_lead = None;
         for one in &all {
             let key = one.key.as_str();
             self.rooms.warm.judge(key, now);
@@ -419,9 +416,6 @@ impl ServerActor {
             let ask = plan
                 .and_then(|plan| plan.ask)
                 .filter(|(_, end)| kept && stopped.is_none() && !failed && now < *end);
-            if let (Role::Lead { bot }, Some(_)) = (&one.role, ask) {
-                kept_lead = Some(bot.clone());
-            }
             let mut value = Value::Null;
             if plan.is_some() || reading.is_some() {
                 value = json!({"keeping":ask.is_some()});
@@ -455,7 +449,6 @@ impl ServerActor {
                 again(now + if asked { LOOK_EVERY } else { TRY_AGAIN });
             }
         }
-        self.rooms.warm.kept_lead = kept_lead;
         if shown != self.rooms.warm.shown {
             self.rooms.warm.shown = shown;
             self.notice_room(None);

@@ -103,8 +103,6 @@ impl ServerActor {
         for item in store.open_bot_assignments().await? {
             if item.state != BotAssignmentState::Running
                 || item.bot_id == USER_ASSIGNMENTS
-                // It is asked about its Agents before its cache ends.
-                || self.rooms.warm.kept_lead.as_ref() == Some(&item.bot_id)
                 || !self.reports_automatically(&item.agent_type).await
             {
                 continue;

@@ -100,7 +100,9 @@ class ManagementCheckSettings extends StatelessWidget {
                 _row(
                   context,
                   title: 'Check Silent Agents After Minutes',
-                  detail: 'Where no cache is kept alive.',
+                  detail:
+                      'Tells the lead when an Agent works without a sign of life. '
+                      'Keeping caches alive does not change this.',
                   field: ManagementNumberField(
                     key: const Key('management-keep-silent'),
                     value: keep.silentMinutes,

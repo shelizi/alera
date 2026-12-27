@@ -502,13 +502,7 @@ async fn the_lead_is_asked_apart_from_its_wakes_and_is_silent_when_all_is_well()
     let rooms = call(&mut warm.fixture, "rooms", json!({})).await.unwrap();
     assert_eq!(rooms["room"]["lead"]["cache"]["keeping"], true);
     let bot = warm.fixture.bot.clone();
-    assert_eq!(warm.fixture.actor.rooms.warm.kept_lead, Some(bot.clone()));
-    // Its silent worker is found by the check, not by a second notice.
-    warm.fixture.actor.notice_stalled_workers(warm.at(30)).await;
     let store = warm.fixture.actor.runtime_store.clone();
-    let stalled = store.queued_bot_wakes().await.unwrap();
-    assert!(stalled.iter().all(|wake| json!(wake.cause) != "stalled"));
-
     let before = warm.messages().await;
     warm.look(warm.at(50)).await;
     let asked = prompts(&warm.fixture);
@@ -522,6 +516,32 @@ async fn the_lead_is_asked_apart_from_its_wakes_and_is_silent_when_all_is_well()
     );
     answers(&mut warm, 1, "ALERA_OK").await;
     assert_eq!(warm.messages().await, before);
+}
+
+#[tokio::test]
+async fn a_kept_cache_does_not_delay_the_notice_of_silent_work() {
+    let mut warm = leading().await;
+    let store = warm.fixture.actor.runtime_store.clone();
+    // Its Agent has to be one that reports by itself.
+    sqlx::query("UPDATE botAssignments SET agentType='claude'")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    request(&warm.fixture, warm.start, 0);
+    warm.look(warm.at(1)).await;
+    let rooms = call(&mut warm.fixture, "rooms", json!({})).await.unwrap();
+    assert_eq!(rooms["room"]["lead"]["cache"]["keeping"], true);
+
+    let silent = |wakes: Vec<alera_core::runtime::BotWake>| {
+        let mut wakes = wakes.into_iter();
+        wakes.any(|wake| json!(wake.cause) == "stalled")
+    };
+    let actor = &warm.fixture.actor;
+    let due = actor.notice_stalled_workers(warm.at(10)).await.unwrap();
+    assert!(due <= warm.at(20));
+    assert!(!silent(store.queued_bot_wakes().await.unwrap()));
+    actor.notice_stalled_workers(warm.at(20)).await;
+    assert!(silent(store.queued_bot_wakes().await.unwrap()));
 }
 
 #[tokio::test]

@@ -45,7 +45,7 @@ The user decides for each kind of Agent whether its conversations are kept alive
 - **Other Agents**: only for work that is not closed, such as one that reported and waits for a decision or for a check to end. The Agent is told to change nothing and to answer with the agreed word. This turn is no report: it does not change the assignment, does not wake a Bot, does not appear in the chat, is not a finished turn in the Agents page and sends no notification.
 - A program that does not run is not started for a check. Work that is still running or waits for an answer counts as open, but its Agent is asked only once it reported and is idle.
 - Accepted, stopped, failed and lost work is left to expire.
-- With a cache that is not kept alive, the present check after 20 minutes of silence stays as it is, for Bots only. Where a cache is kept, that check does not run in addition.
+- The present check after 20 minutes of silence (`silentMinutes`) stays as it is, for Bots only. Keeping a cache alive neither replaces nor delays it: both run. When it wakes the lead, that request starts the time of the lead's cache again.
 
 ## When It Stops
 
