@@ -210,7 +210,14 @@ async fn an_answer_goes_on_through_several_hosts_without_a_gap_or_a_repetition()
     assert_eq!(ends.count(), 2);
     assert_eq!(fixture.seen(), ["count", "again"]);
     agent.shutdown().await;
-    assert!(bot_worker::surviving(fixture.root.path()).is_empty());
+    // The Worker removes its record just after the Host heard the last word.
+    let ended = async {
+        while !bot_worker::surviving(fixture.root.path()).is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let ended = tokio::time::timeout(Duration::from_secs(10), ended).await;
+    ended.expect("the Worker ends with its conversation");
 }
 
 #[tokio::test]
