@@ -1,5 +1,6 @@
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
+import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_agent_icon.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_chat_files.dart';
@@ -20,7 +21,6 @@ Future<void> showMobileManagementAgent(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
-  showDragHandle: true,
   builder: (_) => MobileManagementAgentSheet(host: host, memory: memory),
 );
 
@@ -39,48 +39,77 @@ class MobileManagementAgentSheet extends StatefulWidget {
 
 class _MobileManagementAgentSheetState
     extends State<MobileManagementAgentSheet> {
-  bool _expanded = false;
+  bool _expanded = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: FractionallySizedBox(
+        // Above a keyboard there is no height left to give away.
+        heightFactor: _expanded || keyboard > 0 ? 1 : .72,
+        alignment: Alignment.bottomCenter,
+        child: Column(
+          children: [
+            const _DragHandle(),
+            Expanded(child: _panel()),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _panel() => MobileManagementGate(
+    host: widget.host,
+    memory: widget.memory,
+    builder: (context, scope) => scope.access != null
+        ? ManagementAgentPanel(
+            client: scope.client,
+            memory: widget.memory,
+            mobileAccess: scope.access,
+            connected: scope.connected,
+            active: scope.active,
+            expanded: _expanded,
+            platform: ManagementChatPlatform(
+              pickFiles: () => pickMobileChatFiles(context),
+              agentIcon: mobileAgentIcon,
+              roomChanges: scope.roomChanges,
+            ),
+            onClose: () => Navigator.of(context).pop(),
+            onToggleSize: () => setState(() => _expanded = !_expanded),
+          )
+        : Column(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.support_agent),
+                title: const ManagementText('Management Agent'),
+                subtitle: Text(widget.host.effectiveName),
+                trailing: IconButton(
+                  tooltip: managementText(context, 'Close'),
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ),
+              Expanded(child: MobileManagementUnavailable(scope: scope)),
+            ],
+          ),
+  );
+}
+
+/// The handle of Material takes 48 pixels, which the messages need more.
+class _DragHandle extends StatelessWidget {
+  const _DragHandle();
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-    child: FractionallySizedBox(
-      heightFactor: _expanded ? 1 : .72,
-      alignment: Alignment.bottomCenter,
-      child: MobileManagementGate(
-        host: widget.host,
-        memory: widget.memory,
-        builder: (context, scope) => scope.access != null
-            ? ManagementAgentPanel(
-                client: scope.client,
-                memory: widget.memory,
-                mobileAccess: scope.access,
-                connected: scope.connected,
-                active: scope.active,
-                expanded: _expanded,
-                platform: ManagementChatPlatform(
-                  pickFiles: () => pickMobileChatFiles(context),
-                  agentIcon: mobileAgentIcon,
-                  roomChanges: scope.roomChanges,
-                ),
-                onClose: () => Navigator.of(context).pop(),
-                onToggleSize: () => setState(() => _expanded = !_expanded),
-              )
-            : Column(
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.support_agent),
-                    title: const ManagementText('Management Agent'),
-                    subtitle: Text(widget.host.effectiveName),
-                    trailing: IconButton(
-                      tooltip: managementText(context, 'Close'),
-                      icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  ),
-                  Expanded(child: MobileManagementUnavailable(scope: scope)),
-                ],
-              ),
+    padding: const EdgeInsets.symmetric(vertical: AleraTokens.spaceSm),
+    child: Container(
+      width: 32,
+      height: 4,
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.outlineVariant,
+        borderRadius: BorderRadius.circular(2),
       ),
     ),
   );

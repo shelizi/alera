@@ -481,6 +481,9 @@ typedef ManagementComposerBuilder = Widget Function(
   Widget composer,
 );
 
+/// From here on the conversations have their own column.
+const _twoPaneWidth = 680.0;
+
 class ManagementAgentPanel extends StatefulWidget {
   const ManagementAgentPanel({
     super.key,
@@ -541,6 +544,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   /// Whether all conversations are listed beside or above this one.
   bool get _listed => !_single || widget.onChoose != null;
   bool get _mobile => widget.mobileAccess != null;
+
+  /// On a phone the title is given up, so its buttons share the row of the
+  /// conversation and the messages get the height.
+  bool get _sheet =>
+      _mobile &&
+      widget.onToggleSize != null &&
+      MediaQuery.sizeOf(context).width < _twoPaneWidth;
   bool get _canControl =>
       widget.connected &&
       widget.active &&
@@ -3087,6 +3097,39 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     visualDensity: VisualDensity.standard,
   );
 
+  Widget _refreshButton() => IconButton(
+    tooltip: managementText(context, 'Refresh'),
+    onPressed: _busy
+        ? null
+        : () {
+            _listDirty = true;
+            _lastHistory = null;
+            unawaited(_refresh());
+          },
+    icon: const Icon(Icons.refresh, size: 18),
+  );
+
+  List<Widget> _panelButtons() => [
+    if (widget.onToggleSize != null)
+      IconButton(
+        tooltip: managementText(
+          context,
+          widget.expanded ? 'Compact panel' : 'Expand panel',
+        ),
+        onPressed: widget.onToggleSize,
+        icon: Icon(
+          widget.expanded ? Icons.fullscreen_exit : Icons.fullscreen,
+          size: 18,
+        ),
+      ),
+    if (!widget.page)
+      IconButton(
+        tooltip: managementText(context, 'Collapse'),
+        onPressed: widget.onClose,
+        icon: const Icon(Icons.close, size: 18),
+      ),
+  ];
+
   Widget _sessionSelector({Widget? status}) {
     final title = _inRoom
         ? managementText(context, 'Group Chat')
@@ -3096,10 +3139,20 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: _mobile ? 8 : 4,
-        vertical: _mobile ? 4 : 1,
+        vertical: _sheet
+            ? 0
+            : _mobile
+            ? 4
+            : 1,
       ),
       child: IconButtonTheme(
-        data: IconButtonThemeData(style: _mobile ? null : _compactIconStyle),
+        data: IconButtonThemeData(
+          style: _sheet
+              ? IconButton.styleFrom(visualDensity: VisualDensity.compact)
+              : _mobile
+              ? null
+              : _compactIconStyle,
+        ),
         child: Row(
           children: [
             Expanded(
@@ -3143,7 +3196,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                   : () => unawaited(_run(() => _create())),
               icon: const Icon(Icons.add, size: 18),
             ),
-            if (!_inRoom) _sessionMenu(_record),
+            if (_sheet && _showSessions)
+              _refreshButton()
+            else if (!_inRoom)
+              _sessionMenu(_record),
+            if (_sheet) ..._panelButtons(),
           ],
         ),
       ),
@@ -4438,14 +4495,15 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     );
     final statusText =
         "${_providerName(record['provider'])} · $phaseText${archived ? ' · ${managementText(context, 'archived')}' : ''}";
+    final quiet = _single || _sheet;
     final statusControls = IconButtonTheme(
       data: IconButtonThemeData(style: _mobile ? null : _compactIconStyle),
       child: Row(
-        mainAxisSize: inlineSessionSelector || _single
+        mainAxisSize: inlineSessionSelector || quiet
             ? MainAxisSize.min
             : MainAxisSize.max,
         children: [
-          if (_single) ...[
+          if (quiet) ...[
             // A chat that works as expected needs no word about it.
             if (archived || !_fresh && !_settling || _phase == 'failed')
               Padding(
@@ -4480,12 +4538,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-          if (!_single && _status['mcpConnected'] == true)
+          if (!quiet && _status['mcpConnected'] == true)
             Tooltip(
               message: managementText(context, 'MCP connected'),
               child: const Icon(Icons.link, size: 16),
             ),
-          if (!_single &&
+          if (!quiet &&
               _fresh &&
               _phase == 'ready' &&
               _status.containsKey('configOptions') &&
@@ -5350,7 +5408,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       clipBehavior: _single || widget.page ? Clip.none : Clip.antiAlias,
       child: Column(
         children: [
-          if (_listed)
+          if (_listed && !_sheet)
             Padding(
               padding: const EdgeInsets.only(left: 10, right: 2, top: 4),
               child: Row(
@@ -5371,17 +5429,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                       ),
                     ),
                   ),
-                  IconButton(
-                    tooltip: managementText(context, 'Refresh'),
-                    onPressed: _busy
-                        ? null
-                        : () {
-                            _listDirty = true;
-                            _lastHistory = null;
-                            unawaited(_refresh());
-                          },
-                    icon: const Icon(Icons.refresh, size: 18),
-                  ),
+                  _refreshButton(),
                   if (!_mobile)
                     IconButton(
                       tooltip: managementText(context, 'Settings'),
@@ -5403,26 +5451,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                             },
                       icon: const Icon(Icons.settings_outlined, size: 18),
                     ),
-                  if (widget.onToggleSize != null)
-                    IconButton(
-                      tooltip: managementText(
-                        context,
-                        widget.expanded ? 'Compact panel' : 'Expand panel',
-                      ),
-                      onPressed: widget.onToggleSize,
-                      icon: Icon(
-                        widget.expanded
-                            ? Icons.fullscreen_exit
-                            : Icons.fullscreen,
-                        size: 18,
-                      ),
-                    ),
-                  if (!widget.page)
-                    IconButton(
-                      tooltip: managementText(context, 'Collapse'),
-                      onPressed: widget.onClose,
-                      icon: const Icon(Icons.close, size: 18),
-                    ),
+                  ..._panelButtons(),
                 ],
               ),
             ),
@@ -5462,7 +5491,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 'Session creation is pending. Retry using the same session ID.',
               ),
             ),
-          if (_listed) const Divider(height: 1),
+          if (_listed && !_sheet) const Divider(height: 1),
           if (_gone && !_listed)
             const Expanded(child: _GoneChat())
           else if (_settings)
@@ -5478,7 +5507,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 builder: (context, constraints) {
                   if (_listed &&
                       (widget.expanded || widget.page) &&
-                      constraints.maxWidth >= 680) {
+                      constraints.maxWidth >= _twoPaneWidth) {
                     return Row(
                       children: [
                         _sidebar(),

@@ -786,9 +786,10 @@ IDs, conversation history, live status, permissions and action receipts.
 No provider credential, adapter executable or management MCP capability needs
 to be copied onto the phone.
 
-- The global Host bottom bar now opens a compact Management Agent sheet
-  (72% of the available height) with an expand-to-full-height control;
-  expanded tablet layouts use a searchable two-pane session/conversation
+- The global Host bottom bar opens the Management Agent sheet at the full
+  available height, with a control for a compact one (72%, but full height
+  above a keyboard). On a phone its buttons share the row of the conversation
+  and the status line appears only when something needs attention; expanded tablet layouts use a searchable two-pane session/conversation
   view. The compact selector includes a search dialog. Closing the sheet
   does not send stop or cancel to the Host.
 - Provide session selection, creation, rename, pin, search and archive;

@@ -322,7 +322,10 @@ Widget panel(
   home: ManagementLocaleScope(
     locale: locale,
     child: MediaQuery(
-      data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+      data: MediaQueryData(
+        size: Size(width ?? (expanded ? 900 : 400), expanded ? 720 : 520),
+        textScaler: TextScaler.linear(scale),
+      ),
       child: Scaffold(
         body: Center(
           child: SizedBox(
@@ -353,6 +356,17 @@ Future<void> settle(WidgetTester tester) async {
 Future<void> toLatest(WidgetTester tester) async {
   final button = find.byTooltip('Jump to latest message');
   if (button.evaluate().isNotEmpty) await tester.tap(button);
+}
+
+/// A phone offers it in the list of conversations.
+Future<void> refresh(WidgetTester tester, [String label = 'Refresh']) async {
+  final button = find.byTooltip(label);
+  if (button.evaluate().isNotEmpty) return tester.tap(button);
+  final list = find.byKey(const Key('management-session-selector'));
+  await tester.tap(list);
+  await tester.pump();
+  await tester.tap(button);
+  await tester.tap(list);
 }
 
 Future<void> disposePanel(WidgetTester tester) async {
@@ -444,7 +458,7 @@ void main() {
         null,
         {'key': 17},
       ];
-      await tester.tap(find.byTooltip('Refresh'));
+      await refresh(tester);
       await settle(tester);
       expect(tester.takeException(), isNull);
       expect(find.byType(ErrorWidget), findsNothing);
@@ -455,7 +469,7 @@ void main() {
       // A corrected snapshot replaces only the offending rows.
       f.actionRows = null;
       f.permissionRows = null;
-      await tester.tap(find.byTooltip('Refresh'));
+      await refresh(tester);
       await settle(tester);
       expect(tester.takeException(), isNull);
       expect(find.text('Open Terminal'), findsOneWidget);
@@ -515,7 +529,7 @@ void main() {
           'action': {'kind': 'openTerminal', 'workspace': workspace},
           'result': {'message': 'Terminal created'},
         };
-        await tester.tap(find.byTooltip('Refresh'));
+        await refresh(tester);
         await settle(tester);
         expect(tester.takeException(), isNull);
         expect(find.byType(ErrorWidget), findsNothing);
@@ -537,7 +551,7 @@ void main() {
           ],
         },
       };
-      await tester.tap(find.byTooltip('Refresh'));
+      await refresh(tester);
       await settle(tester);
       await toLatest(tester);
       await settle(tester);
@@ -838,7 +852,7 @@ void main() {
     await tester.pumpAndSettle();
     f.configOptions[0]['currentValue'] = 'b';
     f.configChangePending = false;
-    await tester.tap(find.byTooltip('Refresh'));
+    await refresh(tester);
     await settle(tester);
     expect(find.text('Model B'), findsOneWidget);
     expect(
@@ -976,7 +990,7 @@ void main() {
       final pending = Completer<void>();
       f.delayedEvents = pending;
       f.toolEvents.add({'kind': 'userPrompt', 'text': 'New incoming message'});
-      await tester.tap(find.byTooltip('Refresh'));
+      await refresh(tester);
       await settle(tester);
       expect(f.delayedEvents, isNull);
       await tester.drag(list, const Offset(0, 360));
@@ -1026,7 +1040,7 @@ void main() {
       expect(find.text('Read config'), findsOneWidget);
       expect(find.text('Read source'), findsOneWidget);
       f.toolEvents.add(call('three', 'Read docs', 'completed'));
-      await tester.tap(find.byTooltip('Refresh'));
+      await refresh(tester);
       await settle(tester);
       await tester.pumpWidget(
         panel(f, policy: access, scale: 1.25, locale: const Locale('zh', 'TW')),
@@ -1043,7 +1057,7 @@ void main() {
         call('failed', 'Failed command', 'failed'),
         call('running', 'Running command', 'in_progress'),
       ]);
-      await tester.tap(find.byTooltip('重新整理'));
+      await refresh(tester, '重新整理');
       await settle(tester);
       // One quiet row for the whole run, but never a hidden failure.
       expect(find.text('使用 5 個工具'), findsOneWidget);
@@ -1078,7 +1092,7 @@ void main() {
         ..failList = true
         ..titleOverride = 'Agent title from Host'
         ..revisionOverride = 1;
-      await tester.tap(find.byTooltip('重新整理'));
+      await refresh(tester, '重新整理');
       await settle(tester);
       expect(find.text('Agent title from Host'), findsOneWidget);
       expect(
@@ -1344,7 +1358,8 @@ void main() {
       ]) {
         await tester.pumpWidget(panel(f, policy: access, locale: locale));
         await settle(tester);
-        expect(find.text(title), findsOneWidget);
+        // Only a wide screen names the panel.
+        expect(find.text(title), findsNothing);
         expect(find.text('Daily management'), findsOneWidget);
         expect(find.text('Read project files'), findsOneWidget);
         expect(find.text(tool), findsOneWidget);
@@ -1357,6 +1372,11 @@ void main() {
         expect(find.byTooltip(copy), findsOneWidget);
         expect(f.memory.selectedId, session);
         expect(f.memory.cache(session).messages.first.text, 'Save');
+        await tester.pumpWidget(
+          panel(f, policy: access, locale: locale, width: 700),
+        );
+        await settle(tester);
+        expect(find.text(title), findsOneWidget);
         expect(tester.takeException(), isNull);
       }
       await disposePanel(tester);
@@ -1521,7 +1541,7 @@ void main() {
       expect(find.text('• Queued'), findsOneWidget);
       expect(find.text('• Running'), findsOneWidget);
       f.toolEvents.add(tool('tool_call_update', 'completed'));
-      await tester.tap(find.byTooltip('Refresh'));
+      await refresh(tester);
       await settle(tester);
       expect(find.text('Completed · 3 events'), findsOneWidget);
       expect(find.text('• Completed'), findsOneWidget);
@@ -1540,7 +1560,7 @@ void main() {
         {'kind': 'userPrompt', 'text': 'Next turn'},
         tool('tool_call', 'failed', title: 'Second call'),
       ]);
-      await tester.tap(find.byTooltip('Refresh'));
+      await refresh(tester);
       await settle(tester);
       final cards = cache.messages.where((m) => m.tool != null).toList();
       expect(cards.length, 2);
@@ -1575,7 +1595,7 @@ void main() {
       await settle(tester);
       expect(find.text('Saved message survives'), findsOneWidget);
       f.failHistory = true;
-      await tester.tap(find.byTooltip('Refresh'));
+      await refresh(tester);
       await settle(tester);
       expect(find.textContaining('History sync interrupted'), findsOneWidget);
       expect(find.text('Saved message survives'), findsOneWidget);
@@ -1589,7 +1609,7 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       await settle(tester);
       // Force a list refresh without depending on real wall clock time.
-      await tester.tap(find.byTooltip('Refresh'));
+      await refresh(tester);
       await settle(tester);
       expect(
         find.textContaining('Session list sync interrupted'),
@@ -1619,7 +1639,7 @@ void main() {
       );
       await tester.enterText(input, 'Unsaved draft');
       f.failStatus = true;
-      await tester.tap(find.byTooltip('Refresh'));
+      await refresh(tester);
       await settle(tester);
       expect(
         find.textContaining('Cached history is read-only'),
@@ -1667,7 +1687,7 @@ void main() {
       );
       final oldStatus = Completer<ManagementJson>();
       f.delayedStatus = oldStatus;
-      await tester.tap(find.byTooltip('Refresh'));
+      await refresh(tester);
       await settle(tester);
       expect(f.delayedStatus, isNull);
       await tester.tap(find.byKey(const Key('management-session-selector')));

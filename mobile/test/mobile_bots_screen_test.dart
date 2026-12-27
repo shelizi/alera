@@ -59,7 +59,10 @@ class _Runtime implements MobileRuntimeClient {
       if (name == method) payload,
   ];
 
-  ManagementJson _row(String id) => {'record': sessions[id], 'live': null};
+  ManagementJson _row(String id) => {
+    'record': sessions[id],
+    'live': <String, Object?>{},
+  };
 
   @override
   bool get isConnectionUsable => usable;
@@ -371,5 +374,59 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await _pump(tester, _Runtime(mode: 'disabled'), page: sheet());
     expect(find.byType(ManagementAgentPanel), findsNothing);
+  });
+
+  testWidgets('Management Agent gives its height to the messages', (
+    tester,
+  ) async {
+    final selector = find.byKey(const Key('management-session-selector'));
+    final input = find.descendant(
+      of: find.byType(ManagementAgentPanel),
+      matching: find.byType(TextField),
+    );
+    double room() =>
+        tester.getTopLeft(input).dy - tester.getBottomLeft(selector).dy;
+    double height() => tester.getSize(find.byType(ManagementAgentPanel)).height;
+
+    await _pump(
+      tester,
+      _Runtime(supported: false),
+      page: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showMobileManagementAgent(
+              context,
+              _host,
+              ManagementSessionMemory(),
+            ),
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await _settle(tester);
+    expect(height(), greaterThan(780));
+    expect(room(), greaterThan(540));
+
+    await tester.tap(find.byTooltip('Compact panel'));
+    await _settle(tester);
+    expect(height(), lessThan(600));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await _settle(tester);
+    expect(height(), greaterThan(460));
+    tester.view.viewInsets = FakeViewPadding.zero;
+
+    tester.view.physicalSize = const Size(320, 640);
+    await _settle(tester);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(selector);
+    await _settle(tester);
+    expect(find.byTooltip('Refresh'), findsOneWidget);
+    await tester.tap(find.byTooltip('Collapse'));
+    await _settle(tester);
+    expect(find.byType(ManagementAgentPanel), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }
