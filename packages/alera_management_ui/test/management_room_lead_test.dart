@@ -358,6 +358,7 @@ void main() {
     addTearDown(tester.view.reset);
     final rooms = withLead()
       ..leadSettings!['modelName'] = 'A Model with a Very Long Name'
+      ..leadSettings!['usage'] = {'used': 190000, 'size': 200000}
       ..messages.clear();
     await open(tester, rooms, phone: true);
     await tester.enterText(input, 'Look at #app');
@@ -367,6 +368,12 @@ void main() {
     final button = tester.getRect(find.byKey(pill));
     expect(button.right, lessThanOrEqualTo(send.left));
     expect(send.right, lessThanOrEqualTo(360));
+    const left = '5% of the context left, 190k of 200k tokens used';
+    final context = find.byTooltip(left);
+    expect(tester.getRect(context).left, greaterThanOrEqualTo(button.right));
+    expect(tester.getRect(context).right, lessThanOrEqualTo(send.left));
+    await tap(tester, context);
+    expect(find.text(left), findsOneWidget);
     await tap(tester, find.byKey(pill));
     expect(find.text('Haiku').hitTestable(), findsOneWidget);
     await tester.tapAt(const Offset(4, 4));

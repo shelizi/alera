@@ -98,6 +98,11 @@ impl ManagementAgent {
     }
 
     #[cfg(test)]
+    pub(crate) fn use_context_for_test(&self, id: &str, used: u64, size: u64) {
+        state(&self.named[id].shared).reported.usage = json!({"used":used,"size":size});
+    }
+
+    #[cfg(test)]
     pub(crate) fn is_kept_online(&self, id: &str) -> bool {
         self.kept.as_deref() == Some(id) && state(&self.named[id].shared).kept
     }

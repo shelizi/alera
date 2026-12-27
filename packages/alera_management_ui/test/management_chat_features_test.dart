@@ -76,7 +76,7 @@ void main() {
     await tester.pump();
     expect(find.text('Read'), findsOneWidget);
     expect(
-      find.byTooltip('Context 25% used, 50k of 200k tokens'),
+      find.byTooltip('75% of the context left, 50k of 200k tokens used'),
       findsOneWidget,
     );
     host.live['plan'] = [

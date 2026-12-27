@@ -64,6 +64,10 @@ pub(super) fn lead_step(
                 panel.rooms.error = None;
                 poll(panel, lead("Boss"), cx);
                 check(panel.lead_pill(cx).is_some(), "the lead has no pill");
+                check(
+                    panel.lead_context_ring().is_some(),
+                    "the lead does not show how full its context is",
+                );
                 panel.rooms.target = Some(RoomTarget {
                     bot: true,
                     id: "b".into(),
@@ -72,6 +76,10 @@ pub(super) fn lead_step(
                 check(
                     panel.lead_pill(cx).is_none(),
                     "someone else shows the pill of the lead",
+                );
+                check(
+                    panel.lead_context_ring().is_none(),
+                    "someone else shows the context of the lead",
                 );
                 panel.clear_recipient();
                 panel.reply_to("m3", cx);

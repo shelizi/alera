@@ -15,6 +15,7 @@ import 'management_room_working.dart';
 import 'management_rooms_controller.dart';
 import 'management_suggestions.dart';
 import 'management_transcript_line.dart';
+import 'management_turn_status.dart';
 
 /// Someone to write to, or a project to write about. A new Agent has the ID of
 /// its profile.
@@ -1126,6 +1127,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
             agentIcon: widget.agentIcon,
           ),
         ),
+      if (_leadAnswers && _rooms.leadGoesTo == null)
+        ManagementContextRing(usage: _rooms.lead?.usage),
       if (target != null || _replyTo != null)
         IconButton(
           tooltip: managementText(context, 'Remove Recipient'),

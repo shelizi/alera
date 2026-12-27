@@ -75,7 +75,8 @@ pub(super) fn poll(
 pub(super) fn lead(name: &str) -> Value {
     json!({"id":BOT,"name":name,"instructions":"Plan first.","provider":"claude",
         "asksFirst":true,"archived":false,"chatId":CHAT,"models":{"claude":"opus"},
-        "choosesModel":true,"modelName":"A Model With a Long Name","effortName":"High"})
+        "choosesModel":true,"modelName":"A Model With a Long Name","effortName":"High",
+        "usage":{"used":90_000,"size":200_000}})
 }
 
 fn check_step(

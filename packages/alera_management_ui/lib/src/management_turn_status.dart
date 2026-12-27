@@ -146,14 +146,16 @@ class ManagementContextRing extends StatelessWidget {
     final cost = value['cost'];
     final text = managementText(
       context,
-      'Context {percent}% used, {used} of {size} tokens',
+      '{percent}% of the context left, {used} of {size} tokens used',
       {
-        'percent': (share * 100).round(),
+        'percent': 100 - (share * 100).round(),
         'used': _short(used),
         'size': _short(size),
       },
     );
     return Tooltip(
+      // A finger cannot rest on it.
+      triggerMode: TooltipTriggerMode.tap,
       message: cost is Map && cost['amount'] is num
           ? '$text\n${cost['currency']} ${(cost['amount'] as num).toStringAsFixed(2)}'
           : text,

@@ -340,6 +340,12 @@ impl NativeManagementPanel {
         Some(div().min_w_0().flex().justify_end().child(pill))
     }
 
+    /// Beside the pill, so only while the lead gets the message.
+    pub(super) fn lead_context_ring(&self) -> Option<gpui::AnyElement> {
+        let lead = self.active_lead().filter(|_| self.goes_to_lead())?;
+        self.context_ring_of(&lead.usage)
+    }
+
     fn lead_menu(&self, cx: &mut Context<Self>) -> gpui::Div {
         let lead = self.active_lead();
         let provider = lead.and_then(|lead| lead.provider.as_deref());

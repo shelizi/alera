@@ -364,6 +364,7 @@ class ManagementRoomLead {
     this.effortName,
     this.phase,
     this.suggestion,
+    this.usage,
   });
 
   factory ManagementRoomLead.fromJson(ManagementJson json) {
@@ -386,6 +387,7 @@ class ManagementRoomLead {
       effortName: json['effortName'] as String?,
       phase: json['phase'] as String?,
       suggestion: json['suggestion'] as String?,
+      usage: json['usage'] is Map ? managementJson(json['usage']) : null,
     );
   }
 
@@ -413,6 +415,9 @@ class ManagementRoomLead {
 
   /// What its Agent expects the user to write next. Few Agents offer it.
   final String? suggestion;
+
+  /// The tokens `used` of the `size` of its context, once its Agent said so.
+  final ManagementJson? usage;
 
   /// Of its conversation, such as `running` while it answers.
   final String? phase;

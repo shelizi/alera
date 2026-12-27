@@ -103,6 +103,8 @@ pub struct RoomLead {
     pub works: bool,
     /// What its Agent expects the user to write next. Few Agents offer it.
     pub suggestion: Option<String>,
+    /// The tokens `used` of the `size` of its context, once its Agent said so.
+    pub usage: Value,
 }
 
 impl RoomLead {
@@ -124,6 +126,7 @@ impl RoomLead {
             effort_name: known(value, "effortName"),
             works: matches!(value["phase"].as_str(), Some("running" | "queued")),
             suggestion: known(value, "suggestion"),
+            usage: value["usage"].clone(),
         })
     }
 }

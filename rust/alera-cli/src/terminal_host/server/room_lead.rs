@@ -90,6 +90,10 @@ impl ServerActor {
             lead["suggestion"] = live
                 .as_ref()
                 .map_or(Value::Null, |live| live["suggestion"].clone());
+            // How full its context is, once its Agent said so.
+            lead["usage"] = live
+                .as_ref()
+                .map_or(Value::Null, |live| live["usage"].clone());
             lead["phase"] = json!(live.and_then(|live| live["phase"].as_str().map(str::to_owned)));
             lead["chatId"] = json!(chat);
             lead["provider"] = json!(provider);

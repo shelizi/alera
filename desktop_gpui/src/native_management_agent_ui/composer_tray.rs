@@ -44,16 +44,16 @@ fn thousands(count: u64) -> String {
     }
 }
 
-/// How full the context is in percent, and how to say it.
+/// How full the context is in percent, and how to say what is left.
 fn context_use(locale: UiLocale, usage: &Value) -> Option<(f32, String)> {
     let used = usage["used"].as_u64()?;
     let size = usage["size"].as_u64().filter(|size| *size > 0)?;
     let percent = (used as f64 * 100. / size as f64).min(100.);
     let mut text = chat_template(
         locale,
-        "Context {percent}% used, {used} of {size} tokens",
+        "{percent}% of the context left, {used} of {size} tokens used",
         "percent",
-        &format!("{percent:.0}"),
+        &format!("{:.0}", 100. - percent.round()),
     )
     .replace("{used}", &thousands(used))
     .replace("{size}", &thousands(size));
@@ -74,7 +74,11 @@ fn context_use(locale: UiLocale, usage: &Value) -> Option<(f32, String)> {
 
 impl NativeManagementPanel {
     pub(super) fn context_ring(&self) -> Option<gpui::AnyElement> {
-        let (percent, text) = context_use(self.locale, &self.view["live"]["usage"])?;
+        self.context_ring_of(&self.view["live"]["usage"])
+    }
+
+    pub(super) fn context_ring_of(&self, usage: &Value) -> Option<gpui::AnyElement> {
+        let (percent, text) = context_use(self.locale, usage)?;
         let color = if percent >= 90. { AGENT_WAITING } else { MUTED };
         Some(
             div()
@@ -209,7 +213,7 @@ fn management_bot_chat_tasks_and_context_say_what_matters() {
     let (percent, text) = context_use(UiLocale::English, &usage).unwrap();
     assert_eq!(
         (percent, text.as_str()),
-        (45., "Context 45% used, 90k of 200k tokens")
+        (45., "55% of the context left, 90k of 200k tokens used")
     );
     usage["cost"] = json!({"amount":0.421,"currency":"USD"});
     let (_, text) = context_use(UiLocale::English, &usage).unwrap();

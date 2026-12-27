@@ -2439,10 +2439,10 @@
     "任务 {done}/{count}",
     "タスク {done}/{count}"
   ],
-  "Context {percent}% used, {used} of {size} tokens": [
-    "已使用 {percent}% 的上下文，{used}／{size} tokens",
-    "已使用 {percent}% 的上下文，{used}／{size} tokens",
-    "コンテキスト使用率 {percent}%、{used}／{size} トークン"
+  "{percent}% of the context left, {used} of {size} tokens used": [
+    "上下文剩餘 {percent}%，已使用 {used}／{size} tokens",
+    "上下文剩余 {percent}%，已使用 {used}／{size} tokens",
+    "コンテキスト残り {percent}%、{used}／{size} トークン使用済み"
   ],
   "Send Now, Stopping the Current Turn": [
     "立即傳送並停止目前回合",

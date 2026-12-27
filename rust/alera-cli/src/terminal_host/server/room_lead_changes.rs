@@ -24,8 +24,8 @@ impl ServerActor {
         let effort =
             known_options::chosen_name(&options, |option| option.category == "thought_level");
         let live = self.management_agent.named_status(&chat);
-        let suggestion = live.map(|live| live["suggestion"].clone());
-        Ok(json!([bot, chat, provider, model, effort, suggestion]))
+        let said = live.map(|live| json!([live["suggestion"], live["usage"]]));
+        Ok(json!([bot, chat, provider, model, effort, said]))
     }
 
     /// Announces what differs from the last look.

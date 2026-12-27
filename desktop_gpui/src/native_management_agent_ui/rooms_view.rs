@@ -900,6 +900,7 @@ impl NativeManagementPanel {
                     .children(self.start_worktree_choice(cx))
                     .children(self.project_choice(cx))
                     .children(self.lead_pill(cx))
+                    .children(self.lead_context_ring())
                     .when(chosen, |row| {
                         row.child(
                             icon_button(

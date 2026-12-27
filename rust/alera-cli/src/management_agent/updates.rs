@@ -17,7 +17,7 @@ const MAX_STARTUP_CALLS: usize = 64;
 pub(super) struct Reported {
     commands: Value,
     plan: Value,
-    usage: Value,
+    pub(super) usage: Value,
     /// What the Agent expects the user to write next.
     suggestion: Option<String>,
     details: BTreeMap<String, Detail>,

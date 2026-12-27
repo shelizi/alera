@@ -139,4 +139,16 @@ async fn every_app_hears_of_a_change_that_was_confirmed_later() {
     assert_eq!(told(&mut events), 1);
     let rooms = call(&mut fixture, "rooms", json!({})).await.unwrap();
     assert_eq!(rooms["room"]["lead"]["modelName"], "Second");
+    assert!(rooms["room"]["lead"]["usage"]["used"].is_null());
+
+    let agent = &fixture.actor.management_agent;
+    agent.use_context_for_test(&chat, 50_000, 200_000);
+    fixture.actor.show_lead_changes().await;
+    fixture.actor.show_lead_changes().await;
+    assert_eq!(told(&mut events), 1);
+    let rooms = call(&mut fixture, "rooms", json!({})).await.unwrap();
+    assert_eq!(
+        rooms["room"]["lead"]["usage"],
+        json!({"used":50_000,"size":200_000})
+    );
 }

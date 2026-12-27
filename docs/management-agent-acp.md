@@ -90,6 +90,8 @@ A message shows in the group chat as soon as it is sent, marked as on its way, a
 
 `suggestion` of the lead in `rooms` is what its Agent expects the user to write next. Apps show it faintly in the empty composer of the group chat. Tab or the right arrow writes it there, on a phone a button does, and it is never sent by itself. Alera makes no prediction of its own. Claude Code sends one after a turn when `initialize` asks for `promptSuggestions`, and Grok answers `_x.ai/suggestPrompt`, an undocumented extension of its ACP server that may change. Both need a small extra request to the model, so only the lead asks for it. Codex declares `thread/prediction/request` but does not implement it yet, and no other Agent that can lead offers it. Nothing is shown for those. It is forgotten with the next message.
 
+`usage` of the lead in `rooms` holds the `used` tokens and the `size` of its context, like `usage` in the status of a conversation, and `roomsChanged` follows a change. Apps show it as a ring beside the model of the lead and say how much is left. It is null until its Agent reported it, and an older Host does not send it, so then there is no ring.
+
 `tool/debug/test_rooms_live.py` checks this with the installed Claude and Codex and uses their quota.
 
 ## Providers
