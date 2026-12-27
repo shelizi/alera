@@ -20,6 +20,8 @@ enum ManagementAssignmentState {
   };
 }
 
+typedef ManagementWorkerApproval = ({String id, String title, String detail});
+
 /// What an Agent does right now, as its own status says.
 enum ManagementWorkerActivity {
   working,
@@ -56,6 +58,11 @@ class ManagementAssignment {
     this.activity = ManagementWorkerActivity.unknown,
     this.activeSince,
     this.reportsActivity = true,
+    this.updatedAt,
+    this.reportedAt,
+    this.canClose = false,
+    this.canReopen = false,
+    this.approval,
   });
 
   static ManagementAssignment? fromJson(ManagementJson json) {
@@ -98,8 +105,33 @@ class ManagementAssignment {
           ? DateTime.tryParse(activity['since']?.toString() ?? '')
           : null,
       reportsActivity: activity != null || !json.containsKey('activity'),
+      updatedAt: time('updatedAt'),
+      reportedAt: time('reportedAt'),
+      canClose: json['canClose'] == true,
+      canReopen: json['canReopen'] == true,
+      approval: switch (json['approval']) {
+        {
+          'id': final String id,
+          'title': final String title,
+          'detail': final String detail,
+        } =>
+          (id: id, title: title, detail: detail),
+        _ => null,
+      },
     );
   }
+
+  /// When something about it changed last.
+  final DateTime? updatedAt;
+  final DateTime? reportedAt;
+
+  /// Whether its Agent can be ended with its tab, or opened again.
+  final bool canClose;
+  final bool canReopen;
+
+  /// What it asks to be allowed. Null as well when the Host cannot answer
+  /// exactly this request.
+  final ManagementWorkerApproval? approval;
 
   final String id;
   final String title;

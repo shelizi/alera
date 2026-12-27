@@ -189,22 +189,18 @@ class _WorkspaceRowState extends State<_WorkspaceRow> {
                                       TerminalPathDraggable<
                                         TerminalPathDragData
                                       >(
-                                        data: TerminalPathDragData(
+                                        data: SidebarWorktreeDragData(
                                           paths: <String>[
                                             widget.workspace.path,
                                           ],
+                                          place: (
+                                            projectId: widget.project.id,
+                                            workspaceId: widget.workspace.id,
+                                            tabId: null,
+                                          ),
                                         ),
-                                        feedback: Material(
-                                          color: AleraTokens.surfaceElevated,
-                                          borderRadius: BorderRadius.circular(
-                                            AleraTokens.radiusMd,
-                                          ),
-                                          child: Padding(
-                                            padding: const EdgeInsets.all(
-                                              AleraTokens.space8,
-                                            ),
-                                            child: Text(widget.workspace.name),
-                                          ),
+                                        feedback: SidebarDragLabel(
+                                          label: widget.workspace.name,
                                         ),
                                         child: AleraSearchHighlightedText(
                                           text: widget.workspace.name,
@@ -361,6 +357,7 @@ class _WorkspaceRowState extends State<_WorkspaceRow> {
                         ),
                         child: _WorkspaceAgentSection(
                           workspace: widget.workspace,
+                          projectId: widget.project.id,
                           runs: widget.agentRuns,
                           groups: widget.agentRunGroups,
                           workspaceIsActive: widget.isActive,

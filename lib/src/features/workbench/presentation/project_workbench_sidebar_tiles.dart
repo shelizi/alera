@@ -222,16 +222,26 @@ class _ProjectHeaderTileState extends State<_ProjectHeaderTile> {
                 ),
                 const SizedBox(width: AleraTokens.space6),
                 Expanded(
-                  child: AleraSearchHighlightedText(
-                    text: widget.project.name,
-                    query: widget.searchQuery,
-                    maxLines: 1,
-                    overflow: .ellipsis,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: _hovered
-                          ? AleraTokens.foreground
-                          : AleraTokens.foregroundMuted,
-                      fontWeight: .w600,
+                  child: TerminalPathDraggable<SidebarPlaceDragData>(
+                    data: SidebarPlaceDragData(
+                      place: (
+                        projectId: widget.project.id,
+                        workspaceId: null,
+                        tabId: null,
+                      ),
+                    ),
+                    feedback: SidebarDragLabel(label: widget.project.name),
+                    child: AleraSearchHighlightedText(
+                      text: widget.project.name,
+                      query: widget.searchQuery,
+                      maxLines: 1,
+                      overflow: .ellipsis,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: _hovered
+                            ? AleraTokens.foreground
+                            : AleraTokens.foregroundMuted,
+                        fontWeight: .w600,
+                      ),
                     ),
                   ),
                 ),

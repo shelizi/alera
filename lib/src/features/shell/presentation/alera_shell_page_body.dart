@@ -200,6 +200,7 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
     ref.watch(agentStatusHostForwarderProvider);
     ref.watch(agentHookInstallerCoordinatorProvider);
     ref.watch(agentStatusNotificationCoordinatorProvider);
+    ref.watch(managementRoomNoticeCoordinatorProvider);
     ref.watch(workspacePullRequestMonitorControllerProvider.notifier);
     ref.watch(workspacePullRequestFailureNotificationCoordinatorProvider);
     ref.watch(agentAwakeCoordinatorProvider);

@@ -82,6 +82,7 @@ const Map<String, String> _japaneseShell = <String, String>{
   'just now': 'たった今',
   'Group Chat': 'グループチャット',
   'Drop to insert the path': 'ドロップしてパスを挿入',
+  'Drop to attach': 'ドロップして添付',
   'New Chat': '新しいチャット',
   'Rename Chat': 'チャットの名前を変更',
   'Remove Chat': 'チャットを削除',

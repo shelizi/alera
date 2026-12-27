@@ -3243,5 +3243,240 @@
     "{count} 個等你回答",
     "{count} 个等你回答",
     "{count} 件回答待ち"
+  ],
+  "The files could not be sent. Try again.": [
+    "無法傳送檔案，請再試一次。",
+    "无法发送文件，请重试。",
+    "ファイルを送信できませんでした。もう一度お試しください。"
+  ],
+  "Drop to write to {name}": [
+    "放開以傳訊給 {name}",
+    "松开以发消息给 {name}",
+    "ドロップして {name} に送信"
+  ],
+  "Drop to write about {name}": [
+    "放開以選擇專案 {name}",
+    "松开以选择项目 {name}",
+    "ドロップしてプロジェクト {name} を選択"
+  ],
+  "Drop to start in {name}": [
+    "放開以在 {name} 啟動",
+    "松开以在 {name} 启动",
+    "ドロップして {name} で開始"
+  ],
+  "{name} stays in the project of its work": [
+    "{name} 只處理它原本的專案",
+    "{name} 只处理它原来的项目",
+    "{name} は作業中のプロジェクトから変更できません"
+  ],
+  "The answer could not be stopped. Try again.": [
+    "無法停止回覆，請再試一次。",
+    "无法停止回复，请重试。",
+    "回答を停止できませんでした。もう一度お試しください。"
+  ],
+  "Nothing was stopped, because it works on something else.": [
+    "沒有停止任何動作，因為它正在處理其他事情。",
+    "没有停止任何操作，因为它正在处理其他事情。",
+    "別の作業中のため、何も停止しませんでした。"
+  ],
+  "The difference could not be loaded.": [
+    "無法載入差異。",
+    "无法加载差异。",
+    "差分を読み込めませんでした。"
+  ],
+  "The rest is too long to show.": [
+    "其餘內容太長，無法顯示。",
+    "其余内容太长，无法显示。",
+    "残りは長すぎるため表示できません。"
+  ],
+  "{count} more files are not listed.": [
+    "還有 {count} 個檔案沒有列出。",
+    "还有 {count} 个文件未列出。",
+    "ほかに {count} 個のファイルがあります。"
+  ],
+  "Another Agent worked in the same worktree, so some changes may not be from this one.": [
+    "同時有其他 Agent 在同一個工作樹工作，所以部分修改可能不是它做的。",
+    "同时有其他 Agent 在同一个工作树工作，所以部分修改可能不是它做的。",
+    "同じワークツリーで別の Agent も作業していたため、一部の変更は別の Agent のものかもしれません。"
+  ],
+  "Board": [
+    "看板",
+    "看板",
+    "ボード"
+  ],
+  "Back to Messages": [
+    "返回訊息",
+    "返回消息",
+    "メッセージに戻る"
+  ],
+  "In Progress": [
+    "進行中",
+    "进行中",
+    "進行中"
+  ],
+  "To Check": [
+    "待檢查",
+    "待检查",
+    "確認待ち"
+  ],
+  "Done": [
+    "完成",
+    "完成",
+    "完了"
+  ],
+  "Reopen": [
+    "重新開啟",
+    "重新打开",
+    "再開"
+  ],
+  "The board could not be loaded. Try again.": [
+    "無法載入看板，請再試一次。",
+    "无法加载看板，请重试。",
+    "ボードを読み込めませんでした。もう一度お試しください。"
+  ],
+  "Close {name}?": [
+    "要關閉 {name} 嗎？",
+    "要关闭 {name} 吗？",
+    "{name} を閉じますか？"
+  ],
+  "This Agent is still working, and its work ends now.": [
+    "這個 Agent 還在工作，關閉後會立即中斷。",
+    "这个 Agent 还在工作，关闭后会立即中断。",
+    "この Agent はまだ作業中です。閉じると作業はすぐに終わります。"
+  ],
+  "Files with uncommitted changes in its worktree: {count}. They stay as they are.": [
+    "它的工作樹有 {count} 個檔案的修改還沒提交，會保持原樣。",
+    "它的工作树有 {count} 个文件的修改还没提交，会保持原样。",
+    "ワークツリーに未コミットの変更があるファイルが {count} 個あります。そのまま残ります。"
+  ],
+  "The conversation stays in the history and can be opened again.": [
+    "對話會留在歷史記錄中，之後可以重新開啟。",
+    "对话会留在历史记录中，之后可以重新打开。",
+    "会話は履歴に残り、後で再開できます。"
+  ],
+  "The Agent could not be closed. Open its Terminal to check it.": [
+    "無法關閉這個 Agent，請打開它的終端機確認。",
+    "无法关闭这个 Agent，请打开它的终端确认。",
+    "Agent を閉じられませんでした。ターミナルを開いて確認してください。"
+  ],
+  "The Agent could not be opened again. Its worktree may be in use.": [
+    "無法重新開啟這個 Agent，它的工作樹可能正在使用中。",
+    "无法重新打开这个 Agent，它的工作树可能正在使用中。",
+    "Agent を再開できませんでした。ワークツリーが使用中の可能性があります。"
+  ],
+  "Any Time": [
+    "不限時間",
+    "不限时间",
+    "すべての期間"
+  ],
+  "Today": [
+    "今天",
+    "今天",
+    "今日"
+  ],
+  "Last 7 Days": [
+    "最近 7 天",
+    "最近 7 天",
+    "過去 7 日間"
+  ],
+  "Last 30 Days": [
+    "最近 30 天",
+    "最近 30 天",
+    "過去 30 日間"
+  ],
+  "Choose Dates…": [
+    "選擇日期…",
+    "选择日期…",
+    "日付を選択…"
+  ],
+  "Anyone": [
+    "所有人",
+    "所有人",
+    "全員"
+  ],
+  "All Workers": [
+    "所有工作 Agent",
+    "所有工作 Agent",
+    "すべての作業 Agent"
+  ],
+  "Search Messages": [
+    "搜尋訊息",
+    "搜索消息",
+    "メッセージを検索"
+  ],
+  "Words in a message": [
+    "訊息中的文字",
+    "消息中的文字",
+    "メッセージ内の言葉"
+  ],
+  "The search did not work. Try again.": [
+    "搜尋失敗，請再試一次。",
+    "搜索失败，请重试。",
+    "検索できませんでした。もう一度お試しください。"
+  ],
+  "Write something or choose a filter.": [
+    "請輸入文字或選擇篩選條件。",
+    "请输入文字或选择筛选条件。",
+    "言葉を入力するか、条件を選んでください。"
+  ],
+  "Nothing was found.": [
+    "找不到符合的訊息。",
+    "找不到符合的消息。",
+    "見つかりませんでした。"
+  ],
+  "Show Older": [
+    "顯示更早的訊息",
+    "显示更早的消息",
+    "以前のメッセージを表示"
+  ],
+  "Pinned Messages": [
+    "釘選的訊息",
+    "置顶的消息",
+    "ピン留めしたメッセージ"
+  ],
+  "Pin Message": [
+    "釘選訊息",
+    "置顶消息",
+    "メッセージをピン留め"
+  ],
+  "Unpin Message": [
+    "取消釘選訊息",
+    "取消置顶消息",
+    "ピン留めを解除"
+  ],
+  "The message could not be pinned. Try again.": [
+    "無法釘選訊息，請再試一次。",
+    "无法置顶消息，请重试。",
+    "メッセージをピン留めできませんでした。もう一度お試しください。"
+  ],
+  "The message could not be unpinned. Try again.": [
+    "無法取消釘選，請再試一次。",
+    "无法取消置顶，请重试。",
+    "ピン留めを解除できませんでした。もう一度お試しください。"
+  ],
+  "{name} asks for your permission": [
+    "{name} 需要你的批准",
+    "{name} 需要你的批准",
+    "{name} が許可を求めています"
+  ],
+  "{count} are waiting": [
+    "{count} 個在等待",
+    "{count} 个在等待",
+    "{count} 件が待機中"
+  ],
+  "Allow": [
+    "允許",
+    "允许",
+    "許可"
+  ],
+  "Deny": [
+    "拒絕",
+    "拒绝",
+    "拒否"
+  ],
+  "The answer was not given. The Agent may ask for something else now.": [
+    "沒有送出回答，Agent 現在可能在詢問別的事。",
+    "没有送出回答，Agent 现在可能在询问别的事。",
+    "回答できませんでした。Agent は別の許可を求めている可能性があります。"
   ]
 }

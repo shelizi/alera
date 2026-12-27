@@ -16,6 +16,10 @@ const mobileManagementReads = {
   'rooms',
   'roomMessages',
   'roomRelations',
+  'roomBoard',
+  'roomCommands',
+  'roomChangeDiff',
+  'searchRoomMessages',
   'toolDetail',
 };
 const mobileManagementReviews = {'permission', 'actionDecision'};
@@ -41,6 +45,8 @@ const mobileManagementControls = {
   'cancelRoomMessage',
   'retryRoomMessage',
   'answerRoomQuestion',
+  'pinRoomMessage',
+  'stopRoomAnswer',
   'startRoomWorker',
   'sendRoomMessageNow',
   'markRoomRead',

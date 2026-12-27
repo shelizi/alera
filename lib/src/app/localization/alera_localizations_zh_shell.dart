@@ -80,6 +80,7 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'just now': '剛剛',
   'Group Chat': '群組聊天室',
   'Drop to insert the path': '放開以插入路徑',
+  'Drop to attach': '放開以附加檔案',
   'New Chat': '新對話',
   'Rename Chat': '重新命名對話',
   'Remove Chat': '移除對話',

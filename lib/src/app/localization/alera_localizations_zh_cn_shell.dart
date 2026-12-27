@@ -79,6 +79,7 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'just now': '刚刚',
   'Group Chat': '群组聊天室',
   'Drop to insert the path': '松开以插入路径',
+  'Drop to attach': '松开以附加文件',
   'New Chat': '新对话',
   'Rename Chat': '重命名对话',
   'Remove Chat': '移除对话',

@@ -30,6 +30,62 @@ void _registerAleraShellSidebarIdentityTests() {
     }
   });
 
+  testWidgets('titles of a project and an Agent can be dragged to a chat', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final state = _linkedWorkbenchState(linkedExpanded: true);
+    await _pumpShell(
+      tester,
+      state: state,
+      agentStatuses: {
+        'tab-2': _agentStatusEntry(
+          terminalSessionId: 'tab-2',
+          workspaceId: 'workspace-2',
+          tabId: 'tab-2',
+          state: .waiting,
+          lastAssistantMessage: 'Linked waiting',
+        ),
+      },
+    );
+    await _pumpShellTransitions(tester);
+    final dragged = [
+      for (final source
+          in tester.widgetList<TerminalPathDraggable<SidebarPlaceDragData>>(
+            find.byType(TerminalPathDraggable<SidebarPlaceDragData>),
+          ))
+        source.data.place,
+    ];
+    expect(dragged, [
+      (projectId: 'project-1', workspaceId: null, tabId: null),
+      (projectId: 'project-1', workspaceId: 'workspace-2', tabId: 'tab-2'),
+    ]);
+
+    // A pan up or down scrolls, and a click with a little drift still opens.
+    final title = find.byType(TerminalPathDraggable<SidebarPlaceDragData>);
+    for (final (by, kind) in [
+      (const Offset(0, 40), PointerDeviceKind.touch),
+      (const Offset(3, 0), PointerDeviceKind.mouse),
+    ]) {
+      final gesture = await tester.startGesture(
+        tester.getCenter(title.last),
+        kind: kind,
+      );
+      await gesture.moveBy(by);
+      await tester.pump();
+      expect(find.byType(SidebarDragLabel), findsNothing);
+      await gesture.up();
+      await _pumpShellTransitions(tester);
+    }
+    final gesture = await tester.startGesture(tester.getCenter(title.last));
+    await gesture.moveBy(const Offset(30, 0));
+    await tester.pump();
+    expect(find.byType(SidebarDragLabel), findsOneWidget);
+    await gesture.up();
+    await _pumpShellTransitions(tester);
+  });
+
   testWidgets('a workspace row keeps its element when rows reorder', (
     tester,
   ) async {

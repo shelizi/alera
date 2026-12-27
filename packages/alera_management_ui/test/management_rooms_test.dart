@@ -51,6 +51,7 @@ class Rooms {
           'readSequence': 0,
           'workers': work,
           'start': ?start,
+          ...extra,
         },
     };
     host.answers['roomMessages'] = (request) {
@@ -163,6 +164,9 @@ class Rooms {
     },
   ];
 
+  /// What a newer Host adds to the group chat, such as its features.
+  ManagementJson extra = const {};
+
   /// A Host from when each project had its own group.
   bool old = false;
 
@@ -233,10 +237,13 @@ class Rooms {
     List<String> providers = const [],
     Set<String> elsewhere = const {},
     Future<bool> Function(ManagementAssignment worker)? openWorker,
+    Future<List<ManagementAttachment>> Function()? pickFiles,
+    Future<List<ManagementAttachment>> Function()? pastedFiles,
+    double? width,
   }) => MaterialApp(
     home: Scaffold(
       body: SizedBox(
-        width: expanded ? 760 : 400,
+        width: width ?? (expanded ? 760 : 400),
         height: 560,
         child: ManagementAgentPanel(
           client: host.client,
@@ -256,6 +263,8 @@ class Rooms {
           platform: ManagementChatPlatform(
             roomChanges: changes.stream,
             openWorker: openWorker,
+            pickFiles: pickFiles,
+            pastedFiles: pastedFiles,
           ),
         ),
       ),
