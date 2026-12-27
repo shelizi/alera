@@ -941,7 +941,7 @@ mod tests {
     fn catalog_has_only_inventory_and_reviewed_actions() {
         let tools = catalog();
         let tools = tools["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 49);
+        assert_eq!(tools.len(), 50);
         for tool in tools {
             let name = tool["name"].as_str().unwrap();
             if name.starts_with("alera.propose_")
@@ -955,6 +955,7 @@ mod tests {
                         | "alera.cancel_sent_message"
                         | "alera.reorder_sent_messages"
                         | "alera.set_requirement_state"
+                        | "alera.close_agent"
                 )
             {
                 assert_eq!(tool["annotations"]["readOnlyHint"], false);

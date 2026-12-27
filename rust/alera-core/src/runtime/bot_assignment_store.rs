@@ -78,7 +78,7 @@ pub(super) const BOT_ASSIGNMENT_SCHEMA: &[&str] = &[
 
 use BotAssignmentState as State;
 
-fn assignment(row: &SqliteRow) -> Result<BotAssignment> {
+pub(super) fn assignment(row: &SqliteRow) -> Result<BotAssignment> {
     let time = |name: &str| -> Result<Option<DateTime<Utc>>> {
         Ok(row
             .try_get::<Option<String>, _>(name)?
@@ -566,6 +566,22 @@ impl RuntimeStore {
     /// Work of every Bot whose Terminal may still be there.
     pub async fn open_bot_assignments(&self) -> Result<Vec<BotAssignment>> {
         sqlx::query("SELECT * FROM botAssignments WHERE state IN ('preparing','running','needsInput','reported','stopped')")
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(assignment)
+            .collect()
+    }
+
+    /// The newest changes first, of a project or of everything.
+    pub async fn latest_bot_assignments(
+        &self,
+        project: Option<&str>,
+        limit: i64,
+    ) -> Result<Vec<BotAssignment>> {
+        sqlx::query("SELECT * FROM botAssignments WHERE ?1 IS NULL OR projectId=?1 ORDER BY updatedAt DESC,rowid DESC LIMIT ?2")
+            .bind(project)
+            .bind(limit)
             .fetch_all(self.pool())
             .await?
             .iter()

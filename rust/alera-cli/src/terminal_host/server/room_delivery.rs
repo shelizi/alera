@@ -3,6 +3,8 @@
 //! leave it unknown but never sends it twice.
 use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
 use super::management_bot_requests::can_continue;
+use super::room_attachments::{for_a_bot, with_files};
+use super::room_commands::Meaning;
 use super::room_prompt::{compose, TurnReader, ABOUT};
 use super::room_worker_start::AFTER_INTERRUPT;
 use super::{ServerActor, ServerCommand};
@@ -24,6 +26,7 @@ const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(30);
 const THREAD: usize = 6;
 const NEEDS_YOU: &str = "The Bot waits for your answer in its chat.";
 const BUSY_WORKER: &str = "Waits until the worker is free.";
+pub(super) const OPENING_WORKER: &str = "Waits until the reopened Agent says that it is ready.";
 const ASKING_WORKER: &str = "Not sent yet: the worker shows a question or an approval in its Terminal. It is sent after you answered there.";
 
 /// Names a step after its place in the history.
@@ -43,6 +46,10 @@ pub(super) struct RoomCourier {
     pub(super) enabled: bool,
     pub(super) keeps_host: bool,
     pub(super) opening: HashMap<String, ChatDelivery>,
+    /// Reopened Agents, and since when each one said that it is there.
+    pub(super) reopened: HashMap<String, Option<tokio::time::Instant>>,
+    /// Agents that did not name their commands yet, and since when.
+    pub(super) unnamed: HashMap<String, tokio::time::Instant>,
     pub(super) lead: super::room_lead_presence::LeadPresence,
     pub(super) live: super::room_live_replies::LiveReplies,
     timer: Option<tokio::task::JoinHandle<()>>,
@@ -133,7 +140,12 @@ impl ServerActor {
                 // An Agent that takes messages while it works gets them now
                 // and decides itself what to do with them.
                 if !busy.contains(&target.id) {
-                    if let Some((chat, generation)) = self.working_room_bot(&target.id).await? {
+                    let working = self.working_room_bot(&target.id).await?;
+                    let working = match working {
+                        Some((chat, _)) if self.needs_own_turn(&message, &chat).await? => None,
+                        working => working,
+                    };
+                    if let Some((chat, generation)) = working {
                         self.send_to_room_bot(&message, &chat, &generation).await?;
                         let now = store.room_message(&message.id).await?;
                         if now.is_some_and(|m| m.delivery == Some(RoomDelivery::Queued)) {
@@ -175,6 +187,11 @@ impl ServerActor {
             }
         }
         let chats = store.room_chats().await?;
+        self.rooms.unnamed.retain(|chat, _| {
+            let mut known = chats.iter();
+            known.any(|known| known.chat_id == *chat)
+                && self.management_agent.named_is_active(chat)
+        });
         self.rooms
             .opening
             .retain(|chat, _| chats.iter().any(|known| known.chat_id == *chat));
@@ -213,6 +230,12 @@ impl ServerActor {
                 let live = self.management_agent.named_status(&chat.chat_id)?;
                 Some((chat.chat_id, live["generation"].as_str()?.to_owned()))
             }))
+    }
+
+    /// The program takes only words while it works.
+    async fn needs_own_turn(&mut self, message: &RoomMessage, chat: &str) -> Result<bool> {
+        Ok(self.meaning_of(message, chat) != Meaning::Words
+            || !self.files_of(&message.id).await?.is_empty())
     }
 
     /// Whether an Agent may have said something for the group chat although
@@ -302,9 +325,13 @@ impl ServerActor {
                 } else {
                     RoomDelivery::Interrupted
                 };
-                let answer = (turn.origin.is_some() && !turn.text.is_empty()).then(|| RoomAnswer {
+                let mut text = turn.text;
+                if let Some(ran) = turn.command.filter(|_| turn.complete && text.is_empty()) {
+                    text = format!("Ran {ran}.");
+                }
+                let answer = (turn.origin.is_some() && !text.is_empty()).then(|| RoomAnswer {
                     bot_name: bot_name.clone(),
-                    text: turn.text,
+                    text,
                     about: turn.about,
                 });
                 let step = turn.step.map(|step| step_id(&chat.chat_id, step));
@@ -422,6 +449,10 @@ impl ServerActor {
     ) -> Result<()> {
         use RoomDelivery::{Answering, Queued, Sending};
         let store = self.runtime_store.clone();
+        let meaning = self.meaning_of(message, chat);
+        if meaning == Meaning::Unknown {
+            return Ok(());
+        }
         let project = match &message.project_id {
             Some(id) => store.find_project(id).await?.map(|found| found.name),
             None => None,
@@ -432,13 +463,19 @@ impl ServerActor {
         };
         let thread = store.room_thread(&message.id, THREAD).await?;
         let working = self.management_agent.takes_more(chat);
-        let text = compose(working, project.as_deref(), worktree.as_deref(), &thread);
+        let command = meaning == Meaning::Command;
+        let text = if command {
+            message.text.clone()
+        } else {
+            compose(working, project.as_deref(), worktree.as_deref(), &thread)
+        };
         if !store.send_room_message_to(&message.id, chat).await? {
             return Ok(());
         }
+        let files = for_a_bot(self.files_of(&message.id).await?);
         let sent = self
             .management_agent
-            .tell_from_room(generation, text, &message.id);
+            .tell_from_room(generation, text, files, command, &message.id);
         let problem = sent.as_ref().err().map(ToString::to_string);
         // A refused message was never sent, so the next look tries again.
         let next = if sent.is_ok() { Answering } else { Queued };
@@ -552,6 +589,9 @@ impl ServerActor {
         let (Some(tab), Some(session)) = (&item.tab_id, &item.session_id) else {
             return Ok(());
         };
+        if !self.is_ready_again(session) {
+            return self.explain_room_message(message, OPENING_WORKER).await;
+        }
         let workspace = match self.management_workspace_target(&item.workspace_id).await {
             Ok(workspace) => workspace,
             Err(error) => {
@@ -585,6 +625,7 @@ impl ServerActor {
         }
         // The Agent decides itself when it reads a message that comes while it
         // works. One that asks something must not get it as the answer.
+        let files = self.files_of(&message.id).await?;
         let Ok(target) = self.capture_management_agent_input(workspace, tab, session) else {
             let why = if self.agent_presence.asks_the_user(session) {
                 ASKING_WORKER
@@ -603,7 +644,7 @@ impl ServerActor {
             ROOM_GENERATION,
             &message.id,
             &target,
-            &message.text,
+            &with_files(&message.text, &files),
         );
         if !matches!(sent, Outcome::Queued(_)) {
             return self

@@ -1,7 +1,7 @@
 //! What happened in a worktree since a moment: its commits, the files they
 //! changed, and what is not committed. Reads only local data and never
 //! fetches, so "pushed" is as of the last contact with the remote.
-use super::{open_repo, read_head_branch_name, GitError};
+use super::{open_repo, read_head_branch_name, GitError, GitErrorKind};
 use git2::{ErrorCode, Repository, Sort, StatusOptions, StatusShow};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashSet};
@@ -149,14 +149,31 @@ fn read_commits(
     Ok(())
 }
 
-fn read_uncommitted(repo: &Repository, work: &mut GitRecentWork) -> Result<(), git2::Error> {
+/// How many files and new folders are not committed. A folder without a
+/// repository has none.
+pub fn uncommitted_count(path: &str) -> Result<usize, GitError> {
+    match open_repo(path) {
+        Ok(repo) => {
+            let statuses = repo.statuses(Some(&mut open_changes()));
+            Ok(statuses.map_err(GitError::from_git2)?.len())
+        }
+        Err(error) if error.kind == GitErrorKind::NotARepository => Ok(0),
+        Err(error) => Err(error),
+    }
+}
+
+fn open_changes() -> StatusOptions {
     let mut options = StatusOptions::new();
     options
         .show(StatusShow::IndexAndWorkdir)
         .include_untracked(true)
         .recurse_untracked_dirs(false)
         .exclude_submodules(true);
-    let statuses = repo.statuses(Some(&mut options))?;
+    options
+}
+
+fn read_uncommitted(repo: &Repository, work: &mut GitRecentWork) -> Result<(), git2::Error> {
+    let statuses = repo.statuses(Some(&mut open_changes()))?;
     work.uncommitted_file_count = statuses.len();
     work.uncommitted_files = statuses
         .iter()
@@ -226,12 +243,14 @@ mod tests {
             .map(|file| (file.path.as_str(), file.change))
             .collect();
         assert_eq!(open, [("new.txt", "added"), ("one.txt", "modified")]);
+        assert_eq!(uncommitted_count(path).unwrap(), 2);
     }
 
     #[test]
     fn a_plain_folder_is_no_repository() {
         let dir = tempfile::tempdir().unwrap();
         let error = recent_work(dir.path().to_str().unwrap(), 0).unwrap_err();
-        assert_eq!(error.kind, super::super::GitErrorKind::NotARepository);
+        assert_eq!(error.kind, GitErrorKind::NotARepository);
+        assert_eq!(uncommitted_count(dir.path().to_str().unwrap()).unwrap(), 0);
     }
 }

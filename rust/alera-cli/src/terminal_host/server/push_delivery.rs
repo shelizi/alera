@@ -186,7 +186,7 @@ impl ServerActor {
         ));
     }
 
-    fn enqueue_push_event(&mut self, event: PushEvent) {
+    pub(super) fn enqueue_push_event(&mut self, event: PushEvent) {
         let was_empty = self.account_push.pending_events.is_empty();
         if was_empty {
             self.account_push.batch_started = Some(Instant::now());

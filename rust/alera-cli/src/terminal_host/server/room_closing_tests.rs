@@ -1,0 +1,292 @@
+use super::agent_title_state::AgentTitleState;
+use super::bot_worker_dispatch_tests::Fixture;
+use super::bot_worker_tracking_tests::{hook, working};
+use super::room_closing::resumable;
+use super::room_delivery_tests::{call, page};
+use super::ServerCommand;
+use crate::terminal_host::host_error::HostResult;
+use alera_core::runtime::{BotAssignment, BotAssignmentState as State, WorkspaceTabRecord};
+use serde_json::{json, Value};
+
+const WORKER: &str = "assignment";
+const NATIVE: &str = "2807512d-f440-4f4d-a575-f5763d2e0bfc";
+
+fn id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+/// A worker of the lead of the group chat, which has just got its task.
+async fn led(agent: &str) -> Fixture {
+    let mut fixture = working(agent).await;
+    let store = fixture.actor.runtime_store.clone();
+    let own = fixture.chat.clone();
+    store
+        .edit_management_bots(None, |all| {
+            all.bots[0].own_session_ids = vec![own];
+            Ok(())
+        })
+        .await
+        .unwrap();
+    store
+        .set_room_chat(&fixture.bot, &fixture.chat)
+        .await
+        .unwrap();
+    hook(&mut fixture, agent, NATIVE, "UserPromptSubmit", "").await;
+    fixture
+}
+
+async fn item(fixture: &Fixture) -> BotAssignment {
+    let store = &fixture.actor.runtime_store;
+    store.bot_assignment(WORKER).await.unwrap().unwrap()
+}
+
+async fn close(fixture: &mut Fixture, confirmed: bool) -> Result<Value, String> {
+    if confirmed {
+        let request = json!({"assignmentId":WORKER,"confirmed":true});
+        return call(fixture, "closeRoomWorker", request).await;
+    }
+    let closed = fixture.actor.close_for_user(WORKER, Some(0)).await;
+    closed.map_err(|error| error.to_string())
+}
+
+/// What `alera.close_agent` does once the open changes are counted.
+async fn lead_closes(fixture: &mut Fixture, changes: Option<usize>) -> HostResult<Value> {
+    let tab = item(fixture).await.tab_id.unwrap();
+    let generation = fixture.generation.clone();
+    let actor = &mut fixture.actor;
+    let agent = actor
+        .agent_to_close(&generation, "workspace".into(), tab, "recipient".into())
+        .await?;
+    actor.close_for_lead(&generation, agent, changes).await
+}
+
+async fn choose(fixture: &mut Fixture, question: &Value, choice: usize) -> Result<Value, String> {
+    let request = json!({"messageId":id(),"questionId":question,"choices":[[choice]]});
+    Ok(call(fixture, "answerRoomQuestion", request).await?["message"].clone())
+}
+
+async fn no_tab_left(fixture: &Fixture) -> bool {
+    let store = &fixture.actor.runtime_store;
+    let tabs = store.list_workspace_tabs("workspace").await.unwrap();
+    tabs.is_empty() && fixture.actor.sessions.is_empty()
+}
+
+#[tokio::test]
+async fn a_worker_at_work_is_closed_only_after_a_second_yes() {
+    let mut fixture = led("claude").await;
+    let asked = close(&mut fixture, false).await.unwrap();
+    assert_eq!(asked, json!({"closed":false,"working":true,"changes":0}));
+    assert_eq!(item(&fixture).await.state, State::Running);
+    assert_eq!(
+        close(&mut fixture, true).await.unwrap(),
+        json!({"closed":true})
+    );
+    assert_eq!(item(&fixture).await.state, State::Stopped);
+    assert!(no_tab_left(&fixture).await);
+    let store = fixture.actor.runtime_store.clone();
+    assert!(store.queued_bot_wakes().await.unwrap().is_empty());
+    let page = page(&mut fixture).await;
+    let events: Vec<_> = page["messages"].as_array().unwrap().iter().collect();
+    assert_eq!(events.last().unwrap()["event"], "stopped");
+    assert_eq!(page["assignments"][0]["canClose"], false);
+    assert!(close(&mut fixture, true).await.is_err());
+}
+
+#[tokio::test]
+async fn a_report_nobody_checked_is_closed_too() {
+    let mut fixture = led("claude").await;
+    hook(&mut fixture, "claude", NATIVE, "Stop", "Done").await;
+    assert_eq!(item(&fixture).await.state, State::Reported);
+    let open = fixture.actor.close_for_user(WORKER, Some(3)).await.unwrap();
+    assert_eq!(open, json!({"closed":false,"working":false,"changes":3}));
+    assert_eq!(
+        close(&mut fixture, false).await.unwrap(),
+        json!({"closed":true})
+    );
+    assert_eq!(item(&fixture).await.state, State::Stopped);
+    assert!(no_tab_left(&fixture).await);
+    let store = &fixture.actor.runtime_store;
+    assert!(store.queued_bot_wakes().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_report_whose_terminal_is_gone_leaves_without_touching_other_tabs() {
+    let mut fixture = led("claude").await;
+    hook(&mut fixture, "claude", NATIVE, "Stop", "Done").await;
+    fixture.actor.sessions.clear();
+    // Open changes do not matter, because nothing is ended.
+    let closed = fixture.actor.close_for_user(WORKER, None).await.unwrap();
+    assert_eq!(closed, json!({"closed":true}));
+    assert_eq!(item(&fixture).await.state, State::Stopped);
+    let store = &fixture.actor.runtime_store;
+    let tabs = store.list_workspace_tabs("workspace").await.unwrap();
+    assert_eq!(tabs.len(), 1);
+}
+
+#[tokio::test]
+async fn the_open_changes_are_counted_away_from_the_actor() {
+    let mut fixture = led("claude").await;
+    hook(&mut fixture, "claude", NATIVE, "Stop", "Done").await;
+    let folder = fixture.dir.path().join("project");
+    git2::Repository::init(&folder).unwrap();
+    std::fs::write(folder.join("new.txt"), "new").unwrap();
+    let (inbox, mut commands) = tokio::sync::mpsc::unbounded_channel();
+    fixture.actor.inbox = inbox;
+    let request = json!({"assignmentId":WORKER});
+    let started = fixture.actor.start_closing(1, 7, &request).await;
+    started.unwrap();
+    let counted = loop {
+        match commands.recv().await.unwrap() {
+            ServerCommand::AgentChangesCounted { changes, .. } => break changes,
+            _ => continue,
+        }
+    };
+    assert_eq!(counted, Some(1));
+    // Only the desktop app may ask, not a tool or a phone.
+    assert!(fixture.actor.start_closing(2, 8, &request).await.is_err());
+}
+
+#[tokio::test]
+async fn the_lead_closes_an_idle_agent_and_asks_about_a_busy_one() {
+    let mut fixture = led("claude").await;
+    let asked = lead_closes(&mut fixture, Some(2)).await.unwrap();
+    assert_eq!(asked["kind"], "closeQuestionAsked");
+    let again = lead_closes(&mut fixture, Some(2)).await.unwrap();
+    assert_eq!(asked["questionId"], again["questionId"]);
+    let messages = page(&mut fixture).await["messages"].clone();
+    let question = messages.as_array().unwrap().last().unwrap().clone();
+    assert_eq!(question["id"], asked["questionId"]);
+    let shown = &question["question"]["items"][0];
+    assert_eq!(shown["options"][0]["label"], "Close");
+    assert_eq!(shown["options"][1]["label"], "Keep");
+    let text = shown["question"].as_str().unwrap();
+    assert!(text.contains("still working") && text.contains("2 changes"));
+
+    // The lead gets no turn for the answer, which counts once.
+    let kept = choose(&mut fixture, &asked["questionId"], 1).await.unwrap();
+    assert!(kept["target"].is_null() && kept["delivery"].is_null());
+    assert_eq!(item(&fixture).await.state, State::Running);
+    assert!(choose(&mut fixture, &asked["questionId"], 0).await.is_err());
+
+    hook(&mut fixture, "claude", NATIVE, "Stop", "Done").await;
+    let closed = lead_closes(&mut fixture, Some(0)).await.unwrap();
+    assert_eq!(closed["kind"], "agentClosed");
+    assert!(no_tab_left(&fixture).await);
+}
+
+#[tokio::test]
+async fn a_yes_closes_the_agent_that_was_meant() {
+    let mut fixture = led("claude").await;
+    let asked = lead_closes(&mut fixture, Some(0)).await.unwrap();
+    // It finished meanwhile, which changes nothing.
+    hook(&mut fixture, "claude", NATIVE, "Stop", "Done").await;
+    choose(&mut fixture, &asked["questionId"], 0).await.unwrap();
+    assert!(no_tab_left(&fixture).await);
+    assert_eq!(item(&fixture).await.state, State::Stopped);
+}
+
+#[tokio::test]
+async fn a_late_yes_does_no_harm() {
+    let mut fixture = led("claude").await;
+    hook(&mut fixture, "claude", NATIVE, "Stop", "Done").await;
+    let asked = lead_closes(&mut fixture, Some(1)).await.unwrap();
+    hook(&mut fixture, "claude", NATIVE, "UserPromptSubmit", "").await;
+    let refused = choose(&mut fixture, &asked["questionId"], 0).await;
+    assert!(refused.unwrap_err().contains("other work"));
+    assert_eq!(fixture.actor.sessions.len(), 1);
+    assert!(choose(&mut fixture, &asked["questionId"], 0).await.is_err());
+
+    let asked = lead_closes(&mut fixture, Some(1)).await.unwrap();
+    fixture.actor.sessions.clear();
+    let refused = choose(&mut fixture, &asked["questionId"], 0).await;
+    assert!(refused.unwrap_err().contains("already ended"));
+}
+
+#[tokio::test]
+async fn only_a_chat_of_the_group_chat_closes_for_the_user() {
+    let mut fixture = working("claude").await;
+    let refused = lead_closes(&mut fixture, Some(0)).await;
+    assert!(refused.unwrap_err().to_string().contains("group chat"));
+}
+
+fn resumable_tab(launcher: &str) -> WorkspaceTabRecord {
+    let now = chrono::Utc::now();
+    let mut tab = WorkspaceTabRecord {
+        id: "tab-recipient".into(),
+        workspace_id: "workspace".into(),
+        kind: "terminal".into(),
+        title: "Worker".into(),
+        created_at: now,
+        updated_at: now,
+        payload: json!({"terminalSessionId":"recipient","agentType":"claude",
+            "initialPrompt":"Fix CI","initialManagedAgentLaunch":{"executable":launcher,"arguments":[]}}),
+    };
+    let mut state = AgentTitleState::new(false);
+    state.observe("claude", Some(NATIVE), "", 0);
+    state.write(&mut tab);
+    tab
+}
+
+#[test]
+fn only_a_launch_that_surely_resumes_is_offered_again() {
+    assert!(resumable(&resumable_tab("claude")));
+    assert!(!resumable(&resumable_tab("my-wrapper")));
+    let mut unknown = resumable_tab("claude");
+    AgentTitleState::new(false).write(&mut unknown);
+    assert!(!resumable(&unknown));
+    let mut moved = resumable_tab("claude");
+    moved.payload["lastTerminalTabTransfer"] = json!({"id":"x"});
+    assert!(!resumable(&moved));
+}
+
+/// Opens a real Terminal, but only looks at what would be typed into it.
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn a_closed_agent_goes_on_in_its_own_conversation() {
+    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = led("claude").await;
+    let mut tab = resumable_tab("claude");
+    tab.id = item(&fixture).await.tab_id.unwrap();
+    let store = fixture.actor.runtime_store.clone();
+    store.upsert_workspace_tab(tab).await.unwrap();
+    hook(&mut fixture, "claude", NATIVE, "Stop", "Done").await;
+    close(&mut fixture, false).await.unwrap();
+    let before = page(&mut fixture).await["assignments"][0].clone();
+    assert_eq!(
+        (&before["canReopen"], &before["canClose"], &before["canBeTold"]),
+        (&json!(true), &json!(false), &json!(false))
+    );
+
+    let (inbox, mut commands) = tokio::sync::mpsc::unbounded_channel();
+    fixture.actor.inbox = inbox;
+    let request = json!({"assignmentId":WORKER});
+    let opened = call(&mut fixture, "reopenRoomWorker", request.clone())
+        .await
+        .unwrap()["assignment"]
+        .clone();
+    assert_eq!(
+        (&opened["state"], &opened["canReopen"], &opened["canClose"]),
+        (&json!("stopped"), &json!(false), &json!(true))
+    );
+    assert_eq!(opened["canBeTold"], true);
+    assert!(call(&mut fixture, "reopenRoomWorker", request).await.is_err());
+    let typed = loop {
+        match commands.recv().await.unwrap() {
+            ServerCommand::TerminalStartupInput { command, .. } => break command,
+            _ => continue,
+        }
+    };
+    assert!(typed.contains("--resume") && typed.contains(NATIVE));
+    assert!(!typed.contains("Fix CI"));
+
+    // Nothing is typed before the Agent says that it is there.
+    assert!(!fixture.actor.is_ready_again("recipient"));
+    hook(&mut fixture, "claude", NATIVE, "SessionStart", "").await;
+    assert_eq!(item(&fixture).await.state, State::Stopped);
+    assert!(!fixture.actor.is_ready_again("recipient"));
+    tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
+    assert!(fixture.actor.is_ready_again("recipient"));
+    for (_, mut session) in fixture.actor.sessions.drain() {
+        session.terminate(true, &fixture.actor.history, 1024).await;
+    }
+}

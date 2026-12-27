@@ -49,6 +49,7 @@ impl ServerActor {
             .ask_in_room(room, &bot.name, &items, Utc::now())
             .await
             .map_err(stored)?;
+        self.announce_question(&id).await;
         self.notice_room(None);
         Ok(json!({"kind":"questionAsked","questionId":id,
             "note":"The user sees the choices now. End your turn without repeating them. The answer arrives as the next message."}))
@@ -59,6 +60,16 @@ impl ServerActor {
         request: Answer,
     ) -> HostResult<RoomMessage> {
         let store = self.runtime_store.clone();
+        let closing = store.closing_agent(&request.question_id).await;
+        if let Some(agent) = closing.map_err(stored)? {
+            let question = store.room_message(&request.question_id).await;
+            let question = question
+                .map_err(stored)?
+                .ok_or_else(|| HostError::state("Question not found"))?;
+            return self
+                .answer_close_question(request.message_id, question, request.choices, agent)
+                .await;
+        }
         let text = store
             .room_answer_text(&request.question_id, &request.choices)
             .await
@@ -85,6 +96,7 @@ impl ServerActor {
                     text,
                     reply_to: Some(request.question_id),
                     target: Some(target),
+                    ..Default::default()
                 },
                 &request.choices,
                 Utc::now(),

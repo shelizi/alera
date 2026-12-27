@@ -5,7 +5,9 @@ use super::{
     bot_assignment_models::{BotAssignment, BotAssignmentState},
     bot_requirement_store::add_requirement,
     bot_wake_store::{from_column, to_column},
+    room_attachment_store::{attach, RoomAttachment, ROOM_ATTACHMENT_TABLE},
     room_question_store::{close, ROOM_QUESTION_TABLE},
+    room_search_store::ROOM_PIN_TABLE,
     store::{format_timestamp, parse_timestamp},
     RuntimeStore,
 };
@@ -107,6 +109,8 @@ pub(super) async fn migrate_rooms(pool: &SqlitePool) -> Result<()> {
     join_rooms(pool).await?;
     // Refers to the messages, so it is made when they have their final table.
     sqlx::query(ROOM_QUESTION_TABLE).execute(pool).await?;
+    sqlx::query(ROOM_ATTACHMENT_TABLE).execute(pool).await?;
+    sqlx::query(ROOM_PIN_TABLE).execute(pool).await?;
     for statement in ROOM_INDEXES {
         sqlx::query(*statement).execute(pool).await?;
     }
@@ -217,7 +221,7 @@ fn or_empty<S: Serializer>(value: &Option<String>, to: S) -> Result<S::Ok, S::Er
     to.serialize_str(value.as_deref().unwrap_or_default())
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct NewRoomMessage {
     /// Chosen by the app, which makes a repeated request the same message.
     pub id: String,
@@ -226,6 +230,7 @@ pub struct NewRoomMessage {
     pub text: String,
     pub reply_to: Option<String>,
     pub target: Option<RoomTarget>,
+    pub attachments: Vec<RoomAttachment>,
 }
 
 /// What an app shows about the messages of one project.
@@ -357,7 +362,7 @@ fn shorten(text: &str) -> String {
 
 /// A message that is still on its way always stays.
 pub(super) async fn prune(connection: &mut SqliteConnection, project: Option<&str>) -> Result<()> {
-    sqlx::query("DELETE FROM roomMessages WHERE projectId IS ? AND (delivery IS NULL OR delivery NOT IN ('queued','sending','answering')) AND sequence<=(SELECT sequence FROM roomMessages WHERE projectId IS ? ORDER BY sequence DESC LIMIT 1 OFFSET ?)")
+    sqlx::query("DELETE FROM roomMessages WHERE projectId IS ? AND (delivery IS NULL OR delivery NOT IN ('queued','sending','answering')) AND id NOT IN (SELECT messageId FROM roomPins) AND sequence<=(SELECT sequence FROM roomMessages WHERE projectId IS ? ORDER BY sequence DESC LIMIT 1 OFFSET ?)")
         .bind(project).bind(project).bind(KEEP_PER_PROJECT)
         .execute(connection).await?;
     Ok(())
@@ -417,7 +422,7 @@ pub(super) async fn post_assignment_event(
     }
     // What it said last may already be there as one of its steps.
     if item.state == State::Reported && !text.trim().is_empty() {
-        sqlx::query("DELETE FROM roomMessages WHERE event IS NULL AND text=?2 AND sequence=(SELECT MAX(sequence) FROM roomMessages WHERE assignmentId=?1 AND author='worker') AND id NOT IN (SELECT messageId FROM roomQuestions)")
+        sqlx::query("DELETE FROM roomMessages WHERE event IS NULL AND text=?2 AND sequence=(SELECT MAX(sequence) FROM roomMessages WHERE assignmentId=?1 AND author='worker') AND id NOT IN (SELECT messageId FROM roomQuestions UNION SELECT messageId FROM roomPins)")
             .bind(&item.id).bind(shorten(&text)).execute(&mut *connection).await?;
     }
     let origin = match answered {
@@ -464,6 +469,7 @@ pub(super) async fn post(
         .bind(target.map(|target| &target.id)).bind(target.map(|target| &target.name))
         .bind(delivery.map(to_column).transpose()?).bind(format_timestamp(now))
         .execute(&mut *connection).await?;
+    attach(connection, &new.id, &new.attachments).await?;
     prune(connection, new.project_id.as_deref()).await?;
     let stored = find(connection, &new.id)
         .await?
@@ -552,40 +558,6 @@ pub(super) async fn forget_bot(connection: &mut SqliteConnection, bot: &str) -> 
 }
 
 impl RuntimeStore {
-    /// The messages of each project, in the order of the project list.
-    pub async fn room_summaries(&self) -> Result<Vec<RoomSummary>> {
-        let state = self.room_state().await?;
-        let mut summaries = Vec::new();
-        for project in self.list_projects().await? {
-            let read: Option<i64> =
-                sqlx::query_scalar("SELECT readSequence FROM rooms WHERE projectId=?")
-                    .bind(&project.id)
-                    .fetch_optional(self.pool())
-                    .await?;
-            let read = read.unwrap_or(0).max(state.read_sequence);
-            let unread = sqlx::query_scalar("SELECT COUNT(*) FROM roomMessages WHERE projectId=? AND sequence>? AND author<>'user'")
-                .bind(&project.id).bind(read).fetch_one(self.pool()).await?;
-            let last_message = sqlx::query(
-                "SELECT * FROM roomMessages WHERE projectId=? ORDER BY sequence DESC LIMIT 1",
-            )
-            .bind(&project.id)
-            .fetch_optional(self.pool())
-            .await?
-            .as_ref()
-            .map(message)
-            .transpose()?;
-            summaries.push(RoomSummary {
-                project_id: project.id,
-                name: project.name,
-                lead_bot_id: state.lead_bot_id.clone(),
-                unread,
-                read_sequence: read,
-                last_message,
-            });
-        }
-        Ok(summaries)
-    }
-
     pub async fn room_state(&self) -> Result<RoomState> {
         let row = sqlx::query("SELECT readSequence,leadBotId,asksFirst,liveReplies FROM roomState")
             .fetch_optional(self.pool())
@@ -905,6 +877,11 @@ impl RuntimeStore {
         if moved.rows_affected() != 1 {
             return Ok(false);
         }
+        let pinned: Option<String> =
+            sqlx::query_scalar("SELECT pinnedAt FROM roomPins WHERE messageId=?")
+                .bind(step)
+                .fetch_optional(&mut *tx)
+                .await?;
         // The last thing it said turned out to be its answer.
         sqlx::query("DELETE FROM roomMessages WHERE id=?")
             .bind(step)
@@ -921,6 +898,13 @@ impl RuntimeStore {
             };
             let id = uuid::Uuid::new_v4().to_string();
             insert_answer(&mut tx, &id, chat, answer, quoted, now).await?;
+            if pinned.is_some() {
+                sqlx::query("INSERT INTO roomPins(messageId,pinnedAt) VALUES(?,?)")
+                    .bind(&id)
+                    .bind(pinned)
+                    .execute(&mut *tx)
+                    .await?;
+            }
         }
         tx.commit().await?;
         Ok(true)

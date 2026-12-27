@@ -1,0 +1,107 @@
+//! Reads whole lists for the group chat at once. The apps ask every second,
+//! and one query per row held up everything else the Host does.
+use super::{
+    bot_assignment_models::BotAssignment,
+    bot_assignment_store::assignment,
+    room_question_store::{questions, RoomQuestions},
+    room_store::{message, RoomMessage, RoomSummary},
+    RuntimeStore,
+};
+use anyhow::Result;
+use sqlx::Row;
+use std::collections::HashMap;
+
+/// A place where a new worker can start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RoomWorktree {
+    pub id: String,
+    pub name: String,
+    pub project_id: String,
+}
+
+fn list(ids: &[&str]) -> Result<String> {
+    Ok(serde_json::to_string(ids)?)
+}
+
+impl RuntimeStore {
+    /// Every worktree in use, in the order of the project list and of the
+    /// worktrees in each project.
+    pub async fn room_worktrees(&self, project: Option<&str>) -> Result<Vec<RoomWorktree>> {
+        let rows = sqlx::query("SELECT w.id,w.name,w.projectId FROM workspaces w JOIN projects p ON p.id=w.projectId WHERE w.status='active' AND w.archivedAt IS NULL AND (?1 IS NULL OR p.id=?1) ORDER BY p.updatedAt DESC,p.name COLLATE NOCASE,p.rowid,CASE w.kind WHEN 'main' THEN 0 ELSE 1 END,w.createdAt,w.name COLLATE NOCASE,w.rowid")
+            .bind(project).fetch_all(self.pool()).await?;
+        rows.iter()
+            .map(|row| {
+                Ok(RoomWorktree {
+                    id: row.try_get("id")?,
+                    name: row.try_get("name")?,
+                    project_id: row.try_get("projectId")?,
+                })
+            })
+            .collect()
+    }
+
+    /// The messages of each project, in the order of the project list.
+    pub async fn room_summaries(&self) -> Result<Vec<RoomSummary>> {
+        let state = self.room_state().await?;
+        // Each part of the subqueries is one step in the index of the project.
+        let rows = sqlx::query("WITH place AS (
+              SELECT p.id AS placeId,p.name AS placeName,p.updatedAt AS changed,p.rowid AS nr,MAX(COALESCE(r.readSequence,0),?1) AS seen
+              FROM projects p LEFT JOIN rooms r ON r.projectId=p.id)
+            SELECT place.*,(SELECT COUNT(*) FROM roomMessages n WHERE n.projectId=placeId AND n.sequence>seen AND n.author<>'user') AS unread,m.*
+            FROM place LEFT JOIN roomMessages m ON m.sequence=(SELECT MAX(l.sequence) FROM roomMessages l WHERE l.projectId=placeId)
+            ORDER BY changed DESC,placeName COLLATE NOCASE,nr")
+            .bind(state.read_sequence).fetch_all(self.pool()).await?;
+        rows.iter()
+            .map(|row| {
+                let last: Option<i64> = row.try_get("sequence")?;
+                Ok(RoomSummary {
+                    project_id: row.try_get("placeId")?,
+                    name: row.try_get("placeName")?,
+                    lead_bot_id: state.lead_bot_id.clone(),
+                    unread: row.try_get("unread")?,
+                    read_sequence: row.try_get("seen")?,
+                    last_message: last.map(|_| message(row)).transpose()?,
+                })
+            })
+            .collect()
+    }
+
+    pub async fn room_messages_named(&self, ids: &[&str]) -> Result<HashMap<String, RoomMessage>> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        sqlx::query("SELECT * FROM roomMessages WHERE id IN (SELECT value FROM json_each(?))")
+            .bind(list(ids)?)
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(|row| message(row).map(|found| (found.id.clone(), found)))
+            .collect()
+    }
+
+    pub async fn room_questions_of(&self, ids: &[&str]) -> Result<HashMap<String, RoomQuestions>> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        sqlx::query("SELECT messageId,questions,answers,closedAt FROM roomQuestions WHERE messageId IN (SELECT value FROM json_each(?))")
+            .bind(list(ids)?).fetch_all(self.pool()).await?.iter()
+            .map(|row| Ok((row.try_get("messageId")?, questions(row)?)))
+            .collect()
+    }
+
+    pub async fn bot_assignments_named(
+        &self,
+        ids: &[&str],
+    ) -> Result<HashMap<String, BotAssignment>> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        sqlx::query("SELECT * FROM botAssignments WHERE id IN (SELECT value FROM json_each(?))")
+            .bind(list(ids)?)
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(|row| assignment(row).map(|found| (found.id.clone(), found)))
+            .collect()
+    }
+}

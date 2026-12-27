@@ -111,7 +111,9 @@ impl ServerActor {
                     "requirements":requirements(&all)}),
                 )
             }
-            WorkRequest::Changes { .. } | WorkRequest::Health => Err(HostError::state(
+            WorkRequest::Changes { .. }
+            | WorkRequest::CloseAgent { .. }
+            | WorkRequest::Health => Err(HostError::state(
                 "This tool requires a deferred request with an explicit request ID.",
             )),
         }

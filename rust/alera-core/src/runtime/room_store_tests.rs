@@ -32,6 +32,7 @@ fn say(n: u32, text: &str, target: Option<(RoomTargetKind, String)>) -> NewRoomM
             id,
             name: "Someone".into(),
         }),
+        ..Default::default()
     }
 }
 

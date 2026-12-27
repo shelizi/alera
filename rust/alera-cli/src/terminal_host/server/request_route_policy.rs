@@ -410,6 +410,10 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.rooms"
         | "mobile.management.roomMessages"
         | "mobile.management.roomRelations"
+        | "mobile.management.roomBoard"
+        | "mobile.management.roomCommands"
+        | "mobile.management.roomChangeDiff"
+        | "mobile.management.searchRoomMessages"
         | "mobile.management.markRoomRead"
         | "mobile.management.setRoomLiveReplies"
         | "mobile.management.sessions"
@@ -423,6 +427,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.saveBots"
         | "mobile.management.postRoomMessage"
         | "mobile.management.answerRoomQuestion"
+        | "mobile.management.pinRoomMessage"
         | "mobile.management.cancelRoomMessage"
         | "mobile.management.startRoomWorker"
         | "mobile.management.sendRoomMessageNow"
@@ -444,6 +449,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.setConfigOption"
         | "mobile.management.actionDecision" => MOBILE_CONFLICT,
         "mobile.management.cancel"
+        | "mobile.management.stopRoomAnswer"
         | "mobile.management.stop"
         | "mobile.management.permission"
         | "mobile.management.flushHistory" => MOBILE,

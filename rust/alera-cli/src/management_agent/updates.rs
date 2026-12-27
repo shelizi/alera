@@ -148,6 +148,10 @@ impl State {
         known.finished |= matches!(update["status"].as_str(), Some("completed" | "failed"));
     }
 
+    pub(super) fn offered(&self) -> Option<Vec<Value>> {
+        self.reported.commands.as_array().cloned()
+    }
+
     pub(super) fn report(&self, status: &mut Value) {
         status["commands"] = self.reported.commands.clone();
         status["plan"] = self.reported.plan.clone();
