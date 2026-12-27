@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/workbench/application/workspace_stashes.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
+import 'package:alera_web/src/features/workbench/presentation/diff_view.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -61,7 +63,7 @@ class _StashesDialogState extends State<StashesDialog> {
     final confirmed = await confirmAction(
       context,
       title: 'Drop This Stash?',
-      message: '${item.message}\nIts changes will be lost.',
+      message: '${item.message}\n${context.tr('Its changes will be lost.')}',
       action: 'Drop',
     );
     if (confirmed && mounted) {
@@ -76,7 +78,7 @@ class _StashesDialogState extends State<StashesDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Stashes'),
+    title: const Tr('Stashes'),
     content: SizedBox(
       width: AleraWebTokens.paletteWidth,
       height: AleraWebTokens.paletteHeight,
@@ -84,7 +86,7 @@ class _StashesDialogState extends State<StashesDialog> {
         future: _state,
         builder: (context, snapshot) => switch (snapshot) {
           AsyncSnapshot(error: final error?) => AleraEmptyState(
-            message: errorText(error),
+            message: context.tr(errorText(error)),
           ),
           AsyncSnapshot(data: final state?) => _content(
             state,
@@ -97,7 +99,7 @@ class _StashesDialogState extends State<StashesDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Close'),
+        child: const Tr('Close'),
       ),
     ],
   );
@@ -123,11 +125,11 @@ class _StashesDialogState extends State<StashesDialog> {
             Expanded(
               child: TextField(
                 controller: _message,
-                decoration: const InputDecoration(hintText: 'Message'),
+                decoration: InputDecoration(hintText: context.tr('Message')),
                 onSubmitted: (_) => save?.call(),
               ),
             ),
-            FilledButton(onPressed: save, child: const Text('Stash Changes')),
+            FilledButton(onPressed: save, child: const Tr('Stash Changes')),
           ],
         ),
         const SizedBox(height: AleraTokens.space8),
@@ -139,7 +141,7 @@ class _StashesDialogState extends State<StashesDialog> {
           Text(error, style: const TextStyle(color: AleraTokens.error)),
         Expanded(
           child: state.items.isEmpty
-              ? const AleraEmptyState(message: 'No stashes.')
+              ? AleraEmptyState(message: context.tr('No stashes.'))
               : ListView(
                   children: [
                     for (final item in state.items)
@@ -197,7 +199,8 @@ class _StashesDialogState extends State<StashesDialog> {
           const Divider(height: 1),
           Expanded(
             flex: 2,
-            child: MobileGitPatchView(
+            child: DiffView(
+              path: '',
               patch: preview.patch,
               truncated: preview.truncated,
             ),

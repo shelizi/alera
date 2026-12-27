@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/features/workbench/domain/diff_options.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -40,6 +42,38 @@ class WorkbenchLayoutController extends _$WorkbenchLayoutController {
 
   void orderTabs(String workspaceId, List<String> keys) =>
       _set(state.withTabOrder(workspaceId, keys));
+
+  void showAgentsAsList(bool asList) =>
+      _set(state.copyWith(agentsAsList: asList));
+
+  void expandAgents(Set<String> workspaceIds) =>
+      _set(state.copyWith(expandedAgents: workspaceIds));
+
+  void toggleBots() =>
+      _set(state.copyWith(botsCollapsed: !state.botsCollapsed));
+
+  void pinQuota(String key, {required bool pinned}) => _set(
+    state.copyWith(
+      unpinnedQuotas: pinned
+          ? state.unpinnedQuotas.difference({key})
+          : {...state.unpinnedQuotas, key},
+    ),
+  );
+
+  void listChanges({bool? asTree, bool? byArea}) =>
+      _set(state.copyWith(changesAsTree: asTree, changesByArea: byArea));
+
+  void showDiffs(DiffOptions options) => _set(state.copyWith(diff: options));
+
+  void showCommits({required bool open}) =>
+      _set(state.copyWith(commitsOpen: open));
+
+  void resizeCommits(double height) => state = state.copyWith(
+    commitsHeight: height.clamp(
+      AleraWebTokens.commitsMinHeight,
+      AleraWebTokens.commitsMaxHeight,
+    ),
+  );
 
   void saveWidths() => _set(state);
 

@@ -1,22 +1,28 @@
 import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
-import 'package:alera_web/src/app/context_menu.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/features/management/presentation/bots_section.dart';
+import 'package:alera_web/src/features/workbench/application/agent_activity.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/application/sidebar_prefs.dart';
-import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
+import 'package:alera_web/src/features/workbench/application/sidebar_row.dart';
+import 'package:alera_web/src/features/workbench/application/sidebar_rows.dart';
+import 'package:alera_web/src/features/workbench/application/sidebar_session.dart';
+import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
+import 'package:alera_web/src/features/workbench/presentation/dense_field.dart';
 import 'package:alera_web/src/features/workbench/presentation/project_commands.dart';
-import 'package:alera_web/src/features/workbench/presentation/sidebar_tiles.dart';
+import 'package:alera_web/src/features/workbench/presentation/sidebar_list.dart';
+import 'package:alera_web/src/features/workbench/presentation/sidebar_toolbar.dart';
 import 'package:alera_web/src/features/workbench/presentation/sidebar_view_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/workspace_commands.dart';
-import 'package:alera_web/src/features/workbench/presentation/workspace_row.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-/// Projects, their workspaces and the Agents running in them, grouped and
-/// ordered as in the desktop app.
+/// Projects, their workspaces and the Agents running in them, as in the
+/// desktop app.
 class const WorkspaceSidebar({
   super.key,
   required final String runtimeId,
@@ -27,6 +33,9 @@ class const WorkspaceSidebar({
   required final Widget header,
   required final ValueChanged<Uri> onOpenLink,
 
+  /// Runs after a Bot was opened, which does not select a workspace.
+  required final VoidCallback onChatOpened,
+
   /// Called with the terminal to show when an Agent was chosen.
   required final void Function(String workspaceId, {String? tabId}) onSelected,
 }) extends ConsumerStatefulWidget {
@@ -35,314 +44,250 @@ class const WorkspaceSidebar({
 }
 
 class _WorkspaceSidebarState extends ConsumerState<WorkspaceSidebar> {
-  final _search = TextEditingController();
-  String _query = '';
+  /// Listing every key press again would make typing slow with many workspaces.
+  static const _searchDelay = Duration(milliseconds: 80);
+
+  late final _search = TextEditingController(
+    text: ref.read(sidebarSessionProvider(widget.runtimeId)).query,
+  );
+  Timer? _searching;
+
+  @override
+  void didUpdateWidget(WorkspaceSidebar old) {
+    super.didUpdateWidget(old);
+    if (old.runtimeId == widget.runtimeId) return;
+    _searching?.cancel();
+    _search.text = ref.read(sidebarSessionProvider(widget.runtimeId)).query;
+  }
 
   @override
   void dispose() {
+    _searching?.cancel();
     _search.dispose();
     super.dispose();
   }
 
-  void _change(MobileViewPrefs Function(MobileViewPrefs prefs) change) =>
-      unawaited(
-        ref
-            .read(sidebarPrefsProvider(widget.runtimeId).notifier)
-            .change(change),
-      );
+  void _find(String query) {
+    _searching?.cancel();
+    final session = ref.read(sidebarSessionProvider(widget.runtimeId).notifier);
+    if (query.isEmpty) return session.search('');
+    _searching = Timer(_searchDelay, () => session.search(query));
+  }
+
+  /// Closes every group and Agent list, or opens them when all are closed.
+  void _collapseAll(SidebarListing listing, Set<String> expanded) {
+    final shown = listing.collapseTargets();
+    final collapse = !listing.isCollapsed(shown, expanded);
+    final targets = collapse ? shown : listing.collapseTargets(deep: true);
+    unawaited(
+      ref
+          .read(sidebarPrefsProvider(widget.runtimeId).notifier)
+          .change(
+            (prefs) =>
+                withSidebarCollapsed(prefs, targets, collapsed: collapse),
+          ),
+    );
+    ref
+        .read(workbenchLayoutControllerProvider.notifier)
+        .expandAgents(
+          collapse
+              ? expanded.difference(targets.workspaces)
+              : {...expanded, ...targets.workspaces},
+        );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final client = ref.watch(hostConnectionProvider(widget.runtimeId)).value;
-    final catalog = ref.watch(hostCatalogProvider(widget.runtimeId)).value;
+    final runtimeId = widget.runtimeId;
+    final client = ref.watch(hostConnectionProvider(runtimeId)).value;
+    final catalog = ref.watch(hostCatalogProvider(runtimeId)).value;
     final commands = client == null || catalog == null
         ? null
         : WorkspaceCommands(
             context: context,
             ref: ref,
-            runtimeId: widget.runtimeId,
+            runtimeId: runtimeId,
             client: client,
             catalog: catalog,
             onOpen: widget.onSelected,
             onOpenLink: widget.onOpenLink,
           );
+    final projects = commands == null ? null : ProjectCommands(commands);
     return Material(
       color: AleraTokens.surfaceVariant,
-      child: Column(
-        crossAxisAlignment: .stretch,
-        children: [
-          SizedBox(height: AleraWebTokens.headerHeight, child: widget.header),
-          const Divider(height: 1, color: AleraTokens.borderSubtle),
-          _toolbar(context, commands),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AleraTokens.space8,
-              0,
-              AleraTokens.space8,
-              AleraTokens.space8,
-            ),
-            child: TextField(
-              controller: _search,
-              decoration: InputDecoration(
-                hintText: 'Search workspaces',
-                prefixIcon: const Icon(
-                  LucideIcons.search,
-                  size: AleraWebTokens.iconMd,
-                ),
-                suffixIcon: _query.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: 'Clear Search',
-                        onPressed: () {
-                          _search.clear();
-                          setState(() => _query = '');
-                        },
-                        icon: const Icon(
-                          LucideIcons.x,
-                          size: AleraWebTokens.iconMd,
-                        ),
-                      ),
-              ),
-              onChanged: (query) => setState(() => _query = query.trim()),
-            ),
-          ),
-          Expanded(
-            child: commands == null
-                ? const SizedBox.shrink()
-                : _list(context, commands),
-          ),
-          if (commands != null && ProjectCommands(commands).canAdd) ...[
+      child: LayoutBuilder(
+        builder: (context, box) => Column(
+          crossAxisAlignment: .stretch,
+          children: [
+            SizedBox(height: AleraWebTokens.headerHeight, child: widget.header),
             const Divider(height: 1, color: AleraTokens.borderSubtle),
-            Padding(
-              padding: const EdgeInsets.all(AleraTokens.space6),
-              child: OutlinedButton.icon(
-                onPressed: () => unawaited(ProjectCommands(commands).add()),
-                icon: const Icon(LucideIcons.plus, size: AleraTokens.space16),
-                label: const Text('Add Project'),
-              ),
+            BotsSection(
+              runtimeId: runtimeId,
+              // The desktop's share, which leaves room for the projects.
+              maxListHeight: (box.maxHeight * 0.32 - 34).clamp(0, 240),
+              onOpened: widget.onChatOpened,
             ),
+            if (commands == null)
+              const Spacer()
+            else
+              ..._workspaces(context, commands, projects!),
+            if (projects?.canAdd ?? false) ...[
+              const Divider(height: 1, color: AleraTokens.borderSubtle),
+              Container(
+                height: AleraWebTokens.headerHeight,
+                color: AleraTokens.surface,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AleraTokens.space8,
+                  vertical: AleraTokens.space4,
+                ),
+                alignment: .centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: () => unawaited(projects!.add()),
+                  icon: const Icon(
+                    LucideIcons.folderPlus,
+                    size: AleraTokens.space16,
+                  ),
+                  label: const Tr('Add Project'),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
 
-  Widget _toolbar(BuildContext context, WorkspaceCommands? commands) => Padding(
-    padding: const EdgeInsets.fromLTRB(
-      AleraTokens.space16,
-      AleraTokens.space6,
-      AleraTokens.space8,
-      AleraTokens.space6,
-    ),
-    child: Row(
-      children: [
-        Expanded(
-          child: Text(
-            'Projects',
-            style: Theme.of(context).textTheme.labelLarge
-                ?.copyWith(fontWeight: .w600),
-          ),
-        ),
-        IconAction(
-          tooltip: 'Refresh',
-          icon: LucideIcons.refreshCw,
-          iconSize: AleraWebTokens.iconMd,
-          onPressed: () =>
-              ref.invalidate(hostCatalogProvider(widget.runtimeId)),
-        ),
-        IconAction(
-          tooltip: 'Group, Sort and Filter',
-          icon: LucideIcons.slidersHorizontal,
-          iconSize: AleraWebTokens.iconMd,
-          onPressed: commands == null
-              ? null
-              : () => unawaited(
-                  showDialog<void>(
-                    context: context,
-                    builder: (_) => SidebarViewDialog(
-                      runtimeId: widget.runtimeId,
-                      catalog: commands.catalog,
-                    ),
-                  ),
-                ),
-        ),
-      ],
-    ),
-  );
-
-  Widget _list(BuildContext context, WorkspaceCommands commands) {
-    final catalog = commands.catalog;
-    if (catalog.projects.isEmpty) {
-      return const AleraEmptyState(message: 'This Host has no projects yet.');
-    }
-    final snapshot = catalog.snapshot;
-    final prefs = ref.watch(sidebarPrefsProvider(widget.runtimeId));
-    final rows = buildMobileWorkspaceRows(
-      sections: snapshot?.sections ?? const [],
-      workspaces: catalog.workspaces,
-      projects: catalog.projects,
-      prefs: prefs,
-      activity: snapshot?.activity ?? const {},
-      agentPresence: catalog.agents,
-      terminalTabCountByWorkspaceId:
-          snapshot?.terminalTabCountByWorkspaceId ?? const {},
-      searchQuery: _query,
-    );
-    final archived = catalog.archived.length;
-    final showArchived =
-        archived > 0 &&
-        _query.isEmpty &&
-        commands.canChange &&
-        commands.client.supportsWorkspaceArchive;
-    if (rows.isEmpty && !showArchived) {
-      return const AleraEmptyState(
-        message: 'No workspaces match the current filters.',
-      );
-    }
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: AleraTokens.space4),
-      itemCount: rows.length + (showArchived ? 1 : 0),
-      itemBuilder: (context, index) => index == rows.length
-          ? SidebarGroupTile(
-              icon: LucideIcons.archive,
-              label: 'Archived',
-              count: archived,
-              expanded: false,
-              onToggle: () => unawaited(commands.showArchived()),
-            )
-          : _row(context, commands, prefs, rows[index]),
-    );
-  }
-
-  Widget _row(
+  List<Widget> _workspaces(
     BuildContext context,
     WorkspaceCommands commands,
-    MobileViewPrefs prefs,
-    MobileWorkspaceRow row,
+    ProjectCommands projects,
   ) {
+    final runtimeId = widget.runtimeId;
     final catalog = commands.catalog;
-    switch (row) {
-      case MobilePinnedHeaderRow():
-        return SidebarGroupTile(
-          icon: LucideIcons.pin,
-          label: 'Pinned',
-          count: row.count,
-          expanded: !row.collapsed,
-          onToggle: () => _change(
-            (prefs) => prefs.copyWith(pinnedSectionCollapsed: !row.collapsed),
-          ),
-        );
-      case MobileAllHeaderRow():
-        return SidebarGroupTile(
-          icon: LucideIcons.list,
-          label: 'All',
-          count: row.count,
-          expanded: !row.collapsed,
-          onToggle: () => _change(
-            (prefs) => prefs.copyWith(allSectionCollapsed: !row.collapsed),
-          ),
-        );
-      case MobileCustomSectionHeaderRow():
-        final section = row.section;
-        return SidebarGroupTile(
-          icon: LucideIcons.listTree,
-          label: section?.name ?? 'Others',
-          count: row.count,
-          expanded: !row.collapsed,
-          onToggle: () => _change(
-            (prefs) => section == null
-                ? prefs.copyWith(othersSectionCollapsed: !row.collapsed)
-                : prefs.copyWith(
-                    collapsedSectionIds: toggled(
-                      prefs.collapsedSectionIds,
-                      section.id,
-                    ),
-                  ),
-          ),
-        );
-      case MobileProjectHeaderRow():
-        final project = catalog.projects
-            .where((project) => project.id == row.projectId)
-            .firstOrNull;
-        final menu = project == null
-            ? const <MenuEntry>[]
-            : ProjectCommands(commands).menu(project);
-        return SidebarGroupTile(
-          key: ValueKey('project-${row.projectId}'),
-          icon: LucideIcons.folder,
-          label: row.projectName,
-          count: row.count,
-          expanded: !row.collapsed,
-          badges: [
-            if (row.collapsed)
-              for (final group in groupWorkspaceAgentRuns([
-                for (final workspace in catalog.workspacesOf(row.projectId))
-                  ...catalog.agentsOf(workspace.id),
-              ]))
-                Row(
-                  spacing: AleraTokens.space2,
-                  children: [
-                    AgentRunStateIndicator(
-                      status: group.runs.first,
-                      size: AleraTokens.iconSm,
-                    ),
-                    Text(
-                      '${group.runs.length}',
-                      style: Theme.of(context).textTheme.labelSmall,
-                    ),
-                  ],
-                ),
-          ],
-          onToggle: () => _change(
-            (prefs) => prefs.copyWith(
-              collapsedProjectIds: toggled(
-                prefs.collapsedProjectIds,
-                row.projectId,
-              ),
-            ),
-          ),
-          onCreate:
-              commands.canChange && (project?.supportsLinkedWorkspaces ?? false)
-              ? () => unawaited(commands.create(project!))
-              : null,
-          onContextMenu: menu.isEmpty
-              ? null
-              : (position) =>
-                    unawaited(showContextMenu(context, position, menu)),
-        );
-      case MobileWorkspaceEntryRow():
-        final workspace = row.entry.workspace;
-        return WorkspaceRow(
-          key: ValueKey((workspace.id, row.isPinnedCopy)),
-          entry: row.entry,
-          agents: catalog.agentsOf(workspace.id),
-          active: workspace.id == widget.selectedId,
-          activeTabId: widget.selectedTabId,
-          hasTerminals:
-              (catalog.snapshot?.terminalTabCountByWorkspaceId[workspace.id] ??
-                  0) >
-              0,
-          projectName:
-              row.isPinnedCopy ||
-                  prefs.groupBy != MobileWorkspaceGroupBy.project
-              ? catalog.projects
-                    .where((project) => project.id == workspace.projectId)
-                    .firstOrNull
-                    ?.name
-              : null,
-          onOpen: ({tabId}) => widget.onSelected(workspace.id, tabId: tabId),
-          onToggleChildren: () => _change(
-            (prefs) => prefs.copyWith(
-              collapsedParentWorkspaceIds: toggled(
-                prefs.collapsedParentWorkspaceIds,
-                workspace.id,
-              ),
-            ),
-          ),
-          onContextMenu: (position) => unawaited(
-            showContextMenu(context, position, commands.menu(workspace)),
-          ),
-        );
+    final snapshot = catalog.snapshot;
+    final session = ref.watch(sidebarSessionProvider(runtimeId));
+    final visits = ref.watch(workspaceNavigationProvider(runtimeId));
+    final expanded = ref.watch(
+      workbenchLayoutControllerProvider.select(
+        (layout) => layout.expandedAgents,
+      ),
+    );
+    final sections = commands.client.supportsWorkspaceSections;
+    var prefs = ref.watch(sidebarPrefsProvider(runtimeId));
+    if (prefs.groupBy == .section && !sections) {
+      prefs = prefs.copyWith(groupBy: .project);
     }
+    final listing = SidebarListing(
+      projects: catalog.projects,
+      workspaces: catalog.workspaces,
+      sections: snapshot?.sections ?? const [],
+      prefs: prefs,
+      agents: catalog.agents,
+      activity: ref.watch(agentActivityProvider(runtimeId)).value,
+      lastUsed: snapshot?.activity ?? const {},
+      terminalCounts: snapshot?.terminalTabCountByWorkspaceId ?? const {},
+      selectedId: widget.selectedId,
+      expandedBuckets: session.expandedBuckets,
+      query: session.query,
+    );
+    final targets = listing.collapseTargets();
+    VoidCallback? step(int by) {
+      final next = visits.move(
+        by,
+        (id) => catalog.workspace(id)?.isArchived == false,
+      );
+      return next == null
+          ? null
+          : () => widget.onSelected(
+              ref
+                  .read(workspaceNavigationProvider(runtimeId).notifier)
+                  .goTo(next),
+            );
+    }
+
+    final canCreate =
+        commands.canChange &&
+        catalog.projects.any((project) => project.supportsLinkedWorkspaces);
+    final activeProject = catalog.workspace(widget.selectedId)?.projectId;
+    return [
+      SidebarToolbar(
+        prefs: prefs,
+        count: listing.visibleCount,
+        allCollapsed:
+            !targets.isEmpty && listing.isCollapsed(targets, expanded),
+        canCreate: canCreate,
+        onBack: step(-1),
+        onForward: step(1),
+        onViewOptions: () => unawaited(
+          showDialog<void>(
+            context: context,
+            builder: (_) => SidebarViewDialog(
+              runtimeId: runtimeId,
+              supportsSections: sections,
+            ),
+          ),
+        ),
+        onCollapseAll: targets.isEmpty
+            ? null
+            : () => _collapseAll(listing, expanded),
+        onCreate: canCreate
+            ? () => unawaited(
+                commands.createIn(
+                  catalog.projects
+                      .where((project) => project.id == activeProject)
+                      .firstOrNull,
+                ),
+              )
+            : null,
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AleraTokens.space12,
+          AleraTokens.space4,
+          AleraTokens.space12,
+          AleraTokens.space8,
+        ),
+        child: DenseField(
+          controller: _search,
+          hintText: 'Search workspaces',
+          onChanged: _find,
+        ),
+      ),
+      const Divider(height: 1, color: AleraTokens.borderSubtle),
+      Expanded(
+        child: catalog.projects.isEmpty
+            ? _NoProjects(
+                onAdd: projects.canAdd ? () => unawaited(projects.add()) : null,
+              )
+            : SidebarList(
+                runtimeId: runtimeId,
+                rows: listing.rows(),
+                query: session.query,
+                prefs: prefs,
+                commands: commands,
+                selectedId: widget.selectedId,
+                selectedTabId: widget.selectedTabId,
+                onSelected: widget.onSelected,
+              ),
+      ),
+    ];
   }
+}
+
+class const _NoProjects({required final VoidCallback? onAdd})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => AleraEmptyState(
+    icon: LucideIcons.folder,
+    title: context.tr('No projects yet'),
+    message: context.tr(
+      'Add a git repository to create workspaces with terminal tabs.',
+    ),
+    action: onAdd == null
+        ? null
+        : FilledButton(
+            onPressed: onAdd,
+            child: const Tr('Add Your First Project'),
+          ),
+  );
 }

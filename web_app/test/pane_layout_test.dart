@@ -1,86 +1,104 @@
 import 'package:alera_web/src/features/workbench/domain/pane_layout.dart';
+import 'package:alera_web/src/features/workbench/presentation/pane_view.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _a = WorkbenchItem.terminal('a');
 const _b = WorkbenchItem.terminal('b');
 const _c = WorkbenchItem.terminal('c');
+const _all = [_a, _b, _c];
 
 Map<int, WorkbenchItem?> _items(PaneLayout layout) => {
   for (final leaf in layout.leaves) leaf.id: leaf.item,
 };
 
-/// Terminal b at the right of terminal a.
-PaneLayout _split() => const PaneLayout().put(_b, 0, side: .right, current: _a);
+/// Tab b in pane 1, at the right of pane 0 with a and c.
+PaneLayout _split() =>
+    const PaneLayout().show(_a, 0).put(_b, 0, side: .right, items: _all);
 
 void main() {
-  test('splitting keeps the shown item and focuses the new pane', () {
+  test('splitting takes one tab to the new pane and focuses it', () {
     final layout = _split();
     expect(_items(layout), {0: _a, 1: _b});
     expect(layout.focused, 1);
-    expect(layout.showing(_a)?.id, 0);
-    expect(layout.showing(_b), isNull);
+    expect([for (final item in _all) layout.paneOf(item)], [0, 1, 0]);
     expect((layout.root as PaneSplit).horizontal, isTrue);
   });
 
   test('a side before the pane puts the new one first', () {
-    final layout = const PaneLayout().put(_b, 0, side: .up, current: _a);
+    final layout = const PaneLayout()
+        .show(_a, 0)
+        .put(_b, 0, side: .up, items: _all);
     expect([for (final leaf in layout.leaves) leaf.item], [_b, _a]);
     expect((layout.root as PaneSplit).horizontal, isFalse);
   });
 
-  test('dropping on another pane swaps the two', () {
-    final layout = _split().put(_a, 1, side: null, current: _b);
-    expect(_items(layout), {0: _b, 1: _a});
+  test('a moved tab joins the others of that pane', () {
+    final layout = _split().put(_a, 1, side: null, items: _all);
+    expect(_items(layout), {0: null, 1: _a});
+    expect([for (final item in _all) layout.paneOf(item)], [1, 1, 0]);
     expect(layout.focused, 1);
   });
 
-  test('an item split off its own pane leaves the spare one', () {
-    final layout = const PaneLayout().put(
-      _a,
-      0,
-      side: .right,
-      current: _a,
-      spare: _b,
-    );
-    expect(_items(layout), {0: _b, 1: _a});
-    final alone = const PaneLayout().put(_a, 0, side: .right, current: _a);
-    expect(alone.isSplit, isFalse);
+  test('a pane goes away with its last tab', () {
+    final moved = _split().put(_b, 0, side: null, items: _all);
+    expect(_items(moved), {0: _b});
+    expect(moved.focused, 0);
+
+    // It also makes room for the pane it goes to.
+    final turned = _split().put(_b, 0, side: .down, items: _all);
+    expect([for (final leaf in turned.leaves) leaf.item], [_a, _b]);
+    expect((turned.root as PaneSplit).horizontal, isFalse);
+
+    final closed = _split().tidy(const [_a, _c]);
+    expect(_items(closed), {0: _a});
+    expect(closed.focused, 0);
+    expect(closed.tidy(const []).leaves, hasLength(1));
   });
 
-  test('an item that moves takes its pane with it', () {
-    final three = _split().put(_c, 1, side: .down, current: _b);
-    expect(three.leaves, hasLength(3));
-    final moved = three.put(_a, 1, side: .right, current: _c);
-    expect(moved.leaves, hasLength(3));
-    expect([for (final leaf in moved.leaves) leaf.item], [_b, _a, _c]);
+  test('the only tab of a pane cannot be split off it', () {
+    final alone = const PaneLayout().show(_a, 0);
+    expect(alone.put(_a, 0, side: .right, items: const [_a]), same(alone));
+  });
+
+  test('new tabs still have a pane when the first one is gone', () {
+    final layout = _split().tidy(const [_b]);
+    expect(layout.leaves.single.id, 1);
+    expect(layout.paneOf(const .terminal('new')), 1);
   });
 
   test('there are never more than four panes', () {
+    final items = [
+      for (var index = 0; index < 9; index++) WorkbenchItem.terminal('$index'),
+    ];
     var layout = const PaneLayout();
-    var current = const WorkbenchItem.terminal('0');
-    for (var index = 1; index <= 6; index++) {
-      final next = WorkbenchItem.terminal('$index');
-      layout = layout.put(next, layout.focused, side: .down, current: current);
-      current = next;
+    for (final item in items.skip(1)) {
+      layout = layout.put(item, layout.focused, side: .down, items: items);
     }
     expect(layout.leaves, hasLength(PaneLayout.maxPanes));
     expect(layout.canSplit, isFalse);
   });
 
-  test('closing gives the space to the neighbour', () {
-    final layout = _split().close(1, current: _b);
-    expect(_items(layout), {0: _a});
+  test('closing a split joins its tabs with those beside it', () {
+    final layout = _split().close(1);
+    expect(_items(layout), {0: _b});
+    expect([for (final item in _all) layout.paneOf(item)], [0, 0, 0]);
     expect(layout.focused, 0);
-    expect(layout.close(0, current: _a).leaves, hasLength(1));
+    expect(layout.close(0), same(layout));
   });
 
   test('a pane cannot be dragged away', () {
-    final root = _split().resize(2, 0).root as PaneSplit;
-    expect(root.fraction, greaterThan(0));
+    final split = _split();
+    final root = split.resize(split.root is PaneSplit ? 2 : 0, 0).root;
+    expect((root as PaneSplit).fraction, greaterThan(0));
   });
 
-  test('an item chosen for the focused pane leaves the others', () {
-    final layout = _split().focus(1, current: _a);
-    expect(_items(layout), {0: null, 1: _a});
+  test('the middle of a pane is not one of its sides', () {
+    const pane = Size(1000, 500);
+    expect(paneSideAt(const Offset(500, 250), pane), isNull);
+    expect(paneSideAt(const Offset(10, 250), pane), PaneSide.left);
+    expect(paneSideAt(const Offset(990, 250), pane), PaneSide.right);
+    expect(paneSideAt(const Offset(500, 10), pane), PaneSide.up);
+    expect(paneSideAt(const Offset(500, 490), pane), PaneSide.down);
   });
 }

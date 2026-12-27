@@ -62,7 +62,7 @@ class WorkbenchPlaceController extends _$WorkbenchPlaceController {
   }
 
   /// Browsing replaces the file shown last, as a preview tab does, unless
-  /// [keepCurrent] says it is being edited.
+  /// [keepCurrent] says it has to stay.
   void openDocument(
     String workspaceId,
     WorkbenchDocument document, {
@@ -89,6 +89,34 @@ class WorkbenchPlaceController extends _$WorkbenchPlaceController {
         documents: documents,
         document: document,
         showDocument: true,
+      ),
+    );
+  }
+
+  /// Lets the tab of [document] stay when another file is opened.
+  void keepDocument(WorkbenchDocument document) {
+    final place = state;
+    if (place == null) return;
+    _go(
+      .new(
+        runtimeId: place.runtimeId,
+        workspaceId: place.workspaceId,
+        tabId: place.tabId,
+        documents: [
+          for (final open in place.documents)
+            open == document
+                ? .new(
+                    path: open.path,
+                    area: open.area,
+                    commit: open.commit,
+                    baseCommit: open.baseCommit,
+                    line: open.line,
+                    kept: true,
+                  )
+                : open,
+        ],
+        document: place.document,
+        showDocument: place.showDocument,
       ),
     );
   }
@@ -126,7 +154,10 @@ class WorkbenchPlaceController extends _$WorkbenchPlaceController {
     }
     if (to == null) return;
     WorkbenchDocument moved(WorkbenchDocument open) => open.isFile
-        ? .new(path: movedPath(open.path, from, to) ?? open.path)
+        ? .new(
+            path: movedPath(open.path, from, to) ?? open.path,
+            kept: open.kept,
+          )
         : open;
     final current = place.document;
     _go(

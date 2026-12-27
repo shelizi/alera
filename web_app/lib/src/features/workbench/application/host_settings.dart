@@ -29,25 +29,3 @@ class HostSettings extends _$HostSettings {
     }
   }
 }
-
-/// What is left of the plans of the Agents. Null with a Host that cannot tell.
-@Riverpod(retry: neverRetry)
-class AgentQuotas extends _$AgentQuotas {
-  bool _force = false;
-
-  @override
-  Future<QuotaSnapshotState?> build(String runtimeId) async {
-    final force = _force;
-    _force = false;
-    final client = await ref.watch(hostConnectionProvider(runtimeId).future);
-    return client.supportsAgentQuotas
-        ? await client.fetchAgentQuotas(forceRefresh: force)
-        : null;
-  }
-
-  /// Asks the providers again instead of returning what the Host remembers.
-  void refresh() {
-    _force = true;
-    ref.invalidateSelf();
-  }
-}

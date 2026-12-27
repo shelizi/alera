@@ -59,12 +59,16 @@ class const PaneSplit({
       );
 }
 
-/// How the middle is divided. The focused pane shows what the workbench place
-/// says; the others keep the item they were left with.
+/// How the middle is divided. Every tab belongs to one pane, and every pane
+/// shows one of its tabs.
 class const PaneLayout({
   final PaneNode root = const PaneLeaf(0, null),
   final int focused = 0,
   final int nextId = 1,
+
+  /// The pane of each tab that was placed, and the one all others are in.
+  final Map<WorkbenchItem, int> homes = const {},
+  final int home = 0,
 }) {
   static const maxPanes = 4;
   static const _minFraction = 0.15;
@@ -72,6 +76,12 @@ class const PaneLayout({
   List<PaneLeaf> get leaves => _leaves(root).toList();
   bool get isSplit => root is PaneSplit;
   bool get canSplit => leaves.length < maxPanes;
+
+  int paneOf(WorkbenchItem item) => homes[item] ?? home;
+
+  /// What [pane] was last asked to show. It may have been closed since.
+  WorkbenchItem? shownIn(int pane) =>
+      leaves.where((leaf) => leaf.id == pane).firstOrNull?.item;
 
   static Iterable<PaneLeaf> _leaves(PaneNode node) sync* {
     switch (node) {
@@ -83,102 +93,121 @@ class const PaneLayout({
     }
   }
 
-  /// The unfocused pane showing [item].
-  PaneLeaf? showing(WorkbenchItem item) => leaves
-      .where((leaf) => leaf.id != focused && leaf.item == item)
-      .firstOrNull;
+  PaneLayout _with({
+    PaneNode? root,
+    int? focused,
+    int? nextId,
+    Map<WorkbenchItem, int>? homes,
+    int? home,
+  }) => PaneLayout(
+    root: root ?? this.root,
+    focused: focused ?? this.focused,
+    nextId: nextId ?? this.nextId,
+    homes: homes ?? this.homes,
+    home: home ?? this.home,
+  );
 
-  /// Shows [item] in [pane], or in a new one at a [side] of it, and focuses
-  /// that. [current] is what the focused pane shows at the moment. Two panes
-  /// swap their items. An item that is split off its own pane leaves [spare]
-  /// there, and stays where it is when there is none.
-  PaneLayout put(
-    WorkbenchItem item,
-    int pane, {
-    required PaneSide? side,
-    required WorkbenchItem? current,
-    WorkbenchItem? spare,
-  }) {
-    final before = _remembering(current);
-    final from = before.leaves.where((leaf) => leaf.item == item).firstOrNull;
-    if (side == null) {
-      final displaced = before.leaves
-          .firstWhere((leaf) => leaf.id == pane)
-          .item;
-      return PaneLayout(
-        focused: pane,
-        nextId: nextId,
-        root: _edit(
-          before.root,
-          (leaf) => leaf.id == pane
-              ? PaneLeaf(pane, item)
-              : leaf.id == from?.id
-              ? PaneLeaf(leaf.id, displaced)
-              : leaf,
-        ),
-      );
-    }
-    final own = from?.id == pane;
-    if (own && spare == null) return this;
-    // An item that moves away takes its pane with it.
-    if ((own || from == null) && !canSplit) return this;
-    final kept = own || from == null
-        ? before.root
-        : _without(before.root, from.id)!;
-    final added = PaneLeaf(nextId, item);
-    return PaneLayout(
-      focused: nextId,
-      nextId: nextId + 2,
-      root: _edit(kept, (leaf) {
-        if (leaf.id != pane) return leaf;
-        final stays = own ? PaneLeaf(pane, spare) : leaf;
-        return PaneSplit(
-          id: nextId + 1,
-          horizontal: side.horizontal,
-          fraction: 0.5,
-          first: side.before ? added : stays,
-          second: side.before ? stays : added,
-        );
-      }),
-    );
-  }
-
-  PaneLayout focus(int pane, {required WorkbenchItem? current}) => PaneLayout(
-    root: _remembering(current).root,
+  /// Takes [item] to [pane], shows it there and focuses that pane.
+  PaneLayout show(WorkbenchItem item, int pane) => _with(
     focused: pane,
-    nextId: nextId,
-  );
-
-  /// Gives the space of [pane] to its neighbour.
-  PaneLayout close(int pane, {required WorkbenchItem? current}) {
-    if (!isSplit) return this;
-    final root = _without(_remembering(current).root, pane)!;
-    return PaneLayout(
-      root: root,
-      focused: pane == focused ? _leaves(root).first.id : focused,
-      nextId: nextId,
-    );
-  }
-
-  PaneLayout resize(int split, double fraction) => PaneLayout(
-    focused: focused,
-    nextId: nextId,
-    root: _resized(root, split, fraction.clamp(_minFraction, 1 - _minFraction)),
-  );
-
-  PaneLayout _remembering(WorkbenchItem? current) => PaneLayout(
-    focused: focused,
-    nextId: nextId,
+    homes: {...homes, item: pane},
     root: _edit(
       root,
-      (leaf) => leaf.id == focused
-          ? PaneLeaf(leaf.id, current)
-          // An item is only ever in one pane.
-          : leaf.item != null && leaf.item == current
+      (leaf) => leaf.id == pane
+          ? PaneLeaf(pane, item)
+          : leaf.item == item
           ? PaneLeaf(leaf.id, null)
           : leaf,
     ),
   );
+
+  /// Moves [item], one of [items], to [pane] or to a new one at a [side] of
+  /// it. A pane that loses its last tab goes away.
+  PaneLayout put(
+    WorkbenchItem item,
+    int pane, {
+    required PaneSide? side,
+    required Iterable<WorkbenchItem> items,
+  }) {
+    final from = paneOf(item);
+    final emptied = !items.any(
+      (other) => other != item && paneOf(other) == from,
+    );
+    if (from == pane && emptied && side != null) return this;
+    if (side == null) {
+      final moved = show(item, pane);
+      return emptied && from != pane ? moved._remove(from, pane) : moved;
+    }
+    if (!emptied && !canSplit) return this;
+    final split = _with(
+      nextId: nextId + 2,
+      root: _edit(root, (leaf) {
+        if (leaf.id != pane) return leaf;
+        final added = PaneLeaf(nextId, null);
+        return PaneSplit(
+          id: nextId + 1,
+          horizontal: side.horizontal,
+          fraction: 0.5,
+          first: side.before ? added : leaf,
+          second: side.before ? leaf : added,
+        );
+      }),
+    ).show(item, nextId);
+    return emptied ? split._remove(from, pane) : split;
+  }
+
+  PaneLayout focus(int pane) => _with(focused: pane);
+
+  /// Joins the tabs of [pane] with those of its neighbour, which then shows
+  /// what [pane] showed.
+  PaneLayout close(int pane) {
+    final neighbour = _neighbour(root, pane);
+    if (neighbour == null) return this;
+    final shown = shownIn(pane);
+    final joined = _remove(pane, neighbour);
+    return shown == null
+        ? joined.focus(neighbour)
+        : joined.show(shown, neighbour);
+  }
+
+  /// Takes away the panes that hold none of [items].
+  PaneLayout tidy(Iterable<WorkbenchItem> items) {
+    final used = {for (final item in items) paneOf(item)};
+    var layout = this;
+    for (final leaf in leaves) {
+      if (used.contains(leaf.id)) continue;
+      final neighbour = _neighbour(layout.root, leaf.id);
+      if (neighbour != null) layout = layout._remove(leaf.id, neighbour);
+    }
+    return layout;
+  }
+
+  /// [heir] gets the tabs of [pane], and the focus when it was there.
+  PaneLayout _remove(int pane, int heir) => _with(
+    root: _without(root, pane),
+    focused: focused == pane ? heir : focused,
+    home: home == pane ? heir : home,
+    homes: {
+      for (final MapEntry(:key, :value) in homes.entries)
+        key: value == pane ? heir : value,
+    },
+  );
+
+  PaneLayout resize(int split, double fraction) => _with(
+    root: _resized(root, split, fraction.clamp(_minFraction, 1 - _minFraction)),
+  );
+
+  /// The first pane at the other side of the split [pane] is in.
+  static int? _neighbour(PaneNode node, int pane) {
+    if (node is! PaneSplit) return null;
+    for (final (side, other) in [
+      (node.first, node.second),
+      (node.second, node.first),
+    ]) {
+      if (side is PaneLeaf && side.id == pane) return _leaves(other).first.id;
+    }
+    return _neighbour(node.first, pane) ?? _neighbour(node.second, pane);
+  }
 
   static PaneNode _edit(PaneNode node, PaneNode Function(PaneLeaf leaf) edit) =>
       switch (node) {

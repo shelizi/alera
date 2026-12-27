@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
-import 'package:alera_web/src/features/workbench/presentation/archived_workspaces_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/choice_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/create_workspace_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/workspace_tags_dialog.dart';
@@ -59,6 +59,27 @@ class const WorkspaceCommands({
     onOpen(result.workspace.id);
   }
 
+  /// Creates a workspace in [active], or asks for the project when that is
+  /// none that can have more than one.
+  Future<void> createIn(ProjectSummary? active) async {
+    if (active != null && active.supportsLinkedWorkspaces) {
+      return create(active);
+    }
+    final projects = [
+      for (final project in catalog.projects)
+        if (project.supportsLinkedWorkspaces) project,
+    ];
+    if (projects.length == 1) return create(projects.single);
+    final chosen = await showDialog<Choice<ProjectSummary>>(
+      context: context,
+      builder: (_) => ChoiceDialog(
+        title: 'New Workspace',
+        choices: [for (final project in projects) .new(project, project.name)],
+      ),
+    );
+    if (chosen != null && context.mounted) await create(chosen.value);
+  }
+
   Future<void> rename(WorkspaceSummary workspace) async {
     final name = await askName(
       context,
@@ -71,6 +92,22 @@ class const WorkspaceCommands({
 
   Future<void> setPinned(WorkspaceSummary workspace, {required bool pinned}) =>
       _change(() => client.setWorkspacePinned(workspace.id, pinned));
+
+  /// Pins or unpins [workspace] with everything nested below it.
+  Future<void> setTreePinned(
+    WorkspaceSummary workspace, {
+    required bool pinned,
+  }) {
+    final below = workspaceDescendantIds(catalog.workspaces, workspace.id);
+    return _change(() async {
+      for (final other in catalog.workspaces) {
+        final inTree = other.id == workspace.id || below.contains(other.id);
+        if (inTree && other.isPinned != pinned) {
+          await client.setWorkspacePinned(other.id, pinned);
+        }
+      }
+    });
+  }
 
   Future<void> manageTags(WorkspaceSummary workspace) async {
     await showDialog<void>(
@@ -85,15 +122,14 @@ class const WorkspaceCommands({
   }
 
   Future<void> chooseSection(WorkspaceSummary workspace) async {
-    final chosen = await showDialog<Choice<String?>>(
+    final chosen = await showDialog<Choice<String>>(
       context: context,
       builder: (_) => ChoiceDialog(
-        title: 'Move to Section',
+        title: 'Set Section',
         choices: [
           for (final section in catalog.snapshot?.sections ?? const [])
             .new(section.id, section.name),
           const .new('', 'New Section...'),
-          if (workspace.sectionId != null) const .new(null, 'No Section'),
         ],
         current: workspace.sectionId,
       ),
@@ -112,6 +148,20 @@ class const WorkspaceCommands({
     );
     if (name == null || !context.mounted) return;
     await _change(() => client.createWorkspaceSection(name, workspace.id));
+  }
+
+  Future<void> clearSection(WorkspaceSummary workspace) =>
+      _change(() => client.setWorkspaceSection(workspace.id, null));
+
+  Future<void> removeSection(WorkspaceSectionSummary section) async {
+    final confirmed = await confirmAction(
+      context,
+      title: context.tr('Delete {section}?', {'section': section.name}),
+      message: 'Its workspaces will be preserved and moved to Others.',
+      action: 'Delete Section',
+    );
+    if (!confirmed || !context.mounted) return;
+    await _change(() => client.removeWorkspaceSection(section.id));
   }
 
   Future<void> chooseParent(WorkspaceSummary workspace) async {
@@ -154,7 +204,7 @@ class const WorkspaceCommands({
     unawaited(Clipboard.setData(.new(text: workspace.path)));
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(const SnackBar(content: Text('Copied the workspace path.')));
+    ).showSnackBar(const SnackBar(content: Tr('Copied the workspace path.')));
   }
 
   Future<void> openRepository(WorkspaceSummary workspace) async {
@@ -170,14 +220,40 @@ class const WorkspaceCommands({
     }
   }
 
-  Future<void> sleep(List<WorkspaceSummary> workspaces, String name) async {
+  Future<void> sleep(WorkspaceSummary workspace) => _sleep(
+    [workspace],
+    title: 'Sleep Workspace?',
+    message: context.tr(
+      'This stops all terminals of "{workspace}" and the programs running in them. Files and tabs are kept.',
+      {'workspace': workspace.name},
+    ),
+    action: 'Sleep',
+  );
+
+  Future<void> sleepProject(ProjectSummary project) {
+    final workspaces = catalog.workspacesOf(project.id);
+    return _sleep(
+      workspaces,
+      title: 'Sleep Project?',
+      message: context.tr(
+        'This stops all terminals of the {count} workspaces in "{project}" and the programs running in them. Files and tabs are kept.',
+        {'count': workspaces.length, 'project': project.name},
+      ),
+      action: 'Sleep All',
+    );
+  }
+
+  Future<void> _sleep(
+    List<WorkspaceSummary> workspaces, {
+    required String title,
+    required String message,
+    required String action,
+  }) async {
     final confirmed = await confirmAction(
       context,
-      title: 'Sleep $name?',
-      message:
-          'Its terminals and the programs running in them will stop. '
-          'Files and tabs are kept.',
-      action: 'Sleep',
+      title: title,
+      message: message,
+      action: action,
     );
     if (!confirmed || !context.mounted) return;
     await _change(() async {
@@ -190,28 +266,26 @@ class const WorkspaceCommands({
   Future<void> archive(WorkspaceSummary workspace) async {
     final confirmed = await confirmAction(
       context,
-      title: 'Archive ${workspace.name}?',
-      message:
-          'Its tabs and terminals are closed. Its files and branch are kept. '
-          'Restore it from Archived.',
+      title: 'Archive Workspace?',
+      message: context.tr(
+        'This closes all tabs and terminals of "{workspace}" and moves it to the Archived section. Its files and branch are kept.',
+        {'workspace': workspace.name},
+      ),
       action: 'Archive',
     );
     if (!confirmed || !context.mounted) return;
     await _change(() => client.archiveWorkspace(workspace.id));
   }
 
-  Future<void> showArchived() async {
-    final restored = await showDialog<WorkspaceSummary>(
-      context: context,
-      builder: (_) => ArchivedWorkspacesDialog(
-        client: client,
-        projects: catalog.projects,
-        workspaces: catalog.archived,
-      ),
-    );
-    if (restored == null || !context.mounted) return;
-    ref.invalidate(hostCatalogProvider(runtimeId));
-    onOpen(restored.id);
+  /// Takes [workspace] out of Archived and opens it.
+  Future<void> restore(WorkspaceSummary workspace) async {
+    if (!canChange || !client.supportsWorkspaceArchive) return;
+    var restored = false;
+    await _change(() async {
+      await client.restoreWorkspace(workspace.id);
+      restored = true;
+    });
+    if (restored && context.mounted) onOpen(workspace.id);
   }
 
   Future<void> remove(WorkspaceSummary workspace) async {
@@ -232,16 +306,20 @@ class const WorkspaceCommands({
     if (!context.mounted) return;
     final confirmed = await confirmAction(
       context,
-      title: 'Remove ${workspace.name}?',
+      title: context.tr('Remove {workspace}?', {'workspace': workspace.name}),
       message: [
-        'Its folder is deleted from the Host, '
-            'with all files that are not committed.',
+        context.tr(
+          'Its folder is deleted from the Host, with all files that are not committed.',
+        ),
         if (workspace.branch case final branch?)
           deleteBranch
-              ? 'The branch $branch, which Alera created, is deleted too.'
-              : 'The branch $branch is kept.',
+              ? context.tr(
+                  'The branch {branch}, which Alera created, is deleted too.',
+                  {'branch': branch},
+                )
+              : context.tr('The branch {branch} is kept.', {'branch': branch}),
         if (children > 0)
-          'Its child workspaces are kept, but no longer nested.',
+          context.tr('Its child workspaces are kept, but no longer nested.'),
       ].join('\n'),
       action: 'Remove',
     );
@@ -255,6 +333,12 @@ class const WorkspaceCommands({
       IconData icon,
       FutureOr<void> Function() run,
     ) => .new(label: label, icon: icon, onSelected: () => run());
+    final sections = shared && client.supportsWorkspaceSections;
+    final archives = canChange && client.supportsWorkspaceArchive;
+    final hasChildren = workspaceDescendantIds(
+      catalog.workspaces,
+      workspace.id,
+    ).isNotEmpty;
     return [
       if (canChange)
         entry('Rename', LucideIcons.pencil, () => rename(workspace)),
@@ -270,44 +354,71 @@ class const WorkspaceCommands({
                 LucideIcons.pin,
                 () => setPinned(workspace, pinned: true),
               ),
-        entry('Manage Tags', LucideIcons.tag, () => manageTags(workspace)),
-        if (client.supportsWorkspaceSections)
+        if (hasChildren) ...[
           entry(
-            'Move to Section',
-            LucideIcons.listTree,
-            () => chooseSection(workspace),
+            'Pin Workspace Tree',
+            LucideIcons.pin,
+            () => setTreePinned(workspace, pinned: true),
           ),
+          entry(
+            'Unpin Workspace Tree',
+            LucideIcons.pinOff,
+            () => setTreePinned(workspace, pinned: false),
+          ),
+        ],
+        entry('Manage Tags', LucideIcons.tag, () => manageTags(workspace)),
         entry(
           'Set Parent Workspace',
-          LucideIcons.workflow,
+          LucideIcons.link,
           () => chooseParent(workspace),
         ),
         if (workspace.hasParent)
           entry(
             'Clear Parent Workspace',
-            LucideIcons.unlink,
+            LucideIcons.x,
             () => clearParent(workspace),
           ),
       ],
-      MenuEntry.divider,
-      entry('Copy Path', LucideIcons.copy, () => copyPath(workspace)),
-      if (shared) ...[
+      if (sections) ...[
         entry(
-          'Open Repository in Browser',
+          'Set Section',
+          LucideIcons.folder,
+          () => chooseSection(workspace),
+        ),
+        if (workspace.sectionId != null)
+          entry(
+            'Clear Section',
+            LucideIcons.folderX,
+            () => clearSection(workspace),
+          ),
+      ],
+      if (canChange) MenuEntry.divider,
+      if (shared)
+        entry(
+          'Open in Browser',
           LucideIcons.externalLink,
           () => openRepository(workspace),
         ),
+      entry('Copy Path', LucideIcons.copy, () => copyPath(workspace)),
+      if (canChange) ...[
         MenuEntry.divider,
-        entry(
-          'Sleep Workspace',
-          LucideIcons.moon,
-          () => sleep([workspace], workspace.name),
+        if (workspace.isArchived) ...[
+          if (archives)
+            entry(
+              'Restore',
+              LucideIcons.archiveRestore,
+              () => restore(workspace),
+            ),
+        ] else ...[
+          if (shared) entry('Sleep', LucideIcons.moon, () => sleep(workspace)),
+          if (archives && !workspace.isMain)
+            entry('Archive', LucideIcons.archive, () => archive(workspace)),
+        ],
+        .new(
+          label: 'Remove',
+          icon: LucideIcons.trash2,
+          onSelected: workspace.isMain ? null : () => remove(workspace),
         ),
-      ],
-      if (canChange && !workspace.isMain) ...[
-        if (client.supportsWorkspaceArchive)
-          entry('Archive', LucideIcons.archive, () => archive(workspace)),
-        entry('Remove Workspace', LucideIcons.trash2, () => remove(workspace)),
       ],
     ];
   }

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/date_text.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
@@ -65,7 +66,7 @@ class _FileHistoryDialogState extends State<FileHistoryDialog> {
     final history = _history;
     return AlertDialog(
       title: Text(
-        'History of ${widget.path.split('/').last}',
+        context.tr('History of {file}', {'file': widget.path.split('/').last}),
         overflow: .ellipsis,
       ),
       content: SizedBox(
@@ -85,8 +86,8 @@ class _FileHistoryDialogState extends State<FileHistoryDialog> {
               ),
             Expanded(
               child: history != null && history.commits.isEmpty
-                  ? const AleraEmptyState(
-                      message: 'No commit has changed this file.',
+                  ? AleraEmptyState(
+                      message: context.tr('No commit has changed this file.'),
                     )
                   : ListView(
                       children: [
@@ -95,7 +96,7 @@ class _FileHistoryDialogState extends State<FileHistoryDialog> {
                         if (history?.nextCursor != null)
                           TextButton(
                             onPressed: _busy ? null : () => unawaited(_load()),
-                            child: const Text('Load More'),
+                            child: const Tr('Load More'),
                           ),
                       ],
                     ),
@@ -106,7 +107,7 @@ class _FileHistoryDialogState extends State<FileHistoryDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
+          child: const Tr('Close'),
         ),
       ],
     );

@@ -11,6 +11,10 @@ abstract final class AleraWebTokens {
   static const double panelMinWidth = 220;
   static const double panelDefaultWidth = 320;
 
+  static const double commitsMinHeight = 96;
+  static const double commitsDefaultHeight = 256;
+  static const double commitsMaxHeight = 520;
+
   /// What resizing a side panel leaves for the terminals.
   static const double centerMinWidth = 360;
 
@@ -19,6 +23,11 @@ abstract final class AleraWebTokens {
   static const double paletteWidth = 560;
   static const double paletteHeight = 420;
   static const double dialogWidth = 440;
+  static const double viewOptionsWidth = 460;
+  static const double tooltipMaxWidth = 480;
+  static const double denseFieldHeight = 40;
+  static const double iconButtonSize = 30;
+  static const double stripButtonSize = 28;
   static const double iconMd = 14;
   static const double strokeThin = 1.5;
   static const double resizeHandleWidth = 5;

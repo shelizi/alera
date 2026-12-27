@@ -61,7 +61,8 @@ enum WorkbenchCommand(
   openWorkspaceView('Show Workspace'),
   openAgents('Show Global Agents'),
   openGroupChat('Show Group Chat'),
-  openBots('Show Bots'),
+  openAutomations('Show Automations'),
+  openHosts('Show My Hosts'),
   openSettings('Open Settings', [
     KeyBinding(LogicalKeyboardKey.comma, mod: true),
   ]),
@@ -76,7 +77,7 @@ enum WorkbenchCommand(
     KeyBinding(LogicalKeyboardKey.keyF, mod: true, shift: true),
   ]),
   showSourceControl('Show Source Control'),
-  showHistory('Show History'),
+  showHistory('Show Commits'),
   showPullRequests('Show Pull Requests'),
   findInTerminal('Find in Terminal', [
     KeyBinding(LogicalKeyboardKey.keyF, mod: true),

@@ -1,6 +1,8 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
+import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/presentation/document_pane.dart';
@@ -37,6 +39,35 @@ class const WorkspaceTabCommands({
   DocumentKey keyOf(WorkbenchDocument document) =>
       (runtimeId: runtimeId, workspaceId: workspaceId, path: document.path);
 
+  /// Closes a terminal chosen outside its tab strip.
+  Future<void> closeTerminal(String tabId) async {
+    final terminals = terminalTabsProvider(runtimeId, workspaceId);
+    try {
+      final terminal = (await client.listTabs(workspaceId))
+          .where((tab) => tab.id == tabId)
+          .firstOrNull;
+      if (!context.mounted) return;
+      if (terminal != null) {
+        final tab = WorkbenchTab(
+          key: tabId,
+          item: .terminal(tabId),
+          title: terminal.displayTitle,
+          pinned: terminal.isPinned,
+          terminal: terminal,
+        );
+        if (!await confirmClose([tab])) return;
+        await close(tab);
+      }
+    } on Object catch (error) {
+      if (context.mounted) showError(context, error);
+    }
+    if (context.mounted) {
+      ref
+        ..invalidate(terminals)
+        ..invalidate(hostCatalogProvider(runtimeId));
+    }
+  }
+
   /// Whether the user agrees to close [tabs].
   Future<bool> confirmClose(List<WorkbenchTab> tabs) async {
     final terminals = tabs.where((tab) => tab.terminal != null).toList();
@@ -44,11 +75,13 @@ class const WorkspaceTabCommands({
       final confirmed = await confirmAction(
         context,
         title: tabs.length == 1
-            ? 'Close ${tabs.single.title}?'
-            : 'Close ${tabs.length} tabs?',
+            ? context.tr('Close {title}?', {'title': tabs.single.title})
+            : context.tr('Close {count} tabs?', {'count': tabs.length}),
         message: terminals.length == 1
             ? 'Programs running in this terminal will stop.'
-            : 'Programs running in ${terminals.length} terminals will stop.',
+            : context.tr('Programs running in {count} terminals will stop.', {
+                'count': terminals.length,
+              }),
         action: tabs.length == 1 ? 'Close Tab' : 'Close Tabs',
       );
       if (!confirmed) return false;

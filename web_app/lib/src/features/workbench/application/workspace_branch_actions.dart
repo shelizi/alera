@@ -57,6 +57,18 @@ class const WorkspaceBranchActions({
     MobileLocalBranch branch,
   ) => client.mutateWorkspaceGitBranch(catalog, .delete, branch);
 
+  /// Pulls or pushes [branch], which may be open in another workspace.
+  Future<void> transfer(
+    MobileLocalBranchCatalog catalog,
+    MobileLocalBranch branch,
+    MobileGitBranchRemoteAction action,
+  ) async => client.applyWorkspaceGitBranchRemote(
+    catalog,
+    branch,
+    action,
+    await client.reviewWorkspaceGitBranchRemote(catalog, branch, action),
+  );
+
   /// Creates the local branch of [remote], tracks it and switches to it.
   Future<void> checkOut(
     MobileLocalBranchCatalog catalog,

@@ -1,4 +1,5 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/features/workbench/domain/syntax_line.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/domain/workspace_text_format.dart';
@@ -124,7 +125,7 @@ class _DocumentTextViewState extends State<DocumentTextView> {
         if (widget.preview.truncated)
           const Padding(
             padding: EdgeInsets.all(AleraTokens.space8),
-            child: Text('Only the beginning of this large file is shown.'),
+            child: Tr('Only the beginning of this large file is shown.'),
           ),
         Expanded(
           child: SelectionArea(

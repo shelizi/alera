@@ -94,7 +94,7 @@ final class WorkbenchLayoutControllerProvider
 }
 
 String _$workbenchLayoutControllerHash() =>
-    r'2b300810cd9f92f68cdc0c1692ccb0d2c0957bc4';
+    r'1f7a1e08437ddc7d88a35c7b695fafb5386d88e2';
 
 abstract class _$WorkbenchLayoutController extends $Notifier<WorkbenchLayout> {
   WorkbenchLayout build();

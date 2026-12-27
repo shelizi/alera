@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
+import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:flutter/material.dart';
 
 /// Creates a worktree on the Host. Pops the result once it exists.
@@ -85,7 +87,11 @@ class _CreateWorkspaceDialogState extends State<CreateWorkspaceDialog> {
           (_existing || _branch.text.trim().isNotEmpty);
       final error = _error ?? snapshot.error;
       return AlertDialog(
-        title: Text('New Workspace in ${widget.project.name}'),
+        title: Text(
+          context.tr('New Workspace in {project}', {
+            'project': widget.project.name,
+          }),
+        ),
         content: SizedBox(
           width: _width,
           child: Column(
@@ -95,8 +101,8 @@ class _CreateWorkspaceDialogState extends State<CreateWorkspaceDialog> {
             children: [
               SegmentedButton<bool>(
                 segments: const [
-                  ButtonSegment(value: false, label: Text('New Branch')),
-                  ButtonSegment(value: true, label: Text('Existing Branch')),
+                  ButtonSegment(value: false, label: Tr('New Branch')),
+                  ButtonSegment(value: true, label: Tr('Existing Branch')),
                 ],
                 selected: {_existing},
                 onSelectionChanged: _creating
@@ -108,7 +114,9 @@ class _CreateWorkspaceDialogState extends State<CreateWorkspaceDialog> {
                   controller: _branch,
                   autofocus: true,
                   enabled: !_creating,
-                  decoration: const InputDecoration(labelText: 'Branch Name'),
+                  decoration: InputDecoration(
+                    labelText: context.tr('Branch Name'),
+                  ),
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) {
                     if (ready) unawaited(_create(source));
@@ -117,11 +125,13 @@ class _CreateWorkspaceDialogState extends State<CreateWorkspaceDialog> {
               if (branches == null && error == null)
                 const LinearProgressIndicator()
               else if (branches != null && options.isEmpty)
-                const Text('Every local branch already has a workspace.')
+                const Tr('Every local branch already has a workspace.')
               else if (branches != null)
                 DropdownMenu(
                   key: ValueKey(_existing),
-                  label: Text(_existing ? 'Branch' : 'Start From'),
+                  label: Text(
+                    _existing ? context.tr('Branch') : context.tr('Start From'),
+                  ),
                   enabled: !_creating,
                   enableFilter: true,
                   requestFocusOnTap: true,
@@ -136,7 +146,7 @@ class _CreateWorkspaceDialogState extends State<CreateWorkspaceDialog> {
                 ),
               if (error != null)
                 SelectableText(
-                  '$error',
+                  context.tr(errorText(error)),
                   style: const TextStyle(color: AleraTokens.error),
                 ),
             ],
@@ -145,11 +155,13 @@ class _CreateWorkspaceDialogState extends State<CreateWorkspaceDialog> {
         actions: [
           TextButton(
             onPressed: _creating ? null : () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
+            child: const Tr('Cancel'),
           ),
           FilledButton(
             onPressed: ready ? () => unawaited(_create(source)) : null,
-            child: Text(_creating ? 'Creating...' : 'Create'),
+            child: Text(
+              _creating ? context.tr('Creating...') : context.tr('Create'),
+            ),
           ),
         ],
       );

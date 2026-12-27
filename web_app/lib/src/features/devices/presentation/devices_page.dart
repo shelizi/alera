@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:flutter/material.dart';
@@ -32,13 +33,13 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
     }
     final (title, message, label) = switch (action) {
       .remove => (
-        'Remove ${device.name}?',
+        context.tr('Remove {device}?', {'device': device.name}),
         'It is signed out. To use it again, sign in there and approve it as '
             'a new device.',
         'Remove',
       ),
       _ => (
-        'Turn Off Access for ${device.name}?',
+        context.tr('Turn Off Access for {device}?', {'device': device.name}),
         'Its connections end within moments. You can approve it again later.',
         'Turn Off Access',
       ),
@@ -63,7 +64,7 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
     } on Object catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$error')));
+            .showSnackBar(SnackBar(content: Tr(errorText(error))));
       }
     } finally {
       if (mounted) {
@@ -86,10 +87,10 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
     void refresh() => ref.invalidate(accountDevicesProvider);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Manage Devices'),
+        title: const Tr('Manage Devices'),
         actions: [
           IconButton(
-            tooltip: 'Refresh',
+            tooltip: context.tr('Refresh'),
             onPressed: refresh,
             icon: const Icon(LucideIcons.refreshCw),
           ),
@@ -100,9 +101,9 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
         AsyncValue(error: final error?) => AleraEmptyState(
           icon: LucideIcons.triangleAlert,
           message: error is AleraCloudException && error.statusCode == 404
-              ? 'Update the private server to manage devices here.'
-              : '$error',
-          action: FilledButton(onPressed: refresh, child: const Text('Retry')),
+              ? context.tr('Update the private server to manage devices here.')
+              : context.tr(errorText(error)),
+          action: FilledButton(onPressed: refresh, child: const Tr('Retry')),
         ),
         AsyncValue(value: final devices?) => _list(devices),
         _ => const Center(child: CircularProgressIndicator()),
@@ -129,7 +130,7 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
                   padding: const EdgeInsets.symmetric(
                     vertical: AleraTokens.space8,
                   ),
-                  child: Text(
+                  child: Tr(
                     title,
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
@@ -166,7 +167,7 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
         ? 'Has not finished signing in'
         : !device.approved
         ? 'Approve it in the Alera desktop app'
-        : 'Last used $seen';
+        : context.tr('Last used {seen}', {'seen': seen});
     return Card(
       child: ListTile(
         leading: Icon(
@@ -177,15 +178,15 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
               : LucideIcons.smartphone,
         ),
         title: Text(device.name),
-        subtitle: Text('$type · $state'),
+        subtitle: Text('${context.tr(type)} · ${context.tr(state)}'),
         trailing: PopupMenuButton<CloudDeviceAction>(
-          tooltip: 'Device Actions',
+          tooltip: context.tr('Device Actions'),
           enabled: !_busy,
           icon: const Icon(LucideIcons.ellipsisVertical),
           onSelected: (action) => unawaited(_run(device, action)),
           itemBuilder: (_) => [
             for (final (action, label) in actions)
-              PopupMenuItem(value: action, child: Text(label)),
+              PopupMenuItem(value: action, child: Tr(label)),
           ],
         ),
       ),

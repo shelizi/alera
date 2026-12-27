@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/workbench/application/workspace_file_actions.dart';
 import 'package:alera_web/src/features/workbench/domain/tab_order.dart';
+import 'package:alera_web/src/features/workbench/domain/diff_options.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
 import 'package:alera_web/src/features/workbench/presentation/add_project_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/agents_page.dart';
@@ -29,17 +30,24 @@ void main() {
     expect(_arranged(['b', 'a'], const []), ['b', 'a']);
   });
 
-  test('a moved tab takes the place of the other', () {
-    expect(moveTab(['a', 'b', 'c'], 'a', 'c'), ['b', 'c', 'a']);
-    expect(moveTab(['a', 'b', 'c'], 'c', 'a'), ['c', 'a', 'b']);
-    expect(moveTab(['a', 'b'], 'x', 'a'), ['a', 'b']);
+  test('a moved tab goes to the gap it was dropped in', () {
+    List<String> move(String tab, List<String> group, int gap) =>
+        moveTab(['a', 'x', 'b', 'c'], tab, group: group, gap: gap);
+    // Another pane holds x.
+    const group = ['a', 'b', 'c'];
+    expect(move('a', group, 2), ['x', 'b', 'a', 'c']);
+    expect(move('c', group, 0), ['c', 'a', 'x', 'b']);
+    expect(move('a', group, 3), ['x', 'b', 'c', 'a']);
+    expect(move('x', group, 3), ['a', 'b', 'c', 'x']);
+    expect(move('a', const [], 0), ['x', 'b', 'c', 'a']);
   });
 
   test('the layout survives a visit and forgets the oldest tab orders', () {
     var layout = const WorkbenchLayout(
       sidebarWidth: 250,
       panelCollapsed: true,
-      panel: .history,
+      panel: .search,
+      diff: .new(wordWrap: true, whitespace: .ignoreAll),
     );
     for (var index = 0; index < 60; index++) {
       layout = layout.withTabOrder('$index', ['tab']);
@@ -49,9 +57,21 @@ void main() {
     );
     expect(read.sidebarWidth, 250);
     expect(read.panelCollapsed, isTrue);
-    expect(read.panel, WorkbenchPanel.history);
+    expect(read.panel, WorkbenchPanel.search);
+    expect(read.diff.wordWrap, isTrue);
+    expect(read.diff.sideBySide, isTrue);
+    expect(read.diff.whitespace, DiffWhitespace.ignoreAll);
     expect(read.tabOrders, hasLength(50));
     expect(read.tabOrders.keys.last, '59');
+  });
+
+  test('the history panel of before is now part of Source Control', () {
+    final read = WorkbenchLayout.fromJson({
+      ...const WorkbenchLayout().toJson(),
+      'panel': 'history',
+    });
+    expect(read.panel, WorkbenchPanel.sourceControl);
+    expect(read.commitsOpen, isTrue);
   });
 
   test('the side panel gives way before the terminals', () {

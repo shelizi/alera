@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:flutter/material.dart';
@@ -103,7 +104,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
         folder != null &&
         (!_clone || repositoryFolderName(_url.text.trim()) != null);
     return AlertDialog(
-      title: const Text('Add Project'),
+      title: const Tr('Add Project'),
       content: SizedBox(
         width: AleraWebTokens.dialogWidth,
         child: Column(
@@ -119,7 +120,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
                   ('Clone a Repository', true),
                 ])
                   ChoiceChip(
-                    label: Text(label),
+                    label: Tr(label),
                     showCheckmark: false,
                     selected: _clone == clone,
                     onSelected: _busy
@@ -132,8 +133,8 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
               TextField(
                 controller: _url,
                 enabled: !_busy,
-                decoration: const InputDecoration(
-                  labelText: 'Repository URL',
+                decoration: InputDecoration(
+                  labelText: context.tr('Repository URL'),
                   hintText: 'https://github.com/owner/name.git',
                 ),
                 onChanged: (_) => setState(() {}),
@@ -142,7 +143,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
               spacing: AleraTokens.space8,
               children: [
                 IconButton(
-                  tooltip: 'Parent Folder',
+                  tooltip: context.tr('Parent Folder'),
                   onPressed: _busy || folder == null ? null : _up,
                   icon: const Icon(
                     LucideIcons.arrowUp,
@@ -152,7 +153,9 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
                 Expanded(
                   child: Text(
                     folder?.path ??
-                        (_clone ? 'Choose where to put it' : 'Choose a folder'),
+                        (_clone
+                            ? context.tr('Choose where to put it')
+                            : context.tr('Choose a folder')),
                     overflow: .ellipsis,
                   ),
                 ),
@@ -190,7 +193,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
               ),
             if (job != null) Text(job.message ?? job.phase),
             if (_error case final error?)
-              Text(
+              Tr(
                 errorText(error),
                 style: const TextStyle(color: AleraTokens.error),
               ),
@@ -205,11 +208,13 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
             }
             Navigator.of(context).pop();
           },
-          child: const Text('Cancel'),
+          child: const Tr('Cancel'),
         ),
         FilledButton(
           onPressed: ready ? () => unawaited(_add()) : null,
-          child: Text(_clone ? 'Clone Here' : 'Add This Folder'),
+          child: Text(
+            _clone ? context.tr('Clone Here') : context.tr('Add This Folder'),
+          ),
         ),
       ],
     );

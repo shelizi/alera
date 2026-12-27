@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
@@ -11,9 +12,11 @@ import 'package:alera_web/src/features/workbench/application/workspace_file_acti
 import 'package:alera_web/src/features/workbench/domain/moved_path.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/presentation/file_history_dialog.dart';
+import 'package:alera_web/src/features/workbench/presentation/file_icon.dart';
 import 'package:alera_web/src/features/workbench/presentation/file_menus.dart';
 import 'package:alera_web/src/features/workbench/presentation/file_search_results.dart';
 import 'package:alera_web/src/features/workbench/presentation/recently_deleted_dialog.dart';
+import 'package:alera_web/src/features/workbench/presentation/path_drag.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -138,7 +141,12 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
   ) async {
     final name = await askName(
       context,
-      title: folder.isEmpty ? action.label : '${action.label} in $folder',
+      title: folder.isEmpty
+          ? action.label
+          : context.tr('{action} in {folder}', {
+              'action': context.tr(action.label),
+              'folder': folder,
+            }),
       current: '',
       action: 'Create',
       invalid: _invalidName,
@@ -187,7 +195,9 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
   }) async {
     final to = await askName(
       context,
-      title: '${copy ? 'Copy' : 'Move'} ${entry.name}',
+      title: context.tr(copy ? 'Copy {name}' : 'Move {name}', {
+        'name': entry.name,
+      }),
       current: entry.relativePath,
       action: copy ? 'Copy' : 'Move',
       label: 'New path in this workspace',
@@ -240,27 +250,34 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
         );
     final confirmed = await confirmAction(
       context,
-      title: 'Delete ${entry.name}?',
+      title: context.tr('Delete {entry}?', {'entry': entry.name}),
       message: [
         if (entry.isDirectory)
-          'This folder holds ${review.entryCount} files and folders.',
-        'You can restore it from Recently Deleted, '
-            'but its dates and permissions may change.',
-        if (unsaved) 'Your unsaved edits will be lost.',
+          context.tr('This folder holds {count} files and folders.', {
+            'count': review.entryCount,
+          }),
+        context.tr(
+          'You can restore it from Recently Deleted, but its dates and permissions may change.',
+        ),
+        if (unsaved) context.tr('Your unsaved edits will be lost.'),
       ].join('\n'),
       action: 'Delete',
     );
     if (!confirmed || !mounted) return;
     final follow = _follower(path);
     final messenger = ScaffoldMessenger.of(context);
+    final (deleted, undo) = (
+      context.tr('Deleted {path}', {'path': path}),
+      context.tr('Undo'),
+    );
     final item = await _request(actions.delete(review));
     follow(null);
     messenger.showSnackBar(
       SnackBar(
-        content: Text('Deleted $path'),
+        content: Text(deleted),
         persist: false,
         action: SnackBarAction(
-          label: 'Undo',
+          label: undo,
           textColor: AleraTokens.foreground,
           onPressed: () => unawaited(_undo(actions, item, messenger)),
         ),
@@ -276,7 +293,7 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
     try {
       await actions.restore(item);
     } on Object catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text(errorText(error))));
+      messenger.showSnackBar(SnackBar(content: Tr(errorText(error))));
     }
     if (mounted) _refresh();
   }
@@ -309,7 +326,7 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
     if (entries.hasError && !entries.isLoading) {
       yield Padding(
         padding: EdgeInsets.only(left: indent, right: AleraTokens.space8),
-        child: Text('${entries.error}'),
+        child: Tr(errorText(entries.error!)),
       );
     }
     if (!entries.hasValue && entries.isLoading) {
@@ -335,35 +352,36 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
                   ),
                 ),
               ),
-        child: ListTile(
-          dense: true,
-          visualDensity: .compact,
-          contentPadding: EdgeInsets.only(left: indent),
-          horizontalTitleGap: AleraTokens.space8,
-          minLeadingWidth: AleraTokens.space16,
-          leading: Icon(
-            !entry.isDirectory
-                ? LucideIcons.file
-                : open
-                ? LucideIcons.folderOpen
-                : LucideIcons.folder,
-            size: AleraTokens.space16,
+        child: PathDraggable(
+          path: path,
+          icon: entry.isDirectory ? LucideIcons.folder : LucideIcons.file,
+          child: ListTile(
+            dense: true,
+            visualDensity: .compact,
+            contentPadding: EdgeInsets.only(left: indent),
+            horizontalTitleGap: AleraTokens.space8,
+            minLeadingWidth: AleraTokens.space16,
+            leading: FileIcon(
+              path: path,
+              isDirectory: entry.isDirectory,
+              isOpen: open,
+            ),
+            title: Text(entry.name, overflow: .ellipsis),
+            trailing: actions == null
+                ? null
+                : FileMenu(
+                    actions: actions,
+                    entry: entry,
+                    enabled: !_busy,
+                    onSelected: (action) =>
+                        unawaited(_act(actions, entry, action)),
+                  ),
+            onTap: () => entry.isDirectory
+                ? setState(
+                    () => open ? _expanded.remove(path) : _expanded.add(path),
+                  )
+                : widget.onOpen(.new(path: path)),
           ),
-          title: Text(entry.name, overflow: .ellipsis),
-          trailing: actions == null
-              ? null
-              : FileMenu(
-                  actions: actions,
-                  entry: entry,
-                  enabled: !_busy,
-                  onSelected: (action) =>
-                      unawaited(_act(actions, entry, action)),
-                ),
-          onTap: () => entry.isDirectory
-              ? setState(
-                  () => open ? _expanded.remove(path) : _expanded.add(path),
-                )
-              : widget.onOpen(.new(path: path)),
         ),
       );
       if (entry.isDirectory && open) {
@@ -394,11 +412,11 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
                   controller: _search,
                   onChanged: _searchLater,
                   decoration: InputDecoration(
-                    hintText: 'Search files by name',
+                    hintText: context.tr('Search files by name'),
                     suffixIcon: _query.isEmpty
                         ? null
                         : IconButton(
-                            tooltip: 'Clear Search',
+                            tooltip: context.tr('Clear Search'),
                             onPressed: _clearSearch,
                             icon: const Icon(
                               LucideIcons.x,
@@ -417,7 +435,7 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
                       unawaited(_act(actions, null, action)),
                 ),
               IconButton(
-                tooltip: 'Refresh Files',
+                tooltip: context.tr('Refresh Files'),
                 onPressed: _refresh,
                 icon: const Icon(
                   LucideIcons.refreshCw,
@@ -439,7 +457,7 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
                   onOpen: widget.onOpen,
                 )
               : rows.isEmpty
-              ? const AleraEmptyState(message: 'This folder is empty.')
+              ? AleraEmptyState(message: context.tr('This folder is empty.'))
               : ListView.builder(
                   itemCount: rows.length,
                   itemBuilder: (_, index) => rows[index],

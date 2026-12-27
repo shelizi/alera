@@ -17,10 +17,14 @@ dependencies:
   crypto: ^3.0.7
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  flutter_svg: ^2.3.0
   flutter_riverpod: ^3.4.2
   lucide_icons_flutter: ^3.1.17
   riverpod_annotation: ^4.0.6
   uuid: ^4.6.0
+  vscode_material_icon_theme: ^5.37.0
   web: ^1.1.1
   xterm2:
     path: ../third_party/xterm

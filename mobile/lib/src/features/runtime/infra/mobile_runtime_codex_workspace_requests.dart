@@ -3180,6 +3180,22 @@ mixin MobileRuntimeCodexWorkspaceRequests
         : result;
   }
 
+  /// The changes for a screen with room for a long list. Older Hosts ignore
+  /// the limit and stop at what fits a phone, which `truncated` tells.
+  Future<MobileWorkspaceGitStatus> loadLongWorkspaceGitStatus(
+    String workspaceId,
+  ) async {
+    if (!supportsWorkspaceGitStatus) {
+      throw UnsupportedError('Update the runtime to view Git status.');
+    }
+    return MobileWorkspaceGitStatus.fromJson(
+      await requestMap('mobile.workspaceGit.status', <String, Object?>{
+        'workspaceId': workspaceId,
+        'maxItems': 5000,
+      }),
+    );
+  }
+
   Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(
     String workspaceId, {
     bool initial = false,

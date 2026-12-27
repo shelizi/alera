@@ -26,11 +26,15 @@ typedef ManagementScope = ({
 /// the access or the session.
 class ManagementDrafts {
   final bots = ManagementSessionMemory();
-  final room = ManagementSessionMemory();
+
+  /// The group chat page. A chat open there and in Bots has one draft.
+  late final room = ManagementSessionMemory.beside(bots)..selectedRoom = '';
 
   void clear() {
     bots.clear();
-    room.clear();
+    room
+      ..clear()
+      ..selectedRoom = '';
   }
 }
 

@@ -1,34 +1,45 @@
+import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/browser_language_store.dart';
+import 'package:alera_web/src/app/localization/web_language.dart';
 import 'package:alera_web/src/app/theme/alera_web_theme.dart';
 import 'package:alera_web/src/app/unload_guard.dart';
 import 'package:alera_web/src/app/web_app_shell.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/account/infra/browser_device_identity_store.dart';
-import 'package:alera_web/src/features/account/infra/tab_session_store.dart';
+import 'package:alera_web/src/features/account/infra/browser_session_store.dart';
+import 'package:alera_web/src/features/workbench/application/agent_alerts.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
 import 'package:alera_web/src/features/workbench/application/link_opener.dart';
 import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
+import 'package:alera_web/src/features/workbench/infra/browser_agent_alerts.dart';
 import 'package:alera_web/src/features/workbench/infra/browser_layout_store.dart';
 import 'package:alera_web/src/features/workbench/infra/browser_link_opener.dart';
 import 'package:alera_web/src/features/workbench/infra/browser_terminal_transfer.dart';
 import 'package:alera_web/src/features/workbench/infra/tab_place_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // The workbench has context menus of its own.
   await BrowserContextMenu.disableContextMenu();
+  final sessions = browserSessionStore();
   final container = ProviderContainer(
     overrides: [
       deviceIdentityStoreProvider.overrideWithValue(
         BrowserDeviceIdentityStore(),
       ),
-      webSessionStoreProvider.overrideWithValue(TabSessionStore()),
-      workbenchPlaceStoreProvider.overrideWithValue(TabPlaceStore()),
+      webSessionStoreProvider.overrideWithValue(sessions),
+      workbenchPlaceStoreProvider.overrideWithValue(
+        TabPlaceStore(() => sessions.remembered),
+      ),
+      webLanguageStoreProvider.overrideWithValue(BrowserLanguageStore()),
       workbenchLayoutStoreProvider.overrideWithValue(BrowserLayoutStore()),
+      agentAlertPortProvider.overrideWithValue(BrowserAgentAlerts()),
       linkOpenerProvider.overrideWithValue(openInNewTab),
       terminalTransferProvider.overrideWithValue(BrowserTerminalTransfer()),
     ],
@@ -51,14 +62,24 @@ Future<void> main() async {
     ),
   );
   runApp(
-    UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(
-        title: 'Alera Web',
-        debugShowCheckedModeBanner: false,
-        theme: buildAleraWebTheme(),
-        home: const WebAppShell(),
-      ),
-    ),
+    UncontrolledProviderScope(container: container, child: const _AleraWeb()),
   );
+}
+
+class const _AleraWeb() extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final language = ref.watch(webLanguageProvider);
+    return MaterialApp(
+      title: 'Alera Web',
+      debugShowCheckedModeBanner: false,
+      theme: buildAleraWebTheme(),
+      locale: language.explicitLocale,
+      supportedLocales: mobileSupportedLocales,
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      localeListResolutionCallback: (preferred, _) =>
+          resolveWebLocale(language, preferred),
+      home: const WebAppShell(),
+    );
+  }
 }

@@ -2,7 +2,9 @@ import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/management/application/management_access.dart';
+import 'package:alera_web/src/features/management/presentation/management_files.dart';
 import 'package:alera_web/src/features/management/presentation/management_unavailable.dart';
+import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -13,19 +15,39 @@ Widget managementAgentIcon(String provider, double size) => AgentIdentityIcon(
   assetPackage: 'alera_mobile',
 );
 
-/// The one group chat of the Host, with everyone who works there.
+/// The one group chat of the Host with everyone who works there, beside the
+/// other chats to switch to, as on the desktop.
 class const GroupChatPage({
   super.key,
   required final String runtimeId,
   required final void Function(String workspaceId, {String? tabId})
   onOpenTerminal,
-  required final ValueChanged<String> onOpenChat,
-}) extends ConsumerWidget {
+
+  /// Chats that are open in a tab of their own.
+  final Set<String> elsewhere = const {},
+  final ValueChanged<String>? onShowElsewhere,
+
+  /// Leaves the page, for a chat that cannot stay open.
+  required final VoidCallback onClose,
+}) extends ConsumerStatefulWidget {
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final provider = managementAccessProvider(runtimeId);
+  ConsumerState<GroupChatPage> createState() => _GroupChatPageState();
+}
+
+class _GroupChatPageState extends ConsumerState<GroupChatPage> {
+  @override
+  void initState() {
+    super.initState();
+    // The page opens with the group, also after another chat was read here.
+    ref.read(managementDraftsProvider(widget.runtimeId)).room.selectedRoom = '';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = managementAccessProvider(widget.runtimeId);
     final scope = ref.watch(provider);
     final management = ref.read(provider.notifier);
+    final memory = ref.watch(managementDraftsProvider(widget.runtimeId)).room;
     if (scope.access == null || !management.supportsRoom && scope.connected) {
       return ManagementUnavailable(
         message: scope.access == null
@@ -34,15 +56,21 @@ class const GroupChatPage({
         onRefresh: management.check,
       );
     }
-    return Material(
-      color: AleraTokens.surface,
-      child: _GroupChat(
-        client: management.client,
-        changes: management.roomChanges,
-        memory: ref.watch(managementDraftsProvider(runtimeId)).room,
-        canControl: scope.connected && scope.access!['canControl'] == true,
-        onOpenChat: onOpenChat,
+    return ManagementAgentPanel(
+      client: management.client,
+      memory: memory,
+      page: true,
+      mobileAccess: scope.access,
+      connected: scope.connected,
+      onClose: widget.onClose,
+      sessionsElsewhere: widget.elsewhere,
+      onShowElsewhere: widget.onShowElsewhere,
+      platform: ManagementChatPlatform(
+        pickFiles: () =>
+            pickManagementFiles(ref.read(terminalTransferProvider)),
+        roomChanges: management.roomChanges,
         openWorker: _openWorker,
+        agentIcon: managementAgentIcon,
       ),
     );
   }
@@ -50,43 +78,7 @@ class const GroupChatPage({
   Future<bool> _openWorker(ManagementAssignment worker) async {
     final tabId = worker.tabId;
     if (tabId == null) return false;
-    onOpenTerminal(worker.workspaceId, tabId: tabId);
+    widget.onOpenTerminal(worker.workspaceId, tabId: tabId);
     return true;
   }
-}
-
-class const _GroupChat({
-  required final ManagementAgentClient client,
-  required final Stream<String?> changes,
-  required final ManagementSessionMemory memory,
-  required final bool canControl,
-  required final ValueChanged<String> onOpenChat,
-  required final Future<bool> Function(ManagementAssignment worker) openWorker,
-}) extends StatefulWidget {
-  @override
-  State<_GroupChat> createState() => _GroupChatState();
-}
-
-class _GroupChatState extends State<_GroupChat> {
-  late final _rooms = ManagementRoomsController(widget.client, widget.changes)
-    ..open('');
-
-  @override
-  void dispose() {
-    _rooms.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => ManagementRoomView(
-    titled: true,
-    controller: _rooms,
-    memory: widget.memory,
-    canControl: widget.canControl,
-    // The Host lets paired devices neither accept results nor stop workers.
-    canDecide: false,
-    onOpenChat: widget.onOpenChat,
-    openWorker: widget.openWorker,
-    agentIcon: managementAgentIcon,
-  );
 }

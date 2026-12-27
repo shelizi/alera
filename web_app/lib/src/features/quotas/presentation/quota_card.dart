@@ -1,0 +1,271 @@
+import 'dart:async';
+
+import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
+import 'package:alera_web/src/app/prompt_dialogs.dart';
+import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/features/quotas/application/agent_quotas.dart';
+import 'package:alera_web/src/features/quotas/domain/quota_reading.dart';
+import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
+import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+Color quotaColor(QuotaLevel level) => switch (level) {
+  .unknown => AleraTokens.foregroundFaint,
+  .failed || .low => AleraTokens.error,
+  .middling => AleraTokens.warning,
+  .plenty => AleraTokens.success,
+};
+
+class const QuotaIcon(
+  final String provider, {
+  super.key,
+  final double size = AleraTokens.space16,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) =>
+      const {'kimi', 'minimax', 'zai'}.contains(provider)
+      ? SvgPicture.asset(
+          'assets/agents/$provider.svg',
+          package: 'alera_mobile',
+          width: size,
+          height: size,
+        )
+      : AgentIdentityIcon(
+          agentType: provider,
+          size: size,
+          showTooltip: false,
+          assetPackage: 'alera_mobile',
+        );
+}
+
+/// Everything known about the quotas, opened from the status bar.
+class const QuotaCard({
+  super.key,
+  required final String runtimeId,
+
+  /// Only this account, or null for all of them with their pins.
+  final String? only,
+}) extends ConsumerWidget {
+  static const _width = 380.0;
+  static const _maxHeight = 480.0;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final quotas = ref.watch(agentQuotasProvider(runtimeId));
+    final all = quotas.value ?? const <QuotaSnapshot>[];
+    final shown = [
+      for (final snapshot in all)
+        if (only == null || quotaKey(snapshot) == only) snapshot,
+    ];
+    final unpinned = ref.watch(
+      workbenchLayoutControllerProvider.select(
+        (layout) => layout.unpinnedQuotas,
+      ),
+    );
+    return ConstrainedBox(
+      constraints: const BoxConstraints(
+        maxWidth: _width,
+        maxHeight: _maxHeight,
+      ),
+      child: ListView.separated(
+        shrinkWrap: true,
+        padding: const EdgeInsets.all(AleraTokens.space12),
+        itemCount: shown.isEmpty ? 1 : shown.length,
+        separatorBuilder: (_, _) =>
+            const Divider(color: AleraTokens.borderSubtle),
+        itemBuilder: (_, index) {
+          if (shown.isEmpty) {
+            return Tr(
+              quotas.isLoading
+                  ? 'Refreshing quotas'
+                  : quotas.hasError
+                  ? 'Quota refresh failed'
+                  : 'No quota data',
+            );
+          }
+          final key = quotaKey(shown[index]);
+          return _Account(
+            runtimeId: runtimeId,
+            snapshot: shown[index],
+            account: quotaAccountLabel(shown[index], all),
+            busy: quotas.isLoading,
+            pinned: only != null ? null : !unpinned.contains(key),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class const _Account({
+  required final String runtimeId,
+  required final QuotaSnapshot snapshot,
+  required final String? account,
+  required final bool busy,
+
+  /// Null where pins are not offered.
+  required final bool? pinned,
+}) extends ConsumerStatefulWidget {
+  @override
+  ConsumerState<_Account> createState() => _AccountState();
+}
+
+class _AccountState extends ConsumerState<_Account> {
+  bool _busy = false;
+
+  AgentQuotas get _quotas =>
+      ref.read(agentQuotasProvider(widget.runtimeId).notifier);
+
+  Future<void> _run(Future<void> Function() change) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await change();
+    } on Object catch (error) {
+      if (mounted) showError(context, error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _useReset(CodexResetCredits credits) async {
+    final confirmed = await confirmAction(
+      context,
+      title: 'Use a Codex Reset?',
+      message: 'This spends one reset now and cannot be undone.',
+      action: 'Use Reset',
+    );
+    if (confirmed && mounted) {
+      await _run(() => _quotas.useCodexReset(credits.offerRevision));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final _Account(:snapshot, :account, :pinned) = widget;
+    final text = Theme.of(context).textTheme;
+    final muted = text.bodySmall?.copyWith(color: AleraTokens.foregroundMuted);
+    final name = quotaProviderLabels[snapshot.provider] ?? snapshot.provider;
+    final state = switch (snapshot.status) {
+      'error' => 'Error',
+      'unavailable' => 'Unavailable',
+      'stale' => 'Stale',
+      _ when snapshot.dataQuality == 'estimated' => 'Estimated',
+      _ => 'Live',
+    };
+    final readings = quotaReadings(snapshot);
+    final credits = snapshot.rateLimitResetCredits;
+    return Column(
+      crossAxisAlignment: .stretch,
+      spacing: AleraTokens.space6,
+      children: [
+        Row(
+          spacing: AleraTokens.space8,
+          children: [
+            QuotaIcon(snapshot.provider),
+            Expanded(
+              child: Text(
+                account == null ? name : '$name - ${context.tr(account)}',
+                overflow: .ellipsis,
+                style: text.titleSmall,
+              ),
+            ),
+            Tr(
+              state,
+              style: text.labelSmall?.copyWith(
+                color: switch (state) {
+                  'Live' => AleraTokens.success,
+                  'Error' || 'Unavailable' => AleraTokens.error,
+                  _ => AleraTokens.foregroundMuted,
+                },
+              ),
+            ),
+            IconAction(
+              tooltip: 'Refresh',
+              icon: LucideIcons.refreshCw,
+              size: AleraTokens.space24,
+              iconSize: AleraWebTokens.iconMd,
+              onPressed: _busy || widget.busy
+                  ? null
+                  : () =>
+                        unawaited(_run(() => _quotas.refreshAccount(snapshot))),
+            ),
+            if (pinned != null)
+              IconAction(
+                tooltip: pinned
+                    ? 'Remove From Status Bar'
+                    : 'Show in Status Bar',
+                icon: pinned ? LucideIcons.pin : LucideIcons.pinOff,
+                size: AleraTokens.space24,
+                iconSize: AleraWebTokens.iconMd,
+                onPressed: () => ref
+                    .read(workbenchLayoutControllerProvider.notifier)
+                    .pinQuota(quotaKey(snapshot), pinned: !pinned),
+              ),
+          ],
+        ),
+        if (snapshot.error case final error?) Tr(error, style: muted),
+        if (readings.isEmpty && snapshot.error == null)
+          Tr('No quota data', style: muted),
+        for (final reading in readings) _reading(reading, muted),
+        if (credits != null && credits.availableCount > 0)
+          Row(
+            children: [
+              Expanded(
+                child: Tr(
+                  'Resets available: {count}',
+                  values: {'count': credits.availableCount},
+                  style: muted,
+                ),
+              ),
+              TextButton(
+                onPressed: _busy || !credits.canConsume
+                    ? null
+                    : () => unawaited(_useReset(credits)),
+                child: const Tr('Use Reset'),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _reading(QuotaReading reading, TextStyle? muted) {
+    final color = quotaColor(quotaLevel(widget.snapshot, reading.remaining));
+    final reset = switch (reading.resetsAt) {
+      final at? => switch (timeUntil(at, DateTime.now())) {
+        final left? => context.tr('Resets in {time}', {'time': left}),
+        null => null,
+      },
+      null => reading.resetDescription,
+    };
+    return Column(
+      crossAxisAlignment: .stretch,
+      spacing: AleraTokens.space2,
+      children: [
+        Row(
+          spacing: AleraTokens.space8,
+          children: [
+            Expanded(child: Tr(reading.label, overflow: .ellipsis)),
+            Text(
+              context.tr('{value} left', {'value': reading.value}),
+              style: AleraTokens.monoStyle.copyWith(color: color),
+            ),
+          ],
+        ),
+        if (reading.remaining case final remaining?)
+          LinearProgressIndicator(
+            value: remaining / 100,
+            color: color,
+            backgroundColor: AleraTokens.border,
+            borderRadius: .circular(AleraTokens.space2),
+          ),
+        if (reset != null) Text(reset, style: muted),
+      ],
+    );
+  }
+}

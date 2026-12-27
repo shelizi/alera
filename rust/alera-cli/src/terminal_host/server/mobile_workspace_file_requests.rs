@@ -1413,6 +1413,20 @@ fn workspace_git_patch_in_repository(
 }
 
 const MAX_MOBILE_GIT_STATUS_ITEMS: usize = 200;
+// A phone accepts no more than the constant above. A client with room for a
+// longer list asks for it with `maxItems`.
+const MAX_REQUESTED_GIT_STATUS_ITEMS: u64 = 5000;
+
+fn mobile_git_status_limit(payload: &Value) -> HostResult<usize> {
+    match payload.get("maxItems") {
+        None => Ok(MAX_MOBILE_GIT_STATUS_ITEMS),
+        Some(value) => value
+            .as_u64()
+            .filter(|limit| (1..=MAX_REQUESTED_GIT_STATUS_ITEMS).contains(limit))
+            .and_then(|limit| usize::try_from(limit).ok())
+            .ok_or_else(|| HostError::format("Invalid Git status limit.")),
+    }
+}
 
 async fn read_mobile_workspace_git_status(
     runtime_store: &RuntimeStore,
@@ -1429,9 +1443,17 @@ async fn read_mobile_workspace_git_status(
     if preview_scope.is_some() && payload["listDeltaV1"] == true {
         return Err(HostError::format("Git status preview does not support list deltas."));
     }
+    let limit = mobile_git_status_limit(&payload)?;
+    let default_limit = limit == MAX_MOBILE_GIT_STATUS_ITEMS;
+    if !default_limit && (preview_scope.is_some() || payload["listDeltaV1"] == true) {
+        return Err(HostError::format("A Git status limit needs a complete read."));
+    }
     // Only explicit initial reads may join a group. Fresh requests (including
     // manual refresh and mutation review) bypass the admission window.
-    let batch_key = if preview_scope.is_none() && payload["initialStatusBatchV1"] == true {
+    let batch_key = if preview_scope.is_none()
+        && default_limit
+        && payload["initialStatusBatchV1"] == true
+    {
         Some(mobile_workspace_git_status_batch::Key::new(
             workspace.id.clone(), workspace.project_id.clone(),
             workspace.instance_id.clone(), workspace.path.clone(), known_roots.clone(),
@@ -1456,7 +1478,7 @@ async fn read_mobile_workspace_git_status(
                 return Ok((result, scope));
             }
         }
-        let scan_token = if preview_scope.is_none() {
+        let scan_token = if preview_scope.is_none() && default_limit {
             mobile_workspace_git_status_preview::begin_scan()
         } else {
             None
@@ -1464,7 +1486,7 @@ async fn read_mobile_workspace_git_status(
         let mut result = if preview_scope.is_some() {
             workspace_git_status_index_preview(&repo)?
         } else {
-            workspace_git_status_in_repository(&repo, false)?
+            workspace_git_status_with_limit(&repo, false, limit)?
         };
         result["detachedHead"]=json!(repo.head_detached().unwrap_or(false));
         result["checkoutSupported"]=json!(true);
@@ -1473,7 +1495,9 @@ async fn read_mobile_workspace_git_status(
             result["statusScope"] = json!("index");
             return Ok((result, scope));
         }
-        mobile_workspace_git_status_preview::remember(key, scan_token, &result);
+        if default_limit {
+            mobile_workspace_git_status_preview::remember(key, scan_token, &result);
+        }
         Ok((result, scope))
     }).await };
     let (mut result, scope) = if let Some(key) = batch_key {
@@ -1498,6 +1522,14 @@ fn workspace_git_status(root: &Path) -> HostResult<Value> {
 }
 
 fn workspace_git_status_in_repository(repo: &Repository, exclude_submodules: bool) -> HostResult<Value> {
+    workspace_git_status_with_limit(repo, exclude_submodules, MAX_MOBILE_GIT_STATUS_ITEMS)
+}
+
+fn workspace_git_status_with_limit(
+    repo: &Repository,
+    exclude_submodules: bool,
+    limit: usize,
+) -> HostResult<Value> {
     let mut options = StatusOptions::new();
     options
         .include_untracked(true)
@@ -1505,7 +1537,7 @@ fn workspace_git_status_in_repository(repo: &Repository, exclude_submodules: boo
         .exclude_submodules(exclude_submodules)
         .include_ignored(false)
         .include_unmodified(false);
-    collect_mobile_git_status(repo, &mut options)
+    collect_mobile_git_status(repo, &mut options, limit)
 }
 
 // A preview reads only HEAD versus index. It must never represent the
@@ -1518,10 +1550,14 @@ fn workspace_git_status_index_preview(repo: &Repository) -> HostResult<Value> {
         .recurse_untracked_dirs(false)
         .include_ignored(false)
         .include_unmodified(false);
-    collect_mobile_git_status(repo, &mut options)
+    collect_mobile_git_status(repo, &mut options, MAX_MOBILE_GIT_STATUS_ITEMS)
 }
 
-fn collect_mobile_git_status(repo: &Repository, options: &mut StatusOptions) -> HostResult<Value> {
+fn collect_mobile_git_status(
+    repo: &Repository,
+    options: &mut StatusOptions,
+    limit: usize,
+) -> HostResult<Value> {
     let statuses = repo
         .statuses(Some(options))
         .map_err(|error| HostError::state(format!("Git status failed: {error}")))?;
@@ -1565,12 +1601,12 @@ fn collect_mobile_git_status(repo: &Repository, options: &mut StatusOptions) -> 
             "unstaged": unstaged,
             "untracked": status.contains(Status::WT_NEW),
         }));
-        if items.len() > MAX_MOBILE_GIT_STATUS_ITEMS {
+        if items.len() > limit {
             break;
         }
     }
-    let truncated = items.len() > MAX_MOBILE_GIT_STATUS_ITEMS;
-    items.truncate(MAX_MOBILE_GIT_STATUS_ITEMS);
+    let truncated = items.len() > limit;
+    items.truncate(limit);
     Ok(json!({"items": items, "truncated": truncated}))
 }
 
@@ -3148,6 +3184,26 @@ mod tests {
         assert_eq!(full["items"], workspace_git_status(&root).unwrap()["items"]);
         assert!(full["items"].as_array().unwrap().iter().any(|row| row["relativePath"] == "new.txt" && row["untracked"] == true));
         assert!(super::read_mobile_workspace_git_status(&store, &json!({"workspaceId": "ws-098"})).await.is_err());
+        // A client with room for a longer list gets all of it. Others keep
+        // the default, also right after such a read.
+        for i in 0..230 {
+            std::fs::write(root.join(format!("many-{i:03}.txt")), "x").unwrap();
+        }
+        let long = super::read_mobile_workspace_git_status(&store, &json!({"workspaceId": "ws-000", "maxItems": 5000})).await.unwrap();
+        assert!(long["items"].as_array().unwrap().len() > 230);
+        assert_eq!(long["truncated"], false);
+        let short = super::read_mobile_workspace_git_status(&store, &json!({"workspaceId": "ws-000", "statusScope": "preview"})).await.unwrap();
+        assert!(short["items"].as_array().unwrap().len() <= 200);
+        let short = super::read_mobile_workspace_git_status(&store, &json!({"workspaceId": "ws-000"})).await.unwrap();
+        assert_eq!(short["items"].as_array().unwrap().len(), 200);
+        assert_eq!(short["truncated"], true);
+        for bad in [json!(0), json!(5001), json!("9")] {
+            assert!(super::read_mobile_workspace_git_status(&store, &json!({"workspaceId": "ws-000", "maxItems": bad})).await.is_err());
+        }
+        assert!(super::read_mobile_workspace_git_status(&store, &json!({"workspaceId": "ws-000", "maxItems": 300, "listDeltaV1": true})).await.is_err());
+        for i in 0..230 {
+            std::fs::remove_file(root.join(format!("many-{i:03}.txt"))).unwrap();
+        }
         // Run the real handlers, not just the root selection helper. A
         // removed workspace must not become readable through any new route.
         for workspace_id in ["ws-000", "ws-098"] {

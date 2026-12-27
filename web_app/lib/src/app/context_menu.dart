@@ -1,15 +1,34 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 /// One line of a context menu, or a divider when it has no label.
 class const MenuEntry({
   required final String label,
   required final IconData icon,
 
+  /// Drawn instead of [icon].
+  final Widget? glyph,
+
   /// Null shows the entry as unavailable.
   required final VoidCallback? onSelected,
 }) {
+  /// A setting that is on or off.
+  MenuEntry.checked({
+    required String label,
+    required bool checked,
+    required VoidCallback onSelected,
+  }) : this(
+         label: label,
+         icon: LucideIcons.check,
+         glyph: checked
+             ? null
+             : const SizedBox.square(dimension: AleraTokens.space16),
+         onSelected: onSelected,
+       );
+
   static const MenuEntry divider = MenuEntry(
     label: '',
     icon: Icons.remove,
@@ -46,14 +65,15 @@ Future<void> showContextMenu(
             child: Row(
               spacing: AleraTokens.space8,
               children: [
-                Icon(
-                  entry.icon,
-                  size: AleraTokens.space16,
-                  color: entry.onSelected == null
-                      ? AleraTokens.foregroundFaint
-                      : AleraTokens.foregroundMuted,
-                ),
-                Text(entry.label),
+                entry.glyph ??
+                    Icon(
+                      entry.icon,
+                      size: AleraTokens.space16,
+                      color: entry.onSelected == null
+                          ? AleraTokens.foregroundFaint
+                          : AleraTokens.foregroundMuted,
+                    ),
+                Tr(entry.label),
               ],
             ),
           ),

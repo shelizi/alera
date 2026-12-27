@@ -51,6 +51,10 @@ class const WorkbenchDocument({
 
   /// Where to start reading the text. Not part of which document this is.
   final int? line,
+
+  /// Whether its tab stays when another file is opened. Not part of which
+  /// document this is either.
+  final bool kept = false,
 }) {
   factory fromJson(Map<String, Object?> json) => WorkbenchDocument(
     path: json['path']! as String,
@@ -60,6 +64,7 @@ class const WorkbenchDocument({
     },
     commit: json['commit'] as String?,
     baseCommit: json['baseCommit'] as String?,
+    kept: json['kept'] == true,
   );
 
   Map<String, Object?> toJson() => {
@@ -67,6 +72,7 @@ class const WorkbenchDocument({
     'area': ?area?.name,
     'commit': ?commit,
     'baseCommit': ?baseCommit,
+    if (kept) 'kept': true,
   };
 
   bool get isFile => area == null && commit == null;

@@ -188,7 +188,7 @@ final class WebAccountControllerProvider
 }
 
 String _$webAccountControllerHash() =>
-    r'eae92c0382fa83bc55c226faa46b572ce3a336f0';
+    r'3f10015c27cb51a1b0880893b956c6178cce58e1';
 
 abstract class _$WebAccountController extends $Notifier<WebAccountSession?> {
   WebAccountSession? build();

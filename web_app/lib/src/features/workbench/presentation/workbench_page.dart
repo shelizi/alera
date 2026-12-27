@@ -1,22 +1,26 @@
 import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
-import 'package:alera_web/src/features/management/presentation/bots_page.dart';
-import 'package:alera_web/src/features/management/presentation/group_chat_page.dart';
+import 'package:alera_web/src/features/automations/presentation/automations_page.dart';
+import 'package:alera_web/src/features/management/application/open_chats.dart';
+import 'package:alera_web/src/features/management/presentation/chat_tabs.dart';
+import 'package:alera_web/src/features/workbench/application/agent_alerts.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/application/link_opener.dart';
+import 'package:alera_web/src/features/workbench/application/sidebar_session.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_panes.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
-import 'package:alera_web/src/features/workbench/domain/pane_layout.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_command.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/presentation/agents_page.dart';
+import 'package:alera_web/src/features/workbench/presentation/collapsed_projects.dart';
 import 'package:alera_web/src/features/workbench/presentation/command_palette.dart';
 import 'package:alera_web/src/features/workbench/presentation/host_menu.dart';
 import 'package:alera_web/src/features/workbench/presentation/host_settings_dialog.dart';
@@ -52,9 +56,6 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
   late CloudRuntimeProfile _host = widget.initialHost;
   final _scaffold = GlobalKey<ScaffoldState>();
 
-  /// The chat the group chat asked for, until Bots are chosen by hand.
-  String? _botChat;
-
   // A new client means a new connection, so every terminal re-attaches.
   (MobileRuntimeClient, String)? _areaOf;
   var _area = GlobalKey<TerminalAreaState>();
@@ -71,10 +72,8 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     return workspace == null || workspace.isArchived ? null : workspace;
   }
 
-  void _showView(WorkbenchView view) {
-    if (view != .bots) _botChat = null;
-    ref.read(currentWorkbenchViewProvider.notifier).show(view);
-  }
+  void _showView(WorkbenchView view) =>
+      ref.read(currentWorkbenchViewProvider.notifier).show(view);
 
   void _toggleSidebar() => _fixedSidebar
       ? _layout.toggleSidebar()
@@ -113,12 +112,15 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
   void _openDocument(String workspaceId, WorkbenchDocument document) {
     _showView(.workspace);
     final panes = workbenchPanesProvider(_host.id, workspaceId);
-    final item = WorkbenchItem.document(document);
-    if (ref.read(panes).showing(item) != null) {
-      ref.read(panes.notifier).open(item);
+    final place = ref.read(workbenchPlaceControllerProvider);
+    if (place?.documents.contains(document) ?? false) {
+      ref.read(panes.notifier).open(.document(document));
       return;
     }
-    final current = ref.read(workbenchPlaceControllerProvider)?.document;
+    final layout = ref.read(panes);
+    final current = place?.documents
+        .where((open) => open == place.document)
+        .firstOrNull;
     ref
         .read(workbenchPlaceControllerProvider.notifier)
         .openDocument(
@@ -126,7 +128,8 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
           document,
           keepCurrent:
               current != null &&
-              (ref.read(panes).showing(.document(current)) != null ||
+              (current.kept ||
+                  layout.paneOf(.document(current)) != layout.focused ||
                   current.isFile &&
                       ref.read(documentDraftsProvider).containsKey((
                         runtimeId: _host.id,
@@ -169,8 +172,10 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
       .toggleSidebar: _toggleSidebar,
       .openWorkspaceView: () => _showView(.workspace),
       .openAgents: () => _showView(.agents),
-      .openGroupChat: () => _showView(.groupChat),
-      .openBots: () => _showView(.bots),
+      .openGroupChat: () =>
+          ref.read(openChatsProvider(_host.id).notifier).open(OpenChats.roomId),
+      .openHosts: _showHosts,
+      .openAutomations: () => _showView(.automations),
       .openSettings: _showSettings,
       if (projects != null && projects.canAdd)
         .addProject: () => unawaited(projects.add()),
@@ -188,15 +193,21 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
           (WorkbenchPanel.explorer, WorkbenchCommand.showExplorer),
           (WorkbenchPanel.search, WorkbenchCommand.findInFiles),
           (WorkbenchPanel.sourceControl, WorkbenchCommand.showSourceControl),
-          (WorkbenchPanel.history, WorkbenchCommand.showHistory),
           (WorkbenchPanel.pullRequests, WorkbenchCommand.showPullRequests),
         ])
           if (availablePanels(workspaces?.client).contains(panel))
             command: () => _showPanel(panel),
+        if (workspaces!.client.supportsWorkspaceGitHistory)
+          .showHistory: () {
+            _layout.showCommits(open: true);
+            _showPanel(.sourceControl);
+          },
       },
       if (onTabs) ...?_area.currentState?.commands(),
     };
   }
+
+  void _showHosts() => Navigator.of(context).pop();
 
   void _showSettings() => unawaited(
     showDialog<void>(
@@ -230,7 +241,9 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
               if (commands[command] case final run?
                   when command != WorkbenchCommand.commandPalette)
                 .new(
-                  title: command.label,
+                  title: context.tr(command.label),
+                  // A command keeps its English name in every language.
+                  keywords: command.label,
                   icon: LucideIcons.chevronRight,
                   shortcut: command.shortcut(defaultTargetPlatform),
                   onSelected: run,
@@ -267,6 +280,13 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     if (workspace != null) {
       ref.watch(workspaceFileWatchProvider(_host.id, workspace.id));
     }
+    // Kept here because the sidebar may be hidden while workspaces change.
+    ref.listen(workspaceNavigationProvider(_host.id), (_, _) {});
+    ref.listen(agentAlertsProvider(_host.id), (_, clicked) {
+      if (clicked != null) {
+        _openWorkspace(clicked.workspaceId, tabId: clicked.tabId);
+      }
+    });
     final openLink = ref.watch(linkOpenerProvider);
     final fixedSidebar = _fixedSidebar;
     final fixedPanel = _fixedPanel;
@@ -275,7 +295,12 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
       runtimeId: _host.id,
       selectedId: workspace?.id,
       selectedTabId: place?.showDocument ?? false ? null : place?.tabId,
-      header: HostMenu(host: _host, onSelected: _openHost),
+      header: HostMenu(
+        host: _host,
+        onSelected: _openHost,
+        onManage: _showHosts,
+      ),
+      onChatOpened: () => _scaffold.currentState?.closeDrawer(),
       onOpenLink: openLink,
       onSelected: (selected, {tabId}) {
         _openWorkspace(selected, tabId: tabId);
@@ -319,7 +344,9 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
                       onToggleSidebar: _toggleSidebar,
                       onCommandPalette: _showPalette,
                       onSettings: _showSettings,
-                      onHosts: () => Navigator.of(context).pop(),
+                      projects: fixedSidebar && !layout.sidebarCollapsed
+                          ? null
+                          : _collapsedProjects(workspace),
                     ),
                     if (fixedSidebar && !layout.sidebarCollapsed) ...[
                       SizedBox(width: widths.sidebar, child: sidebar),
@@ -330,7 +357,19 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
                       ),
                     ],
                     Expanded(
-                      child: _center(connection, catalog, workspace, view),
+                      child: Column(
+                        children: [
+                          ChatTabStrip(runtimeId: _host.id),
+                          Expanded(
+                            child: _center(
+                              connection,
+                              catalog,
+                              workspace,
+                              view,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                     if (fixedPanel && workspace != null && view == .workspace)
                       if (layout.panelCollapsed)
@@ -372,8 +411,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
                 runtimeId: _host.id,
                 hostName: _host.name,
                 workspace: workspace,
-                onSourceControl: () => _showPanel(.sourceControl),
-                onAgents: () => _showView(.agents),
+                onOpenWorkspace: _openWorkspace,
               ),
             ],
           ),
@@ -381,6 +419,24 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
       ),
     );
   }
+
+  Widget _collapsedProjects(WorkspaceSummary? workspace) => CollapsedProjects(
+    runtimeId: _host.id,
+    activeProjectId: workspace?.projectId,
+    onExpand: _toggleSidebar,
+    onAdd:
+        ref
+                .watch(hostConnectionProvider(_host.id))
+                .value
+                ?.supportsProjectManagement ??
+            false
+        ? () {
+            if (_workspaceCommands case final workspaces?) {
+              unawaited(ProjectCommands(workspaces).add());
+            }
+          }
+        : null,
+  );
 
   Widget _center(
     AsyncValue<MobileRuntimeClient> connection,
@@ -391,10 +447,10 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     if (connection.error case final error? when !connection.isLoading) {
       return AleraEmptyState(
         icon: LucideIcons.unplug,
-        message: errorText(error),
+        message: context.tr(errorText(error)),
         action: FilledButton(
           onPressed: () => ref.invalidate(hostConnectionProvider(_host.id)),
-          child: const Text('Reconnect'),
+          child: const Tr('Reconnect'),
         ),
       );
     }
@@ -415,22 +471,10 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
         ),
         if (view == .agents)
           AgentsPage(runtimeId: _host.id, onOpen: _openWorkspace),
-        if (view == .groupChat)
-          GroupChatPage(
-            key: ValueKey(_host.id),
-            runtimeId: _host.id,
-            onOpenTerminal: _openWorkspace,
-            onOpenChat: (chat) {
-              _botChat = chat;
-              _showView(.bots);
-            },
-          ),
-        if (view == .bots)
-          BotsPage(
-            key: ValueKey(_host.id),
-            runtimeId: _host.id,
-            chatId: _botChat,
-          ),
+        if (view == .chats)
+          OpenChatPage(runtimeId: _host.id, onOpenTerminal: _openWorkspace),
+        if (view == .automations)
+          AutomationsPage(key: ValueKey(_host.id), runtimeId: _host.id),
       ],
     );
   }
@@ -445,9 +489,9 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
       return ref.read(workbenchPlaceControllerProvider)?.workspaceId != null &&
               catalog.isLoading
           ? const Center(child: CircularProgressIndicator())
-          : const AleraEmptyState(
+          : AleraEmptyState(
               icon: LucideIcons.squareTerminal,
-              message: 'Select a workspace to open its terminals.',
+              message: context.tr('Select a workspace to open its terminals.'),
             );
     }
     if (_areaOf != (client, workspace.id)) {
@@ -460,6 +504,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
       runtimeId: _host.id,
       workspaceId: workspace.id,
       onScreen: view == .workspace,
+      onOpenDocument: (document) => _openDocument(workspace.id, document),
     );
   }
 }

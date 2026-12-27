@@ -57,6 +57,25 @@ class const WorkspaceGitActions({
     await client.reviewWorkspaceGitIgnore(workspaceId, path),
   );
 
+  /// Discards one file after the other, as each is reviewed by the Host.
+  Future<void> discardAll(List<String> paths) => Future.forEach(paths, discard);
+
+  Future<MobileGitSyncState> _syncState() =>
+      client.loadWorkspaceGitSyncState(workspaceId);
+
+  /// Pushes what was just committed.
+  Future<void> push() async => sync(await _syncState(), .push);
+
+  /// Pulls and then pushes, as far as there is something to.
+  Future<void> syncBoth() async {
+    var state = await _syncState();
+    if ((state.behind ?? 0) > 0) {
+      await sync(state, .pull);
+      state = await _syncState();
+    }
+    if ((state.ahead ?? 0) > 0) await sync(state, .push);
+  }
+
   Future<void> sync(
     MobileGitSyncState observed,
     MobileGitSyncAction action,

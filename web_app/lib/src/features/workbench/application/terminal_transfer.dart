@@ -1,3 +1,4 @@
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -42,9 +43,13 @@ Future<String> uploadForPrompt(
 ) async {
   // Checked first, so that one bad file does not leave half of them uploaded.
   for (final file in files) {
-    if (file.size == 0) throw StateError('${file.name} is empty.');
+    if (file.size == 0) {
+      throw LocalizedError('{name} is empty.', {'name': file.name});
+    }
     if (file.size > maxPromptFileBytes) {
-      throw StateError('${file.name} is larger than 32 MiB.');
+      throw LocalizedError('{name} is larger than 32 MiB.', {
+        'name': file.name,
+      });
     }
   }
   final paths = <String>[];

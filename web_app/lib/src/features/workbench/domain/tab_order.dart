@@ -28,12 +28,23 @@ List<T> arrangeTabs<T>(
   return [for (final rank in ranked) rank.tab];
 }
 
-/// [keys] with [moved] taken to the place of [target].
-List<String> moveTab(List<String> keys, String moved, String target) {
-  final from = keys.indexOf(moved);
-  final to = keys.indexOf(target);
-  if (from < 0 || to < 0 || from == to) return keys;
-  return [...keys]
-    ..removeAt(from)
-    ..insert(to, moved);
+/// [keys] with [moved] taken to the [gap] between the tabs of [group], where 0
+/// is before the first of them.
+List<String> moveTab(
+  List<String> keys,
+  String moved, {
+  required List<String> group,
+  required int gap,
+}) {
+  final behind = group.skip(gap).where((key) => key != moved).firstOrNull;
+  final before = group.where((key) => key != moved).lastOrNull;
+  final rest = [...keys]..remove(moved);
+  return rest..insert(
+    behind != null
+        ? rest.indexOf(behind)
+        : before != null
+        ? rest.indexOf(before) + 1
+        : rest.length,
+    moved,
+  );
 }
