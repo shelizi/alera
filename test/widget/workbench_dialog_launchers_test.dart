@@ -219,7 +219,6 @@ void main() {
 
         await tester.tap(find.text('Open'));
         await tester.pumpAndSettle();
-        await openManualWorkspaceDialog(tester);
 
         expect(find.text('No Git projects yet'), findsOneWidget);
         expect(
@@ -247,9 +246,6 @@ void main() {
         );
 
         await tester.tap(find.text('Open'));
-        await tester.pumpAndSettle();
-        await openManualWorkspaceDialog(tester);
-        await tester.tap(find.text('Continue'));
         await tester.pumpAndSettle();
         await tester.enterText(
           find.widgetWithText(TextField, 'New Branch Name *'),
@@ -293,9 +289,6 @@ void main() {
 
         await tester.tap(find.text('Open'));
         await tester.pumpAndSettle();
-        await openManualWorkspaceDialog(tester);
-        await tester.tap(find.text('Continue'));
-        await tester.pumpAndSettle();
         await tester.enterText(
           find.widgetWithText(TextField, 'New Branch Name *'),
           'feature/external-auto-open',
@@ -311,7 +304,7 @@ void main() {
       },
     );
     testWidgets(
-      'showCreateWorkspaceFlow toasts and resets when Create Another is on',
+      'showCreateWorkspaceFlow closes after creating and opens empty the next time',
       (tester) async {
         final project = buildProject('project-1', 'Alera');
         final controller = DialogLaunchersTestController(
@@ -326,20 +319,19 @@ void main() {
 
         await tester.tap(find.text('Open'));
         await tester.pumpAndSettle();
-        await openManualWorkspaceDialog(tester);
-        await tester.tap(find.text('Continue'));
-        await tester.pumpAndSettle();
         await tester.enterText(
           find.widgetWithText(TextField, 'New Branch Name *'),
           'feature/one',
         );
-        await tester.tap(find.text('Create Another'));
-        await tester.pump();
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Create Workspace'));
         await tester.pumpAndSettle();
 
         expect(find.text('Workspace created'), findsOneWidget);
-        expect(find.text('New Workspace - Settings'), findsOneWidget);
+        expect(find.text('Create Workspace'), findsNothing);
+
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
         expect(
           tester
               .widget<TextField>(
@@ -380,9 +372,6 @@ void main() {
 
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
-      await openManualWorkspaceDialog(tester);
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextField, 'New Branch Name *'),
         'feature/setup-warning',
@@ -419,9 +408,6 @@ void main() {
 
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
-      await openManualWorkspaceDialog(tester);
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextField, 'New Branch Name *'),
         'feature/orphan',
@@ -456,9 +442,6 @@ void main() {
 
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
-      await openManualWorkspaceDialog(tester);
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextField, 'New Branch Name *'),
         'feature/error',
@@ -470,11 +453,4 @@ void main() {
       expect(find.text('Exception: Workspace failed'), findsOneWidget);
     });
   });
-}
-
-Future<void> openManualWorkspaceDialog(WidgetTester tester) async {
-  await tester.tap(find.text('Manual'));
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('Continue Manually'));
-  await tester.pumpAndSettle();
 }

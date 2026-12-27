@@ -230,7 +230,9 @@ void main() {
   ) async {
     final fontLoader = FontLoader('Inter')
       ..addFont(rootBundle.load('assets/fonts/Inter-Variable.ttf'));
-    await fontLoader.load();
+    // Real time lets the engine's font change notice arrive before the widgets
+    // exist; later it would leave a frame scheduled after the test.
+    await tester.runAsync(fontLoader.load);
 
     await tester.pumpWidget(
       ProviderScope(

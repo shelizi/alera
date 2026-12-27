@@ -539,6 +539,7 @@ void main() {
       await tester.tap(find.text('展開摘要'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('收合摘要'));
+      await tester.pumpAndSettle();
       expect(fullSummary, findsOneWidget);
       await tester.tap(find.text('收合摘要'));
       await tester.pumpAndSettle();

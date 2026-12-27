@@ -8,6 +8,7 @@ import 'package:alera/src/features/workbench/application/workbench_providers.dar
 import 'package:alera/src/features/workbench/domain/workbench_view_prefs.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_source_control_scope.dart';
+import 'package:alera/src/features/workbench/infra/workspace_explorer_expansion_store.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_path_drop.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_explorer.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_diff_panel.dart';
@@ -32,6 +33,7 @@ void main() {
       ProviderScope(
         overrides: [
           workspaceFileServiceProvider.overrideWithValue(service),
+          workspaceExplorerExpansionStoreProvider.overrideWithValue(null),
           gitBackendProvider.overrideWithValue(FakeGitBackend()),
         ],
         child: MaterialApp(
