@@ -107,6 +107,9 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         ),
         "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
         "rooms" => (&[], false, false),
+        "closeRoomWorker" => (&["assignmentId", "confirmed"], false, false),
+        "reopenRoomWorker" => (&["assignmentId"], false, false),
+        "roomBoard" => (&["projectId"], false, false),
         "roomRelations" => (&["messageId"], false, false),
         "roomMessages" => (
             &["projectId", "workspaceId", "beforeSequence", "limit"],
@@ -261,7 +264,7 @@ fn route_request(method: &str) -> (String, u64) {
         "markAgentActivityUnread" => ("agentActivity.markUnread".to_owned(), default_ms),
         "clearAgentActivity" => ("agentActivity.clear".to_owned(), default_ms),
         "actionDecision" => (format!("managementAgent.{method}"), 180_000),
-        "startRoomWorker" => (format!("managementAgent.{method}"), 60_000),
+        "startRoomWorker" | "reopenRoomWorker" => (format!("managementAgent.{method}"), 60_000),
         _ => (format!("managementAgent.{method}"), 15_000),
     }
 }

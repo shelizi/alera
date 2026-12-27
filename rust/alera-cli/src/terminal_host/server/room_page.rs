@@ -8,6 +8,13 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
 const MAX_QUOTE: usize = 200;
+const MAX_BOARD: i64 = 100;
+/// Of a report on the board and of a pinned message.
+pub(super) const MAX_START: usize = 300;
+
+pub(super) fn start_of(text: &str, limit: usize) -> String {
+    text.chars().take(limit).collect()
+}
 
 impl ServerActor {
     /// The start of the message each one answers, which may be on another page.
@@ -47,7 +54,7 @@ impl ServerActor {
                     .and_then(|work| silent.get(work))
                     .map_or(&quoted.text, |work| &work.title);
                 value["quote"] = json!({"authorName":quoted.author_name,
-                    "text":text.chars().take(MAX_QUOTE).collect::<String>()});
+                    "text":start_of(text, MAX_QUOTE)});
             }
             if let Some(question) = questions.get(&message.id) {
                 value["question"] = json!(question);
@@ -98,6 +105,19 @@ impl ServerActor {
         Ok(found.iter().map(show).collect())
     }
 
+    /// Everything the board shows, with the start of each report.
+    pub(super) async fn room_board(&self, project: Option<&str>) -> HostResult<Value> {
+        let store = &self.runtime_store;
+        let found = store.latest_bot_assignments(project, MAX_BOARD).await;
+        let found = found.map_err(stored)?;
+        let mut shown = self.show_assignments(&found).await?;
+        for (value, item) in shown.iter_mut().zip(&found) {
+            let report = item.report.as_deref();
+            value["report"] = json!(report.map(|text| start_of(text, MAX_START)));
+        }
+        Ok(json!({"assignments":shown}))
+    }
+
     /// `closed` is its tab when it was closed from the group chat.
     pub(super) fn show_assignment(
         &self,
@@ -110,7 +130,9 @@ impl ServerActor {
             "workspaceName":item.workspace_name,"profileName":item.profile_name,
             "agentType":item.agent_type,"tabId":item.tab_id,"sessionId":item.session_id,
             "canBeTold":self.can_reach(item),
-            "canClose":self.can_close(item),"canReopen":self.can_reopen(closed),"activity":self.worker_activity(item)})
+            "canClose":self.can_close(item),"canReopen":self.can_reopen(closed),
+            "updatedAt":item.updated_at,"reportedAt":item.reported_at,"endedAt":item.ended_at,
+            "lastError":item.last_error,"approval":null,"activity":self.worker_activity(item)})
     }
 
     /// What the Agent does right now, as its own status says. An Agent without

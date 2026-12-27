@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 
 const MAX_PAGE: i64 = 60;
 /// What an app may offer. An older Host sends none of it.
-const FEATURES: &[&str] = &["close", "reopen"];
+const FEATURES: &[&str] = &["close", "reopen", "board"];
 /// Decided at the computer only, so a phone is not told about it.
 pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
@@ -39,6 +39,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.setRoomLeadOption"
             | "managementAgent.closeRoomWorker"
             | "managementAgent.reopenRoomWorker"
+            | "managementAgent.roomBoard"
     )
 }
 
@@ -73,6 +74,11 @@ struct Post {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct OfMessage {
     message_id: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Board {
+    project_id: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -296,6 +302,11 @@ impl ServerActor {
             }
             "managementAgent.closeRoomWorker" => self.close_confirmed(parse(payload)?).await,
             "managementAgent.reopenRoomWorker" => self.reopen_worker(parse(payload)?).await,
+            "managementAgent.roomBoard" => {
+                let request: Board = parse(payload)?;
+                self.room_board(request.project_id.as_deref().and_then(named))
+                    .await
+            }
             _ => Err(HostError::format("Unknown room request.")),
         }
     }

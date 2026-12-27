@@ -573,6 +573,22 @@ impl RuntimeStore {
             .collect()
     }
 
+    /// The newest changes first, of a project or of everything.
+    pub async fn latest_bot_assignments(
+        &self,
+        project: Option<&str>,
+        limit: i64,
+    ) -> Result<Vec<BotAssignment>> {
+        sqlx::query("SELECT * FROM botAssignments WHERE ?1 IS NULL OR projectId=?1 ORDER BY updatedAt DESC,rowid DESC LIMIT ?2")
+            .bind(project)
+            .bind(limit)
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(assignment)
+            .collect()
+    }
+
     /// Whether any worker is under way. An uncertain one may never end.
     pub async fn has_bot_work_under_way(&self) -> Result<bool> {
         Ok(sqlx::query_scalar::<_, i64>(

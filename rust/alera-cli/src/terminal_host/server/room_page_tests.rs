@@ -1,6 +1,10 @@
+use super::bot_worker_tracking_tests::working;
 use super::room_delivery_tests::{call, post, room};
-use alera_core::runtime::{Project, ProjectKind};
-use serde_json::json;
+use alera_core::runtime::{
+    BotAssignmentEvent, NewBotAssignment, NewRoomMessage, Project, ProjectKind, USER_ASSIGNMENTS,
+};
+use chrono::Utc;
+use serde_json::{json, Value};
 
 #[tokio::test]
 async fn a_message_shows_what_it_answers_on_this_page_and_on_another() {
@@ -59,4 +63,66 @@ async fn asking_for_the_rooms_is_fast() {
     }
     times.sort();
     println!("rooms: median {:?}, most {:?}", times[25], times[49]);
+}
+
+#[tokio::test]
+async fn the_board_shows_all_work_with_the_newest_change_first() {
+    let mut fixture = working("codex").await;
+    let store = fixture.actor.runtime_store.clone();
+    let old = store.bot_assignment("assignment").await.unwrap().unwrap();
+    let mut second = NewBotAssignment {
+        id: "second".into(),
+        bot_id: old.bot_id.clone(),
+        chat_id: old.chat_id.clone(),
+        title: Some("Docs".into()),
+        task: "Write docs".into(),
+        project_id: old.project_id.clone(),
+        workspace_id: old.workspace_id.clone(),
+        workspace_instance_id: old.workspace_instance_id.clone(),
+        workspace_name: old.workspace_name.clone(),
+        profile_id: old.profile_id.clone(),
+        profile_name: old.profile_name.clone(),
+        agent_type: old.agent_type.clone(),
+    };
+    second.bot_id = USER_ASSIGNMENTS.into();
+    let later = Utc::now() + chrono::Duration::seconds(5);
+    let asked = NewRoomMessage {
+        id: uuid::Uuid::new_v4().to_string(),
+        project_id: Some(old.project_id),
+        workspace_id: None,
+        text: "Write docs".into(),
+        reply_to: None,
+        target: None,
+    };
+    store
+        .create_user_assignment(second, asked, later)
+        .await
+        .unwrap();
+    let ids = |board: &Value| -> Vec<String> {
+        let items = board["assignments"].as_array().unwrap().iter();
+        items.map(|item| item["id"].as_str().unwrap().to_owned()).collect()
+    };
+    let board = call(&mut fixture, "roomBoard", json!({})).await.unwrap();
+    assert_eq!(ids(&board), ["second", "assignment"]);
+    assert_eq!(board["assignments"][0]["report"], Value::Null);
+
+    let reported = BotAssignmentEvent::Reported {
+        report: Some("x".repeat(400)),
+    };
+    let later = later + chrono::Duration::seconds(5);
+    store
+        .advance_bot_assignment("assignment", reported, later)
+        .await
+        .unwrap();
+    let project = json!({"projectId":"project"});
+    let board = call(&mut fixture, "roomBoard", project).await.unwrap();
+    assert_eq!(ids(&board), ["assignment", "second"]);
+    let first = &board["assignments"][0];
+    assert_eq!(first["report"].as_str().unwrap().len(), 300);
+    assert_eq!(first["state"], "reported");
+    assert!(first["reportedAt"].is_string() && first["updatedAt"].is_string());
+    assert!(first["approval"].is_null() && first["endedAt"].is_null());
+    let other = json!({"projectId":"other"});
+    let board = call(&mut fixture, "roomBoard", other).await.unwrap();
+    assert!(ids(&board).is_empty());
 }
