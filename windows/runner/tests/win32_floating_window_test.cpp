@@ -25,6 +25,18 @@ BOOL WINAPI FakeUnregister(HWND, int) {
   return TRUE;
 }
 
+int g_hooks = 0;
+
+HHOOK WINAPI FakeHook(int, HOOKPROC, HINSTANCE, DWORD) {
+  ++g_hooks;
+  return reinterpret_cast<HHOOK>(static_cast<INT_PTR>(1));
+}
+
+BOOL WINAPI FakeUnhook(HHOOK) {
+  --g_hooks;
+  return TRUE;
+}
+
 bool g_passed = true;
 void Expect(bool condition, const char* description) {
   std::cout << (condition ? "PASS: " : "FAIL: ") << description << '\n';
@@ -45,7 +57,8 @@ HDROP DropOf(const std::wstring& names, POINT point) {
 
 void TestShortcut(HWND window) {
   {
-    Win32SystemShortcut shortcut(FakeRegister, FakeUnregister);
+    Win32SystemShortcut shortcut(FakeRegister, FakeUnregister, FakeHook,
+                                 FakeUnhook);
     Expect(!shortcut.IsPress(WM_HOTKEY, 0x4D41), "nothing held, no press");
     Expect(shortcut.Hold(window, MOD_CONTROL | MOD_ALT, 'M'), "is held");
     Expect(g_key == 'M' &&
@@ -58,11 +71,47 @@ void TestShortcut(HWND window) {
     g_refuses = true;
     Expect(!shortcut.Hold(window, MOD_ALT, 'M') && g_held == 0,
            "a refused one is not held");
-    Expect(!shortcut.IsPress(WM_HOTKEY, 0x4D41), "refused, no press");
+    Expect(g_hooks == 0, "leaves the keyboard alone in other programs");
+    shortcut.SetInFront(true);
+    shortcut.SetInFront(true);
+    Expect(g_hooks == 1, "takes a refused one back while Alera is in front");
+    Expect(shortcut.IsPress(WM_HOTKEY, 0x4D41), "reports that press too");
+    shortcut.SetInFront(false);
+    Expect(g_hooks == 0, "until another program is in front");
+    shortcut.SetInFront(true);
+    g_refuses = false;
+    shortcut.Hold(window, MOD_ALT, 'M');
+    shortcut.SetInFront(true);
+    Expect(g_hooks == 0, "a held one needs no hook");
+    g_refuses = true;
+    shortcut.Hold(window, MOD_ALT, 'M');
+    shortcut.SetInFront(true);
+    shortcut.Release();
+    shortcut.SetInFront(true);
+    Expect(g_hooks == 0, "a cleared one needs no hook");
     g_refuses = false;
     shortcut.Hold(window, MOD_ALT, 'M');
   }
   Expect(g_held == 0, "is given back at the end");
+}
+
+void TestPress() {
+  using Key = ShortcutPress::Key;
+  constexpr UINT kKeys = MOD_CONTROL | MOD_ALT;
+  ShortcutPress press;
+  press.Expect(kKeys | MOD_NOREPEAT, 'M');
+  Expect(press.Read('M', true, 0) == Key::kOther, "M is only a letter");
+  Expect(press.Read('M', true, kKeys | MOD_SHIFT) == Key::kOther,
+         "more modifiers are another shortcut");
+  Expect(press.Read('N', true, kKeys) == Key::kOther, "so is another key");
+  Expect(press.Read('M', false, kKeys) == Key::kOther,
+         "a release alone is passed on");
+  Expect(press.Read('M', true, kKeys) == Key::kPressed, "is a press");
+  Expect(press.Read('M', true, kKeys) == Key::kSwallowed &&
+             press.Read('M', true, 0) == Key::kSwallowed,
+         "once, however long it is held down");
+  Expect(press.Read('M', false, 0) == Key::kSwallowed, "with its release");
+  Expect(press.Read('M', true, kKeys) == Key::kPressed, "and again");
 }
 
 void TestOnTop(HWND window, HWND view) {
@@ -105,6 +154,7 @@ int main() {
   const HWND view = ::CreateWindowExW(0, L"STATIC", L"", WS_CHILD, 0, 0, 200,
                                       200, window, nullptr, nullptr, nullptr);
   TestShortcut(window);
+  TestPress();
   TestOnTop(window, view);
   TestFiles(view);
   ::DestroyWindow(window);

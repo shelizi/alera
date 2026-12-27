@@ -16,7 +16,8 @@ enum ManagementAnywhereState {
   off,
   working,
 
-  /// Another program has the shortcut, maybe the other Alera app.
+  /// Another program has the shortcut, maybe the other Alera app. It still
+  /// works while a window of Alera is in front.
   taken,
 
   /// Windows has no such shortcut.

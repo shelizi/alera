@@ -281,9 +281,9 @@ void main() {
     await tester.tap(find.byType(TextField).last);
     await tester.pump();
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await settle(tester);
     expect(window.window, isNull);
@@ -384,9 +384,11 @@ void main() {
       ),
     );
     await settle(tester);
-    final taken = find.text('Used by another program or the other Alera app.');
+    final taken = find.text(
+      'Used by another program or the other Alera app. It still works in Alera.',
+    );
     expect(taken, findsOneWidget);
-    expect(find.text('Ctrl+Alt+M'), findsOneWidget);
+    expect(find.text('Ctrl+Alt+M'), findsNWidgets(2));
 
     port.taken = false;
     tester.binding
@@ -394,7 +396,7 @@ void main() {
       ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await settle(tester);
     expect(taken, findsNothing);
-    expect(find.text('Ctrl+Alt+M'), findsOneWidget);
+    expect(find.text('Ctrl+Alt+M'), findsNWidgets(2));
 
     await settings
         .read(settingsControllerProvider.notifier)

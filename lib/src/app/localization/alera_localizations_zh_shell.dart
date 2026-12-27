@@ -477,7 +477,8 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'Toggle Floating Management Agent': '開關浮動的管理代理',
   'Open or close the management agent in its own window from any program.':
       '在任何程式中開關獨立視窗裡的管理代理。',
-  'Used by another program or the other Alera app.': '已被其他程式或另一個 Alera 使用。',
+  'Used by another program or the other Alera app. It still works in Alera.':
+      '已被其他程式或另一個 Alera 使用，在 Alera 裡仍可使用。',
   'Windows cannot use this shortcut.': 'Windows 無法使用這組快速鍵。',
   'Toggle Sidebar': '切換側邊欄',
   'Go Back': '返回',
