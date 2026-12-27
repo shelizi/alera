@@ -5,6 +5,7 @@ use super::room_requests::{can_be_told, stored};
 use super::ServerActor;
 use crate::terminal_host::host_error::HostResult;
 use alera_core::runtime::{BotAssignment, RoomMessage, RoomTargetKind, WorkspaceTabRecord};
+use chrono::Utc;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -78,6 +79,8 @@ impl ServerActor {
             false => store.attachment_reference_key().await.map_err(stored)?,
         };
         let changes = store.room_changes(&ids).await.map_err(stored)?;
+        let recalls = store.room_recalls(&ids).await.map_err(stored)?;
+        let holds = store.room_holds(Utc::now()).await.map_err(stored)?;
         let with = |message: &RoomMessage| {
             let mut value = json!(message);
             let answered = message.reply_to.as_deref();
@@ -98,6 +101,12 @@ impl ServerActor {
             }
             if let Some(changes) = changes.get(&message.id) {
                 value["changes"] = json!(changes);
+            }
+            if let Some(recall) = recalls.get(&message.id) {
+                value["recall"] = json!(recall);
+            }
+            if let Some(until) = holds.get(&message.id) {
+                value["heldUntil"] = json!(until);
             }
             if let Some(question) = questions.get(&message.id) {
                 value["question"] = json!(question);

@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 pub(super) const MAX_PAGE: i64 = 60;
 /// What an app may offer. An older Host sends none of it.
-const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins"];
+const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall"];
 /// Decided at the computer only, so a phone is not told about it.
 pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
@@ -46,6 +46,8 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.searchRoomMessages"
             | "managementAgent.pinRoomMessage"
             | "managementAgent.stopRoomAnswer"
+            | "managementAgent.setRoomUndo"
+            | "managementAgent.recallRoomMessage"
     )
 }
 
@@ -76,6 +78,9 @@ struct Post {
     #[serde(default)]
     note: bool,
     attachments: Option<Value>,
+    /// The app offers to undo it, so it may wait a moment.
+    #[serde(default)]
+    undo: bool,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -300,6 +305,12 @@ impl ServerActor {
                     .await
             }
             "managementAgent.roomCommands" => self.room_commands(payload).await,
+            "managementAgent.setRoomUndo" => self.set_room_undo(payload).await,
+            "managementAgent.recallRoomMessage" => {
+                let request: OfMessage = parse(payload)?;
+                let message = self.recall_room_message(&request.message_id).await?;
+                self.show_message(&message).await
+            }
             "managementAgent.stopRoomAnswer" => self.stop_room_answer(payload).await,
             "managementAgent.roomChangeDiff" => self.room_change_diff(payload).await,
             "managementAgent.searchRoomMessages" => self.search_room(payload).await,
@@ -345,21 +356,22 @@ impl ServerActor {
             }
             None => None,
         };
-        let message = store
-            .post_room_message(
-                NewRoomMessage {
-                    id: request.message_id,
-                    project_id: project,
-                    workspace_id: workspace,
-                    text,
-                    reply_to: request.reply_to,
-                    target,
-                    attachments: files,
-                },
-                Utc::now(),
-            )
-            .await
-            .map_err(stored)?;
+        let new = NewRoomMessage {
+            id: request.message_id,
+            project_id: project,
+            workspace_id: workspace,
+            text,
+            reply_to: request.reply_to,
+            target,
+            attachments: files,
+        };
+        let now = Utc::now();
+        let message = if request.undo && self.can_be_undone(&new).await? {
+            store.post_held_room_message(new, now).await
+        } else {
+            store.post_room_message(new, now).await
+        };
+        let message = message.map_err(stored)?;
         self.notice_room(message.project_id.as_deref());
         self.look_at_rooms();
         Ok(message)

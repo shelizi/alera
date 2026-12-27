@@ -127,7 +127,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
             false,
         ),
         "postRoomMessage" => (
-            &["messageId", "projectId", "workspaceId", "text", "replyTo", "target", "note", "attachments"],
+            &["messageId", "projectId", "workspaceId", "text", "replyTo", "target", "note", "attachments", "undo"],
             false,
             false,
         ),
@@ -137,11 +137,12 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
             false,
             false,
         ),
-        "cancelRoomMessage" | "retryRoomMessage" | "sendRoomMessageNow" => {
+        "cancelRoomMessage" | "retryRoomMessage" | "sendRoomMessageNow" | "recallRoomMessage" => {
             (&["messageId"], false, false)
         }
         "markRoomRead" => (&["projectId", "sequence"], false, false),
         "setRoomLiveReplies" => (&["live"], false, false),
+        "setRoomUndo" => (&["enabled"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
         "saveRoomLead" => (
             &["name", "instructions", "provider", "asksFirst", "model"],

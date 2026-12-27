@@ -8,6 +8,7 @@ use super::{
     room_attachment_store::{attach, RoomAttachment, ROOM_ATTACHMENT_TABLE},
     room_question_store::{close, ROOM_QUESTION_TABLE},
     room_search_store::ROOM_PIN_TABLE,
+    room_undo_store::{hold, ROOM_UNDO_SECONDS, ROOM_UNDO_TABLES},
     store::{format_timestamp, parse_timestamp},
     RuntimeStore,
 };
@@ -98,6 +99,16 @@ async fn join_rooms(pool: &SqlitePool) -> Result<()> {
             .execute(&mut *tx)
             .await?;
     }
+    let undo: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM pragma_table_info('roomState') WHERE name='undoOff'",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if undo == 0 {
+        sqlx::query("ALTER TABLE roomState ADD COLUMN undoOff INTEGER NOT NULL DEFAULT 0")
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await?;
     Ok(())
 }
@@ -111,6 +122,9 @@ pub(super) async fn migrate_rooms(pool: &SqlitePool) -> Result<()> {
     sqlx::query(ROOM_QUESTION_TABLE).execute(pool).await?;
     sqlx::query(ROOM_ATTACHMENT_TABLE).execute(pool).await?;
     sqlx::query(ROOM_PIN_TABLE).execute(pool).await?;
+    for statement in ROOM_UNDO_TABLES {
+        sqlx::query(*statement).execute(pool).await?;
+    }
     for statement in ROOM_INDEXES {
         sqlx::query(*statement).execute(pool).await?;
     }
@@ -256,6 +270,8 @@ pub struct RoomState {
     pub asks_first: bool,
     /// Everything an Agent says shows while it works, not only its answer.
     pub live_replies: bool,
+    /// How long a message can be taken back before it leaves. 0 is off.
+    pub undo_seconds: i64,
     pub unread: i64,
     pub read_sequence: i64,
 }
@@ -559,17 +575,18 @@ pub(super) async fn forget_bot(connection: &mut SqliteConnection, bot: &str) -> 
 
 impl RuntimeStore {
     pub async fn room_state(&self) -> Result<RoomState> {
-        let row = sqlx::query("SELECT readSequence,leadBotId,asksFirst,liveReplies FROM roomState")
+        let row = sqlx::query("SELECT readSequence,leadBotId,asksFirst,liveReplies,undoOff FROM roomState")
             .fetch_optional(self.pool())
             .await?;
-        let (read_sequence, lead_bot_id, asks_first, live_replies) = match row {
+        let (read_sequence, lead_bot_id, asks_first, live_replies, undo_off) = match row {
             Some(row) => (
                 row.try_get("readSequence")?,
                 row.try_get("leadBotId")?,
                 row.try_get("asksFirst")?,
                 row.try_get("liveReplies")?,
+                row.try_get("undoOff")?,
             ),
-            None => (0, None, false, false),
+            None => (0, None, false, false, false),
         };
         // What was read in one project alone is not new in the whole either.
         let unread = sqlx::query_scalar("SELECT COUNT(*) FROM roomMessages m LEFT JOIN rooms r ON r.projectId=m.projectId WHERE m.sequence>? AND m.sequence>COALESCE(r.readSequence,0) AND m.author<>'user'")
@@ -578,6 +595,7 @@ impl RuntimeStore {
             lead_bot_id,
             asks_first,
             live_replies,
+            undo_seconds: if undo_off { 0 } else { ROOM_UNDO_SECONDS },
             unread,
             read_sequence,
         })
@@ -666,9 +684,30 @@ impl RuntimeStore {
         new: NewRoomMessage,
         now: DateTime<Utc>,
     ) -> Result<RoomMessage> {
+        self.post_message(new, false, now).await
+    }
+
+    /// The message stays for the time in which the user may undo it.
+    pub async fn post_held_room_message(
+        &self,
+        new: NewRoomMessage,
+        now: DateTime<Utc>,
+    ) -> Result<RoomMessage> {
+        self.post_message(new, true, now).await
+    }
+
+    async fn post_message(
+        &self,
+        new: NewRoomMessage,
+        held: bool,
+        now: DateTime<Utc>,
+    ) -> Result<RoomMessage> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
         let delivery = new.target.as_ref().map(|_| RoomDelivery::Queued);
         let (stored, added) = post(&mut tx, &new, delivery, now).await?;
+        if added && held {
+            hold(&mut tx, &new.id, now).await?;
+        }
         // What the user tells a worker counts like its task.
         if let Some(target) = new
             .target
@@ -711,6 +750,9 @@ impl RuntimeStore {
     pub async fn settle_interrupted_room_messages(&self) -> Result<()> {
         sqlx::query("UPDATE roomMessages SET delivery='uncertain',problem='Alera closed while it was sent.' WHERE delivery='sending'")
             .execute(self.pool()).await?;
+        sqlx::query("UPDATE roomRecalls SET delivery='uncertain' WHERE delivery='sending'")
+            .execute(self.pool())
+            .await?;
         Ok(())
     }
 

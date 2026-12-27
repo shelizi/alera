@@ -59,6 +59,7 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
                 "target",
                 "note",
                 "attachments",
+                "undo",
             ],
             false,
             false,
@@ -69,11 +70,12 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             false,
             false,
         ),
-        "cancelRoomMessage" | "retryRoomMessage" | "sendRoomMessageNow" => {
+        "cancelRoomMessage" | "retryRoomMessage" | "sendRoomMessageNow" | "recallRoomMessage" => {
             (&["messageId"], false, false)
         }
         "markRoomRead" => (&["projectId", "sequence"], false, false),
         "setRoomLiveReplies" => (&["live"], false, false),
+        "setRoomUndo" => (&["enabled"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
         "saveRoomLead" => (
             &["name", "instructions", "provider", "asksFirst", "model"],
@@ -233,7 +235,7 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
         | "rewindSession" | "forkBotSession" | "uploadAttachment" | "postRoomMessage"
         | "answerRoomQuestion" | "pinRoomMessage"
         | "startRoomWorker" | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
-        | "markRoomRead" | "setRoomLiveReplies" | "setRoomLead" | "saveRoomLead" | "roomLeadOptions"
+        | "markRoomRead" | "setRoomLiveReplies" | "setRoomUndo" | "recallRoomMessage" | "setRoomLead" | "saveRoomLead" | "roomLeadOptions"
         | "setRoomLeadOption" => matches!(mode, Control | Review),
         _ => false,
     }
@@ -475,7 +477,7 @@ impl ServerActor {
             }
             "roomMessages" | "roomRelations" | "searchRoomMessages" | "postRoomMessage"
             | "startRoomWorker"
-            | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
+            | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage" | "recallRoomMessage"
             | "answerRoomQuestion" => super::room_attachments::hide_paths(&mut result),
             "events" | "sessionHistory" => project_events(&mut result),
             "startSession" | "stop" | "flushHistory" => {

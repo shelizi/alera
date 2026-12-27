@@ -206,6 +206,9 @@ mod room_requests;
 mod room_search;
 #[cfg(test)]
 mod room_search_tests;
+mod room_undo;
+#[cfg(test)]
+mod room_undo_tests;
 mod room_worker_start;
 mod bot_followed_agents;
 #[cfg(test)]
