@@ -14,6 +14,7 @@ import 'management_recall.dart';
 import 'management_room_entry.dart';
 import 'management_room_files.dart';
 import 'management_room_message_menu.dart';
+import 'management_room_place.dart';
 import 'management_room_relations.dart';
 import 'management_room_working.dart';
 import 'management_rooms_controller.dart';
@@ -69,7 +70,7 @@ class ManagementRoomView extends StatefulWidget {
 }
 
 class _ManagementRoomViewState extends State<ManagementRoomView>
-    implements ManagementComposerEditor {
+    implements ManagementRoomComposerEditor {
   final _draft = TextEditingController();
   late final _files = ManagementRoomFiles(() => widget.memory);
   final _focus = FocusNode();
@@ -85,6 +86,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   /// The project chosen after a `#`.
   String? _about;
   ManagementRoomMessage? _replyTo;
+
+  /// The worktree dropped on the composer, for an Agent chosen afterwards.
+  String? _dropped;
 
   List<_Offer> _offered = const [];
   int _selected = 0;
@@ -175,6 +179,43 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     if (!mounted || !_takesFiles) return;
     _files.add(files);
     if (!widget.touch) _focus.requestFocus();
+  }
+
+  ManagementRoomPlaceChoice? _choiceOf(ManagementRoomPlace place) => editable
+      ? managementRoomPlaceChoice(
+          _rooms,
+          place,
+          target: _target,
+          starts: _starts,
+        )
+      : null;
+
+  @override
+  String? placeHint(ManagementRoomPlace place) => switch (_choiceOf(place)) {
+    final choice? => managementText(context, choice.hint, {
+      'name': choice.name,
+    }),
+    null => null,
+  };
+
+  @override
+  void choosePlace(ManagementRoomPlace place) {
+    final choice = _choiceOf(place);
+    if (choice == null) return;
+    if (choice.target case final target?) {
+      _take((target: target, starts: false, project: false));
+    } else if (choice.project case final project?) {
+      final target = (bot: false, id: project.projectId, name: project.name);
+      _take((target: target, starts: false, project: true));
+      _dropped = place.workspaceId;
+      if (choice.startIn case final worktree?) {
+        setState(() {
+          _startIn = worktree;
+          _about = null;
+        });
+      }
+    }
+    _focus.requestFocus();
   }
 
   /// A Host may stop taking files, such as after a change to an older one.
@@ -349,34 +390,39 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   String _place(String? project, String worktree) =>
       [?_rooms.ofProject(project)?.name, worktree].join(' / ');
 
+  void _take(_Offer offer) => setState(() {
+    if (offer.project) {
+      _about = offer.target.id;
+      _dropped = null;
+    } else {
+      _clearRecipient();
+      _target = offer.target;
+      _starts = offer.starts;
+      if (!_starts && !_target!.bot) _about = null;
+    }
+    final chosen = _startWorktree?.projectId;
+    if (_starts && (chosen == null || chosen != _about)) {
+      final project = _about ?? _rooms.project;
+      final free = [
+        for (final worktree in _rooms.startWorktrees)
+          if (!worktree.busy &&
+              (project == '' || worktree.projectId == project))
+            worktree.id,
+      ];
+      // More than one is a decision, unless it was made before.
+      _startIn = _about != null && free.contains(_dropped)
+          ? _dropped
+          : free.contains(_rooms.worktree)
+          ? _rooms.worktree
+          : free.singleOrNull;
+    }
+  });
+
   void _choose(_Offer offer) {
     final start = offer.project
         ? managementProjectCompletion(_draft.value)?.start
         : managementCompletion(_draft.value)?.start;
-    setState(() {
-      if (offer.project) {
-        _about = offer.target.id;
-      } else {
-        _clearRecipient();
-        _target = offer.target;
-        _starts = offer.starts;
-        if (!_starts && !_target!.bot) _about = null;
-      }
-      final chosen = _startWorktree?.projectId;
-      if (_starts && (chosen == null || chosen != _about)) {
-        final project = _about ?? _rooms.project;
-        final free = [
-          for (final worktree in _rooms.startWorktrees)
-            if (!worktree.busy &&
-                (project == '' || worktree.projectId == project))
-              worktree.id,
-        ];
-        // More than one is a decision, unless the filter already made it.
-        _startIn = free.contains(_rooms.worktree)
-            ? _rooms.worktree
-            : free.singleOrNull;
-      }
-    });
+    _take(offer);
     if (start != null) {
       // The choice is shown beside the text, not inside it.
       final value = _draft.value;
@@ -425,6 +471,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     );
     if (!sent) return;
     _files.clear();
+    _dropped = null;
     _recall.reset();
     _oldSuggestion = suggested;
     _draft.clear();

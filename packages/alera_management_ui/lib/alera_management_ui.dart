@@ -40,7 +40,11 @@ import 'src/management_turn_status.dart';
 export 'src/management_bot_work_controller.dart';
 export 'src/management_chat_platform.dart';
 export 'src/management_composer_editor.dart'
-    show ManagementComposerBuilder, ManagementComposerEditor;
+    show
+        ManagementComposerBuilder,
+        ManagementComposerEditor,
+        ManagementRoomComposerEditor,
+        ManagementRoomPlace;
 export 'src/management_empty_chat.dart' show ManagementChatIdentity;
 export 'src/management_room_view.dart';
 export 'src/management_rooms_controller.dart';

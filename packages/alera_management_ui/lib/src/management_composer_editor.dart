@@ -16,6 +16,22 @@ abstract interface class ManagementComposerEditor {
   void attach(List<ManagementAttachment> files);
 }
 
+/// A project, a worktree or the Terminal of an Agent.
+typedef ManagementRoomPlace = ({
+  String projectId,
+  String? workspaceId,
+  String? tabId,
+});
+
+/// The composer of the group chat, which also takes places. Nothing is ever
+/// sent.
+abstract interface class ManagementRoomComposerEditor
+    implements ManagementComposerEditor {
+  /// What [choosePlace] would do, or null when it does nothing.
+  String? placeHint(ManagementRoomPlace place);
+  void choosePlace(ManagementRoomPlace place);
+}
+
 typedef ManagementComposerBuilder = Widget Function(
   BuildContext context,
   ManagementComposerEditor editor,

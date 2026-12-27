@@ -2,15 +2,17 @@ import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/features/management_agent/application/management_path_text.dart';
 import 'package:alera/src/features/workbench/presentation/file_drop_hit_test.dart';
+import 'package:alera/src/features/workbench/presentation/sidebar_place_drag.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_path_drop.dart';
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart';
 
-/// Lets things be dropped on the chat composer. The path of a worktree is
-/// written into the draft, and files of the computer are attached to it, or
-/// their paths are written where the Host takes no files. Nothing is sent.
+/// Lets things be dropped on the chat composer. The group chat takes projects,
+/// worktrees and Agents as what a message is about. Other paths are written
+/// into the draft, and files of the computer are attached to it, or their
+/// paths are written where the Host takes no files. Nothing is sent.
 Widget managementComposerDropTarget(
   BuildContext context,
   ManagementComposerEditor editor,
@@ -54,25 +56,41 @@ class _ComposerDropTargetState extends State<_ComposerDropTarget> {
     }
   }
 
+  /// What dropping [data] does, or null when it does nothing here.
+  ({String hint, VoidCallback drop})? _meaning(Object? data) {
+    final editor = _editor;
+    if (!editor.editable) return null;
+    if (editor is ManagementRoomComposerEditor && data is SidebarPlaceDrag) {
+      final place = data.place;
+      if (editor.placeHint(place) case final hint?) {
+        return (hint: hint, drop: () => editor.choosePlace(place));
+      }
+    }
+    if (data is! TerminalPathDragPayload) return null;
+    return (
+      hint: context.tr('Drop to insert the path'),
+      drop: () =>
+          editor.edit((draft) => insertManagementPaths(draft, data.paths)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => DropTarget(
     onDragEntered: _over,
     onDragUpdated: _over,
     onDragExited: (_) => _hover(false),
     onDragDone: _drop,
-    child: DragTarget<TerminalPathDragPayload>(
-      onWillAcceptWithDetails: (_) => _editor.editable,
-      onAcceptWithDetails: (details) => _editor.edit(
-        (draft) => insertManagementPaths(draft, details.data.paths),
-      ),
+    child: DragTarget<Object>(
+      onWillAcceptWithDetails: (details) => _meaning(details.data) != null,
+      onAcceptWithDetails: (details) => _meaning(details.data)?.drop(),
       builder: (context, candidates, _) {
-        final hint = candidates.isEmpty && !_files
-            ? null
-            : context.tr(
-                _files && _editor.attachable
+        final hint = _files
+            ? context.tr(
+                _editor.attachable
                     ? 'Drop to attach'
                     : 'Drop to insert the path',
-              );
+              )
+            : _meaning(candidates.firstOrNull)?.hint;
         return Stack(
           children: [
             widget.composer,

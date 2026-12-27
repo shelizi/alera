@@ -3248,5 +3248,25 @@
     "無法傳送檔案，請再試一次。",
     "无法发送文件，请重试。",
     "ファイルを送信できませんでした。もう一度お試しください。"
+  ],
+  "Drop to write to {name}": [
+    "放開以傳訊給 {name}",
+    "松开以发消息给 {name}",
+    "ドロップして {name} に送信"
+  ],
+  "Drop to write about {name}": [
+    "放開以選擇專案 {name}",
+    "松开以选择项目 {name}",
+    "ドロップしてプロジェクト {name} を選択"
+  ],
+  "Drop to start in {name}": [
+    "放開以在 {name} 啟動",
+    "松开以在 {name} 启动",
+    "ドロップして {name} で開始"
+  ],
+  "{name} stays in the project of its work": [
+    "{name} 只處理它原本的專案",
+    "{name} 只处理它原来的项目",
+    "{name} は作業中のプロジェクトから変更できません"
   ]
 }
