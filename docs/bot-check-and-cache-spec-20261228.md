@@ -72,7 +72,7 @@ The same in Classic, GPUI and on the phone.
 
 - Beside the lead in the composer, and beside each Agent on the board and in the strip of working Agents: the remaining time and the size of the conversation, for example `~42 min · 186K`. `~` and the tooltip "Estimated" mark an estimated end. A time from the setting of the user is marked with a sign of its own and the tooltip "By Your Setting". An unknown end shows only the size.
 - The time is shown in minutes and is drawn again once a minute, in the last five minutes every ten seconds. Under 10 minutes it has the color of waiting; afterwards it says "Expired" in muted text. A small sign says that it is being kept alive, and the tooltip why it stopped.
-- The settings of the group chat have the switch, one row for each kind of Agent with its own switch and minutes, the other times and how often the Host asked today.
+- `Automatic Checks`, which opens from the time beside the lead and from the lead settings, has the daily limit of automatic turns, the switch, one row for each kind of Agent with its own switch and minutes, the other times and how often the Host asked today.
 
 ## Tests
 

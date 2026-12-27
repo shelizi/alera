@@ -569,6 +569,16 @@ class ManagementRoomsController extends ChangeNotifier {
     await _loadRooms();
   }, 'The setting could not be changed. Try again.');
 
+  int? get wakesADay => offers('wakesADay') ? _state?.wakesADay : null;
+  ManagementKeepWarm? get keepWarm =>
+      offers('keepWarm') ? _state?.keepWarm : null;
+
+  /// Changes one of these settings.
+  Future<bool> setChecks(Future<void> Function() change) => _act(() async {
+    await change();
+    await _loadRooms();
+  }, 'The setting could not be changed. Try again.');
+
   /// Null for an older Host.
   bool? get undoes => offers('undo') ? (_state?.undoSeconds ?? 0) > 0 : null;
   Future<bool> setUndoes({required bool enabled}) => _act(() async {

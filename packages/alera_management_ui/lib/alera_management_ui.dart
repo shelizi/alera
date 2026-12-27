@@ -12,6 +12,7 @@ import 'src/management_bot_work_controller.dart';
 import 'src/management_agent_options.dart';
 import 'src/management_agent_picker.dart';
 import 'src/management_attachments.dart';
+import 'src/management_cache_time.dart';
 import 'src/management_composer_editor.dart';
 import 'src/management_available_agents.dart';
 import 'src/management_changed_files.dart';
@@ -4025,6 +4026,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           ),
         ),
         ManagementContextRing(usage: _status['usage']),
+        if (ManagementCache.fromJson(_status['cache']) case final cache?)
+          Flexible(
+            child: ManagementCacheTime(cache: cache, sized: !_mobile),
+          ),
         const SizedBox(width: 4),
         _primaryAction(scope),
       ],

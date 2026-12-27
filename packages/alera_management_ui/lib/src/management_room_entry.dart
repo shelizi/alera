@@ -15,6 +15,9 @@ import 'management_transcript_line.dart';
 /// What a person can do with an entry. Anything left out is hidden.
 typedef ManagementRoomEntryActions = ({
   VoidCallback? reply,
+
+  /// Where the automatic turns are set.
+  VoidCallback? checks,
   VoidCallback? undo,
   VoidCallback? takeBack,
   VoidCallback? sendNow,
@@ -118,6 +121,7 @@ class ManagementRoomEntry extends StatelessWidget {
         'Open Agent',
         actions.offersWorker && onFold == null ? actions.openWorker : null,
       ),
+      ('Automatic Checks', actions.checks),
       ('Accept', actions.accept),
       ('Stop', actions.stop),
       ('Undo', actions.undo),
@@ -537,6 +541,18 @@ class ManagementRoomEntry extends StatelessWidget {
 
   Widget _words(BuildContext context) => Padding(
     padding: const EdgeInsets.only(left: 20, top: 2),
-    child: ManagementMarkdown(source: message.text, mouseOnly: touch),
+    child: ManagementMarkdown(
+      source: switch (message.wakes) {
+        (:final used, :final limit) => managementText(
+          context,
+          used < limit
+              ? '{name} has used {used} of {limit} automatic turns for today. When they are used up, reports of its Agents wait until tomorrow or until you raise the limit in the settings of the group chat.'
+              : '{name} has used all {limit} automatic turns for today. New reports of its Agents wait until tomorrow or until you raise the limit in the settings of the group chat.',
+          {'name': message.authorName, 'used': used, 'limit': limit},
+        ),
+        null => message.text,
+      },
+      mouseOnly: touch,
+    ),
   );
 }

@@ -48,6 +48,8 @@ enum ManagementEntryKind {
         ManagementRoomAuthor.user => mine,
         // A question already has a card of its own.
         _ when message.question != null => passing,
+        // Work stands still until the user or the next day changes it.
+        _ when message.wakes != null => waiting,
         ManagementRoomAuthor.bot => message.target == null ? answer : passing,
         _ => switch (message.event) {
           ManagementAssignmentState.reported => report,

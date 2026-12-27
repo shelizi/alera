@@ -11,6 +11,12 @@ enum ManagementRoomNoticeKind {
 
   /// A Bot put a choice into the group chat.
   question,
+
+  /// The automatic turns of a Bot are nearly used up for today.
+  wakesLow,
+
+  /// They are all used up, so reports wait.
+  wakesUsedUp,
 }
 
 /// What no Agent status reports, so the Host tells it by itself.
@@ -60,6 +66,8 @@ AgentStatusNotification composeManagementRoomNotification(
       .failed => '$agent did not start',
       .lost => '$agent stopped without a report',
       .question => '$agent asks you to choose',
+      .wakesLow => '$agent is close to its limit for today',
+      .wakesUsedUp => '$agent reached its limit for today',
     },
     body: body.isEmpty ? 'Open the group chat' : body,
     payload: jsonEncode({'kind': _payloadKind, 'id': notice.id}),

@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'management_attachments.dart';
+import 'management_cache_time.dart';
+import 'management_check_settings.dart';
 import 'management_colors.dart';
 import 'management_composer_editor.dart';
 import 'management_lead_pill.dart';
@@ -586,6 +588,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           name: name,
           title: title,
           asks: lead?.id == id ? lead?.approval?.title : null,
+          cache: lead?.id == id ? lead?.cache : null,
           actions: (
             stop: _stopOf(id),
             close: null,
@@ -630,6 +633,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       await _rooms.close(item, confirmed: true);
     }
   }
+
+  void _openChecks() =>
+      unawaited(showManagementCheckSettings(context, rooms: _rooms));
 
   bool _takesBack(ManagementRoomMessage message) =>
       _mine(message) &&
@@ -708,6 +714,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final held = message.held;
     final takesBack = control && _takesBack(message);
     return (
+      checks: control && message.wakes != null && _rooms.wakesADay != null
+          ? _openChecks
+          : null,
       undo: control && held ? () => unawaited(_undo(message)) : null,
       // Later it is in the menu only, where nobody presses it by mistake.
       takeBack:
@@ -1569,6 +1578,19 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         ),
       if (_leadAnswers && _rooms.leadGoesTo == null)
         ManagementContextRing(usage: _rooms.lead?.usage),
+      if (_leadAnswers && _rooms.leadGoesTo == null)
+        if (_rooms.lead?.cache case final cache?)
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: width * 0.3),
+            child: ManagementCacheTime(
+              cache: cache,
+              // The ring beside it tells the size where it is narrow.
+              sized: width >= 420,
+              onTap: widget.canControl && _rooms.keepWarm != null
+                  ? _openChecks
+                  : null,
+            ),
+          ),
       if (target != null || _replyTo != null)
         IconButton(
           tooltip: managementText(context, 'Remove Recipient'),

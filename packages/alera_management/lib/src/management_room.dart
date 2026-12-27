@@ -1,5 +1,6 @@
 import 'management_agent_client.dart';
 import 'management_assignment.dart';
+import 'management_cache.dart';
 import 'management_lead_approval.dart';
 
 enum ManagementRoomAuthor { user, bot, worker }
@@ -142,6 +143,7 @@ class ManagementRoomMessage {
     this.changes,
     this.held = false,
     this.takenBack,
+    this.wakes,
   });
 
   static ManagementRoomMessage? fromJson(ManagementJson json) {
@@ -168,7 +170,7 @@ class ManagementRoomMessage {
         workspaceId: json['workspaceId'] as String?,
         authorId: json['authorId'] as String?,
         replyTo: json['replyTo'] as String?,
-        event: json['event'] == null
+        event: json['event'] == null || json['wakes'] is Map
             ? null
             : ManagementAssignmentState.values.firstWhere(
                 (state) => state.name == json['event'],
@@ -188,6 +190,13 @@ class ManagementRoomMessage {
                 (state) => state.name == json['delivery'],
                 orElse: () => ManagementRoomDelivery.unknown,
               ),
+        wakes: switch (json['wakes']) {
+          {'used': final int used, 'limit': final int limit} => (
+            used: used,
+            limit: limit,
+          ),
+          _ => null,
+        },
         problem: json['problem'] as String?,
         createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
         quote: quote is Map
@@ -235,6 +244,9 @@ class ManagementRoomMessage {
 
   /// Waits a moment before it leaves, so it can still be undone.
   final bool held;
+
+  /// The automatic turns of its Bot are nearly or all used up for today.
+  final ({int used, int limit})? wakes;
 
   /// Whether the user asked its reader to ignore it.
   final ManagementRoomTakeBack? takenBack;
@@ -429,6 +441,7 @@ class ManagementRoomLead {
     this.suggestion,
     this.usage,
     this.approval,
+    this.cache,
   });
 
   factory ManagementRoomLead.fromJson(ManagementJson json) {
@@ -453,6 +466,7 @@ class ManagementRoomLead {
       suggestion: json['suggestion'] as String?,
       usage: json['usage'] is Map ? managementJson(json['usage']) : null,
       approval: ManagementLeadApproval.fromJson(json['approval']),
+      cache: ManagementCache.fromJson(json['cache']),
     );
   }
 
@@ -483,6 +497,7 @@ class ManagementRoomLead {
 
   /// What it asks to be allowed. Only a computer gets it.
   final ManagementLeadApproval? approval;
+  final ManagementCache? cache;
 
   /// The tokens `used` of the `size` of its context, once its Agent said so.
   final ManagementJson? usage;
@@ -541,6 +556,8 @@ class ManagementRoomState {
     this.showsRelations = false,
     this.showsLive,
     this.undoSeconds = 0,
+    this.wakesADay,
+    this.keepWarm,
     this.live = const [],
     this.features = const {},
     this.pins = const [],
@@ -563,6 +580,8 @@ class ManagementRoomState {
     showsRelations: json['showsRelations'] == true,
     showsLive: json['liveReplies'] as bool?,
     undoSeconds: json['undoSeconds'] as int? ?? 0,
+    wakesADay: json['wakesADay'] as int?,
+    keepWarm: ManagementKeepWarm.fromJson(json['keepWarm']),
     features: {
       if (json['features'] case final List<Object?> features)
         ...features.whereType<String>(),
@@ -608,6 +627,11 @@ class ManagementRoomState {
 
   /// How long a message waits before it leaves. 0 when it does not.
   final int undoSeconds;
+
+  /// How often a Bot may be told about its Agents in one day. Null for an
+  /// older Host.
+  final int? wakesADay;
+  final ManagementKeepWarm? keepWarm;
 
   /// What the Bots are saying right now.
   final List<ManagementRoomLiveReply> live;
