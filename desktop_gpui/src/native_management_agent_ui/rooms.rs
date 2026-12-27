@@ -1,10 +1,12 @@
 //! What the dock knows about the group chat, and what it asks the Host.
 use super::{
     center_tabs::BotChatEvent, rooms_outgoing::RoomOutgoing, rooms_relations::RoomRelations, chat_list::{adjacent, at_end, keep_place}, chat_completion::CompletionChoice, rooms_lead::LeadForm,
+    rooms_board::{RoomBoard, RoomPanel}, rooms_work::RoomClosing,
     rooms_lead_model::LeadOptions, prompt_queue::PromptRecall, *,
 };
 use alera_gpui_desktop::{
     management_bot_tabs::ROOM_TAB,
+    management_bot_work::{read_board, Assignment},
     management_rooms::{
         read_rooms, Room, RoomAuthor, RoomDraft, RoomLive, RoomMessage, RoomPage, RoomState,
         RoomTarget,
@@ -69,6 +71,10 @@ pub(super) struct NativeRooms {
     pub seek: Option<(String, u8)>,
     /// Whether the list of everyone who works is open.
     pub working_open: bool,
+    pub(super) panel: RoomPanel,
+    pub(super) board: RoomBoard,
+    /// Waits for the user before it closes an Agent.
+    pub(super) closing: Option<RoomClosing>,
     /// The message that was just looked for.
     pub marked: Option<String>,
     /// The rows that the list shows.
@@ -123,6 +129,9 @@ impl Default for NativeRooms {
             relations: None,
             seek: None,
             working_open: false,
+            panel: RoomPanel::default(),
+            board: RoomBoard::default(),
+            closing: None,
             marked: None,
             shown: Vec::new(),
             seen: Default::default(),
@@ -185,6 +194,7 @@ pub(super) struct RoomLook {
     pub rooms: Vec<Room>,
     pub state: Option<RoomState>,
     pub page: Option<std::io::Result<RoomPage>>,
+    pub board: Option<std::io::Result<Vec<Assignment>>>,
 }
 
 fn read_page(
@@ -396,6 +406,8 @@ impl NativeManagementPanel {
         rooms.markdown.clear();
         rooms.live.clear();
         rooms.relations = None;
+        rooms.board = RoomBoard::default();
+        rooms.closing = None;
         rooms.seek = None;
         rooms.looked = None;
         cx.notify();
@@ -424,6 +436,7 @@ impl NativeManagementPanel {
         let epoch = self.rooms.epoch;
         let open = shown.then(|| self.rooms.open.clone()).flatten();
         let worktree = self.rooms.worktree.clone();
+        let boards = shown && self.room_panel() == RoomPanel::Board;
         cx.spawn(async move |owner, cx| {
             let look = cx
                 .background_spawn(async move {
@@ -432,8 +445,21 @@ impl NativeManagementPanel {
                         std::io::Error::new(std::io::ErrorKind::InvalidData, "not rooms")
                     })?;
                     let state = RoomState::read(&answer);
+                    let board = open.as_ref().filter(|_| boards).map(|room| {
+                        let of = match room.as_str() {
+                            "" => json!({}),
+                            room => json!({"projectId":room}),
+                        };
+                        let answer = relay.request("roomBoard", of)?;
+                        read_board(&answer).ok_or_else(|| std::io::ErrorKind::InvalidData.into())
+                    });
                     let page = open.map(|room| read_page(&relay, &room, worktree.as_deref(), None));
-                    Ok::<_, std::io::Error>(RoomLook { rooms, state, page })
+                    Ok::<_, std::io::Error>(RoomLook {
+                        rooms,
+                        state,
+                        page,
+                        board,
+                    })
                 })
                 .await;
             let _ = owner.update(cx, |panel, cx| {
@@ -481,6 +507,9 @@ impl NativeManagementPanel {
             .collect();
         // The time that someone works goes on between two answers.
         changed |= self.in_room() && !self.room_busy().is_empty();
+        if let Some(board) = look.board {
+            changed |= self.take_board(board);
+        }
         match look.page {
             Some(Ok(page)) => {
                 let mut next = self.rooms.page.clone();
@@ -608,7 +637,10 @@ impl NativeManagementPanel {
     /// Only a person at the newest message has seen everything.
     fn mark_room_read(&mut self, cx: &mut Context<Self>) {
         // The settings of the lead or a conversation cover the messages.
-        if self.rooms.lead_form.is_some() || self.beside.is_some() {
+        if self.rooms.lead_form.is_some()
+            || self.beside.is_some()
+            || self.room_panel() != RoomPanel::Messages
+        {
             return;
         }
         let mut stored = self.rooms.page.messages.iter().rev();

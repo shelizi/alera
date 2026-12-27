@@ -1,7 +1,7 @@
 //! How the group chat looks: its header, entries and composer.
 use super::{
     center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms::NOT_SENT,
-    chat_completion::completion_rows, chat_list::{at_end, jump_button}, rooms_kinds::EntryKind, selectable_text::selectable, transcript_view::column, *,
+    chat_completion::completion_rows, composer_view::round_button, rooms_board::RoomPanel, chat_list::{at_end, jump_button}, rooms_kinds::EntryKind, selectable_text::selectable, transcript_view::column, *,
 };
 use alera_gpui_desktop::{
     management_bot_schedules::local_time,
@@ -24,7 +24,7 @@ fn first_line(text: &str) -> String {
     text.trim().lines().next().unwrap_or_default().to_owned()
 }
 
-fn event_tint(event: Option<AssignmentState>) -> u32 {
+pub(super) fn event_tint(event: Option<AssignmentState>) -> u32 {
     use AssignmentState as State;
     match event {
         Some(State::Failed | State::Lost | State::Uncertain) => AGENT_BLOCKED,
@@ -104,10 +104,12 @@ impl NativeManagementPanel {
             .flex_col()
             .children(picker.then(|| self.dock_selector(self.t("Group Chat"), false, None, cx)))
             .child(self.room_header(picker, cx))
-            .child(match &self.rooms.relations {
-                Some(story) => self.room_relations(story, cx),
-                None => self.room_messages(cx),
+            .child(match (&self.rooms.relations, self.room_panel()) {
+                (Some(story), _) => self.room_relations(story, cx),
+                (None, RoomPanel::Board) => self.room_board(cx),
+                (None, RoomPanel::Messages) => self.room_messages(cx),
             })
+            .children(self.closing_question(cx))
             .children(error.map(|error| {
                 div()
                     .px_3()
@@ -794,7 +796,13 @@ impl NativeManagementPanel {
         };
         let files = &self.rooms.files;
         let empty = draft.read(cx).query().trim().is_empty() && files.ready.is_empty();
-        let enabled = !self.needs_worktree() && !empty && !files.uploading();
+        let stop = self.stoppable_lead(cx);
+        let stops = stop.is_some();
+        let enabled = if stops {
+            !self.rooms.busy
+        } else {
+            !self.needs_worktree() && !empty && !files.uploading()
+        };
         let field = draft.clone();
         let shell = div()
             .on_key_down(
@@ -913,14 +921,16 @@ impl NativeManagementPanel {
                         )
                     })
                     .child(
-                        icon_button(
+                        round_button(
                             "management-room-send",
-                            UiIcon::ArrowUp,
-                            self.t("Send"),
-                            false,
+                            self.t(if stops { "Stop Agent" } else { "Send" }),
+                            stops,
+                            enabled,
                         )
-                        .disabled(!enabled)
-                        .on_click(cx.listener(|panel, _, _, cx| panel.send_room_message(cx))),
+                        .on_click(cx.listener(move |panel, _, _, cx| match &stop {
+                            Some(lead) => panel.stop_room_answer(lead, cx),
+                            None => panel.send_room_message(cx),
+                        })),
                     ),
             );
         let content = div()

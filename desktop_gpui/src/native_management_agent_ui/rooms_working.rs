@@ -1,10 +1,11 @@
 //! Who works on something in the group chat, and what they say meanwhile.
 use super::{
-    center_tabs::BotChatEvent, markdown_view::markdown_blocks, transcript_rows::duration_text,
+    center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_board::RoomPanel, transcript_rows::duration_text,
     transcript_view::column, *,
 };
 use alera_gpui_desktop::{
-    management_bot_work::WorkerActivity, management_rooms::RoomMessage, visual_tokens::AGENT_WORKING,
+    management_bot_work::{Assignment, AssignmentState}, management_rooms::RoomMessage,
+    visual_tokens::AGENT_WORKING,
 };
 use gpui_kit::component::menu::DropdownMenu as _;
 
@@ -28,16 +29,38 @@ pub(super) struct RoomBusy {
     pub waits: bool,
     pub since: Option<String>,
     pub place: Option<RoomPlace>,
+    /// Set for a Bot, whose answer can be stopped.
+    pub bot: Option<String>,
+    pub item: Option<Assignment>,
+}
+
+impl RoomBusy {
+    pub(super) fn worker(item: &Assignment) -> Self {
+        // A closed Agent has no Terminal until it is opened again.
+        let gone = item.can_reopen || item.state == AssignmentState::Lost;
+        Self {
+            name: item.profile_name.clone(),
+            title: item.title.clone(),
+            waits: item.waits(),
+            since: item.active_since.clone().filter(|_| item.is_busy()),
+            place: item.tab_id.clone().filter(|_| !gone).map(|tab| RoomPlace::Terminal {
+                workspace: item.workspace_id.clone(),
+                tab,
+            }),
+            bot: None,
+            item: Some(item.clone()),
+        }
+    }
 }
 
 /// None when nobody knows, and when a clock is behind.
-fn elapsed(since: Option<&str>) -> Option<String> {
+pub(super) fn elapsed(since: Option<&str>) -> Option<String> {
     let since = chrono::DateTime::parse_from_rfc3339(since?).ok()?;
     let spent = chrono::Utc::now().signed_duration_since(since);
     Some(duration_text(u64::try_from(spent.num_milliseconds()).ok()?))
 }
 
-fn busy_label(waits: bool) -> (&'static str, u32) {
+pub(super) fn busy_label(waits: bool) -> (&'static str, u32) {
     if waits {
         ("Waits for Your Answer", AGENT_WAITING)
     } else {
@@ -76,6 +99,7 @@ impl NativeManagementPanel {
             name: name.to_owned(),
             title: title.to_owned(),
             place: self.rooms.page.chat_of("", id).cloned().map(RoomPlace::Chat),
+            bot: Some(id.to_owned()),
             ..Default::default()
         });
         let state = self.rooms.state.iter();
@@ -85,16 +109,7 @@ impl NativeManagementPanel {
             workers.retain(|worker| worker.is_busy() && busy(&worker.id));
             workers
         });
-        let workers = workers.map(|worker| RoomBusy {
-            name: worker.profile_name.clone(),
-            title: worker.title.clone(),
-            waits: worker.activity == WorkerActivity::Waiting,
-            since: worker.active_since.clone(),
-            place: worker.tab_id.clone().map(|tab| RoomPlace::Terminal {
-                workspace: worker.workspace_id.clone(),
-                tab,
-            }),
-        });
+        let workers = workers.map(RoomBusy::worker);
         let mut busy = bots.chain(workers).collect::<Vec<_>>();
         busy.sort_by_key(|one| !one.waits);
         busy
@@ -117,7 +132,7 @@ impl NativeManagementPanel {
         match told {
             Some(worker) if worker.is_busy() => (
                 Some(RoomBusy {
-                    waits: worker.activity == WorkerActivity::Waiting,
+                    waits: worker.waits(),
                     since: worker.active_since.clone(),
                     ..Default::default()
                 }),
@@ -131,7 +146,7 @@ impl NativeManagementPanel {
     }
 
     /// Turns with the polls while someone works.
-    fn busy_sign(&self, waits: bool) -> gpui::AnyElement {
+    pub(super) fn busy_sign(&self, waits: bool) -> gpui::AnyElement {
         if waits {
             let sign = icon(UiIcon::ShieldQuestion, 12., AGENT_WAITING);
             return sign.flex_shrink_0().into_any_element();
@@ -255,6 +270,20 @@ impl NativeManagementPanel {
                 panel.rooms.working_open = !panel.rooms.working_open;
                 cx.notify();
             }));
+        let covered = self.rooms.panel == RoomPanel::Board;
+        let board = (self.room_can("board") && !covered).then(|| {
+            action("management-room-board", self.t("Board"), true)
+                .xsmall()
+                .on_click(cx.listener(|panel, _, _, cx| panel.show_room_panel(RoomPanel::Board, cx)))
+        });
+        let line = div()
+            .flex()
+            .min_w_0()
+            .items_center()
+            .justify_between()
+            .gap(px(6.))
+            .child(line)
+            .children(board.map(|board| board.flex_shrink_0()));
         Some(column(
             div()
                 .w_full()
@@ -281,19 +310,13 @@ impl NativeManagementPanel {
         let mut name = tinted(if one.waits { AGENT_WAITING } else { TEXT });
         name.font_weight = Some(gpui::FontWeight::MEDIUM);
         let marks = [(0..text.len(), name)];
-        if !one.title.is_empty() {
+        let asks = one.item.as_ref().and_then(|item| item.approval.as_ref());
+        let title = asks.map_or(&one.title, |asks| &asks.title);
+        if !title.is_empty() {
             text.push_str(" · ");
-            text.push_str(&one.title);
+            text.push_str(title);
         }
-        let open = one.place.clone().map(|place| {
-            let id = gpui::SharedString::from(format!("room-busy-open-{index}"));
-            action(id, self.t("Open"), true)
-                .xsmall()
-                .child(icon(UiIcon::External, 12., MUTED).flex_shrink_0())
-                .on_click(cx.listener(move |panel, _, _, cx| {
-                    panel.open_room_place(place.clone(), cx);
-                }))
-        });
+        let buttons = self.work_buttons(&format!("room-busy-{index}"), one, cx);
         let time = elapsed(one.since.as_deref());
         div()
             .flex()
@@ -313,7 +336,7 @@ impl NativeManagementPanel {
                     .child(gpui::StyledText::new(text).with_highlights(marks)),
             )
             .children(time.map(|time| div().flex_shrink_0().child(time)))
-            .children(open)
+            .children(buttons)
     }
 
     /// What a Bot is saying, below the newest message.

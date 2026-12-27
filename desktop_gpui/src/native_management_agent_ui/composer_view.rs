@@ -2,6 +2,38 @@
 use super::{chat_sending::SubmitRoute, transcript_view::column, *};
 use gpui_kit::component::input::{Escape, IndentInline, MoveDown, MoveUp, Paste};
 
+/// Sends what is written, or stops who answers.
+pub(super) fn round_button(
+    id: &'static str,
+    label: String,
+    stop: bool,
+    enabled: bool,
+) -> gpui_kit::component::button::Button {
+    let button = gpui_kit::component::button::Button::new(id)
+        .tooltip(label)
+        .compact()
+        .w(px(32.))
+        .h(px(32.))
+        .p_0()
+        .rounded(px(16.))
+        .flex_shrink_0()
+        .disabled(!enabled)
+        .child(if stop {
+            div()
+                .size(px(10.))
+                .rounded(px(2.))
+                .bg(rgb(BG))
+                .into_any_element()
+        } else {
+            icon(UiIcon::ArrowUp, 16., if enabled { BG } else { MUTED }).into_any_element()
+        });
+    if enabled {
+        button.primary().bg(rgb(TEXT))
+    } else {
+        button.secondary()
+    }
+}
+
 impl NativeManagementPanel {
     pub(super) fn jump_button(&self, id: &str, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let list = &self.local.get(id)?.history_list;
@@ -31,12 +63,7 @@ impl NativeManagementPanel {
         } else {
             "Send Message"
         };
-        let button = gpui_kit::component::button::Button::new(if stop {
-            "management-cancel"
-        } else {
-            "management-send"
-        })
-        .tooltip(chat_template(
+        let label = chat_template(
             self.locale,
             label,
             "shortcut",
@@ -45,35 +72,20 @@ impl NativeManagementPanel {
             } else {
                 "Ctrl+Enter"
             },
-        ))
-        .compact()
-        .w(px(32.))
-        .h(px(32.))
-        .p_0()
-        .rounded(px(16.))
-        .flex_shrink_0()
-        .disabled(!enabled)
-        .child(if stop {
-            div()
-                .size(px(10.))
-                .rounded(px(2.))
-                .bg(rgb(BG))
-                .into_any_element()
+        );
+        let id = if stop {
+            "management-cancel"
         } else {
-            icon(UiIcon::ArrowUp, 16., if enabled { BG } else { MUTED }).into_any_element()
-        })
+            "management-send"
+        };
+        round_button(id, label, stop, enabled)
         .on_click(cx.listener(move |panel, _, window, cx| {
             if stop {
                 panel.stop_turn(cx);
             } else {
                 panel.submit_draft(window, cx);
             }
-        }));
-        if enabled {
-            button.primary().bg(rgb(TEXT))
-        } else {
-            button.secondary()
-        }
+        }))
     }
 
     pub(super) fn composer(

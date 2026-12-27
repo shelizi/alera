@@ -60,6 +60,7 @@ mod panel_view;
 mod permission_view;
 mod prompt_queue;
 mod rooms;
+mod rooms_board;
 mod rooms_drops;
 mod rooms_kinds;
 mod rooms_lead;
@@ -73,6 +74,7 @@ mod rooms_recipient;
 mod rooms_relations;
 mod rooms_suggestion;
 mod rooms_view;
+mod rooms_work;
 mod rooms_working;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_smoke;

@@ -1,10 +1,11 @@
 //! Hidden-window test of what the group chat offers around its messages.
 use super::{
     center_tabs::BotChatEvent, chat_smoke::*, rooms::RoomLook, rooms_smoke::sample_page,
-    rooms_working::RoomPlace, *,
+    rooms_working::{RoomBusy, RoomPlace}, *,
 };
 use crate::native_project_sidebar_ui::SidebarRoomDrag;
 use alera_gpui_desktop::{
+    management_bot_work,
     management_bots::BotProfile,
     management_rooms::{read_rooms, RoomPage, RoomState, RoomTarget},
 };
@@ -43,6 +44,7 @@ pub(super) fn take(
         rooms: rooms.unwrap(),
         state: RoomState::read(&json!({"room":room})),
         page: Some(Ok(page)),
+        board: None,
     };
     panel.take_rooms(Ok(look), cx);
     cx.notify();
@@ -386,4 +388,105 @@ fn command_step(
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_commands_hidden_window() {
     run_steps("room-commands", 6, view("ready"), transcript(), command_step);
+}
+
+fn board_step(
+    step: usize,
+    page: &Entity<NativeManagementPanel>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Vec<&'static str> {
+    let mut failures = Vec::new();
+    let mut check = |ok: bool, name: &'static str| {
+        if !ok {
+            failures.push(name);
+        }
+    };
+    page.update(cx, |panel, cx| match step {
+        0 => {
+            let mut one = worker("a", "working");
+            one["canClose"] = json!(true);
+            let lead = json!({"id":BOT,"name":"Scout","phase":"running"});
+            let old = json!({"workers":[one],"lead":lead});
+            show_room(panel, old.clone(), cx);
+            panel.rooms.working_open = true;
+            let buttons = |panel: &mut NativeManagementPanel, cx: &mut Context<_>| {
+                let busy = panel.room_busy();
+                let of = busy.iter().map(|one| panel.work_buttons("t", one, cx).len());
+                of.collect::<Vec<_>>()
+            };
+            // An older Host only leads to the Terminal.
+            check(buttons(panel, cx) == [0, 1], "an older Host offers more");
+            check(panel.stoppable_lead(cx).is_none(), "an older Host stops");
+            let mut new = old;
+            new["features"] = json!(["close", "reopen", "board", "stopAnswer"]);
+            take(panel, new, sample_page("running"), cx);
+            check(buttons(panel, cx) == [1, 2], "Stop or Close is missing");
+            check(
+                panel.stoppable_lead(cx).as_deref() == Some(BOT),
+                "the empty composer does not stop the lead",
+            );
+        }
+        // The picture of this step shows the buttons and the question.
+        1 => {
+            panel.rooms.closing = Some(rooms_work::RoomClosing {
+                id: "a".into(),
+                name: "Codex".into(),
+                working: true,
+                changes: 3,
+            });
+        }
+        2 => {
+            panel.rooms.closing = None;
+            panel.show_room_panel(rooms_board::RoomPanel::Board, cx);
+            let card = |id: &str, state: &str, more: Value| {
+                let mut card = worker(id, "");
+                card["state"] = json!(state);
+                card["activity"] = Value::Null;
+                card["updatedAt"] = json!("2026-12-27T10:00:00Z");
+                for (key, value) in more.as_object().unwrap() {
+                    card[key] = value.clone();
+                }
+                card
+            };
+            let board = json!({"assignments":[
+                card("1", "preparing", json!({"title":"Write the tests"})),
+                card("2", "running", json!({"title":"Fix the login","canClose":true,
+                    "activity":{"state":"working","since":"2026-12-27T10:00:00Z"}})),
+                card("3", "reported", json!({"title":"Update the readme",
+                    "report":"All links work again."})),
+                card("4", "stopped", json!({"title":"Old work","canReopen":true})),
+                card("5", "failed", json!({"title":"Look at the log",
+                    "lastError":"The Agent did not start."}))]});
+            let items = management_bot_work::read_board(&board).unwrap();
+            check(panel.take_board(Ok(items.clone())), "the board is not taken");
+            check(!panel.take_board(Ok(items)), "the same board is drawn again");
+            let old = RoomBusy::worker(&panel.rooms.board.items.as_ref().unwrap()[3]);
+            check(
+                old.place.is_none() && panel.work_buttons("t", &old, cx).len() == 1,
+                "a closed Agent cannot be opened again",
+            );
+        }
+        // The picture of step 3 shows the columns or the sections.
+        3 => {
+            let lost = Err(std::io::ErrorKind::TimedOut.into());
+            check(panel.take_board(lost), "a failure is not noticed");
+            check(panel.rooms.board.items.is_some(), "a failure empties the board");
+            panel.rooms.state.as_mut().unwrap().features.clear();
+            check(
+                panel.room_panel() == rooms_board::RoomPanel::Messages,
+                "the board stays without its Host",
+            );
+        }
+        _ => {}
+    });
+    page.update(cx, |_, cx| cx.notify());
+    window.draw(cx).clear(cx);
+    failures
+}
+
+#[test]
+#[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
+fn native_room_board_hidden_window() {
+    run_steps("room-board", 4, view("ready"), transcript(), board_step);
 }

@@ -68,6 +68,7 @@ pub(super) fn poll(
         rooms: panel.rooms.list.clone(),
         state: state(lead),
         page: None,
+        board: None,
     };
     panel.take_rooms(Ok(look), cx);
 }
@@ -496,6 +497,7 @@ fn check_step(
                 rooms: panel.rooms.list.clone(),
                 state: RoomState::read(&room),
                 page: Some(Ok(told(json!({"state":"working"})))),
+                board: None,
             };
             panel.show_page(RoomPage::default());
             panel.take_rooms(Ok(look), cx);
