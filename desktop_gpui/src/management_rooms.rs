@@ -101,6 +101,8 @@ pub struct RoomLead {
     pub effort_name: Option<String>,
     /// It answers right now, or is about to.
     pub works: bool,
+    /// What its Agent expects the user to write next. Few Agents offer it.
+    pub suggestion: Option<String>,
 }
 
 impl RoomLead {
@@ -121,6 +123,7 @@ impl RoomLead {
             model_name: known(value, "modelName"),
             effort_name: known(value, "effortName"),
             works: matches!(value["phase"].as_str(), Some("running" | "queued")),
+            suggestion: known(value, "suggestion"),
         })
     }
 }

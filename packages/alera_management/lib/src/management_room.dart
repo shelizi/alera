@@ -310,6 +310,7 @@ class ManagementRoomLead {
     this.modelName,
     this.effortName,
     this.phase,
+    this.suggestion,
   });
 
   factory ManagementRoomLead.fromJson(ManagementJson json) {
@@ -331,6 +332,7 @@ class ManagementRoomLead {
       modelName: json['modelName'] as String?,
       effortName: json['effortName'] as String?,
       phase: json['phase'] as String?,
+      suggestion: json['suggestion'] as String?,
     );
   }
 
@@ -355,6 +357,9 @@ class ManagementRoomLead {
   /// What it uses now, or with its next answer.
   final String? modelName;
   final String? effortName;
+
+  /// What its Agent expects the user to write next. Few Agents offer it.
+  final String? suggestion;
 
   /// Of its conversation, such as `running` while it answers.
   final String? phase;

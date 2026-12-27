@@ -21,8 +21,17 @@ pub(super) struct LeadOptions {
     changing: bool,
     /// The Agent was started for its options, which happens once.
     started: bool,
+    /// Model and effort of the lead when the options were asked for.
+    seen: Seen,
     /// Grows with every question, so an older answer is dropped.
     turn: u64,
+}
+
+type Seen = (Option<String>, Option<String>);
+
+fn seen(lead: Option<&RoomLead>) -> Seen {
+    lead.map(|lead| (lead.model_name.clone(), lead.effort_name.clone()))
+        .unwrap_or_default()
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -130,6 +139,7 @@ impl NativeManagementPanel {
         }
         let provider = self.known_lead().and_then(|lead| lead.provider.clone());
         let known = std::mem::take(&mut self.rooms.lead_options);
+        let seen = seen(self.known_lead());
         self.rooms.lead_options = LeadOptions {
             turn: known.turn.wrapping_add(1),
             ..if known.provider == provider && !known.failed {
@@ -144,6 +154,7 @@ impl NativeManagementPanel {
                 }
             }
         };
+        self.rooms.lead_options.seen = seen;
         self.rooms.lead_options.loading = self.rooms.lead_options.options.is_empty();
         self.ask_lead_options(Next::AskAgain, Duration::ZERO, cx);
         cx.notify();
@@ -203,7 +214,8 @@ impl NativeManagementPanel {
         }
     }
 
-    /// Another client may have changed who leads while the menu is open.
+    /// Another client may have changed the Agent or the model while the menu is
+    /// open.
     pub(super) fn follow_lead(&mut self, cx: &mut Context<Self>) {
         if !self.rooms.lead_menu {
             return;
@@ -212,8 +224,10 @@ impl NativeManagementPanel {
             self.rooms.lead_menu = false;
             return;
         }
-        let provider = self.known_lead().and_then(|lead| lead.provider.as_ref());
-        if self.rooms.lead_options.provider.as_ref() != provider {
+        let lead = self.known_lead();
+        let provider = lead.and_then(|lead| lead.provider.as_ref());
+        let options = &self.rooms.lead_options;
+        if options.provider.as_ref() != provider || options.seen != seen(lead) {
             self.load_lead_options(cx);
         }
     }
@@ -401,6 +415,20 @@ mod tests {
         assert!(!options.loading && !options.failed && !options.current);
         assert_eq!(options.take(None), Next::Done);
         assert!(options.failed);
+    }
+
+    #[test]
+    fn management_room_lead_notices_what_another_app_chose() {
+        let lead = |model: &str, effort: &str| {
+            RoomLead::read(&json!({"id":"b","name":"Boss","provider":"claude",
+                "modelName":model,"effortName":effort}))
+        };
+        let first = lead("Opus", "Low");
+        assert!(first.is_some());
+        let looked = seen(first.as_ref());
+        assert_eq!(looked, seen(lead("Opus", "Low").as_ref()));
+        assert_ne!(looked, seen(lead("Haiku", "Low").as_ref()));
+        assert_ne!(looked, seen(lead("Opus", "High").as_ref()));
     }
 
     #[test]

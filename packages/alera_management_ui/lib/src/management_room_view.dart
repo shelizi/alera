@@ -76,6 +76,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   List<_Offer> _offered = const [];
   int _selected = 0;
   bool _dismissed = false;
+
+  /// Suggested before the last message was sent, so it is out of date.
+  String? _oldSuggestion;
   bool _sending = false;
   bool _workerGone = false;
   final _places = <String, GlobalKey>{};
@@ -151,6 +154,31 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       _rooms.canSaveLead &&
       !_starts &&
       (_target == null || _target!.bot && _target!.id == _rooms.lead?.id);
+
+  /// Shown faintly in the empty composer, and never sent by itself.
+  String? get _suggestion {
+    final lead = _rooms.lead;
+    final text = lead?.suggestion;
+    return _draft.text.isEmpty &&
+            _leadAnswers &&
+            _replyTo == null &&
+            widget.canControl &&
+            !_sending &&
+            lead?.works != true &&
+            text != _oldSuggestion
+        ? text
+        : null;
+  }
+
+  bool _takeSuggestion() {
+    final text = _suggestion;
+    if (text == null) return false;
+    _draft.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    return true;
+  }
 
   void _offerLead() {
     if (widget.canControl) {
@@ -328,6 +356,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
         _starts && _startWorktree == null) {
       return;
     }
+    final suggested = _rooms.lead?.suggestion;
     setState(() => _sending = true);
     final sent = await _rooms.post(
       text,
@@ -339,6 +368,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     if (!mounted) return;
     if (sent) {
       _recall.reset();
+      _oldSuggestion = suggested;
       // What was written while it was sent stays.
       if (_draft.text.trim() == text) _draft.clear();
       _clearRecipient();
@@ -841,6 +871,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
         return KeyEventResult.handled;
       }
     }
+    if ((key == LogicalKeyboardKey.tab ||
+            key == LogicalKeyboardKey.arrowRight) &&
+        _takeSuggestion()) {
+      return KeyEventResult.handled;
+    }
     if (key == LogicalKeyboardKey.escape &&
         (_target != null || _replyTo != null || _about != null)) {
       setState(() {
@@ -990,10 +1025,24 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                     maxLines: widget.touch ? 6 : 10,
                     style: managementBody(context),
                     decoration: InputDecoration(
-                      hintText: managementText(
-                        context,
-                        'Write a message, @ for who, # for a project',
-                      ),
+                      hintText:
+                          _suggestion ??
+                          managementText(
+                            context,
+                            'Write a message, @ for who, # for a project',
+                          ),
+                      // A touch keyboard has neither Tab nor arrows.
+                      suffixIcon: widget.touch && _suggestion != null
+                          ? IconButton(
+                              key: const Key('management-room-suggestion'),
+                              tooltip: managementText(
+                                context,
+                                'Use Suggestion',
+                              ),
+                              icon: const Icon(Icons.keyboard_tab, size: 18),
+                              onPressed: _takeSuggestion,
+                            )
+                          : null,
                       filled: false,
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,

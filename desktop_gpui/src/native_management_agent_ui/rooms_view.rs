@@ -9,7 +9,7 @@ use alera_gpui_desktop::{
     management_bot_work::{AssignmentState, WorkerActivity},
     management_rooms::{RoomAuthor, RoomMessage},
 };
-use gpui_kit::component::input::{Escape, IndentInline, MoveDown, MoveUp};
+use gpui_kit::component::input::{Escape, IndentInline, MoveDown, MoveRight, MoveUp};
 use gpui_kit::component::menu::DropdownMenu as _;
 
 const NOT_ACCEPTED: &str = "The result could not be accepted. Its state may have changed.";
@@ -825,7 +825,14 @@ impl NativeManagementPanel {
                 }
             }))
             .capture_action(cx.listener(|panel, _: &IndentInline, window, cx| {
-                if panel.accept_room_completion(None, window, cx) {
+                if panel.accept_room_completion(None, window, cx)
+                    || panel.take_room_suggestion(cx)
+                {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|panel, _: &MoveRight, _, cx| {
+                if panel.take_room_suggestion(cx) {
                     cx.stop_propagation();
                 }
             }))

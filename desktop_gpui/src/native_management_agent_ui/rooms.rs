@@ -71,6 +71,8 @@ pub(super) struct NativeRooms {
     /// Writing starts as soon as the room is drawn.
     pub focus: bool,
     unsent: Option<RoomDraft>,
+    /// Suggested before the last message was sent, so it is out of date.
+    pub old_suggestion: Option<String>,
     /// Grows with every change, so an answer that started before is dropped.
     epoch: u64,
     polling: bool,
@@ -113,6 +115,7 @@ impl Default for NativeRooms {
             choice: CompletionChoice::default(),
             focus: false,
             unsent: None,
+            old_suggestion: None,
             epoch: 0,
             polling: false,
             looked: None,
@@ -272,9 +275,7 @@ impl NativeManagementPanel {
             return;
         }
         if id.is_some() && self.rooms.draft.is_none() {
-            let hint = self.t("Write a message, @ for who, # for a project");
             let draft = cx.new(QuickOpenInput::management_composer);
-            draft.update(cx, |input, cx| input.set_placeholder(hint, cx));
             cx.observe(&draft, |_, _, cx| cx.notify()).detach();
             self.rooms.draft = Some(draft);
         }
@@ -634,6 +635,8 @@ impl NativeManagementPanel {
             None => NOT_SENT,
         };
         self.rooms.unsent = Some(message.clone());
+        let lead = self.rooms.state.as_ref().and_then(|room| room.lead.as_ref());
+        let suggested = lead.and_then(|lead| lead.suggestion.clone());
         self.change_room(
             method,
             request,
@@ -643,6 +646,7 @@ impl NativeManagementPanel {
                     return;
                 }
                 panel.rooms.unsent = None;
+                panel.rooms.old_suggestion = suggested.clone();
                 // What was written while it was sent stays.
                 if draft.read(cx).query().trim() == message.text {
                     draft.update(cx, |input, cx| input.set_query("", cx));

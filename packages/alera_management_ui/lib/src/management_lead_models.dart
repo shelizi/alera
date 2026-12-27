@@ -47,6 +47,11 @@ class ManagementLeadModels extends ChangeNotifier {
     await _read(asked, load: true);
   }
 
+  /// Another app chose something else. What is known stays until then.
+  Future<void> refresh() async {
+    if (!_choosing) await _read(_ask());
+  }
+
   Future<void> choose(ManagementAgentOption option, String value) async {
     if (_choosing) return;
     final asked = _ask();

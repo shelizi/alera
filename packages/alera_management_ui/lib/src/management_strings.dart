@@ -1713,4 +1713,5 @@ const managementStrings = <String, List<String>>{
     '无法更改设置，请重试。',
     '設定を変更できませんでした。もう一度お試しください。',
   ],
+  'Use Suggestion': ['使用建議', '使用建议', '候補を使用'],
 };

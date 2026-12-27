@@ -66,6 +66,7 @@ mod rooms_question_view;
 mod effort_slider;
 mod rooms_recipient;
 mod rooms_relations;
+mod rooms_suggestion;
 mod rooms_view;
 mod rooms_working;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
@@ -459,6 +460,7 @@ impl NativeManagementPanel {
             })
             .detach();
         }
+        cx.observe_self(Self::show_room_suggestion).detach();
         Self {
             locale,
             relay,

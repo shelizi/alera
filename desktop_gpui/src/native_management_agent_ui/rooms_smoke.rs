@@ -289,19 +289,48 @@ fn check_step(
             );
             panel.rooms.state = state(lead("Boss"));
             check(panel.room_lead() == Some("Boss"), "the lead is not named");
-            panel.toggle_lead_form(cx);
+            let mut known = lead("Boss");
+            known["suggestion"] = json!("Run the tests");
+            panel.rooms.state = state(known);
+            let draft = draft.as_ref().unwrap();
+            draft.update(cx, |input, cx| input.set_query("", cx));
+            cx.notify();
         }),
         14 => {
+            let text = |cx: &gpui::App| draft.as_ref().unwrap().read(cx).query().to_owned();
+            for key in ["tab", "right"] {
+                check(text(cx).is_empty(), "a suggestion was written by itself");
+                window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+                check(text(cx) == "Run the tests", "the suggestion was not taken");
+                check(!page_view.read(cx).rooms.busy, "the suggestion was sent");
+                let draft = draft.as_ref().unwrap();
+                draft.update(cx, |input, cx| input.set_query("", cx));
+            }
+            page_view.update(cx, |panel, cx| {
+                let draft = draft.clone().unwrap();
+                draft.update(cx, |input, cx| input.set_query("x", cx));
+                check(
+                    panel.room_suggestion(cx).is_none(),
+                    "the suggestion stayed beside the text",
+                );
+                draft.update(cx, |input, cx| input.set_query("", cx));
+                check(panel.room_suggestion(cx).is_some(), "it did not come back");
+                panel.rooms.old_suggestion = Some("Run the tests".into());
+                check(panel.room_suggestion(cx).is_none(), "an old one is shown");
+                panel.toggle_lead_form(cx);
+            });
+        }
+        15 => {
             let form = page_view.read(cx).rooms.lead_form.as_ref();
             let text = form.unwrap().instructions.clone();
             window.focus(&text.read(cx).focus_handle(cx), cx);
         }
-        15 => {
+        16 => {
             for key in ["end", "x"] {
                 window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
             }
         }
-        16 => {
+        17 => {
             page_view.update(cx, |panel, cx| {
                 let text = panel.rooms.lead_form.as_ref().unwrap().instructions.clone();
                 check(
@@ -330,7 +359,7 @@ fn check_step(
                 check(panel.rooms.busy, "the lead was not saved");
             });
         }
-        17 => page_view.update(cx, |panel, cx| {
+        18 => page_view.update(cx, |panel, cx| {
             // This Host does not exist either.
             check(
                 panel
@@ -381,7 +410,7 @@ fn check_step(
             panel.send_room_message(cx);
             check(panel.rooms.busy, "the message was not sent");
         }),
-        18 => page_view.update(cx, |panel, cx| {
+        19 => page_view.update(cx, |panel, cx| {
             check(panel.rooms.error.is_some(), "the failure is not shown");
             panel.show_page(question_page(json!(null)));
             panel.send_room_choices("ask", cx);
@@ -399,7 +428,7 @@ fn check_step(
             panel.send_room_choices("ask", cx);
             check(panel.rooms.busy, "the answer was not sent");
         }),
-        19 => page_view.update(cx, |panel, cx| {
+        20 => page_view.update(cx, |panel, cx| {
             check(panel.rooms.error.is_some(), "the unsent answer is not shown");
             check(panel.rooms.choices.contains_key("ask"), "the choices are lost");
             panel.show_page(question_page(json!([[0], [0, 1]])));
@@ -465,7 +494,7 @@ fn check_step(
             );
             cx.notify();
         }),
-        20 => page_view.update(cx, |panel, cx| {
+        21 => page_view.update(cx, |panel, cx| {
             check(
                 panel.rooms.relations.as_ref().is_some_and(|story| {
                     matches!(story.messages, Some(Err(())))
@@ -476,12 +505,12 @@ fn check_step(
                 Some(Ok(sample_page("accepted").messages));
             cx.notify();
         }),
-        21 => page_view.update(cx, |panel, cx| {
+        22 => page_view.update(cx, |panel, cx| {
             panel.center = false;
             panel.open_room(None, cx);
             check(!panel.in_room(), "no way back to the chat");
         }),
-        _ => return lead_step(step - 22, page_view, window, cx),
+        _ => return lead_step(step - 23, page_view, window, cx),
     }
     window.draw(cx).clear(cx);
     failures
@@ -492,7 +521,7 @@ fn check_step(
 fn native_room_chat_hidden_window() {
     run_steps(
         "rooms",
-        22 + LEAD_STEPS,
+        23 + LEAD_STEPS,
         view("ready"),
         transcript(),
         check_step,
