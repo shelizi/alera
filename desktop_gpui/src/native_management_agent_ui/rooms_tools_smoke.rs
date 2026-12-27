@@ -58,6 +58,10 @@ fn worker(id: &str, activity: &str) -> Value {
         "activity":{"state":activity,"since":"2026-12-25T10:00:00Z"}})
 }
 
+thread_local! {
+    static MESSAGES_DRAWN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn working_step(
     step: usize,
     page: &Entity<NativeManagementPanel>,
@@ -109,8 +113,16 @@ fn working_step(
                 "a row leads to another Terminal",
             );
             panel.open_room_place(place, cx);
+            // The steps of the line leave the messages alone.
+            MESSAGES_DRAWN.set(panel.motion.lists.get());
+            let sign = panel.motion.sign(busy_motion::Motion::Spinner);
+            gpui::App::notify(cx, sign.entity_id());
         }),
         _ => page.update(cx, |panel, cx| {
+            check(
+                panel.motion.lists.get() <= MESSAGES_DRAWN.get() + 1,
+                "a moving sign draws the messages again",
+            );
             check(
                 OPENED.with_borrow(|opened| *opened == ["b"]),
                 "the Terminal did not open",
@@ -686,4 +698,45 @@ fn approval_step(
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_approval_hidden_window() {
     run_steps("room-approval", 4, view("ready"), transcript(), approval_step);
+}
+
+/// What drawing costs, for the notes of a change. It checks nothing.
+fn cost_step(
+    _: usize,
+    page: &Entity<NativeManagementPanel>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Vec<&'static str> {
+    const DRAWS: u32 = 300;
+    page.update(cx, |panel, cx| {
+        let room = json!({"workers":[worker("a", "working")]});
+        show_room(panel, room, cx);
+    });
+    window.draw(cx).clear(cx);
+    let (sign, messages) = {
+        let motion = &page.read(cx).motion;
+        let sign = motion.sign(busy_motion::Motion::Spinner);
+        (sign.entity_id(), motion.messages.entity_id())
+    };
+    for (name, views) in [
+        ("one step of the line", vec![sign]),
+        ("one step beside a message", vec![sign, messages]),
+        ("everything", vec![page.entity_id(), messages]),
+    ] {
+        let (lists, start) = (page.read(cx).motion.lists.get(), Instant::now());
+        for _ in 0..DRAWS {
+            views.iter().for_each(|view| cx.notify(*view));
+            window.draw(cx).clear(cx);
+        }
+        let time = start.elapsed() / DRAWS;
+        let lists = page.read(cx).motion.lists.get() - lists;
+        println!("COST {name}: {time:?} a frame, messages drawn {lists} times in {DRAWS}");
+    }
+    Vec::new()
+}
+
+#[test]
+#[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
+fn native_room_motion_cost_hidden_window() {
+    run_steps("room-cost", 1, view("ready"), transcript(), cost_step);
 }

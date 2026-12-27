@@ -100,7 +100,7 @@ pub(super) fn capture(window: &Window, name: &str) {
     }
 }
 #[cfg(not(feature = "terminal-visual-smoke"))]
-fn capture(_: &Window, _: &str) {}
+pub(super) fn capture(_: &Window, _: &str) {}
 
 /// One check of the running window; an empty answer is a pass.
 fn check_step(

@@ -149,14 +149,14 @@ impl NativeManagementPanel {
                 })))
                 .into_any_element()
         } else {
-            gpui::list(
-                self.rooms.rows.clone(),
-                cx.processor(|panel, index: usize, _, cx| panel.room_entry(index, cx)),
-            )
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .into_any_element()
+            let whole = gpui::StyleRefinement::default().size_full();
+            let messages = self.motion.messages.clone().cached(whole);
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .child(messages)
+                .into_any_element()
         };
         div()
             .id("management-room-messages")
@@ -321,7 +321,7 @@ impl NativeManagementPanel {
         ))
     }
 
-    fn room_entry(&self, index: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(super) fn room_entry(&self, index: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
         let Some(message) = self.rooms.page.messages.get(index) else {
             return self.room_live_entry(index, cx);
         };

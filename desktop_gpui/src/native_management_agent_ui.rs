@@ -10,6 +10,7 @@ use alera_gpui_desktop::management_markdown::{
     self, Block as MarkdownBlock, Inline as MarkdownInline,
 };
 use alera_gpui_desktop::management_runtime_bridge::ManagementRelay;
+use alera_gpui_desktop::visual_tokens::AGENT_WORKING;
 use alera_gpui_desktop::native_i18n::{management_template, management_tr};
 use serde_json::{json, Value};
 use std::{
@@ -19,6 +20,7 @@ use std::{
 mod agent_picker;
 mod assignment_cards;
 mod bots;
+mod busy_motion;
 use bots::{bot_text, BotWorktreeNavigation, NativeBots};
 mod center_tabs;
 use center_tabs::BotChatEvent;
@@ -248,6 +250,7 @@ pub(super) struct NativeManagementPanel {
     turn_clock: Option<(Instant, u64, String)>,
     /// Paces the busy dots while no turn duration is known.
     pulse: Instant,
+    motion: busy_motion::RoomMotion,
     focus_new_draft: Option<String>,
     /// The selected chat whose Agent should get ready before a message is sent.
     warm_start_due: Option<String>,
@@ -492,6 +495,7 @@ impl NativeManagementPanel {
             .detach();
         }
         cx.observe_self(Self::show_room_hint).detach();
+        let motion = busy_motion::RoomMotion::new(cx);
         Self {
             locale,
             relay,
@@ -535,6 +539,7 @@ impl NativeManagementPanel {
             revealing: false,
             turn_clock: None,
             pulse: Instant::now(),
+            motion,
             focus_new_draft: None,
             warm_start_due: None,
             warm_started: None,

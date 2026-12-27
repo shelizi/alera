@@ -70,6 +70,8 @@ mod system {
                     RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_NOREPEAT,
                 },
                 WindowsAndMessaging::{
+                    SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION,
+                    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
                     GetForegroundWindow, GetMessageW, GetWindowRect, IsIconic, IsWindowVisible,
                     IsZoomed, PeekMessageW, PostThreadMessageW, SetForegroundWindow, SetWindowPos,
                     ShowWindow, HWND_NOTOPMOST, HWND_TOPMOST, MSG, PM_NOREMOVE, SWP_NOACTIVATE,
@@ -88,6 +90,21 @@ mod system {
             RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
             _ => None,
         }
+    }
+
+    /// The setting `Animation effects`. Reading it takes about as long as
+    /// reading the clock.
+    pub fn less_motion() -> bool {
+        let mut moves = BOOL(1);
+        unsafe {
+            let _ = SystemParametersInfoW(
+                SPI_GETCLIENTAREAANIMATION,
+                0,
+                Some(&raw mut moves as *mut _),
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            );
+        }
+        !moves.as_bool()
     }
 
     pub fn foreground() -> isize {
@@ -252,6 +269,9 @@ mod system {
 
     pub fn id_of(_: &gpui::Window) -> Option<isize> {
         None
+    }
+    pub fn less_motion() -> bool {
+        false
     }
     pub fn foreground() -> isize {
         0

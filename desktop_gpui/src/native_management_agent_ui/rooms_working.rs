@@ -1,6 +1,6 @@
 //! Who works on something in the group chat, and what they say meanwhile.
 use super::{
-    center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_board::RoomPanel, transcript_rows::duration_text,
+    busy_motion::{BusySign, Motion}, center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_board::RoomPanel, transcript_rows::duration_text,
     transcript_view::column, *,
 };
 use alera_gpui_desktop::{
@@ -66,6 +66,11 @@ pub(super) fn busy_label(waits: bool) -> (&'static str, u32) {
     } else {
         ("Working", AGENT_WORKING)
     }
+}
+
+fn waiting_sign() -> gpui::AnyElement {
+    let sign = icon(UiIcon::ShieldQuestion, 14., AGENT_WAITING);
+    sign.flex_shrink_0().into_any_element()
 }
 
 fn tinted(color: u32) -> gpui::HighlightStyle {
@@ -146,21 +151,23 @@ impl NativeManagementPanel {
         }
     }
 
-    /// Turns with the polls while someone works.
     pub(super) fn busy_sign(&self, waits: bool) -> gpui::AnyElement {
         if waits {
-            let sign = icon(UiIcon::ShieldQuestion, 12., AGENT_WAITING);
-            return sign.flex_shrink_0().into_any_element();
+            return waiting_sign();
         }
-        let step = self.pulse.elapsed().as_millis() as u64 / 175;
-        crate::native_ui_icons::stepped_spinner(12., step, AGENT_WORKING).into_any_element()
+        let sign = self.motion.sign(Motion::Spinner);
+        div().flex_shrink_0().child(sign).into_any_element()
     }
 
-    /// Says that an Agent works, and for how long.
+    /// Says beside a message that an Agent works, and for how long.
     pub(super) fn busy_mark(&self, busy: &RoomBusy) -> gpui::Div {
         let (label, color) = busy_label(busy.waits);
         let time = elapsed(busy.since.as_deref()).filter(|_| !busy.waits);
-        let label = std::iter::once(self.t(label)).chain(time);
+        let sign = if busy.waits {
+            waiting_sign()
+        } else {
+            BusySign(Motion::Spinner).into_any_element()
+        };
         div()
             .flex()
             .min_w_0()
@@ -168,13 +175,10 @@ impl NativeManagementPanel {
             .gap(px(6.))
             .text_xs()
             .text_color(rgb(color))
-            .child(self.busy_sign(busy.waits))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .child(label.collect::<Vec<_>>().join(" ")),
-            )
+            .child(sign)
+            .child(div().min_w_0().truncate().child(self.t(label)))
+            .children((!busy.waits).then(|| BusySign(Motion::Dots)))
+            .children(time)
     }
 
     /// What the one line says, in parts with their colors.
@@ -245,6 +249,7 @@ impl NativeManagementPanel {
         } else {
             UiIcon::ChevronUp
         };
+        let waits = busy.iter().all(|one| one.waits);
         let line = div()
             .id("management-room-working")
             .flex()
@@ -258,13 +263,14 @@ impl NativeManagementPanel {
             .text_color(rgb(MUTED))
             .cursor_pointer()
             .hover(|style| style.bg(rgb(ELEVATED)))
-            .child(self.busy_sign(busy.iter().all(|one| one.waits)))
+            .child(self.busy_sign(waits))
             .child(
                 div()
                     .min_w_0()
                     .truncate()
                     .child(gpui::StyledText::new(text).with_highlights(marks)),
             )
+            .children((!waits).then(|| self.motion.sign(Motion::Dots)))
             .children(time.map(|time| div().flex_shrink_0().child(time)))
             .child(icon(chevron, 14., MUTED).flex_shrink_0())
             .on_click(cx.listener(|panel, _, _, cx| {
@@ -286,10 +292,12 @@ impl NativeManagementPanel {
             .child(line)
             .children(board.map(|board| board.flex_shrink_0()));
         Some(column(
-            div()
+            self.motion
+                .ground(waits)
                 .w_full()
                 .min_w_0()
                 .px(px(6.))
+                .py(px(2.))
                 .flex()
                 .flex_col()
                 .children(list)
