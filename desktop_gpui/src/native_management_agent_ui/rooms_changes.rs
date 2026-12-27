@@ -60,7 +60,7 @@ impl NativeManagementPanel {
     }
 
     /// Its height changes, and what the user looks at has to stay.
-    fn resize_entry(&mut self, id: &str) {
+    pub(super) fn resize_entry(&mut self, id: &str) {
         let messages = &self.rooms.page.messages;
         if let Some(at) = messages.iter().position(|message| message.id == id) {
             self.rooms.rows.pause_following_tail();

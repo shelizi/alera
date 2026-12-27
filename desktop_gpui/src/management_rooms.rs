@@ -236,6 +236,14 @@ impl RoomMessage {
         self.sequence != UNCONFIRMED
     }
 
+    /// What a Bot tells an Agent, and nothing to the user.
+    pub fn tells_agent(&self) -> bool {
+        self.author == RoomAuthor::Bot
+            && self.target.is_some()
+            && self.event.is_none()
+            && self.question.is_none()
+    }
+
     pub fn mine(&self) -> bool {
         self.author == RoomAuthor::User
     }

@@ -15,6 +15,9 @@ impl NativeManagementPanel {
         let Some(message) = self.rooms.page.messages.get(index) else {
             return self.room_live_entry(index, cx);
         };
+        if self.is_folded(message) {
+            return self.folded_entry(message, cx);
+        }
         let mine = message.author == RoomAuthor::User;
         let worker = message
             .assignment_id
@@ -108,7 +111,8 @@ impl NativeManagementPanel {
                 .children(project)
                 .child(div().flex_1())
                 .child(muted().flex_shrink_0().child(when))
-                .child(self.entry_buttons(message, cx)),
+                .child(self.entry_buttons(message, cx))
+                .children(self.fold_button(message, cx)),
         );
         let quote = message.quote.clone().or_else(|| {
             let answered = self.rooms.page.message(message.reply_to.as_deref()?)?;
@@ -239,7 +243,7 @@ impl NativeManagementPanel {
     }
 
     /// The card of an entry, and what the right button offers.
-    fn with_menu(
+    pub(super) fn with_menu(
         &self,
         message: &RoomMessage,
         entry: gpui::Div,
@@ -314,10 +318,11 @@ impl NativeManagementPanel {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
                 }))
             });
+        let quiet = self.is_folded(message);
         div()
             .w_full()
             .min_w_0()
-            .py(px(6.))
+            .py(px(if quiet { 1. } else { 6. }))
             .child(row)
             .into_any_element()
     }

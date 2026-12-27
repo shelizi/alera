@@ -178,7 +178,10 @@ fn every_kind() -> RoomPage {
             "text":"The login works again. Codex changed `login.rs`.","replyTo":"asked",
             "quote":{"authorName":"You","text":"Please fix the login."}})),
         worker(6, "needsInput", "May I delete the old session table?"),
-        worker(7, "failed", "The Agent could not start.")]}))
+        worker(7, "failed", "The Agent could not start."),
+        entry(8, "lost", json!({"author":"bot","authorId":BOT,"authorName":"Scout",
+            "text":"Keep the old table.","delivery":"failed","problem":"The Agent is not running.",
+            "target":{"kind":"assignment","id":"needsInput","name":"Codex"}}))]}))
     .unwrap()
 }
 
@@ -198,10 +201,24 @@ fn kinds_step(
             panel.center = true;
             window.resize(gpui::size(px(860.), px(900.)));
         }
-        1 => panel.go_to_message("reported".into(), cx),
-        _ => {
+        1 => {
+            let folded = |id| panel.is_folded(panel.rooms.page.message(id).unwrap());
+            if !folded("told") || !folded("lost") || folded("answered") || folded("asked") {
+                failures.push("not exactly what a Bot tells Agents is folded");
+            }
+            panel.go_to_message("reported".into(), cx);
+        }
+        2 => {
             if panel.rooms.marked.as_deref() != Some("reported") {
                 failures.push("the message that was looked for is not marked");
+            }
+            panel.go_to_message("told".into(), cx);
+            // New messages come in.
+            panel.show_page(every_kind());
+        }
+        _ => {
+            if panel.is_folded(panel.rooms.page.message("told").unwrap()) {
+                failures.push("the message that was looked for is still folded");
             }
         }
     });
@@ -212,7 +229,7 @@ fn kinds_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_kinds_hidden_window() {
-    run_steps("room-kinds", 3, view("ready"), transcript(), kinds_step);
+    run_steps("room-kinds", 4, view("ready"), transcript(), kinds_step);
 }
 
 fn drop_step(

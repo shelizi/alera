@@ -1,0 +1,131 @@
+//! What a Bot tells an Agent, as one quiet line until somebody wants to read it.
+use super::{
+    center_tabs::BotChatEvent, rooms_view::first_line, transcript_view::column, *,
+};
+use alera_gpui_desktop::{management_bot_schedules::local_time, management_rooms::RoomMessage};
+
+impl NativeManagementPanel {
+    pub(super) fn is_folded(&self, message: &RoomMessage) -> bool {
+        message.tells_agent() && !self.rooms.unfolded.contains(&message.id)
+    }
+
+    pub(super) fn toggle_folded(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.resize_entry(id);
+        if !self.rooms.unfolded.remove(id) {
+            self.rooms.unfolded.insert(id.to_owned());
+        }
+        cx.notify();
+    }
+
+    /// Folds an open one again.
+    pub(super) fn fold_button(
+        &self,
+        message: &RoomMessage,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui_kit::component::button::Button> {
+        let id = message.id.clone();
+        let button = gpui::SharedString::from(format!("room-fold-{id}"));
+        message.tells_agent().then(|| {
+            icon_button(button, UiIcon::ChevronDown, self.t("Hide Message"), false)
+                .xsmall()
+                .on_click(cx.listener(move |panel, _, _, cx| panel.toggle_folded(&id, cx)))
+        })
+    }
+
+    pub(super) fn folded_entry(
+        &self,
+        message: &RoomMessage,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let id = message.id.clone();
+        let part = |part: &str| gpui::SharedString::from(format!("room-told-{part}-{id}"));
+        let name = message.target.as_ref().map(|target| target.name.clone());
+        let (busy, state) = self.room_progress(message);
+        let trouble = match message.delivery.as_deref() {
+            Some("failed") => Some(AGENT_BLOCKED),
+            _ if state == Some("State Unknown") || state == Some("Not Finished") => {
+                Some(AGENT_WAITING)
+            }
+            _ => None,
+        };
+        let state = state.map(|label| {
+            div()
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap_1()
+                .text_color(rgb(trouble.unwrap_or(MUTED)))
+                .children(trouble.map(|color| icon(UiIcon::Warning, 12., color)))
+                .child(self.t(label))
+        });
+        let open = self.worker_link(message).map(|(workspace, tab)| {
+            icon_button(part("open"), UiIcon::External, self.t("Open Agent"), false)
+                .xsmall()
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    // The line below it would open as well.
+                    cx.stop_propagation();
+                    cx.emit(BotChatEvent::OpenWorker {
+                        workspace: workspace.clone(),
+                        tab: tab.clone(),
+                    });
+                }))
+        });
+        let label = self.t("Show Message");
+        let toggled = id.clone();
+        let line = div()
+            .id(part("line"))
+            .w_full()
+            .min_w_0()
+            .h(px(24.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded_md()
+            .cursor_pointer()
+            .text_xs()
+            .text_color(rgb(MUTED))
+            .hover(|line| line.bg(rgb(ELEVATED)))
+            .role(gpui::Role::Button)
+            .aria_label(label.clone())
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
+            })
+            .on_click(cx.listener(move |panel, _, _, cx| panel.toggle_folded(&toggled, cx)))
+            .child(icon(UiIcon::ArrowRight, 14., MUTED).flex_shrink_0())
+            .children(name.map(|name| {
+                let name = div().flex_shrink_0().max_w(gpui::relative(0.3)).truncate().child(name);
+                name.font_weight(gpui::FontWeight::MEDIUM)
+            }))
+            .child(div().flex_1().min_w_0().truncate().child(first_line(&message.text)))
+            .children(busy.as_ref().map(|busy| self.busy_mark(busy).flex_shrink_0()))
+            .children(state)
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .child(local_time(message.created_at.as_deref()).unwrap_or_default()),
+            )
+            .children(open)
+            .child(icon(UiIcon::ChevronRight, 14., MUTED).flex_shrink_0());
+        let mut entry = div().w_full().min_w_0().flex().flex_col().child(line);
+        if trouble.is_some() || message.problem.is_some() {
+            let problem = message.problem.as_ref();
+            let problem = problem.map(|problem| {
+                let color = rgb(trouble.unwrap_or(MUTED));
+                div().min_w_0().text_xs().text_color(color).child(self.t(problem))
+            });
+            let actions = self.room_actions(message, cx);
+            entry = entry.child(
+                div()
+                    .min_w_0()
+                    .pl(px(20.))
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1()
+                    .children(problem)
+                    .children(actions),
+            );
+        }
+        column(self.with_menu(message, entry, cx)).into_any_element()
+    }
+}

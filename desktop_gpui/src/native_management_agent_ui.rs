@@ -78,6 +78,7 @@ mod rooms_board;
 mod rooms_changes;
 mod rooms_drops;
 mod rooms_entry;
+mod rooms_folded;
 mod rooms_kinds;
 mod rooms_pins;
 mod rooms_search;

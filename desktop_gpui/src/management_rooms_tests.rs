@@ -186,3 +186,21 @@ fn management_rooms_read_what_a_work_changed() {
     assert!(report(Value::Null).is_none());
     assert!(report(json!({"files":[],"more":0,"shared":false})).is_none());
 }
+
+#[test]
+fn management_rooms_know_what_a_bot_tells_an_agent() {
+    let told = |more: Value| {
+        let mut message = json!({"sequence":1,"id":"1","author":"bot","text":"Go on",
+            "target":{"kind":"assignment","id":"a","name":"Codex"}});
+        for (key, value) in more.as_object().unwrap() {
+            message[key] = value.clone();
+        }
+        RoomMessage::read(&message).unwrap().tells_agent()
+    };
+    assert!(told(json!({})));
+    assert!(told(json!({"delivery":"failed","problem":"Gone"})));
+    assert!(!told(json!({"author":"user"})));
+    assert!(!told(json!({"target":null})));
+    assert!(!told(json!({"event":"running"})));
+    assert!(!told(json!({"question":{"open":true,"items":[]}})));
+}

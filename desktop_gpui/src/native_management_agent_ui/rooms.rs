@@ -84,6 +84,8 @@ pub(super) struct NativeRooms {
     notices: RoomNotices,
     /// The message that was just looked for.
     pub marked: Option<String>,
+    /// What a Bot told Agents and somebody opened, by message.
+    pub(super) unfolded: std::collections::HashSet<String>,
     /// The rows that the list shows.
     shown: Vec<ManagementHistoryRow>,
     /// The newest message that was on screen.
@@ -145,6 +147,7 @@ impl Default for NativeRooms {
             asked: None,
             notices: RoomNotices::default(),
             marked: None,
+            unfolded: Default::default(),
             shown: Vec::new(),
             seen: Default::default(),
             choice: CompletionChoice::default(),
