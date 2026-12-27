@@ -98,6 +98,7 @@ pub struct Assignment {
     pub workspace_id: String,
     pub workspace_name: String,
     pub profile_name: String,
+    pub agent_type: String,
     pub tab_id: Option<String>,
     /// The last words of the worker, which are not proof of anything.
     pub report: String,
@@ -165,6 +166,7 @@ impl Assignment {
             workspace_id: text("workspaceId"),
             workspace_name: text("workspaceName"),
             profile_name: text("profileName"),
+            agent_type: text("agentType"),
             tab_id: known("tabId"),
             report: text("report").trim().to_owned(),
             report_truncated: value["reportTruncated"] == true,

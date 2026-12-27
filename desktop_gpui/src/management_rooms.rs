@@ -39,6 +39,8 @@ pub struct RoomState {
     pub live: Vec<RoomLive>,
     /// What this Host can do that not every one can.
     pub features: Vec<String>,
+    /// The newest first, each cut to its beginning.
+    pub pins: Vec<RoomMessage>,
 }
 
 /// The words of a Bot since its last tool, or the tool it uses.
@@ -83,6 +85,12 @@ impl RoomState {
                         tool: text("tool"),
                     })
                 })
+                .collect(),
+            pins: room["pins"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(RoomMessage::read)
                 .collect(),
             features: room["features"]
                 .as_array()

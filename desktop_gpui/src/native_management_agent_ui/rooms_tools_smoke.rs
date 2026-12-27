@@ -5,6 +5,7 @@ use super::{
 };
 use crate::native_project_sidebar_ui::SidebarRoomDrag;
 use alera_gpui_desktop::{
+    management_room_search::SearchTime,
     management_bot_work,
     management_bots::BotProfile,
     management_rooms::{read_rooms, RoomChanges, RoomPage, RoomState, RoomTarget},
@@ -548,4 +549,82 @@ fn changes_step(
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_changes_hidden_window() {
     run_steps("room-changes", 5, view("ready"), transcript(), changes_step);
+}
+
+fn search_step(
+    step: usize,
+    page: &Entity<NativeManagementPanel>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Vec<&'static str> {
+    use rooms_board::RoomPanel;
+    let mut failures = Vec::new();
+    let mut check = |ok: bool, name: &'static str| {
+        if !ok {
+            failures.push(name);
+        }
+    };
+    if step == 2 {
+        for key in ["l", "o", "g"] {
+            window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+        }
+    }
+    page.update(cx, |panel, cx| match step {
+        0 => {
+            let pin = |id: &str, text: &str| {
+                json!({"sequence":1,"id":id,"author":"bot","authorName":"Scout","text":text,
+                    "createdAt":"2026-12-25T10:00:00Z"})
+            };
+            let mut one = worker("a", "working");
+            one["agentType"] = json!("codex");
+            let room = json!({"workers":[one],"showsRelations":true,"features":["search","pins"],
+                "pins":[pin("m2", "Release on Friday"),pin("m9", "Ask before the release")]});
+            show_room(panel, room, cx);
+            let message = |panel: &NativeManagementPanel, at: usize| {
+                panel.pinned(&panel.rooms.page.messages[at])
+            };
+            check(message(panel, 1) == Some(true), "a pin is not known");
+            check(message(panel, 0) == Some(false), "a message is pinned by itself");
+            check(panel.room_pins(cx).is_some(), "the pins are not shown");
+            panel.rooms.pins_open = true;
+        }
+        // The picture of this step shows the pins.
+        1 => {
+            panel.rooms.pins_open = false;
+            panel.open_room_search(window, cx);
+            let names = panel.search_authors().into_iter().map(|(name, _)| name);
+            check(
+                names.collect::<Vec<_>>() == ["Anyone", "You", "Scout", "All Workers", "Codex"],
+                "someone is missing in the filter",
+            );
+        }
+        2 => {}
+        3 => {
+            check(panel.rooms.search.query.text == "log", "the words are not taken");
+            panel.take_found(Some(sample_page("running")), false);
+            panel.rooms.search.more = true;
+            check(
+                panel.rooms.search.found.as_ref().map(Vec::len) == Some(4),
+                "the messages are not found",
+            );
+            panel.rooms.search.query.time = SearchTime::Dates;
+        }
+        // The picture of this step shows the results.
+        4 => {
+            panel.take_found(None, true);
+            check(panel.rooms.search.found.is_some(), "a failure drops what was found");
+            panel.go_to_message("m1".into(), cx);
+            check(panel.room_panel() == RoomPanel::Messages, "the message stays covered");
+        }
+        _ => {}
+    });
+    page.update(cx, |_, cx| cx.notify());
+    window.draw(cx).clear(cx);
+    failures
+}
+
+#[test]
+#[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
+fn native_room_search_hidden_window() {
+    run_steps("room-search", 5, view("ready"), transcript(), search_step);
 }

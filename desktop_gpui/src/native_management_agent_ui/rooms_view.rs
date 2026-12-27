@@ -20,7 +20,7 @@ const NOT_INTERRUPTED: &str = "The worker could not be interrupted. Its state ma
 /// The color of links in what an Agent writes.
 pub(super) const LINK: u32 = 0x8bb5ed;
 
-fn first_line(text: &str) -> String {
+pub(super) fn first_line(text: &str) -> String {
     text.trim().lines().next().unwrap_or_default().to_owned()
 }
 
@@ -96,6 +96,9 @@ impl NativeManagementPanel {
     pub(super) fn room_view(&self, picker: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
         // The settings of the lead show their errors themselves.
         let error = self.rooms.error.filter(|_| self.rooms.lead_form.is_none());
+        let uncovered =
+            self.rooms.relations.is_none() && self.room_panel() == RoomPanel::Messages;
+        let pins = uncovered.then(|| self.room_pins(cx)).flatten();
         div()
             .flex_1()
             .min_w_0()
@@ -104,9 +107,11 @@ impl NativeManagementPanel {
             .flex_col()
             .children(picker.then(|| self.dock_selector(self.t("Group Chat"), false, None, cx)))
             .child(self.room_header(picker, cx))
+            .children(pins)
             .child(match (&self.rooms.relations, self.room_panel()) {
                 (Some(story), _) => self.room_relations(story, cx),
                 (None, RoomPanel::Board) => self.room_board(cx),
+                (None, RoomPanel::Search) => self.room_search(cx),
                 (None, RoomPanel::Messages) => self.room_messages(cx),
             })
             .children(self.closing_question(cx))
@@ -220,8 +225,27 @@ impl NativeManagementPanel {
         let lead = self.lead_button(cx);
         let replies = self.room_replies_menu(cx);
         let as_page = (!picker).then(|| self.room_as_page(cx)).flatten();
+        let shown = self.room_panel();
+        let search = self.room_can("search").then(|| {
+            let here = shown == RoomPanel::Search;
+            let label = self.t("Search Messages");
+            icon_button("management-room-search", UiIcon::Search, label, here).on_click(
+                cx.listener(move |panel, _, window, cx| match here {
+                    true => panel.show_room_panel(RoomPanel::Messages, cx),
+                    false => panel.open_room_search(window, cx),
+                }),
+            )
+        });
+        let board = self.room_can("board").then(|| {
+            let here = shown == RoomPanel::Board;
+            let next = if here { RoomPanel::Messages } else { RoomPanel::Board };
+            let label = self.t("Board");
+            icon_button("management-room-board-open", UiIcon::GridView, label, here)
+                .on_click(cx.listener(move |panel, _, _, cx| panel.show_room_panel(next, cx)))
+        });
         let end = |header: gpui::Div| {
-            let header = header.child(div().flex_1()).children(replies);
+            let header = header.child(div().flex_1()).children(search).children(board);
+            let header = header.children(replies);
             header.child(lead).children(as_page)
         };
         let every = self.t("All Projects");
@@ -534,7 +558,12 @@ impl NativeManagementPanel {
         let related = message.confirmed() && self.shows_relations();
         let relations = related.then(|| self.t("Show Related Messages"));
         let marked = self.rooms.marked.as_ref() == Some(&id);
+        let pinned = self.pinned(message);
+        let pin = pinned.map(|pinned| {
+            self.t(if pinned { "Unpin Message" } else { "Pin Message" })
+        });
         let owner = cx.entity().downgrade();
+        let (pin_owner, pin_id) = (owner.clone(), id.clone());
         let kind = EntryKind::of(message);
         // The bubble of the user has its own ground.
         let card = kind.tint().is_some() && kind != EntryKind::Mine;
@@ -579,6 +608,17 @@ impl NativeManagementPanel {
                         }))
                     }
                     None => menu,
+                };
+                let menu = match (pin.clone(), pinned) {
+                    (Some(label), Some(pinned)) => {
+                        let (owner, id) = (pin_owner.clone(), pin_id.clone());
+                        menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                            let _ = owner.update(cx, |panel, cx| {
+                                panel.pin_message(&id, !pinned, cx);
+                            });
+                        }))
+                    }
+                    _ => menu,
                 };
                 if text.is_empty() {
                     return menu;

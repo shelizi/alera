@@ -73,6 +73,8 @@ pub(super) struct NativeRooms {
     pub working_open: bool,
     pub(super) panel: RoomPanel,
     pub(super) board: RoomBoard,
+    pub(super) search: rooms_search::RoomSearch,
+    pub(super) pins_open: bool,
     pub(super) diffs: rooms_changes::RoomDiffs,
     /// Waits for the user before it closes an Agent.
     pub(super) closing: Option<RoomClosing>,
@@ -132,6 +134,8 @@ impl Default for NativeRooms {
             working_open: false,
             panel: RoomPanel::default(),
             board: RoomBoard::default(),
+            search: Default::default(),
+            pins_open: false,
             diffs: Default::default(),
             closing: None,
             marked: None,
@@ -743,6 +747,7 @@ impl NativeManagementPanel {
             start_in: self.rooms.start_in.clone().filter(|_| self.rooms.starts),
             attachments: std::mem::take(&mut self.rooms.files.ready),
         };
+        self.rooms.panel = RoomPanel::Messages;
         let lead = self.rooms.state.as_ref().and_then(|room| room.lead.as_ref());
         self.rooms.old_suggestion = lead.and_then(|lead| lead.suggestion.clone());
         draft.update(cx, |input, cx| input.set_query("", cx));

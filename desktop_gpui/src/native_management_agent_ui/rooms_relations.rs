@@ -42,6 +42,7 @@ impl NativeManagementPanel {
     /// far away or hidden by the filter.
     pub(super) fn go_to_message(&mut self, id: String, cx: &mut Context<Self>) {
         self.rooms.relations = None;
+        self.rooms.panel = rooms_board::RoomPanel::Messages;
         self.rooms.seek = Some((id, 0));
         self.seek_message(cx);
         cx.notify();

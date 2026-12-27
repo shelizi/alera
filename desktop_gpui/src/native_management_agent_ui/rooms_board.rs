@@ -11,6 +11,7 @@ pub(super) enum RoomPanel {
     #[default]
     Messages,
     Board,
+    Search,
 }
 
 #[derive(Default)]
@@ -27,6 +28,7 @@ impl NativeManagementPanel {
     pub(super) fn room_panel(&self) -> RoomPanel {
         match self.rooms.panel {
             RoomPanel::Board if !self.room_can("board") => RoomPanel::Messages,
+            RoomPanel::Search if !self.room_can("search") => RoomPanel::Messages,
             panel => panel,
         }
     }

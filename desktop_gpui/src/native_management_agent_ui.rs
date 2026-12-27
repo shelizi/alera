@@ -64,6 +64,8 @@ mod rooms_board;
 mod rooms_changes;
 mod rooms_drops;
 mod rooms_kinds;
+mod rooms_pins;
+mod rooms_search;
 mod rooms_lead;
 mod rooms_lead_model;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
