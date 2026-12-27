@@ -1,0 +1,337 @@
+import 'package:alera_management/alera_management.dart';
+import 'package:flutter/material.dart';
+
+import 'management_assignment_card.dart';
+import 'management_colors.dart';
+import 'management_localizations.dart';
+import 'management_room_working.dart';
+import 'management_transcript_line.dart';
+
+/// What a person can do with some work. Anything left out is hidden.
+typedef ManagementRoomWorkActions = ({
+  /// Ends the answer a Bot is writing.
+  VoidCallback? stop,
+
+  /// Ends an Agent and its tab.
+  VoidCallback? close,
+  VoidCallback? reopen,
+
+  /// Leads to its session.
+  VoidCallback? open,
+});
+
+/// What someone works on, for the working list and the board.
+class ManagementRoomWork {
+  /// The answer a Bot is writing. [title] is what it was asked.
+  const ManagementRoomWork.bot({
+    required this.name,
+    required this.title,
+    required this.actions,
+  }) : item = null;
+
+  ManagementRoomWork.worker(ManagementAssignment this.item, this.actions)
+    : name = item.profileName,
+      title = item.title;
+
+  final String name;
+  final String title;
+  final ManagementAssignment? item;
+  final ManagementRoomWorkActions actions;
+
+  /// Shows an approval or a question instead of working.
+  bool get waits =>
+      item?.activity == ManagementWorkerActivity.waiting ||
+      item?.approval != null ||
+      item?.state == ManagementAssignmentState.needsInput &&
+          item?.activity != ManagementWorkerActivity.working;
+  bool get works =>
+      !waits &&
+      (item == null || item!.activity == ManagementWorkerActivity.working);
+
+  /// Null when nobody knows.
+  DateTime? get since => works || waits ? item?.activeSince : null;
+}
+
+/// The state, the time and the buttons are the same in a row and in a card.
+class _Work extends StatelessWidget {
+  const _Work({required this.work, required this.touch, required this.card});
+  final ManagementRoomWork work;
+  final bool touch;
+  final bool card;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    final item = work.item;
+    final state = item?.state;
+    final (label, icon) = work.waits
+        ? ('Waits for Your Answer', Icons.notification_important_outlined)
+        : work.works || state == null
+        ? ('Working', Icons.autorenew)
+        : managementAssignmentLook(state);
+    final tint = work.waits
+        ? ManagementColors.waiting
+        : work.works
+        ? ManagementColors.working
+        : managementAssignmentTint(colors, state);
+    final sign = Tooltip(
+      message: managementText(context, label),
+      child: work.waits || work.works
+          ? ManagementBusySign(waits: work.waits)
+          : Icon(icon, size: 12, color: tint),
+    );
+    final time = switch (work.since) {
+      final since? => ManagementElapsed(since: since),
+      _ when card => _when(
+        context,
+        item?.endedAt ?? item?.reportedAt ?? item?.updatedAt,
+        muted,
+      ),
+      _ => null,
+    };
+    final buttons = [
+      for (final (label, action) in [
+        ('Stop', work.actions.stop),
+        ('Close', work.actions.close),
+        ('Reopen', work.actions.reopen),
+        ('Open', work.actions.open),
+      ])
+        if (action != null) _button(theme, label, action),
+    ];
+    final asks = item?.approval?.title;
+    if (!card) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: SizedBox(
+          height: touch ? 40 : 28,
+          child: Row(
+            children: [
+              sign,
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: work.name,
+                        style: TextStyle(
+                          color: work.waits
+                              ? ManagementColors.waiting
+                              : colors.onSurface,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      if ((asks ?? work.title).isNotEmpty)
+                        TextSpan(text: ' · ${asks ?? work.title}'),
+                    ],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: muted,
+                ),
+              ),
+              if (time != null) ...[const SizedBox(width: 8), time],
+              ...buttons,
+            ],
+          ),
+        ),
+      );
+    }
+    final place = [
+      work.name,
+      item?.workspaceName ?? '',
+    ].where((part) => part.isNotEmpty).join(' · ');
+    final said =
+        asks ??
+        switch (item?.error) {
+          final error? => managementText(context, error),
+          null => item?.report?.trim() ?? '',
+        };
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: work.waits ? ManagementColors.waiting : colors.outlineVariant,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              sign,
+              const SizedBox(width: 6),
+              Expanded(
+                child: ManagementText(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: muted?.copyWith(color: tint),
+                ),
+              ),
+              if (time != null) ...[const SizedBox(width: 6), time],
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            work.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: managementBody(context),
+          ),
+          Text(
+            place,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: muted,
+          ),
+          if (said.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                said,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          if (buttons.isNotEmpty)
+            Wrap(alignment: WrapAlignment.end, children: buttons),
+        ],
+      ),
+    );
+  }
+
+  Widget _button(ThemeData theme, String label, VoidCallback action) {
+    final style = TextButton.styleFrom(
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      minimumSize: Size(0, touch ? 40 : 26),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      textStyle: theme.textTheme.labelMedium,
+    );
+    return label == 'Open'
+        ? TextButton.icon(
+            style: style,
+            onPressed: action,
+            iconAlignment: IconAlignment.end,
+            icon: const Icon(Icons.arrow_outward, size: 12),
+            label: ManagementText(label),
+          )
+        : TextButton(
+            style: style,
+            onPressed: action,
+            child: ManagementText(label),
+          );
+  }
+
+  static Widget? _when(BuildContext context, DateTime? at, TextStyle? style) {
+    if (at == null) return null;
+    final time = at.toLocal();
+    final local = MaterialLocalizations.of(context);
+    return Text(
+      DateUtils.isSameDay(time, DateTime.now())
+          ? local.formatTimeOfDay(
+              TimeOfDay.fromDateTime(time),
+              alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(
+                context,
+              ),
+            )
+          : local.formatShortMonthDay(time),
+      style: style,
+    );
+  }
+}
+
+/// One line in the working list.
+class ManagementRoomWorkRow extends StatelessWidget {
+  const ManagementRoomWorkRow({
+    super.key,
+    required this.work,
+    required this.touch,
+  });
+  final ManagementRoomWork work;
+  final bool touch;
+
+  @override
+  Widget build(BuildContext context) =>
+      _Work(work: work, touch: touch, card: false);
+}
+
+/// One card on the board.
+class ManagementRoomWorkCard extends StatelessWidget {
+  const ManagementRoomWorkCard({
+    super.key,
+    required this.work,
+    required this.touch,
+  });
+  final ManagementRoomWork work;
+  final bool touch;
+
+  @override
+  Widget build(BuildContext context) =>
+      _Work(work: work, touch: touch, card: true);
+}
+
+/// Asks before an Agent is ended that works or left changes behind.
+Future<bool> confirmManagementRoomClosing(
+  BuildContext context,
+  String name,
+  ManagementRoomClosing answer,
+) async {
+  final locale = managementLocale(context);
+  final theme = Theme.of(context);
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (context) => ManagementLocaleScope(
+      locale: locale,
+      child: Theme(
+        data: theme,
+        child: AlertDialog(
+          title: ManagementText('Close {name}?', values: {'name': name}),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 8,
+              children: [
+                if (answer.working)
+                  const ManagementText(
+                    'This Agent is still working, and its work ends now.',
+                  ),
+                if (answer.changes > 0)
+                  ManagementText(
+                    'Files with uncommitted changes in its worktree: {count}. They stay as they are.',
+                    values: {'count': answer.changes},
+                  ),
+                const ManagementText(
+                  'The conversation stays in the history and can be opened again.',
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const ManagementText('Cancel'),
+            ),
+            FilledButton(
+              key: const Key('management-room-close-confirm'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const ManagementText('Close'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  return confirmed ?? false;
+}

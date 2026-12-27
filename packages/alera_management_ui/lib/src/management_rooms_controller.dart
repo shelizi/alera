@@ -22,6 +22,7 @@ class ManagementRoomsController extends ChangeNotifier {
   }) : _agents = agents {
     _changes = changes.listen((project) {
       _supported = true;
+      _revision++;
       unawaited(_loadRooms());
       if (_project != null &&
           (project == null || showsAll || project == _project)) {
@@ -30,6 +31,11 @@ class ManagementRoomsController extends ChangeNotifier {
     }, onError: (Object _) {});
     unawaited(_loadRooms());
   }
+
+  /// Grows whenever the Host may have something new, for what is loaded
+  /// elsewhere.
+  int get revision => _revision;
+  int _revision = 0;
 
   /// A phone gets a new one with every connection.
   ManagementAgentClient client;
@@ -263,6 +269,7 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Catches up with whatever was not announced, such as while the Host was
   /// away.
   void refresh() {
+    _revision++;
     unawaited(_loadRooms());
     if (_project != null) unawaited(_loadMessages());
   }
@@ -309,6 +316,19 @@ class ManagementRoomsController extends ChangeNotifier {
       if (_reachable.contains(worker.id))
         (bot: false, id: worker.id, name: worker.profileName),
   ];
+
+  /// Those the Host still tells about, whether or not they can be written to.
+  List<ManagementAssignment> get workers {
+    final told = {
+      ..._reachable,
+      for (final worker in _state?.people.workers ?? const [])
+        worker.id as String,
+    };
+    return [
+      for (final worker in _workers.values)
+        if (told.contains(worker.id)) worker,
+    ];
+  }
 
   /// Agents that can start, and the worktrees for them. Those of the project
   /// shown come first.
@@ -693,6 +713,45 @@ class ManagementRoomsController extends ChangeNotifier {
   Future<bool> stop(ManagementAssignment item) => _act(
     () => client.stopAssignment(item.id),
     'The worker could not be stopped. Open its Terminal to check it.',
+  );
+
+  final _changing = <String>{};
+
+  /// Whether an Agent is being closed or opened right now.
+  bool isChanging(String worker) => _changing.contains(worker);
+
+  Future<bool> _change(
+    ManagementAssignment item,
+    Future<void> Function() action,
+    String failure,
+  ) async {
+    if (!_changing.add(item.id)) return false;
+    final done = await _act(action, failure);
+    _changing.remove(item.id);
+    refresh();
+    _notify();
+    return done;
+  }
+
+  /// Null when it failed. Not closed means that the user has to confirm.
+  Future<ManagementRoomClosing?> close(
+    ManagementAssignment item, {
+    bool confirmed = false,
+  }) async {
+    ManagementRoomClosing? answer;
+    await _change(
+      item,
+      () async =>
+          answer = await client.closeRoomWorker(item.id, confirmed: confirmed),
+      'The Agent could not be closed. Open its Terminal to check it.',
+    );
+    return answer;
+  }
+
+  Future<bool> reopen(ManagementAssignment item) => _change(
+    item,
+    () => client.reopenRoomWorker(item.id),
+    'The Agent could not be opened again. Its worktree may be in use.',
   );
 
   /// What the work behind a report did to [file], drawn like the change of a

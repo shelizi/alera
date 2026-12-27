@@ -1,4 +1,8 @@
 import 'management_agent_client.dart';
+import 'management_assignment.dart';
+
+/// Whether an Agent was closed, and what the user has to confirm if not.
+typedef ManagementRoomClosing = ({bool closed, bool working, int changes});
 
 /// Requests of the group chat that exist only when the features of the room
 /// name them.
@@ -7,6 +11,36 @@ extension ManagementRoomToolRequests on ManagementAgentClient {
   /// does not run.
   Future<Object?> roomCommands(String botId) async =>
       (await request('roomCommands', {'botId': botId}))['commands'];
+
+  /// The Host asks back when the Agent works or has uncommitted changes.
+  Future<ManagementRoomClosing> closeRoomWorker(
+    String assignmentId, {
+    required bool confirmed,
+  }) async {
+    final json = await request('closeRoomWorker', {
+      'assignmentId': assignmentId,
+      'confirmed': confirmed,
+    }, const Duration(seconds: 30));
+    return (
+      closed: json['closed'] == true,
+      working: json['working'] == true,
+      changes: json['changes'] as int? ?? 0,
+    );
+  }
+
+  Future<void> reopenRoomWorker(String assignmentId) => request(
+    'reopenRoomWorker',
+    {'assignmentId': assignmentId},
+    const Duration(seconds: 60),
+  );
+
+  /// All work, the newest change first.
+  Future<List<ManagementAssignment>> roomBoard({String? projectId}) async => [
+    for (final item in managementItems(
+      (await request('roomBoard', {'projectId': ?projectId}))['assignments'],
+    ))
+      ?ManagementAssignment.fromJson(item),
+  ];
 
   /// What the work behind a report did to one file.
   Future<({String patch, bool truncated})> roomChangeDiff(

@@ -6,27 +6,8 @@ import 'package:flutter/material.dart';
 import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
+import 'management_room_work.dart';
 import 'management_transcript_line.dart';
-
-/// Someone who has a message or a task right now.
-typedef ManagementRoomBusy = ({
-  String name,
-
-  /// What it works on, or empty when nobody knows.
-  String title,
-
-  /// Shows an approval or a question instead of working.
-  bool waits,
-
-  /// Null when nobody knows.
-  DateTime? since,
-
-  /// Ends the answer it is writing.
-  VoidCallback? stop,
-
-  /// Leads to its session.
-  VoidCallback? open,
-});
 
 /// Everyone who works, above the composer, so a silent Agent does not look
 /// like one that got nothing. One line until it is opened, however many there
@@ -35,9 +16,13 @@ class ManagementRoomWorking extends StatefulWidget {
   const ManagementRoomWorking({
     super.key,
     required this.busy,
+    this.openBoard,
     this.touch = false,
   });
-  final List<ManagementRoomBusy> busy;
+  final List<ManagementRoomWork> busy;
+
+  /// Shows all work. Null while it is shown, and for an older Host.
+  final VoidCallback? openBoard;
   final bool touch;
 
   @override
@@ -94,134 +79,85 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking> {
                 key: const Key('management-room-working-list'),
                 shrinkWrap: true,
                 padding: EdgeInsets.zero,
-                children: [for (final one in busy) _row(context, one)],
+                children: [
+                  for (final one in busy)
+                    ManagementRoomWorkRow(work: one, touch: widget.touch),
+                ],
               ),
             ),
-          Semantics(
-            button: true,
-            expanded: _open,
-            child: InkWell(
-              key: const Key('management-room-working'),
-              onTap: () => setState(() => _open = !_open),
-              borderRadius: BorderRadius.circular(6),
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: 6,
-                  vertical: widget.touch ? 10 : 4,
-                ),
-                child: Row(
-                  children: [
-                    _BusySign(waits: working == 0),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text.rich(
-                        TextSpan(
-                          children: [
-                            for (final (index, word) in words.indexed) ...[
-                              if (index > 0) const TextSpan(text: ' · '),
-                              word,
-                            ],
+          Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  expanded: _open,
+                  child: InkWell(
+                    key: const Key('management-room-working'),
+                    onTap: () => setState(() => _open = !_open),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: widget.touch ? 10 : 4,
+                      ),
+                      child: Row(
+                        children: [
+                          ManagementBusySign(waits: working == 0),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  for (final (index, word)
+                                      in words.indexed) ...[
+                                    if (index > 0) const TextSpan(text: ' · '),
+                                    word,
+                                  ],
+                                ],
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: small?.copyWith(color: muted),
+                            ),
+                          ),
+                          if (only?.since case final since?) ...[
+                            const SizedBox(width: 6),
+                            ManagementElapsed(since: since),
                           ],
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: small?.copyWith(color: muted),
+                          Icon(
+                            _open ? Icons.expand_more : Icons.expand_less,
+                            size: 16,
+                            color: muted,
+                          ),
+                        ],
                       ),
                     ),
-                    if (only?.since case final since?) ...[
-                      const SizedBox(width: 6),
-                      _Elapsed(since: since),
-                    ],
-                    Icon(
-                      _open ? Icons.expand_more : Icons.expand_less,
-                      size: 16,
-                      color: muted,
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
+              if (widget.openBoard case final open?)
+                TextButton(
+                  key: const Key('management-room-board'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: Size(0, widget.touch ? 40 : 26),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    textStyle: theme.textTheme.labelMedium,
+                  ),
+                  onPressed: open,
+                  child: const ManagementText('Board'),
+                ),
+            ],
           ),
         ],
       ),
     );
   }
-
-  ButtonStyle _button(ThemeData theme) => TextButton.styleFrom(
-    visualDensity: VisualDensity.compact,
-    padding: const EdgeInsets.symmetric(horizontal: 8),
-    minimumSize: Size(0, widget.touch ? 40 : 26),
-    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    textStyle: theme.textTheme.labelMedium,
-  );
-
-  Widget _row(BuildContext context, ManagementRoomBusy one) {
-    final theme = Theme.of(context);
-    final small = theme.textTheme.bodySmall;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      child: SizedBox(
-        height: widget.touch ? 40 : 28,
-        child: Row(
-          children: [
-            Tooltip(
-              message: managementText(
-                context,
-                one.waits ? 'Waits for Your Answer' : 'Working',
-              ),
-              child: _BusySign(waits: one.waits),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text.rich(
-                TextSpan(
-                  children: [
-                    TextSpan(
-                      text: one.name,
-                      style: TextStyle(
-                        color: one.waits
-                            ? ManagementColors.waiting
-                            : theme.colorScheme.onSurface,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    if (one.title.isNotEmpty) TextSpan(text: ' · ${one.title}'),
-                  ],
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: small?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-            if (one.since case final since?) ...[
-              const SizedBox(width: 8),
-              _Elapsed(since: since),
-            ],
-            if (one.stop case final stop?)
-              TextButton(
-                style: _button(theme),
-                onPressed: stop,
-                child: const ManagementText('Stop'),
-              ),
-            if (one.open case final open?)
-              TextButton.icon(
-                style: _button(theme),
-                onPressed: open,
-                iconAlignment: IconAlignment.end,
-                icon: const Icon(Icons.arrow_outward, size: 12),
-                label: const ManagementText('Open'),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
-class _BusySign extends StatelessWidget {
-  const _BusySign({required this.waits});
+class ManagementBusySign extends StatelessWidget {
+  const ManagementBusySign({super.key, required this.waits});
   final bool waits;
 
   @override
@@ -244,16 +180,16 @@ class _BusySign extends StatelessWidget {
 }
 
 /// Counts on by itself, so nothing around it is drawn again.
-class _Elapsed extends StatefulWidget {
-  const _Elapsed({required this.since, this.color});
+class ManagementElapsed extends StatefulWidget {
+  const ManagementElapsed({super.key, required this.since, this.color});
   final DateTime since;
   final Color? color;
 
   @override
-  State<_Elapsed> createState() => _ElapsedState();
+  State<ManagementElapsed> createState() => _ElapsedState();
 }
 
-class _ElapsedState extends State<_Elapsed> {
+class _ElapsedState extends State<ManagementElapsed> {
   late final Timer _clock;
 
   @override
@@ -346,7 +282,7 @@ class ManagementBusyMark extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _BusySign(waits: waits),
+          ManagementBusySign(waits: waits),
           const SizedBox(width: 6),
           Flexible(
             child: ManagementText(
@@ -359,7 +295,7 @@ class ManagementBusyMark extends StatelessWidget {
           ),
           if (since case final since? when !waits) ...[
             const SizedBox(width: 4),
-            _Elapsed(since: since, color: color),
+            ManagementElapsed(since: since, color: color),
           ],
         ],
       ),

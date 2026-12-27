@@ -3298,5 +3298,70 @@
     "同時有其他 Agent 在同一個工作樹工作，所以部分修改可能不是它做的。",
     "同时有其他 Agent 在同一个工作树工作，所以部分修改可能不是它做的。",
     "同じワークツリーで別の Agent も作業していたため、一部の変更は別の Agent のものかもしれません。"
+  ],
+  "Board": [
+    "看板",
+    "看板",
+    "ボード"
+  ],
+  "Back to Messages": [
+    "返回訊息",
+    "返回消息",
+    "メッセージに戻る"
+  ],
+  "In Progress": [
+    "進行中",
+    "进行中",
+    "進行中"
+  ],
+  "To Check": [
+    "待檢查",
+    "待检查",
+    "確認待ち"
+  ],
+  "Done": [
+    "完成",
+    "完成",
+    "完了"
+  ],
+  "Reopen": [
+    "重新開啟",
+    "重新打开",
+    "再開"
+  ],
+  "The board could not be loaded. Try again.": [
+    "無法載入看板，請再試一次。",
+    "无法加载看板，请重试。",
+    "ボードを読み込めませんでした。もう一度お試しください。"
+  ],
+  "Close {name}?": [
+    "要關閉 {name} 嗎？",
+    "要关闭 {name} 吗？",
+    "{name} を閉じますか？"
+  ],
+  "This Agent is still working, and its work ends now.": [
+    "這個 Agent 還在工作，關閉後會立即中斷。",
+    "这个 Agent 还在工作，关闭后会立即中断。",
+    "この Agent はまだ作業中です。閉じると作業はすぐに終わります。"
+  ],
+  "Files with uncommitted changes in its worktree: {count}. They stay as they are.": [
+    "它的工作樹有 {count} 個檔案的修改還沒提交，會保持原樣。",
+    "它的工作树有 {count} 个文件的修改还没提交，会保持原样。",
+    "ワークツリーに未コミットの変更があるファイルが {count} 個あります。そのまま残ります。"
+  ],
+  "The conversation stays in the history and can be opened again.": [
+    "對話會留在歷史記錄中，之後可以重新開啟。",
+    "对话会留在历史记录中，之后可以重新打开。",
+    "会話は履歴に残り、後で再開できます。"
+  ],
+  "The Agent could not be closed. Open its Terminal to check it.": [
+    "無法關閉這個 Agent，請打開它的終端機確認。",
+    "无法关闭这个 Agent，请打开它的终端确认。",
+    "Agent を閉じられませんでした。ターミナルを開いて確認してください。"
+  ],
+  "The Agent could not be opened again. Its worktree may be in use.": [
+    "無法重新開啟這個 Agent，它的工作樹可能正在使用中。",
+    "无法重新打开这个 Agent，它的工作树可能正在使用中。",
+    "Agent を再開できませんでした。ワークツリーが使用中の可能性があります。"
   ]
 }

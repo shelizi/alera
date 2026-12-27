@@ -1,6 +1,5 @@
 import 'management_agent_client.dart';
 import 'management_assignment.dart';
-import 'management_session_cache.dart';
 
 enum ManagementRoomAuthor { user, bot, worker }
 
