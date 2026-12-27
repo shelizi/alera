@@ -1,51 +1,114 @@
 //! Who works on something in the group chat, and what they say meanwhile.
 use super::{
-    center_tabs::BotChatEvent, markdown_view::markdown_blocks, transcript_rows::duration_text,
+    busy_motion::{BusySign, Motion}, center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_board::RoomPanel, rooms_kinds::EntryKind, rooms_undo::undo_items, transcript_rows::duration_text,
     transcript_view::column, *,
 };
 use alera_gpui_desktop::{
-    management_bot_work::WorkerActivity, management_rooms::RoomMessage, visual_tokens::AGENT_WORKING,
+    management_bot_work::{Assignment, AssignmentState}, management_cache::Cache, management_rooms::RoomMessage,
+    visual_tokens::AGENT_WORKING,
 };
 use gpui_kit::component::menu::DropdownMenu as _;
 
 const NOT_SET: &str = "The setting could not be changed. Try again.";
+
+/// Where someone can be seen working.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum RoomPlace {
+    Terminal { workspace: String, tab: String },
+    Chat(String),
+}
 
 /// Someone who has a message or a task right now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct RoomBusy {
     /// Empty beside a message, which already names the Agent.
     pub name: String,
+    /// What it works on, or empty when nobody knows.
+    pub title: String,
     /// Shows an approval or a question instead of working.
     pub waits: bool,
     pub since: Option<String>,
-    /// Workspace and tab of its Terminal.
-    pub place: Option<(String, String)>,
+    pub place: Option<RoomPlace>,
+    /// Set for a Bot, whose answer can be stopped.
+    pub bot: Option<String>,
+    pub item: Option<Assignment>,
+    pub cache: Option<Cache>,
+}
+
+impl RoomBusy {
+    pub(super) fn worker(item: &Assignment) -> Self {
+        // A closed Agent has no Terminal until it is opened again.
+        let gone = item.can_reopen || item.state == AssignmentState::Lost;
+        Self {
+            name: item.profile_name.clone(),
+            title: item.title.clone(),
+            waits: item.waits(),
+            since: item.active_since.clone().filter(|_| item.is_busy()),
+            place: item.tab_id.clone().filter(|_| !gone).map(|tab| RoomPlace::Terminal {
+                workspace: item.workspace_id.clone(),
+                tab,
+            }),
+            bot: None,
+            item: Some(item.clone()),
+            cache: item.cache.clone(),
+        }
+    }
 }
 
 /// None when nobody knows, and when a clock is behind.
-fn elapsed(since: Option<&str>) -> Option<String> {
+pub(super) fn elapsed(since: Option<&str>) -> Option<String> {
     let since = chrono::DateTime::parse_from_rfc3339(since?).ok()?;
     let spent = chrono::Utc::now().signed_duration_since(since);
     Some(duration_text(u64::try_from(spent.num_milliseconds()).ok()?))
 }
 
+pub(super) fn busy_label(waits: bool) -> (&'static str, u32) {
+    if waits {
+        ("Waits for Your Answer", AGENT_WAITING)
+    } else {
+        ("Working", AGENT_WORKING)
+    }
+}
+
+fn waiting_sign() -> gpui::AnyElement {
+    let sign = icon(UiIcon::ShieldQuestion, 14., AGENT_WAITING);
+    sign.flex_shrink_0().into_any_element()
+}
+
+fn tinted(color: u32) -> gpui::HighlightStyle {
+    gpui::HighlightStyle {
+        color: Some(rgb(color).into()),
+        ..Default::default()
+    }
+}
+
 impl NativeManagementPanel {
-    /// Everyone who works, the lead and the Bots first.
+    /// Everyone who works. Those who need the user come first, then the lead
+    /// and the Bots.
     pub(super) fn room_busy(&self) -> Vec<RoomBusy> {
-        let mut bots = Vec::<(&str, &str)>::new();
-        let lead = self.known_lead().filter(|lead| lead.works);
-        bots.extend(lead.map(|lead| (lead.id.as_str(), lead.name.as_str())));
+        let mut bots = Vec::<(&str, &str, &str)>::new();
         for message in &self.rooms.page.messages {
             let answers = message.delivery.as_deref() == Some("answering");
             let target = message.target.as_ref().filter(|target| target.bot);
             if let Some(target) = target.filter(|_| answers && message.problem.is_none()) {
-                if bots.iter().all(|(id, _)| *id != target.id) {
-                    bots.push((&target.id, &target.name));
-                }
+                bots.retain(|(id, ..)| *id != target.id);
+                let title = message.text.trim().lines().next().unwrap_or_default();
+                bots.push((&target.id, &target.name, title));
             }
         }
-        let bots = bots.into_iter().map(|(_, name)| RoomBusy {
+        let lead = self.known_lead().filter(|lead| lead.works);
+        if let Some(lead) = lead {
+            if bots.iter().all(|(id, ..)| *id != lead.id) {
+                bots.insert(0, (&lead.id, &lead.name, ""));
+            }
+        }
+        let bots = bots.into_iter().map(|(id, name, title)| RoomBusy {
             name: name.to_owned(),
+            title: title.to_owned(),
+            place: self.rooms.page.chat_of("", id).cloned().map(RoomPlace::Chat),
+            bot: Some(id.to_owned()),
+            cache: lead.filter(|lead| lead.id == id).and_then(|lead| lead.cache.clone()),
+            waits: lead.is_some_and(|lead| lead.id == id && !lead.approval.is_null()),
             ..Default::default()
         });
         let state = self.rooms.state.iter();
@@ -55,16 +118,10 @@ impl NativeManagementPanel {
             workers.retain(|worker| worker.is_busy() && busy(&worker.id));
             workers
         });
-        let workers = workers.map(|worker| RoomBusy {
-            name: worker.profile_name.clone(),
-            waits: worker.activity == WorkerActivity::Waiting,
-            since: worker.active_since.clone(),
-            place: worker
-                .tab_id
-                .clone()
-                .map(|tab| (worker.workspace_id.clone(), tab)),
-        });
-        bots.chain(workers).collect()
+        let workers = workers.map(RoomBusy::worker);
+        let mut busy = bots.chain(workers).collect::<Vec<_>>();
+        busy.sort_by_key(|one| !one.waits);
+        busy
     }
 
     /// Who works on this message, or else what became of it.
@@ -84,7 +141,7 @@ impl NativeManagementPanel {
         match told {
             Some(worker) if worker.is_busy() => (
                 Some(RoomBusy {
-                    waits: worker.activity == WorkerActivity::Waiting,
+                    waits: worker.waits(),
                     since: worker.active_since.clone(),
                     ..Default::default()
                 }),
@@ -97,28 +154,23 @@ impl NativeManagementPanel {
         }
     }
 
-    /// Turns with the polls while an Agent works, and says for how long.
+    pub(super) fn busy_sign(&self, waits: bool) -> gpui::AnyElement {
+        if waits {
+            return waiting_sign();
+        }
+        let sign = self.motion.sign(Motion::Spinner);
+        div().flex_shrink_0().child(sign).into_any_element()
+    }
+
+    /// Says beside a message that an Agent works, and for how long.
     pub(super) fn busy_mark(&self, busy: &RoomBusy) -> gpui::Div {
-        let color = if busy.waits {
-            AGENT_WAITING
-        } else {
-            AGENT_WORKING
-        };
-        let step = self.pulse.elapsed().as_millis() as u64 / 175;
-        let sign = if busy.waits {
-            icon(UiIcon::ShieldQuestion, 12., color).flex_shrink_0()
-        } else {
-            crate::native_ui_icons::stepped_spinner(12., step, color)
-        };
-        let state = self.t(if busy.waits {
-            "Waits for Your Answer"
-        } else {
-            "Working"
-        });
-        let name = Some(busy.name.clone()).filter(|name| !name.is_empty());
-        let label = name.into_iter().chain([state]).collect::<Vec<_>>();
+        let (label, color) = busy_label(busy.waits);
         let time = elapsed(busy.since.as_deref()).filter(|_| !busy.waits);
-        let label = std::iter::once(label.join(" · ")).chain(time);
+        let sign = if busy.waits {
+            waiting_sign()
+        } else {
+            BusySign(Motion::Spinner).into_any_element()
+        };
         div()
             .flex()
             .min_w_0()
@@ -127,50 +179,230 @@ impl NativeManagementPanel {
             .text_xs()
             .text_color(rgb(color))
             .child(sign)
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .child(label.collect::<Vec<_>>().join(" ")),
-            )
+            .child(div().min_w_0().truncate().child(self.t(label)))
+            .children((!busy.waits).then(|| BusySign(Motion::Dots)))
+            .children(time)
     }
 
-    /// Above the composer, so a silent Agent does not look like one that got
-    /// nothing.
+    /// The same where there is no room for words.
+    pub(super) fn busy_time(&self, busy: &RoomBusy) -> gpui::Div {
+        let (_, color) = busy_label(busy.waits);
+        let time = elapsed(busy.since.as_deref()).filter(|_| !busy.waits);
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(px(6.))
+            .text_color(rgb(color))
+            .child(match busy.waits {
+                true => waiting_sign(),
+                false => BusySign(Motion::Spinner).into_any_element(),
+            })
+            .children(time)
+    }
+
+    /// What the one line says, in parts with their colors.
+    pub(super) fn working_summary(&self, busy: &[RoomBusy]) -> Vec<(String, u32)> {
+        if let [only] = busy {
+            let (label, color) = busy_label(only.waits);
+            let known = [&only.name, &only.title].into_iter();
+            let known = known.filter(|word| !word.is_empty());
+            return known
+                .map(|word| (word.clone(), MUTED))
+                .chain([(self.t(label), color)])
+                .collect();
+        }
+        let waiting = busy.iter().filter(|one| one.waits).count();
+        let counts = [
+            ("{count} Working", busy.len() - waiting, AGENT_WORKING),
+            ("{count} Waiting for Your Answer", waiting, AGENT_WAITING),
+        ];
+        let counts = counts.into_iter().filter(|(_, count, _)| *count > 0);
+        counts
+            .map(|(label, count, color)| {
+                let count = count.to_string();
+                (self.tf(label, &[("count", &count)]), color)
+            })
+            .collect()
+    }
+
+    pub(super) fn open_room_place(&mut self, place: RoomPlace, cx: &mut Context<Self>) {
+        match place {
+            RoomPlace::Terminal { workspace, tab } => {
+                cx.emit(BotChatEvent::OpenWorker { workspace, tab });
+            }
+            RoomPlace::Chat(chat) => self.open_room_chat(chat, cx),
+        }
+    }
+
+    /// Everyone who works, above the composer, so a silent Agent does not look
+    /// like one that got nothing. One line until it is opened, however many
+    /// there are. Only the button of a row leaves the chat.
     pub(super) fn room_working(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let busy = self.room_busy();
         if busy.is_empty() {
             return None;
         }
-        let marks = busy.into_iter().enumerate().map(|(index, one)| {
-            let mark = div()
-                .id(gpui::SharedString::from(format!("room-busy-{index}")))
-                .max_w_full()
-                .min_w_0()
-                .child(self.busy_mark(&one));
-            let Some((workspace, tab)) = one.place else {
-                return mark;
-            };
-            mark.cursor_pointer()
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    cx.emit(BotChatEvent::OpenWorker {
-                        workspace: workspace.clone(),
-                        tab: tab.clone(),
-                    });
-                }))
-        });
-        let marks = marks.collect::<Vec<_>>();
-        Some(column(
+        let open = self.rooms.working_open;
+        let list = open.then(|| {
+            let rows = busy.iter().enumerate();
+            let rows = rows.map(|(index, one)| self.working_row(index, one, cx));
             div()
+                .id("management-room-working-list")
+                .max_h(px(200.))
+                .overflow_y_scroll()
+                .children(rows.collect::<Vec<_>>())
+        });
+        let (mut text, mut marks) = (String::new(), Vec::new());
+        for (part, color) in self.working_summary(&busy) {
+            if !text.is_empty() {
+                text.push_str(" · ");
+            }
+            let from = text.len();
+            text.push_str(&part);
+            marks.push((from..text.len(), tinted(color)));
+        }
+        let only = busy.first().filter(|_| busy.len() == 1);
+        let time = only.and_then(|one| elapsed(one.since.as_deref()));
+        let chevron = if open {
+            UiIcon::ChevronDown
+        } else {
+            UiIcon::ChevronUp
+        };
+        let waits = busy.iter().all(|one| one.waits);
+        let line = div()
+            .id("management-room-working")
+            .flex()
+            .min_w_0()
+            .items_center()
+            .gap(px(6.))
+            .px(px(6.))
+            .py(px(4.))
+            .rounded_md()
+            .text_xs()
+            .text_color(rgb(MUTED))
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(ELEVATED)))
+            .child(self.busy_sign(waits))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(gpui::StyledText::new(text).with_highlights(marks)),
+            )
+            .children((!waits).then(|| self.motion.sign(Motion::Dots)))
+            .children(time.map(|time| div().flex_shrink_0().child(time)))
+            .child(icon(chevron, 14., MUTED).flex_shrink_0())
+            .on_click(cx.listener(|panel, _, _, cx| {
+                panel.rooms.working_open = !panel.rooms.working_open;
+                cx.notify();
+            }));
+        let covered = self.rooms.panel == RoomPanel::Board;
+        let board = (self.room_can("board") && !covered).then(|| {
+            action("management-room-board", self.t("Board"), true)
+                .xsmall()
+                .on_click(cx.listener(|panel, _, _, cx| panel.show_room_panel(RoomPanel::Board, cx)))
+        });
+        let line = div()
+            .flex()
+            .min_w_0()
+            .items_center()
+            .justify_between()
+            .gap(px(6.))
+            .child(line)
+            .children(board.map(|board| board.flex_shrink_0()));
+        Some(column(
+            self.motion
+                .ground(waits)
                 .w_full()
                 .min_w_0()
-                .px_2()
+                .px(px(6.))
                 .py(px(2.))
                 .flex()
-                .flex_wrap()
-                .gap_x_3()
-                .children(marks),
+                .flex_col()
+                .children(list)
+                .child(line),
         ))
+    }
+
+    fn working_row(&self, index: usize, one: &RoomBusy, cx: &mut Context<Self>) -> gpui::Div {
+        let (label, _) = busy_label(one.waits);
+        let state = self.t(label);
+        let sign = div()
+            .id(("room-busy-state", index))
+            .flex_shrink_0()
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(state.clone()).build(window, cx)
+            })
+            .child(self.busy_sign(one.waits));
+        let mut text = one.name.clone();
+        let mut name = tinted(if one.waits { AGENT_WAITING } else { TEXT });
+        name.font_weight = Some(gpui::FontWeight::MEDIUM);
+        let marks = [(0..text.len(), name)];
+        let asks = one.item.as_ref().and_then(|item| item.approval.as_ref());
+        let title = asks.map_or(&one.title, |asks| &asks.title);
+        if !title.is_empty() {
+            text.push_str(" · ");
+            text.push_str(title);
+        }
+        let buttons = self.work_buttons(&format!("room-busy-{index}"), one, cx);
+        let cache = one.cache.as_ref().and_then(|cache| {
+            let sized = !self.rooms.narrow.get();
+            self.cache_time(format!("room-busy-cache-{index}"), cache, sized, false, cx)
+        });
+        let time = elapsed(one.since.as_deref());
+        let place = self.work_place(one.item.as_ref());
+        let narrow = self.rooms.narrow.get();
+        let (behind, below) = if narrow { (None, place) } else { (place, None) };
+        // The title needs the room more than the time of the cache.
+        let (cache, cache_below) = if below.is_some() { (None, cache) } else { (cache, None) };
+        // What stands behind only gets what the title leaves.
+        let rest = div().flex_1().min_w_0().truncate().children(behind);
+        let line = div()
+            .flex()
+            .min_w_0()
+            .items_center()
+            .gap(px(6.))
+            .min_h(px(28.))
+            .child(sign)
+            .child(
+                div()
+                    .when(narrow, |title| title.flex_1())
+                    .min_w_0()
+                    .truncate()
+                    .child(gpui::StyledText::new(text).with_highlights(marks)),
+            )
+            .children((!narrow).then_some(rest))
+            .children(cache)
+            .children(time.map(|time| div().flex_shrink_0().child(time)))
+            .children(buttons);
+        let below = below.map(|place| {
+            div()
+                .flex()
+                .items_center()
+                .pl(px(20.))
+                .pb_1()
+                .child(div().flex_1().min_w_0().truncate().child(place))
+                .children(cache_below)
+        });
+        div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .px(px(6.))
+            .text_xs()
+            .text_color(rgb(MUTED))
+            .child(line)
+            .children(below)
+    }
+
+    /// The project and the worktree of a worker. A Bot has none.
+    pub(super) fn work_place(&self, item: Option<&Assignment>) -> Option<String> {
+        let item = item?;
+        let project = self.room_name(&item.project_id).unwrap_or_default();
+        let parts = [project.as_str(), item.workspace_name.as_str()];
+        let parts = parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>();
+        (!parts.is_empty()).then(|| parts.join(" / "))
     }
 
     /// What a Bot is saying, below the newest message.
@@ -180,10 +412,12 @@ impl NativeManagementPanel {
             return div().into_any_element();
         };
         let prefix = format!("room-live-{}", said.bot);
-        let entry = div()
+        let entry = EntryKind::Progress
+            .decorate(div(), false)
             .w_full()
             .min_w_0()
-            .py(px(6.))
+            .px(px(10.))
+            .py(px(8.))
             .flex()
             .flex_col()
             .gap(px(2.))
@@ -222,7 +456,8 @@ impl NativeManagementPanel {
                         .child(said.tool.clone()),
                 )
             });
-        column(entry).into_any_element()
+        let row = div().w_full().min_w_0().py(px(6.)).child(entry);
+        column(row).into_any_element()
     }
 
     /// Whether everything an Agent says appears, or only its answers. An older
@@ -232,6 +467,11 @@ impl NativeManagementPanel {
         let choices = [
             (false, self.t("Final Answers Only")),
             (true, self.t("Show Everything Live")),
+        ];
+        let undo = self.undo_setting();
+        let undo_words = [
+            self.t("Undo Sending"),
+            self.t("A message waits 3 seconds before it leaves."),
         ];
         let owner = cx.entity().downgrade();
         let kind = if live { UiIcon::Activity } else { UiIcon::Text };
@@ -243,7 +483,8 @@ impl NativeManagementPanel {
         )
         .disabled(self.rooms.busy)
         .dropdown_menu(move |menu, _, _| {
-            choices.iter().fold(menu, |menu, (value, label)| {
+            let undo_owner = owner.clone();
+            let menu = choices.iter().fold(menu, |menu, (value, label)| {
                 let (owner, value) = (owner.clone(), *value);
                 menu.item(
                     PopupMenuItem::new(label.clone())
@@ -261,7 +502,11 @@ impl NativeManagementPanel {
                             });
                         }),
                 )
-            })
+            });
+            match undo {
+                Some(on) => undo_items(menu, undo_words.clone(), on, undo_owner),
+                None => menu,
+            }
         });
         Some(menu.into_any_element())
     }

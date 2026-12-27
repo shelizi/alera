@@ -11,6 +11,7 @@ const int defaultKeyboardCommandPaletteResultLimit = 50;
 List<KeyboardCommandMatch> filterKeyboardCommandPalette(
   String query, {
   List<KeybindingDefinition> definitions = keybindingDefinitions,
+  KeyboardPlatform? platform,
   int limit = defaultKeyboardCommandPaletteResultLimit,
   String Function(String source)? localize,
 }) {
@@ -20,6 +21,7 @@ List<KeyboardCommandMatch> filterKeyboardCommandPalette(
   final normalizedQuery = query.trim().toLowerCase();
   final matches = <KeyboardCommandMatch>[];
   for (final definition in definitions) {
+    if (!definition.availableOn(platform ?? .current)) continue;
     final score = _keyboardCommandScore(
       definition,
       normalizedQuery,

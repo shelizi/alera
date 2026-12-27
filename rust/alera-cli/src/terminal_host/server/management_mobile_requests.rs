@@ -6,7 +6,7 @@ use crate::management_native::resolve_launch;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::{
     management_acp::ManagementProvider,
-    runtime::{ManagementMobileAccess, ManagementPreferences, MobileDevicePermission},
+    runtime::{ManagementMobileAccess, ManagementPreferences, ManagementPreferencesSnapshot, MobileDevicePermission},
 };
 use serde_json::{json, Value};
 
@@ -33,6 +33,16 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         ),
         "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
         "rooms" => (&[], false, false),
+        "roomBoard" => (&["projectId"], false, false),
+        "stopRoomAnswer" => (&["botId"], false, false),
+        "searchRoomMessages" => (
+            &["text", "author", "projectId", "from", "until", "beforeSequence", "limit"],
+            false,
+            false,
+        ),
+        "pinRoomMessage" => (&["messageId", "pinned"], false, false),
+        "roomChangeDiff" => (&["messageId", "path"], false, false),
+        "roomCommands" => (&["botId"], false, false),
         "roomRelations" => (&["messageId"], false, false),
         "roomMessages" => (
             &["projectId", "workspaceId", "beforeSequence", "limit"],
@@ -48,21 +58,26 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
                 "replyTo",
                 "target",
                 "note",
+                "attachments",
+                "undo",
             ],
             false,
             false,
         ),
         "answerRoomQuestion" => (&["messageId", "questionId", "choices"], false, false),
         "startRoomWorker" => (
-            &["messageId", "projectId", "workspaceId", "profileId", "text"],
+            &["messageId", "projectId", "workspaceId", "profileId", "text", "attachments"],
             false,
             false,
         ),
-        "cancelRoomMessage" | "retryRoomMessage" | "sendRoomMessageNow" => {
+        "cancelRoomMessage" | "retryRoomMessage" | "sendRoomMessageNow" | "recallRoomMessage" => {
             (&["messageId"], false, false)
         }
         "markRoomRead" => (&["projectId", "sequence"], false, false),
         "setRoomLiveReplies" => (&["live"], false, false),
+        "setRoomUndo" => (&["enabled"], false, false),
+        "setBotWakesADay" => (&["limit"], false, false),
+        "setRoomKeepWarm" => (&["enabled", "idleHours", "silentMinutes", "agents"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
         "saveRoomLead" => (
             &["name", "instructions", "provider", "asksFirst", "model"],
@@ -120,6 +135,11 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             &["managementSessionId", "generation", "toolCallId"],
             true,
             true,
+        ),
+        "attachmentContent" => (
+            &["messageId", "managementSessionId", "ref", "offset"],
+            false,
+            false,
         ),
         "uploadAttachment" => (
             &["managementSessionId", "uploadId", "name", "offset", "data"],
@@ -208,15 +228,16 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     match method {
         "access" => true,
         "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
-        | "bots" | "rooms" | "roomMessages" | "roomRelations" | "toolDetail" | "events" => mode != Disabled,
+        | "bots" | "rooms" | "roomMessages" | "roomRelations" | "roomBoard" | "roomCommands" | "roomChangeDiff" | "searchRoomMessages" | "toolDetail" | "attachmentContent"
+        | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
-        "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stop"
+        "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stopRoomAnswer" | "stop"
         | "flushHistory" | "setConfigOption" | "saveBots" | "createBotSession"
         | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "switchAgent"
         | "rewindSession" | "forkBotSession" | "uploadAttachment" | "postRoomMessage"
-        | "answerRoomQuestion"
+        | "answerRoomQuestion" | "pinRoomMessage"
         | "startRoomWorker" | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
-        | "markRoomRead" | "setRoomLiveReplies" | "setRoomLead" | "saveRoomLead" | "roomLeadOptions"
+        | "markRoomRead" | "setRoomLiveReplies" | "setRoomUndo" | "setBotWakesADay" | "setRoomKeepWarm" | "recallRoomMessage" | "setRoomLead" | "saveRoomLead" | "roomLeadOptions"
         | "setRoomLeadOption" => matches!(mode, Control | Review),
         _ => false,
     }
@@ -342,12 +363,13 @@ impl ServerActor {
         }
         Ok(())
     }
-    pub(super) async fn handle_mobile_management_request(
-        &mut self,
+    /// The name of the request and what the desktop allows a phone.
+    pub(super) async fn admit_mobile_management<'a>(
+        &self,
         client_id: u64,
-        request_type: &str,
+        request_type: &'a str,
         payload: &Value,
-    ) -> HostResult<Value> {
+    ) -> HostResult<(&'a str, ManagementPreferencesSnapshot)> {
         self.require_request_allowed(client_id, request_type)?;
         self.require_management_mobile(client_id).await?;
         let method = request_type.strip_prefix(PREFIX).ok_or_else(denied)?;
@@ -357,10 +379,22 @@ impl ServerActor {
             .management_preferences()
             .await
             .map_err(|_| HostError::state("Management preferences unavailable."))?;
-        let mode = stored.preferences.mobile_access;
-        if !permitted(mode, method) {
+        if !permitted(stored.preferences.mobile_access, method) {
             return Err(denied());
         }
+        Ok((method, stored))
+    }
+
+    pub(super) async fn handle_mobile_management_request(
+        &mut self,
+        client_id: u64,
+        request_type: &str,
+        payload: &Value,
+    ) -> HostResult<Value> {
+        let (method, stored) = self
+            .admit_mobile_management(client_id, request_type, payload)
+            .await?;
+        let mode = stored.preferences.mobile_access;
         let review = mode == ManagementMobileAccess::Review;
         let control = matches!(
             mode,
@@ -389,7 +423,7 @@ impl ServerActor {
                 "Mobile cannot enable MCP beyond the Host's configured default.",
             ));
         }
-        if method == "prompt"
+        if matches!(method, "prompt" | "postRoomMessage" | "startRoomWorker")
             && payload["attachments"]
                 .as_array()
                 .is_some_and(|items| items.iter().any(|item| item.get("path").is_some()))
@@ -402,6 +436,16 @@ impl ServerActor {
             return self
                 .dispatch_management_action_decision(client_id, payload)
                 .await;
+        }
+        // Agents are closed at the computer, also when the lead asks about it.
+        if method == "answerRoomQuestion" && payload["choices"] == json!([[0]]) {
+            let question = payload["questionId"].as_str().unwrap_or_default();
+            let closing = self.runtime_store.closing_agent(question).await;
+            if closing.map_err(super::room_requests::stored)?.is_some() {
+                return Err(HostError::unauthorized(
+                    "An Agent can only be closed on the computer.",
+                ));
+            }
         }
         let mut result = self
             .dispatch_management_agent(&format!("managementAgent.{method}"), payload)
@@ -418,6 +462,25 @@ impl ServerActor {
             | "switchAgent" | "rewindSession" | "forkBotSession" => {
                 project_status(&mut result, review)
             }
+            "rooms" => {
+                // Its own chat shows it to a phone that may answer.
+                if let Some(lead) = result["room"]["lead"].as_object_mut() {
+                    lead.remove("approval");
+                }
+                for pin in result["room"]["pins"].as_array_mut().into_iter().flatten() {
+                    super::room_attachments::hide_message_paths(pin);
+                }
+                if let Some(features) = result["room"]["features"].as_array_mut() {
+                    features.retain(|name| {
+                        let name = name.as_str().unwrap_or_default();
+                        !super::room_requests::DESKTOP_FEATURES.contains(&name)
+                    });
+                }
+            }
+            "roomMessages" | "roomRelations" | "searchRoomMessages" | "postRoomMessage"
+            | "startRoomWorker"
+            | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage" | "recallRoomMessage"
+            | "answerRoomQuestion" => super::room_attachments::hide_paths(&mut result),
             "events" | "sessionHistory" => project_events(&mut result),
             "startSession" | "stop" | "flushHistory" => {
                 if let Some(obj) = result.as_object_mut() {

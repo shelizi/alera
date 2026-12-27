@@ -63,6 +63,14 @@ Map<String, Object?> _told(String delivery) => {
   'delivery': delivery,
 };
 
+/// Several workers at once.
+class _Busy extends Rooms {
+  List<ManagementJson>? jobs;
+
+  @override
+  List<ManagementJson> get work => jobs ?? super.work;
+}
+
 void main() {
   testWidgets('a named Agent shows that it works on the message', (
     tester,
@@ -77,8 +85,9 @@ void main() {
     );
     await _open(tester, rooms);
     // Beside the last message it got, and for the whole chat.
-    expect(find.textContaining('Working 2m'), findsNWidgets(2));
-    expect(find.textContaining('Codex · Working 2m'), findsOneWidget);
+    expect(find.text('Working'), findsOneWidget);
+    expect(find.text('Codex · Fix the build · Working'), findsOneWidget);
+    expect(find.textContaining('2m'), findsNWidgets(2));
     expect(find.textContaining('Delivered'), findsOneWidget);
 
     _current(rooms, activity: {'state': 'waiting', 'since': '$since'});
@@ -91,6 +100,60 @@ void main() {
     await settle(tester);
     expect(find.textContaining('Reports No Progress'), findsOneWidget);
     expect(find.textContaining('Working'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('everyone who works fits in one line that opens a list', (
+    tester,
+  ) async {
+    final since = DateTime.now().toUtc().subtract(const Duration(minutes: 2));
+    const second = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    final opened = <String>[];
+    final rooms = _Busy();
+    rooms.jobs = [
+      for (final (id, state) in [(worker, 'working'), (second, 'waiting')])
+        {
+          ...rooms.work.single,
+          'id': id,
+          'title': 'Job $state',
+          'activity': {'state': state, 'since': '$since'},
+        },
+    ];
+    await tester.pumpWidget(
+      rooms.panel(
+        openWorker: (item) async {
+          opened.add(item.id);
+          return true;
+        },
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(entrance));
+    await settle(tester);
+    final line = find.byKey(const Key('management-room-working'));
+    expect(find.text('1 Working · 1 Waiting for Your Answer'), findsOneWidget);
+    expect(find.textContaining('Job'), findsNothing);
+
+    await tester.tap(line);
+    await settle(tester);
+    // It only opens. Whoever needs the user comes first.
+    expect(opened, isEmpty);
+    expect(
+      tester.getTopLeft(find.text('Codex · Job waiting')).dy,
+      lessThan(tester.getTopLeft(find.text('Codex · Job working')).dy),
+    );
+    await tester.tap(find.text('Open').first);
+    await settle(tester);
+    expect(opened, [second]);
+
+    // One alone says what it does, and opens the same way.
+    rooms.jobs = [rooms.jobs!.first];
+    rooms.changes.add(null);
+    await settle(tester);
+    await tester.tap(line);
+    await settle(tester);
+    expect(find.text('Codex · Job working · Working'), findsOneWidget);
+    expect(find.text('Open'), findsNothing);
     await close(tester);
   });
 
@@ -202,7 +265,7 @@ void main() {
     await tester.tap(find.byKey(const Key('management-room-replies')));
     await tester.pumpAndSettle();
     expect(find.text('Final Answers Only'), findsOneWidget);
-    await tester.tap(find.text('Show Everything Live'));
+    await tester.tap(find.text('Show Everything Live'), warnIfMissed: false);
     await settle(tester);
     await tester.pump(const Duration(seconds: 1));
     expect(requests, [

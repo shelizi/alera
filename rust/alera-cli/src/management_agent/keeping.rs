@@ -68,6 +68,7 @@ struct SavedState {
     mcp_discovered: bool,
     turn: Option<String>,
     answers: Option<String>,
+    alone: bool,
     reads: Option<Value>,
     words: String,
     tool: Option<String>,
@@ -106,6 +107,7 @@ impl State {
             mcp_discovered,
             turn,
             answers,
+            alone,
             reads,
             words,
             tool,
@@ -143,6 +145,7 @@ impl State {
             mcp_discovered: *mcp_discovered,
             turn: turn.clone(),
             answers: answers.clone(),
+            alone: *alone,
             reads: reads.clone(),
             words: words.clone(),
             tool: tool.clone(),
@@ -189,6 +192,7 @@ impl State {
         s.mcp_discovered = saved.mcp_discovered;
         s.turn = saved.turn;
         s.answers = saved.answers;
+        s.alone = saved.alone;
         s.reads = saved.reads;
         s.words = saved.words;
         s.tool = saved.tool;
@@ -349,6 +353,42 @@ pub(crate) async fn survivor(
     Some(Survivor { state, process })
 }
 
+/// What a survivor certainly got before the last Host ended. Its snapshot is
+/// stored together with every input, so anything else never arrived.
+pub(crate) struct Heard {
+    /// Messages of the group chat.
+    pub(crate) messages: std::collections::HashSet<String>,
+    pub(crate) turn: Option<HeardTurn>,
+}
+
+/// The turn it works on, and the message that began or joined it.
+pub(crate) struct HeardTurn {
+    pub(crate) generation: String,
+    pub(crate) id: String,
+    /// Milliseconds since 1970.
+    pub(crate) began: u64,
+    pub(crate) read: Value,
+}
+
+impl Survivor {
+    pub(crate) fn heard(&self) -> Heard {
+        let s = &self.state;
+        let read = s.events.iter().map(|event| &event.value["message"]);
+        let messages = read.filter_map(Value::as_str).map(str::to_owned);
+        let waiting = s.waiting.iter().map(|waiting| waiting.message.clone());
+        let turn = s.turn.clone().zip(s.turn_started).zip(s.reads.clone());
+        Heard {
+            messages: messages.chain(waiting).chain(s.answers.clone()).collect(),
+            turn: turn.map(|((id, began), read)| HeardTurn {
+                generation: s.generation.clone(),
+                id,
+                began: s.clock.moment(began),
+                read,
+            }),
+        }
+    }
+}
+
 impl ManagementAgent {
     pub(crate) fn take_over(
         &mut self,
@@ -372,7 +412,6 @@ impl ManagementAgent {
             gate: Arc::new(tokio::sync::Mutex::new(())),
             choices: lifecycle::choice_file(&folder, &record.id),
             folder,
-            suggests: process.session.suggests(),
         };
         let task = tokio::spawn(go_on(
             shared.clone(),

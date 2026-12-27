@@ -1,0 +1,265 @@
+//! All work of the projects shown, in place of the messages.
+use super::{rooms_working::*, *};
+use alera_gpui_desktop::management_bot_work::{Assignment, AssignmentState, BOARD_COLUMNS};
+
+/// From here on the columns stand side by side.
+const WIDE: f32 = 700.;
+
+/// What covers the messages.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum RoomPanel {
+    #[default]
+    Messages,
+    Board,
+    Search,
+}
+
+#[derive(Default)]
+pub(super) struct RoomBoard {
+    /// None until the Host has answered.
+    pub items: Option<Vec<Assignment>>,
+    pub failed: bool,
+    /// Whether there was room for columns when it was last drawn.
+    wide: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+impl NativeManagementPanel {
+    /// A Host may stop offering what is open.
+    pub(super) fn room_panel(&self) -> RoomPanel {
+        match self.rooms.panel {
+            RoomPanel::Board if !self.room_can("board") => RoomPanel::Messages,
+            RoomPanel::Search if !self.room_can("search") => RoomPanel::Messages,
+            panel => panel,
+        }
+    }
+
+    pub(super) fn show_room_panel(&mut self, panel: RoomPanel, cx: &mut Context<Self>) {
+        self.rooms.panel = panel;
+        self.rooms.relations = None;
+        self.look_again(cx);
+        cx.notify();
+    }
+
+    /// Whether something else than before has to be drawn.
+    pub(super) fn take_board(&mut self, answer: std::io::Result<Vec<Assignment>>) -> bool {
+        let board = &mut self.rooms.board;
+        let failed = answer.is_err();
+        // What was read before stays.
+        let items = answer.ok().or_else(|| board.items.clone());
+        let changed = board.failed != failed || board.items != items;
+        board.failed = failed;
+        board.items = items;
+        changed
+    }
+
+    pub(super) fn panel_header(&self, title: &str, cx: &mut Context<Self>) -> gpui::Div {
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .px_3()
+            .py_1()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .child(self.t(title)),
+            )
+            .child(
+                icon_button(
+                    "management-room-panel-close",
+                    UiIcon::Close,
+                    self.t("Back to Messages"),
+                    false,
+                )
+                .on_click(cx.listener(|panel, _, _, cx| {
+                    panel.show_room_panel(RoomPanel::Messages, cx);
+                })),
+            )
+    }
+
+    pub(super) fn room_board(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let board = &self.rooms.board;
+        let shell = div()
+            .id("management-room-board-panel")
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(self.panel_header("Board", cx));
+        let Some(items) = &board.items else {
+            let note = if board.failed {
+                "The board could not be loaded. Try again."
+            } else {
+                "Loading…"
+            };
+            let note = div().p_4().text_xs().text_color(rgb(MUTED)).child(self.t(note));
+            return shell.child(note).into_any_element();
+        };
+        let mut columns: [Vec<gpui::Div>; 4] = Default::default();
+        let shown = self.rooms.worktree.as_ref();
+        for item in items {
+            if shown.is_none_or(|worktree| *worktree == item.workspace_id) {
+                columns[item.state.column()].push(self.work_card(item, cx));
+            }
+        }
+        let title = |index: usize, count: usize| {
+            div()
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap(px(6.))
+                .py_2()
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .child(self.t(BOARD_COLUMNS[index])),
+                )
+                .child(div().text_xs().text_color(rgb(MUTED)).child(count.to_string()))
+        };
+        let columns = columns.into_iter().enumerate();
+        let body = if board.wide.get() {
+            let columns = columns.map(|(index, cards)| {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .px(px(6.))
+                    .child(title(index, cards.len()))
+                    .child(
+                        div()
+                            .id(("management-room-column", index))
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .children(cards),
+                    )
+            });
+            div()
+                .id("management-room-board-columns")
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .px(px(6.))
+                .children(columns)
+        } else {
+            let sections = columns.map(|(index, cards)| {
+                let head = title(index, cards.len());
+                div().flex().flex_col().gap_2().child(head).children(cards)
+            });
+            div()
+                .id("management-room-board-sections")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .px_3()
+                .pb_3()
+                .children(sections)
+        };
+        let (wide, owner) = (board.wide.clone(), cx.entity().downgrade());
+        let measure = gpui::canvas(
+            move |bounds, _, cx| {
+                let fits = bounds.size.width >= px(WIDE);
+                if wide.replace(fits) != fits {
+                    let owner = owner.clone();
+                    cx.defer(move |cx| {
+                        let _ = owner.update(cx, |_, cx| cx.notify());
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        );
+        shell
+            .child(measure.absolute().inset_0())
+            .child(body)
+            .into_any_element()
+    }
+
+    fn work_card(&self, item: &Assignment, cx: &mut Context<Self>) -> gpui::Div {
+        let one = RoomBusy::worker(item);
+        let works = item.is_busy();
+        let (label, tint) = if works {
+            busy_label(one.waits)
+        } else {
+            (item.state.label(), rooms_view::event_tint(Some(item.state)))
+        };
+        let sign = if works {
+            self.busy_sign(one.waits)
+        } else {
+            let sign = match item.state {
+                AssignmentState::Accepted => UiIcon::Check,
+                AssignmentState::Stopped => UiIcon::Stop,
+                AssignmentState::Reported => UiIcon::Tasks,
+                AssignmentState::Failed | AssignmentState::Lost => UiIcon::Error,
+                _ => UiIcon::Bot,
+            };
+            icon(sign, 12., tint).flex_shrink_0().into_any_element()
+        };
+        let ended = item.ended_at.as_ref().or(item.reported_at.as_ref());
+        let ended = ended.or(item.updated_at.as_ref()).map(String::as_str);
+        let time = elapsed(one.since.as_deref())
+            .or_else(|| alera_gpui_desktop::management_bot_schedules::local_time(ended));
+        let agent = Some(item.profile_name.clone()).filter(|name| !name.is_empty());
+        let place = agent.into_iter().chain(self.work_place(Some(item)));
+        let said = match (&item.approval, &item.error) {
+            (Some(asks), _) => asks.title.clone(),
+            (None, Some(error)) => self.t(error),
+            (None, None) => item.report.clone(),
+        };
+        let muted = || div().min_w_0().text_xs().text_color(rgb(MUTED));
+        div()
+            .flex_shrink_0()
+            .min_w_0()
+            .p_2()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .rounded_md()
+            .border_1()
+            .border_color(rgb(if one.waits { AGENT_WAITING } else { BORDER }))
+            .bg(rgb(ELEVATED))
+            .child(
+                muted()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(sign)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(rgb(tint))
+                            .child(self.t(label)),
+                    )
+                    .children(time.map(|time| div().flex_shrink_0().child(time))),
+            )
+            .child(div().min_w_0().text_sm().line_clamp(2).child(item.title.clone()))
+            .child(muted().truncate().child(place.collect::<Vec<_>>().join(" · ")))
+            .children(item.cache.as_ref().and_then(|cache| {
+                let id = format!("room-card-cache-{}", item.id);
+                let shown = self.cache_time(id, cache, true, false, cx)?;
+                Some(div().flex().child(shown))
+            }))
+            .when(!said.is_empty(), |card| {
+                card.child(div().min_w_0().text_xs().line_clamp(3).child(said))
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .justify_end()
+                    .children(self.work_buttons(&format!("room-card-{}", item.id), &one, cx)),
+            )
+    }
+}

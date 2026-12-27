@@ -282,3 +282,35 @@ async fn a_bot_that_cannot_go_on_is_closed_and_opens_again() {
     assert_eq!(fixture.seen(), ["one", "load", "two"]);
     agent.shutdown().await;
 }
+
+#[tokio::test]
+async fn the_next_host_knows_which_messages_arrived() {
+    let Some(fixture) = Fixture::new().await else {
+        return;
+    };
+    let mut agent = fixture.start().await;
+    for (n, pause) in [0, 1, 2, 4, 8, 200].into_iter().enumerate() {
+        let status = fixture.until(&agent, |s| s["phase"] == "ready").await;
+        let (text, id) = (format!("message {n}"), format!("room {n}"));
+        agent
+            .tell_from_room(generation(&status), text.clone(), Vec::new(), false, &id)
+            .unwrap();
+        // The last Host ends at any moment of the sending.
+        tokio::time::sleep(Duration::from_millis(pause)).await;
+        abandon(&fixture.id);
+        drop(agent);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let attached = bot_worker::attach(fixture.root.path(), &fixture.id);
+        let attached = attached.await.unwrap().unwrap();
+        let record = fixture.record().await;
+        let survivor = survivor(&record, &fixture.store, attached).await.unwrap();
+        let heard = survivor.heard().messages.contains(&id);
+        // Otherwise it would be sent a second time.
+        assert!(heard || !fixture.seen().contains(&text), "after {pause} ms");
+        assert!(heard || pause < 200);
+        agent = ManagementAgent::default();
+        let (store, folder) = (fixture.store.clone(), fixture.folder.clone());
+        agent.take_over(&record, store, folder, survivor, || {});
+    }
+    agent.shutdown().await;
+}

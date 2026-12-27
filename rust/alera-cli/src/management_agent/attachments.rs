@@ -173,13 +173,25 @@ pub(crate) fn resolve(
 }
 
 /// What the conversation remembers about them.
-pub(super) fn listed(attachments: &[Attachment]) -> Value {
+pub(crate) fn listed(attachments: &[Attachment]) -> Value {
     attachments
         .iter()
         .map(
             |item| json!({"id":item.id,"name":item.name,"path":item.path,"image":picture(&item.path).is_some()}),
         )
         .collect()
+}
+
+impl ManagementAgent {
+    /// The files of each message the running conversation still holds.
+    pub(crate) fn live_attachments(&self, id: &str) -> Vec<Value> {
+        let Some(run) = self.named.get(id) else {
+            return Vec::new();
+        };
+        let s = state(&run.shared);
+        let files = s.events.iter().map(|event| &event.value["attachments"]);
+        files.filter(|files| files.is_array()).cloned().collect()
+    }
 }
 
 /// Pictures travel inside the message when the Agent accepts them. Everything

@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
+import 'package:alera_management_ui/src/management_colors.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -50,6 +52,7 @@ class Rooms {
           'readSequence': 0,
           'workers': work,
           'start': ?start,
+          ...extra,
         },
     };
     host.answers['roomMessages'] = (request) {
@@ -162,6 +165,9 @@ class Rooms {
     },
   ];
 
+  /// What a newer Host adds to the group chat, such as its features.
+  ManagementJson extra = const {};
+
   /// A Host from when each project had its own group.
   bool old = false;
 
@@ -232,10 +238,14 @@ class Rooms {
     List<String> providers = const [],
     Set<String> elsewhere = const {},
     Future<bool> Function(ManagementAssignment worker)? openWorker,
+    Future<List<ManagementAttachment>> Function()? pickFiles,
+    Future<List<ManagementAttachment>> Function()? pastedFiles,
+    Future<bool> Function()? hasPastedFiles,
+    double? width,
   }) => MaterialApp(
     home: Scaffold(
       body: SizedBox(
-        width: expanded ? 760 : 400,
+        width: width ?? (expanded ? 760 : 400),
         height: 560,
         child: ManagementAgentPanel(
           client: host.client,
@@ -255,6 +265,9 @@ class Rooms {
           platform: ManagementChatPlatform(
             roomChanges: changes.stream,
             openWorker: openWorker,
+            pickFiles: pickFiles,
+            pastedFiles: pastedFiles,
+            hasPastedFiles: hasPastedFiles,
           ),
         ),
       ),
@@ -358,15 +371,162 @@ void main() {
     await settle(tester);
     expect(find.textContaining('The Terminal of this worker'), findsOneWidget);
     there = true;
-    await tester.tap(find.text('Codex').first);
+    // What a Bot told it is one line, which has the way to it too.
+    expect(find.text('To: Codex'), findsNothing);
+    await tester.tap(find.byIcon(Icons.open_in_new));
     await settle(tester);
     expect(find.textContaining('The Terminal of this worker'), findsNothing);
+    await tester.tap(find.text('Check again'));
+    await tester.pump();
     await tester.tap(find.text('To: Codex').first);
     // Buttons stay at the newest report and at an own message.
     expect(find.text('Open Agent'), findsNWidgets(2));
     await tester.tap(find.text('Open Agent').last);
     await settle(tester);
     expect(opened, ['tab', 'tab', 'tab', 'tab']);
+    await close(tester);
+  });
+
+  testWidgets('what a Bot tells an Agent is one line at first', (tester) async {
+    final target = {'kind': 'assignment', 'id': worker, 'name': 'Codex'};
+    const words = 'Fix the login\n\nThe second paragraph';
+    final rooms = Rooms();
+    void tell(String text, String delivery, {String? problem}) => rooms.say(
+      text,
+      more: {
+        'author': 'bot',
+        'authorName': 'Scout',
+        'target': target,
+        'delivery': delivery,
+        'problem': problem,
+      },
+    );
+    rooms.report('First try');
+    tell(words, 'delivered');
+    tell('Lost words', 'failed', problem: 'The Terminal is gone.');
+    tell('Who knows', 'uncertain');
+    await tester.pumpWidget(rooms.panel(openWorker: (_) async => true));
+    await settle(tester);
+    await tester.tap(find.byKey(entrance));
+    await settle(tester);
+    expect(find.text('Fix the login'), findsOneWidget);
+    expect(find.textContaining('second paragraph'), findsNothing);
+    expect(find.text('Delivered'), findsOneWidget);
+    // What went wrong shows without opening it.
+    Color? color(String text) =>
+        tester.widget<Text>(find.text(text)).style?.color;
+    expect(color('Not Sent'), isNot(color('Delivered')));
+    expect(color('State Unknown'), ManagementColors.waiting);
+    expect(find.text('The Terminal is gone.'), findsOneWidget);
+
+    await tester.tap(find.text('Fix the login'));
+    await settle(tester);
+    expect(find.textContaining('second paragraph'), findsOneWidget);
+    expect(find.text('Lost words'), findsOneWidget);
+    // It stays open when something new arrives.
+    rooms.report('Second try');
+    await settle(tester);
+    expect(find.textContaining('second paragraph'), findsOneWidget);
+    await tester.tap(find.byTooltip('Hide Message'));
+    await settle(tester);
+    expect(find.textContaining('second paragraph'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('what an Agent says on the way differs from its report', (
+    tester,
+  ) async {
+    final rooms = Rooms()
+      ..host.memory.selectedRoom = ''
+      ..say(
+        'The tests run, then I commit.',
+        more: {
+          'author': 'worker',
+          'authorId': worker,
+          'authorName': 'Codex',
+          'assignmentId': worker,
+        },
+      )
+      ..report('All done.');
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+    // All of it shows, without a click.
+    expect(find.text('The tests run, then I commit.'), findsOneWidget);
+    expect(find.text('Progress, Not the Result'), findsOneWidget);
+    Color? ground(String words) =>
+        (tester
+                    .widget<AnimatedContainer>(
+                      find
+                          .ancestor(
+                            of: find.text(words),
+                            matching: find.byType(AnimatedContainer),
+                          )
+                          .first,
+                    )
+                    .decoration
+                as BoxDecoration?)
+            ?.color;
+    expect(ground('The tests run, then I commit.'), isNot(ground('All done.')));
+    await close(tester);
+  });
+
+  testWidgets('a phone shows the whole label of progress and of a busy line', (
+    tester,
+  ) async {
+    final rooms = Rooms()
+      ..host.memory.selectedRoom = ''
+      ..extra = {
+        'workers': [
+          {
+            'id': worker,
+            'title': 'Fix the build',
+            'state': 'running',
+            'projectId': 'app',
+            'workspaceId': 'main',
+            'workspaceName': 'main',
+            'profileName': 'Claude Code',
+            'tabId': 'tab',
+            'activity': {
+              'state': 'working',
+              'since': DateTime.now()
+                  .subtract(const Duration(minutes: 72))
+                  .toUtc()
+                  .toIso8601String(),
+            },
+          },
+        ],
+      }
+      ..say(
+        'Look at the build and tell me what is wrong with it.',
+        more: {
+          'author': 'bot',
+          'authorId': bot,
+          'authorName': 'Scout',
+          'target': {'kind': 'assignment', 'id': worker, 'name': 'Claude Code'},
+          'delivery': 'delivered',
+        },
+      )
+      ..say(
+        'I look at it.',
+        more: {
+          'author': 'worker',
+          'authorId': worker,
+          'authorName': 'Claude Code',
+          'assignmentId': worker,
+        },
+      );
+    // The line must fit: an overflow fails the test by itself.
+    await tester.pumpWidget(
+      rooms.panel(phone: true, expanded: false, width: 360),
+    );
+    await settle(tester);
+    final label = tester.renderObject<RenderParagraph>(
+      find.descendant(
+        of: find.text('Progress, Not the Result'),
+        matching: find.byType(RichText),
+      ),
+    );
+    expect(label.didExceedMaxLines, false);
     await close(tester);
   });
 
@@ -390,6 +550,41 @@ void main() {
     await tester.tap(find.text('Accept'));
     await settle(tester);
     expect(find.text('Accept'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('states and links have a color with a gray theme', (
+    tester,
+  ) async {
+    final rooms = Rooms();
+    for (final event in ['needsInput', 'failed', 'accepted', 'reported']) {
+      rooms.say(
+        event,
+        more: {
+          'author': 'worker',
+          'authorId': worker,
+          'authorName': 'Codex',
+          'event': event,
+          'assignmentId': worker,
+        },
+      );
+    }
+    final app = rooms.panel(openWorker: (_) async => true) as MaterialApp;
+    const gray = Color(0xFFE0E0E0);
+    final theme = ThemeData(
+      colorScheme: const ColorScheme.dark(primary: gray, error: Colors.red),
+    );
+    await tester.pumpWidget(MaterialApp(theme: theme, home: app.home));
+    await settle(tester);
+    await tester.tap(find.byKey(entrance));
+    await settle(tester);
+    Color? color(String text) =>
+        tester.widget<Text>(find.text(text).last).style?.color;
+    expect(color('Needs an Answer'), ManagementColors.waiting);
+    expect(color('Reported, Not Checked'), ManagementColors.waiting);
+    expect(color('Did Not Start'), Colors.red);
+    expect(color('Accepted'), ManagementColors.done);
+    expect(color('Fix the build · main'), ManagementColors.link);
     await close(tester);
   });
 
@@ -732,7 +927,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(entrance));
     await settle(tester);
-    final list = find.byKey(const ValueKey('management-room-messages-'));
+    final list = find.byKey(const ValueKey('management-history-room'));
     for (var i = 0; i < 12; i++) {
       await tester.drag(list, const Offset(0, 400));
       await settle(tester);
@@ -1027,6 +1222,10 @@ void main() {
         },
       );
     await openRoom(tester, rooms);
+    expect(find.text('Codex'), findsOneWidget);
+    expect(find.text('Queued'), findsOneWidget);
+    await tester.tap(find.text('Add a test'));
+    await tester.pump();
     expect(find.text('To: Codex · Queued'), findsOneWidget);
     await close(tester);
   });

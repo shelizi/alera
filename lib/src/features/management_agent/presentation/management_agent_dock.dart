@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
+import 'package:alera/src/features/management_agent/application/management_dock_visibility.dart';
 import 'package:alera/src/features/management_agent/presentation/management_composer_drop_target.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
-import 'package:alera/src/features/management_agent/presentation/management_chat_platform.dart';
+import 'package:alera/src/features/management_agent/presentation/management_desktop_panel.dart';
+import 'package:alera/src/features/management_agent/presentation/management_floating_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
@@ -30,21 +33,42 @@ class ManagementAgentDock extends ConsumerStatefulWidget {
 
 class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
   final _portal = OverlayPortalController();
-  bool _open = false;
   bool _expanded = false;
 
   void _toggleSize() => setState(() => _expanded = !_expanded);
-  void _toggle() {
-    setState(() => _open = !_open);
-    if (_open) {
-      _portal.show();
-    } else {
-      _portal.hide();
-    }
+
+  /// Where the keyboard was before a shortcut opened the window.
+  FocusNode? _before;
+
+  bool get _open => ref.read(managementDockVisibilityProvider).open;
+  void _toggle() =>
+      ref.read(managementDockVisibilityProvider.notifier).toggle();
+
+  @override
+  void initState() {
+    super.initState();
+    ref.listenManual(managementDockVisibilityProvider, (previous, next) {
+      if (next.open == (previous?.open ?? false)) return;
+      if (next.open) {
+        _before = next.typing ? FocusManager.instance.primaryFocus : null;
+        _portal.show();
+      } else {
+        _portal.hide();
+        final before = _before;
+        _before = null;
+        if (before?.context?.mounted ?? false) before!.requestFocus();
+      }
+    });
+    // It outlives this widget.
+    if (_open) _portal.show();
+  }
+
+  void _hide() {
+    if (_open) _toggle();
   }
 
   void _showInWorkArea(String id) {
-    if (_open) _toggle();
+    _hide();
     if (ref.read(managementBotTabsProvider).contains(id)) {
       widget.onShowChat(id);
     } else {
@@ -55,6 +79,8 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
 
   @override
   Widget build(BuildContext context) {
+    final dock = ref.watch(managementDockVisibilityProvider);
+    final floating = ref.watch(managementFloatingPanelProvider);
     final host = ref.watch(runtimeHostClientProvider);
     final tabs = ref.watch(managementBotTabsProvider);
     final memory = ref.read(managementBotTabsProvider.notifier).memory;
@@ -73,44 +99,47 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
             1.0,
             math.min(_expanded ? 760.0 : 520.0, size.height - 50),
           ),
-          child: ManagementAgentPanel(
-            key: ObjectKey(host),
-            client: ManagementAgentClient(host.runtimeRequest),
-            memory: memory,
+          child: ManagementDesktopPanel(
             onClose: _toggle,
+            onContinueInWorkArea: _hide,
+            onShowChat: widget.onShowChat,
+            onShowRoom: widget.onShowRoom,
+            composerBuilder: managementComposerDropTarget,
+            takesKeyboard: dock.typing,
             expanded: _expanded,
             onToggleSize: _toggleSize,
-            sessionsElsewhere: tabs.shown,
-            onShowElsewhere: _showInWorkArea,
-            composerBuilder: managementComposerDropTarget,
-            platform: managementDesktopChatPlatform(
-              ref,
-              ManagementAgentClient(host.runtimeRequest),
-              openRoom: () {
-                ref
-                    .read(managementBotTabsProvider.notifier)
-                    .showRoom(memory.selectedRoom ?? '');
-                memory.selectedRoom = null;
-                if (_open) _toggle();
-                widget.onShowRoom();
-              },
-            ),
+            window: floating.available
+                ? ManagementPanelWindow(
+                    floating: false,
+                    onMove: () => unawaited(floating.popOut()),
+                  )
+                : null,
           ),
         );
       },
-      child: ManagementAttentionButton(
-        key: const Key('management-agent-dock'),
-        connectionIdentity: host,
-        compact: true,
-        open: _open,
-        load: ManagementAgentClient(host.runtimeRequest).attention,
-        onTap: (target) {
-          if (!_open && target != null) {
-            if (tabs.shown.contains(target)) return _showInWorkArea(target);
-            memory.selectedId = target;
-          }
-          _toggle();
-        },
+      child: ListenableBuilder(
+        listenable: floating,
+        builder: (context, _) => ManagementAttentionButton(
+          key: const Key('management-agent-dock'),
+          connectionIdentity: host,
+          compact: true,
+          open: dock.open || floating.isOpen,
+          load: ManagementAgentClient(host.runtimeRequest).attention,
+          onTap: (target) {
+            if (!_open && target != null) {
+              if (tabs.shown.contains(target)) return _showInWorkArea(target);
+              memory
+                ..selectedId = target
+                ..selectedRoom = null;
+              ref.read(managementBotTabsProvider.notifier).chooseInDock(target);
+            }
+            if (floating.available) {
+              unawaited(floating.press(sessionId: target));
+            } else {
+              _toggle();
+            }
+          },
+        ),
       ),
     );
   }

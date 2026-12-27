@@ -22,6 +22,9 @@ class const TerminalAccessoryBar({
   final VoidCallback? onMoreKeys,
   final bool showExpandComposer = false,
   final VoidCallback? onExpandComposer,
+
+  /// At the lower right, after everything that types.
+  final Widget? trailing,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -49,19 +52,17 @@ class const TerminalAccessoryBar({
                 ),
               ),
             if (onMoreKeys != null)
-              Padding(
-                padding: const EdgeInsets.only(
-                  right: AleraTokens.terminalInputInset,
-                ),
-                child: SizedBox.square(
-                  dimension: AleraTokens.minTapTarget,
-                  child: IconButton(
-                    tooltip: mobileText(context, 'More terminal keys'),
-                    icon: const Icon(Icons.keyboard_command_key),
-                    onPressed: enabled ? onMoreKeys : null,
-                  ),
+              SizedBox.square(
+                dimension: AleraTokens.minTapTarget,
+                child: IconButton(
+                  tooltip: mobileText(context, 'More terminal keys'),
+                  icon: const Icon(Icons.keyboard_command_key),
+                  onPressed: enabled ? onMoreKeys : null,
                 ),
               ),
+            ?trailing,
+            if (onMoreKeys != null || trailing != null)
+              const SizedBox(width: AleraTokens.terminalInputInset),
           ],
         ),
       ),

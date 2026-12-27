@@ -12,7 +12,7 @@ fn exact_command<'a>(tool_call: &'a Value, title: &str) -> Option<&'a str> {
 
 /// Whether one answer may be given. The Host decides which options it could
 /// verify; everything else stays disabled.
-fn selectable(review: &Value, option: &Value) -> bool {
+pub(super) fn selectable(review: &Value, option: &Value) -> bool {
     matches!(
         option["kind"].as_str(),
         Some("allow_once" | "reject_once" | "allow_always" | "reject_always")
@@ -29,13 +29,31 @@ fn preferred_option(options: &[Value]) -> Option<usize> {
 }
 
 /// A lasting answer says so, even when the Agent named it otherwise.
-fn option_name(locale: UiLocale, option: &Value) -> String {
+pub(super) fn option_name(locale: UiLocale, option: &Value) -> String {
     let (name, kind) = (field(option, "name"), field(option, "kind"));
     if kind.ends_with("_always") && !name.to_lowercase().contains("always") {
         format!("{name} ({})", management_tr(locale, &kind))
     } else {
         name
     }
+}
+
+/// What an Agent asks for, whole and exactly as it is.
+pub(super) fn exact_text(
+    id: &'static str,
+    text: String,
+    height: f32,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .max_h(px(height))
+        .overflow_y_scroll()
+        .p_2()
+        .rounded_md()
+        .bg(rgb(TOOLBAR))
+        .font_family("JetBrains Mono")
+        .text_xs()
+        .child(text)
 }
 
 impl NativeManagementPanel {
@@ -91,18 +109,6 @@ impl NativeManagementPanel {
         let command = exact_command(tool_call, &title).map(str::to_owned);
         let shown = !complete || local.chat.open_reviews.contains(&key);
         let more = (open.len() > 1).then(|| format!("1/{}", open.len()));
-        let mono = |id: &'static str, text: String, height: f32| {
-            div()
-                .id(id)
-                .max_h(px(height))
-                .overflow_y_scroll()
-                .p_2()
-                .rounded_md()
-                .bg(rgb(TOOLBAR))
-                .font_family("JetBrains Mono")
-                .text_xs()
-                .child(text)
-        };
         let muted = |text: String| div().text_xs().text_color(rgb(MUTED)).child(text);
         let mut card = div()
             .w_full()
@@ -145,7 +151,7 @@ impl NativeManagementPanel {
                         .on_click(self.answer_permission(&scope, &key, None, cx)),
                     ),
             )
-            .children(command.map(|command| mono("management-permission-command", command, 120.)));
+            .children(command.map(|command| exact_text("management-permission-command", command, 120.)));
         if !complete {
             card = card.child(
                 div()
@@ -189,7 +195,7 @@ impl NativeManagementPanel {
             }
             let text =
                 details.unwrap_or_else(|| self.t("Incomplete request; cancel this permission."));
-            card = card.child(mono("management-permission-review", text, 200.));
+            card = card.child(exact_text("management-permission-review", text, 200.));
         }
         let options = item["params"]["options"]
             .as_array()

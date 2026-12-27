@@ -6,7 +6,12 @@ void main() {
   test('empty query returns the complete central command registry', () {
     final matches = filterKeyboardCommandPalette('');
 
-    expect(matches.length, keybindingDefinitions.length);
+    expect(
+      matches.length,
+      keybindingDefinitions
+          .where((definition) => definition.availableOn(.current))
+          .length,
+    );
     expect(matches.first.definition.id, KeyboardActionId.addProject);
   });
 

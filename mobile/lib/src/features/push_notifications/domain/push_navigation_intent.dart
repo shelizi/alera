@@ -3,11 +3,13 @@ enum PushEventKind {
   done,
   terminalExit,
   automation,
+  roomNotice,
   unknown;
 
   static PushEventKind parse(String? value) {
     return switch (value) {
       'automation' => automation,
+      'roomNotice' => roomNotice,
       'waiting' || 'blocked' || 'gate' || 'attention' => attention,
       'done' => done,
       'terminalExit' || 'terminal_exit' => terminalExit,
@@ -28,6 +30,7 @@ class const PushNavigationIntent({
   bool get shouldOpenTerminal =>
       eventKind != PushEventKind.terminalExit &&
       eventKind != PushEventKind.automation &&
+      eventKind != PushEventKind.roomNotice &&
       tabId != null;
 
   factory fromData(Map<String, Object?> data) {

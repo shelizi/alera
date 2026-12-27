@@ -25,6 +25,7 @@ fn answer(n: u32, question: &str) -> NewRoomMessage {
         text: String::new(),
         reply_to: Some(question.into()),
         target: None,
+        ..Default::default()
     }
 }
 

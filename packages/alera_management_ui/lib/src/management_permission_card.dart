@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
+import 'management_approval_frame.dart';
 import 'management_localizations.dart';
 import 'management_transcript_line.dart';
 
@@ -16,6 +17,7 @@ class ManagementPermissionCard extends StatefulWidget {
     required this.enabled,
     required this.touch,
     required this.onAnswer,
+    this.heading,
   }) : params = managementJson(permission['params']),
        review = permission['review'] is Map
            ? managementJson(permission['review'])
@@ -27,6 +29,9 @@ class ManagementPermissionCard extends StatefulWidget {
   final bool submitted;
   final bool enabled;
   final bool touch;
+
+  /// Who asks, where the chat does not say it.
+  final String? heading;
 
   /// Null cancels the request.
   final ValueChanged<String?> onAnswer;
@@ -86,19 +91,7 @@ class _ManagementPermissionCardState extends State<ManagementPermissionCard> {
     final first = once >= 0
         ? once
         : options.indexWhere((option) => option['kind'] == 'allow_always');
-    final style = ButtonStyle(
-      minimumSize: WidgetStatePropertyAll(Size(0, widget.touch ? 40 : 28)),
-      padding: const WidgetStatePropertyAll(
-        EdgeInsets.symmetric(horizontal: 10),
-      ),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      textStyle: WidgetStatePropertyAll(
-        theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w500),
-      ),
-      shape: WidgetStatePropertyAll(
-        RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
-    );
+    final style = ManagementApprovalFrame.button(context, touch: widget.touch);
     Widget answer(int index) {
       final option = options[index];
       final onPressed =
@@ -127,120 +120,78 @@ class _ManagementPermissionCardState extends State<ManagementPermissionCard> {
           : OutlinedButton(onPressed: onPressed, style: style, child: label);
     }
 
-    return Container(
+    return ManagementApprovalFrame(
       key: const ValueKey('management-permission'),
-      padding: const EdgeInsets.fromLTRB(10, 6, 6, 10),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outline),
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.gpp_maybe_outlined,
-                  size: 14,
-                  color: colors.onSurfaceVariant,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: ManagementText(
-                    'Agent permission request',
-                    style: muted,
-                  ),
-                ),
-                IconButton(
-                  tooltip: managementText(context, 'Cancel'),
-                  onPressed: !widget.enabled || widget.submitted
-                      ? null
-                      : () => widget.onAnswer(null),
-                  iconSize: 14,
-                  padding: EdgeInsets.zero,
-                  constraints: BoxConstraints.tightFor(
-                    width: widget.touch ? 40 : 24,
-                    height: widget.touch ? 40 : 24,
-                  ),
-                  style: IconButton.styleFrom(
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                primary: false,
-                padding: const EdgeInsets.only(left: 20, right: 4, bottom: 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (call is Map)
-                      SelectableText(
-                        title ?? managementText(context, 'Tool operation'),
-                        style: managementBody(context)
-                            .copyWith(fontWeight: FontWeight.w500),
-                      ),
-                    if (command != null && command != title)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: SelectableText(
-                          command,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontFamily: 'JetBrains Mono',
-                          ),
-                        ),
-                      ),
-                    if (widget.review['source'] == 'sameTurnToolUpdate')
-                      ManagementText(
-                        'Details matched to this turn’s tool call.',
-                        style: muted,
-                      ),
-                    if (!complete)
-                      ManagementText(
-                        'Incomplete or changed review. Cancel this permission.',
-                        style: muted?.copyWith(color: colors.error),
-                      ),
-                    if (widget._details.isNotEmpty) ...[
-                      ManagementTranscriptLine(
-                        label: managementText(
-                          context,
-                          complete ? 'Request details' : 'Request details truncated; cancel this request',
-                        ),
-                        touch: widget.touch,
-                        open: open,
-                        onTap: () => setState(() => _open = !open),
-                      ),
-                      if (open)
-                        SelectableText(
-                          widget._details.length <= 16384
-                              ? widget._details
-                              : widget._details.substring(0, 16384),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontFamily: 'JetBrains Mono',
-                          ),
-                        ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(left: 20),
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [for (var i = 0; i < options.length; i++) answer(i)],
-              ),
-            ),
-          ],
+      heading: widget.heading == null
+          ? ManagementText('Agent permission request', style: muted)
+          : Text(widget.heading!, style: muted),
+      trailing: IconButton(
+        tooltip: managementText(context, 'Cancel'),
+        onPressed: !widget.enabled || widget.submitted
+            ? null
+            : () => widget.onAnswer(null),
+        iconSize: 14,
+        padding: EdgeInsets.zero,
+        constraints: BoxConstraints.tightFor(
+          width: widget.touch ? 40 : 24,
+          height: widget.touch ? 40 : 24,
         ),
+        style: IconButton.styleFrom(
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        icon: const Icon(Icons.close),
       ),
+      request: [
+        if (call is Map)
+          SelectableText(
+            title ?? managementText(context, 'Tool operation'),
+            style: managementBody(context)
+                .copyWith(fontWeight: FontWeight.w500),
+          ),
+        if (command != null && command != title)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: SelectableText(
+              command,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontFamily: 'JetBrains Mono',
+              ),
+            ),
+          ),
+        if (widget.review['source'] == 'sameTurnToolUpdate')
+          ManagementText(
+            'Details matched to this turn’s tool call.',
+            style: muted,
+          ),
+        if (!complete)
+          ManagementText(
+            'Incomplete or changed review. Cancel this permission.',
+            style: muted?.copyWith(color: colors.error),
+          ),
+        if (widget._details.isNotEmpty) ...[
+          ManagementTranscriptLine(
+            label: managementText(
+              context,
+              complete
+                  ? 'Request details'
+                  : 'Request details truncated; cancel this request',
+            ),
+            touch: widget.touch,
+            open: open,
+            onTap: () => setState(() => _open = !open),
+          ),
+          if (open)
+            SelectableText(
+              widget._details.length <= 16384
+                  ? widget._details
+                  : widget._details.substring(0, 16384),
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontFamily: 'JetBrains Mono',
+              ),
+            ),
+        ],
+      ],
+      answers: [for (var i = 0; i < options.length; i++) answer(i)],
     );
   }
 }

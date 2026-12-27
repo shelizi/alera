@@ -128,6 +128,13 @@ class WorkbenchStateMapper extends ClassMapperBase<WorkbenchState> {
     opt: true,
     def: false,
   );
+  static int _$showRequests(WorkbenchState v) => v.showRequests;
+  static const Field<WorkbenchState, int> _f$showRequests = Field(
+    'showRequests',
+    _$showRequests,
+    opt: true,
+    def: 0,
+  );
 
   @override
   final MappableFields<WorkbenchState> fields = const {
@@ -145,6 +152,7 @@ class WorkbenchStateMapper extends ClassMapperBase<WorkbenchState> {
     #error: _f$error,
     #searchQuery: _f$searchQuery,
     #collapsed: _f$collapsed,
+    #showRequests: _f$showRequests,
   };
 
   static WorkbenchState _instantiate(DecodingData data) {
@@ -163,6 +171,7 @@ class WorkbenchStateMapper extends ClassMapperBase<WorkbenchState> {
       error: data.dec(_f$error),
       searchQuery: data.dec(_f$searchQuery),
       collapsed: data.dec(_f$collapsed),
+      showRequests: data.dec(_f$showRequests),
     );
   }
 
@@ -275,6 +284,7 @@ abstract class WorkbenchStateCopyWith<$R, $In extends WorkbenchState, $Out>
     String? error,
     String? searchQuery,
     bool? collapsed,
+    int? showRequests,
   });
   WorkbenchStateCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
@@ -369,6 +379,7 @@ class _WorkbenchStateCopyWithImpl<$R, $Out>
     Object? error = $none,
     String? searchQuery,
     bool? collapsed,
+    int? showRequests,
   }) => $apply(
     FieldCopyWithData({
       if (sections != null) #sections: sections,
@@ -387,6 +398,7 @@ class _WorkbenchStateCopyWithImpl<$R, $Out>
       if (error != $none) #error: error,
       if (searchQuery != null) #searchQuery: searchQuery,
       if (collapsed != null) #collapsed: collapsed,
+      if (showRequests != null) #showRequests: showRequests,
     }),
   );
   @override
@@ -417,6 +429,7 @@ class _WorkbenchStateCopyWithImpl<$R, $Out>
     error: data.get(#error, or: $value.error),
     searchQuery: data.get(#searchQuery, or: $value.searchQuery),
     collapsed: data.get(#collapsed, or: $value.collapsed),
+    showRequests: data.get(#showRequests, or: $value.showRequests),
   );
 
   @override

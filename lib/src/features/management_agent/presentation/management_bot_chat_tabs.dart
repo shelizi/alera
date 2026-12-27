@@ -1,12 +1,14 @@
 import 'dart:async';
 
-import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/buttons/alera_icon_button.dart';
+import 'package:alera/src/design_system/icons/alera_file_icon.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs_store.dart';
+import 'package:alera/src/features/management_agent/application/management_room_badge.dart';
+import 'package:alera/src/features/workbench/application/global_agent_dashboard_navigation.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bot_avatar.dart';
 import 'package:alera/src/features/management_agent/presentation/management_chat_platform.dart';
 import 'package:alera/src/features/management_agent/presentation/management_composer_drop_target.dart';
@@ -16,70 +18,85 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// The way between the Workspace and the open Bot chat, above the main work
-/// area. The chat belongs to no Project, so it is apart from the tabs of the
-/// Workspace below. Other chats are chosen in the list beside it.
+/// The group chat, pinned before the tabs of the Workspace, and the files that
+/// were opened from it. It belongs to no Project, so it is always there and
+/// always at the same place. Chats of single Bots open in the same tab.
 class ManagementBotTabStrip extends ConsumerWidget {
-  const ManagementBotTabStrip({
-    super.key,
-    required this.covered,
-    required this.onShowWorkspace,
-    required this.onShowChat,
-  });
+  const ManagementBotTabStrip({super.key, this.covered = false});
 
-  /// Another page is on top, so neither side is the current one.
+  /// Another page is on top, so nothing here is the current one.
   final bool covered;
-  final VoidCallback onShowWorkspace;
-  final ValueChanged<String> onShowChat;
+
+  /// What the files may take from the tabs of the Workspace.
+  static const _maxFilesWidth = 320.0;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(managementBotTabsProvider);
     final tabs = ref.read(managementBotTabsProvider.notifier);
-    return Material(
+    final count = ref.watch(managementRoomBadgeProvider);
+    void show(VoidCallback open) {
+      ref.read(globalAgentDashboardNavigationProvider.notifier).close();
+      open();
+    }
+
+    final selected = !covered && state.showsChat;
+    return Padding(
       key: const Key('management-bot-tab-strip'),
-      color: AleraTokens.surface,
-      child: Container(
-        width: double.infinity,
-        decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: AleraTokens.borderSubtle)),
-        ),
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(
-            horizontal: AleraTokens.space8,
-            vertical: AleraTokens.space4,
-          ),
-          child: Row(
-            children: [
-              _Tab(
-                key: const Key('management-bot-tab-workspace'),
-                label: context.tr('Workspace'),
-                icon: AleraIcons.terminal,
-                selected: !covered && !state.visible,
-                onTap: onShowWorkspace,
-              ),
-              for (final tab in state.tabs)
-                _Tab(
-                  key: ValueKey('management-bot-tab-${tab.sessionId}'),
-                  label: tab.sessionId == ManagementBotTab.roomId
-                      ? context.tr('Group Chat')
-                      : tab.label.isEmpty
-                      ? context.tr('Bot Chat')
-                      : tab.label,
-                  icon: tab.sessionId == ManagementBotTab.roomId
-                      ? AleraIcons.groupChat
-                      : AleraIcons.agent,
-                  selected:
-                      !covered &&
-                      state.visible &&
-                      tab.sessionId == state.activeId,
-                  onTap: () => onShowChat(tab.sessionId),
-                  onClose: () => tabs.close(tab.sessionId),
+      padding: const EdgeInsets.only(left: AleraTokens.space8),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Badge.count(
+            count: count,
+            isLabelVisible: count > 0,
+            backgroundColor: AleraTokens.warning,
+            textColor: AleraTokens.bg,
+            child: Semantics(
+              selected: selected,
+              child: Material(
+                color: selected
+                    ? AleraTokens.surfaceElevated
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(AleraTokens.radiusSm),
+                child: AleraIconButton(
+                  key: const Key('management-chat-tab'),
+                  tooltip: 'Group Chat',
+                  icon: AleraIcons.groupChat,
+                  iconColor: selected
+                      ? AleraTokens.foreground
+                      : AleraTokens.foregroundMuted,
+                  onPressed: () => show(tabs.showChat),
                 ),
-            ],
+              ),
+            ),
           ),
-        ),
+          if (state.files.isNotEmpty)
+            Flexible(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: _maxFilesWidth),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.only(left: AleraTokens.space6),
+                  child: Row(
+                    children: [
+                      for (final file in state.files)
+                        _Tab(
+                          key: ValueKey('management-file-tab-${file.id}'),
+                          label: file.name,
+                          selected:
+                              !covered &&
+                              state.showsFile &&
+                              state.fileId == file.id,
+                          onTap: () => show(() => tabs.showFile(file.id)),
+                          onClose: () => tabs.closeFile(file.id),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -89,19 +106,17 @@ class _Tab extends StatelessWidget {
   const _Tab({
     super.key,
     required this.label,
-    required this.icon,
     required this.selected,
     required this.onTap,
-    this.onClose,
+    required this.onClose,
   });
 
   static const double _maxLabelWidth = 180;
 
   final String label;
-  final IconData icon;
   final bool selected;
   final VoidCallback onTap;
-  final VoidCallback? onClose;
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -113,7 +128,7 @@ class _Tab extends StatelessWidget {
       child: Listener(
         // Matches Workspace tabs, where a middle click closes.
         onPointerDown: (event) {
-          if (event.buttons == kMiddleMouseButton) onClose?.call();
+          if (event.buttons == kMiddleMouseButton) onClose();
         },
         child: Semantics(
           button: true,
@@ -132,7 +147,7 @@ class _Tab extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(icon, size: 14, color: color),
+                    AleraFileIcon(pathOrName: label, kind: .file, size: 14),
                     const SizedBox(width: AleraTokens.space6),
                     ConstrainedBox(
                       constraints: const BoxConstraints(
@@ -149,14 +164,13 @@ class _Tab extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (onClose != null)
-                      AleraIconButton(
-                        tooltip: 'Close Tab',
-                        onPressed: onClose,
-                        icon: AleraIcons.close,
-                        iconSize: 12,
-                        minSize: 20,
-                      ),
+                    AleraIconButton(
+                      tooltip: 'Close Tab',
+                      onPressed: onClose,
+                      icon: AleraIcons.close,
+                      iconSize: 12,
+                      minSize: 20,
+                    ),
                   ],
                 ),
               ),
@@ -168,7 +182,7 @@ class _Tab extends StatelessWidget {
   }
 }
 
-/// The active Bot chat, filling the main work area.
+/// The active chat or file, filling the main work area.
 class ManagementBotChatPage extends ConsumerWidget {
   const ManagementBotChatPage({super.key});
 
@@ -177,8 +191,15 @@ class ManagementBotChatPage extends ConsumerWidget {
     final host = ref.watch(runtimeHostClientProvider);
     final state = ref.watch(managementBotTabsProvider);
     final tabs = ref.read(managementBotTabsProvider.notifier);
-    final id = state.activeId;
-    if (id == null) return const SizedBox.shrink();
+    if (state.showsFile) {
+      // Every open one keeps its place and zoom.
+      return IndexedStack(
+        index: state.files.indexWhere((file) => file.id == state.fileId),
+        sizing: StackFit.expand,
+        children: [for (final file in state.files) file.view],
+      );
+    }
+    final id = state.chat;
     if (id == ManagementBotTab.roomId) {
       final client = ManagementAgentClient(host.runtimeRequest);
       return ManagementAgentPanel(
@@ -186,7 +207,7 @@ class ManagementBotChatPage extends ConsumerWidget {
         client: client,
         memory: tabs.pageMemory,
         page: true,
-        onClose: () => tabs.close(id),
+        onClose: tabs.showWorkspace,
         onChoose: (chat, title) => _choose(tabs, chat, title),
         composerBuilder: managementComposerDropTarget,
         platform: managementDesktopChatPlatform(ref, client),
@@ -269,7 +290,7 @@ class _BotChatState extends ConsumerState<_BotChat> {
     return ManagementAgentPanel(
       client: widget.client,
       memory: widget.tabs.memory,
-      onClose: () => widget.tabs.close(widget.id),
+      onClose: widget.tabs.showWorkspace,
       onlySessionId: widget.id,
       page: true,
       onChoose: (chat, title) => _choose(widget.tabs, chat, title),

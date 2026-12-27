@@ -7,6 +7,7 @@ import UIKit
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private let workspaceFileHandoff = WorkspaceFileHandoff()
   private let networkPathMonitor = NetworkPathMonitor()
+  private let clipboardPictures = ClipboardPictures()
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -21,6 +22,9 @@ import UIKit
     }
     if let fileRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "AleraWorkspaceFileHandoff") {
       workspaceFileHandoff.register(messenger: fileRegistrar.messenger())
+    }
+    if let clipboardRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "AleraClipboardPictures") {
+      clipboardPictures.register(messenger: clipboardRegistrar.messenger())
     }
     guard let registrar = engineBridge.pluginRegistry.registrar(
       forPlugin: "AleraSpeechCapabilities"
@@ -93,6 +97,91 @@ private final class NetworkPathMonitor: NSObject, FlutterStreamHandler {
     receivedBaseline = false
     previous?.pathUpdateHandler = nil
     previous?.cancel()
+  }
+}
+
+/// A picture on the clipboard. Only "read" touches the content, because iOS
+/// asks or tells the user about every app that does.
+private final class ClipboardPictures {
+  private static let types = [
+    ("public.png", "image/png"),
+    ("public.jpeg", "image/jpeg"),
+    ("com.compuserve.gif", "image/gif"),
+    ("org.webmproject.webp", "image/webp"),
+  ]
+
+  func register(messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(
+      name: "dev.leynier.alera/clipboard_picture",
+      binaryMessenger: messenger
+    )
+    channel.setMethodCallHandler { [weak self] call, result in
+      switch call.method {
+      case "has":
+        result(UIPasteboard.general.hasImages)
+      case "read":
+        let arguments = call.arguments as? [String: Any]
+        let maxBytes = arguments?["maxBytes"] as? Int ?? 10 * 1024 * 1024
+        guard let self = self else {
+          result(FlutterError(code: "unavailable", message: "The clipboard is unavailable.", details: nil))
+          return
+        }
+        self.read(maxBytes: maxBytes, result: result)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private func picture() -> (Data, String)? {
+    let pasteboard = UIPasteboard.general
+    for (type, mimeType) in Self.types {
+      if let data = pasteboard.data(forPasteboardType: type) { return (data, mimeType) }
+    }
+    // Other kinds, such as HEIC or TIFF, become what an Agent can look at.
+    guard let data = pasteboard.image?.pngData() else { return nil }
+    return (data, "image/png")
+  }
+
+  private func read(maxBytes: Int, result: @escaping FlutterResult) {
+    guard let (data, mimeType) = picture() else {
+      result(FlutterError(code: "unavailable", message: "The clipboard holds no picture.", details: nil))
+      return
+    }
+    guard data.count <= maxBytes else {
+      result(FlutterError(code: "too_large", message: "The picture is too large.", details: nil))
+      return
+    }
+    DispatchQueue.global(qos: .userInitiated).async {
+      let manager = FileManager.default
+      let directory = manager.temporaryDirectory
+        .appendingPathComponent("alera-pasted-pictures", isDirectory: true)
+      let file = directory.appendingPathComponent(UUID().uuidString)
+      do {
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+        self.removeOld(in: directory)
+        try data.write(to: file, options: .atomic)
+        DispatchQueue.main.async { result(["path": file.path, "mimeType": mimeType]) }
+      } catch {
+        DispatchQueue.main.async {
+          result(FlutterError(code: "unreadable", message: "The picture could not be read.", details: nil))
+        }
+      }
+    }
+  }
+
+  /// The app removes each one after reading it, unless it was ended before.
+  private func removeOld(in directory: URL) {
+    let manager = FileManager.default
+    let files = (try? manager.contentsOfDirectory(
+      at: directory, includingPropertiesForKeys: [.contentModificationDateKey]
+    )) ?? []
+    for file in files {
+      let values = try? file.resourceValues(forKeys: [.contentModificationDateKey])
+      if let date = values?.contentModificationDate, date < Date(timeIntervalSinceNow: -3600) {
+        try? manager.removeItem(at: file)
+      }
+    }
   }
 }
 

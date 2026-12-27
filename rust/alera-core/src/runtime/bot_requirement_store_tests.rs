@@ -202,6 +202,7 @@ async fn what_the_user_tells_a_worker_counts_and_is_told_to_its_bot_once() {
                     id: item.id.clone(),
                     name: "Worker".into(),
                 }),
+                ..Default::default()
             };
             let at = start() + Duration::minutes(minute);
             store.post_room_message(new, at).await.unwrap()

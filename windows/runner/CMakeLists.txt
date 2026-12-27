@@ -7,6 +7,7 @@ project(runner LANGUAGES CXX)
 #
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
+  "floating_window_channel.cpp"
   "flutter_window.cpp"
   "main.cpp"
   "utils.cpp"
@@ -15,6 +16,7 @@ add_executable(${BINARY_NAME} WIN32
   "win32_desktop_presence.cpp"
   "win32_document_preview.cpp"
   "win32_file_drag.cpp"
+  "win32_floating_window.cpp"
   "win32_rich_clipboard.cpp"
   "win32_single_instance.cpp"
   "win32_tab_drag_preview.cpp"
@@ -51,7 +53,7 @@ endif()
 # Add dependency libraries and include directories. Add any application-specific
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app flutter_wrapper_plugin)
-target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib" "shell32.lib" "gdi32.lib" "ole32.lib" "windowscodecs.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE "comctl32.lib" "dwmapi.lib" "shell32.lib" "gdi32.lib" "ole32.lib" "windowscodecs.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

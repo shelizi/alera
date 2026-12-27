@@ -22,6 +22,8 @@ import 'package:alera/src/design_system/menus/alera_dropdown_submenu_entry.dart'
 import 'package:alera/src/design_system/typography/alera_search_highlighted_text.dart';
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bots_pane.dart';
+import 'package:alera_management_ui/alera_management_ui.dart'
+    show ManagementRoomPlace;
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs_store.dart';
 import 'package:alera/src/features/keyboard/domain/keyboard_action.dart';
@@ -69,6 +71,7 @@ import 'package:alera/src/features/workbench/application/global_agent_dashboard_
 import 'package:alera/src/features/workbench/presentation/workspace_graph_dialogs.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_graph_indicators.dart';
 import 'package:alera/src/features/workbench/presentation/workbench_tab_drag_data.dart';
+import 'package:alera/src/features/workbench/presentation/sidebar_place_drag.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_path_drop.dart';
 import 'package:alera/src/features/workbench/presentation/widgets/agent_run_spinner_scope.dart';
 import 'package:alera/src/features/workbench/presentation/widgets/workbench_sidebar_toolbar.dart';

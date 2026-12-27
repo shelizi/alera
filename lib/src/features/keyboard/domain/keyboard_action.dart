@@ -51,6 +51,8 @@ enum KeyboardActionId {
   openCommandPalette,
   addProject,
   toggleSidebar,
+  toggleManagementAgent,
+  toggleManagementAgentAnywhere,
   createWorkspace,
   openWorkspaceInZed,
   navigateBack,
@@ -130,6 +132,8 @@ class const KeybindingDefinition({
   required this.defaultBindings,
   this.searchKeywords = const <String>[],
   this.allowInTerminal = false,
+  this.systemWide = false,
+  this.sameKeysAs,
 }) {
   final KeyboardActionId id;
   final String label;
@@ -140,6 +144,17 @@ class const KeybindingDefinition({
 
   /// Whether this binding still intercepts under [TerminalShortcutPolicy.terminalFirst].
   final bool allowInTerminal;
+
+  /// Whether Windows itself reports this shortcut, in whichever program the
+  /// keyboard is. Other platforms have none.
+  final bool systemWide;
+
+  /// The action that these keys mean in a window of Alera. Both may have the
+  /// same ones, because a press only ever reaches one of them.
+  final KeyboardActionId? sameKeysAs;
+
+  bool availableOn(KeyboardPlatform platform) =>
+      !systemWide || platform == KeyboardPlatform.windows;
 }
 
 /// The central registry. This is the single source of truth shared by the
@@ -198,6 +213,36 @@ const List<KeybindingDefinition> keybindingDefinitions = <KeybindingDefinition>[
     defaultBindings: .uniform(<String>['Mod+B']),
     searchKeywords: <String>['hide', 'show', 'panel'],
     allowInTerminal: true,
+  ),
+  KeybindingDefinition(
+    id: .toggleManagementAgent,
+    label: 'Toggle Management Agent',
+    group: .global,
+    description: 'Open or close the management agent.',
+    // On macOS, Command+Option+M minimizes every window.
+    defaultBindings: PlatformBindings(
+      macos: <String>['Ctrl+Alt+M'],
+      windows: <String>['Mod+Alt+M'],
+      linux: <String>['Mod+Alt+M'],
+    ),
+    searchKeywords: <String>['bot', 'chat', 'lead', 'group chat'],
+    allowInTerminal: true,
+  ),
+  KeybindingDefinition(
+    id: .toggleManagementAgentAnywhere,
+    label: 'Toggle Floating Management Agent',
+    group: .global,
+    description:
+        'Open or close the management agent in its own window from any '
+        'program.',
+    defaultBindings: PlatformBindings(
+      macos: <String>[],
+      windows: <String>['Mod+Alt+M'],
+      linux: <String>[],
+    ),
+    searchKeywords: <String>['bot', 'chat', 'window', 'on top'],
+    systemWide: true,
+    sameKeysAs: .toggleManagementAgent,
   ),
   KeybindingDefinition(
     id: .createWorkspace,

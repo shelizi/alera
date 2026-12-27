@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:alera_mobile/src/design_system/layout/workspace_panel_scope.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_entrance.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_worker_route.dart';
 import 'package:alera_mobile/src/features/quotas/presentation/agent_quotas_panel.dart';
 import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
@@ -137,6 +139,42 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     if (!mounted || !_panelOpen) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _panelOpen = false);
+  }
+
+  /// The page behind the chat keeps its size, whatever keyboard is open there.
+  bool _chatOpen = false;
+  final _chatEntranceKey = GlobalKey();
+
+  /// One button that moves between the bars of the tabs with what it counted.
+  Widget _chatEntrance({required bool bar}) => MobileManagementEntrance(
+    key: _chatEntranceKey,
+    hostId: widget.hostId,
+    bar: bar,
+    showWorker: _showWorker,
+    onOpenChanged: (open) {
+      if (mounted) setState(() => _chatOpen = open);
+    },
+  );
+
+  void _showWorker(MobileWorkerPlace place) {
+    if (!mounted || _closingTabs) return;
+    if (place.workspace.id == widget.workspace.id) {
+      final tabs = ref
+          .read(tabsControllerProvider(widget.hostId, widget.workspace.id))
+          .value;
+      if (tabs == null || _selectedTab(tabs)?.id != place.tab.id) {
+        _select(place.tab);
+      }
+      return;
+    }
+    final route = mobileWorkerRoute(widget.hostId, place);
+    final navigator = Navigator.of(context);
+    // Unsaved file edits live only in this page, so it has to stay below.
+    unawaited(
+      _editorDrafts.isEmpty && _savingEditors.isEmpty
+          ? navigator.pushReplacement(route)
+          : navigator.push(route),
+    );
   }
 
   final _drafts = <String, TerminalComposeDraft>{};
@@ -286,6 +324,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
         expectedSessionId: tab.terminalSessionId,
         active: active,
         deferAttachment: deferAttachment,
+        chatEntrance: _chatEntrance,
         onSwipeTab: onSwipe,
         replayCache: _replayCache,
         replayCacheKey: _cacheKey(tab.id),
@@ -1487,7 +1526,11 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
           AbsorbPointer(
             absorbing: _closingTabs || _panelOpen,
             child: Scaffold(
-              resizeToAvoidBottomInset: !_panelOpen,
+              resizeToAvoidBottomInset: !_panelOpen && !_chatOpen,
+              // A Terminal has it in its own bar. A keyboard covers this one.
+              bottomNavigationBar: selectedTab?.isTerminal == true
+                  ? null
+                  : _chatEntrance(bar: true),
               appBar: AppBar(
                 centerTitle: true,
                 // This screen stacks a title row and a tab strip. The default 56dp

@@ -23,6 +23,17 @@ pub(super) struct SidebarOrderDrag {
 #[derive(Clone)]
 pub(super) struct SidebarPathDrag {
     pub path: PathBuf,
+    /// The Project and the Worktree, for the group chat.
+    pub place: Option<(String, String)>,
+    pub generation: u64,
+}
+
+/// A Project or an Agent on its way to the group chat. Nothing else takes it.
+#[derive(Clone)]
+pub(super) struct SidebarRoomDrag {
+    pub project: String,
+    /// Worktree and tab of the Agent.
+    pub agent: Option<(String, String)>,
     pub generation: u64,
 }
 

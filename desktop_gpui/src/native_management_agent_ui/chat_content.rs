@@ -19,7 +19,7 @@ impl NativeManagementPanel {
             .as_ref()
             .and_then(|id| Some((id, self.local.get(id)?.chat.outgoing.as_ref()?)))
         {
-            messages = messages.child(self.sending_bubble(id, &outgoing.prompt));
+            messages = messages.child(self.sending_bubble(id, &outgoing.prompt, cx));
         }
         messages = messages.children(self.paused_work_line(cx));
         let decided = |item: &Value| item["status"] != "pendingApproval" && self.untold(item);

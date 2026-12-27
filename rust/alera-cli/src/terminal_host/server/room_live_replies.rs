@@ -29,6 +29,7 @@ impl ServerActor {
         Ok(chats
             .map_err(super::room_requests::stored)?
             .iter()
+            .filter(|chat| !self.rooms.warm.is_checking(&chat.chat_id))
             .filter_map(|chat| {
                 let (text, tool) = self.management_agent.live_words(&chat.chat_id)?;
                 let name = &bots.bot(&chat.bot_id)?.name;

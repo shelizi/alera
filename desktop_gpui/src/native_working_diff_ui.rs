@@ -225,7 +225,7 @@ impl Workbench {
     pub(super) fn reveal_git_tab(&mut self, identity: &WorkbenchTabIdentity, cx: &mut Context<Self>) {
         self.clear_dashboard_popup_state();
         self.global_agent_maximized = false;
-        self.bot_tabs.state.visible = false;
+        self.uncover_workspace();
         self.global_agent_history_open = false;
         self.agent_navigation.cancel();
         self.active_git_compare_tab = None;

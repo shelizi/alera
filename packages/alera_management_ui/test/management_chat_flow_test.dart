@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
@@ -23,10 +24,13 @@ class Host {
   final prompts = <String>[];
   final requests = <(String, ManagementJson)>[];
   final live = <String, Object?>{};
+
+  /// What the Host says of the cache of this conversation.
+  Object? cache;
   int epoch = 0;
 
   /// Answers of a test, by method.
-  final answers = <String, ManagementJson Function(ManagementJson)>{};
+  final answers = <String, FutureOr<ManagementJson> Function(ManagementJson)>{};
   final memory = ManagementSessionMemory()..selectedId = id;
 
   ManagementJson get view => {
@@ -55,6 +59,7 @@ class Host {
     },
     'canResume': true,
     'recoveryRequired': false,
+    'cache': ?cache,
   };
 
   void say(String text) => events.add({
@@ -90,7 +95,8 @@ class Host {
   late final client = ManagementAgentClient.mobile((method, payload, _) async {
     requests.add((method.split('.').last, payload));
     if (answers[method.split('.').last] case final answer?) {
-      return answer(payload);
+      // A copy, as it comes from the wire.
+      return managementJson(jsonDecode(jsonEncode(await answer(payload))));
     }
     switch (method.split('.').last) {
       case 'rewindSession':

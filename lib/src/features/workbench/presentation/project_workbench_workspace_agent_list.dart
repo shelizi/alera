@@ -4,6 +4,7 @@ part of 'project_workbench_sidebar.dart';
 /// expanded, or only the rows when the user prefers the list layout.
 class const _WorkspaceAgentSection({
   required final Workspace workspace,
+  required final String projectId,
   required final List<WorkspaceAgentRun> runs,
   required final List<WorkspaceAgentRunGroup> groups,
   required final bool workspaceIsActive,
@@ -42,6 +43,7 @@ class const _WorkspaceAgentSection({
           const SizedBox(height: AleraTokens.space4),
           _WorkspaceAgentRunList(
             workspace: workspace,
+            projectId: projectId,
             runs: runs,
             groups: groups,
             workspaceIsActive: workspaceIsActive,
@@ -57,6 +59,7 @@ class const _WorkspaceAgentSection({
 
 class const _WorkspaceAgentRunList({
   required final Workspace workspace,
+  required final String projectId,
   required final List<WorkspaceAgentRun> runs,
   required final List<WorkspaceAgentRunGroup> groups,
   required final bool workspaceIsActive,
@@ -77,6 +80,11 @@ class const _WorkspaceAgentRunList({
           _AgentRunRow(
             key: ValueKey<String>(run.tab.id),
             tab: run.tab,
+            place: (
+              projectId: projectId,
+              workspaceId: workspace.id,
+              tabId: run.tab.id,
+            ),
             status: run.status,
             agentType: run.agentType,
             displayKind: kindByTabId[run.tab.id],

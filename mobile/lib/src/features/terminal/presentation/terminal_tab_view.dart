@@ -69,6 +69,9 @@ class const TerminalTabView({
   final TextEditingValue? initialDraft,
   final ValueChanged<TextEditingValue>? onDraftChanged,
   final TerminalComposeDraft? draftModel,
+
+  /// The way to the management chat, as a line of its own or inside one.
+  final Widget Function({required bool bar})? chatEntrance,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<TerminalTabView> createState() => _TerminalTabViewState();
@@ -148,8 +151,14 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
     );
     // Do not even initialize the session provider for an intermediate swipe
     // target. The cached preview has no live terminal, lease or input controls.
+    final chatEntrance = widget.active ? widget.chatEntrance : null;
     if (widget.deferAttachment) {
-      return _loadingSurface(null, inputMode, pendingSwipe: true);
+      return Column(
+        children: [
+          Expanded(child: _loadingSurface(null, inputMode, pendingSwipe: true)),
+          ?chatEntrance?.call(bar: true),
+        ],
+      );
     }
     final session = ref.watch(
       terminalSessionControllerProvider(widget.hostId, widget.tabId),
@@ -231,10 +240,102 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
           onAction: (action) => switch (action) {
             TerminalAccessoryAction.paste => _pasteClipboard(notifier),
           },
+          trailing: _reading ? null : chatEntrance?.call(bar: false),
         );
-    final content = Column(
+    final inputModeButton = AleraIconButton(
+      tooltip: mobileText(
+        context,
+        inputMode == TerminalInputMode.compose
+            ? 'Switch To Direct Input'
+            : 'Switch To Compose Input',
+      ),
+      icon: inputMode == TerminalInputMode.compose
+          ? Icons.keyboard_alt_outlined
+          : Icons.bolt,
+      backgroundColor: inputMode == TerminalInputMode.direct
+          ? AleraTokens.accentSubtle
+          : AleraTokens.surfaceElevated,
+      borderColor: AleraTokens.borderSubtle,
+      onPressed: ref
+          .read(terminalInputModeControllerProvider(widget.tabId).notifier)
+          .toggle,
+    );
+    // Terminal-level controls stack in one corner rail rather than sitting in
+    // the key strip, which belongs to what gets typed. A keyboard in landscape
+    // leaves little of the Terminal, and the bars below stay free of them.
+    Widget rail(BuildContext context, BoxConstraints area) {
+      const button = 40.0 + AleraTokens.spaceXs;
+      if (area.maxHeight < button) return const SizedBox.shrink();
+      final low = area.maxHeight < button * 2;
+      return Align(
+        alignment: Alignment.topRight,
+        child: Padding(
+          padding: const EdgeInsets.all(AleraTokens.spaceXs),
+          child: Row(
+            mainAxisSize: .min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!_reading && low) ...[
+                inputModeButton,
+                const SizedBox(width: AleraTokens.spaceXs),
+              ],
+              if (session is AsyncData<TerminalTabSession>) ...[
+                AleraIconButton(
+                  tooltip: mobileText(context, 'Search Terminal'),
+                  icon: Icons.search,
+                  backgroundColor: AleraTokens.surfaceElevated,
+                  borderColor: AleraTokens.borderSubtle,
+                  onPressed: () =>
+                      unawaited(_surfaceKey.currentState?.openOutputSearch()),
+                ),
+                const SizedBox(width: AleraTokens.spaceXs),
+                if (!_reading) ...[
+                  AleraIconButton(
+                    tooltip: mobileText(context, 'Enter reading mode'),
+                    icon: Icons.open_in_full,
+                    backgroundColor: AleraTokens.surfaceElevated,
+                    borderColor: AleraTokens.borderSubtle,
+                    onPressed: _toggleReading,
+                  ),
+                  const SizedBox(width: AleraTokens.spaceXs),
+                ],
+              ],
+              Column(
+                children: <Widget>[
+                  AleraIconButton(
+                    tooltip: mobileText(
+                      context,
+                      _refreshing ? 'Refreshing Terminal' : 'Refresh Terminal',
+                    ),
+                    icon: _refreshing ? AleraIcons.loading : AleraIcons.refresh,
+                    backgroundColor: AleraTokens.surfaceElevated,
+                    borderColor: AleraTokens.borderSubtle,
+                    onPressed: _refreshing ? null : _refreshTerminal,
+                  ),
+                  if (!_reading && !low) ...[
+                    const SizedBox(height: AleraTokens.spaceXs),
+                    inputModeButton,
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
       children: <Widget>[
-        Expanded(child: surface),
+        Expanded(
+          child: Stack(
+            fit: .expand,
+            children: [
+              surface,
+              Positioned.fill(child: LayoutBuilder(builder: rail)),
+            ],
+          ),
+        ),
+        if (!_hadSession) ?chatEntrance?.call(bar: true),
         // A first start has nothing to compose against yet; only a tab that
         // has already attached keeps its bars through the loading state.
         if (_hadSession) ...<Widget>[
@@ -291,87 +392,12 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
                       onPressed: _toggleReading,
                       child: const MobileText('Exit'),
                     ),
+                    ?chatEntrance?.call(bar: false),
                   ],
                 ),
               ),
             ),
         ],
-      ],
-    );
-    return Stack(
-      fit: .expand,
-      children: <Widget>[
-        content,
-        // Terminal-level controls stack in one corner rail rather than sitting
-        // in the key strip, which belongs to what gets typed.
-        Positioned(
-          top: AleraTokens.spaceXs,
-          right: AleraTokens.spaceXs,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (session is AsyncData<TerminalTabSession>) ...[
-                AleraIconButton(
-                  tooltip: mobileText(context, 'Search Terminal'),
-                  icon: Icons.search,
-                  backgroundColor: AleraTokens.surfaceElevated,
-                  borderColor: AleraTokens.borderSubtle,
-                  onPressed: () =>
-                      unawaited(_surfaceKey.currentState?.openOutputSearch()),
-                ),
-                const SizedBox(width: AleraTokens.spaceXs),
-                if (!_reading) ...[
-                  AleraIconButton(
-                    tooltip: mobileText(context, 'Enter reading mode'),
-                    icon: Icons.open_in_full,
-                    backgroundColor: AleraTokens.surfaceElevated,
-                    borderColor: AleraTokens.borderSubtle,
-                    onPressed: _toggleReading,
-                  ),
-                  const SizedBox(width: AleraTokens.spaceXs),
-                ],
-              ],
-              Column(
-                children: <Widget>[
-                  AleraIconButton(
-                    tooltip: mobileText(
-                      context,
-                      _refreshing ? 'Refreshing Terminal' : 'Refresh Terminal',
-                    ),
-                    icon: _refreshing ? AleraIcons.loading : AleraIcons.refresh,
-                    backgroundColor: AleraTokens.surfaceElevated,
-                    borderColor: AleraTokens.borderSubtle,
-                    onPressed: _refreshing ? null : _refreshTerminal,
-                  ),
-                  if (!_reading) ...[
-                    const SizedBox(height: AleraTokens.spaceXs),
-                    AleraIconButton(
-                      tooltip: mobileText(
-                        context,
-                        inputMode == TerminalInputMode.compose
-                            ? 'Switch To Direct Input'
-                            : 'Switch To Compose Input',
-                      ),
-                      icon: inputMode == TerminalInputMode.compose
-                          ? Icons.keyboard_alt_outlined
-                          : Icons.bolt,
-                      backgroundColor: inputMode == TerminalInputMode.direct
-                          ? AleraTokens.accentSubtle
-                          : AleraTokens.surfaceElevated,
-                      borderColor: AleraTokens.borderSubtle,
-                      onPressed: ref
-                          .read(
-                            terminalInputModeControllerProvider(widget.tabId)
-                                .notifier,
-                          )
-                          .toggle,
-                    ),
-                  ],
-                ],
-              ),
-            ],
-          ),
-        ),
       ],
     );
   }

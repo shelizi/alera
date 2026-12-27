@@ -3,192 +3,352 @@ import 'dart:async';
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
+import 'management_busy_motion.dart';
+import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
+import 'management_room_work.dart';
 import 'management_transcript_line.dart';
 
-/// Someone who has a message or a task right now.
-typedef ManagementRoomBusy = ({
-  String name,
-
-  /// Shows an approval or a question instead of working.
-  bool waits,
-
-  /// Null when nobody knows.
-  DateTime? since,
-  VoidCallback? open,
-});
-
 /// Everyone who works, above the composer, so a silent Agent does not look
-/// like one that got nothing.
-class ManagementRoomWorking extends StatelessWidget {
-  const ManagementRoomWorking({super.key, required this.busy});
-  final List<ManagementRoomBusy> busy;
+/// like one that got nothing. One line until it is opened, however many there
+/// are. Only the button of a row leaves the chat.
+class ManagementRoomWorking extends StatefulWidget {
+  const ManagementRoomWorking({
+    super.key,
+    required this.busy,
+    this.openBoard,
+    this.touch = false,
+  });
+  final List<ManagementRoomWork> busy;
+
+  /// Shows all work. Null while it is shown, and for an older Host.
+  final VoidCallback? openBoard;
+  final bool touch;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-    child: Wrap(
-      spacing: 12,
-      runSpacing: 2,
-      children: [
-        for (final one in busy)
-          InkWell(
-            onTap: one.open,
-            borderRadius: BorderRadius.circular(4),
-            child: ManagementBusyMark(
-              name: one.name,
-              waits: one.waits,
-              since: one.since,
-            ),
-          ),
-      ],
-    ),
-  );
+  State<ManagementRoomWorking> createState() => _ManagementRoomWorkingState();
 }
 
-/// What a Bot is saying right now, below the newest message.
-class ManagementRoomLiveEntry extends StatelessWidget {
-  const ManagementRoomLiveEntry({super.key, required this.reply});
-  final ManagementRoomLiveReply reply;
+class _ManagementRoomWorkingState extends State<ManagementRoomWorking> {
+  bool _open = false;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final small = theme.textTheme.bodySmall;
     final muted = theme.colorScheme.onSurfaceVariant;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            Icon(Icons.smart_toy_outlined, size: 14, color: muted),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                reply.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelLarge,
+    // Those who need the user come first.
+    final busy = [
+      ...widget.busy.where((one) => one.waits),
+      ...widget.busy.where((one) => !one.waits),
+    ];
+    final waiting = busy.where((one) => one.waits).length;
+    final working = busy.length - waiting;
+    final only = busy.length == 1 ? busy.single : null;
+    final words = [
+      if (only != null)
+        for (final word in [only.name, only.title])
+          if (word.isNotEmpty) TextSpan(text: word),
+      if (working > 0)
+        TextSpan(
+          text: only != null
+              ? managementText(context, 'Working')
+              : managementText(context, '{count} Working', {'count': working}),
+          style: const TextStyle(color: ManagementColors.working),
+        ),
+      if (waiting > 0)
+        TextSpan(
+          text: only != null
+              ? managementText(context, 'Waits for Your Answer')
+              : managementText(context, '{count} Waiting for Your Answer', {
+                  'count': waiting,
+                }),
+          style: const TextStyle(color: ManagementColors.waiting),
+        ),
+    ];
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_open)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 200),
+              child: ListView(
+                key: const Key('management-room-working-list'),
+                shrinkWrap: true,
+                padding: EdgeInsets.zero,
+                children: [
+                  for (final one in busy)
+                    ManagementRoomWorkRow(work: one, touch: widget.touch),
+                ],
               ),
             ),
-            const SizedBox(width: 8),
-            const ManagementBusyMark(),
-          ],
-        ),
-        if (reply.text.trim().isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(left: 20, top: 2),
-            child: ManagementMarkdown(source: reply.text),
-          ),
-        if (reply.tool case final tool? when tool.trim().isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(left: 20, top: 2),
-            child: Text(
-              tool.trim(),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(color: muted),
+          ManagementBusyGround(
+            color: working > 0
+                ? ManagementColors.working
+                : ManagementColors.waiting,
+            moves: working > 0,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    expanded: _open,
+                    child: InkWell(
+                      key: const Key('management-room-working'),
+                      onTap: () => setState(() => _open = !_open),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: widget.touch ? 10 : 4,
+                        ),
+                        child: Row(
+                          children: [
+                            ManagementBusySign(waits: working == 0),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text.rich(
+                                TextSpan(
+                                  children: [
+                                    for (final (index, word)
+                                        in words.indexed) ...[
+                                      if (index > 0)
+                                        const TextSpan(text: ' · '),
+                                      word,
+                                    ],
+                                  ],
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: small?.copyWith(color: muted),
+                              ),
+                            ),
+                            if (working > 0) ...[
+                              const SizedBox(width: 6),
+                              const ManagementBusyDots(
+                                color: ManagementColors.working,
+                              ),
+                            ],
+                            if (only?.since case final since?) ...[
+                              const SizedBox(width: 6),
+                              ManagementElapsed(since: since),
+                            ],
+                            Icon(
+                              _open ? Icons.expand_more : Icons.expand_less,
+                              size: 16,
+                              color: muted,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                if (widget.openBoard case final open?)
+                  TextButton(
+                    key: const Key('management-room-board'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: Size(0, widget.touch ? 40 : 26),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: theme.textTheme.labelMedium,
+                    ),
+                    onPressed: open,
+                    child: const ManagementText('Board'),
+                  ),
+              ],
             ),
           ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-/// Turns while an Agent works, and says for how long.
-class ManagementBusyMark extends StatefulWidget {
-  const ManagementBusyMark({
-    super.key,
-    this.name,
-    this.waits = false,
-    this.since,
-  });
-
-  /// Left out beside a message, which already names the Agent.
-  final String? name;
+class ManagementBusySign extends StatelessWidget {
+  const ManagementBusySign({super.key, required this.waits});
   final bool waits;
-  final DateTime? since;
 
   @override
-  State<ManagementBusyMark> createState() => _ManagementBusyMarkState();
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: 14,
+    child: waits
+        ? const Icon(
+            Icons.notification_important_outlined,
+            size: 14,
+            color: ManagementColors.waiting,
+          )
+        : const ManagementBusySpinner(color: ManagementColors.working),
+  );
 }
 
-class _ManagementBusyMarkState extends State<ManagementBusyMark> {
-  Timer? _clock;
+/// Counts on by itself, so nothing around it is drawn again.
+class ManagementElapsed extends StatefulWidget {
+  const ManagementElapsed({super.key, required this.since, this.color});
+  final DateTime since;
+  final Color? color;
 
-  void _watch() {
-    final runs = widget.since != null && !widget.waits;
-    if (runs == (_clock != null)) return;
-    _clock?.cancel();
-    _clock = runs
-        ? Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}))
-        : null;
-  }
+  @override
+  State<ManagementElapsed> createState() => _ElapsedState();
+}
+
+class _ElapsedState extends State<ManagementElapsed> {
+  late final Timer _clock;
 
   @override
   void initState() {
     super.initState();
-    _watch();
-  }
-
-  @override
-  void didUpdateWidget(ManagementBusyMark old) {
-    super.didUpdateWidget(old);
-    _watch();
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
   }
 
   @override
   void dispose() {
-    _clock?.cancel();
+    _clock.cancel();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final color = widget.waits
-        ? theme.colorScheme.error
-        : theme.colorScheme.primary;
-    final since = widget.since;
-    final elapsed = since == null ? null : DateTime.now().difference(since);
-    // The clock of a phone may be behind that of the desktop.
-    final time = widget.waits || elapsed == null || elapsed.isNegative
-        ? ''
-        : managementDuration(elapsed);
+    final elapsed = DateTime.now().difference(widget.since);
+    return Text(
+      // The clock of a phone may be behind that of the desktop.
+      elapsed.isNegative ? '' : managementDuration(elapsed),
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: widget.color ?? theme.colorScheme.onSurfaceVariant,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+  }
+}
+
+/// What a Bot is saying right now, below the newest message.
+class ManagementRoomLiveEntry extends StatelessWidget {
+  const ManagementRoomLiveEntry({
+    super.key,
+    required this.reply,
+    this.touch = false,
+  });
+  final ManagementRoomLiveReply reply;
+  final bool touch;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return Container(
+      // As high as the card of the answer it turns into.
+      padding: ManagementEntryKind.padding,
+      decoration: ManagementEntryKind.progress.decoration(theme.colorScheme),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ConstrainedBox(
+            constraints: ManagementEntryKind.heading(touch),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.smart_toy_outlined,
+                  size: 14,
+                  color: ManagementColors.progress,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    reply.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const ManagementBusyMark(),
+              ],
+            ),
+          ),
+          if (reply.text.trim().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 20, top: 2),
+              child: ManagementMarkdown(source: reply.text, mouseOnly: touch),
+            ),
+          if (reply.tool case final tool? when tool.trim().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 20, top: 2),
+              child: Text(
+                tool.trim(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Turns while an Agent works, and says for how long.
+class ManagementBusyMark extends StatelessWidget {
+  const ManagementBusyMark({
+    super.key,
+    this.waits = false,
+    this.since,
+    this.brief = false,
+  });
+  final bool waits;
+  final DateTime? since;
+
+  /// Only the sign and the time, for a narrow line.
+  final bool brief;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = waits ? ManagementColors.waiting : ManagementColors.working;
+    final label = waits ? 'Waits for Your Answer' : 'Working';
+    if (brief) {
+      return Tooltip(
+        message: managementText(context, label),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 6,
+          children: [
+            ManagementBusySign(waits: waits),
+            if (since case final since? when !waits)
+              ManagementElapsed(since: since, color: color),
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (widget.waits)
-            Icon(Icons.notification_important_outlined, size: 12, color: color)
-          else
-            SizedBox.square(
-              dimension: 10,
-              child: CircularProgressIndicator(strokeWidth: 1.5, color: color),
-            ),
+          ManagementBusySign(waits: waits),
           const SizedBox(width: 6),
           Flexible(
-            child: Text(
-              [
-                [
-                  ?widget.name,
-                  managementText(
-                    context,
-                    widget.waits ? 'Waits for Your Answer' : 'Working',
-                  ),
-                ].join(' · '),
-                time,
-              ].where((part) => part.isNotEmpty).join(' '),
+            child: ManagementText(
+              label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: color,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: color),
             ),
           ),
+          if (!waits) ...[
+            const SizedBox(width: 6),
+            ManagementBusyDots(color: color),
+          ],
+          if (since case final since? when !waits) ...[
+            const SizedBox(width: 6),
+            ManagementElapsed(since: since, color: color),
+          ],
         ],
       ),
     );

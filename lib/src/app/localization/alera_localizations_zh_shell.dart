@@ -80,6 +80,7 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'just now': '剛剛',
   'Group Chat': '群組聊天室',
   'Drop to insert the path': '放開以插入路徑',
+  'Drop to attach': '放開以附加檔案',
   'New Chat': '新對話',
   'Rename Chat': '重新命名對話',
   'Remove Chat': '移除對話',
@@ -434,6 +435,7 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'Search and open a file in the active workspace.': '搜尋並開啟目前工作區中的檔案。',
   'Search and run an Alera command.': '搜尋並執行 Alera 指令。',
   'Open the add-project dialog.': '開啟新增專案對話框。',
+  'Open or close the management agent.': '開啟或關閉管理代理。',
   'Collapse or expand the project sidebar.': '收合或展開專案側邊欄。',
   'Create a linked workspace for the active Git project.':
       '為目前的 Git 專案建立連結工作區。',
@@ -471,6 +473,13 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'Panes': '窗格',
   'Open Automations': '開啟自動化',
   'Open Workspace in External Editor': '在外部編輯器中開啟工作區',
+  'Toggle Management Agent': '開關管理代理',
+  'Toggle Floating Management Agent': '開關浮動的管理代理',
+  'Open or close the management agent in its own window from any program.':
+      '在任何程式中開關獨立視窗裡的管理代理。',
+  'Used by another program or the other Alera app. It still works in Alera.':
+      '已被其他程式或另一個 Alera 使用，在 Alera 裡仍可使用。',
+  'Windows cannot use this shortcut.': 'Windows 無法使用這組快速鍵。',
   'Toggle Sidebar': '切換側邊欄',
   'Go Back': '返回',
   'Go Forward': '前進',

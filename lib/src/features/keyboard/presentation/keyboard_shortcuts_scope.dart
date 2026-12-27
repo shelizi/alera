@@ -2,6 +2,7 @@ import 'package:alera/src/app/providers.dart';
 import 'package:alera/src/features/keyboard/application/keybinding_resolver.dart';
 import 'package:alera/src/features/keyboard/presentation/keyboard_command_dispatcher.dart';
 import 'package:alera/src/features/keyboard/domain/key_chord.dart';
+import 'package:alera/src/features/keyboard/domain/keyboard_action.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,8 +13,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// [TerminalSurface]), so those events never bubble here. When focus is on the
 /// sidebar, a dialog, or no editable field, unhandled chords bubble up to this
 /// ancestor [Focus] and are dispatched.
-class const KeyboardShortcutsScope({super.key, required final Widget child})
-    extends ConsumerWidget {
+class const KeyboardShortcutsScope({
+  super.key,
+  required final Widget child,
+
+  /// The actions of a window that has only some of them. Null is all.
+  final Set<KeyboardActionId>? only,
+}) extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return Focus(
@@ -35,7 +41,7 @@ class const KeyboardShortcutsScope({super.key, required final Widget child})
     final resolver = KeybindingResolver(settings: keyboard);
     final modifiers = KeyModifierState.fromKeyboard(.instance);
     final resolved = resolver.resolveAction(event, modifiers);
-    if (resolved == null) {
+    if (resolved == null || !(only?.contains(resolved.id) ?? true)) {
       return KeyEventResult.ignored;
     }
     KeyboardCommandDispatcher(ref: ref, context: context).dispatch(resolved.id);

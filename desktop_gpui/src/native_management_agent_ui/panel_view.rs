@@ -156,11 +156,15 @@ impl Render for NativeManagementPanel {
             return div().hidden().into_any_element();
         }
         let viewport = window.viewport_size();
-        let w = (if self.expanded { 900.0_f32 } else { 400.0 })
-            .min((f32::from(viewport.width) - 16.).max(1.));
+        let w = if self.floating {
+            f32::from(viewport.width)
+        } else {
+            (if self.expanded { 900.0_f32 } else { 400.0 })
+                .min((f32::from(viewport.width) - 16.).max(1.))
+        };
         let h = (if self.expanded { 760.0_f32 } else { 520.0 })
             .min((f32::from(viewport.height) - STATUS_BAR_HEIGHT - 20.).max(1.));
-        let page = self.center || self.hub;
+        let page = self.center || self.hub || self.floating;
         self.half_height = if page {
             viewport.height * 0.4
         } else {
@@ -183,6 +187,8 @@ impl Render for NativeManagementPanel {
                     return panel.size_full();
                 }
                 panel
+                    // Files and Terminals lie behind it.
+                    .occlude()
                     .absolute()
                     .right(px(8.))
                     .bottom(px(STATUS_BAR_HEIGHT + 8.))
@@ -266,9 +272,10 @@ impl Render for NativeManagementPanel {
                                 )),
                             )
                         })
+                        .children(self.floating_buttons(cx))
                         .when(!self.hub, |header| {
                             header
-                                .child(
+                                .when(!self.floating, |header| header.child(
                                     icon_button(
                                         "management-expand",
                                         if self.expanded {
@@ -289,7 +296,7 @@ impl Render for NativeManagementPanel {
                                             cx.notify();
                                         },
                                     )),
-                                )
+                                ))
                                 .child(
                                     icon_button(
                                         "management-close",
@@ -365,7 +372,10 @@ impl Render for NativeManagementPanel {
                 .into_any_element();
         }
         self.focus_room(window, cx);
-        if self.mode == Mode::Chat || self.expanded && w >= 680. {
+        // A window of its own is as wide as the user wants.
+        self.wide = w >= 680.;
+        let roomy = self.spreads();
+        if self.mode == Mode::Chat || roomy {
             if let Some(target) = self.focus_new_draft.take() {
                 let owner = cx.entity().downgrade();
                 window.defer(cx, move |window, cx| {
@@ -376,7 +386,9 @@ impl Render for NativeManagementPanel {
                                 && panel.selected.as_deref() == Some(target.as_str())
                             {
                                 if let Some(local) = panel.local.get(&target) {
-                                    window.focus(&local.draft.read(cx).focus_handle(cx), cx);
+                                    local.draft.clone().update(cx, |input, cx| {
+                                        input.focus_native_form(window, cx);
+                                    });
                                 }
                             }
                         });
@@ -384,14 +396,15 @@ impl Render for NativeManagementPanel {
                 });
             }
             if let Some(local) = self.selected.as_ref().and_then(|id| self.local.get(id)) {
-                let hint = if self.phase() == "cancelling" {
+                let idle = if self.phase() == "cancelling" {
                     "Queue a message to run after the stop"
                 } else if self.center {
                     "Ask anything, @ or /"
                 } else {
                     "Ask anything, @ to mention files, / for commands"
                 };
-                let hint = chat_text(self.locale, hint);
+                let hint = self.chat_suggestion(cx);
+                let hint = hint.unwrap_or_else(|| chat_text(self.locale, idle));
                 local
                     .draft
                     .update(cx, |input, cx| input.set_placeholder(hint, cx));
@@ -410,7 +423,7 @@ impl Render for NativeManagementPanel {
         let wide = if self.hub {
             f32::from(viewport.width) >= 1000.
         } else {
-            self.expanded && w >= 680.
+            roomy
         };
         if wide {
             panel = panel.child(

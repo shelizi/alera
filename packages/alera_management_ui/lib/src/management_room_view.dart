@@ -4,15 +4,34 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'management_attachments.dart';
+import 'management_cache_time.dart';
+import 'management_check_settings.dart';
+import 'management_colors.dart';
+import 'management_composer_editor.dart';
 import 'management_lead_pill.dart';
 import 'management_lead_settings.dart';
 import 'management_localizations.dart';
+import 'management_next_message.dart';
+import 'management_picture_paste.dart';
 import 'management_recall.dart';
+import 'management_room_sent.dart';
+import 'management_room_approval.dart';
+import 'management_room_board.dart';
+import 'management_room_changes_card.dart';
+import 'management_room_commands.dart';
 import 'management_room_entry.dart';
+import 'management_room_files.dart';
 import 'management_room_message_menu.dart';
+import 'management_room_messages.dart';
+import 'management_room_pins.dart';
+import 'management_room_place.dart';
 import 'management_room_relations.dart';
+import 'management_room_search.dart';
+import 'management_room_work.dart';
 import 'management_room_working.dart';
 import 'management_rooms_controller.dart';
+import 'management_send_button.dart';
 import 'management_suggestions.dart';
 import 'management_transcript_line.dart';
 import 'management_turn_status.dart';
@@ -20,6 +39,9 @@ import 'management_turn_status.dart';
 /// Someone to write to, or a project to write about. A new Agent has the ID of
 /// its profile.
 typedef _Offer = ({ManagementRoomTarget target, bool starts, bool project});
+
+/// What takes the place of the messages.
+enum _Panel { board, search }
 
 /// The group chat: everything that is said and done, or only what is about
 /// one project.
@@ -35,6 +57,10 @@ class ManagementRoomView extends StatefulWidget {
     this.onOpenChat,
     this.openWorker,
     this.agentIcon,
+    this.pickFiles,
+    this.pastedFiles,
+    this.hasPastedFiles,
+    this.composerBuilder,
   });
   final ManagementRoomsController controller;
 
@@ -53,17 +79,35 @@ class ManagementRoomView extends StatefulWidget {
   final ValueChanged<String>? onOpenChat;
   final Future<bool> Function(ManagementAssignment worker)? openWorker;
   final Widget Function(String provider, double size)? agentIcon;
+  final Future<List<ManagementAttachment>> Function()? pickFiles;
+  final Future<List<ManagementAttachment>> Function()? pastedFiles;
+
+  /// As in the platform of the chat.
+  final Future<bool> Function()? hasPastedFiles;
+  final ManagementComposerBuilder? composerBuilder;
 
   @override
   State<ManagementRoomView> createState() => _ManagementRoomViewState();
 }
 
-class _ManagementRoomViewState extends State<ManagementRoomView> {
+class _ManagementRoomViewState extends State<ManagementRoomView>
+    implements ManagementRoomComposerEditor {
   final _draft = TextEditingController();
+  late final _files = ManagementRoomFiles(() => widget.memory);
+  late final _commands = ManagementRoomCommands(
+    ManagementSuggestionModel()..addListener(_redraw),
+    () => setState(_offer),
+  );
   final _focus = FocusNode();
   final _recall = ManagementRecall();
-  final _scroll = ScrollController();
+  final _diffs = ManagementRoomDiffs();
+  final _messages = GlobalKey<ManagementRoomMessagesState>();
+
+  /// Kept as it is, so that writing does not draw the messages again.
+  Widget? _list;
   String? _shown;
+  _Panel? _panel;
+  final _looked = ManagementRoomSearchState();
   ManagementRoomTarget? _target;
 
   /// The recipient is an Agent that starts with this message.
@@ -74,6 +118,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   String? _about;
   ManagementRoomMessage? _replyTo;
 
+  /// The worktree dropped on the composer, for an Agent chosen afterwards.
+  String? _dropped;
+
   List<_Offer> _offered = const [];
   int _selected = 0;
   bool _dismissed = false;
@@ -81,9 +128,6 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   /// Suggested before the last message was sent, so it is out of date.
   String? _oldSuggestion;
   bool _workerGone = false;
-  final _places = <String, GlobalKey>{};
-  String? _marked;
-  Timer? _markTimer;
   int _search = 0;
 
   /// The Host announces every change. This only catches up with what was
@@ -97,7 +141,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   void initState() {
     super.initState();
     _draft.addListener(_draftChanged);
-    _scroll.addListener(_scrolled);
+    _files.addListener(_redraw);
     _rooms.addListener(_changed);
     _catchUp = Timer.periodic(Duration(seconds: widget.touch ? 30 : 10), (_) {
       final state = WidgetsBinding.instance.lifecycleState;
@@ -120,6 +164,14 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   @override
   void didUpdateWidget(ManagementRoomView old) {
     super.didUpdateWidget(old);
+    if (old.canControl != widget.canControl ||
+        old.canDecide != widget.canDecide ||
+        old.touch != widget.touch ||
+        (old.onOpenChat == null) != (widget.onOpenChat == null) ||
+        (old.openWorker == null) != (widget.openWorker == null) ||
+        !identical(old.controller, widget.controller)) {
+      _list = null;
+    }
     if (identical(old.controller, widget.controller)) return;
     old.controller.removeListener(_changed);
     _rooms.addListener(_changed);
@@ -130,14 +182,80 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   @override
   void dispose() {
     _rooms.removeListener(_changed);
-    _markTimer?.cancel();
     _catchUp?.cancel();
     _lifecycle.dispose();
     _draft.dispose();
+    _files.dispose();
+    _commands.dispose();
+    _looked.dispose();
     _focus.dispose();
-    _scroll.dispose();
     super.dispose();
   }
+
+  void _redraw() => setState(() {});
+
+  bool get _takesFiles => widget.canControl && _rooms.offers('attachments');
+
+  @override
+  bool get editable => widget.canControl && !widget.touch;
+
+  @override
+  void edit(TextEditingValue Function(TextEditingValue draft) change) {
+    if (!editable) return;
+    _draft.value = change(_draft.value);
+    _focus.requestFocus();
+  }
+
+  @override
+  bool get attachable => editable && _takesFiles;
+
+  @override
+  void attach(List<ManagementAttachment> files) {
+    if (!mounted || !_takesFiles) return;
+    _files.add(files);
+    if (!widget.touch) _focus.requestFocus();
+  }
+
+  ManagementRoomPlaceChoice? _choiceOf(ManagementRoomPlace place) => editable
+      ? managementRoomPlaceChoice(
+          _rooms,
+          place,
+          target: _target,
+          starts: _starts,
+        )
+      : null;
+
+  @override
+  String? placeHint(ManagementRoomPlace place) => switch (_choiceOf(place)) {
+    final choice? => managementText(context, choice.hint, {
+      'name': choice.name,
+    }),
+    null => null,
+  };
+
+  @override
+  void choosePlace(ManagementRoomPlace place) {
+    final choice = _choiceOf(place);
+    if (choice == null) return;
+    if (choice.target case final target?) {
+      _take((target: target, starts: false, project: false));
+    } else if (choice.project case final project?) {
+      final target = (bot: false, id: project.projectId, name: project.name);
+      _take((target: target, starts: false, project: true));
+      _dropped = place.workspaceId;
+      if (choice.startIn case final worktree?) {
+        setState(() {
+          _startIn = worktree;
+          _about = null;
+        });
+      }
+    }
+    _focus.requestFocus();
+  }
+
+  /// A Host may stop taking files, such as after a change to an older one.
+  bool get _empty =>
+      _draft.text.trim().isEmpty && (!_takesFiles || _files.items.isEmpty);
 
   void _enter() {
     _shown = _rooms.project;
@@ -150,14 +268,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       selection: TextSelection.collapsed(offset: text.length),
     );
     if (!widget.touch && widget.canControl) _focus.requestFocus();
-    _markRead();
   }
 
   /// Only other messages are shown. What is being written stays.
   void _filtered() {
     _shown = _rooms.project;
     _workerGone = false;
-    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   void _clearRecipient() {
@@ -191,10 +307,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   bool _takeSuggestion() {
     final text = _suggestion;
     if (text == null) return false;
-    _draft.value = TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
-    );
+    managementWriteNextMessage(_draft, text);
     return true;
   }
 
@@ -231,18 +344,23 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     if (_rooms.project != _shown) _filtered();
     _offer();
     setState(() {});
-    _markRead();
     _offerLead();
   }
 
-  /// The list is reversed, so zero is the newest message.
-  void _markRead() {
-    if (!_scroll.hasClients || _scroll.offset < 48) _rooms.markRead();
-  }
+  /// A Host may stop offering what is open.
+  _Panel? get _covered => switch (_panel) {
+    _Panel.board when !_rooms.offers('board') => null,
+    _Panel.search when !_rooms.offers('search') => null,
+    final panel => panel,
+  };
 
-  void _scrolled() {
-    _markRead();
-    if (_scroll.position.extentAfter < 400) unawaited(_rooms.loadOlder());
+  void _show(_Panel? panel) {
+    if (panel == _Panel.search && _looked.text.text.isEmpty) {
+      // What is shown is where one looks first.
+      _looked.project = _rooms.showsAll ? null : _rooms.project;
+    }
+    setState(() => _panel = panel);
+    if (panel == null) _messages.currentState?.markRead();
   }
 
   void _draftChanged() {
@@ -252,6 +370,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   }
 
   void _offer() {
+    final target = _target ?? _rooms.leadTarget;
+    _commands.update(
+      _rooms,
+      _draft.value,
+      !_starts && target?.bot == true ? target!.id : null,
+    );
     final place = managementCompletion(_draft.value);
     final project = managementProjectCompletion(_draft.value);
     final before = _offered.elementAtOrNull(_selected)?.target.id;
@@ -304,37 +428,45 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     ].where((part) => part.isNotEmpty).join(' · ');
   }
 
-  String _place(String? project, String worktree) =>
-      [?_rooms.ofProject(project)?.name, worktree].join(' / ');
+  String _place(String? project, String worktree) => [
+    ?_rooms.ofProject(project)?.name,
+    worktree,
+  ].where((part) => part.isNotEmpty).join(' / ');
+
+  void _take(_Offer offer) => setState(() {
+    if (offer.project) {
+      _about = offer.target.id;
+      _dropped = null;
+    } else {
+      _clearRecipient();
+      _target = offer.target;
+      _starts = offer.starts;
+      if (!_starts && !_target!.bot) _about = null;
+    }
+    final chosen = _startWorktree?.projectId;
+    if (_starts && (chosen == null || chosen != _about)) {
+      final project = _about ?? _rooms.project;
+      final free = [
+        for (final worktree in _rooms.startWorktrees)
+          if (!worktree.busy &&
+              (project == '' || worktree.projectId == project))
+            worktree.id,
+      ];
+      // More than one is a decision, unless it was made before.
+      _startIn = _about != null && free.contains(_dropped)
+          ? _dropped
+          : free.contains(_rooms.worktree)
+          ? _rooms.worktree
+          : free.singleOrNull;
+    }
+    _offer();
+  });
 
   void _choose(_Offer offer) {
     final start = offer.project
         ? managementProjectCompletion(_draft.value)?.start
         : managementCompletion(_draft.value)?.start;
-    setState(() {
-      if (offer.project) {
-        _about = offer.target.id;
-      } else {
-        _clearRecipient();
-        _target = offer.target;
-        _starts = offer.starts;
-        if (!_starts && !_target!.bot) _about = null;
-      }
-      final chosen = _startWorktree?.projectId;
-      if (_starts && (chosen == null || chosen != _about)) {
-        final project = _about ?? _rooms.project;
-        final free = [
-          for (final worktree in _rooms.startWorktrees)
-            if (!worktree.busy &&
-                (project == '' || worktree.projectId == project))
-              worktree.id,
-        ];
-        // More than one is a decision, unless the filter already made it.
-        _startIn = free.contains(_rooms.worktree)
-            ? _rooms.worktree
-            : free.singleOrNull;
-      }
-    });
+    _take(offer);
     if (start != null) {
       // The choice is shown beside the text, not inside it.
       final value = _draft.value;
@@ -362,6 +494,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       _about = null;
       _replyTo = message;
       _target = target;
+      _offer();
     });
     _focus.requestFocus();
   }
@@ -369,9 +502,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   /// The message shows at once, so the composer is free for the next one.
   void _send() {
     final text = _draft.text.trim();
-    if (text.isEmpty ||
-        !widget.canControl ||
-        _starts && _startWorktree == null) {
+    if (_empty || !widget.canControl || _starts && _startWorktree == null) {
       return;
     }
     final suggested = _rooms.lead?.suggestion;
@@ -381,56 +512,31 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       target: _target,
       replyTo: _replyTo?.id,
       startIn: _starts ? _startIn : null,
+      attachments: _takesFiles ? _files.items : const [],
     );
     if (!sent) return;
+    _files.clear();
+    _dropped = null;
     _recall.reset();
     _oldSuggestion = suggested;
     _draft.clear();
     setState(() {
       _clearRecipient();
       _about = null;
+      _panel = null;
     });
-    if (_scroll.hasClients) _scroll.jumpTo(0);
+    _messages.currentState?.toEnd();
   }
 
   /// Goes to a message, or shows it beside what belongs to it when it is not
   /// in what is shown.
   Future<void> _goTo(String id) async {
     final search = ++_search;
+    if (_panel != null) _show(null);
     final there = await _rooms.reach(id);
     if (!mounted || search != _search) return;
     if (!there) return _showRelations(id);
-    // Heights are only known on screen, so it is approached step by step.
-    for (var step = 0; step < 400; step++) {
-      await WidgetsBinding.instance.endOfFrame;
-      if (!mounted || search != _search || !_scroll.hasClients) return;
-      final place = _places[id]?.currentContext;
-      if (place != null && place.mounted) {
-        await Scrollable.ensureVisible(place, alignment: 0.5);
-        break;
-      }
-      final messages = _rooms.messages;
-      final wanted = messages.indexWhere((message) => message.id == id);
-      final built = messages.indexWhere(
-        (message) => _places[message.id]?.currentContext != null,
-      );
-      if (wanted < 0 || built < 0) return;
-      final position = _scroll.position;
-      final by = position.viewportDimension * 0.8;
-      final next = (position.pixels + (wanted < built ? by : -by)).clamp(
-        position.minScrollExtent,
-        position.maxScrollExtent,
-      );
-      if (next == position.pixels) return;
-      _scroll.jumpTo(next);
-      setState(() {});
-    }
-    if (!mounted || search != _search) return;
-    setState(() => _marked = id);
-    _markTimer?.cancel();
-    _markTimer = Timer(const Duration(seconds: 2), () {
-      if (mounted) setState(() => _marked = null);
-    });
+    _messages.currentState?.show(id);
   }
 
   Future<void> _showRelations(String id) async {
@@ -446,34 +552,126 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     }
   }
 
+  /// Ends the answer of a Bot, where the Host can do it.
+  VoidCallback? _stopOf(String bot) =>
+      widget.canControl && _rooms.offers('stopAnswer')
+      ? () => unawaited(_rooms.stopAnswer(bot))
+      : null;
+
+  /// What the send button does while the lead writes and nothing else is
+  /// written.
+  VoidCallback? get _stopLead {
+    final lead = _rooms.lead;
+    return lead != null && lead.works && _leadAnswers && _empty
+        ? _stopOf(lead.id)
+        : null;
+  }
+
   /// Everyone who works on something, the lead first.
-  List<ManagementRoomBusy> _busy(BuildContext context) {
-    final bots = {
-      for (final message in _rooms.messages)
+  List<ManagementRoomWork> _busy(List<ManagementRoomMessage> messages) {
+    final lead = _rooms.lead;
+    final bots = <String, (String, String)>{
+      if (lead != null && lead.works) lead.id: (lead.name, ''),
+      for (final message in messages)
         if (message.delivery == ManagementRoomDelivery.answering &&
             message.problem == null)
           if (message.target case final target? when target.bot)
-            target.id: target.name,
+            target.id: (target.name, message.text.trim().split('\n').first),
     };
-    final lead = _rooms.lead;
-    if (lead != null && lead.works) bots[lead.id] = lead.name;
+    VoidCallback? chat(String bot) => switch (_rooms.chatOf('', bot)) {
+      final chat? when widget.onOpenChat != null => () => widget.onOpenChat!(
+        chat,
+      ),
+      _ => null,
+    };
     return [
-      for (final name in bots.values)
-        (name: name, waits: false, since: null, open: null),
-      for (final target in _rooms.targets)
-        if (_rooms.worker(target.id) case final worker?
-            when !target.bot &&
-                (worker.activity == ManagementWorkerActivity.working ||
-                    worker.activity == ManagementWorkerActivity.waiting))
-          (
-            name: worker.profileName,
-            waits: worker.activity == ManagementWorkerActivity.waiting,
-            since: worker.activeSince,
-            open: worker.tabId == null || widget.openWorker == null
-                ? null
-                : () => unawaited(_openWorker(worker)),
+      for (final MapEntry(key: id, value: (name, title)) in bots.entries)
+        ManagementRoomWork.bot(
+          name: name,
+          title: title,
+          asks: lead?.id == id ? lead?.approval?.title : null,
+          cache: lead?.id == id ? lead?.cache : null,
+          actions: (
+            stop: _stopOf(id),
+            close: null,
+            reopen: null,
+            open: chat(id),
           ),
+        ),
+      for (final worker in _rooms.workers)
+        if (worker.activity == ManagementWorkerActivity.working ||
+            worker.activity == ManagementWorkerActivity.waiting ||
+            worker.approval != null)
+          _work(worker),
     ];
+  }
+
+  /// A worker with what can be done with it, in the list and on the board.
+  ManagementRoomWork _work(ManagementAssignment item) {
+    final decide =
+        widget.canControl && widget.canDecide && !_rooms.isChanging(item.id);
+    return ManagementRoomWork.worker(item, (
+      stop: null,
+      close: decide && item.canClose && _rooms.offers('close')
+          ? () => unawaited(_closeWorker(item))
+          : null,
+      reopen: decide && item.canReopen && _rooms.offers('reopen')
+          ? () => unawaited(_rooms.reopen(item))
+          : null,
+      open:
+          item.tabId == null ||
+              item.canReopen ||
+              item.state == ManagementAssignmentState.lost ||
+              widget.openWorker == null
+          ? null
+          : () => unawaited(_openWorker(item)),
+    ), place: _place(item.projectId, item.workspaceName));
+  }
+
+  Future<void> _closeWorker(ManagementAssignment item) async {
+    final answer = await _rooms.close(item);
+    if (answer == null || answer.closed || !mounted) return;
+    if (await confirmManagementRoomClosing(context, item.profileName, answer)) {
+      await _rooms.close(item, confirmed: true);
+    }
+  }
+
+  void _openChecks() =>
+      unawaited(showManagementCheckSettings(context, rooms: _rooms));
+
+  bool _takesBack(ManagementRoomMessage message) =>
+      _mine(message) &&
+      message.takenBack == null &&
+      _rooms.offers('recall') &&
+      const {
+        ManagementRoomDelivery.answering,
+        ManagementRoomDelivery.delivered,
+        ManagementRoomDelivery.answered,
+        ManagementRoomDelivery.interrupted,
+        ManagementRoomDelivery.uncertain,
+      }.contains(message.delivery);
+
+  /// Brings the words back into the composer, before those written since.
+  Future<void> _undo(ManagementRoomMessage message) async {
+    final (undone, made) = await _rooms.undo(message);
+    if (!undone || !mounted) return;
+    final since = _draft.text;
+    final text = [message.text, if (since.trim().isNotEmpty) since].join('\n');
+    if (_empty) {
+      setState(() {
+        _clearRecipient();
+        _target = message.target;
+        _replyTo = _rooms.message(message.replyTo);
+        _about = message.projectId.isEmpty ? null : message.projectId;
+        _offer();
+      });
+    }
+    _files.add(made?.attachments ?? const []);
+    _draft.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: message.text.length),
+    );
+    _focus.requestFocus();
   }
 
   static bool _mine(ManagementRoomMessage message) =>
@@ -515,17 +713,34 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     final outgoing = _rooms.isOutgoing(message);
     // Nothing can refer to what the Host does not have.
     final answers = control && !outgoing ? _replyTarget(message) : null;
+    final held = message.held;
+    final takesBack = control && _takesBack(message);
     return (
+      checks: control && message.wakes != null && _rooms.wakesADay != null
+          ? _openChecks
+          : null,
+      undo: control && held ? () => unawaited(_undo(message)) : null,
+      // Later it is in the menu only, where nobody presses it by mistake.
+      takeBack:
+          takesBack &&
+              const {
+                ManagementRoomDelivery.answering,
+                ManagementRoomDelivery.delivered,
+              }.contains(message.delivery)
+          ? () => unawaited(_rooms.takeBack(message))
+          : null,
       reply: answers == null ? null : () => _reply(message, answers),
       sendNow:
           control &&
+              !held &&
               message.delivery == ManagementRoomDelivery.queued &&
               target != null &&
               !target.bot &&
               told?.activity != ManagementWorkerActivity.waiting
           ? () => unawaited(_rooms.sendNow(message))
           : null,
-      cancel: control && message.delivery == ManagementRoomDelivery.queued
+      cancel:
+          control && !held && message.delivery == ManagementRoomDelivery.queued
           ? () => unawaited(_rooms.cancel(message))
           : null,
       retry:
@@ -567,84 +782,72 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final messages = _rooms.messages;
-    // Only the last entry of a worker offers what can be done with it now.
-    final newest = <String, String>{
-      for (final message in messages)
-        if (message.assignmentId case final worker?) worker: message.id,
+    final busy = _busy(messages);
+    final panel = switch (_covered) {
+      _Panel.board => ManagementRoomBoard(
+        rooms: _rooms,
+        touch: widget.touch,
+        work: _work,
+        onClose: () => _show(null),
+      ),
+      _Panel.search => ManagementRoomSearch(
+        rooms: _rooms,
+        state: _looked,
+        touch: widget.touch,
+        onOpen: (message) => unawaited(
+          _rooms.showsRelations
+              ? _showRelations(message.id)
+              : _goTo(message.id),
+        ),
+        onClose: () => _show(null),
+      ),
+      null => null,
     };
-    _places.removeWhere((id, _) => _rooms.message(id) == null);
-    final open = managementRoomOpenMessages(messages);
-    final busy = _busy(context);
-    // Which project the words will belong to is known when they are posted.
-    final live = _rooms.showsAll
-        ? _rooms.live
-        : const <ManagementRoomLiveReply>[];
+    final pins = _rooms.pins;
     final problem = _workerGone
         ? 'The Terminal of this worker is gone.'
-        : _rooms.error;
+        : _files.problem ?? _rooms.error;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _header(context),
+        if (pins.isNotEmpty && panel == null)
+          ManagementRoomPins(
+            pins: pins,
+            touch: widget.touch,
+            onOpen: (pin) => unawaited(_goTo(pin.id)),
+            onUnpin: widget.canControl
+                ? (pin) => unawaited(_rooms.pin(pin.id, pinned: false))
+                : null,
+          ),
         Expanded(
-          child: messages.isEmpty && live.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: ManagementText(
-                      !_rooms.loaded
-                          ? 'Loading…'
-                          : !_rooms.showsAll
-                          ? 'Nothing was written about this project yet.'
-                          : 'Write @ to choose a Bot or a worker. Work they start and finish appears here.',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-                )
-              : ListView.separated(
-                  key: ValueKey('management-room-messages-$_shown'),
-                  controller: _scroll,
-                  reverse: true,
-                  padding: const EdgeInsets.all(12),
-                  itemCount: messages.length + live.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) {
-                    final said = live.length - 1 - index;
-                    if (said >= 0) {
-                      return Align(
-                        heightFactor: 1,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 760),
-                          child: ManagementRoomLiveEntry(
-                            key: ValueKey(
-                              'management-room-live-${live[said].botId}',
-                            ),
-                            reply: live[said],
-                          ),
-                        ),
-                      );
-                    }
-                    final message =
-                        messages[messages.length - 1 - index + live.length];
-                    return Align(
-                      heightFactor: 1,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 760),
-                        child: SizedBox(
-                          width: double.infinity,
-                          child: _entry(
-                            message,
-                            newest[message.assignmentId] == message.id,
-                            open.contains(message.id),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
+          child: ManagementRoomArea(
+            approval: _approval(),
+            children: [
+              // They stay where they were read.
+              Visibility(
+                visible: panel == null,
+                maintainState: true,
+                child: _list ??= ManagementRoomMessages(
+                  key: _messages,
+                  controller: _rooms,
+                  covered: () => _covered != null,
+                  touch: widget.touch,
+                  builder: _entry,
                 ),
+              ),
+              ?panel,
+            ],
+          ),
         ),
-        if (busy.isNotEmpty) ManagementRoomWorking(busy: busy),
+        if (busy.isNotEmpty)
+          ManagementRoomWorking(
+            busy: busy,
+            touch: widget.touch,
+            openBoard: _covered != _Panel.board && _rooms.offers('board')
+                ? () => _show(_Panel.board)
+                : null,
+          ),
         if (problem != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -653,32 +856,138 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
               style: TextStyle(color: theme.colorScheme.error),
             ),
           ),
-        if (widget.canControl) _composer(context),
+        if (widget.canControl)
+          // Without a key, a line that appears above would take its place and
+          // the text field would start anew.
+          KeyedSubtree(
+            key: const Key('management-room-composer'),
+            child:
+                widget.composerBuilder?.call(
+                  context,
+                  this,
+                  _composer(context),
+                ) ??
+                _composer(context),
+          ),
       ],
     );
   }
 
-  Widget _entry(ManagementRoomMessage message, bool newest, bool open) {
-    final actions = _actions(message, newest);
+  /// Always in sight, whatever is shown.
+  Widget? _approval() {
+    if (!widget.canControl || !widget.canDecide) return null;
+    final asked = _rooms.asked;
+    if (asked == null) return null;
+    final key = ValueKey('management-approval-${asked.key}');
+    if (asked.lead case final lead?) {
+      final approval = lead.approval!;
+      return ManagementLeadApprovalCard(
+        key: key,
+        name: lead.name,
+        approval: approval,
+        count: asked.count,
+        touch: widget.touch,
+        onAnswer: (option) => unawaited(_rooms.decideLead(approval, option)),
+      );
+    }
+    final item = asked.worker!;
+    return ManagementRoomApprovalCard(
+      key: key,
+      item: item,
+      approval: item.approval!,
+      count: asked.count,
+      touch: widget.touch,
+      onAnswer: (allow) => unawaited(_rooms.decide(item, allow: allow)),
+      onOpen: item.tabId == null || widget.openWorker == null
+          ? null
+          : () => unawaited(_openWorker(item)),
+    );
+  }
+
+  /// Messages to Agents that show in full.
+  final _opened = <String>{};
+
+  Widget _entry(ManagementRoomMessage message, ManagementRoomMessageLook look) {
+    final actions = _actions(message, look.newest);
+    final folds = managementRoomFolds(message);
+    // Whoever looks for it wants to read it.
+    if (folds && look.marked) _opened.add(message.id);
     return ManagementRoomMessageMenu(
-      key: _places.putIfAbsent(message.id, GlobalKey.new),
       text: message.text,
       touch: widget.touch,
       reply: actions.reply,
       showRelations: _rooms.showsRelations && !_rooms.isOutgoing(message)
           ? () => unawaited(_showRelations(message.id))
           : null,
-      child: ManagementRoomEntry(
-        message: message,
-        worker: _rooms.worker(message.assignmentId),
-        answers: _rooms.message(message.replyTo),
-        projectName: _rooms.showsAll
-            ? _rooms.ofProject(message.projectId)?.name
-            : null,
-        actions: actions,
-        told: open ? _rooms.worker(message.target?.id) : null,
-        marked: message.id == _marked,
+      takeBack: widget.canControl && _takesBack(message)
+          ? () => unawaited(_rooms.takeBack(message))
+          : null,
+      pinned: _rooms.isPinned(message.id),
+      pin:
+          widget.canControl &&
+              _rooms.offers('pins') &&
+              !_rooms.isOutgoing(message)
+          ? () => unawaited(
+              _rooms.pin(message.id, pinned: !_rooms.isPinned(message.id)),
+            )
+          : null,
+      builder: (tools) => ManagementRoomFold(
+        id: message.id,
+        opened: _opened,
+        builder: (open, toggle) => ManagementRoomEntry(
+          message: message,
+          tools: tools,
+          folded: folds && !open,
+          onFold: folds ? toggle : null,
+          worker: _rooms.worker(message.assignmentId),
+          answers: _rooms.message(message.replyTo),
+          projectName: _rooms.showsAll
+              ? _rooms.ofProject(message.projectId)?.name
+              : null,
+          actions: actions,
+          told: look.open ? _rooms.worker(message.target?.id) : null,
+          marked: look.marked,
+          touch: widget.touch,
+          localFiles: !widget.touch,
+          changes: switch (message.changes) {
+            final changes? when _rooms.offers('changes') =>
+              ManagementRoomChangesCard(
+                messageId: message.id,
+                changes: changes,
+                diffs: _diffs,
+                touch: widget.touch,
+                load: (file) => _rooms.changeOf(message.id, file),
+              ),
+            _ => null,
+          },
+        ),
       ),
+    );
+  }
+
+  Widget _panelButton(
+    BuildContext context,
+    _Panel panel,
+    IconData icon,
+    String label,
+  ) {
+    final open = _covered == panel;
+    final size = widget.touch ? 40.0 : 28.0;
+    return IconButton(
+      key: ValueKey('management-room-panel-${panel.name}'),
+      tooltip: managementText(context, label),
+      isSelected: open,
+      iconSize: 16,
+      padding: EdgeInsets.zero,
+      constraints: BoxConstraints.tightFor(width: size, height: size),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: open
+            ? ManagementColors.working
+            : Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+      onPressed: () => _show(open ? null : panel),
+      icon: Icon(icon),
     );
   }
 
@@ -783,13 +1092,25 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                 ],
               ),
             ),
+            if (_rooms.offers('search'))
+              _panelButton(
+                context,
+                _Panel.search,
+                Icons.search,
+                'Search Messages',
+              ),
+            if (_rooms.offers('board'))
+              _panelButton(
+                context,
+                _Panel.board,
+                Icons.view_column_outlined,
+                'Board',
+              ),
             if (_rooms.showsLive case final live? when widget.canControl)
-              PopupMenuButton<bool>(
+              PopupMenuButton<VoidCallback>(
                 key: const Key('management-room-replies'),
                 tooltip: managementText(context, 'How Replies Appear'),
-                initialValue: live,
-                onSelected: (live) =>
-                    unawaited(_rooms.setShowsLive(live: live)),
+                onSelected: (change) => change(),
                 itemBuilder: (context) => [
                   for (final (value, title, detail) in [
                     (
@@ -803,8 +1124,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                       'Everything an Agent says appears while it works.',
                     ),
                   ])
-                    PopupMenuItem(
-                      value: value,
+                    CheckedPopupMenuItem(
+                      checked: value == live,
+                      value: () => unawaited(_rooms.setShowsLive(live: value)),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
@@ -819,6 +1141,28 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                         ],
                       ),
                     ),
+                  if (_rooms.undoes case final undoes?) ...[
+                    const PopupMenuDivider(),
+                    CheckedPopupMenuItem(
+                      key: const Key('management-room-undo'),
+                      checked: undoes,
+                      value: () =>
+                          unawaited(_rooms.setUndoes(enabled: !undoes)),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const ManagementText('Undo Sending'),
+                          ManagementText(
+                            'A message waits 3 seconds before it leaves.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
                 child: Padding(
                   padding: const EdgeInsets.all(6),
@@ -826,7 +1170,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                     live ? Icons.stream : Icons.short_text,
                     size: 16,
                     color: live
-                        ? theme.colorScheme.primary
+                        ? ManagementColors.working
                         : theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
@@ -874,6 +1218,25 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
+    final commands = _commands.suggestions;
+    if (commands.items.isNotEmpty) {
+      switch (key) {
+        case LogicalKeyboardKey.arrowUp:
+          commands.move(-1);
+          return KeyEventResult.handled;
+        case LogicalKeyboardKey.arrowDown:
+          commands.move(1);
+          return KeyEventResult.handled;
+        case LogicalKeyboardKey.escape:
+          commands.dismiss();
+          return KeyEventResult.handled;
+        case LogicalKeyboardKey.enter || LogicalKeyboardKey.tab
+            when key == LogicalKeyboardKey.tab ||
+                !commands.completes(_draft.value):
+          _command(commands.items[commands.selected]);
+          return KeyEventResult.handled;
+      }
+    }
     if (_offered.isNotEmpty) {
       final step = switch (key) {
         LogicalKeyboardKey.arrowUp => -1,
@@ -896,9 +1259,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
         return KeyEventResult.handled;
       }
     }
-    if ((key == LogicalKeyboardKey.tab ||
-            key == LogicalKeyboardKey.arrowRight) &&
-        _takeSuggestion()) {
+    if (managementTakesNextMessage(key) && _takeSuggestion()) {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.escape &&
@@ -906,7 +1267,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       setState(() {
         _clearRecipient();
         _about = null;
+        _offer();
       });
+      return KeyEventResult.handled;
+    }
+    if (_stopLead case final stop?
+        when key == LogicalKeyboardKey.escape && event is KeyDownEvent) {
+      stop();
       return KeyEventResult.handled;
     }
     final step = switch (key) {
@@ -920,6 +1287,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     if (key != LogicalKeyboardKey.enter) return KeyEventResult.ignored;
     if (event is KeyDownEvent) _send();
     return KeyEventResult.handled;
+  }
+
+  void _command(ManagementSuggestion item) {
+    _draft.value = _commands.suggestions.choose(_draft.value, item);
+    _focus.requestFocus();
   }
 
   Widget _worktreeChoice(BuildContext context) => Flexible(
@@ -972,7 +1344,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
         style: theme.textTheme.bodySmall?.copyWith(
           color: _about == null
               ? theme.colorScheme.onSurfaceVariant
-              : theme.colorScheme.primary,
+              : ManagementColors.link,
         ),
       ),
     );
@@ -998,7 +1370,17 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (_offered.isNotEmpty)
+          if (_commands.suggestions.items.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: ManagementSuggestionList(
+                items: _commands.suggestions.items,
+                selected: _commands.suggestions.selected,
+                touch: widget.touch,
+                onChosen: _command,
+              ),
+            )
+          else if (_offered.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: ManagementSuggestionList(
@@ -1039,41 +1421,50 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                       style: theme.textTheme.bodySmall,
                     ),
                   ),
+                if (_files.items.isNotEmpty && _takesFiles)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
+                    child: ManagementAttachmentChips(
+                      items: _files.items,
+                      localFiles: !widget.touch,
+                      onRemove: _files.remove,
+                    ),
+                  ),
                 Focus(
                   canRequestFocus: false,
                   onKeyEvent: (_, event) => _key(event),
-                  child: TextField(
-                    key: const Key('management-room-input'),
-                    controller: _draft,
-                    focusNode: _focus,
-                    minLines: 1,
-                    maxLines: widget.touch ? 6 : 10,
-                    style: managementBody(context),
-                    decoration: InputDecoration(
-                      hintText:
-                          _suggestion ??
-                          managementText(
-                            context,
-                            'Write a message, @ for who, # for a project',
-                          ),
-                      // A touch keyboard has neither Tab nor arrows.
-                      suffixIcon: widget.touch && _suggestion != null
-                          ? IconButton(
-                              key: const Key('management-room-suggestion'),
-                              tooltip: managementText(
-                                context,
-                                'Use Suggestion',
-                              ),
-                              icon: const Icon(Icons.keyboard_tab, size: 18),
-                              onPressed: _takeSuggestion,
-                            )
+                  child: _pastes(
+                    TextField(
+                      key: const Key('management-room-input'),
+                      controller: _draft,
+                      focusNode: _focus,
+                      minLines: 1,
+                      maxLines: widget.touch ? 6 : 10,
+                      style: managementBody(context),
+                      contentInsertionConfiguration: _pastesPictures
+                          ? managementPictureInsertion(_takeFiles)
                           : null,
-                      filled: false,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-                      isDense: true,
+                      contextMenuBuilder: _pasteMenu,
+                      decoration: InputDecoration(
+                        hintText:
+                            _suggestion ??
+                            managementText(
+                              context,
+                              'Write a message, @ for who, # for a project',
+                            ),
+                        suffixIcon: widget.touch && _suggestion != null
+                            ? ManagementNextMessageButton(
+                                key: const Key('management-room-suggestion'),
+                                onPressed: _takeSuggestion,
+                              )
+                            : null,
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                        isDense: true,
+                      ),
                     ),
                   ),
                 ),
@@ -1088,6 +1479,61 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     );
   }
 
+  Widget _pastes(Widget field) {
+    final files = widget.pastedFiles;
+    if (files == null || !_takesFiles) return field;
+    return Actions(
+      actions: {
+        PasteTextIntent: ManagementPasteFilesAction(
+          files,
+          attach,
+          failed: _pastesPictures
+              ? (error) => _takeFiles(() => Future.error(error))
+              : null,
+        ),
+      },
+      child: field,
+    );
+  }
+
+  bool get _pastesPictures =>
+      widget.hasPastedFiles != null &&
+      widget.pastedFiles != null &&
+      _takesFiles;
+
+  void _takeFiles(Future<List<ManagementAttachment>> Function() choose) {
+    if (_takesFiles) unawaited(_files.pick(choose));
+  }
+
+  Widget _pasteMenu(BuildContext context, EditableTextState field) =>
+      _pastesPictures
+      ? ManagementPasteMenu(
+          field: field,
+          hasFiles: widget.hasPastedFiles!,
+          files: widget.pastedFiles!,
+          take: _takeFiles,
+        )
+      : managementTextMenu(field);
+
+  Widget? _attachButton(BuildContext context) {
+    final pick = widget.pickFiles;
+    if (pick == null || !_takesFiles) return null;
+    final size = widget.touch ? 40.0 : 28.0;
+    return IconButton(
+      key: const Key('management-room-attach'),
+      tooltip: managementText(context, 'Attach Files'),
+      iconSize: 18,
+      padding: EdgeInsets.zero,
+      constraints: BoxConstraints.tightFor(width: size, height: size),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+      onPressed: () => unawaited(_files.pick(pick)),
+      icon: const Icon(Icons.add),
+    );
+  }
+
   /// Who gets it at the left, and who answers as the lead at the right.
   Widget _footer(BuildContext context, double width) {
     final theme = Theme.of(context);
@@ -1095,7 +1541,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     final target = _target;
     final name = target?.name ?? _rooms.leadName;
     final twoLines = _leadAnswers && width < 480;
+    final attach = _attachButton(context);
+    final stop = _stopLead;
     final about = [
+      if (!twoLines) ?attach,
       const SizedBox(width: 8),
       Expanded(
         child: Text(
@@ -1109,7 +1558,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: theme.textTheme.bodySmall?.copyWith(
-            color: name == null ? colors.onSurfaceVariant : colors.primary,
+            color: name == null
+                ? colors.onSurfaceVariant
+                : ManagementColors.link,
           ),
         ),
       ),
@@ -1129,22 +1580,39 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
         ),
       if (_leadAnswers && _rooms.leadGoesTo == null)
         ManagementContextRing(usage: _rooms.lead?.usage),
+      if (_leadAnswers && _rooms.leadGoesTo == null)
+        if (_rooms.lead?.cache case final cache?)
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: width * 0.3),
+            child: ManagementCacheTime(
+              cache: cache,
+              // The ring beside it tells the size where it is narrow.
+              sized: width >= 420,
+              onTap: widget.canControl && _rooms.keepWarm != null
+                  ? _openChecks
+                  : null,
+            ),
+          ),
       if (target != null || _replyTo != null)
         IconButton(
           tooltip: managementText(context, 'Remove Recipient'),
           visualDensity: VisualDensity.compact,
           icon: const Icon(Icons.close, size: 14),
-          onPressed: () => setState(_clearRecipient),
+          onPressed: () => setState(() {
+            _clearRecipient();
+            _offer();
+          }),
         ),
-      IconButton(
-        key: const Key('management-room-send'),
-        tooltip: managementText(context, 'Send'),
-        visualDensity: VisualDensity.compact,
-        icon: const Icon(Icons.arrow_upward, size: 18),
-        onPressed:
-            _draft.text.trim().isEmpty || _starts && _startWorktree == null
-            ? null
-            : () => _send(),
+      Padding(
+        padding: const EdgeInsets.only(left: 4),
+        child: ManagementSendButton(
+          key: const Key('management-room-send'),
+          stops: stop != null,
+          touch: widget.touch,
+          onPressed:
+              stop ??
+              (_empty || _starts && _startWorktree == null ? null : _send),
+        ),
       ),
     ];
     if (!twoLines) {
@@ -1159,7 +1627,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Row(children: about),
-        Row(children: [const Spacer(), ...actions]),
+        Row(children: [?attach, const Spacer(), ...actions]),
       ],
     );
   }

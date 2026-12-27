@@ -137,6 +137,7 @@ When planning is needed, use a spec-driven development flow. Do not jump straigh
 
 ## Code Comments
 
+- Write code comments in English unless the user explicitly requests another language. This also holds when the conversation with the user is in another language.
 - Add comments only when they explain a non-obvious reason: safety, platform behavior, compatibility, release constraints, or a design-system rule.
 - Keep comments brief. Do not narrate what the code already says.
 

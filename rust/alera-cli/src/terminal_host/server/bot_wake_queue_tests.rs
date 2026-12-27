@@ -4,7 +4,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde_json::Value;
 
 /// A chat that is free for its next message.
-async fn waking() -> Fixture {
+pub(super) async fn waking() -> Fixture {
     let mut fixture = Fixture::new(true).await;
     fixture.actor.bot_wakes.enabled = true;
     let chat = fixture.chat.clone();
@@ -23,7 +23,7 @@ async fn waking() -> Fixture {
     fixture
 }
 
-async fn report(fixture: &Fixture, n: u32, text: &str, now: DateTime<Utc>) {
+pub(super) async fn report(fixture: &Fixture, n: u32, text: &str, now: DateTime<Utc>) {
     let store = &fixture.actor.runtime_store;
     let id = format!("work-{n}");
     store
@@ -61,7 +61,7 @@ async fn report(fixture: &Fixture, n: u32, text: &str, now: DateTime<Utc>) {
 }
 
 /// The messages the chat received.
-fn sent(fixture: &Fixture) -> Vec<Value> {
+pub(super) fn sent(fixture: &Fixture) -> Vec<Value> {
     fixture
         .actor
         .management_agent
@@ -71,11 +71,11 @@ fn sent(fixture: &Fixture) -> Vec<Value> {
         .collect()
 }
 
-async fn tick(fixture: &mut Fixture, at: DateTime<Utc>) {
+pub(super) async fn tick(fixture: &mut Fixture, at: DateTime<Utc>) {
     fixture.actor.handle_bot_wake_tick(at).await;
 }
 
-async fn waiting(fixture: &Fixture) -> Vec<Option<String>> {
+pub(super) async fn waiting(fixture: &Fixture) -> Vec<Option<String>> {
     let store = &fixture.actor.runtime_store;
     let wakes = store.queued_bot_wakes().await.unwrap();
     wakes.into_iter().map(|wake| wake.blocked_reason).collect()
@@ -160,7 +160,7 @@ async fn limits_and_a_closed_chat_keep_the_notice() {
         let pool = fixture.actor.runtime_store.pool().clone();
         match case {
             "day" => {
-                for n in 0..30 {
+                for n in 0..200 {
                     sqlx::query("INSERT INTO botWakes(id,assignmentId,cause,turnSequence,botId,chatId,state,batchId,createdAt,sentAt) SELECT ?,assignmentId,cause,?,botId,chatId,'delivered',?,createdAt,createdAt FROM botWakes WHERE state='queued'")
                         .bind(format!("old-{n}"))
                         .bind(100 + n)

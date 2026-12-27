@@ -245,10 +245,6 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         self.ledger.clone()
     }
 
-    pub(crate) fn suggests(&self) -> bool {
-        self.suggests
-    }
-
     pub(crate) fn progress(&self) -> Progress {
         self.wire.progress
     }

@@ -109,16 +109,28 @@ impl LocalSession {
     }
 }
 
-impl NativeManagementPanel {
-    pub(super) fn changes_card(
-        &self,
-        local: &LocalSession,
-        row: &str,
-        messages: &[ManagementMessage],
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
-        let files = changed_files(messages);
-        let all = local.chat.all_changes.contains(row) || files.len() <= SHOWN;
+/// A card of changed files. The chat that shows it keeps what is open.
+pub(super) struct ChangesCard<'a> {
+    pub row: &'a str,
+    pub files: Vec<ChangedFile>,
+    pub all: bool,
+    pub open: &'a dyn Fn(&str) -> bool,
+    /// What an opened file shows.
+    pub body: &'a dyn Fn(&ChangedFile) -> gpui::Div,
+    pub show_all: fn(&mut NativeManagementPanel, &str, &mut Context<NativeManagementPanel>),
+    /// Gets the row, the path and the calls of a file.
+    pub toggle:
+        fn(&mut NativeManagementPanel, &str, &str, &[String], &mut Context<NativeManagementPanel>),
+}
+
+impl ChangesCard<'_> {
+    pub(super) fn draw(
+        self,
+        locale: UiLocale,
+        cx: &mut Context<NativeManagementPanel>,
+    ) -> gpui::Div {
+        let (row, files) = (self.row, &self.files);
+        let all = self.all || files.len() <= SHOWN;
         let shown = if all { files.len() } else { SHOWN };
         let mut card = div()
             .w_full()
@@ -145,7 +157,7 @@ impl NativeManagementPanel {
                     .items_center()
                     .gap(px(6.))
                     .child(div().flex_1().min_w_0().truncate().child(chat_template(
-                        self.locale,
+                        locale,
                         "{count} changed files",
                         "count",
                         &files.len().to_string(),
@@ -154,10 +166,10 @@ impl NativeManagementPanel {
             );
         }
         for (index, file) in files.iter().take(shown).enumerate() {
-            card = card.child(self.changed_file(local, row, index, file, cx));
+            card = card.child(self.file(index, file, cx));
         }
         if !all {
-            let target = row.to_owned();
+            let (target, show_all) = (row.to_owned(), self.show_all);
             card = card.child(
                 div()
                     .id(gpui::SharedString::from(format!("{row}-more")))
@@ -168,41 +180,36 @@ impl NativeManagementPanel {
                     .cursor_pointer()
                     .hover(|style| style.text_color(rgb(TEXT)))
                     .child(chat_template(
-                        self.locale,
+                        locale,
                         "Show {count} More",
                         "count",
                         &(files.len() - SHOWN).to_string(),
                     ))
                     .on_click(cx.listener(move |panel, _, _, cx| {
-                        if let Some(local) = panel.selected_local() {
-                            local.chat.all_changes.insert(target.clone());
-                            local.history_list.pause_following_tail();
-                            local.dirty_row(&target);
-                        }
+                        show_all(panel, &target, cx);
                         cx.notify();
                     })),
             );
         }
-        card.into_any_element()
+        card
     }
 
-    fn changed_file(
+    fn file(
         &self,
-        local: &LocalSession,
-        row: &str,
         index: usize,
         file: &ChangedFile,
-        cx: &mut Context<Self>,
+        cx: &mut Context<NativeManagementPanel>,
     ) -> gpui::Div {
-        let id = change_id(row, &file.path);
-        let open = local.chat.open_changes.contains_key(&id);
+        let (row, toggle) = (self.row.to_owned(), self.toggle);
+        let open = (self.open)(&file.path);
         let (name, directory) = split_path(&file.path);
         let change = management_center::ManagementFileChange {
             path: file.path.clone(),
             added: file.added,
             removed: file.removed,
         };
-        let (path, target, calls) = (file.path.clone(), row.to_owned(), file.calls.clone());
+        let path = file.path.clone();
+        let (target, calls) = (path.clone(), file.calls.clone());
         div()
             .min_w_0()
             .flex()
@@ -241,18 +248,49 @@ impl NativeManagementPanel {
                     )
                     .children(counts(&change))
                     .on_click(cx.listener(move |panel, _, _, cx| {
-                        if let Some(local) = panel.selected_local() {
-                            if local.chat.open_changes.remove(&id).is_none() {
-                                local.chat.open_changes.insert(id.clone(), calls.clone());
-                            }
-                            local.history_list.pause_following_tail();
-                            local.dirty_row(&target);
-                        }
-                        panel.load_tool_details(cx);
+                        toggle(panel, &row, &target, &calls, cx);
                         cx.notify();
                     })),
             )
-            .when(open, |row| row.child(self.file_diffs(local, file)))
+            .when(open, |row| row.child((self.body)(file)))
+    }
+}
+
+impl NativeManagementPanel {
+    pub(super) fn changes_card(
+        &self,
+        local: &LocalSession,
+        row: &str,
+        messages: &[ManagementMessage],
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        ChangesCard {
+            row,
+            files: changed_files(messages),
+            all: local.chat.all_changes.contains(row),
+            open: &|path| local.chat.open_changes.contains_key(&change_id(row, path)),
+            body: &|file| self.file_diffs(local, file),
+            show_all: |panel, row, _| {
+                if let Some(local) = panel.selected_local() {
+                    local.chat.all_changes.insert(row.to_owned());
+                    local.history_list.pause_following_tail();
+                    local.dirty_row(row);
+                }
+            },
+            toggle: |panel, row, path, calls, cx| {
+                let id = change_id(row, path);
+                if let Some(local) = panel.selected_local() {
+                    if local.chat.open_changes.remove(&id).is_none() {
+                        local.chat.open_changes.insert(id, calls.to_vec());
+                    }
+                    local.history_list.pause_following_tail();
+                    local.dirty_row(row);
+                }
+                panel.load_tool_details(cx);
+            },
+        }
+        .draw(self.locale, cx)
+        .into_any_element()
     }
 
     pub(super) fn selected_local(&mut self) -> Option<&mut LocalSession> {

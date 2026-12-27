@@ -6,6 +6,7 @@ import 'package:alera/src/features/external_editor/application/external_editor_p
 import 'package:alera/src/features/keyboard/domain/keyboard_action.dart';
 import 'package:alera/src/features/keyboard/presentation/keyboard_command_palette_dialog.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
+import 'package:alera/src/features/management_agent/presentation/management_floating_providers.dart';
 import 'package:alera/src/features/workbench/domain/workbench_layout.dart';
 import 'package:alera/src/features/workbench/domain/workbench_view_prefs.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
@@ -47,6 +48,10 @@ class const KeyboardCommandDispatcher({
         unawaited(showAddProjectFlow(context, ref));
       case KeyboardActionId.toggleSidebar:
         _toggleSidebar();
+      case KeyboardActionId.toggleManagementAgent:
+        unawaited(ref.read(managementFloatingPanelProvider).toggle());
+      case KeyboardActionId.toggleManagementAgentAnywhere:
+        unawaited(ref.read(managementFloatingPanelProvider).toggleAnywhere());
       case KeyboardActionId.createWorkspace:
         final project = ref.read(workbenchControllerProvider).activeProject;
         unawaited(
@@ -108,19 +113,21 @@ class const KeyboardCommandDispatcher({
   /// shown, so they never close or switch a tab hidden behind it.
   bool _dispatchToBotChat(KeyboardActionId id) {
     final chat = ref.read(managementBotTabsProvider);
-    final active = chat.activeId;
-    if (!chat.visible ||
-        active == null ||
-        ref.read(globalAgentDashboardNavigationProvider)) {
+    if (!chat.visible || ref.read(globalAgentDashboardNavigationProvider)) {
       return false;
     }
     final tabs = ref.read(managementBotTabsProvider.notifier);
     switch (id) {
       case KeyboardActionId.closeTab:
-        tabs.close(active);
+        // The chat is pinned.
+        if (chat.showsFile) tabs.closeFile(chat.fileId!);
       case KeyboardActionId.nextTab || KeyboardActionId.previousTab:
-        // There is only this one, and the tabs behind it stay as they are.
-        break;
+        // Among the pinned chat and its files. The tabs of the Workspace stay
+        // as they are.
+        final files = [null, for (final file in chat.files) file.id];
+        final step = id == KeyboardActionId.nextTab ? 1 : -1;
+        final next = files[(files.indexOf(chat.fileId) + step) % files.length];
+        next == null ? tabs.showChat() : tabs.showFile(next);
       default:
         return false;
     }

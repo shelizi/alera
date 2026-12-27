@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_rooms_controller.dart';
 
@@ -51,8 +52,8 @@ class ManagementRoomEntrance extends StatelessWidget {
                     }),
                     child: ExcludeSemantics(
                       child: Badge(
-                        backgroundColor: colors.primary,
-                        textColor: colors.onPrimary,
+                        backgroundColor: ManagementColors.waiting,
+                        textColor: ManagementColors.onWaiting,
                         label: Text(unread > 99 ? '99+' : '$unread'),
                       ),
                     ),

@@ -253,6 +253,31 @@ class ManagementAgentClient {
     );
   }
 
+  /// What is in a file of a message, or null when it is larger than [limit].
+  /// Files outside of the group chat belong to [sessionId].
+  Future<Uint8List?> attachmentContent(
+    ManagementAttachment item, {
+    required String? sessionId,
+    required int limit,
+  }) async {
+    final content = BytesBuilder(copy: false);
+    while (true) {
+      final json = await request('attachmentContent', {
+        if (item.messageId case final message?)
+          'messageId': message
+        else
+          'managementSessionId': sessionId,
+        'ref': item.ref,
+        'offset': content.length,
+      }, const Duration(seconds: 30));
+      if (json['size'] case final int size when size > limit) return null;
+      final part = base64Decode(json['data'] as String? ?? '');
+      content.add(part);
+      if (json['next'] == null) return content.takeBytes();
+      if (part.isEmpty || content.length > limit) return null;
+    }
+  }
+
   /// Takes back one message of the user and everything after it.
   Future<ManagementJson> rewind({
     required String id,

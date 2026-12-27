@@ -2,6 +2,7 @@
 //! until a worker is free.
 use super::bot_worker_dispatch::refusal;
 use super::dispatch_profiles::{dispatch_profile, dispatch_profiles};
+use super::room_attachments::with_files;
 use super::room_delivery::ROOM_GENERATION;
 use super::room_requests::{check_text, stored};
 use super::{ServerActor, ServerCommand};
@@ -40,6 +41,7 @@ pub(super) struct Start {
     workspace_id: String,
     profile_id: String,
     text: String,
+    attachments: Option<Value>,
 }
 
 /// What makes a busy Agent take a new message.
@@ -66,22 +68,16 @@ impl ServerActor {
             .into_iter()
             .map(|agent| json!({"id":agent.id,"name":agent.name,"agentType":agent.agent_type}))
             .collect();
-        let mut worktrees = Vec::new();
-        for place in store.list_projects().await.map_err(stored)? {
-            if project.is_some_and(|project| project != place.id) {
-                continue;
-            }
-            let found = store.list_workspaces(&place.id).await.map_err(stored)?;
-            worktrees.extend(
-                found
-                    .into_iter()
-                    .filter(|item| item.archived_at.is_none())
-                    .map(|item| {
-                        json!({"id":item.id,"name":item.name,"projectId":place.id,
-                            "busy":busy.contains(&item.id)})
-                    }),
-            );
-        }
+        let worktrees: Vec<Value> = store
+            .room_worktrees(project)
+            .await
+            .map_err(stored)?
+            .iter()
+            .map(|item| {
+                json!({"id":item.id,"name":item.name,"projectId":item.project_id,
+                    "busy":busy.contains(&item.id)})
+            })
+            .collect();
         Ok(json!({"agents":agents,"workspaces":worktrees}))
     }
 
@@ -89,6 +85,8 @@ impl ServerActor {
     /// again only returns what was stored.
     pub(super) async fn start_room_worker(&mut self, request: Start) -> HostResult<RoomMessage> {
         let text = check_text(&request.message_id, &request.text)?;
+        let files = self.room_files(request.attachments).await?;
+        let task = with_files(&text, &files);
         let store = self.runtime_store.clone();
         let workspace = self
             .management_workspace_target(&request.workspace_id)
@@ -112,7 +110,7 @@ impl ServerActor {
             bot_id: USER_ASSIGNMENTS.into(),
             chat_id: String::new(),
             title: None,
-            task: text.clone(),
+            task: task.clone(),
             project_id: request.project_id.clone(),
             workspace_id: request.workspace_id.clone(),
             workspace_instance_id: workspace.instance_id.clone(),
@@ -125,13 +123,14 @@ impl ServerActor {
             id: request.message_id.clone(),
             project_id: Some(request.project_id),
             workspace_id: Some(request.workspace_id),
-            text: text.clone(),
+            text,
             reply_to: None,
             target: Some(RoomTarget {
                 kind: RoomTargetKind::Assignment,
                 id: id.clone(),
                 name: profile.name.clone(),
             }),
+            attachments: files,
         };
         let created = store
             .create_user_assignment(new, message, Utc::now())
@@ -146,7 +145,7 @@ impl ServerActor {
                 profile_name: profile.name,
             };
             let launch = json!({"workspaceId":target.workspace.workspace_id,
-                "profileId":target.profile_id,"prompt":super::bot_worker_dispatch::worker_prompt(&text)});
+                "profileId":target.profile_id,"prompt":super::bot_worker_dispatch::worker_prompt(&task)});
             let outcome = self
                 .launch_recorded_worker(None, USER_ASSIGNMENTS, &id, &target, &launch)
                 .await;
@@ -195,6 +194,14 @@ impl ServerActor {
             .map_err(stored)?
             .filter(|message| message.delivery == Some(Queued))
             .ok_or_else(|| HostError::state("The message is no longer in that state."))?;
+        // It only skips the wait. Nobody has to be interrupted for that.
+        let holds = store.room_holds(Utc::now()).await.map_err(stored)?;
+        if holds.contains_key(id) {
+            store.end_room_hold(id).await.map_err(stored)?;
+            self.notice_room(message.project_id.as_deref());
+            self.look_at_rooms();
+            return Ok(message);
+        }
         let item = match &message.target {
             Some(target) if target.kind == RoomTargetKind::Assignment => {
                 self.live_room_worker(&target.id).await.map_err(stored)?
@@ -281,10 +288,13 @@ impl ServerActor {
     }
 
     /// The Terminal of the worker, as long as nothing else writes to it.
-    async fn room_worker_input(&self, item: &BotAssignment) -> HostResult<String> {
+    pub(super) async fn room_worker_input(&mut self, item: &BotAssignment) -> HostResult<String> {
         let (Some(tab), Some(session)) = (&item.tab_id, &item.session_id) else {
             return Err(HostError::state(GONE));
         };
+        if !self.is_ready_again(session) {
+            return Err(HostError::state(super::room_delivery::OPENING_WORKER));
+        }
         self.verify_global_agent_control_target(
             session,
             &json!({"expectedWorkspaceId":item.workspace_id,"expectedTabId":tab}),
@@ -309,8 +319,9 @@ impl ServerActor {
         message: &RoomMessage,
         item: &BotAssignment,
     ) -> Result<()> {
+        let text = with_files(&message.text, &self.files_of(&message.id).await?);
         let sent = match self.room_worker_input(item).await {
-            Ok(session) => self.queue_room_text(&session, &message.id, &message.text),
+            Ok(session) => self.queue_room_text(&session, &message.id, &text),
             Err(error) => Err(error),
         };
         if let Err(error) = sent {
@@ -322,7 +333,7 @@ impl ServerActor {
         Ok(())
     }
 
-    fn queue_room_text(&mut self, session: &str, id: &str, text: &str) -> HostResult<()> {
+    pub(super) fn queue_room_text(&mut self, session: &str, id: &str, text: &str) -> HostResult<()> {
         let permit = self
             .agent_presence
             .terminal_management_input_permit(session)

@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
+import 'management_file_access.dart';
+import 'management_file_preview.dart';
 import 'management_localizations.dart';
 
 /// Files of a message, as thumbnails where a picture can be read here.
@@ -40,10 +43,27 @@ class ManagementAttachmentChips extends StatelessWidget {
                   {'name': item.name},
                 )
               : item.path ?? item.name,
-          child: _chip(context, item),
+          child: _opening(context, item, _chip(context, item)),
         ),
     ],
   );
+
+  Widget _opening(
+    BuildContext context,
+    ManagementAttachment item,
+    Widget child,
+  ) {
+    final access = ManagementFileScope.of(context);
+    if (access == null || !access.opens(item)) return child;
+    return Semantics(
+      button: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => unawaited(openManagementFile(context, access, item)),
+        child: child,
+      ),
+    );
+  }
 
   ImageProvider? _picture(ManagementAttachment item) {
     if (!item.image) return null;
@@ -57,8 +77,15 @@ class ManagementAttachmentChips extends StatelessWidget {
     } else {
       return null;
     }
-    return ResizeImage(source, width: 256, policy: ResizeImagePolicy.fit);
+    return _sized(source);
   }
+
+  static ImageProvider _sized(ImageProvider source) => ResizeImage(
+    source,
+    width: 960,
+    height: 540,
+    policy: ResizeImagePolicy.fit,
+  );
 
   Widget _chip(BuildContext context, ManagementAttachment item) {
     final theme = Theme.of(context);
@@ -76,9 +103,17 @@ class ManagementAttachmentChips extends StatelessWidget {
               icon: const Icon(Icons.close),
             ),
           );
-    final named = Container(
+    Widget named({required bool removes}) => Container(
       constraints: const BoxConstraints(maxWidth: 240, minHeight: 32),
-      padding: EdgeInsets.only(left: 8, right: remove == null ? 8 : 2),
+      padding: EdgeInsets.only(
+        left: 8,
+        right: removes
+            ? 2
+            // Beside the button in the corner.
+            : remove == null
+            ? 8
+            : 28,
+      ),
       decoration: BoxDecoration(
         color: colors.secondaryContainer,
         borderRadius: BorderRadius.circular(8),
@@ -109,26 +144,39 @@ class ManagementAttachmentChips extends StatelessWidget {
               style: theme.textTheme.bodySmall,
             ),
           ),
-          ?remove,
+          if (removes) ?remove,
         ],
       ),
     );
-    if (picture == null) return named;
-    return Stack(
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: Opacity(
-            opacity: item.ready ? 1 : 0.5,
-            child: Image(
-              image: picture,
-              height: onRemove == null ? 120 : 56,
-              fit: BoxFit.cover,
-              semanticLabel: item.name,
-              errorBuilder: (_, _, _) => named,
+    if (picture == null) {
+      final access = ManagementFileScope.of(context);
+      if (!item.image || item.ref == null || access == null || access.local) {
+        return named(removes: remove != null);
+      }
+      return FutureBuilder(
+        future: access.picture(item),
+        builder: (context, loaded) => switch (loaded) {
+          AsyncSnapshot(:final data?) => _shown(
+            _sized(MemoryImage(data)),
+            item,
+            named(removes: remove != null),
+          ),
+          AsyncSnapshot(connectionState: ConnectionState.done) => named(
+            removes: remove != null,
+          ),
+          _ => SizedBox(
+            height: _height,
+            child: Align(
+              alignment: Alignment.bottomLeft,
+              child: named(removes: remove != null),
             ),
           ),
-        ),
+        },
+      );
+    }
+    return Stack(
+      children: [
+        _shown(picture, item, named(removes: false)),
         if (remove != null)
           Positioned(
             right: 2,
@@ -144,4 +192,25 @@ class ManagementAttachmentChips extends StatelessWidget {
       ],
     );
   }
+
+  /// The same before and after a picture is there, so nothing moves.
+  double get _height => onRemove == null ? 180 : 56;
+
+  Widget _shown(
+    ImageProvider picture,
+    ManagementAttachment item,
+    Widget other,
+  ) => ClipRRect(
+    borderRadius: BorderRadius.circular(8),
+    child: Opacity(
+      opacity: item.ready ? 1 : 0.5,
+      child: Image(
+        image: picture,
+        height: _height,
+        fit: onRemove == null ? BoxFit.scaleDown : BoxFit.cover,
+        semanticLabel: item.name,
+        errorBuilder: (_, _, _) => other,
+      ),
+    ),
+  );
 }

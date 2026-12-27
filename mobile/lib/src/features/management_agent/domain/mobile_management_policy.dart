@@ -16,7 +16,12 @@ const mobileManagementReads = {
   'rooms',
   'roomMessages',
   'roomRelations',
+  'roomBoard',
+  'roomCommands',
+  'roomChangeDiff',
+  'searchRoomMessages',
   'toolDetail',
+  'attachmentContent',
 };
 const mobileManagementReviews = {'permission', 'actionDecision'};
 const mobileManagementControls = {
@@ -41,10 +46,16 @@ const mobileManagementControls = {
   'cancelRoomMessage',
   'retryRoomMessage',
   'answerRoomQuestion',
+  'pinRoomMessage',
+  'stopRoomAnswer',
   'startRoomWorker',
   'sendRoomMessageNow',
   'markRoomRead',
+  'recallRoomMessage',
   'setRoomLiveReplies',
+  'setRoomUndo',
+  'setBotWakesADay',
+  'setRoomKeepWarm',
   'setRoomLead',
   'saveRoomLead',
   // It can start the Agent, so reading is not enough.

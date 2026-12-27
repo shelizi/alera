@@ -1,5 +1,7 @@
 import 'management_agent_client.dart';
 import 'management_assignment.dart';
+import 'management_cache.dart';
+import 'management_lead_approval.dart';
 
 enum ManagementRoomAuthor { user, bot, worker }
 
@@ -17,6 +19,9 @@ enum ManagementRoomDelivery {
   /// Reported by a newer Host.
   unknown,
 }
+
+/// How far taking back a message came.
+enum ManagementRoomTakeBack { requested, delivered, failed }
 
 /// Who gets a message: a Bot, or the worker of an assignment.
 typedef ManagementRoomTarget = ({bool bot, String id, String name});
@@ -89,6 +94,31 @@ class ManagementRoomQuestions {
   final bool open;
 }
 
+/// What the work of an Agent changed when it reported.
+class ManagementRoomChanges {
+  const ManagementRoomChanges(this.files, {this.more = 0, this.shared = false});
+
+  static ManagementRoomChanges? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final files = ManagementFileChange.listFrom(json['files'], limit: 50);
+    return files.isEmpty
+        ? null
+        : ManagementRoomChanges(
+            files,
+            more: json['more'] as int? ?? 0,
+            shared: json['shared'] == true,
+          );
+  }
+
+  final List<ManagementFileChange> files;
+
+  /// Files that are not listed.
+  final int more;
+
+  /// Another Agent worked in the same worktree meanwhile.
+  final bool shared;
+}
+
 /// One entry in the group chat.
 class ManagementRoomMessage {
   const ManagementRoomMessage({
@@ -109,6 +139,11 @@ class ManagementRoomMessage {
     this.createdAt,
     this.quote,
     this.question,
+    this.attachments = const [],
+    this.changes,
+    this.held = false,
+    this.takenBack,
+    this.wakes,
   });
 
   static ManagementRoomMessage? fromJson(ManagementJson json) {
@@ -135,7 +170,7 @@ class ManagementRoomMessage {
         workspaceId: json['workspaceId'] as String?,
         authorId: json['authorId'] as String?,
         replyTo: json['replyTo'] as String?,
-        event: json['event'] == null
+        event: json['event'] == null || json['wakes'] is Map
             ? null
             : ManagementAssignmentState.values.firstWhere(
                 (state) => state.name == json['event'],
@@ -155,6 +190,13 @@ class ManagementRoomMessage {
                 (state) => state.name == json['delivery'],
                 orElse: () => ManagementRoomDelivery.unknown,
               ),
+        wakes: switch (json['wakes']) {
+          {'used': final int used, 'limit': final int limit} => (
+            used: used,
+            limit: limit,
+          ),
+          _ => null,
+        },
         problem: json['problem'] as String?,
         createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
         quote: quote is Map
@@ -164,6 +206,18 @@ class ManagementRoomMessage {
               )
             : null,
         question: ManagementRoomQuestions.fromJson(json['question']),
+        attachments: ManagementAttachment.listFrom(
+          json['attachments'],
+          messageId: json['id'] as String?,
+        ),
+        changes: ManagementRoomChanges.fromJson(json['changes']),
+        held: json['heldUntil'] != null,
+        takenBack: json['recall'] == null
+            ? null
+            : ManagementRoomTakeBack.values.firstWhere(
+                (state) => state.name == json['recall'],
+                orElse: () => ManagementRoomTakeBack.requested,
+              ),
       );
     }
     return null;
@@ -187,11 +241,22 @@ class ManagementRoomMessage {
   final ManagementRoomTarget? target;
   final ManagementRoomDelivery? delivery;
   final String? problem;
+
+  /// Waits a moment before it leaves, so it can still be undone.
+  final bool held;
+
+  /// The automatic turns of its Bot are nearly or all used up for today.
+  final ({int used, int limit})? wakes;
+
+  /// Whether the user asked its reader to ignore it.
+  final ManagementRoomTakeBack? takenBack;
   final DateTime? createdAt;
 
   /// How the message it answers begins, which may not be loaded.
   final ({String author, String text})? quote;
   final ManagementRoomQuestions? question;
+  final List<ManagementAttachment> attachments;
+  final ManagementRoomChanges? changes;
 }
 
 /// What the user sent and the Host has not confirmed yet. It is shown at once,
@@ -206,6 +271,7 @@ class ManagementRoomOutgoing {
     this.replyTo,
     this.quote,
     this.startIn,
+    this.attachments = const [],
     required this.sentAt,
   });
 
@@ -221,6 +287,9 @@ class ManagementRoomOutgoing {
   /// Where a new Agent of the profile [target] starts with this message.
   final String? startIn;
   final DateTime sentAt;
+
+  /// Those already uploaded are ready, so sending again does not repeat them.
+  List<ManagementAttachment> attachments;
 
   /// Why it could not be sent, or null while it is on its way.
   String? problem;
@@ -244,6 +313,7 @@ class ManagementRoomOutgoing {
         : ManagementRoomDelivery.failed,
     problem: problem,
     createdAt: sentAt,
+    attachments: attachments,
   );
 }
 
@@ -288,12 +358,14 @@ class ManagementRoomPage {
     this.chats = const {},
     this.agents = const [],
     this.worktrees = const [],
+    this.source = const {},
   });
 
   factory ManagementRoomPage.fromJson(ManagementJson json) {
     final work = managementItems(json['assignments']);
     final start = json['start'];
     return ManagementRoomPage(
+      source: json,
       messages: [
         for (final item in managementItems(json['messages']))
           ?ManagementRoomMessage.fromJson(item),
@@ -326,6 +398,9 @@ class ManagementRoomPage {
       ],
     );
   }
+
+  /// As the Host sent it, to see whether anything changed.
+  final ManagementJson source;
 
   /// Oldest first.
   final List<ManagementRoomMessage> messages;
@@ -365,6 +440,8 @@ class ManagementRoomLead {
     this.phase,
     this.suggestion,
     this.usage,
+    this.approval,
+    this.cache,
   });
 
   factory ManagementRoomLead.fromJson(ManagementJson json) {
@@ -388,6 +465,8 @@ class ManagementRoomLead {
       phase: json['phase'] as String?,
       suggestion: json['suggestion'] as String?,
       usage: json['usage'] is Map ? managementJson(json['usage']) : null,
+      approval: ManagementLeadApproval.fromJson(json['approval']),
+      cache: ManagementCache.fromJson(json['cache']),
     );
   }
 
@@ -415,6 +494,10 @@ class ManagementRoomLead {
 
   /// What its Agent expects the user to write next. Few Agents offer it.
   final String? suggestion;
+
+  /// What it asks to be allowed. Only a computer gets it.
+  final ManagementLeadApproval? approval;
+  final ManagementCache? cache;
 
   /// The tokens `used` of the `size` of its context, once its Agent said so.
   final ManagementJson? usage;
@@ -472,35 +555,59 @@ class ManagementRoomState {
     this.people = const ManagementRoomPage(),
     this.showsRelations = false,
     this.showsLive,
+    this.undoSeconds = 0,
+    this.wakesADay,
+    this.keepWarm,
     this.live = const [],
+    this.features = const {},
+    this.pins = const [],
+    this.source = const {},
   });
 
-  factory ManagementRoomState.fromJson(ManagementJson json) =>
-      ManagementRoomState(
-        leadBotId: json['leadBotId'] as String?,
-        lead: json['lead'] is Map
-            ? ManagementRoomLead.fromJson(managementJson(json['lead']))
-            : null,
-        canSaveLead: json.containsKey('lead'),
-        unread: json['unread'] as int? ?? 0,
-        readSequence: json['readSequence'] as int? ?? 0,
-        showsRelations: json['showsRelations'] == true,
-        showsLive: json['liveReplies'] as bool?,
-        live: [
-          for (final item in managementItems(json['live'] ?? const []))
-            if (item['botId'] case final String id)
-              (
-                botId: id,
-                name: item['name'] as String? ?? '',
-                text: item['text'] as String? ?? '',
-                tool: item['tool'] as String?,
-              ),
-        ],
-        people: ManagementRoomPage.fromJson({
-          'assignments': json['workers'],
-          'start': json['start'],
-        }),
-      );
+  /// [source] is the whole answer, which also names the projects.
+  factory ManagementRoomState.fromJson(
+    ManagementJson json, {
+    ManagementJson? source,
+  }) => ManagementRoomState(
+    source: source ?? json,
+    leadBotId: json['leadBotId'] as String?,
+    lead: json['lead'] is Map
+        ? ManagementRoomLead.fromJson(managementJson(json['lead']))
+        : null,
+    canSaveLead: json.containsKey('lead'),
+    unread: json['unread'] as int? ?? 0,
+    readSequence: json['readSequence'] as int? ?? 0,
+    showsRelations: json['showsRelations'] == true,
+    showsLive: json['liveReplies'] as bool?,
+    undoSeconds: json['undoSeconds'] as int? ?? 0,
+    wakesADay: json['wakesADay'] as int?,
+    keepWarm: ManagementKeepWarm.fromJson(json['keepWarm']),
+    features: {
+      if (json['features'] case final List<Object?> features)
+        ...features.whereType<String>(),
+    },
+    pins: [
+      for (final item in managementItems(json['pins'] ?? const []))
+        ?ManagementRoomMessage.fromJson(item),
+    ],
+    live: [
+      for (final item in managementItems(json['live'] ?? const []))
+        if (item['botId'] case final String id)
+          (
+            botId: id,
+            name: item['name'] as String? ?? '',
+            text: item['text'] as String? ?? '',
+            tool: item['tool'] as String?,
+          ),
+    ],
+    people: ManagementRoomPage.fromJson({
+      'assignments': json['workers'],
+      'start': json['start'],
+    }),
+  );
+
+  /// As the Host sent it, to see whether anything changed.
+  final ManagementJson source;
 
   /// Gets the messages that name nobody.
   final String? leadBotId;
@@ -518,12 +625,43 @@ class ManagementRoomState {
   /// answers. Null for an older Host, which knows only the latter.
   final bool? showsLive;
 
+  /// How long a message waits before it leaves. 0 when it does not.
+  final int undoSeconds;
+
+  /// How often a Bot may be told about its Agents in one day. Null for an
+  /// older Host.
+  final int? wakesADay;
+  final ManagementKeepWarm? keepWarm;
+
   /// What the Bots are saying right now.
   final List<ManagementRoomLiveReply> live;
+
+  /// What this Host can do, such as `attachments`. Everything else is hidden.
+  final Set<String> features;
+
+  /// The newest pin first. Long ones are cut.
+  final List<ManagementRoomMessage> pins;
 
   /// Without messages.
   final ManagementRoomPage people;
 }
+
+/// Whether two answers of the Host say the same.
+bool managementSameJson(Object? a, Object? b) => switch ((a, b)) {
+  (final Map<Object?, Object?> a, final Map<Object?, Object?> b) =>
+    identical(a, b) ||
+        a.length == b.length &&
+            a.entries.every(
+              (entry) =>
+                  b.containsKey(entry.key) &&
+                  managementSameJson(entry.value, b[entry.key]),
+            ),
+  (final List<Object?> a, final List<Object?> b) =>
+    identical(a, b) ||
+        a.length == b.length &&
+            a.indexed.every((item) => managementSameJson(item.$2, b[item.$1])),
+  _ => a == b,
+};
 
 extension ManagementRoomRequests on ManagementAgentClient {
   /// The projects to filter by, and the chat itself. An older Host, which has
@@ -536,7 +674,10 @@ extension ManagementRoomRequests on ManagementAgentClient {
           ManagementRoom.fromJson(room),
       ],
       json['room'] is Map
-          ? ManagementRoomState.fromJson(managementJson(json['room']))
+          ? ManagementRoomState.fromJson(
+              managementJson(json['room']),
+              source: json,
+            )
           : null,
     );
   }
@@ -566,6 +707,11 @@ extension ManagementRoomRequests on ManagementAgentClient {
       ? ManagementRoomMessage.fromJson(managementJson(answer['message']))
       : null;
 
+  static ManagementJson _files(List<ManagementAttachment> files) => {
+    if (files.isNotEmpty)
+      'attachments': [for (final file in files) file.toRequest()],
+  };
+
   /// The message as it was stored, or null when the Host does not say.
   Future<ManagementRoomMessage?> postRoomMessage({
     required String id,
@@ -574,6 +720,8 @@ extension ManagementRoomRequests on ManagementAgentClient {
     String? workspaceId,
     String? replyTo,
     ManagementRoomTarget? target,
+    List<ManagementAttachment> attachments = const [],
+    bool undo = false,
   }) async => _stored(
     await request('postRoomMessage', {
       'messageId': id,
@@ -583,6 +731,8 @@ extension ManagementRoomRequests on ManagementAgentClient {
       'replyTo': ?replyTo,
       if (target != null)
         'target': {'kind': target.bot ? 'bot' : 'assignment', 'id': target.id},
+      if (undo) 'undo': true,
+      ..._files(attachments),
     }),
   );
 
@@ -593,6 +743,7 @@ extension ManagementRoomRequests on ManagementAgentClient {
     required String workspaceId,
     required String profileId,
     required String text,
+    List<ManagementAttachment> attachments = const [],
   }) async => _stored(
     await request('startRoomWorker', {
       'messageId': id,
@@ -600,6 +751,7 @@ extension ManagementRoomRequests on ManagementAgentClient {
       'workspaceId': workspaceId,
       'profileId': profileId,
       'text': text,
+      ..._files(attachments),
     }, const Duration(seconds: 60)),
   );
 
@@ -623,6 +775,13 @@ extension ManagementRoomRequests on ManagementAgentClient {
 
   Future<void> retryRoomMessage(String id) =>
       request('retryRoomMessage', {'messageId': id});
+  Future<void> setRoomUndo({required bool enabled}) =>
+      request('setRoomUndo', {'enabled': enabled});
+
+  /// Asks whoever got the message to ignore it.
+  Future<void> recallRoomMessage(String id) =>
+      request('recallRoomMessage', {'messageId': id});
+
   Future<void> setRoomLiveReplies({required bool live}) =>
       request('setRoomLiveReplies', {'live': live});
   Future<void> markRoomRead(String projectId, int sequence) =>

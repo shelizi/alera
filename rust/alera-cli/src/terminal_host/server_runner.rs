@@ -211,10 +211,10 @@ pub async fn run_terminal_host_server(
             .await?
             .is_empty();
     // Before messages and wakes, which would start a Bot that already runs.
-    actor.take_over_bots().await;
+    let heard = actor.take_over_bots().await;
     actor.recover_bot_work().await;
     actor.start_rooms().await;
-    actor.start_bot_schedules().await;
+    actor.start_bot_schedules(&heard).await;
     actor.schedule_shutdown_if_idle();
     crate::terminal_host::diagnostics::startup_event(
         &actor.runtime_dir,

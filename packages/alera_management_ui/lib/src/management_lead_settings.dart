@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
+import 'management_check_settings.dart';
 import 'management_localizations.dart';
 import 'management_rooms_controller.dart';
 
@@ -139,6 +140,18 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
                   ? null
                   : (value) => setState(() => _asksFirst = value),
             ),
+            if (widget.rooms.wakesADay != null || widget.rooms.keepWarm != null)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  key: const Key('management-lead-checks'),
+                  onPressed: () => unawaited(
+                    showManagementCheckSettings(context, rooms: widget.rooms),
+                  ),
+                  icon: const Icon(Icons.autorenew, size: 16),
+                  label: const ManagementText('Automatic Checks'),
+                ),
+              ),
             if (_failed)
               ManagementText(
                 'The lead could not be changed. Wait until it has answered, then try again.',

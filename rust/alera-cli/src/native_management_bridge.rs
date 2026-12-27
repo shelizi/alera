@@ -95,6 +95,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
             true,
             true,
         ),
+        "attachmentContent" => (&["messageId", "managementSessionId", "ref", "offset"], false, false),
         "uploadAttachment" => (
             &["managementSessionId", "uploadId", "name", "offset", "data"],
             true,
@@ -107,6 +108,18 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         ),
         "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
         "rooms" => (&[], false, false),
+        "closeRoomWorker" => (&["assignmentId", "confirmed"], false, false),
+        "reopenRoomWorker" => (&["assignmentId"], false, false),
+        "roomBoard" => (&["projectId"], false, false),
+        "stopRoomAnswer" => (&["botId"], false, false),
+        "searchRoomMessages" => (
+            &["text", "author", "projectId", "from", "until", "beforeSequence", "limit"],
+            false,
+            false,
+        ),
+        "pinRoomMessage" => (&["messageId", "pinned"], false, false),
+        "roomChangeDiff" => (&["messageId", "path"], false, false),
+        "roomCommands" => (&["botId"], false, false),
         "roomRelations" => (&["messageId"], false, false),
         "roomMessages" => (
             &["projectId", "workspaceId", "beforeSequence", "limit"],
@@ -114,21 +127,24 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
             false,
         ),
         "postRoomMessage" => (
-            &["messageId", "projectId", "workspaceId", "text", "replyTo", "target", "note"],
+            &["messageId", "projectId", "workspaceId", "text", "replyTo", "target", "note", "attachments", "undo"],
             false,
             false,
         ),
         "answerRoomQuestion" => (&["messageId", "questionId", "choices"], false, false),
         "startRoomWorker" => (
-            &["messageId", "projectId", "workspaceId", "profileId", "text"],
+            &["messageId", "projectId", "workspaceId", "profileId", "text", "attachments"],
             false,
             false,
         ),
-        "cancelRoomMessage" | "retryRoomMessage" | "sendRoomMessageNow" => {
+        "cancelRoomMessage" | "retryRoomMessage" | "sendRoomMessageNow" | "recallRoomMessage" => {
             (&["messageId"], false, false)
         }
         "markRoomRead" => (&["projectId", "sequence"], false, false),
         "setRoomLiveReplies" => (&["live"], false, false),
+        "setRoomUndo" => (&["enabled"], false, false),
+        "setBotWakesADay" => (&["limit"], false, false),
+        "setRoomKeepWarm" => (&["enabled", "idleHours", "silentMinutes", "agents"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
         "saveRoomLead" => (
             &["name", "instructions", "provider", "asksFirst", "model"],
@@ -261,7 +277,7 @@ fn route_request(method: &str) -> (String, u64) {
         "markAgentActivityUnread" => ("agentActivity.markUnread".to_owned(), default_ms),
         "clearAgentActivity" => ("agentActivity.clear".to_owned(), default_ms),
         "actionDecision" => (format!("managementAgent.{method}"), 180_000),
-        "startRoomWorker" => (format!("managementAgent.{method}"), 60_000),
+        "startRoomWorker" | "reopenRoomWorker" => (format!("managementAgent.{method}"), 60_000),
         _ => (format!("managementAgent.{method}"), 15_000),
     }
 }

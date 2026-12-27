@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'management_colors.dart';
 import 'management_localizations.dart';
 
 typedef ManagementTask = ({String content, String status});
@@ -96,7 +97,7 @@ class ManagementTasksTray extends StatelessWidget {
                             },
                             size: 14,
                             color: task.status == 'in_progress'
-                                ? colors.primary
+                                ? ManagementColors.working
                                 : colors.onSurfaceVariant,
                           ),
                         ),
@@ -126,12 +127,6 @@ class ManagementContextRing extends StatelessWidget {
   const ManagementContextRing({super.key, required this.usage});
   final Object? usage;
 
-  static String _short(int tokens) => tokens < 1000
-      ? '$tokens'
-      : tokens < 1000000
-      ? '${(tokens / 1000).round()}k'
-      : '${(tokens / 1000000).toStringAsFixed(1)}M';
-
   @override
   Widget build(BuildContext context) {
     final value = usage;
@@ -149,8 +144,8 @@ class ManagementContextRing extends StatelessWidget {
       '{percent}% of the context left, {used} of {size} tokens used',
       {
         'percent': 100 - (share * 100).round(),
-        'used': _short(used),
-        'size': _short(size),
+        'used': managementShortCount(used),
+        'size': managementShortCount(size),
       },
     );
     return Tooltip(
@@ -167,10 +162,17 @@ class ManagementContextRing extends StatelessWidget {
             value: share,
             strokeWidth: 2.5,
             backgroundColor: colors.outlineVariant,
-            color: share > 0.9 ? colors.error : colors.primary,
+            color: share > 0.9 ? ManagementColors.waiting : colors.primary,
           ),
         ),
       ),
     );
   }
 }
+
+/// Such as `186k`.
+String managementShortCount(int count) => count < 1000
+    ? '$count'
+    : count < 1000000
+    ? '${(count / 1000).round()}k'
+    : '${(count / 1000000).toStringAsFixed(1)}M';

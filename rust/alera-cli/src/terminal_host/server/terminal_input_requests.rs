@@ -181,6 +181,7 @@ impl ServerActor {
             ),
             crate::terminal_host::orchestration::agent_prompt_injection::AGENT_PROMPT_SUBMIT,
         )?;
+        self.rooms.warm.user_wrote = Some(chrono::Utc::now());
         // Mark only after queue admission. Even an unconfirmed write must not
         // automatically submit a second instruction to this idle epoch.
         self.agent_presence
@@ -351,6 +352,11 @@ impl ServerActor {
             )?;
         } else {
             session.queue_write(completion, &bytes)?;
+        }
+        if self.agent_presence.get(&session_id).is_some() {
+            self.rooms
+                .warm
+                .note_input(&session_id, &bytes, deferred_enter);
         }
         if deferred_enter || agent_identity_may_change(&bytes) {
             self.watch_agent_identity();

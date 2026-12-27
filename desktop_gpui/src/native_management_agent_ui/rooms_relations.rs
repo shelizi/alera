@@ -42,6 +42,7 @@ impl NativeManagementPanel {
     /// far away or hidden by the filter.
     pub(super) fn go_to_message(&mut self, id: String, cx: &mut Context<Self>) {
         self.rooms.relations = None;
+        self.rooms.panel = rooms_board::RoomPanel::Messages;
         self.rooms.seek = Some((id, 0));
         self.seek_message(cx);
         cx.notify();
@@ -54,6 +55,10 @@ impl NativeManagementPanel {
         let messages = &self.rooms.page.messages;
         if let Some(at) = messages.iter().position(|message| message.id == id) {
             self.rooms.seek = None;
+            // Whoever looks for a message wants to read it.
+            if self.is_folded(&self.rooms.page.messages[at]) {
+                self.toggle_folded(&id, cx);
+            }
             self.rooms.rows.pause_following_tail();
             self.rooms.rows.scroll_to(gpui::ListOffset {
                 item_ix: at.saturating_sub(1),

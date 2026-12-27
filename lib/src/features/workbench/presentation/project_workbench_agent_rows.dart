@@ -3,6 +3,9 @@ part of 'project_workbench_sidebar.dart';
 class const _AgentRunRow({
   super.key,
   required final WorkspaceTabRecord tab,
+
+  /// Where it is, for the group chat.
+  required final ManagementRoomPlace place,
   required final AgentStatusEntry? status,
   required final AgentType agentType,
   required final WorkspaceAgentGroupKind? displayKind,
@@ -111,21 +114,27 @@ class _AgentRunRowState extends ConsumerState<_AgentRunRow> {
                         Tooltip(
                           message: tooltip,
                           constraints: const BoxConstraints(maxWidth: 480),
-                          child: Text(
-                            description,
-                            maxLines: showTaskSummaries
-                                ? (_expanded ? null : 4)
-                                : 1,
-                            overflow: showTaskSummaries && _expanded
-                                ? null
-                                : TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: isActive
-                                  ? AleraTokens.foreground
-                                  : AleraTokens.foregroundMuted,
-                              fontWeight: showTaskSummaries || isActive
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
+                          child: TerminalPathDraggable<SidebarPlaceDragData>(
+                            data: SidebarPlaceDragData(place: widget.place),
+                            feedback: SidebarDragLabel(
+                              label: description.split('\n').first,
+                            ),
+                            child: Text(
+                              description,
+                              maxLines: showTaskSummaries
+                                  ? (_expanded ? null : 4)
+                                  : 1,
+                              overflow: showTaskSummaries && _expanded
+                                  ? null
+                                  : TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: isActive
+                                    ? AleraTokens.foreground
+                                    : AleraTokens.foregroundMuted,
+                                fontWeight: showTaskSummaries || isActive
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                              ),
                             ),
                           ),
                         ),

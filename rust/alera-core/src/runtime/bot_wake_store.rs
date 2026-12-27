@@ -196,6 +196,15 @@ impl RuntimeStore {
         Ok(())
     }
 
+    pub async fn sending_bot_wakes(&self) -> Result<Vec<BotWake>> {
+        sqlx::query("SELECT * FROM botWakes WHERE state='sending' ORDER BY createdAt,rowid")
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(wake)
+            .collect()
+    }
+
     /// A Host that ended while it sent a message cannot know whether it
     /// arrived.
     pub async fn settle_interrupted_bot_wakes(&self) -> Result<()> {

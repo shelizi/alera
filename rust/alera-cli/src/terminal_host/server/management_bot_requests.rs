@@ -2,6 +2,7 @@
 //! A scheduled run is an ordinary message in one of the Bot's own chats.
 use super::bot_chat_delivery::{ChatDelivery, DeliveryProgress};
 use super::{ServerActor, ServerCommand};
+use crate::management_agent::keeping::Heard;
 use crate::management_native::resolve_launch;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::event;
@@ -14,6 +15,7 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -475,8 +477,10 @@ impl ServerActor {
         }
     }
 
-    /// A run that was under way when the Host ended is never repeated.
-    pub(super) async fn start_bot_schedules(&mut self) {
+    /// A run that was under way when the Host ended is never repeated. It goes
+    /// on when its Bot did.
+    pub(super) async fn start_bot_schedules(&mut self, heard: &HashMap<String, Heard>) {
+        let mut runs = Vec::new();
         let settled = self
             .runtime_store
             .edit_management_bots(None, |all| {
@@ -485,6 +489,24 @@ impl ServerActor {
                         item.last_result,
                         Some(BotScheduleResult::Running | BotScheduleResult::NeedsYou)
                     ) {
+                        let chat = item.session_id.as_ref();
+                        let turn = chat.and_then(|chat| heard.get(chat)?.turn.as_ref());
+                        let turn = turn.filter(|turn| {
+                            turn.read["origin"].is_null() && turn.read["text"] == item.prompt
+                        });
+                        if let (Some(chat), Some(turn)) = (chat, turn) {
+                            let turn = (turn.generation.clone(), turn.id.clone());
+                            runs.push(Run {
+                                schedule: item.id.clone(),
+                                delivery: ChatDelivery::under_way(
+                                    item.bot_id.clone(),
+                                    chat.clone(),
+                                    turn,
+                                    item.last_result == Some(BotScheduleResult::NeedsYou),
+                                ),
+                            });
+                            continue;
+                        }
                         item.last_result = Some(BotScheduleResult::Failed);
                         item.last_error = Some("Alera closed before the run finished.".into());
                     }
@@ -501,6 +523,7 @@ impl ServerActor {
             }
             Err(error) => tracing::warn!("Bot schedules are unavailable: {error}"),
         }
+        self.bot_schedules.runs.extend(runs);
         self.wake_bot_schedules();
     }
 
@@ -707,7 +730,6 @@ mod tests {
             ClientState,
         },
     };
-    use std::collections::HashMap;
 
     fn id(n: u32) -> String {
         format!("{n:08}-0000-4000-8000-000000000001")
@@ -891,7 +913,32 @@ mod tests {
         actor
             .finish_bot_run(&id(50), None, BotScheduleResult::Running, None)
             .await;
-        actor.start_bot_schedules().await;
+        // The Bot went on with this run, or with something else.
+        for (prompt, result) in [
+            ("Look at CI", BotScheduleResult::Running),
+            ("Something else", BotScheduleResult::Failed),
+        ] {
+            let started = Some((id(9), Utc::now()));
+            actor
+                .finish_bot_run(&id(50), started, BotScheduleResult::Running, None)
+                .await;
+            let turn = crate::management_agent::keeping::HeardTurn {
+                generation: id(60),
+                id: id(61),
+                began: 1,
+                read: json!({"kind":"userPrompt","text":prompt}),
+            };
+            let heard = Heard { messages: Default::default(), turn: Some(turn) };
+            actor.start_bot_schedules(&HashMap::from([(id(9), heard)])).await;
+            let all = actor.bots().await.unwrap();
+            assert_eq!(all.schedules[0].last_result, Some(result));
+            let runs = std::mem::take(&mut actor.bot_schedules.runs);
+            assert_eq!(runs.len(), usize::from(result == BotScheduleResult::Running));
+        }
+        actor
+            .finish_bot_run(&id(50), None, BotScheduleResult::Running, None)
+            .await;
+        actor.start_bot_schedules(&HashMap::new()).await;
         assert!(actor.bot_schedules.keeps_host);
         let all = actor.bots().await.unwrap();
         assert_eq!(

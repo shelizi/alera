@@ -204,7 +204,7 @@ impl gpui::Render for EditorTabDragPreview {
     }
 }
 
-type KitEditorState = gpui_kit::component::input::EditorState;
+pub(super) type KitEditorState = gpui_kit::component::input::EditorState;
 
 /// A native widget is a projection of one exact live EditorDocument.
 struct KitFileEditor {
@@ -307,7 +307,7 @@ pub(super) fn verify_kit_grammar_styles() -> Result<(), String> {
     if failures.is_empty() { Ok(()) } else { Err(format!("Grammar/style failures: {failures:?}")) }
 }
 
-fn kit_language(path: Option<&Path>) -> Option<&'static str> {
+pub(super) fn kit_language(path: Option<&Path>) -> Option<&'static str> {
     let extension = path?.extension()?.to_str()?.to_ascii_lowercase();
     Some(match extension.as_str() {
         "rs" => "rust", "js" | "jsx" | "mjs" | "cjs" => "javascript",

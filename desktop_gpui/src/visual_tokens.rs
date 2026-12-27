@@ -14,6 +14,9 @@ pub const ACCENT: u32 = 0xe0e0e0;
 pub const MUTED: u32 = 0xa1a1a1;
 pub const FAINT: u32 = 0x606060;
 pub const ACTIVE: u32 = 0x303030;
+/// Behind marked text. The blue of the chats of Classic on the main surface:
+/// lighter would make gray text on it hard to read.
+pub const SELECTION: u32 = 0x264983;
 // Classic AgentStatusDot uses AleraTokens.info/warning/error/success.
 pub const AGENT_WORKING: u32 = 0x60A5FA;
 pub const AGENT_WAITING: u32 = 0xF59E0B;
@@ -229,6 +232,27 @@ mod tests {
     const FLUTTER: &str = include_str!("../../lib/src/app/theme/alera_tokens.dart");
 
     #[test]
+    fn marked_text_stands_out_and_stays_readable() {
+        let light = |color: u32| {
+            let part = |shift: u32| {
+                let value = f64::from(color >> shift & 0xff) / 255.;
+                if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0)
+        };
+        let contrast = |a: u32, b: u32| {
+            let (a, b) = (light(a), light(b));
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        for ground in [BG, TOOLBAR, PANEL, ELEVATED] {
+            assert!(contrast(SELECTION, ground) > 1.7, "{ground:06x}");
+        }
+        assert!(contrast(SELECTION, TEXT) > 7. && contrast(SELECTION, MUTED) > 3.);
+        let terminal = crate::terminal_theme::theme_for_name("Alera Dark");
+        assert_eq!(terminal.selection, SELECTION);
+    }
+
+    #[test]
     fn shell_colors_follow_flutter_source_of_truth() {
         for (name, value) in [
             ("bg", BG),
@@ -434,7 +458,7 @@ mod tests {
         assert!(classic.contains("const SizedBox(width: AleraTokens.space16)"));
         let source = include_str!("main.rs");
         for id in [
-            "mixed-primary-pinned-tab-strip",
+            "mixed-primary-pinned-tabs-scroll",
             "mixed-tabs-scroll",
             "mixed-secondary-tabs-scroll",
         ] {

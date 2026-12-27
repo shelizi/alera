@@ -464,6 +464,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
+        self.uncover_workspace();
         self.center_git_conflict = Some(CenterConflictPreview {
             workspace_generation: self.workspace_generation,
             path,

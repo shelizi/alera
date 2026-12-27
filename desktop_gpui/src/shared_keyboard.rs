@@ -6,6 +6,14 @@ use std::collections::HashSet;
 
 pub const OVERRIDES: &str = "keyboard.overrides";
 pub const TERMINAL_POLICY: &str = "keyboard.terminalPolicy";
+/// Windows itself reports this one, in whichever program the keyboard is.
+pub const TOGGLE_ANYWHERE: &str = "toggleManagementAgentAnywhere";
+const TOGGLE_HERE: &str = "toggleManagementAgent";
+
+/// One key in Alera and in other programs, where only one of the two answers.
+fn works_together(one: &str, other: &str) -> bool {
+    [(one, other), (other, one)].contains(&(TOGGLE_HERE, TOGGLE_ANYWHERE))
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct ClassicShortcut {
@@ -18,6 +26,13 @@ pub struct ClassicShortcut {
     pub mac: &'static [&'static str],
     pub allow_in_terminal: bool,
     pub connected: bool,
+}
+
+impl ClassicShortcut {
+    /// Other systems have no shortcut of all programs.
+    pub fn available(&self) -> bool {
+        self.id != TOGGLE_ANYWHERE || cfg!(windows)
+    }
 }
 
 pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
@@ -85,6 +100,29 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         other: &["Mod+B"],
         mac: &["Mod+B"],
         allow_in_terminal: true,
+        connected: true,
+    },
+    ClassicShortcut {
+        id: "toggleManagementAgent",
+        label: "Toggle Management Agent",
+        group: "Global",
+        description: "Open or close the management agent.",
+        keywords: &["bot", "chat", "lead", "group chat"],
+        // Cmd+Option+M minimizes all windows on a Mac.
+        other: &["Mod+Alt+M"],
+        mac: &["Ctrl+Alt+M"],
+        allow_in_terminal: true,
+        connected: true,
+    },
+    ClassicShortcut {
+        id: TOGGLE_ANYWHERE,
+        label: "Toggle Floating Management Agent",
+        group: "Global",
+        description: "Open or close the management agent in its own window from any program.",
+        keywords: &["bot", "chat", "window", "on top"],
+        other: if cfg!(windows) { &["Mod+Alt+M"] } else { &[] },
+        mac: &[],
+        allow_in_terminal: false,
         connected: true,
     },
     ClassicShortcut {
@@ -672,7 +710,8 @@ impl SharedKeyboardSettings {
         let mut seen = HashSet::new();
         CLASSIC_SHORTCUTS
             .iter()
-            .filter(|def| def.connected)
+            // When Windows does not report it, another program has it.
+            .filter(|def| def.connected && def.id != TOGGLE_ANYWHERE)
             .flat_map(|def| {
                 self.effective(def, mac)
                     .into_iter()
@@ -685,7 +724,7 @@ impl SharedKeyboardSettings {
     pub fn conflict(&self, id: &str, chord: &Chord) -> Option<&'static ClassicShortcut> {
         CLASSIC_SHORTCUTS
             .iter()
-            .filter(|def| def.id != id)
+            .filter(|def| def.id != id && !works_together(def.id, id))
             .find(|def| {
                 [false, true].into_iter().any(|mac| {
                     self.effective(def, mac)
@@ -884,6 +923,11 @@ mod tests {
                 .id,
             "openCommandPalette"
         );
+        // The same key in Alera and in any other program.
+        let shared = Chord::parse("Mod+Alt+M").unwrap();
+        assert!(settings.conflict(TOGGLE_HERE, &shared).is_none());
+        assert!(settings.conflict(TOGGLE_ANYWHERE, &shared).is_none());
+        assert!(settings.conflict("closeTab", &shared).is_some());
         let imported = state(
             json!({"openSettings":["Mod+F4"], "newTerminalTab":["Ctrl+F4"],"closeTab":["garbage"]}),
             false,

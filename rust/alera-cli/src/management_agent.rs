@@ -28,6 +28,7 @@ pub(crate) mod attachments;
 pub(crate) mod handoff;
 mod joining;
 pub(crate) mod keeping;
+mod lead_approval;
 pub(crate) mod known_options;
 mod lifecycle;
 mod updates;
@@ -106,6 +107,7 @@ struct Permission {
     params: Value,
     review: Value,
     claimed: bool,
+    since: chrono::DateTime<chrono::Utc>,
 }
 
 struct State {
@@ -127,6 +129,8 @@ struct State {
     turn: Option<String>,
     /// The message of the group chat that began this turn.
     answers: Option<String>,
+    /// This turn is a command, so nothing may join it.
+    alone: bool,
     /// The last message it read, whoever wrote it.
     reads: Option<Value>,
     /// What it said since the last tool, and the tool it uses.
@@ -179,6 +183,7 @@ impl State {
             mcp_discovered: false,
             turn: None,
             answers: None,
+            alone: false,
             reads: None,
             words: String::new(),
             tool: None,
@@ -407,8 +412,6 @@ struct SessionPersistence {
     gate: Arc<tokio::sync::Mutex<()>>,
     choices: Option<PathBuf>,
     folder: PathBuf,
-    /// Only the group chat shows what the user may write next.
-    suggests: bool,
 }
 
 impl Run {
@@ -849,7 +852,6 @@ impl ManagementAgent {
                 gate: Arc::new(tokio::sync::Mutex::new(())),
                 choices,
                 folder,
-                suggests: self.kept.as_ref() == Some(&record.id),
             }),
             on_finished,
         )?;
@@ -1092,6 +1094,7 @@ impl ManagementAgent {
             message["origin"] = json!(origin);
         }
         s.answers = room_message.map(str::to_owned);
+        s.alone = false;
         if let Some(id) = room_message {
             message["message"] = json!(id);
         }
@@ -1355,7 +1358,8 @@ async fn run_process(
         let result = async {
             let generation = state(&shared).generation.clone();
             let servers = management_mcp_servers(&shared, &cwd, provider)?;
-            if persistence.as_ref().is_some_and(|p| p.suggests) {
+            // Every conversation shows what the user may write next.
+            if persistence.is_some() {
                 process.session.want_suggestions().await?;
             }
             state(&shared).stage = if resume.is_some() {
@@ -1865,7 +1869,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                                     automatic=Some((s.turn.clone().expect("checked live turn"),key.clone(),option.clone()));
                                 }
                                 s.push(json!({"kind":"permission","key":key}));
-                                s.pending.push(Permission{key,id:id.clone(),params,review,claimed:choice.is_some()});
+                                s.pending.push(Permission{key,id:id.clone(),params,review,claimed:choice.is_some(),since:chrono::Utc::now()});
                                 None
                             }
                         };
@@ -1898,7 +1902,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         s.finish_turn();
                         s.next_turn();
                         }
-                        if ended && persistence.is_some_and(|p|p.suggests) {
+                        if ended && persistence.is_some() {
                             state(shared).suggests_until=Some(tokio::time::Instant::now()+updates::SUGGESTION_WAIT);
                         }
                         if ended {timeout(WRITE_TIMEOUT,session.ask_suggestion()).await.map_err(|_|AcpError::Timeout)??;}
@@ -2480,7 +2484,6 @@ mod tests {
             gate: Arc::new(tokio::sync::Mutex::new(())),
             choices: None,
             folder: PathBuf::new(),
-            suggests: false,
         };
         flush_history(&shared, &persistence).await.unwrap();
         flush_history(&shared, &persistence).await.unwrap();
@@ -2610,6 +2613,7 @@ mod tests {
             params,
             review,
             claimed: true,
+            since: chrono::Utc::now(),
         });
         assert_eq!(
             s.queued_permission_choice("turn", "key", &json!("request"), Some("once")),
@@ -2708,7 +2712,6 @@ mod tests {
                     gate: Arc::new(tokio::sync::Mutex::new(())),
                     choices: None,
                     folder: PathBuf::new(),
-                    suggests: false,
                 };
 
                 let (client, adapter) = duplex(65536);
@@ -2931,6 +2934,7 @@ mod tests {
                 params,
                 review,
                 claimed: false,
+                since: chrono::Utc::now(),
             });
         }
         let generation = state(&shared).generation.clone();

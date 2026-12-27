@@ -11,7 +11,7 @@ use super::{
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::{Row, SqliteConnection};
+use sqlx::{sqlite::SqliteRow, Row, SqliteConnection};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
@@ -140,22 +140,25 @@ pub(super) async fn close(
     Ok(())
 }
 
+pub(super) fn questions(row: &SqliteRow) -> Result<RoomQuestions> {
+    Ok(RoomQuestions {
+        items: serde_json::from_str(&row.try_get::<String, _>("questions")?)?,
+        answers: row
+            .try_get::<Option<String>, _>("answers")?
+            .map(|text| serde_json::from_str(&text))
+            .transpose()?,
+        open: row.try_get::<Option<String>, _>("closedAt")?.is_none(),
+    })
+}
+
 async fn read(connection: &mut SqliteConnection, message: &str) -> Result<Option<RoomQuestions>> {
-    let row = sqlx::query("SELECT questions,answers,closedAt FROM roomQuestions WHERE messageId=?")
+    sqlx::query("SELECT questions,answers,closedAt FROM roomQuestions WHERE messageId=?")
         .bind(message)
         .fetch_optional(connection)
-        .await?;
-    row.map(|row| -> Result<_> {
-        Ok(RoomQuestions {
-            items: serde_json::from_str(&row.try_get::<String, _>("questions")?)?,
-            answers: row
-                .try_get::<Option<String>, _>("answers")?
-                .map(|text| serde_json::from_str(&text))
-                .transpose()?,
-            open: row.try_get::<Option<String>, _>("closedAt")?.is_none(),
-        })
-    })
-    .transpose()
+        .await?
+        .as_ref()
+        .map(questions)
+        .transpose()
 }
 
 async fn keep(
@@ -298,7 +301,9 @@ impl RuntimeStore {
                 bail!("The question is no longer open");
             }
         }
-        let stored = post(&mut tx, &new, Some(RoomDelivery::Queued), now).await?;
+        // Without a target it is only written down.
+        let delivery = new.target.as_ref().map(|_| RoomDelivery::Queued);
+        let stored = post(&mut tx, &new, delivery, now).await?;
         tx.commit().await?;
         Ok(stored)
     }

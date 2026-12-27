@@ -26,6 +26,8 @@ pub(super) struct RoomOffer {
     pub starts: bool,
     /// The target is a project.
     pub project: bool,
+    /// It is a command, and this is written.
+    pub insert: Option<String>,
 }
 
 impl NativeManagementPanel {
@@ -87,6 +89,7 @@ impl NativeManagementPanel {
             detail: "Bot".to_owned(),
             starts: false,
             project: false,
+            insert: None,
         });
         // Everyone, whatever the filter shows.
         let state = self.rooms.state.as_ref();
@@ -106,6 +109,7 @@ impl NativeManagementPanel {
                 ),
                 starts: false,
                 project: false,
+                insert: None,
             })
         });
         let start = state.map(|state| &state.start);
@@ -120,6 +124,7 @@ impl NativeManagementPanel {
             detail: self.t("Start a New Agent"),
             starts: true,
             project: false,
+            insert: None,
         });
         bots.chain(workers).chain(agents).collect()
     }
@@ -142,11 +147,78 @@ impl NativeManagementPanel {
                 detail: String::new(),
                 starts: false,
                 project: true,
+                insert: None,
             })
             .collect()
     }
 
-    /// What fits after the `@` or `#` before the caret.
+    /// The Bot whose Agent gets the command being written.
+    fn commanded_bot(&self, cx: &gpui::App) -> Option<String> {
+        let text = self.room_draft()?.read(cx).query();
+        if self.rooms.starts || !text.starts_with('/') || !self.room_can("commands") {
+            return None;
+        }
+        match &self.rooms.target {
+            Some(target) => target.bot.then(|| target.id.clone()),
+            None => self.known_lead().map(|lead| lead.id.clone()),
+        }
+    }
+
+    /// Asks for the commands of a Bot once when they are needed, and again for
+    /// another recipient.
+    pub(super) fn load_room_commands(&mut self, cx: &mut Context<Self>) {
+        let wanted = self.commanded_bot(cx);
+        if self.rooms.commands.0 == wanted {
+            return;
+        }
+        self.rooms.commands = (wanted.clone(), Value::Null);
+        let Some(bot) = wanted else {
+            return;
+        };
+        let relay = self.relay.clone();
+        cx.spawn(async move |owner, cx| {
+            let payload = json!({"botId":bot});
+            let answer = cx
+                .background_spawn(async move { relay.request("roomCommands", payload).ok() })
+                .await;
+            let _ = owner.update(cx, |panel, cx| {
+                if let Some(answer) = answer {
+                    panel.take_room_commands(&bot, &answer, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn take_room_commands(&mut self, bot: &str, answer: &Value, cx: &mut Context<Self>) {
+        let known = &mut self.rooms.commands;
+        if known.0.as_deref() == Some(bot) {
+            known.1 = answer["commands"].clone();
+            cx.notify();
+        }
+    }
+
+    fn command_offers(&self, name: &str, cx: &gpui::App) -> Vec<RoomOffer> {
+        let (bot, commands) = &self.rooms.commands;
+        if bot.is_none() || *bot != self.commanded_bot(cx) {
+            return Vec::new();
+        }
+        let found = matching_commands(commands, name).into_iter();
+        let offer = |item: CompletionItem| RoomOffer {
+            target: RoomTarget {
+                bot: false,
+                id: item.insert.clone(),
+                name: item.title,
+            },
+            detail: item.detail,
+            starts: false,
+            project: false,
+            insert: Some(item.insert),
+        };
+        found.map(offer).collect()
+    }
+
+    /// What fits after the `/`, `@` or `#` before the caret.
     pub(super) fn room_completion(
         &self,
         cx: &gpui::App,
@@ -156,16 +228,18 @@ impl NativeManagementPanel {
         let (query, items) = if let Some((word, name)) = project_trigger(text, caret) {
             (word.to_owned(), self.project_offers(&name.to_lowercase()))
         } else {
-            let Trigger::File(name) = trigger(text, caret)? else {
-                return None;
-            };
-            let wanted = name.to_lowercase();
-            let mut items = self.room_offers();
-            items.retain(|offer| {
-                offer.target.name.to_lowercase().contains(&wanted)
-                    || offer.detail.to_lowercase().contains(&wanted)
-            });
-            (format!("@{name}"), items)
+            match trigger(text, caret)? {
+                Trigger::Command(name) => (format!("/{name}"), self.command_offers(name, cx)),
+                Trigger::File(name) => {
+                    let wanted = name.to_lowercase();
+                    let mut items = self.room_offers();
+                    items.retain(|offer| {
+                        offer.target.name.to_lowercase().contains(&wanted)
+                            || offer.detail.to_lowercase().contains(&wanted)
+                    });
+                    (format!("@{name}"), items)
+                }
+            }
         };
         let choice = &self.rooms.choice;
         let same = choice.query == query;
@@ -187,15 +261,17 @@ impl NativeManagementPanel {
             return false;
         };
         let count = items.len();
+        let index = match step {
+            Some(true) => (selected + 1) % count,
+            Some(false) => (selected + count - 1) % count,
+            None => 0,
+        };
         self.rooms.choice = CompletionChoice {
             query,
-            index: match step {
-                Some(true) => (selected + 1) % count,
-                Some(false) => (selected + count - 1) % count,
-                None => 0,
-            },
+            index,
             dismissed: step.is_none(),
         };
+        self.completion_scroll.scroll_to_item(index);
         cx.notify();
         true
     }
@@ -214,9 +290,14 @@ impl NativeManagementPanel {
             self.room_draft().cloned(),
         ) {
             // The choice is shown beside the text, not inside it.
+            let written = offer.insert.as_deref().unwrap_or_default();
             draft.update(cx, |input, cx| {
-                input.replace_before_caret(query.len(), "", window, cx)
+                input.replace_before_caret(query.len(), written, window, cx)
             });
+            if offer.insert.is_some() {
+                cx.notify();
+                return true;
+            }
             if offer.project {
                 self.rooms.about = Some(offer.target.id);
             } else {
@@ -227,20 +308,24 @@ impl NativeManagementPanel {
                 self.rooms.target = Some(offer.target);
                 self.rooms.starts = offer.starts;
             }
-            let about = self.rooms.about.as_deref();
-            let chosen = self.start_worktree().map(|place| place.project_id.as_str());
-            if self.rooms.starts && (chosen.is_none() || chosen != about) {
-                let filter = self.rooms.worktree.as_deref();
-                let filter =
-                    filter.filter(|_| about.is_none() || about == self.rooms.open.as_deref());
-                let project = about.or(self.rooms.open.as_deref()).unwrap_or_default();
-                let state = self.rooms.state.as_ref();
-                self.rooms.start_in =
-                    state.and_then(|state| state.start.only_choice(project, filter));
-            }
+            self.settle_start_place();
+            self.load_room_commands(cx);
         }
         cx.notify();
         true
+    }
+
+    /// Chooses where a new Agent starts when the project leaves only one place.
+    pub(super) fn settle_start_place(&mut self) {
+        let about = self.rooms.about.as_deref();
+        let chosen = self.start_worktree().map(|place| place.project_id.as_str());
+        if self.rooms.starts && (chosen.is_none() || chosen != about) {
+            let filter = self.rooms.worktree.as_deref();
+            let filter = filter.filter(|_| about.is_none() || about == self.rooms.open.as_deref());
+            let project = about.or(self.rooms.open.as_deref()).unwrap_or_default();
+            let state = self.rooms.state.as_ref();
+            self.rooms.start_in = state.and_then(|state| state.start.only_choice(project, filter));
+        }
     }
 
     /// What the message will be about. The worktree of a new Agent already

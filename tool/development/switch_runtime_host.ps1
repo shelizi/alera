@@ -75,7 +75,7 @@ function Get-LiveBot($all) {
     }
 }
 function Test-KeepsBot($file) {
-    # Hosts before 1.5.0 do not know these Workers and would start each Bot again.
+    # Hosts before 1.8.0 do not know these Workers and would start each Bot again.
     [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($file)).Contains('__alera-bot-worker')
 }
 

@@ -961,7 +961,8 @@ mod tests {
     use crate::terminal_host::protocol;
 
     /// A Host that ends right after it got a request, and the one after it.
-    /// Returns every request but the greetings.
+    /// Returns every request but the greetings and
+    /// the checks of the capability.
     async fn two_hosts(directory: std::path::PathBuf) -> Vec<Value> {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         let mut asked = Vec::new();
@@ -981,14 +982,24 @@ mod tests {
             let mut lines = BufReader::new(read).lines();
             while let Ok(Some(line)) = lines.next_line().await {
                 let request: Value = serde_json::from_str(&line).unwrap();
-                let greeting = request["type"] == "hello";
+                let payload = match request["type"].as_str() {
+                    Some("managementMcp.scope") => {
+                        json!({"authorized": true, "generation": request["payload"]["generation"]})
+                    }
+                    Some("project.list") => json!([]),
+                    _ => json!({"answered": true}),
+                };
+                let greeting = matches!(
+                    request["type"].as_str(),
+                    Some("hello" | "managementMcp.scope")
+                );
                 if !greeting {
                     asked.push(request.clone());
                     if ends {
                         break;
                     }
                 }
-                let answer = json!({"id": request["id"], "ok": true, "payload": {"answered": true}});
+                let answer = json!({"id": request["id"], "ok": true, "payload": payload});
                 write.write_all(format!("{answer}\n").as_bytes()).await.unwrap();
                 if !greeting {
                     return asked;
@@ -1020,7 +1031,7 @@ mod tests {
         let answer = dispatch(&first, &runtime, &auth, &mut client, false).await;
         if !only_reads(tool) {
             // The next request finds the next Host by itself.
-            let read = line("alera.list_projects", &json!({}));
+            let read = line("alera.list_terminals", &json!({}));
             let next = dispatch(&read, &runtime, &auth, &mut client, false).await;
             assert_eq!(next.unwrap()["result"]["isError"], false);
         }
@@ -1030,10 +1041,13 @@ mod tests {
 
     #[tokio::test]
     async fn a_read_is_asked_again_when_the_host_is_replaced() {
-        let (answer, asked) = ask("alera.list_projects", json!({})).await;
-        assert_eq!(answer["structuredContent"]["answered"], true, "{answer}");
-        assert_eq!(asked.len(), 2);
-        assert_eq!(asked[0]["payload"], asked[1]["payload"]);
+        for tool in ["alera.list_projects", "alera.list_terminals"] {
+            let (answer, asked) = ask(tool, json!({})).await;
+            assert_eq!(answer["isError"], false, "{answer}");
+            assert_eq!(asked.len(), 2);
+            assert_eq!(asked[0]["type"], asked[1]["type"]);
+            assert_eq!(asked[0]["payload"], asked[1]["payload"]);
+        }
     }
 
     #[tokio::test]
@@ -1043,7 +1057,7 @@ mod tests {
         assert_eq!(answer["isError"], true);
         assert_eq!(answer["content"][0]["text"], crate::mcp::HOST_LEFT);
         assert_eq!(asked.len(), 2);
-        assert_eq!(asked[1]["payload"]["tool"], "alera.list_projects", "{asked:?}");
+        assert_eq!(asked[1]["payload"]["tool"], "alera.list_terminals", "{asked:?}");
     }
 
     #[test]
@@ -1106,7 +1120,7 @@ mod tests {
     fn catalog_has_only_inventory_and_reviewed_actions() {
         let tools = catalog();
         let tools = tools["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 49);
+        assert_eq!(tools.len(), 50);
         for tool in tools {
             let name = tool["name"].as_str().unwrap();
             if name.starts_with("alera.propose_")
@@ -1120,6 +1134,7 @@ mod tests {
                         | "alera.cancel_sent_message"
                         | "alera.reorder_sent_messages"
                         | "alera.set_requirement_state"
+                        | "alera.close_agent"
                 )
             {
                 assert_eq!(tool["annotations"]["readOnlyHint"], false);

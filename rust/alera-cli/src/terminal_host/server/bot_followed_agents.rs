@@ -8,7 +8,7 @@ use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use alera_core::agent_descriptor::agent_descriptor;
 use alera_core::runtime::{
-    BotAssignment, FollowedTerminal, NewBotAssignment, RoomDelivery, RoomTargetKind, Workspace,
+    BotAssignment, BotAssignmentState, FollowedTerminal, NewBotAssignment, RoomDelivery, RoomTargetKind, Workspace,
     FOLLOWED_AGENT,
 };
 use chrono::{DateTime, Utc};
@@ -217,6 +217,9 @@ impl ServerActor {
             )
             .await
             .map_err(stored)?;
+        if item.state == BotAssignmentState::Running {
+            self.remember_work_start(&item).await;
+        }
         if waits {
             self.expect_bot_worker(&item.id, Utc::now())
                 .await

@@ -28,7 +28,6 @@ void main() {
         'landing/src/pages/download.astro',
         // The home page's copy, since there is no Install section any more.
         'landing/src/components/CtaSection.astro',
-        'readme.md',
       ]) {
         final source = File(path).readAsStringSync();
         expect(

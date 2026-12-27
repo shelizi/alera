@@ -43,10 +43,15 @@ impl ServerActor {
         request_type: &str,
         payload: &Value,
     ) -> HostResult<Value> {
+        self.require_desktop_app(client_id)?;
+        self.dispatch_management_agent(request_type, payload).await
+    }
+
+    /// Not a new security boundary against the logged-in OS user.
+    /// Only the authenticated desktop app surface is exposed here;
+    /// mobile, relay, CLI and Terminal MCP are not enabled implicitly.
+    pub(super) fn require_desktop_app(&self, client_id: u64) -> HostResult<()> {
         self.require_auth(client_id)?;
-        // Not a new security boundary against the logged-in OS user.
-        // Only the authenticated desktop app surface is exposed here;
-        // mobile, relay, CLI and Terminal MCP are not enabled implicitly.
         if !self
             .clients
             .get(&client_id)
@@ -56,12 +61,37 @@ impl ServerActor {
                 "Management agent requires an authenticated desktop app.",
             ));
         }
-        self.dispatch_management_agent(request_type, payload).await
+        Ok(())
+    }
+
+    pub(super) async fn dispatch_management_agent(
+        &mut self,
+        request_type: &str,
+        payload: &Value,
+    ) -> HostResult<Value> {
+        let mut answer = self
+            .dispatch_management_request(request_type, payload)
+            .await?;
+        if matches!(
+            request_type,
+            "managementAgent.events" | "managementAgent.sessionHistory"
+        ) {
+            if let Some(id) = payload["managementSessionId"].as_str() {
+                self.refer_to_files(id, &mut answer).await?;
+            }
+        }
+        if request_type == "managementAgent.sessionStatus" {
+            if let Some(id) = payload["managementSessionId"].as_str() {
+                self.look_at_caches(Some(id));
+                answer["cache"] = self.rooms.warm.cache(id);
+            }
+        }
+        Ok(answer)
     }
 
     /// Internal dispatch only. Both desktop and the separately scoped mobile
     /// admission layer authorize before reaching this shared owner.
-    pub(super) async fn dispatch_management_agent(
+    async fn dispatch_management_request(
         &mut self,
         request_type: &str,
         payload: &Value,
@@ -330,6 +360,7 @@ impl ServerActor {
                 )
             }
             "managementAgent.prompt" => {
+                self.rooms.warm.user_wrote = Some(chrono::Utc::now());
                 let attached = self.attachments_for(payload).await?;
                 let text = match attached.is_empty() {
                     true => required(payload, "text")?,

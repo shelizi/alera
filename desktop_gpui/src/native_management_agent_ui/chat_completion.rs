@@ -33,9 +33,9 @@ pub(super) fn trigger(text: &str, caret: usize) -> Option<Trigger<'_>> {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct CompletionItem {
-    title: String,
-    detail: String,
-    insert: String,
+    pub title: String,
+    pub detail: String,
+    pub insert: String,
 }
 
 pub(super) struct Completion {
@@ -46,7 +46,7 @@ pub(super) struct Completion {
 
 /// Names that begin with the query come first, then names that contain it,
 /// then descriptions.
-fn matching_commands(commands: &Value, query: &str) -> Vec<CompletionItem> {
+pub(super) fn matching_commands(commands: &Value, query: &str) -> Vec<CompletionItem> {
     let query = query.to_lowercase();
     let mut found = commands
         .as_array()
@@ -283,67 +283,79 @@ impl NativeManagementPanel {
 
     pub(super) fn completion_list(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let completion = self.completion(cx)?;
-        let rows = completion
-            .items
-            .iter()
-            .enumerate()
-            .map(|(index, item)| {
-                div()
-                    .id(gpui::SharedString::from(format!(
-                        "management-completion-{index}"
-                    )))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .min_h(px(28.))
-                    .rounded_md()
-                    .cursor_pointer()
-                    .when(index == completion.selected, |row| row.bg(rgb(ACTIVE)))
-                    .hover(|style| style.bg(rgb(ACTIVE)))
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .max_w(px(300.))
-                            .truncate()
-                            .child(item.title.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .child(item.detail.clone()),
-                    )
-                    // The caret has to stay where it is.
-                    .on_mouse_down(
-                        gpui::MouseButton::Left,
-                        cx.listener(move |panel, _, window, cx| {
-                            cx.stop_propagation();
-                            window.prevent_default();
-                            panel.accept_completion(Some(index), window, cx);
-                        }),
-                    )
-            })
-            .collect::<Vec<_>>();
-        Some(
-            div()
-                .id("management-completions")
-                .track_scroll(&self.completion_scroll)
-                .max_h(px(220.))
-                .overflow_y_scroll()
-                .p_1()
-                .rounded_xl()
-                .border_1()
-                .border_color(rgb(BORDER_ACTIVE))
-                .bg(rgb(ELEVATED))
-                .text_sm()
-                .children(rows)
-                .into_any_element(),
-        )
+        let items = completion.items.iter();
+        let items = items.map(|item| (item.title.clone(), item.detail.clone()));
+        Some(completion_rows(
+            "management-completions",
+            items.collect(),
+            completion.selected,
+            &self.completion_scroll,
+            |panel, index, window, cx| {
+                panel.accept_completion(Some(index), window, cx);
+            },
+            cx,
+        ))
     }
+}
+
+/// The list above a composer: names with what tells them apart.
+pub(super) fn completion_rows(
+    id: &'static str,
+    items: Vec<(String, String)>,
+    selected: usize,
+    scroll: &gpui::ScrollHandle,
+    accept: fn(&mut NativeManagementPanel, usize, &mut Window, &mut Context<NativeManagementPanel>),
+    cx: &mut Context<NativeManagementPanel>,
+) -> gpui::AnyElement {
+    let rows = items
+        .into_iter()
+        .enumerate()
+        .map(|(index, (title, detail))| {
+            div()
+                .id(gpui::SharedString::from(format!("{id}-{index}")))
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .min_h(px(28.))
+                .rounded_md()
+                .cursor_pointer()
+                .when(index == selected, |row| row.bg(rgb(ACTIVE)))
+                .hover(|style| style.bg(rgb(ACTIVE)))
+                .child(div().flex_shrink_0().max_w(px(300.)).truncate().child(title))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .child(detail),
+                )
+                // The caret has to stay where it is.
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(move |panel, _, window, cx| {
+                        cx.stop_propagation();
+                        window.prevent_default();
+                        accept(panel, index, window, cx);
+                    }),
+                )
+        })
+        .collect::<Vec<_>>();
+    div()
+        .id(id)
+        .track_scroll(scroll)
+        .max_h(px(220.))
+        .overflow_y_scroll()
+        .p_1()
+        .rounded_xl()
+        .border_1()
+        .border_color(rgb(BORDER_ACTIVE))
+        .bg(rgb(ELEVATED))
+        .text_sm()
+        .children(rows)
+        .into_any_element()
 }
 
 #[cfg(test)]

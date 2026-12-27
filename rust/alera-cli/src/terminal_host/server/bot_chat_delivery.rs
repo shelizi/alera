@@ -64,6 +64,20 @@ impl ChatDelivery {
         }
     }
 
+    /// Follows a turn that a former Host began.
+    pub(super) fn under_way(
+        bot: String,
+        session: String,
+        turn: (String, String),
+        needs_you: bool,
+    ) -> Self {
+        Self {
+            turn: Some(turn),
+            needs_you,
+            ..Self::opening(bot, session)
+        }
+    }
+
     /// Opens a chat for a notice, however long that takes.
     pub(super) fn opening(bot: String, session: String) -> Self {
         Self {

@@ -35,6 +35,14 @@ void main() {
         );
         final seen = <KeyChord, KeyboardActionId>{};
         for (final definition in keybindingDefinitions) {
+          // One key for the same thing inside of Alera and in any program.
+          if (definition.sameKeysAs case final same?) {
+            expect(
+              resolver.effectiveChords(same),
+              containsAll(resolver.effectiveChords(definition.id)),
+            );
+            continue;
+          }
           for (final chord in resolver.effectiveChords(definition.id)) {
             final previous = seen[chord];
             expect(

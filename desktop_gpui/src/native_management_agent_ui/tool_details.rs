@@ -31,6 +31,16 @@ struct FileDiff {
 }
 
 impl ToolDetail {
+    /// The difference of one file.
+    pub(super) fn from_diff(change: ManagementFileChange, reply: &Value) -> Self {
+        let patch = field(reply, "diff");
+        Self {
+            truncated: reply["truncated"] == true || patch.lines().count() > MAX_PATCH_LINES,
+            diffs: vec![FileDiff { change, patch }],
+            ..Default::default()
+        }
+    }
+
     pub(super) fn from_reply(reply: &Value) -> Self {
         let detail = &reply["detail"];
         let text = |key: &str| match &detail[key] {
@@ -351,6 +361,27 @@ impl NativeManagementPanel {
                         .children(lines),
                 )
             })
+    }
+
+    /// What a work did to one file, or none while it is read.
+    pub(super) fn read_diff(
+        &self,
+        key: &str,
+        detail: Option<&Result<ToolDetail, ()>>,
+    ) -> gpui::Div {
+        let body = div().min_w_0().py_1().flex().flex_col().gap_2().text_xs();
+        let note = |text: String| div().text_color(rgb(MUTED)).child(text);
+        match detail {
+            None => body.child(note(chat_text(self.locale, "Loading details…"))),
+            Some(Err(())) => body.child(note(self.t("The difference could not be loaded."))),
+            Some(Ok(detail)) => {
+                let diffs = detail.diffs.iter().enumerate();
+                body.children(diffs.map(|(index, diff)| self.diff_card(key, index, diff)))
+                    .when(detail.truncated, |body| {
+                        body.child(note(self.t("The rest is too long to show.")))
+                    })
+            }
+        }
     }
 
     /// The diffs of the calls that changed one file.

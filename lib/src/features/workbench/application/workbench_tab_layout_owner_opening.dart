@@ -21,7 +21,7 @@ extension WorkbenchTabLayoutOwnerOpening on WorkbenchTabLayoutOwner {
         applyTabs: (tabs) => applyWorkspaceTabs(workspace.id, tabs),
         applyLayout: (layout) => applyWorkspaceLayout(layout, persist: true),
       ).run();
-      _host.emitState(_host.readState().copyWith(error: null));
+      _host.emitState(_host.readState().copyWith(error: null).shown());
       return tab;
     } catch (error) {
       _host.emitState(_host.readState().copyWith(error: error.toString()));
@@ -69,7 +69,7 @@ extension WorkbenchTabLayoutOwnerOpening on WorkbenchTabLayoutOwner {
           DateTime.now().toUtc(),
         ),
       ).run();
-      _host.emitState(_host.readState().copyWith(error: null));
+      _host.emitState(_host.readState().copyWith(error: null).shown());
       return tab;
     } catch (error) {
       _host.emitState(_host.readState().copyWith(error: error.toString()));
@@ -187,7 +187,7 @@ extension WorkbenchTabLayoutOwnerOpening on WorkbenchTabLayoutOwner {
         applyTabs: (tabs) => applyWorkspaceTabs(workspace.id, tabs),
         applyLayout: (layout) => applyWorkspaceLayout(layout, persist: true),
       ).run();
-      _host.emitState(_host.readState().copyWith(error: null));
+      _host.emitState(_host.readState().copyWith(error: null).shown());
       return tab;
     } catch (error) {
       _host.emitState(_host.readState().copyWith(error: error.toString()));
@@ -219,7 +219,7 @@ extension WorkbenchTabLayoutOwnerOpening on WorkbenchTabLayoutOwner {
         applyTabs: (tabs) => applyWorkspaceTabs(workspace.id, tabs),
         applyLayout: (layout) => applyWorkspaceLayout(layout, persist: true),
       ).run();
-      _host.emitState(_host.readState().copyWith(error: null));
+      _host.emitState(_host.readState().copyWith(error: null).shown());
       return tab;
     } catch (error) {
       _host.emitState(_host.readState().copyWith(error: error.toString()));
@@ -342,7 +342,7 @@ extension WorkbenchTabLayoutOwnerOpening on WorkbenchTabLayoutOwner {
             applyLayout: (layout) =>
                 applyWorkspaceLayout(layout, persist: true),
           );
-      _host.emitState(_host.readState().copyWith(error: null));
+      _host.emitState(_host.readState().copyWith(error: null).shown());
       return tab;
     } catch (error) {
       _host.emitState(_host.readState().copyWith(error: error.toString()));

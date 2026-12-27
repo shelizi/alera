@@ -1,4 +1,5 @@
 //! Work a Bot handed to Agents in Terminals, as the Host reports it.
+use crate::management_cache::Cache;
 use serde_json::{json, Value};
 use std::io;
 
@@ -42,6 +43,16 @@ impl AssignmentState {
         )
     }
 
+    /// Where its card is on the board, by the place in [BOARD_COLUMNS].
+    pub fn column(self) -> usize {
+        match self {
+            Self::Preparing => 0,
+            Self::Running | Self::NeedsInput | Self::Uncertain | Self::Unknown => 1,
+            Self::Reported => 2,
+            Self::Accepted | Self::Failed | Self::Stopped | Self::Lost => 3,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Preparing => "Starting",
@@ -55,6 +66,14 @@ impl AssignmentState {
             Self::Uncertain | Self::Unknown => "State Unknown",
         }
     }
+}
+
+pub const BOARD_COLUMNS: [&str; 4] = ["Queued", "In Progress", "To Check", "Done"];
+
+/// The answer to `roomBoard`, the newest change first.
+pub fn read_board(value: &Value) -> Option<Vec<Assignment>> {
+    let items = value["assignments"].as_array()?;
+    Some(items.iter().filter_map(Assignment::read).collect())
 }
 
 /// What an Agent does right now, as its own status says.
@@ -80,6 +99,7 @@ pub struct Assignment {
     pub workspace_id: String,
     pub workspace_name: String,
     pub profile_name: String,
+    pub agent_type: String,
     pub tab_id: Option<String>,
     /// The last words of the worker, which are not proof of anything.
     pub report: String,
@@ -89,15 +109,48 @@ pub struct Assignment {
     pub active_since: Option<String>,
     /// The Host knows no status of this Agent.
     pub silent: bool,
+    pub updated_at: Option<String>,
+    pub reported_at: Option<String>,
+    pub ended_at: Option<String>,
+    /// Whether its Agent can be ended together with its tab, or opened again.
+    pub can_close: bool,
+    pub can_reopen: bool,
+    pub approval: Option<WorkerApproval>,
+    pub cache: Option<Cache>,
+}
+
+/// Exactly one request of an Agent that the Host can answer.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct WorkerApproval {
+    pub id: String,
+    pub title: String,
+    pub detail: String,
+    pub since: Option<String>,
+}
+
+impl WorkerApproval {
+    pub fn read(value: &Value) -> Option<Self> {
+        let text = |key: &str| value[key].as_str().unwrap_or_default().to_owned();
+        Some(Self {
+            id: Some(text("id")).filter(|id| !id.is_empty())?,
+            title: text("title"),
+            detail: text("detail"),
+            since: value["since"].as_str().map(str::to_owned),
+        })
+    }
 }
 
 impl Assignment {
-    /// Has something to do, or waits for an answer in its Terminal.
+    /// Has something to do, or waits for an answer.
     pub fn is_busy(&self) -> bool {
-        matches!(
-            self.activity,
-            WorkerActivity::Working | WorkerActivity::Waiting
-        )
+        self.activity == WorkerActivity::Working || self.waits()
+    }
+
+    pub fn waits(&self) -> bool {
+        let asks = self.state == AssignmentState::NeedsInput;
+        self.approval.is_some()
+            || self.activity == WorkerActivity::Waiting
+            || asks && self.activity != WorkerActivity::Working
     }
 
     pub(crate) fn read(value: &Value) -> Option<Self> {
@@ -115,10 +168,18 @@ impl Assignment {
             workspace_id: text("workspaceId"),
             workspace_name: text("workspaceName"),
             profile_name: text("profileName"),
+            agent_type: text("agentType"),
             tab_id: known("tabId"),
             report: text("report").trim().to_owned(),
             report_truncated: value["reportTruncated"] == true,
             error: known("lastError"),
+            updated_at: known("updatedAt"),
+            reported_at: known("reportedAt"),
+            ended_at: known("endedAt"),
+            can_close: value["canClose"] == true,
+            can_reopen: value["canReopen"] == true,
+            approval: WorkerApproval::read(&value["approval"]),
+            cache: Cache::read(&value["cache"]),
             activity: match value["activity"]["state"].as_str() {
                 Some("working") => WorkerActivity::Working,
                 Some("waiting" | "blocked") => WorkerActivity::Waiting,
@@ -248,4 +309,39 @@ mod tests {
         assert_eq!(read_bots_work(&answer, ["b"]).unwrap().len(), 1);
         assert!(read_bots_work(&answer, ["b", "other"]).is_err());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn management_room_work_has_a_place_on_the_board() {
+    let item = |state: &str, more: Value| {
+        let mut item = json!({"id":"a","state":state,"title":"Fix"});
+        for (key, value) in more.as_object().unwrap() {
+            item[key] = value.clone();
+        }
+        item
+    };
+    let columns = |states: &[&str]| {
+        let items = states.iter().map(|state| item(state, json!({})));
+        let board = read_board(&json!({"assignments":items.collect::<Vec<_>>()})).unwrap();
+        board.iter().map(|item| item.state.column()).collect::<Vec<_>>()
+    };
+    assert_eq!(columns(&["preparing"]), [0]);
+    assert_eq!(columns(&["running", "needsInput", "uncertain"]), [1, 1, 1]);
+    assert_eq!(columns(&["reported"]), [2]);
+    assert_eq!(columns(&["accepted", "failed", "stopped", "lost"]), [3; 4]);
+    assert!(read_board(&json!({})).is_none());
+
+    let read = |state, more| Assignment::read(&item(state, more)).unwrap();
+    // An older Host says nothing about it.
+    let old = read("running", json!({}));
+    assert!(!old.can_close && !old.can_reopen && old.approval.is_none() && !old.waits());
+    let asked = json!({"canClose":true,"approval":{"id":"1","title":"Run tests",
+        "detail":"cargo test","since":"2026-12-27T10:00:00Z"}});
+    let asked = read("running", asked);
+    assert!(asked.can_close && asked.waits() && asked.is_busy());
+    assert_eq!(asked.approval.unwrap().detail, "cargo test");
+    assert!(read("needsInput", json!({})).waits());
+    let working = json!({"activity":{"state":"working"}});
+    assert!(!read("needsInput", working).waits());
 }

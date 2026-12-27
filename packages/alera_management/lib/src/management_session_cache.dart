@@ -44,6 +44,8 @@ class ManagementAttachment {
     this.id,
     this.image = false,
     this.bytes,
+    this.ref,
+    this.messageId,
   });
 
   /// A file on the computer of the Host.
@@ -77,10 +79,19 @@ class ManagementAttachment {
   /// Content that still has to be uploaded, kept for its preview.
   final Uint8List? bytes;
 
+  /// Names its content to the Host. Null for an older one.
+  final String? ref;
+
+  /// The message of the group chat that carries it.
+  final String? messageId;
+
   bool get ready => id != null || path != null;
   ManagementJson toRequest() => id != null ? {'id': id} : {'path': path};
 
-  static List<ManagementAttachment> listFrom(Object? value) => [
+  static List<ManagementAttachment> listFrom(
+    Object? value, {
+    String? messageId,
+  }) => [
     for (final item in managementItems(value))
       if (item['name'] case final String name)
         ManagementAttachment(
@@ -88,6 +99,8 @@ class ManagementAttachment {
           path: item['path'] as String?,
           id: item['id'] as String?,
           image: item['image'] == true,
+          ref: item['ref'] as String?,
+          messageId: messageId,
         ),
   ];
 }
@@ -110,16 +123,17 @@ class ManagementFileChange {
   final int added;
   final int removed;
 
-  static List<ManagementFileChange> listFrom(Object? value) => [
-    if (value is List)
-      for (final item in value.take(20))
-        if (item case {
-          'path': final String path,
-          'added': final int added,
-          'removed': final int removed,
-        })
-          ManagementFileChange(path, added, removed),
-  ];
+  static List<ManagementFileChange> listFrom(Object? value, {int limit = 20}) =>
+      [
+        if (value is List)
+          for (final item in value.take(limit))
+            if (item case {
+              'path': final String path,
+              'added': final int added,
+              'removed': final int removed,
+            })
+              ManagementFileChange(path, added, removed),
+      ];
 }
 
 /// What a tool call received and produced, loaded when it is opened.
@@ -863,6 +877,7 @@ class _Conversations {
   final queues = <String, ManagementPromptQueue>{};
   final readingBack = <String>{};
   String roomDraft = '';
+  List<ManagementAttachment> roomAttachments = const [];
   final roomOutgoing = <ManagementRoomOutgoing>[];
 }
 
@@ -898,6 +913,10 @@ class ManagementSessionMemory {
   String? selectedRoom;
   String get roomDraft => _conversations.roomDraft;
   set roomDraft(String value) => _conversations.roomDraft = value;
+  List<ManagementAttachment> get roomAttachments =>
+      _conversations.roomAttachments;
+  set roomAttachments(List<ManagementAttachment> value) =>
+      _conversations.roomAttachments = List.unmodifiable(value);
 
   /// Sent in the group chat and not confirmed. It outlives the view.
   List<ManagementRoomOutgoing> get roomOutgoing => _conversations.roomOutgoing;

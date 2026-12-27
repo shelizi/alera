@@ -459,6 +459,7 @@ impl Workbench {
                                                 let current = group.is_active;
                                                 let project_metadata = project_metadata_by_root.get(&group.root);
                                                 let menu_project_id = project_metadata.map(|project| project.id.clone());
+                                                let project_room_id = menu_project_id.clone();
                                                 let project_context_root = group.root.clone();
 
                                                 let git_project = !group.worktrees.is_empty();
@@ -496,7 +497,15 @@ impl Workbench {
                                                         .selected(current)
                                                         .accessibility_label(title.clone())
                                                         .child(div().min_w_0().truncate()
+                                                            .id(("project-room-drag", index))
                                                             .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                            .when_some(project_room_id, |row, project| {
+                                                                let caption = title.clone();
+                                                                row.on_drag(
+                                                                    SidebarRoomDrag { project, agent: None, generation: sidebar_drag_generation },
+                                                                    move |_, _, _, cx| cx.new(|_| TerminalTabDragPreview { label: caption.clone() }),
+                                                                )
+                                                            })
                                                             .child(title))
                                                         .on_drop(cx.listener(move |this, drag: &SidebarOrderDrag, _, cx| {
                                                             this.drop_sidebar_order(
@@ -599,6 +608,8 @@ impl Workbench {
                                                 let metadata = workspace_metadata_by_path.get(&target);
                                                 let workspace_drop_id = metadata.map(|workspace| workspace.id.clone());
                                                 let workspace_drag_id = workspace_drop_id.clone().unwrap_or_default();
+                                                let workspace_room_place = metadata.map(|workspace|
+                                                    (workspace.project_id.clone(), workspace.id.clone()));
                                                 let workspace_drop_visible = visible_worktree_ids.clone();
                                                 let workspace_pinned = metadata.is_some_and(|workspace| workspace.is_pinned);
                                                 let workspace_archived = metadata.is_some_and(|workspace| workspace.is_archived);
@@ -651,7 +662,10 @@ impl Workbench {
                                                             .id(("worktree-path-drag", index * 128 + child_index))
                                                             .font_weight(if active { gpui::FontWeight::SEMIBOLD } else { gpui::FontWeight::NORMAL })
                                                             .on_drag(
-                                                                SidebarPathDrag { path: target.clone(), generation: sidebar_drag_generation },
+                                                                SidebarPathDrag {
+                                                                    path: target.clone(), place: workspace_room_place,
+                                                                    generation: sidebar_drag_generation,
+                                                                },
                                                                 {
                                                                     let caption = label.clone();
                                                                     move |_, _, _, cx| cx.new(|_| TerminalTabDragPreview { label: caption.clone() })
@@ -763,6 +777,8 @@ impl Workbench {
                                                 if let Some(status) = host_title.and_then(|snapshot| snapshot.title_generation.as_ref()).and_then(|generation| generation.status_label()) {
                                                     agent_tooltip.push_str(&format!("\n{}", tr(agent_ui_locale, status)));
                                                 }
+                                                let agent_project = workspace_metadata_by_path.get(&row.entry.path)
+                                                    .map(|workspace| workspace.project_id.clone());
                                                 let agent_title_menu = (handle.clone(), workspace_id.clone(), tab_id.clone());
                                                 let has_title_menu = this.agent_title_snapshot(&handle, &workspace_id, &tab_id).is_some();
                                                 let selected = active_sidebar_session.as_ref().is_some_and(|(h, w, t)|
@@ -779,6 +795,18 @@ impl Workbench {
                                                         native_agent_context_ui::build_agent_tooltip(agent_tooltip.clone(), window, cx)
                                                     })
                                                     .child(div().w_full().min_w_0().flex().items_center().gap_2()
+                                                    .id("agent-room-drag")
+                                                    .when_some(agent_project, |row, project| row.on_drag(
+                                                        SidebarRoomDrag {
+                                                            project,
+                                                            agent: Some((workspace_id.clone(), tab_id.clone())),
+                                                            generation: sidebar_drag_generation,
+                                                        },
+                                                        {
+                                                            let caption = agent_caption.clone();
+                                                            move |_, _, _, cx| cx.new(|_| TerminalTabDragPreview { label: caption.clone() })
+                                                        },
+                                                    ))
                                                     .child(
                                                         div().w(px(12.0)).h(px(12.0)).flex_shrink_0()
                                                             .flex().items_center().justify_center()

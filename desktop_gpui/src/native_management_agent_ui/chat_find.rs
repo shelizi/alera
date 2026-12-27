@@ -82,7 +82,7 @@ impl FindResults {
 
 impl NativeManagementPanel {
     pub(super) fn show_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mode != Mode::Chat && !self.expanded || self.selected.is_none() {
+        if self.mode != Mode::Chat && !self.spreads() || self.selected.is_none() {
             return;
         }
         if self.find.is_none() {

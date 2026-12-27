@@ -12,6 +12,7 @@ import 'package:alera/src/features/keyboard/application/keybinding_resolver.dart
 import 'package:alera/src/features/keyboard/domain/key_chord.dart';
 import 'package:alera/src/features/keyboard/domain/keyboard_action.dart';
 import 'package:alera/src/features/keyboard/domain/keyboard_shortcut_settings.dart';
+import 'package:alera/src/features/management_agent/presentation/management_floating_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -177,13 +178,27 @@ class _KeyboardSettingsPaneState extends ConsumerState<KeyboardSettingsPane> {
     );
   }
 
+  /// Why Windows does not give a shortcut of all programs to Alera.
+  String? _refused(KeybindingDefinition definition) {
+    if (!definition.systemWide) return null;
+    return switch (ref.watch(managementAnywhereStateProvider)) {
+      .taken => 'Used by another program or the other Alera app. It still works in Alera.',
+      .unsupported => 'Windows cannot use this shortcut.',
+      .off || .working => null,
+    };
+  }
+
   Widget _actionGroup(
     KeyboardActionGroup group,
     KeyboardShortcutSettings settings,
     KeybindingResolver resolver,
   ) {
     final definitions = keybindingDefinitions
-        .where((definition) => definition.group == group)
+        .where(
+          (definition) =>
+              definition.group == group &&
+              definition.availableOn(KeyboardPlatform.current),
+        )
         .toList(growable: false);
     return _GroupCard(
       title: group.label,
@@ -198,6 +213,7 @@ class _KeyboardSettingsPaneState extends ConsumerState<KeyboardSettingsPane> {
             modified: settings.hasOverride(definition.id),
             recording: _recordingId == definition.id,
             error: _errors[definition.id],
+            refused: _refused(definition),
             isMacOS: _isMacOS,
             onRecordToggle: () {
               if (_recordingId == definition.id) {
@@ -230,6 +246,9 @@ class const _ShortcutBindingRow({
   required final bool modified,
   required final bool recording,
   required final String? error,
+
+  /// Why the shortcut does not work although it is set.
+  required final String? refused,
   required final bool isMacOS,
   required final VoidCallback onRecordToggle,
   required final VoidCallback? onReset,
@@ -315,6 +334,14 @@ class const _ShortcutBindingRow({
       children: <Widget>[
         for (final chord in chords)
           AleraChip(label: chord.format(isMacOS: isMacOS)),
+        if (refused case final String message)
+          Text(
+            context.tr(message),
+            textAlign: .right,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AleraTokens.error,
+            ),
+          ),
       ],
     );
   }

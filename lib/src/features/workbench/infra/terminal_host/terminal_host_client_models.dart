@@ -408,6 +408,7 @@ const Set<String> runtimeHostEventNames = <String>{
   'codexThreadChanged',
   'codexServerChanged',
   'roomsChanged',
+  'roomNotice',
   'botWorkChanged',
   'agentActivityChanged',
   'agentProfilesChanged',

@@ -35,6 +35,7 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             this,
         )
+        ClipboardPictures(this).register(flutterEngine.dartExecutor.binaryMessenger)
         workspaceFileHandoff = WorkspaceFileHandoff(this).also {
             it.register(flutterEngine.dartExecutor.binaryMessenger)
         }

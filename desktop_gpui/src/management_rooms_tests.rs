@@ -35,16 +35,6 @@ fn management_rooms_keep_older_messages_when_the_newest_are_read_again() {
 }
 
 #[test]
-fn management_rooms_lay_out_only_what_changed() {
-    assert_eq!(changed_rows(&[1, 2, 3], &[1, 2, 3]), (3..3, 0));
-    assert_eq!(changed_rows(&[1, 2], &[1, 2, 3]), (2..2, 1));
-    assert_eq!(changed_rows(&[3, 4], &[1, 2, 3, 4]), (0..0, 2));
-    assert_eq!(changed_rows(&[1, 2, 3], &[1, 9, 3]), (1..2, 1));
-    assert_eq!(changed_rows(&[1, 1], &[1]), (1..2, 0));
-    assert_eq!(changed_rows(&[], &[1]), (0..0, 1));
-}
-
-#[test]
 fn management_rooms_repeat_only_the_same_message() {
     let draft = |id: &str, text: &str| RoomDraft {
         id: id.into(),
@@ -58,6 +48,8 @@ fn management_rooms_repeat_only_the_same_message() {
             name: "Codex".into(),
         }),
         start_in: None,
+        attachments: Vec::new(),
+        undo: false,
     };
     let unsent = draft("1", "Go");
     let shown = unsent.message("now", None);
@@ -89,6 +81,45 @@ fn management_rooms_repeat_only_the_same_message() {
         start.request(),
         json!({"messageId":"2","projectId":"p","text":"Go","workspaceId":"w","profileId":"a"})
     );
+}
+
+#[test]
+fn management_rooms_send_and_show_files_only_when_there_are_some() {
+    let file = |path: Option<&str>, id: Option<&str>| ManagementAttachment {
+        name: "shot.png".into(),
+        path: path.map(str::to_owned),
+        id: id.map(str::to_owned),
+        image: true,
+    };
+    let mut draft = RoomDraft {
+        id: "1".into(),
+        project_id: String::new(),
+        workspace_id: None,
+        text: String::new(),
+        reply_to: None,
+        target: None,
+        start_in: None,
+        attachments: Vec::new(),
+        undo: false,
+    };
+    assert!(draft.request().get("attachments").is_none());
+    draft.attachments = vec![file(Some("C:/shot.png"), None), file(None, Some("u"))];
+    assert_eq!(
+        draft.request()["attachments"],
+        json!([{"path":"C:/shot.png"},{"id":"u"}])
+    );
+    assert_eq!(draft.message("now", None).attachments, draft.attachments);
+    let stored = RoomMessage::read(&json!({"sequence":1,"id":"1","author":"user","text":"",
+        "attachments":[{"id":"u","name":"shot.png","path":"C:/shot.png","image":true}]}))
+    .unwrap();
+    assert_eq!(stored.attachments, [file(Some("C:/shot.png"), Some("u"))]);
+    let room = |more: Value| {
+        let mut room = json!({"workers":[]});
+        room["features"] = more;
+        RoomState::read(&json!({"room":room})).unwrap()
+    };
+    assert!(room(json!(["attachments"])).can("attachments"));
+    assert!(!room(Value::Null).can("attachments"));
 }
 
 #[test]
@@ -139,4 +170,81 @@ fn management_rooms_choose_a_worktree_only_when_one_is_free() {
         Some("a")
     );
     assert_eq!(RoomStart::read(&Value::Null), RoomStart::default());
+}
+
+#[test]
+fn management_rooms_read_what_a_work_changed() {
+    let report = |changes: Value| {
+        RoomMessage::read(&json!({"sequence":1,"id":"1","author":"worker","text":"Done",
+            "event":"reported","assignmentId":"a","changes":changes}))
+        .unwrap()
+        .changes
+    };
+    let found = report(json!({"files":[{"path":"src/a.rs","added":3,"removed":1},{}],
+        "more":2,"shared":true}));
+    let found = found.unwrap();
+    assert_eq!(found.files.len(), 1);
+    assert_eq!((found.files[0].added, found.more, found.shared), (3, 2, true));
+    assert!(report(Value::Null).is_none());
+    assert!(report(json!({"files":[],"more":0,"shared":false})).is_none());
+}
+
+#[test]
+fn management_rooms_know_what_a_bot_tells_an_agent() {
+    let told = |more: Value| {
+        let mut message = json!({"sequence":1,"id":"1","author":"bot","text":"Go on",
+            "target":{"kind":"assignment","id":"a","name":"Codex"}});
+        for (key, value) in more.as_object().unwrap() {
+            message[key] = value.clone();
+        }
+        RoomMessage::read(&message).unwrap().tells_agent()
+    };
+    assert!(told(json!({})));
+    assert!(told(json!({"delivery":"failed","problem":"Gone"})));
+    assert!(!told(json!({"author":"user"})));
+    assert!(!told(json!({"target":null})));
+    assert!(!told(json!({"event":"running"})));
+    assert!(!told(json!({"question":{"open":true,"items":[]}})));
+}
+
+#[test]
+fn management_rooms_know_what_can_still_be_undone_or_taken_back() {
+    let read = |more: Value| {
+        let mut message = json!({"sequence":1,"id":"m","author":"user","text":"Go"});
+        for (key, value) in more.as_object().unwrap() {
+            message[key] = value.clone();
+        }
+        RoomMessage::read(&message).unwrap()
+    };
+    let held = read(json!({"delivery":"queued","heldUntil":"2026-12-28T10:00:03Z"}));
+    assert!(held.held && !held.can_take_back());
+    assert_eq!(held.delivery_label(), Some("Sending…"));
+    assert!(read(json!({"delivery":"delivered","heldUntil":null})).can_take_back());
+    for state in ["queued", "sending", "failed", "cancelled"] {
+        assert!(!read(json!({"delivery":state})).can_take_back(), "{state}");
+    }
+    let asked = read(json!({"delivery":"answered","recall":"delivered"}));
+    assert_eq!(asked.taken_back, Some(TakenBack::Delivered));
+    assert!(!asked.can_take_back());
+    let mut other = read(json!({"delivery":"delivered"}));
+    other.author = RoomAuthor::Bot;
+    assert!(!other.can_take_back());
+}
+
+#[test]
+fn management_rooms_ask_to_wait_only_for_messages() {
+    let mut draft = RoomDraft {
+        id: "1".into(),
+        project_id: "p".into(),
+        workspace_id: None,
+        text: "Go".into(),
+        reply_to: None,
+        target: Some(RoomTarget { bot: true, id: "b".into(), name: "Scout".into() }),
+        start_in: None,
+        attachments: Vec::new(),
+        undo: true,
+    };
+    assert_eq!(draft.request()["undo"], true);
+    draft.start_in = Some("w".into());
+    assert!(draft.request().get("undo").is_none());
 }

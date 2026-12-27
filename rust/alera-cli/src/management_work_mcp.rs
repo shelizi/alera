@@ -4,6 +4,7 @@ use alera_core::runtime::BotRequirementState;
 use serde_json::{json, Map, Value};
 
 pub(crate) const CHANGES: &str = "alera.get_assignment_changes";
+pub(crate) const CLOSE: &str = "alera.close_agent";
 pub(crate) const HEALTH: &str = "alera.get_health";
 const MAX_REORDERED: usize = 50;
 
@@ -29,16 +30,22 @@ pub(crate) enum WorkRequest {
     Changes {
         assignment_id: String,
     },
+    CloseAgent {
+        workspace_id: String,
+        tab_id: String,
+        handle: String,
+    },
     Health,
 }
 
 /// These read files, so they are answered away from the server actor.
 pub(crate) fn is_lookup(name: &str) -> bool {
-    matches!(name, CHANGES | HEALTH)
+    matches!(name, CHANGES | CLOSE | HEALTH)
 }
 
 pub(crate) fn catalog() -> Vec<Value> {
     let id = || json!({"type":"string","format":"uuid"});
+    let name = || json!({"type":"string","minLength":1,"maxLength":256});
     let tool = |name: &str, description: &str, props: Value, required: &[&str], read_only: bool| {
         json!({"name":name,"description":description,
             "inputSchema":{"type":"object","properties":props,"required":required,"additionalProperties":false},
@@ -57,6 +64,8 @@ pub(crate) fn catalog() -> Vec<Value> {
             &["assignmentId","requirementId","state"],false),
         tool(CHANGES,"Show what happened in the worktree since an assignment of this Bot began: commits, changed files, what is not committed, and what is not pushed as far as this computer knows. The user or other Agents may have made some of it, and uncommitted changes can be older. Test results are only what the worker reported. Alera does not know what was deployed.",
             json!({"assignmentId":id()}),&["assignmentId"],true),
+        tool(CLOSE,"Close an Agent the user asked to close: its program ends and its tab goes away, while its files and its conversation stay. Use the exact values from alera.list_agents or alera.list_assignments, and only for an Agent the user named; never decide yourself which one to close, and ask when it is not clear which one is meant. When the Agent still works or its worktree has uncommitted changes, Alera asks the user in the group chat and closes it only after they agreed. Works only in a chat of the group chat. To only interrupt an Agent use alera.propose_terminal_input instead.",
+            json!({"workspaceId":name(),"tabId":name(),"handle":name()}),&["workspaceId","tabId","handle"],false),
         tool(HEALTH,"Show how Alera itself is: versions, uptime, relay, connected apps and phones, Terminals and Agents, and recent warnings and errors of the Host without private data.",
             json!({}),&[],true),
     ]
@@ -69,6 +78,7 @@ pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
         "alera.reorder_sent_messages" => &["assignmentId", "messageIds"],
         "alera.set_requirement_state" => &["assignmentId", "requirementId", "state", "note"],
         CHANGES => &["assignmentId"],
+        CLOSE => &["workspaceId", "tabId", "handle"],
         HEALTH => &[],
         _ => return None,
     })
@@ -135,6 +145,24 @@ impl WorkRequest {
                     })
                     .transpose()?,
             },
+            CLOSE => {
+                let exact = |key: &str| {
+                    args.get(key)
+                        .and_then(Value::as_str)
+                        .filter(|value| {
+                            !value.trim().is_empty()
+                                && value.len() <= 256
+                                && !value.chars().any(char::is_control)
+                        })
+                        .map(str::to_owned)
+                        .ok_or("Required exact management identifier is missing")
+                };
+                Self::CloseAgent {
+                    workspace_id: exact("workspaceId")?,
+                    tab_id: exact("tabId")?,
+                    handle: exact("handle")?,
+                }
+            }
             CHANGES => Self::Changes {
                 assignment_id: assignment_id()?,
             },

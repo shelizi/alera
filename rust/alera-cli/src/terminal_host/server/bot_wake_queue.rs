@@ -13,7 +13,6 @@ use chrono::{DateTime, Duration, Local, Utc};
 use serde_json::json;
 use std::collections::HashMap;
 
-const MAX_WAKES_A_DAY: i64 = 30;
 /// Workers often finish together, and each message costs a turn.
 const COLLECT_FOR: Duration = Duration::seconds(10);
 /// Lets an app send the messages its user had queued first.
@@ -21,7 +20,6 @@ const SETTLE_FOR: Duration = Duration::seconds(2);
 const SAY_BLOCKED_AFTER: Duration = Duration::minutes(30);
 const RETRY_AFTER: Duration = Duration::minutes(5);
 const WATCH_EVERY: Duration = Duration::seconds(1);
-pub(super) const MAX_WAKES: i64 = MAX_WAKES_A_DAY;
 const LIMIT_REASON: &str = "This Bot reached its limit of automatic turns for today.";
 
 struct Opening {
@@ -93,6 +91,7 @@ impl ServerActor {
         if self.disposed || !self.bot_wakes.enabled {
             return;
         }
+        let warm = self.keep_warm(now).await;
         let silent = self.notice_stalled_workers(now).await;
         let next = match self.send_bot_wakes(now).await {
             Ok(next) => next,
@@ -101,7 +100,7 @@ impl ServerActor {
                 Some(now + Duration::minutes(1))
             }
         };
-        let next = next.into_iter().chain(silent).min();
+        let next = next.into_iter().chain(silent).chain(warm).min();
         let working = self.runtime_store.has_bot_work_under_way().await;
         self.bot_wakes.keeps_host = self.bot_wakes.sendable || working.unwrap_or(false);
         self.schedule_shutdown_if_idle();
@@ -130,6 +129,7 @@ impl ServerActor {
             .bots()
             .await
             .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let limit = self.runtime_store.bot_wakes_a_day().await?;
         let mut next = None;
         let mut wanted = Vec::new();
         self.bot_wakes.sendable = false;
@@ -154,8 +154,11 @@ impl ServerActor {
                 .runtime_store
                 .bot_wake_batches_since(&bot.id, today(now))
                 .await?;
-            if used >= MAX_WAKES_A_DAY {
+            if used >= limit {
                 self.block(&wakes, LIMIT_REASON).await?;
+                self.tell_wake_limit(&bot, now).await;
+                // They go out tomorrow, also when no app is open.
+                self.bot_wakes.sendable = true;
                 sooner(&mut next, now + Duration::minutes(15));
                 continue;
             }
@@ -318,6 +321,9 @@ impl ServerActor {
                     self.runtime_store
                         .finish_bot_wakes(&batch, sent.is_ok())
                         .await?;
+                    if sent.is_ok() {
+                        self.tell_wake_limit(bot, now).await;
+                    }
                     if let Err(error) = sent {
                         opening.delivery.problem = Some(error.to_string());
                     } else if used == updates.len() {
