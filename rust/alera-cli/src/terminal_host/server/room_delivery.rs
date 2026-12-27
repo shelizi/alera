@@ -5,6 +5,7 @@ use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
 use super::management_bot_requests::can_continue;
 use super::room_attachments::{for_a_bot, with_files};
 use super::room_commands::Meaning;
+use super::keep_warm_asking::CHECK;
 use super::room_undo::RECALL;
 use super::room_prompt::{compose, TurnReader, ABOUT};
 use super::room_worker_start::AFTER_INTERRUPT;
@@ -52,6 +53,7 @@ pub(super) struct RoomCourier {
     pub(super) reopened: HashMap<String, Option<tokio::time::Instant>>,
     /// Agents that did not name their commands yet, and since when.
     pub(super) unnamed: HashMap<String, tokio::time::Instant>,
+    pub(super) warm: super::keep_warm::KeepWarm,
     pub(super) lead: super::room_lead_presence::LeadPresence,
     pub(super) live: super::room_live_replies::LiveReplies,
     pub(super) begun: super::attachment_content::Begun,
@@ -678,6 +680,9 @@ impl ServerActor {
     /// The Terminal took the message, or refused it before it was typed.
     pub(super) async fn finish_room_worker_message(&mut self, id: &str, error: Option<String>) {
         let result: Result<()> = async {
+            if let Some(session) = id.strip_prefix(CHECK) {
+                return self.finish_worker_check(session, error.as_deref()).await;
+            }
             if let Some(id) = id.strip_prefix(RECALL) {
                 return self.finish_worker_recall(id, error.as_deref()).await;
             }

@@ -53,6 +53,7 @@ mod room_reading_store_tests;
 mod room_search_store;
 #[cfg(test)]
 mod room_search_store_tests;
+mod keep_warm_store;
 mod room_store;
 mod room_undo_store;
 #[cfg(test)]
@@ -138,6 +139,7 @@ pub use bot_assignment_store::{
     MAX_BOT_FAILURES_IN_A_ROW,
 };
 pub use agent_activity_store::{AgentActivity, AgentActivityMark, FinishedAgentTurn};
+pub use keep_warm_store::{default_warm_minutes, AgentWarmth, KeepWarmSettings, WarmthInForce};
 pub use bot_wake_limit_store::{BotWakeNotice, BOT_WAKES_A_DAY};
 pub use bot_wake_store::{BotWake, BotWakeCause, BotWakeState};
 pub use room_undo_store::{RoomRecall, ROOM_UNDO_SECONDS};

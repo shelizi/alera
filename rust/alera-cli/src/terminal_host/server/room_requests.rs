@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 pub(super) const MAX_PAGE: i64 = 60;
 /// What an app may offer. An older Host sends none of it.
-const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay"];
+const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "keepWarm"];
 /// Decided at the computer only, so a phone is not told about it.
 pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
@@ -48,6 +48,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.stopRoomAnswer"
             | "managementAgent.setRoomUndo"
             | "managementAgent.setBotWakesADay"
+            | "managementAgent.setRoomKeepWarm"
             | "managementAgent.recallRoomMessage"
     )
 }
@@ -186,6 +187,8 @@ impl ServerActor {
                 room["start"] = self.room_start_choices(None).await?;
                 room["lead"] = self.room_lead().await?;
                 room["pins"] = json!(self.room_pins().await?);
+                room["keepWarm"] = self.show_keep_warm().await?;
+                self.look_at_caches(None);
                 room["wakesADay"] = json!(store.bot_wakes_a_day().await.map_err(stored)?);
                 room["showsRelations"] = json!(true);
                 room["features"] = json!(FEATURES);
@@ -302,11 +305,13 @@ impl ServerActor {
             "managementAgent.closeRoomWorker" => self.close_confirmed(parse(payload)?).await,
             "managementAgent.reopenRoomWorker" => self.reopen_worker(parse(payload)?).await,
             "managementAgent.roomBoard" => {
+                self.look_at_caches(None);
                 let request: Board = parse(payload)?;
                 self.room_board(request.project_id.as_deref().and_then(named))
                     .await
             }
             "managementAgent.roomCommands" => self.room_commands(payload).await,
+            "managementAgent.setRoomKeepWarm" => self.set_keep_warm(payload).await,
             "managementAgent.setBotWakesADay" => self.set_bot_wakes_a_day(payload).await,
             "managementAgent.setRoomUndo" => self.set_room_undo(payload).await,
             "managementAgent.recallRoomMessage" => {

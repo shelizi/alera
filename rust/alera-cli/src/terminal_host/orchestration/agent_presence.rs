@@ -258,6 +258,11 @@ impl AgentPresenceRegistry {
         })
     }
 
+    /// The instruction was not one the user or a phone sent.
+    pub(crate) fn forget_mobile_steer(&mut self, handle: &str) {
+        self.mobile_steer_receipts.remove(handle);
+    }
+
     /// Another instruction is being typed right now.
     pub(crate) fn management_input_pending(&self, handle: &str) -> bool {
         self.management_input_permits
