@@ -222,9 +222,10 @@ if ((Get-Item -LiteralPath $current.ExecutablePath).FullName -ne (Get-Item -Lite
 if ($lost) { throw "$($lost.Count) of $($terminals.Count) terminals were lost: $($lost.SessionId -join ', ')" }
 # A surviving terminal is of use only once the new Host serves it again.
 $waiting = $terminals
+$control = if ($current.CommandLine -match '--control-file\s+(?:"([^"]+)"|(\S+))') { "$($Matches[1])$($Matches[2])" }
 for ($attempt = 0; $waiting -and $attempt -lt 5; $attempt++) {
     if ($attempt) { Start-Sleep -Seconds 2 }
-    $connected = @(& $python (Join-Path $PSScriptRoot 'list_reconnected_terminals.py') $RuntimeDir)
+    $connected = @(& $python (Join-Path $PSScriptRoot 'list_reconnected_terminals.py') $control)
     $waiting = @($terminals | Where-Object SessionId -NotIn $connected)
 }
 if ($waiting) {

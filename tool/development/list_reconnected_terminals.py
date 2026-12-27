@@ -1,6 +1,9 @@
-"""Prints the session id of every running terminal the Host of a runtime folder knows.
+"""Prints the session id of every running terminal a Host knows.
 
-Usage: python tool/development/list_reconnected_terminals.py RUNTIME_DIR
+Usage: python tool/development/list_reconnected_terminals.py CONTROL_FILE
+
+CONTROL_FILE is the --control-file of the running Host: its name depends on what
+started the Host.
 
 Read-only. A terminal that is running but not printed has not been reconnected.
 """
@@ -11,7 +14,7 @@ import sys
 
 
 def main():
-    control = json.loads((Path(sys.argv[1]) / "runtime-host.json").read_text(encoding="utf-8"))
+    control = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     with socket.create_connection(("127.0.0.1", control["port"]), timeout=10) as connection:
         stream = connection.makefile("rwb")
 
