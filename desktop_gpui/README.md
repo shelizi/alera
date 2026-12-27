@@ -51,7 +51,7 @@ selected in GPUI. MCP settings read/write still requires independent Native
 settings persistence and remains unsupported rather than reporting false
 success.
 
-**Current MVP direction:** [GPUI three-pane workbench](../docs/gpui-three-pane-mvp-20261107.md) — **Projects on the left, Terminal (default) / basic Editor in the center, Explorer + read-only Git on the right.** Terminal input now goes through the existing Host CLI; this is not a new PTY owner or full TUI attach. The older architecture/history sections below describe earlier phases.
+**Current MVP direction:** [GPUI three-pane workbench](../docs/gpui-three-pane-mvp-20261107.md) - **Projects on the left, Terminal (default) / basic Editor in the center, Explorer + Git on the right.** Terminal input now goes through the existing Host CLI; this is not a new PTY owner or full TUI attach. The older architecture/history sections below describe earlier phases.
 
 **Explorer and Git (2026-12-24):** the Explorer, the Git changes list and the Git Graph follow Classic, including Git write actions. See the last section of the [Source Control and Git Graph parity notes](../docs/gpui-source-control-git-graph-parity-20261109.md) for the current rules and the remaining differences.
 
@@ -102,6 +102,8 @@ The expanded left sidebar shows **Bots** above **Projects**. Bots own their conv
 Open the detail view in the Management dock from the Management Agent header or **Projects → View Options**. The name, purpose, picture, Agent, order and worktree bookmarks are edited there.
 
 Bots and their schedules are kept by the Host and shared with Classic and paired phones. Bots saved by earlier GPUI versions are imported once.
+
+**Group Chat** and **Global Agents** in the icon bar at the far left open the same group chat and agent list as in Classic, including the lead settings, workers, questions with choices, and the read state shared through the Host.
 
 ## Sidebar agent icons
 
@@ -438,11 +440,9 @@ on the GPUI thread, which requires profiling before full-scale adoption.
 - Read-only preview and terminal surfaces never write files; only explicit
   native editor **Save** may update its selected workspace text file.
 
-**Not implemented yet:** full code editor and tested IME interaction, file watches, full
-interactive terminal/PTY rendering and input, persistent terminal tabs,
-complete multi-workspace workflow, Git
-Graph/diff/merge, Agent profiles, desktop tray, settings, debugging, plugins,
-MCP and parity with Alera desktop. Preview navigation and local editor
+Items above that call the editor, terminal or Git read-only describe earlier phases. Native now has an interactive terminal, split panes, Git changes with write actions, the Git Graph, merge conflict resolution, GitHub pull requests, Agent Profiles, settings, Quick Open, the command palette, and MCP control of its window.
+
+**Still open:** debugging, plugins, a language-server status chip, a desktop tray outside Windows, hands-on acceptance of the macOS and Linux windows, and full parity with Classic. The [feature tracker](../docs/gpui-feature-completeness-tracker-20261112.md) lists what was checked by hand. Preview navigation and local editor
 recovery are independent of Terminal/Host state. Future features should use existing Alera Rust
 sidecar/runtime contracts, not be reimplemented directly in GPUI views.
 
