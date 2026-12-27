@@ -123,7 +123,7 @@ class Bot:
             if done(live):
                 return live
             time.sleep(0.05)
-        raise TimeoutError(live)
+        raise TimeoutError({key: live[key] for key in ("phase", "permissions", "actions", "error")})
 
     def prompt(self, text):
         self.ask("prompt", generation=self.live()["generation"], text=text)
@@ -136,7 +136,11 @@ class Bot:
 
     def history(self):
         self.until(lambda live: live["historySavedThroughCursor"] == live["latestCursor"])
-        items = self.ask("sessionHistory", managementSessionId=self.id, limit=128)["items"]
+        items, page = [], {"hasMore": True, "nextSequence": 0}
+        while page["hasMore"]:
+            page = self.ask("sessionHistory", managementSessionId=self.id, limit=128,
+                            afterSequence=page["nextSequence"])
+            items += page["items"]
         cursors = [item["cursor"] for item in items]
         assert cursors == sorted(set(cursors)), cursors
         return [item["event"] for item in items]
@@ -207,6 +211,23 @@ def check(bot, replace):
     assert sum(e["kind"] == "promptFinished" for e in bot.history()) == 4
 
 
+def refuse_later(bot, replace):
+    time.sleep(60)
+    replace()
+    time.sleep(60)
+    live = bot.live()
+    assert live["phase"] == "running" and len(live["permissions"]) == 1, live
+    question = live["permissions"][0]
+    refuse = next(o["optionId"] for o in question["params"]["options"] if o["kind"].startswith("reject"))
+    bot.ask("permission", generation=live["generation"], turnId=live["turnId"],
+            permissionKey=question["key"], optionId=refuse)
+    live = bot.until(lambda live: live["phase"] == "ready" or live["permissions"], 90)
+    if live["phase"] != "ready":
+        bot.ask("cancel", generation=live["generation"], turnId=live["turnId"])
+        bot.until(lambda live: live["phase"] == "ready", 60)
+    assert not list(bot.runtime.rglob("hello.txt")), "a refused command ran"
+
+
 def check_live(bot, replace):
     print("in the middle of an answer")
     bot.prompt("Write the numbers from 1 to 150, separated by spaces, and nothing else. Use no tools.")
@@ -217,22 +238,18 @@ def check_live(bot, replace):
     assert bot.said().split() == [str(n) for n in range(1, 151)], bot.said()
 
     print("a question that stays open for two minutes")
-    bot.prompt("Create the file hello.txt with the word hi in the current folder. Do nothing else.")
-    bot.until(lambda live: live["permissions"], 90)
-    time.sleep(60)
-    replace()
-    time.sleep(60)
-    live = bot.live()
-    assert live["phase"] == "running" and len(live["permissions"]) == 1, live
-    review = live["permissions"][0]
-    refuse = next(o["optionId"] for o in review["params"]["options"] if o["kind"].startswith("reject"))
-    bot.ask("permission", generation=live["generation"], turnId=live["turnId"],
-            permissionKey=review["key"], optionId=refuse)
-    live = bot.until(lambda live: live["phase"] in ("ready",) or live["permissions"], 90)
-    if live["phase"] != "ready":
-        bot.ask("cancel", generation=live["generation"], turnId=live["turnId"])
-        bot.until(lambda live: live["phase"] == "ready", 60)
-    assert not list(bot.runtime.rglob("hello.txt")), "a refused file was written"
+    models = next(o for o in bot.live()["configOptions"] if o["id"] == "model")["options"]
+    older = next((m["value"] for m in models if m["value"].startswith("claude-haiku-4")), None)
+    if older:
+        # It cannot review its own commands, so it asks the person.
+        bot.ask("setConfigOption", generation=bot.live()["generation"], configId="model", value=older)
+        bot.until(lambda live: not live["configChangePending"], 30)
+    bot.prompt("Run exactly this shell command once and nothing else: node -e \"require('fs').writeFileSync('hello.txt','hi')\"")
+    live = bot.until(lambda live: live["permissions"] or live["phase"] == "ready", 90)
+    if live["permissions"]:
+        refuse_later(bot, replace)
+    else:
+        print("  the program did not ask, it reviewed the command by itself")
 
     print("the tools of Alera after the Host was replaced")
     bot.prompt("Call the Alera tool that lists projects once. Then answer only with TOOL-OK if it answered, else TOOL-FAILED.")
@@ -240,7 +257,7 @@ def check_live(bot, replace):
     while (live := bot.live())["phase"] != "ready" and time.monotonic() < deadline:
         for question in live["permissions"]:
             allow = next(o["optionId"] for o in question["params"]["options"] if o["kind"] == "allow_once")
-            title = json.dumps(question["params"]["toolCall"])
+            title = json.dumps(question["review"])
             assert "list_projects" in title, title
             bot.ask("permission", generation=live["generation"], turnId=live["turnId"],
                     permissionKey=question["key"], optionId=allow)
