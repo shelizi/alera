@@ -687,6 +687,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
         actions: actions,
         told: open ? _rooms.worker(message.target?.id) : null,
         marked: message.id == _marked,
+        touch: widget.touch,
       ),
     );
   }

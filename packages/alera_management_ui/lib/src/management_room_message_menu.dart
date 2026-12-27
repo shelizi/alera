@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'management_localizations.dart';
+import 'management_selection.dart';
 import 'management_swipe_to_reply.dart';
 import 'management_transcript_line.dart';
 
@@ -31,16 +32,16 @@ class ManagementRoomMessageMenu extends StatelessWidget {
   /// the text itself would show.
   String _marked(BuildContext context) {
     final field = FocusManager.instance.primaryFocus?.context;
-    final value = field
-        ?.findAncestorStateOfType<EditableTextState>()
-        ?.textEditingValue;
-    if (value == null || !value.selection.isValid) return '';
+    final marked = field
+        ?.findAncestorStateOfType<ManagementSelectionState>()
+        ?.marked;
+    if (marked == null) return '';
     var inside = false;
     field!.visitAncestorElements((element) {
       inside = identical(element, context);
       return !inside;
     });
-    return inside ? value.selection.textInside(value.text) : '';
+    return inside ? marked : '';
   }
 
   static void copy(String text) =>

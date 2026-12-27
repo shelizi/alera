@@ -7,13 +7,21 @@ import 'package:markdown/markdown.dart' as md;
 import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_code_highlight.dart';
+import 'management_selection.dart';
 import 'management_transcript_line.dart';
 
 /// Renders Agent-provided Markdown as local text and widgets only.
 /// No HTML execution, remote images, URL navigation or automatic commands.
 class ManagementMarkdown extends StatefulWidget {
-  const ManagementMarkdown({super.key, required this.source});
+  const ManagementMarkdown({
+    super.key,
+    required this.source,
+    this.mouseOnly = false,
+  });
   final String source;
+
+  /// See [ManagementSelection.mouseOnly].
+  final bool mouseOnly;
 
   @override
   State<ManagementMarkdown> createState() => _ManagementMarkdownState();
@@ -102,7 +110,7 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
 
   Widget _paragraph(md.Node node, {TextStyle? style}) {
     final base = style ?? managementBody(context);
-    return SelectableText.rich(_inline(node, base, 0));
+    return Text.rich(_inline(node, base, 0));
   }
 
   Widget _code(md.Element node) {
@@ -144,12 +152,15 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
             child: Row(
               children: [
                 Expanded(
-                  child: Text(
-                    language.isEmpty
-                        ? managementText(context, 'Code')
-                        : language,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelSmall,
+                  // Not a part of the message.
+                  child: SelectionContainer.disabled(
+                    child: Text(
+                      language.isEmpty
+                          ? managementText(context, 'Code')
+                          : language,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
                   ),
                 ),
                 IconButton(
@@ -173,8 +184,8 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
             child: syntax == null
-                ? SelectableText(raw, style: base)
-                : SelectableText.rich(syntax, style: base),
+                ? Text(raw, style: base)
+                : Text.rich(syntax, style: base),
           ),
         ],
       ),
@@ -206,39 +217,42 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
       scrollDirection: Axis.horizontal,
       child: SizedBox(
         width: columns * 160.0,
-        child: Table(
-          defaultColumnWidth: const FixedColumnWidth(160),
-          border: TableBorder.all(color: colors.outlineVariant),
-          children: [
-            for (final row in rows)
-              TableRow(
-                children: [
-                  for (var column = 0; column < columns; column++)
-                    Padding(
-                      padding: const EdgeInsets.all(6),
-                      child: column < (row.children?.length ?? 0)
-                          ? _paragraph(
-                              row.children![column],
-                              style:
-                                  (Theme.of(context).textTheme.bodySmall ??
-                                          const TextStyle())
-                                      .copyWith(
-                                        fontWeight:
-                                            row.children![column]
-                                                    is md.Element &&
-                                                (row.children![column]
-                                                            as md.Element)
-                                                        .tag ==
-                                                    'th'
-                                            ? FontWeight.w600
-                                            : FontWeight.normal,
-                                      ),
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                ],
-              ),
-          ],
+        child: ManagementJoinedText(
+          join: ManagementTextJoin.table,
+          child: Table(
+            defaultColumnWidth: const FixedColumnWidth(160),
+            border: TableBorder.all(color: colors.outlineVariant),
+            children: [
+              for (final row in rows)
+                TableRow(
+                  children: [
+                    for (var column = 0; column < columns; column++)
+                      Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: column < (row.children?.length ?? 0)
+                            ? _paragraph(
+                                row.children![column],
+                                style:
+                                    (Theme.of(context).textTheme.bodySmall ??
+                                            const TextStyle())
+                                        .copyWith(
+                                          fontWeight:
+                                              row.children![column]
+                                                      is md.Element &&
+                                                  (row.children![column]
+                                                              as md.Element)
+                                                          .tag ==
+                                                      'th'
+                                              ? FontWeight.w600
+                                              : FontWeight.normal,
+                                        ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                  ],
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -262,30 +276,36 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
     }
     if (node.tag == 'ul' || node.tag == 'ol') {
       final start = int.tryParse(node.attributes['start'] ?? '') ?? 1;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (var i = 0; i < children.length; i++)
-            Padding(
-              padding: EdgeInsets.only(top: i == 0 ? 0 : 3),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Grows for a number that needs more room.
-                  Container(
-                    constraints: const BoxConstraints(minWidth: 20),
-                    padding: const EdgeInsets.only(right: 6),
-                    child: Text(
-                      node.tag == 'ol' ? '${start + i}.' : '•',
-                      style: managementBody(context)
-                          .copyWith(color: colors.onSurfaceVariant),
-                    ),
+      return ManagementJoinedText(
+        join: ManagementTextJoin.lines,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < children.length; i++)
+              Padding(
+                padding: EdgeInsets.only(top: i == 0 ? 0 : 3),
+                child: ManagementJoinedText(
+                  join: ManagementTextJoin.item,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Grows for a number that needs more room.
+                      Container(
+                        constraints: const BoxConstraints(minWidth: 20),
+                        padding: const EdgeInsets.only(right: 6),
+                        child: Text(
+                          node.tag == 'ol' ? '${start + i}.' : '•',
+                          style: managementBody(context)
+                              .copyWith(color: colors.onSurfaceVariant),
+                        ),
+                      ),
+                      Expanded(child: _block(children[i], depth + 1)),
+                    ],
                   ),
-                  Expanded(child: _block(children[i], depth + 1)),
-                ],
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       );
     }
     if (node.tag == 'li') {
@@ -318,7 +338,7 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
         }
       }
       flush();
-      return _blocks(grouped, depth + 1);
+      return _blocks(grouped, depth + 1, join: ManagementTextJoin.lines);
     }
     final base = managementBody(context);
     final size = switch (node.tag) {
@@ -339,15 +359,22 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
     );
   }
 
-  Widget _blocks(List<md.Node> nodes, int depth) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      for (final (index, node) in nodes.indexed)
-        Padding(
-          padding: EdgeInsets.only(top: index == 0 ? 0 : 10),
-          child: _block(node, depth),
-        ),
-    ],
+  Widget _blocks(
+    List<md.Node> nodes,
+    int depth, {
+    ManagementTextJoin join = ManagementTextJoin.paragraphs,
+  }) => ManagementJoinedText(
+    join: join,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final (index, node) in nodes.indexed)
+          Padding(
+            padding: EdgeInsets.only(top: index == 0 ? 0 : 10),
+            child: _block(node, depth),
+          ),
+      ],
+    ),
   );
 
   @override
@@ -357,11 +384,11 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
     _usedCodeSpans.clear();
     final nodes = _nodes;
     final result = nodes == null || nodes.isEmpty
-        ? SelectableText(widget.source, style: managementBody(context))
+        ? Text(widget.source, style: managementBody(context))
         : _blocks(nodes, 0);
     // Preserve unchanged fences across streaming, theme/locale changes and
     // ordinary rebuilds, while dropping old source versions.
     _codeSpans.removeWhere((key, _) => !_usedCodeSpans.contains(key));
-    return result;
+    return ManagementSelection(mouseOnly: widget.mouseOnly, child: result);
   }
 }

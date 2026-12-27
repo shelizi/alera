@@ -7,6 +7,7 @@ import 'management_localizations.dart';
 import 'management_markdown.dart';
 import 'management_room_question.dart';
 import 'management_room_working.dart';
+import 'management_selection.dart';
 import 'management_transcript_line.dart';
 
 /// What a person can do with an entry. Anything left out is hidden.
@@ -50,6 +51,7 @@ class ManagementRoomEntry extends StatelessWidget {
     this.projectName,
     this.told,
     this.marked = false,
+    this.touch = false,
   });
   final ManagementRoomMessage message;
   final ManagementRoomEntryActions actions;
@@ -63,6 +65,7 @@ class ManagementRoomEntry extends StatelessWidget {
 
   /// Whether it was just looked for.
   final bool marked;
+  final bool touch;
 
   /// Shown where several projects are mixed.
   final String? projectName;
@@ -366,18 +369,21 @@ class ManagementRoomEntry extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: colors.outlineVariant),
           ),
-          child: SelectableText.rich(
-            TextSpan(
-              children: [
-                if (message.target case final target?)
-                  TextSpan(
-                    text: '@${target.name} ',
-                    style: const TextStyle(color: ManagementColors.link),
-                  ),
-                TextSpan(text: message.text),
-              ],
+          child: ManagementSelection(
+            mouseOnly: touch,
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  if (message.target case final target?)
+                    TextSpan(
+                      text: '@${target.name} ',
+                      style: const TextStyle(color: ManagementColors.link),
+                    ),
+                  TextSpan(text: message.text),
+                ],
+              ),
+              style: managementBody(context),
             ),
-            style: managementBody(context),
           ),
         ),
       ),
@@ -386,6 +392,6 @@ class ManagementRoomEntry extends StatelessWidget {
 
   Widget _words(BuildContext context) => Padding(
     padding: const EdgeInsets.only(left: 20, top: 2),
-    child: ManagementMarkdown(source: message.text),
+    child: ManagementMarkdown(source: message.text, mouseOnly: touch),
   );
 }
