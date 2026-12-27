@@ -738,6 +738,43 @@ class ManagementRoomsController extends ChangeNotifier {
     'The worker could not be stopped. Open its Terminal to check it.',
   );
 
+  /// Answers on their way, and those the Host took but has not caught up with.
+  final _decided = <String>{};
+  String? _asking;
+
+  /// Every Agent that asks to be allowed something, and first the one that was
+  /// first before, so that none takes the place of another below the pointer.
+  List<ManagementAssignment> get approvals {
+    if (!offers('approvals')) return const [];
+    final all = [
+      for (final worker in workers)
+        if (worker.approval case final asked? when !_decided.contains(asked.id))
+          worker,
+    ];
+    final kept = all.indexWhere((worker) => worker.approval!.id == _asking);
+    if (kept > 0) all.insert(0, all.removeAt(kept));
+    _asking = all.firstOrNull?.approval?.id;
+    return all;
+  }
+
+  Future<bool> decide(ManagementAssignment item, {required bool allow}) async {
+    final asked = item.approval;
+    if (asked == null || !_decided.add(asked.id)) return false;
+    _notify();
+    final saved = await _act(
+      () => client.answerWorkerApproval(
+        assignmentId: item.id,
+        approvalId: asked.id,
+        allow: allow,
+      ),
+      'The answer was not given. The Agent may ask for something else now.',
+    );
+    if (!saved) _decided.remove(asked.id);
+    refresh();
+    _notify();
+    return saved;
+  }
+
   final _changing = <String>{};
 
   /// Whether an Agent is being closed or opened right now.

@@ -71,6 +71,17 @@ extension ManagementRoomToolRequests on ManagementAgentClient {
   Future<void> pinRoomMessage(String messageId, {required bool pinned}) =>
       request('pinRoomMessage', {'messageId': messageId, 'pinned': pinned});
 
+  /// Refused when [approvalId] is no longer what the Agent asks.
+  Future<void> answerWorkerApproval({
+    required String assignmentId,
+    required String approvalId,
+    required bool allow,
+  }) => request('answerWorkerApproval', {
+    'assignmentId': assignmentId,
+    'approvalId': approvalId,
+    'allow': allow,
+  });
+
   /// All work, the newest change first.
   Future<List<ManagementAssignment>> roomBoard({String? projectId}) async => [
     for (final item in managementItems(

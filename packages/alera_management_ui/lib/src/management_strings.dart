@@ -1850,4 +1850,17 @@ const managementStrings = <String, List<String>>{
     '无法取消置顶，请重试。',
     'ピン留めを解除できませんでした。もう一度お試しください。',
   ],
+  '{name} asks for your permission': [
+    '{name} 需要你的批准',
+    '{name} 需要你的批准',
+    '{name} が許可を求めています',
+  ],
+  '{count} are waiting': ['{count} 個在等待', '{count} 个在等待', '{count} 件が待機中'],
+  'Allow': ['允許', '允许', '許可'],
+  'Deny': ['拒絕', '拒绝', '拒否'],
+  'The answer was not given. The Agent may ask for something else now.': [
+    '沒有送出回答，Agent 現在可能在詢問別的事。',
+    '没有送出回答，Agent 现在可能在询问别的事。',
+    '回答できませんでした。Agent は別の許可を求めている可能性があります。',
+  ],
 };

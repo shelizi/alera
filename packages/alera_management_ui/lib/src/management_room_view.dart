@@ -11,6 +11,7 @@ import 'management_lead_pill.dart';
 import 'management_lead_settings.dart';
 import 'management_localizations.dart';
 import 'management_recall.dart';
+import 'management_room_approval.dart';
 import 'management_room_board.dart';
 import 'management_room_changes_card.dart';
 import 'management_room_commands.dart';
@@ -804,8 +805,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                 : null,
           ),
         Expanded(
-          child: Stack(
-            fit: StackFit.expand,
+          child: ManagementRoomArea(
+            approval: _approval(),
             children: [
               // They stay where they were read.
               Visibility(
@@ -897,6 +898,25 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           widget.composerBuilder?.call(context, this, _composer(context)) ??
               _composer(context),
       ],
+    );
+  }
+
+  /// Always in sight, whatever is shown.
+  Widget? _approval() {
+    if (!widget.canControl || !widget.canDecide) return null;
+    final asking = _rooms.approvals;
+    final item = asking.firstOrNull;
+    if (item == null) return null;
+    return ManagementRoomApprovalCard(
+      key: ValueKey('management-approval-${item.approval!.id}'),
+      item: item,
+      approval: item.approval!,
+      count: asking.length,
+      touch: widget.touch,
+      onAnswer: (allow) => unawaited(_rooms.decide(item, allow: allow)),
+      onOpen: item.tabId == null || widget.openWorker == null
+          ? null
+          : () => unawaited(_openWorker(item)),
     );
   }
 
