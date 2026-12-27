@@ -49,6 +49,7 @@ mod chat_strings;
 mod composer_queue;
 mod composer_tray;
 mod composer_view;
+mod dock_place;
 mod management_reviews;
 mod markdown_view;
 mod message_actions;
@@ -255,6 +256,7 @@ pub(super) struct NativeManagementPanel {
     /// The Bot this page belongs to, as far as the dock knows it.
     page_bot: Option<chat_header::PageBot>,
     rooms: rooms::NativeRooms,
+    dock_place: dock_place::DockPlace,
     /// The workers of that Bot, which the dock follows for every page.
     work: Option<std::sync::Arc<BotWork>>,
     /// The message that was just copied.
@@ -536,6 +538,7 @@ impl NativeManagementPanel {
             model_search,
             page_bot: None,
             rooms: Default::default(),
+            dock_place: Default::default(),
             work: None,
             copied: None,
             quick_agent_choices: None,
@@ -585,12 +588,14 @@ impl NativeManagementPanel {
             if let Some(target) = self.attention.target() {
                 self.attention.acknowledge(&target);
                 self.open_room(None, cx);
-                self.select(Some(target), cx);
+                self.select_with_policy(Some(target), false, cx);
+                self.dock_place.restore = None;
                 cx.emit(ManagementAttentionChanged);
                 if !self.open {
                     return;
                 }
             }
+            self.restore_dock_place(cx);
             self.refresh(cx);
         }
         cx.notify();
@@ -706,7 +711,13 @@ impl NativeManagementPanel {
         })
     }
     fn select(&mut self, id: Option<String>, cx: &mut Context<Self>) {
-        self.select_with_policy(id, false, cx);
+        self.select_with_policy(id.clone(), false, cx);
+        // The main work area may have taken it.
+        if self.selected == id {
+            if let Some(id) = id {
+                self.keep_dock_place(&id);
+            }
+        }
     }
 
     fn select_with_policy(&mut self, id: Option<String>, exact: bool, cx: &mut Context<Self>) {
@@ -1036,7 +1047,7 @@ impl NativeManagementPanel {
                             // The replacement is already open in a tab.
                             let next = panel.first_free_session();
                             if panel.selected != next {
-                                panel.select(next, cx);
+                                panel.select_with_policy(next, false, cx);
                             }
                             cx.notify();
                             return;
@@ -1052,6 +1063,7 @@ impl NativeManagementPanel {
                             }
                             panel.cancel_selected_outgoing(cx);
                             panel.focus_new_draft = None;
+                            panel.leave_lost_chat(cx);
                             panel.selected = poll.session_id.clone();
                             if let Some(id) = panel.selected.clone() {
                                 panel.ensure_local(&id, cx);
@@ -1968,6 +1980,8 @@ impl Workbench {
                     cx,
                 );
                 panel.bots.bridge = Some(bridge.clone());
+                let directory = bridge.management_metadata_directory().to_owned();
+                panel.dock_place = dock_place::DockPlace::load(directory);
                 panel.prime_projects_bots(cx);
                 panel
             });

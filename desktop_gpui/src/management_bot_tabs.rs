@@ -5,6 +5,8 @@ use std::{collections::HashSet, fs, io, path::Path};
 use uuid::Uuid;
 
 const FILE: &str = "management-bot-tabs-gpui-v1.json";
+/// The conversation that the small window showed last.
+const DOCK_FILE: &str = "management-dock-gpui-v1.json";
 const MAX_BYTES: u64 = 65_536;
 /// The group chat, which takes part as a tab like any other. Tabs saved when
 /// each project had its own group name the project after it.
@@ -66,7 +68,10 @@ impl BotTabs {
     }
 
     pub fn load(directory: &Path) -> io::Result<Self> {
-        let path = directory.join(FILE);
+        Self::load_from(directory.join(FILE))
+    }
+
+    fn load_from(path: std::path::PathBuf) -> io::Result<Self> {
         match fs::metadata(&path) {
             Ok(meta) if meta.len() > MAX_BYTES => return Err(io::ErrorKind::InvalidData.into()),
             Ok(_) => {}
@@ -111,6 +116,10 @@ impl BotTabs {
     }
 
     pub fn save(&self, directory: &Path) -> io::Result<()> {
+        self.save_as(directory, FILE)
+    }
+
+    fn save_as(&self, directory: &Path, file: &str) -> io::Result<()> {
         fs::create_dir_all(directory)?;
         let tabs: Vec<Value> = self
             .tabs
@@ -123,10 +132,23 @@ impl BotTabs {
             &json!({"version":1,"activeId":self.active,"tabs":tabs}),
         )?;
         temporary
-            .persist(directory.join(FILE))
+            .persist(directory.join(file))
             .map_err(|error| error.error)?;
         Ok(())
     }
+}
+
+/// The group chat, until another conversation was opened there.
+pub fn load_dock_chat(directory: &Path) -> String {
+    let saved = BotTabs::load_from(directory.join(DOCK_FILE)).ok();
+    let shown = saved.and_then(|saved| saved.active);
+    shown.unwrap_or_else(|| ROOM_TAB.to_owned())
+}
+
+pub fn save_dock_chat(directory: &Path, chat: &str) -> io::Result<()> {
+    let mut shown = BotTabs::default();
+    shown.open(chat, "");
+    shown.save_as(directory, DOCK_FILE)
 }
 
 /// A dropped path as plain text for a prompt. This is prose for an Agent, not
@@ -203,6 +225,19 @@ mod tests {
         assert_eq!(joined.active.as_deref(), Some(ROOM_TAB));
         fs::write(root.path().join(FILE), "{}").unwrap();
         assert!(BotTabs::load(root.path()).is_err());
+    }
+
+    #[test]
+    fn management_bot_dock_starts_with_the_group_chat_and_keeps_the_last_one() {
+        let root = tempfile::tempdir().unwrap();
+        assert_eq!(load_dock_chat(root.path()), ROOM_TAB);
+        save_dock_chat(root.path(), A).unwrap();
+        assert_eq!(load_dock_chat(root.path()), A);
+        assert_eq!(BotTabs::load(root.path()).unwrap(), BotTabs::default());
+        save_dock_chat(root.path(), ROOM_TAB).unwrap();
+        assert_eq!(load_dock_chat(root.path()), ROOM_TAB);
+        fs::write(root.path().join(DOCK_FILE), "{").unwrap();
+        assert_eq!(load_dock_chat(root.path()), ROOM_TAB);
     }
 
     #[test]

@@ -315,6 +315,9 @@ impl NativeManagementPanel {
             cx.observe(&draft, |_, _, cx| cx.notify()).detach();
             self.rooms.draft = Some(draft);
         }
+        if id.is_some() {
+            self.keep_dock_place(ROOM_TAB);
+        }
         self.rooms.open = id;
         self.rooms.worktree = None;
         self.rooms.error = None;

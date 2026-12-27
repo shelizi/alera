@@ -114,7 +114,7 @@ impl NativeManagementPanel {
         {
             let mode = self.mode;
             let next = self.first_free_session();
-            self.select(next, cx);
+            self.select_with_policy(next, false, cx);
             self.mode = mode;
         }
     }
