@@ -1,6 +1,7 @@
 //! Finding the message another one is about, and everything that belongs to it.
-use super::{selectable_text::selectable, transcript_view::column, *};
+use super::{markdown_view::markdown_blocks, transcript_view::column, *};
 use alera_gpui_desktop::{
+    management_markdown::parse,
     management_bot_schedules::local_time,
     management_rooms::{RoomAuthor, RoomMessage, RoomPage},
 };
@@ -198,29 +199,14 @@ impl NativeManagementPanel {
         let when = local_time(message.created_at.as_deref());
         let about = std::iter::once(author).chain(to).chain(event).chain(when);
         let id = message.id.clone();
-        let entry = div()
+        // Only the heading leads there: the text can be selected.
+        let head = div()
             .id(gpui::SharedString::from(format!("room-related-{id}")))
-            .ml(px(16. * depth.min(4) as f32))
-            .my_1()
-            .pl_2()
-            .py_1()
-            .border_l_2()
-            .border_color(rgb(BORDER_ACTIVE))
-            .rounded_md()
+            .text_xs()
+            .text_color(rgb(MUTED))
             .cursor_pointer()
-            .when(marked, |row| row.bg(rgb(ACTIVE)))
-            .hover(|style| style.bg(rgb(ELEVATED)))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child(about.collect::<Vec<_>>().join(" · ")),
-            )
-            .child(selectable(
-                format!("room-related-text-{id}"),
-                message.text.trim().to_owned(),
-                [],
-            ))
+            .hover(|style| style.text_color(rgb(TEXT)))
+            .child(about.collect::<Vec<_>>().join(" · "))
             .on_click(cx.listener(move |panel, _, _, cx| {
                 // One that is out of reach would only open this again.
                 let hidden = panel.rooms.page.message(&id).is_none() && !panel.rooms.page.has_more;
@@ -228,6 +214,22 @@ impl NativeManagementPanel {
                     panel.go_to_message(id.clone(), cx);
                 }
             }));
+        let entry = div()
+            .ml(px(16. * depth.min(4) as f32))
+            .my_1()
+            .pl_2()
+            .py_1()
+            .border_l_2()
+            .border_color(rgb(BORDER_ACTIVE))
+            .rounded_md()
+            .when(marked, |row| row.bg(rgb(ACTIVE)))
+            .child(head)
+            .child(markdown_blocks(
+                self.locale,
+                &parse(message.text.trim()),
+                &format!("room-related-text-{}", message.id),
+                cx,
+            ));
         column(entry).into_any_element()
     }
 }

@@ -349,8 +349,10 @@ impl NativeManagementPanel {
                     .gap(px(6.))
                     .child(icon(glyph, 14., tint).flex_shrink_0())
                     .child({
+                        // Who speaks stays readable where the time has no room.
                         let name = div()
-                            .min_w_0()
+                            .flex_shrink_0()
+                            .max_w(gpui::relative(0.6))
                             .truncate()
                             .font_weight(gpui::FontWeight::MEDIUM)
                             .child(message.author_name.clone());
@@ -368,7 +370,7 @@ impl NativeManagementPanel {
                     }))
                     .children(project)
                     .child(div().flex_1())
-                    .child(muted().flex_shrink_0().child(when.clone())),
+                    .child(muted().truncate().child(when.clone())),
             );
         }
         let quote = message.quote.clone().or_else(|| {
