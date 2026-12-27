@@ -1,8 +1,8 @@
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
-import 'management_assignment_card.dart';
 import 'management_localizations.dart';
+import 'management_room_message_line.dart';
 import 'management_rooms_controller.dart';
 
 /// Shows what led to a message and what came of it. Returns the message that
@@ -74,7 +74,12 @@ class _RelationsState extends State<_Relations> {
               padding: EdgeInsets.only(
                 left: 16.0 * depths[story[index].id]!.clamp(0, 4),
               ),
-              child: _entry(context, story[index]),
+              child: ManagementRoomMessageLine(
+                key: ValueKey('management-related-${story[index].id}'),
+                message: story[index],
+                marked: story[index].id == widget.messageId,
+                onTap: () => Navigator.of(context).pop(story[index].id),
+              ),
             ),
           );
         },
@@ -87,59 +92,4 @@ class _RelationsState extends State<_Relations> {
       ),
     ],
   );
-
-  Widget _entry(BuildContext context, ManagementRoomMessage message) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final muted = theme.textTheme.bodySmall?.copyWith(
-      color: colors.onSurfaceVariant,
-    );
-    final local = MaterialLocalizations.of(context);
-    final time = message.createdAt?.toLocal();
-    final event = message.event;
-    return Material(
-      color: message.id == widget.messageId
-          ? colors.secondaryContainer
-          : Colors.transparent,
-      borderRadius: BorderRadius.circular(8),
-      child: InkWell(
-        key: ValueKey('management-related-${message.id}'),
-        borderRadius: BorderRadius.circular(8),
-        onTap: () => Navigator.of(context).pop(message.id),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
-          decoration: BoxDecoration(
-            border: Border(left: BorderSide(color: colors.outline, width: 2)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                [
-                  message.author == ManagementRoomAuthor.user
-                      ? managementText(context, 'You')
-                      : message.authorName,
-                  if (message.target case final target?)
-                    managementText(context, 'To: {name}', {
-                      'name': target.name,
-                    }),
-                  if (event != null)
-                    managementText(context, managementAssignmentLook(event).$1),
-                  if (time != null)
-                    '${local.formatShortMonthDay(time)} ${local.formatTimeOfDay(TimeOfDay.fromDateTime(time), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context))}',
-                ].join(' · '),
-                style: muted,
-              ),
-              Text(
-                message.text.trim(),
-                maxLines: 6,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }

@@ -22,6 +22,15 @@ void main() {
     expect(refuses('control', mobileManagementReviews), isTrue);
     expect(allows('review', mobileManagementReviews), isTrue);
     expect(mobileManagementAllows(_access('review'), 'unknown'), isFalse);
+    // Agents are closed, reopened and allowed something at the computer.
+    expect(
+      refuses('review', {
+        'closeRoomWorker',
+        'reopenRoomWorker',
+        'answerWorkerApproval',
+      }),
+      isTrue,
+    );
     expect(mobileManagementAllows(null, mobileManagementReads.first), isFalse);
   });
 

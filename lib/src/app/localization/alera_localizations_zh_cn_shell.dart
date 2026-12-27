@@ -79,6 +79,7 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'just now': '刚刚',
   'Group Chat': '群组聊天室',
   'Drop to insert the path': '松开以插入路径',
+  'Drop to attach': '松开以附加文件',
   'New Chat': '新对话',
   'Rename Chat': '重命名对话',
   'Remove Chat': '移除对话',
@@ -430,6 +431,7 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'Search and open a file in the active workspace.': '搜索并打开当前工作区中的文件。',
   'Search and run an Alera command.': '搜索并执行 Alera 命令。',
   'Open the add-project dialog.': '打开添加项目对话框。',
+  'Open or close the management agent.': '打开或关闭管理代理。',
   'Collapse or expand the project sidebar.': '折叠或展开项目侧边栏。',
   'Create a linked workspace for the active Git project.':
       '为当前的 Git 项目创建关联工作区。',
@@ -466,6 +468,7 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'Panes': '窗格',
   'Open Automations': '打开自动化',
   'Open Workspace in External Editor': '在外部编辑器中打开工作区',
+  'Toggle Management Agent': '打开或关闭管理代理',
   'Toggle Sidebar': '切换侧边栏',
   'Go Back': '返回',
   'Go Forward': '前进',

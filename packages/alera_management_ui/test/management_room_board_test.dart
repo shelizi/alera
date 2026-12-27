@@ -1,0 +1,251 @@
+import 'package:alera_management/alera_management.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'management_rooms_test.dart' hide main;
+
+/// One worker in every state, of which the first asks and the second works.
+class Board extends Rooms {
+  Board({
+    List<String> features = const ['board', 'close', 'reopen'],
+    this.closes = const {'closed': true},
+  }) {
+    extra = {'features': features};
+    host.answers['roomBoard'] = (request) {
+      boards.add(request);
+      if (refuse) throw StateError('gone');
+      return {
+        'assignments': [
+          for (final item in work)
+            if (request['projectId'] == null ||
+                request['projectId'] == item['projectId'])
+              item,
+        ],
+      };
+    };
+    host.answers['closeRoomWorker'] = (request) {
+      closed.add(request);
+      if (refuse) throw StateError('gone');
+      final answer = request['confirmed'] == true ? {'closed': true} : closes;
+      if (answer['closed'] == true) {
+        gone.add(request['assignmentId'] as String);
+        changes.add(null);
+      }
+      return answer;
+    };
+    host.answers['reopenRoomWorker'] = (request) {
+      reopened.add(request);
+      gone.remove(request['assignmentId']);
+      changes.add(null);
+      return {'assignment': work.first};
+    };
+  }
+  final boards = <ManagementJson>[];
+  final closed = <ManagementJson>[];
+  final reopened = <ManagementJson>[];
+  final gone = <String>{};
+  ManagementJson closes;
+
+  @override
+  List<ManagementJson> get work => [
+    for (final (id, state, activity, project) in [
+      ('asks', 'needsInput', 'waiting', 'app'),
+      ('works', 'running', 'working', 'app'),
+      ('starts', 'preparing', null, 'site'),
+      ('told', 'reported', 'done', 'app'),
+      ('fine', 'accepted', null, 'app'),
+      ('broken', 'failed', null, 'site'),
+    ])
+      {
+        'id': id,
+        'title': 'Task $id',
+        'state': gone.contains(id) ? 'stopped' : state,
+        'projectId': project,
+        'workspaceId': project,
+        'workspaceName': 'main',
+        'profileName': 'Agent $id',
+        'tabId': gone.contains(id) ? null : 'tab-$id',
+        'canBeTold': false,
+        'canClose': !gone.contains(id) && id != 'fine' && id != 'broken',
+        'canReopen': gone.contains(id),
+        'reportedAt': id == 'told' ? '2026-12-25T10:00:00Z' : null,
+        'report': id == 'told' ? 'All tests pass' : null,
+        'activity': activity == null
+            ? null
+            : {'state': activity, 'since': '2026-12-25T10:00:00Z'},
+      },
+  ];
+}
+
+final _line = find.byKey(const Key('management-room-working'));
+final _list = find.byKey(const Key('management-room-working-list'));
+final _open = find.byKey(const Key('management-room-board'));
+
+Finder card(String id) => find.byKey(ValueKey('management-room-card-$id'));
+Finder _in(Finder place, String label) =>
+    find.descendant(of: place, matching: find.text(label));
+
+/// A spinner never settles.
+Future<void> animate(WidgetTester tester) async {
+  await settle(tester);
+  await tester.pump(const Duration(milliseconds: 400));
+  await settle(tester);
+}
+
+Future<void> _enter(
+  WidgetTester tester,
+  Board rooms, {
+  double width = 1100,
+  bool phone = false,
+}) async {
+  tester.view.physicalSize = const Size(1200, 800);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(rooms.panel(phone: phone));
+  await settle(tester);
+  await tester.tap(find.byKey(entrance));
+  await settle(tester);
+  await tester.pumpWidget(rooms.panel(width: width, phone: phone));
+  await settle(tester);
+}
+
+void main() {
+  testWidgets('the working list closes an Agent, and asks when it works', (
+    tester,
+  ) async {
+    final rooms = Board(
+      closes: {'closed': false, 'working': true, 'changes': 2},
+    );
+    await _enter(tester, rooms);
+    expect(find.textContaining('1 Waiting for Your Answer'), findsOneWidget);
+    await tester.tap(_line);
+    await settle(tester);
+    // Who waits comes first.
+    expect(
+      tester.getTopLeft(_in(_list, 'Agent asks · Task asks')).dy,
+      lessThan(tester.getTopLeft(_in(_list, 'Agent works · Task works')).dy),
+    );
+    await tester.tap(_in(_list, 'Close').last);
+    await animate(tester);
+    expect(find.text('Close Agent works?'), findsOneWidget);
+    expect(find.textContaining('still working'), findsOneWidget);
+    expect(find.textContaining('uncommitted changes'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await animate(tester);
+    expect(rooms.closed, [
+      {'assignmentId': 'works', 'confirmed': false},
+    ]);
+    await tester.tap(_in(_list, 'Close').last);
+    await animate(tester);
+    await tester.tap(find.byKey(const Key('management-room-close-confirm')));
+    await animate(tester);
+    expect(rooms.closed.last, {'assignmentId': 'works', 'confirmed': true});
+    await close(tester);
+  });
+
+  testWidgets('the board sorts all work and follows changes', (tester) async {
+    final rooms = Board()..report('Build fixed');
+    await _enter(tester, rooms);
+    await tester.tap(_open);
+    await settle(tester);
+    expect(
+      find.byKey(const Key('management-room-board-columns')),
+      findsOneWidget,
+    );
+    expect(find.text('Build fixed'), findsNothing);
+    final columns = [
+      for (final id in ['starts', 'works', 'told', 'fine'])
+        tester.getTopLeft(card(id)).dx,
+    ];
+    expect(columns, [...columns]..sort());
+    expect(columns.toSet(), hasLength(4));
+    expect(tester.getTopLeft(card('asks')).dx, columns[1]);
+    expect(tester.getTopLeft(card('broken')).dx, columns[3]);
+    expect(_in(card('told'), 'All tests pass'), findsOneWidget);
+    expect(_in(card('fine'), 'Close'), findsNothing);
+
+    // Nothing to confirm, so it closes at once and can come back.
+    await tester.tap(_in(card('told'), 'Close'));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect(tester.getTopLeft(card('told')).dx, columns[3]);
+    expect(_in(card('told'), 'Open'), findsNothing);
+    await tester.tap(_in(card('told'), 'Reopen'));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect(rooms.reopened, [
+      {'assignmentId': 'told'},
+    ]);
+    expect(tester.getTopLeft(card('told')).dx, columns[2]);
+
+    // The filter of the chat holds here too.
+    await tester.tap(find.byKey(const Key('management-room-project')));
+    await animate(tester);
+    await tester.tap(find.text('SITE').last);
+    await animate(tester);
+    expect(rooms.boards.last, {'projectId': 'site'});
+    expect(card('starts'), findsOneWidget);
+    expect(card('works'), findsNothing);
+    await tester.tap(find.byKey(const Key('management-room-panel-close')));
+    await settle(tester);
+    expect(card('starts'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a narrow board has sections, and a failure is said', (
+    tester,
+  ) async {
+    final rooms = Board();
+    await _enter(tester, rooms, width: 320);
+    await tester.tap(find.byKey(const Key('management-room-panel-board')));
+    await settle(tester);
+    expect(
+      find.byKey(const Key('management-room-board-sections')),
+      findsOneWidget,
+    );
+    expect(find.text('Queued'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      card('broken'),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('management-room-board-sections')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    rooms.refuse = true;
+    await tester.drag(
+      find.byKey(const Key('management-room-board-sections')),
+      const Offset(0, 2000),
+    );
+    await settle(tester);
+    await tester.tap(_in(card('starts'), 'Close'));
+    await settle(tester);
+    expect(find.textContaining('could not be closed'), findsOneWidget);
+    // What was read before stays.
+    expect(card('starts'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('a phone sees the board but closes nothing', (tester) async {
+    await _enter(tester, Board(features: ['board']), width: 360, phone: true);
+    await tester.tap(find.byKey(const Key('management-room-panel-board')));
+    await settle(tester);
+    expect(card('starts'), findsOneWidget);
+    expect(find.text('Close'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('an older Host has neither board nor Close', (tester) async {
+    await _enter(tester, Board(features: []));
+    expect(_open, findsNothing);
+    expect(find.byKey(const Key('management-room-panel-board')), findsNothing);
+    await tester.tap(_line);
+    await settle(tester);
+    expect(_in(_list, 'Close'), findsNothing);
+    await close(tester);
+  });
+}

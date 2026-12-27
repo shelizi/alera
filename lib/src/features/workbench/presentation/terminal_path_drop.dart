@@ -40,7 +40,7 @@ class const TerminalPathDragData({required this.paths})
 ///
 /// Explorer long-press / secondary-click context menus stay on a separate
 /// gesture detector outside this widget.
-class const TerminalPathDraggable<T extends TerminalPathDragPayload>({
+class const TerminalPathDraggable<T extends Object>({
   super.key,
   required final T data,
   required final Widget feedback,

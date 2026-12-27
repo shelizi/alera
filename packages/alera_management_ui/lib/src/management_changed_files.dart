@@ -53,8 +53,8 @@ class ManagementChangedFilesCard extends StatelessWidget {
   final bool Function(String path) isOpen;
   final ValueChanged<String> onToggle;
 
-  /// Builds what one call did to [path]. Null when the Host keeps no details.
-  final Widget Function(ManagementToolCall call, String path)? details;
+  /// Builds what happened to a file. Null when the Host keeps no details.
+  final List<Widget> Function(ManagementChangedFile item)? details;
 
   static const _shown = 5;
 
@@ -101,10 +101,7 @@ class ManagementChangedFilesCard extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(4, 4, 4, 2),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final call in item.calls)
-                      if (call.id != null) details!(call, item.file.path),
-                  ],
+                  children: details!(item),
                 ),
               ),
           ],

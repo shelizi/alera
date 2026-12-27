@@ -82,6 +82,7 @@ const Map<String, String> _japaneseShell = <String, String>{
   'just now': 'たった今',
   'Group Chat': 'グループチャット',
   'Drop to insert the path': 'ドロップしてパスを挿入',
+  'Drop to attach': 'ドロップして添付',
   'New Chat': '新しいチャット',
   'Rename Chat': 'チャットの名前を変更',
   'Remove Chat': 'チャットを削除',
@@ -440,6 +441,7 @@ const Map<String, String> _japaneseShell = <String, String>{
       'アクティブなワークスペース内のファイルを検索して開きます。',
   'Search and run an Alera command.': 'Alera のコマンドを検索して実行します。',
   'Open the add-project dialog.': 'プロジェクト追加ダイアログを開きます。',
+  'Open or close the management agent.': '管理エージェントを開閉します。',
   'Collapse or expand the project sidebar.': 'プロジェクトのサイドバーを折りたたむ／展開します。',
   'Create a linked workspace for the active Git project.':
       'アクティブな Git プロジェクトのリンクされたワークスペースを作成します。',
@@ -478,6 +480,7 @@ const Map<String, String> _japaneseShell = <String, String>{
   'Panes': 'ペイン',
   'Open Automations': 'オートメーションを開く',
   'Open Workspace in External Editor': 'ワークスペースを外部エディターで開く',
+  'Toggle Management Agent': '管理エージェントの表示切り替え',
   'Toggle Sidebar': 'サイドバーの表示切り替え',
   'Go Back': '戻る',
   'Go Forward': '進む',

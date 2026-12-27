@@ -219,7 +219,9 @@ Set<String> _terminalDragPaths(WidgetTester tester) {
   );
   return <String>{
     for (final element in finder.evaluate())
-      ...(element.widget as TerminalPathDraggable).data.paths,
+      if ((element.widget as TerminalPathDraggable).data
+          case final TerminalPathDragPayload data)
+        ...data.paths,
   };
 }
 

@@ -1,0 +1,273 @@
+import 'dart:async';
+
+import 'package:alera_management/alera_management.dart';
+import 'package:flutter/material.dart';
+
+import 'management_localizations.dart';
+import 'management_room_work.dart';
+import 'management_rooms_controller.dart';
+
+/// Where a card is on the board.
+enum ManagementRoomColumn {
+  queued('Queued'),
+  inProgress('In Progress'),
+  toCheck('To Check'),
+  done('Done');
+
+  ManagementRoomColumn(this.label);
+  final String label;
+
+  static ManagementRoomColumn of(ManagementAssignmentState state) =>
+      switch (state) {
+        ManagementAssignmentState.preparing => queued,
+        ManagementAssignmentState.reported => toCheck,
+        ManagementAssignmentState.accepted ||
+        ManagementAssignmentState.failed ||
+        ManagementAssignmentState.stopped ||
+        ManagementAssignmentState.lost => done,
+        _ => inProgress,
+      };
+}
+
+/// All work of the projects shown, in place of the messages.
+class ManagementRoomBoard extends StatefulWidget {
+  const ManagementRoomBoard({
+    super.key,
+    required this.rooms,
+    required this.touch,
+    required this.work,
+    required this.onClose,
+  });
+  final ManagementRoomsController rooms;
+  final bool touch;
+  final ManagementRoomWork Function(ManagementAssignment item) work;
+  final VoidCallback onClose;
+
+  @override
+  State<ManagementRoomBoard> createState() => _ManagementRoomBoardState();
+}
+
+class _ManagementRoomBoardState extends State<ManagementRoomBoard> {
+  List<ManagementAssignment>? _items;
+  bool _failed = false;
+  bool _loading = false;
+  (int, String?)? _shown;
+  Timer? _next;
+
+  ManagementRoomsController get _rooms => widget.rooms;
+  (int, String?) get _wanted => (_rooms.revision, _rooms.project);
+
+  @override
+  void initState() {
+    super.initState();
+    _rooms.addListener(_changed);
+    unawaited(_load());
+  }
+
+  @override
+  void didUpdateWidget(ManagementRoomBoard old) {
+    super.didUpdateWidget(old);
+    if (identical(old.rooms, widget.rooms)) return;
+    old.rooms.removeListener(_changed);
+    _rooms.addListener(_changed);
+    _items = null;
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _rooms.removeListener(_changed);
+    _next?.cancel();
+    super.dispose();
+  }
+
+  void _changed() {
+    if (_shown == _wanted) return;
+    if (_shown?.$2 != _rooms.project) {
+      unawaited(_load());
+    } else {
+      // Every word of an Agent is a change, but most say nothing about work.
+      _next ??= Timer(Duration(seconds: widget.touch ? 3 : 1), _load);
+    }
+  }
+
+  Future<void> _load() async {
+    _next?.cancel();
+    _next = null;
+    if (_loading) return;
+    _loading = true;
+    final wanted = _shown = _wanted;
+    final rooms = _rooms;
+    List<ManagementAssignment>? items;
+    try {
+      items = await rooms.client.roomBoard(
+        projectId: rooms.showsAll ? null : rooms.project,
+      );
+    } catch (_) {
+      // What was read before stays.
+    }
+    _loading = false;
+    if (!mounted) return;
+    if (!identical(rooms, _rooms) || wanted.$2 != _rooms.project) {
+      return _load();
+    }
+    setState(() {
+      _failed = items == null;
+      _items = items ?? _items;
+    });
+    // It may have changed again meanwhile.
+    _changed();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final items = [
+      for (final item in _items ?? const <ManagementAssignment>[])
+        if (_rooms.worktree == null || item.workspaceId == _rooms.worktree)
+          item,
+    ];
+    final columns = [
+      for (final column in ManagementRoomColumn.values)
+        (
+          column,
+          [
+            for (final item in items)
+              if (ManagementRoomColumn.of(item.state) == column)
+                Padding(
+                  key: ValueKey('management-room-card-${item.id}'),
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: ManagementRoomWorkCard(
+                    work: widget.work(item),
+                    touch: widget.touch,
+                  ),
+                ),
+          ],
+        ),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ManagementRoomPanelHeader(title: 'Board', onClose: widget.onClose),
+        Expanded(
+          child: _items == null
+              ? Center(
+                  child: ManagementText(
+                    _failed
+                        ? 'The board could not be loaded. Try again.'
+                        : 'Loading…',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                )
+              : LayoutBuilder(
+                  builder: (context, size) => size.maxWidth < 700
+                      ? ListView(
+                          key: const Key('management-room-board-sections'),
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                          children: [
+                            for (final (column, cards) in columns) ...[
+                              _title(context, column, cards.length),
+                              ...cards,
+                            ],
+                          ],
+                        )
+                      : Row(
+                          key: const Key('management-room-board-columns'),
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final (column, cards) in columns)
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                      child: _title(
+                                        context,
+                                        column,
+                                        cards.length,
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: ListView(
+                                        primary: false,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                        ),
+                                        children: cards,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _title(BuildContext context, ManagementRoomColumn column, int count) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Flexible(
+            child: ManagementText(
+              column.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelLarge,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            '$count',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Names what is shown in place of the messages, and leads back to them.
+class ManagementRoomPanelHeader extends StatelessWidget {
+  const ManagementRoomPanelHeader({
+    super.key,
+    required this.title,
+    required this.onClose,
+  });
+  final String title;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 4, 6, 0),
+    child: Row(
+      children: [
+        Expanded(
+          child: ManagementText(
+            title,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+        ),
+        IconButton(
+          key: const Key('management-room-panel-close'),
+          tooltip: managementText(context, 'Back to Messages'),
+          visualDensity: VisualDensity.compact,
+          iconSize: 16,
+          onPressed: onClose,
+          icon: const Icon(Icons.close),
+        ),
+      ],
+    ),
+  );
+}
