@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:alera_management_ui/src/management_colors.dart';
 import 'package:alera_management_ui/src/management_markdown.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -216,6 +219,10 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    expect(
+      tester.widget<RichText>(words('A paragraph')).selectionColor,
+      ManagementColors.selection,
+    );
     await copyMarked('A paragraph', 'an item');
     expect(copied.last, 'A paragraph\n\n• an item');
     await copyMarked('First line', 'Second line');
@@ -245,4 +252,23 @@ void main() {
     expect(copied.last, 'A paragraph\n\n• an item');
     await close(tester);
   }, variant: desktop);
+
+  test('marked words stay readable on the ground of every entry', () {
+    double contrast(Color a, Color b) {
+      final (one, two) = (a.computeLuminance(), b.computeLuminance());
+      return (math.max(one, two) + 0.05) / (math.min(one, two) + 0.05);
+    }
+
+    for (final colors in const [ColorScheme.dark(), ColorScheme.light()]) {
+      for (final kind in ManagementEntryKind.values) {
+        final ground = Color.alphaBlend(
+          kind.decoration(colors)?.color ?? Colors.transparent,
+          colors.surface,
+        );
+        final marked = Color.alphaBlend(ManagementColors.selection, ground);
+        expect(contrast(colors.onSurface, marked), greaterThan(4.5));
+        expect(contrast(ground, marked), greaterThan(1.5));
+      }
+    }
+  });
 }

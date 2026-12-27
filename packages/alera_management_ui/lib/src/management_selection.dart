@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import 'management_colors.dart';
+
 /// Text that is marked across everything in [child], with what is marked at
 /// hand for a menu.
 class ManagementSelection extends StatefulWidget {
@@ -27,7 +29,10 @@ class ManagementSelectionState extends State<ManagementSelection> {
   Widget build(BuildContext context) {
     final area = SelectionArea(
       onSelectionChanged: (content) => marked = content?.plainText ?? '',
-      child: widget.child,
+      child: DefaultSelectionStyle.merge(
+        selectionColor: ManagementColors.selection,
+        child: widget.child,
+      ),
     );
     if (!widget.mouseOnly) return area;
     final mouse = RendererBinding.instance.mouseTracker;

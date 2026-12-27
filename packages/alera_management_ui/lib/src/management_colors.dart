@@ -10,6 +10,79 @@ abstract final class ManagementColors {
   static const waiting = Color(0xFFF59E0B);
   static const onWaiting = Color(0xFF101010);
   static const done = Color(0xFF22C55E);
+  static const mine = Color(0xFF60A5FA);
+  static const answer = Color(0xFFA78BFA);
+  static const report = Color(0xFF2DD4BF);
+
+  /// Behind marked words. The gray of the theme is hard to read on the grounds
+  /// of the entries.
+  static const selection = Color(0x803B82F6);
+}
+
+/// What an entry of the group chat is to the reader, which its look tells.
+enum ManagementEntryKind {
+  /// Written by the user.
+  mine,
+
+  /// A Bot speaks to the user.
+  answer,
+
+  /// What an Agent brought back at the end of a turn.
+  report,
+
+  /// An Agent waits for the user.
+  waiting,
+
+  /// The work of an Agent went wrong.
+  problem,
+
+  /// Something in passing: a start, or a Bot that writes to an Agent.
+  passing;
+
+  factory ManagementEntryKind.of(ManagementRoomMessage message) =>
+      switch (message.author) {
+        ManagementRoomAuthor.user => mine,
+        // A question already has a card of its own.
+        _ when message.question != null => passing,
+        ManagementRoomAuthor.bot => message.target == null ? answer : passing,
+        _ => switch (message.event) {
+          ManagementAssignmentState.reported => report,
+          ManagementAssignmentState.needsInput => waiting,
+          ManagementAssignmentState.failed ||
+          ManagementAssignmentState.lost ||
+          ManagementAssignmentState.uncertain => problem,
+          _ => passing,
+        },
+      };
+
+  Color? tint(ColorScheme colors) => switch (this) {
+    mine => ManagementColors.mine,
+    answer => ManagementColors.answer,
+    report => ManagementColors.report,
+    waiting => ManagementColors.waiting,
+    problem => colors.error,
+    passing => null,
+  };
+
+  /// The ground and the edge. Work of an Agent also has a thick edge at the
+  /// left, so the kinds differ without their colors.
+  BoxDecoration? decoration(ColorScheme colors, {bool marked = false}) {
+    final color = tint(colors);
+    if (color == null) return null;
+    final edge = color.withValues(alpha: marked ? 0.9 : 0.32);
+    final side = BorderSide(color: edge);
+    final work = this != mine && this != answer;
+    return BoxDecoration(
+      color: color.withValues(alpha: marked ? 0.24 : 0.12),
+      borderRadius: BorderRadius.circular(work ? 6 : 14),
+      border: Border(
+        left: work ? side.copyWith(width: 4) : side,
+        top: side,
+        right: side,
+        bottom: side,
+      ),
+    );
+  }
 }
 
 /// How [state] is marked wherever a worker appears.
