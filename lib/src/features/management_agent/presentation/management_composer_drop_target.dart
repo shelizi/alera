@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/features/management_agent/application/management_path_text.dart';
+import 'package:alera/src/features/management_agent/infra/windows_floating_window.dart';
 import 'package:alera/src/features/workbench/presentation/file_drop_hit_test.dart';
 import 'package:alera/src/features/workbench/presentation/sidebar_place_drag.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_path_drop.dart';
@@ -19,10 +22,26 @@ Widget managementComposerDropTarget(
   Widget composer,
 ) => _ComposerDropTarget(editor: editor, composer: composer);
 
+/// The same in a window other than the main one. The drop plugin only reports
+/// the main window, whose places mean nothing here, so [drops] does it.
+Widget managementWindowComposerDropTarget(
+  BuildContext context,
+  ManagementComposerEditor editor,
+  Widget composer,
+  Stream<ManagementWindowDrop> drops,
+) => _ComposerDropTarget(editor: editor, composer: composer, drops: drops);
+
 class _ComposerDropTarget extends StatefulWidget {
-  const _ComposerDropTarget({required this.editor, required this.composer});
+  const _ComposerDropTarget({
+    required this.editor,
+    required this.composer,
+    this.drops,
+  });
   final ManagementComposerEditor editor;
   final Widget composer;
+
+  /// Null in the main window.
+  final Stream<ManagementWindowDrop>? drops;
 
   @override
   State<_ComposerDropTarget> createState() => _ComposerDropTargetState();
@@ -32,7 +51,27 @@ class _ComposerDropTargetState extends State<_ComposerDropTarget> {
   /// Files of the computer are over it.
   bool _files = false;
 
+  StreamSubscription<ManagementWindowDrop>? _drops;
+
   ManagementComposerEditor get _editor => widget.editor;
+
+  @override
+  void initState() {
+    super.initState();
+    _drops = widget.drops?.listen((drop) {
+      if (!mounted) return;
+      final view = View.of(context);
+      if (drop.viewId == view.viewId) {
+        _take(drop.paths, drop.point / view.devicePixelRatio);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_drops?.cancel());
+    super.dispose();
+  }
 
   void _hover(bool files) {
     if (files != _files) setState(() => _files = files);
@@ -44,11 +83,13 @@ class _ComposerDropTargetState extends State<_ComposerDropTarget> {
 
   void _drop(DropDoneDetails details) {
     _hover(false);
-    if (!_editor.editable ||
-        !fileDropReaches(context, details.globalPosition)) {
-      return;
-    }
-    final paths = [for (final file in details.files) file.path];
+    _take([
+      for (final file in details.files) file.path,
+    ], details.globalPosition);
+  }
+
+  void _take(List<String> paths, Offset at) {
+    if (!_editor.editable || !fileDropReaches(context, at)) return;
     if (_editor.attachable) {
       _editor.attach(paths.map(ManagementAttachment.file).toList());
     } else {
@@ -75,12 +116,8 @@ class _ComposerDropTargetState extends State<_ComposerDropTarget> {
   }
 
   @override
-  Widget build(BuildContext context) => DropTarget(
-    onDragEntered: _over,
-    onDragUpdated: _over,
-    onDragExited: (_) => _hover(false),
-    onDragDone: _drop,
-    child: DragTarget<Object>(
+  Widget build(BuildContext context) {
+    final target = DragTarget<Object>(
       onWillAcceptWithDetails: (details) => _meaning(details.data) != null,
       onAcceptWithDetails: (details) => _meaning(details.data)?.drop(),
       builder: (context, candidates, _) {
@@ -118,6 +155,14 @@ class _ComposerDropTargetState extends State<_ComposerDropTarget> {
           ],
         );
       },
-    ),
-  );
+    );
+    if (widget.drops != null) return target;
+    return DropTarget(
+      onDragEntered: _over,
+      onDragUpdated: _over,
+      onDragExited: (_) => _hover(false),
+      onDragDone: _drop,
+      child: target,
+    );
+  }
 }

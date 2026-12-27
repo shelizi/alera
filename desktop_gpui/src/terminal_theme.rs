@@ -25,7 +25,7 @@ pub const CLASSIC_TERMINAL_THEMES: &[TerminalTheme] = &[
         background: 0x101010,
         foreground: 0xf5f5f5,
         cursor: 0xe0e0e0,
-        selection: 0x252525,
+        selection: crate::visual_tokens::SELECTION,
         ansi: [
             0x606060, 0xf87171, 0x22c55e, 0xf59e0b, 0x60a5fa, 0xe0e0e0, 0x60a5fa, 0xf5f5f5,
             0xa1a1a1, 0xf87171, 0x22c55e, 0xf59e0b, 0x60a5fa, 0xe0e0e0, 0x60a5fa, 0xf5f5f5,

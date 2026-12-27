@@ -10,6 +10,7 @@ import 'management_composer_editor.dart';
 import 'management_lead_pill.dart';
 import 'management_lead_settings.dart';
 import 'management_localizations.dart';
+import 'management_next_message.dart';
 import 'management_recall.dart';
 import 'management_room_approval.dart';
 import 'management_room_board.dart';
@@ -298,10 +299,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   bool _takeSuggestion() {
     final text = _suggestion;
     if (text == null) return false;
-    _draft.value = TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
-    );
+    managementWriteNextMessage(_draft, text);
     return true;
   }
 
@@ -1134,9 +1132,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         return KeyEventResult.handled;
       }
     }
-    if ((key == LogicalKeyboardKey.tab ||
-            key == LogicalKeyboardKey.arrowRight) &&
-        _takeSuggestion()) {
+    if (managementTakesNextMessage(key) && _takeSuggestion()) {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.escape &&
@@ -1325,15 +1321,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                               context,
                               'Write a message, @ for who, # for a project',
                             ),
-                        // A touch keyboard has neither Tab nor arrows.
                         suffixIcon: widget.touch && _suggestion != null
-                            ? IconButton(
+                            ? ManagementNextMessageButton(
                                 key: const Key('management-room-suggestion'),
-                                tooltip: managementText(
-                                  context,
-                                  'Use Suggestion',
-                                ),
-                                icon: const Icon(Icons.keyboard_tab, size: 18),
                                 onPressed: _takeSuggestion,
                               )
                             : null,

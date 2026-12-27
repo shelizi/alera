@@ -20,6 +20,7 @@ import 'src/management_chat_platform.dart';
 import 'src/management_empty_chat.dart';
 import 'src/management_localizations.dart';
 import 'src/management_message_rows.dart';
+import 'src/management_next_message.dart';
 import 'src/management_permission_card.dart';
 import 'src/management_queue_cards.dart';
 import 'src/management_room_entrance.dart';
@@ -446,6 +447,22 @@ class _ManagementReceiptArchiveState extends State<_ManagementReceiptArchive> {
 /// From here on the conversations have their own column.
 const _twoPaneWidth = 680.0;
 
+/// The buttons of a panel that can have a window of its own.
+class ManagementPanelWindow {
+  const ManagementPanelWindow({
+    required this.floating,
+    required this.onMove,
+    this.keepsOnTop = false,
+    this.onKeepOnTop,
+  });
+
+  /// Whether it is in its own window now.
+  final bool floating;
+  final VoidCallback onMove;
+  final bool keepsOnTop;
+  final ValueChanged<bool>? onKeepOnTop;
+}
+
 class ManagementAgentPanel extends StatefulWidget {
   const ManagementAgentPanel({
     super.key,
@@ -468,6 +485,7 @@ class ManagementAgentPanel extends StatefulWidget {
     this.composerBuilder,
     this.platform = const ManagementChatPlatform(),
     this.takesKeyboard = false,
+    this.window,
   });
   final ManagementAgentClient client;
   final ManagementSessionMemory memory;
@@ -508,6 +526,9 @@ class ManagementAgentPanel extends StatefulWidget {
 
   /// Whether the composer has the keyboard from the start.
   final bool takesKeyboard;
+
+  /// Null where the panel cannot have a window of its own.
+  final ManagementPanelWindow? window;
   @override
   State<ManagementAgentPanel> createState() => _ManagementAgentPanelState();
 }
@@ -2951,6 +2972,28 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   );
 
   List<Widget> _panelButtons() => [
+    if (widget.window case final window?) ...[
+      if (window.onKeepOnTop case final keep?)
+        IconButton(
+          key: const Key('management-keep-on-top'),
+          tooltip: managementText(context, 'Keep on Top'),
+          isSelected: window.keepsOnTop,
+          onPressed: () => keep(!window.keepsOnTop),
+          icon: const Icon(Icons.push_pin_outlined, size: 18),
+          selectedIcon: const Icon(Icons.push_pin, size: 18),
+        ),
+      IconButton(
+        key: const Key('management-move-window'),
+        tooltip: managementText(context, window.floating ? 'Dock' : 'Pop Out'),
+        onPressed: window.onMove,
+        icon: Icon(
+          window.floating
+              ? Icons.call_received
+              : Icons.picture_in_picture_alt_outlined,
+          size: 18,
+        ),
+      ),
+    ],
     if (widget.onToggleSize != null)
       IconButton(
         tooltip: managementText(
@@ -4874,6 +4917,29 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     );
   }
 
+  /// What the Agent expects next. It stands faintly in the empty composer.
+  String? _nextMessage(String id) {
+    final text = _status['suggestion'];
+    return text is String &&
+            text.isNotEmpty &&
+            _draft.text.isEmpty &&
+            _attached.isEmpty &&
+            _editing == null &&
+            _phase == 'ready' &&
+            _canSubmitDraft &&
+            _memory.outgoing(id) == null &&
+            _memory.queue(id).isEmpty
+        ? text
+        : null;
+  }
+
+  bool _takeNextMessage(String id) {
+    final text = _nextMessage(id);
+    if (text == null) return false;
+    managementWriteNextMessage(_draft, text);
+    return true;
+  }
+
   Widget _draftField(String id, bool archived) => Focus(
     canRequestFocus: false,
     onKeyEvent: (_, event) {
@@ -4924,6 +4990,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         _cancelTurn!();
         return KeyEventResult.handled;
       }
+      if (event is KeyDownEvent &&
+          managementTakesNextMessage(key) &&
+          _takeNextMessage(id)) {
+        return KeyEventResult.handled;
+      }
       if (event is! KeyUpEvent && key == LogicalKeyboardKey.arrowUp) {
         return _recallStep(-1);
       }
@@ -4940,34 +5011,46 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             when _view['chatVersion'] == 1)
           PasteTextIntent: ManagementPasteFilesAction(files, attach),
       },
-      child: TextField(
-        key: ValueKey('management-agent-input-$id'),
-        focusNode: _draftFocus,
-        controller: _draft,
-        minLines: 2,
-        maxLines: _mobile ? 8 : 14,
-        style: managementBody(context),
-        enabled:
-            !archived &&
-            (!_mobile || widget.mobileAccess!['canControl'] == true),
-        decoration: InputDecoration(
-          hintText: managementText(
-            context,
-            _phase == 'cancelling'
-                ? 'Queue a message to run after the stop'
-                : widget.platform.findFiles == null
-                ? 'Ask anything, / for commands'
-                : _single
-                ? 'Ask anything, @ or /'
-                : 'Ask anything, @ to mention files, / for commands',
+      // The suggestion goes as soon as something is written.
+      child: ListenableBuilder(
+        listenable: _draft,
+        builder: (context, _) => TextField(
+          key: ValueKey('management-agent-input-$id'),
+          focusNode: _draftFocus,
+          controller: _draft,
+          minLines: 2,
+          maxLines: _mobile ? 8 : 14,
+          style: managementBody(context),
+          enabled:
+              !archived &&
+              (!_mobile || widget.mobileAccess!['canControl'] == true),
+          decoration: InputDecoration(
+            hintText:
+                _nextMessage(id) ??
+                managementText(
+                  context,
+                  _phase == 'cancelling'
+                      ? 'Queue a message to run after the stop'
+                      : widget.platform.findFiles == null
+                      ? 'Ask anything, / for commands'
+                      : _single
+                      ? 'Ask anything, @ or /'
+                      : 'Ask anything, @ to mention files, / for commands',
+                ),
+            suffixIcon: _mobile && _nextMessage(id) != null
+                ? ManagementNextMessageButton(
+                    key: const Key('management-chat-suggestion'),
+                    onPressed: () => _takeNextMessage(id),
+                  )
+                : null,
+            filled: false,
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            disabledBorder: InputBorder.none,
+            contentPadding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+            isDense: true,
           ),
-          filled: false,
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
-          disabledBorder: InputBorder.none,
-          contentPadding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-          isDense: true,
         ),
       ),
     ),

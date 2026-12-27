@@ -2,7 +2,7 @@
 //! shell. Keep this at the application root, never hardcode per-widget fixes.
 
 use alera_gpui_desktop::visual_tokens::{
-    ACTIVE, BG, BORDER, ELEVATED, MUTED, PANEL, TEXT, TOOLBAR,
+    ACTIVE, BG, BORDER, ELEVATED, MUTED, PANEL, SELECTION, TEXT, TOOLBAR,
 };
 use gpui::{rgb, App};
 use gpui_kit::component::theme::{Theme, ThemeColor, ThemeMode};
@@ -107,7 +107,7 @@ fn alera_dark_palette(mut colors: ThemeColor) -> ThemeColor {
     colors.border = rgb(BORDER).into();
     colors.input = rgb(BORDER).into();
     colors.caret = rgb(TEXT).into();
-    colors.selection = rgb(ACTIVE).into();
+    colors.selection = rgb(SELECTION).into();
     colors.muted = rgb(PANEL).into();
     colors.accent = rgb(ACTIVE).into();
     colors.accent_foreground = rgb(TEXT).into();

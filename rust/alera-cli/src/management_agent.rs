@@ -404,8 +404,6 @@ struct SessionPersistence {
     gate: Arc<tokio::sync::Mutex<()>>,
     choices: Option<PathBuf>,
     folder: PathBuf,
-    /// Only the group chat shows what the user may write next.
-    suggests: bool,
 }
 
 impl Run {
@@ -846,7 +844,6 @@ impl ManagementAgent {
                 gate: Arc::new(tokio::sync::Mutex::new(())),
                 choices,
                 folder,
-                suggests: self.kept.as_ref() == Some(&record.id),
             }),
             on_finished,
         )?;
@@ -1352,7 +1349,8 @@ async fn run_process(
         let result = async {
             let generation = state(&shared).generation.clone();
             let servers = management_mcp_servers(&shared, &cwd, provider)?;
-            if persistence.as_ref().is_some_and(|p| p.suggests) {
+            // Every conversation shows what the user may write next.
+            if persistence.is_some() {
                 process.session.want_suggestions().await?;
             }
             state(&shared).stage = if resume.is_some() {
@@ -1865,7 +1863,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         s.finish_turn();
                         s.next_turn();
                         }
-                        if ended && persistence.is_some_and(|p|p.suggests) {
+                        if ended && persistence.is_some() {
                             state(shared).suggests_until=Some(tokio::time::Instant::now()+updates::SUGGESTION_WAIT);
                         }
                         if ended {timeout(WRITE_TIMEOUT,session.ask_suggestion()).await.map_err(|_|AcpError::Timeout)??;}
@@ -2447,7 +2445,6 @@ mod tests {
             gate: Arc::new(tokio::sync::Mutex::new(())),
             choices: None,
             folder: PathBuf::new(),
-            suggests: false,
         };
         flush_history(&shared, &persistence).await.unwrap();
         flush_history(&shared, &persistence).await.unwrap();
@@ -2676,7 +2673,6 @@ mod tests {
                     gate: Arc::new(tokio::sync::Mutex::new(())),
                     choices: None,
                     folder: PathBuf::new(),
-                    suggests: false,
                 };
 
                 let (client, adapter) = duplex(65536);

@@ -87,6 +87,49 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a suggestion is written with Tab or Right and never sent', (
+    tester,
+  ) async {
+    final host = Host();
+    host.live['suggestion'] = 'Run the tests';
+    await tester.pumpWidget(chat(host));
+    await wait(tester);
+    await tester.tap(input);
+    await tester.pump();
+    String? hint() => tester.widget<TextField>(input).decoration!.hintText;
+    expect(hint(), 'Run the tests');
+    expect(draft(tester), isEmpty);
+    for (final key in [LogicalKeyboardKey.tab, LogicalKeyboardKey.arrowRight]) {
+      await tester.enterText(input, '');
+      await tester.pump();
+      await tester.sendKeyEvent(key);
+      await tester.pump();
+      expect(draft(tester), 'Run the tests');
+      expect(host.prompts, isEmpty);
+    }
+    // It does not stand behind what is written, nor while the Agent works.
+    expect(hint(), isNot('Run the tests'));
+    await tester.enterText(input, '');
+    host.live['phase'] = 'running';
+    await wait(tester);
+    expect(hint(), isNot('Run the tests'));
+    await close(tester);
+  });
+
+  testWidgets('a phone writes a suggestion with a button', (tester) async {
+    final host = Host();
+    host.live['suggestion'] = 'Run the tests';
+    await tester.pumpWidget(chat(host, phone: true));
+    await wait(tester);
+    final button = find.byKey(const Key('management-chat-suggestion'));
+    await tester.tap(button);
+    await tester.pump();
+    expect(draft(tester), 'Run the tests');
+    expect(host.prompts, isEmpty);
+    expect(button, findsNothing);
+    await close(tester);
+  });
+
   testWidgets('commands and files are completed from the keyboard', (
     tester,
   ) async {
