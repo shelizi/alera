@@ -17,9 +17,8 @@ final _png = base64Decode(
 
 /// What the clipboard of the phone holds.
 class _Clipboard {
-  _Clipboard({this.text, this.picture = true});
+  _Clipboard({this.text});
   final String? text;
-  final bool picture;
   Object? failure;
   int looks = 0;
   int reads = 0;
@@ -43,7 +42,7 @@ class _Clipboard {
 
   Future<bool> has() async {
     looks++;
-    return picture;
+    return true;
   }
 
   Future<List<ManagementAttachment>> read() async {
