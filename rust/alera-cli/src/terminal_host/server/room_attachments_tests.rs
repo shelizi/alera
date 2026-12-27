@@ -14,6 +14,15 @@ fn file(fixture: &Fixture, name: &str) -> String {
     path.to_str().unwrap().to_owned()
 }
 
+fn without_references(files: &Value) -> Value {
+    let mut files = files.clone();
+    for file in files.as_array_mut().unwrap() {
+        let reference = file.as_object_mut().unwrap().remove("ref");
+        assert_eq!(reference.unwrap().as_str().unwrap().len(), 32);
+    }
+    files
+}
+
 pub(super) fn upload(fixture: &Fixture, name: &str) -> String {
     let id = uuid::Uuid::new_v4().to_string();
     let folder = conversation_folder(&fixture.actor.runtime_dir, &fixture.chat);
@@ -57,7 +66,8 @@ async fn a_bot_gets_files_like_in_its_own_chat_and_in_a_turn_of_their_own() {
     let sent = prompts(&fixture);
     let last = sent.last().unwrap();
     assert_eq!(last["message"], second["id"]);
-    assert_eq!(last["attachments"], second["attachments"]);
+    let shown = without_references(&second["attachments"]);
+    assert_eq!(last["attachments"], shown);
     assert!(last["text"].as_str().unwrap().contains("Only files"));
 
     let reply = json!({"note":true,"replyTo":second["id"]});
@@ -125,22 +135,25 @@ async fn files_must_be_there_and_a_phone_names_no_place() {
     let sent = from_phone(&mut fixture, "postRoomMessage", request(json!([{"id":id}])));
     let sent = sent.await.unwrap()["message"].clone();
     let shown = json!([{"id":id,"name":"shot.png","image":true}]);
-    assert_eq!(sent["attachments"], shown);
+    assert_eq!(without_references(&sent["attachments"]), shown);
     let page = from_phone(&mut fixture, "roomMessages", json!({}))
         .await
         .unwrap();
-    assert_eq!(page["messages"][0]["attachments"], shown);
+    assert_eq!(page["messages"][0]["attachments"], sent["attachments"]);
     let rooms = from_phone(&mut fixture, "rooms", json!({})).await.unwrap();
     assert_eq!(
         rooms["room"]["features"],
         json!([
             "attachments",
+            "attachmentContent",
             "board",
             "commands",
             "stopAnswer",
             "changes",
             "search",
-            "pins"
+            "pins",
+            "undo",
+            "recall"
         ])
     );
     // A message without files is stored as before.

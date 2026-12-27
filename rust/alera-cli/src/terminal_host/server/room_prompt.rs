@@ -6,7 +6,7 @@ const MAX_QUOTE_BYTES: usize = 4096;
 /// How `bot_wake_message` names a worker.
 pub(super) const ABOUT: &str = "Assignment: ";
 
-const ONLY_FILES: &str = "(Only files, without words.)";
+pub(super) const ONLY_FILES: &str = "(Only files, without words.)";
 
 pub(super) fn quoted(text: &str) -> String {
     let mut end = text.len().min(MAX_QUOTE_BYTES);
