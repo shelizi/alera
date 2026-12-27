@@ -60,7 +60,7 @@ class _ShellTestWorkbenchController(
     state = state.copyWith(
       activeProjectId: project.id,
       activeWorkspaceId: workspace.id,
-    );
+    ).shown();
   }
 
   @override
@@ -96,7 +96,7 @@ class _ShellTestWorkbenchController(
         if (layout != null && groupId != null)
           workspaceId: layout.setActiveTab(groupId: groupId, tabId: tabId),
       },
-    );
+    ).shown();
   }
 
   @override

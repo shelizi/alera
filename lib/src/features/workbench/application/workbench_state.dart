@@ -24,6 +24,7 @@ class const WorkbenchState({
   this.error,
   this.searchQuery = '',
   this.collapsed = false,
+  this.showRequests = 0,
 }) with WorkbenchStateMappable {
   final List<WorkspaceSection> sections;
   final bool supportsSections;
@@ -39,6 +40,14 @@ class const WorkbenchState({
   final String? error;
   final String searchQuery;
   final bool collapsed;
+
+  /// Counts how often a workspace or one of its tabs was asked for, also when
+  /// it is the active one already. A page that covers the workbench steps
+  /// aside with each.
+  final int showRequests;
+
+  /// This state after one more of them.
+  WorkbenchState shown() => copyWith(showRequests: showRequests + 1);
 
   /// Project ids that are visually expanded in the sidebar. Computed as the
   /// inverse of [WorkbenchViewPrefs.collapsedProjectIds] over the currently
