@@ -1,6 +1,7 @@
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
+import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_transcript_line.dart';
 
@@ -62,14 +63,7 @@ class ManagementAssignmentCard extends StatelessWidget {
       color: colors.onSurfaceVariant,
     );
     final (label, icon) = managementAssignmentLook(item.state);
-    final tint = switch (item.state) {
-      ManagementAssignmentState.failed ||
-      ManagementAssignmentState.lost ||
-      ManagementAssignmentState.uncertain => colors.error,
-      ManagementAssignmentState.needsInput ||
-      ManagementAssignmentState.reported => colors.primary,
-      _ => colors.onSurfaceVariant,
-    };
+    final tint = managementAssignmentTint(colors, item.state);
     final place = [
       item.profileName,
       item.workspaceName,

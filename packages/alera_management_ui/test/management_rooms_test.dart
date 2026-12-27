@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
+import 'package:alera_management_ui/src/management_colors.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -390,6 +391,41 @@ void main() {
     await tester.tap(find.text('Accept'));
     await settle(tester);
     expect(find.text('Accept'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('states and links have a color with a gray theme', (
+    tester,
+  ) async {
+    final rooms = Rooms();
+    for (final event in ['needsInput', 'failed', 'accepted', 'reported']) {
+      rooms.say(
+        event,
+        more: {
+          'author': 'worker',
+          'authorId': worker,
+          'authorName': 'Codex',
+          'event': event,
+          'assignmentId': worker,
+        },
+      );
+    }
+    final app = rooms.panel(openWorker: (_) async => true) as MaterialApp;
+    const gray = Color(0xFFE0E0E0);
+    final theme = ThemeData(
+      colorScheme: const ColorScheme.dark(primary: gray, error: Colors.red),
+    );
+    await tester.pumpWidget(MaterialApp(theme: theme, home: app.home));
+    await settle(tester);
+    await tester.tap(find.byKey(entrance));
+    await settle(tester);
+    Color? color(String text) =>
+        tester.widget<Text>(find.text(text).last).style?.color;
+    expect(color('Needs an Answer'), ManagementColors.waiting);
+    expect(color('Reported, Not Checked'), ManagementColors.waiting);
+    expect(color('Did Not Start'), Colors.red);
+    expect(color('Accepted'), ManagementColors.done);
+    expect(color('Fix the build · main'), ManagementColors.link);
     await close(tester);
   });
 

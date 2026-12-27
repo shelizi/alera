@@ -4,6 +4,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'management_colors.dart';
 import 'management_lead_pill.dart';
 import 'management_lead_settings.dart';
 import 'management_localizations.dart';
@@ -826,7 +827,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                     live ? Icons.stream : Icons.short_text,
                     size: 16,
                     color: live
-                        ? theme.colorScheme.primary
+                        ? ManagementColors.working
                         : theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
@@ -972,7 +973,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
         style: theme.textTheme.bodySmall?.copyWith(
           color: _about == null
               ? theme.colorScheme.onSurfaceVariant
-              : theme.colorScheme.primary,
+              : ManagementColors.link,
         ),
       ),
     );
@@ -1109,7 +1110,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: theme.textTheme.bodySmall?.copyWith(
-            color: name == null ? colors.onSurfaceVariant : colors.primary,
+            color: name == null
+                ? colors.onSurfaceVariant
+                : ManagementColors.link,
           ),
         ),
       ),

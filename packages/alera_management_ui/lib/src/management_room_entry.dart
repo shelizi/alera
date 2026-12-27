@@ -2,6 +2,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
 import 'management_assignment_card.dart';
+import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
 import 'management_room_question.dart';
@@ -135,10 +136,11 @@ class ManagementRoomEntry extends StatelessWidget {
               ? Icons.terminal
               : managementAssignmentLook(event).$2,
           size: 14,
-          color: _tint(colors, event),
+          color: managementAssignmentTint(colors, event),
         ),
         const SizedBox(width: 6),
         Flexible(
+          flex: 2,
           child: _toWorker(
             context,
             message.author == ManagementRoomAuthor.worker,
@@ -153,18 +155,23 @@ class ManagementRoomEntry extends StatelessWidget {
         const SizedBox(width: 8),
       ],
       if (event != null)
+        // What happened says more than a long name or project.
         Flexible(
+          flex: 3,
           child: ManagementText(
             event == ManagementAssignmentState.running
                 ? 'Started Working'
                 : managementAssignmentLook(event).$1,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: muted?.copyWith(color: _tint(colors, event)),
+            style: muted?.copyWith(
+              color: managementAssignmentTint(colors, event),
+            ),
           ),
         ),
       if (projectName case final name?)
         Flexible(
+          flex: 2,
           child: InkWell(
             onTap: actions.showProject,
             borderRadius: BorderRadius.circular(4),
@@ -241,7 +248,9 @@ class ManagementRoomEntry extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: muted?.copyWith(
-                  color: actions.openWorker == null ? null : colors.primary,
+                  color: actions.openWorker == null
+                      ? null
+                      : ManagementColors.link,
                 ),
               ),
             ),
@@ -268,7 +277,7 @@ class ManagementRoomEntry extends StatelessWidget {
                 style: muted?.copyWith(
                   color: target.bot || actions.openWorker == null
                       ? null
-                      : colors.primary,
+                      : ManagementColors.link,
                 ),
               ),
             ),
@@ -344,16 +353,6 @@ class ManagementRoomEntry extends StatelessWidget {
     );
   }
 
-  Color _tint(ColorScheme colors, ManagementAssignmentState? event) =>
-      switch (event) {
-        ManagementAssignmentState.failed ||
-        ManagementAssignmentState.lost ||
-        ManagementAssignmentState.uncertain => colors.error,
-        ManagementAssignmentState.needsInput ||
-        ManagementAssignmentState.reported => colors.primary,
-        _ => colors.onSurfaceVariant,
-      };
-
   Widget _bubble(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return LayoutBuilder(
@@ -373,7 +372,7 @@ class ManagementRoomEntry extends StatelessWidget {
                 if (message.target case final target?)
                   TextSpan(
                     text: '@${target.name} ',
-                    style: TextStyle(color: colors.primary),
+                    style: const TextStyle(color: ManagementColors.link),
                   ),
                 TextSpan(text: message.text),
               ],

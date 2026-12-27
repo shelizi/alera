@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
+import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
 import 'management_transcript_line.dart';
@@ -148,8 +149,8 @@ class _ManagementBusyMarkState extends State<ManagementBusyMark> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final color = widget.waits
-        ? theme.colorScheme.error
-        : theme.colorScheme.primary;
+        ? ManagementColors.waiting
+        : ManagementColors.working;
     final since = widget.since;
     final elapsed = since == null ? null : DateTime.now().difference(since);
     // The clock of a phone may be behind that of the desktop.

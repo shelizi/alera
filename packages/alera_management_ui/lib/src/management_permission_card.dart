@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
+import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_transcript_line.dart';
 
@@ -143,10 +144,10 @@ class _ManagementPermissionCardState extends State<ManagementPermissionCard> {
           children: [
             Row(
               children: [
-                Icon(
+                const Icon(
                   Icons.gpp_maybe_outlined,
                   size: 14,
-                  color: colors.onSurfaceVariant,
+                  color: ManagementColors.waiting,
                 ),
                 const SizedBox(width: 6),
                 Expanded(

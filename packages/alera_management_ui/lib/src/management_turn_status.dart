@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'management_colors.dart';
 import 'management_localizations.dart';
 
 typedef ManagementTask = ({String content, String status});
@@ -96,7 +97,7 @@ class ManagementTasksTray extends StatelessWidget {
                             },
                             size: 14,
                             color: task.status == 'in_progress'
-                                ? colors.primary
+                                ? ManagementColors.working
                                 : colors.onSurfaceVariant,
                           ),
                         ),
@@ -167,7 +168,7 @@ class ManagementContextRing extends StatelessWidget {
             value: share,
             strokeWidth: 2.5,
             backgroundColor: colors.outlineVariant,
-            color: share > 0.9 ? colors.error : colors.primary,
+            color: share > 0.9 ? ManagementColors.waiting : colors.primary,
           ),
         ),
       ),

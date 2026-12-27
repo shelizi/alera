@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:markdown/markdown.dart' as md;
 
+import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_code_highlight.dart';
 import 'management_transcript_line.dart';
@@ -66,7 +67,7 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
         backgroundColor: colors.secondaryContainer,
       ),
       'a' => style.copyWith(
-        color: colors.primary,
+        color: ManagementColors.link,
         decoration: TextDecoration.underline,
       ),
       _ => style,
