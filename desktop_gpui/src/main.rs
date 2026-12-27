@@ -141,7 +141,7 @@ mod win_ime;
 use alera_gpui_desktop::sidebar_manual_order::SidebarReorderHoldGate;
 use native_history_sync_ui::AgyAccountEdit;
 use native_explorer_list_ui::{ExplorerListContext, ExplorerListRows};
-use native_project_sidebar_ui::{SidebarOrderDrag, SidebarOrderKind, SidebarPathDrag};
+use native_project_sidebar_ui::{SidebarOrderDrag, SidebarOrderKind, SidebarPathDrag, SidebarRoomDrag};
 
 // GPUI Kit re-exports its pinned GPUI runtime. Use a single version of all
 // GPUI types throughout Native instead of mixing gpui 0.2.x and gpui-pre.

@@ -227,20 +227,23 @@ impl NativeManagementPanel {
                 self.rooms.target = Some(offer.target);
                 self.rooms.starts = offer.starts;
             }
-            let about = self.rooms.about.as_deref();
-            let chosen = self.start_worktree().map(|place| place.project_id.as_str());
-            if self.rooms.starts && (chosen.is_none() || chosen != about) {
-                let filter = self.rooms.worktree.as_deref();
-                let filter =
-                    filter.filter(|_| about.is_none() || about == self.rooms.open.as_deref());
-                let project = about.or(self.rooms.open.as_deref()).unwrap_or_default();
-                let state = self.rooms.state.as_ref();
-                self.rooms.start_in =
-                    state.and_then(|state| state.start.only_choice(project, filter));
-            }
+            self.settle_start_place();
         }
         cx.notify();
         true
+    }
+
+    /// Chooses where a new Agent starts when the project leaves only one place.
+    pub(super) fn settle_start_place(&mut self) {
+        let about = self.rooms.about.as_deref();
+        let chosen = self.start_worktree().map(|place| place.project_id.as_str());
+        if self.rooms.starts && (chosen.is_none() || chosen != about) {
+            let filter = self.rooms.worktree.as_deref();
+            let filter = filter.filter(|_| about.is_none() || about == self.rooms.open.as_deref());
+            let project = about.or(self.rooms.open.as_deref()).unwrap_or_default();
+            let state = self.rooms.state.as_ref();
+            self.rooms.start_in = state.and_then(|state| state.start.only_choice(project, filter));
+        }
     }
 
     /// What the message will be about. The worktree of a new Agent already

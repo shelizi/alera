@@ -92,6 +92,7 @@ fn native_bot_page_hidden_window() {
                         window.draw(cx).clear(cx);
                         let drag = |generation| SidebarPathDrag {
                             path: PathBuf::from("C:\\工作 區\\repo"),
+                            place: None,
                             generation,
                         };
                         let expected = "Look at `C:\\工作 區\\repo` ";

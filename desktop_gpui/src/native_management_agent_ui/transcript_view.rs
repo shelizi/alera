@@ -226,7 +226,9 @@ impl NativeManagementPanel {
             .local
             .get(id)
             .is_some_and(|local| local.chat.full_prompts.contains(&message.key));
-        let files = self.sent_files(id, &key, &message.attachments);
+        let known = self.local.get(id).map(|local| &local.chat.files);
+        let files =
+            known.and_then(|known| self.sent_files(known, &key, &message.attachments));
         let mut bubble = Self::bubble()
             .flex()
             .flex_col()
@@ -352,7 +354,9 @@ impl NativeManagementPanel {
     /// The message that just left the composer.
     pub(super) fn sending_bubble(&self, id: &str, prompt: &Prompt) -> gpui::Div {
         let text = prompt.text.as_str();
-        let files = self.sent_files(id, "management-sending", &prompt.files);
+        let known = self.local.get(id).map(|local| &local.chat.files);
+        let files =
+            known.and_then(|known| self.sent_files(known, "management-sending", &prompt.files));
         let shown =
             folded_prompt(text).map_or_else(|| text.to_owned(), |start| format!("{start} …"));
         div()

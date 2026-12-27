@@ -1,5 +1,6 @@
 //! The group chat, as the Host reports it. A project only filters it.
 use crate::management_bot_work::{Assignment, AssignmentState};
+use crate::management_center::ManagementAttachment;
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeSet, HashMap},
@@ -36,6 +37,8 @@ pub struct RoomState {
     pub shows_live: Option<bool>,
     /// What the Bots are saying right now.
     pub live: Vec<RoomLive>,
+    /// What this Host can do that not every one can.
+    pub features: Vec<String>,
 }
 
 /// The words of a Bot since its last tool, or the tool it uses.
@@ -48,6 +51,10 @@ pub struct RoomLive {
 }
 
 impl RoomState {
+    pub fn can(&self, feature: &str) -> bool {
+        self.features.iter().any(|known| known == feature)
+    }
+
     /// None from an older Host, which has a group for each project instead.
     pub fn read(value: &Value) -> Option<Self> {
         let room = value["room"].as_object().map(|_| &value["room"])?;
@@ -76,6 +83,12 @@ impl RoomState {
                         tool: text("tool"),
                     })
                 })
+                .collect(),
+            features: room["features"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|name| name.as_str().map(str::to_owned))
                 .collect(),
         })
     }
@@ -174,6 +187,7 @@ pub struct RoomMessage {
     pub question: Option<RoomQuestions>,
     /// Who wrote the message it answers, and how that begins.
     pub quote: Option<(String, String)>,
+    pub attachments: Vec<ManagementAttachment>,
 }
 
 impl RoomMessage {
@@ -266,6 +280,12 @@ impl RoomMessage {
                     text,
                 )
             }),
+            attachments: value["attachments"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(ManagementAttachment::from_value)
+                .collect(),
         })
     }
 
@@ -514,6 +534,7 @@ pub struct RoomDraft {
     pub target: Option<RoomTarget>,
     /// The target is an Agent profile that starts in this worktree.
     pub start_in: Option<String>,
+    pub attachments: Vec<ManagementAttachment>,
 }
 
 impl RoomDraft {
@@ -536,6 +557,7 @@ impl RoomDraft {
             created_at: Some(sent_at.into()),
             question: None,
             quote: None,
+            attachments: self.attachments.clone(),
         }
     }
 
@@ -547,6 +569,17 @@ impl RoomDraft {
     }
 
     pub fn request(&self) -> Value {
+        let mut request = self.words();
+        // An older Host refuses a field it does not know.
+        if !self.attachments.is_empty() {
+            let files = self.attachments.iter();
+            let files = files.filter_map(ManagementAttachment::request);
+            request["attachments"] = files.collect();
+        }
+        request
+    }
+
+    fn words(&self) -> Value {
         if let (Some(worktree), Some(agent)) = (&self.start_in, &self.target) {
             return json!({"messageId":self.id,"projectId":self.project_id,"text":self.text,
                 "workspaceId":worktree,"profileId":agent.id});

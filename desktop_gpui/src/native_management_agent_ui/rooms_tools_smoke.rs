@@ -3,6 +3,7 @@ use super::{
     center_tabs::BotChatEvent, chat_smoke::*, rooms::RoomLook, rooms_smoke::sample_page,
     rooms_working::RoomPlace, *,
 };
+use crate::native_project_sidebar_ui::SidebarRoomDrag;
 use alera_gpui_desktop::{
     management_bots::BotProfile,
     management_rooms::{read_rooms, RoomPage, RoomState},
@@ -196,4 +197,119 @@ fn kinds_step(
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_kinds_hidden_window() {
     run_steps("room-kinds", 3, view("ready"), transcript(), kinds_step);
+}
+
+fn drop_step(
+    step: usize,
+    page: &Entity<NativeManagementPanel>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Vec<&'static str> {
+    let mut failures = Vec::new();
+    let folder = std::env::temp_dir().join("alera-room-drop");
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("shot.png");
+    std::fs::write(&file, b"x").unwrap();
+    page.update(cx, |panel, cx| {
+        let mut check = |ok: bool, name| {
+            if !ok {
+                failures.push(name);
+            }
+        };
+        let start = json!({"agents":[{"id":"codex","name":"Codex"}],"workspaces":[
+            {"id":"w","name":"main","projectId":"p"},{"id":"v","name":"site","projectId":"q"}]});
+        let generation = panel.drag_generation;
+        let agent = |tab: &str| SidebarRoomDrag {
+            project: "p".into(),
+            agent: Some(("w".into(), tab.into())),
+            generation,
+        };
+        let text = |panel: &NativeManagementPanel, cx: &gpui::App| {
+            panel.room_draft().unwrap().read(cx).query().to_owned()
+        };
+        match step {
+            0 => {
+                let room = json!({"workers":[worker("a", "working")],"start":start});
+                show_room(panel, room, cx);
+                let project = SidebarRoomDrag {
+                    project: "q".into(),
+                    agent: None,
+                    generation: panel.drag_generation,
+                };
+                let old = SidebarRoomDrag {
+                    generation: panel.drag_generation + 1,
+                    ..project.clone()
+                };
+                panel.drop_from_sidebar(&old, cx);
+                check(panel.rooms.about.is_none(), "an old drag was taken");
+                panel.drop_from_sidebar(&project, cx);
+                check(
+                    panel.rooms.about.as_deref() == Some("q"),
+                    "the project is not chosen",
+                );
+                panel.drop_from_sidebar(&agent("a"), cx);
+                let target = panel.rooms.target.clone();
+                check(
+                    target.is_some_and(|target| target.id == "a") && panel.rooms.about.is_none(),
+                    "the Agent does not get the message",
+                );
+                panel.clear_recipient();
+                panel.drop_from_sidebar(&agent("unknown"), cx);
+                check(
+                    panel.rooms.target.is_none() && panel.rooms.about.as_deref() == Some("p"),
+                    "an Agent without messages does not lead to its project",
+                );
+                panel.rooms.starts = true;
+                panel.drop_worktree("q", "v");
+                check(
+                    panel.rooms.start_in.as_deref() == Some("v"),
+                    "the new Agent does not start there",
+                );
+                panel.clear_recipient();
+                panel.drop_worktree("q", "v");
+                check(
+                    panel.rooms.about.as_deref() == Some("q") && panel.rooms.start_in.is_none(),
+                    "a worktree does not choose its project",
+                );
+                // This Host takes no files, so they are only named.
+                panel.drop_paths(std::slice::from_ref(&file), window, cx);
+                check(
+                    text(panel, cx).contains("shot.png") && panel.rooms.files.is_empty(),
+                    "a file is not named for an older Host",
+                );
+                check(panel.room_attach_button(cx).is_none(), "files are offered");
+                let draft = panel.room_draft().unwrap().clone();
+                draft.update(cx, |input, cx| input.set_query("", cx));
+            }
+            1 => {
+                let room = json!({"workers":[],"features":["attachments"]});
+                take(panel, room, sample_page("running"), cx);
+                panel.drop_paths(&[file.clone(), folder.clone()], window, cx);
+                check(panel.rooms.files.ready.len() == 1, "the file is not attached");
+                check(
+                    text(panel, cx).contains("alera-room-drop"),
+                    "the folder is not named",
+                );
+            }
+            // The picture of this step shows the file above the text.
+            2 => {
+                panel.send_room_message(cx);
+                let sent = panel.rooms.page.messages.last().unwrap();
+                check(
+                    sent.attachments.len() == 1 && panel.rooms.files.is_empty(),
+                    "the file does not go with the message",
+                );
+            }
+            _ => {}
+        }
+        cx.notify();
+    });
+    window.draw(cx).clear(cx);
+    failures
+}
+
+#[test]
+#[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
+fn native_room_drop_hidden_window() {
+    run_steps("room-drop", 4, view("ready"), transcript(), drop_step);
 }

@@ -48,6 +48,7 @@ fn management_rooms_repeat_only_the_same_message() {
             name: "Codex".into(),
         }),
         start_in: None,
+        attachments: Vec::new(),
     };
     let unsent = draft("1", "Go");
     let shown = unsent.message("now", None);
@@ -79,6 +80,44 @@ fn management_rooms_repeat_only_the_same_message() {
         start.request(),
         json!({"messageId":"2","projectId":"p","text":"Go","workspaceId":"w","profileId":"a"})
     );
+}
+
+#[test]
+fn management_rooms_send_and_show_files_only_when_there_are_some() {
+    let file = |path: Option<&str>, id: Option<&str>| ManagementAttachment {
+        name: "shot.png".into(),
+        path: path.map(str::to_owned),
+        id: id.map(str::to_owned),
+        image: true,
+    };
+    let mut draft = RoomDraft {
+        id: "1".into(),
+        project_id: String::new(),
+        workspace_id: None,
+        text: String::new(),
+        reply_to: None,
+        target: None,
+        start_in: None,
+        attachments: Vec::new(),
+    };
+    assert!(draft.request().get("attachments").is_none());
+    draft.attachments = vec![file(Some("C:/shot.png"), None), file(None, Some("u"))];
+    assert_eq!(
+        draft.request()["attachments"],
+        json!([{"path":"C:/shot.png"},{"id":"u"}])
+    );
+    assert_eq!(draft.message("now", None).attachments, draft.attachments);
+    let stored = RoomMessage::read(&json!({"sequence":1,"id":"1","author":"user","text":"",
+        "attachments":[{"id":"u","name":"shot.png","path":"C:/shot.png","image":true}]}))
+    .unwrap();
+    assert_eq!(stored.attachments, [file(Some("C:/shot.png"), Some("u"))]);
+    let room = |more: Value| {
+        let mut room = json!({"workers":[]});
+        room["features"] = more;
+        RoomState::read(&json!({"room":room})).unwrap()
+    };
+    assert!(room(json!(["attachments"])).can("attachments"));
+    assert!(!room(Value::Null).can("attachments"));
 }
 
 #[test]

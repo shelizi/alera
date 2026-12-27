@@ -446,12 +446,15 @@ impl NativeManagementPanel {
         }
         // The start only repeats the title above.
         let started = message.event == Some(AssignmentState::Running) && worker.is_some();
+        let key = format!("room-{}", message.id);
+        let files = self.sent_files(&self.rooms.files, &key, &message.attachments);
         // The words of the question are in its card.
         if let Some(asked) = &message.question {
             entry = entry.child(self.room_question(message, asked, cx));
-        } else if !message.text.is_empty() && !started {
+        } else if !started && (!message.text.is_empty() || files.is_some() && mine) {
             entry = entry.child(self.room_words(message, cx));
         }
+        entry = entry.children(files.map(|files| files.when(!mine, |files| files.pl(px(20.)))));
         if let Some(problem) = &message.problem {
             entry = entry.child(
                 muted()
@@ -832,8 +835,9 @@ impl NativeManagementPanel {
             }
             None => (self.t("Note: nobody is asked to act"), MUTED),
         };
-        let enabled =
-            !self.needs_worktree() && !draft.read(cx).query().trim().is_empty();
+        let files = &self.rooms.files;
+        let empty = draft.read(cx).query().trim().is_empty() && files.ready.is_empty();
+        let enabled = !self.needs_worktree() && !empty && !files.uploading();
         let field = draft.clone();
         let shell = div()
             .on_key_down(
@@ -913,12 +917,14 @@ impl NativeManagementPanel {
                     .text_color(rgb(MUTED))
                     .child(format!("↪ {text}"))
             }))
+            .children(self.draft_files(&self.rooms.files, false, cx))
             .child(draft)
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_1()
+                    .children(self.room_attach_button(cx))
                     .child(
                         div()
                             .flex_1()
@@ -969,7 +975,7 @@ impl NativeManagementPanel {
             .pt_1()
             .pb_3()
             .children(self.room_completions(cx))
-            .child(shell);
+            .child(self.takes_drops(shell, cx));
         Some(column(content))
     }
 }

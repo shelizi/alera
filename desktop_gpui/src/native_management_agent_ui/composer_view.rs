@@ -138,6 +138,8 @@ impl NativeManagementPanel {
                 "The queue is full. Wait for a turn to end or delete a queued message.",
             )));
         }
+        let links_only = self.view["live"]["imagesSupported"] == false
+            && matches!(self.phase(), "ready" | "running" | "queued" | "cancelling");
         let input_id = id.to_owned();
         let focused = local.draft.clone();
         content = content.children(self.completion_list(cx));
@@ -226,7 +228,7 @@ impl NativeManagementPanel {
                     panel.drop_paths(paths.paths(), window, cx);
                 }),
             )
-            .children(self.draft_files(local, cx))
+            .children(self.draft_files(&local.chat.files, links_only, cx))
             .child(focused)
             .child(
                 div()

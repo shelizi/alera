@@ -42,6 +42,9 @@ pub(super) struct NativeRooms {
     pub reply: Option<(String, String, String)>,
     pub(super) recall: PromptRecall,
     pub(super) outgoing: RoomOutgoing,
+    /// What the message being written carries.
+    pub(super) files: chat_files::DraftFiles,
+    pub(super) upload_chat: Option<String>,
     /// Shown in place of the messages.
     pub lead_form: Option<LeadForm>,
     /// Whether the menu of its Agent and model is open.
@@ -101,6 +104,8 @@ impl Default for NativeRooms {
             reply: None,
             recall: PromptRecall::default(),
             outgoing: RoomOutgoing::default(),
+            files: Default::default(),
+            upload_chat: None,
             lead_form: None,
             lead_menu: false,
             lead_ensured: false,
@@ -670,7 +675,11 @@ impl NativeManagementPanel {
             return;
         };
         let text = draft.read(cx).query().trim().to_owned();
-        if text.is_empty() || draft.read(cx).composing() || self.needs_worktree()
+        let files = &self.rooms.files;
+        if text.is_empty() && files.ready.is_empty()
+            || files.uploading()
+            || draft.read(cx).composing()
+            || self.needs_worktree()
         {
             return;
         }
@@ -690,6 +699,7 @@ impl NativeManagementPanel {
             reply_to: self.rooms.reply.as_ref().map(|(id, ..)| id.clone()),
             target: self.rooms.target.clone(),
             start_in: self.rooms.start_in.clone().filter(|_| self.rooms.starts),
+            attachments: std::mem::take(&mut self.rooms.files.ready),
         };
         let lead = self.rooms.state.as_ref().and_then(|room| room.lead.as_ref());
         self.rooms.old_suggestion = lead.and_then(|lead| lead.suggestion.clone());
