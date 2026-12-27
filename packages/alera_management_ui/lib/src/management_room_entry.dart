@@ -171,7 +171,21 @@ class ManagementRoomEntry extends StatelessWidget {
             ),
           ].join(' ');
     // On a phone the state of a worker needs the room beside its name.
-    final below = touch && event != null && worker != null;
+    final below =
+        touch &&
+        (event != null && worker != null ||
+            kind == ManagementEntryKind.progress);
+    final progress = kind == ManagementEntryKind.progress
+        ? Flexible(
+            flex: 3,
+            child: ManagementText(
+              'Progress, Not the Result',
+              maxLines: touch ? 2 : 1,
+              overflow: TextOverflow.ellipsis,
+              style: muted?.copyWith(color: ManagementColors.progress),
+            ),
+          )
+        : null;
     final project = projectName == null
         ? null
         : Flexible(
@@ -235,16 +249,7 @@ class ManagementRoomEntry extends StatelessWidget {
         ),
         const SizedBox(width: 8),
       ],
-      if (kind == ManagementEntryKind.progress)
-        Flexible(
-          flex: 3,
-          child: ManagementText(
-            'Progress, Not the Result',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: muted?.copyWith(color: ManagementColors.progress),
-          ),
-        ),
+      if (progress != null && !touch) progress,
       if (event != null)
         // What happened says more than a long name or project.
         Flexible(
@@ -349,6 +354,11 @@ class ManagementRoomEntry extends StatelessWidget {
                   ),
                 ),
               ),
+            ),
+          if (progress != null && touch)
+            Padding(
+              padding: const EdgeInsets.only(left: 20),
+              child: Row(children: [progress, ?project]),
             ),
           if (event != null && worker != null)
             Padding(

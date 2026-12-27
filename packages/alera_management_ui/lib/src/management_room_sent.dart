@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'management_colors.dart';
 import 'management_localizations.dart';
+import 'management_room_working.dart';
 
 /// Whether [message] is what a Bot told an Agent. It matters to that Agent, so
 /// the user sees one line of it at first.
@@ -71,7 +72,7 @@ class ManagementRoomSentLine extends StatelessWidget {
   final String? state;
 
   /// Shown instead of [state] while the Agent works on it.
-  final Widget? busy;
+  final ManagementBusyMark? busy;
   final Widget? openAgent;
 
   @override
@@ -98,54 +99,66 @@ class ManagementRoomSentLine extends StatelessWidget {
               borderRadius: BorderRadius.circular(6),
               child: ConstrainedBox(
                 constraints: ManagementEntryKind.heading(touch),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.subdirectory_arrow_right,
-                      size: 14,
-                      color: tint ?? colors.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      flex: 2,
-                      child: Text(
-                        message.target!.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelMedium,
+                child: LayoutBuilder(
+                  builder: (context, size) => Row(
+                    children: [
+                      Icon(
+                        Icons.subdirectory_arrow_right,
+                        size: 14,
+                        color: tint ?? colors.onSurfaceVariant,
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 3,
-                      child: Text(
-                        start,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: muted,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    if (busy case final busy?)
-                      Flexible(flex: 2, child: busy)
-                    else if (state case final state?) ...[
-                      if (tint != null) ...[
-                        Icon(Icons.error_outline, size: 12, color: tint),
-                        const SizedBox(width: 4),
-                      ],
+                      const SizedBox(width: 6),
                       Flexible(
                         flex: 2,
-                        child: ManagementText(
-                          state,
+                        child: Text(
+                          message.target!.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: muted?.copyWith(color: tint),
+                          style: theme.textTheme.labelMedium,
                         ),
                       ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 3,
+                        child: Text(
+                          start,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: muted,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      if (busy case final busy?)
+                        if (size.maxWidth < 480)
+                          ManagementBusyMark(
+                            waits: busy.waits,
+                            since: busy.since,
+                            brief: true,
+                          )
+                        else
+                          Flexible(flex: 2, child: busy)
+                      else if (state case final state?) ...[
+                        if (tint != null) ...[
+                          Icon(Icons.error_outline, size: 12, color: tint),
+                          const SizedBox(width: 4),
+                        ],
+                        Flexible(
+                          flex: 2,
+                          child: ManagementText(
+                            state,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: muted?.copyWith(color: tint),
+                          ),
+                        ),
+                      ],
+                      // How long it runs says more where there is room for one.
+                      if (busy == null || size.maxWidth >= 480) ...[
+                        const SizedBox(width: 8),
+                        Text(when, style: muted),
+                      ],
                     ],
-                    const SizedBox(width: 8),
-                    Text(when, style: muted),
-                  ],
+                  ),
                 ),
               ),
             ),
