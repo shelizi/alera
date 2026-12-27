@@ -58,6 +58,7 @@ mod panel_view;
 mod permission_view;
 mod prompt_queue;
 mod rooms;
+mod rooms_kinds;
 mod rooms_lead;
 mod rooms_lead_model;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]

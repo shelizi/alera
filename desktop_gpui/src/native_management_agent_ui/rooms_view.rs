@@ -1,7 +1,7 @@
 //! How the group chat looks: its header, entries and composer.
 use super::{
     center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms::NOT_SENT,
-    selectable_text::selectable, transcript_view::column, *,
+    rooms_kinds::EntryKind, selectable_text::selectable, transcript_view::column, *,
 };
 use alera_gpui_desktop::{
     management_bot_schedules::local_time,
@@ -305,13 +305,16 @@ impl NativeManagementPanel {
                 }))
         };
         let linked = if open.is_some() { LINK } else { MUTED };
-        let tint = event_tint(message.event);
+        let kind = EntryKind::of(message);
+        let tint = match message.event {
+            None => kind.tint().unwrap_or(MUTED),
+            event => event_tint(event),
+        };
         let when = local_time(message.created_at.as_deref()).unwrap_or_default();
         let muted = || div().min_w_0().text_xs().text_color(rgb(MUTED));
         let mut entry = div()
             .w_full()
             .min_w_0()
-            .py(px(6.))
             .flex()
             .flex_col()
             .gap(px(2.))
@@ -504,15 +507,20 @@ impl NativeManagementPanel {
         let relations = related.then(|| self.t("Show Related Messages"));
         let marked = self.rooms.marked.as_ref() == Some(&id);
         let owner = cx.entity().downgrade();
-        div()
+        let kind = EntryKind::of(message);
+        // The bubble of the user has its own ground.
+        let card = kind.tint().is_some() && kind != EntryKind::Mine;
+        let entry = match card {
+            true => kind.decorate(entry.px(px(10.)).py(px(8.)), marked),
+            false => entry.rounded_md().when(marked, |row| row.bg(rgb(ACTIVE))),
+        };
+        let row = div()
             .id(gpui::SharedString::from(format!("room-entry-{id}")))
             .w_full()
             .min_w_0()
             .flex()
             .items_start()
             .gap_1()
-            .rounded_md()
-            .when(marked, |row| row.bg(rgb(ACTIVE)))
             .child(entry.flex_1())
             .child(
                 div()
@@ -550,7 +558,12 @@ impl NativeManagementPanel {
                 menu.item(PopupMenuItem::new(copy.clone()).on_click(move |_, _, cx| {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
                 }))
-            })
+            });
+        div()
+            .w_full()
+            .min_w_0()
+            .py(px(6.))
+            .child(row)
             .into_any_element()
     }
 
@@ -579,15 +592,13 @@ impl NativeManagementPanel {
             color: Some(rgb(LINK).into()),
             ..Default::default()
         };
-        div()
-            .max_w(gpui::relative(0.85))
-            .min_w_0()
-            .px_3()
-            .py_2()
-            .rounded(px(14.))
-            .border_1()
-            .border_color(rgb(BORDER_ACTIVE))
-            .bg(rgb(ELEVATED))
+        let marked = self.rooms.marked.as_ref() == Some(&message.id);
+        let words = div().max_w(gpui::relative(0.85)).min_w_0();
+        let words = match message.author {
+            RoomAuthor::User => EntryKind::Mine.decorate(words.px_3().py_2(), marked),
+            _ => words.pl(px(20.)),
+        };
+        words
             .child(selectable(
                 format!("room-{}-text", message.id),
                 text,
