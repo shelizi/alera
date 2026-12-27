@@ -1,0 +1,360 @@
+//! How one message of the group chat looks. Everything about it lies in its
+//! card: the heading, the words, the files, and then what became of it.
+use super::{
+    center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_kinds::EntryKind,
+    rooms_view::{event_tint, first_line, LINK}, selectable_text::selectable,
+    transcript_view::column, *,
+};
+use alera_gpui_desktop::{
+    management_bot_schedules::local_time, management_bot_work::AssignmentState,
+    management_rooms::{RoomAuthor, RoomMessage},
+};
+
+impl NativeManagementPanel {
+    pub(super) fn room_entry(&self, index: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let Some(message) = self.rooms.page.messages.get(index) else {
+            return self.room_live_entry(index, cx);
+        };
+        let mine = message.author == RoomAuthor::User;
+        let worker = message
+            .assignment_id
+            .as_ref()
+            .and_then(|id| self.rooms.page.workers.get(id));
+        let open = self.worker_link(message);
+        let to_worker = |part: &str, line: gpui::Div, cx: &mut Context<Self>| {
+            let line = line.id(gpui::SharedString::from(format!(
+                "room-worker-{part}-{}",
+                message.id
+            )));
+            let Some((workspace, tab)) = open.clone() else {
+                return line;
+            };
+            let label = self.t("Open Agent");
+            line.cursor_pointer()
+                .hover(|style| style.text_color(rgb(TEXT)))
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
+                })
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.emit(BotChatEvent::OpenWorker {
+                        workspace: workspace.clone(),
+                        tab: tab.clone(),
+                    });
+                }))
+        };
+        let linked = if open.is_some() { LINK } else { MUTED };
+        let kind = EntryKind::of(message);
+        let tint = match message.event {
+            None => kind.tint().unwrap_or(MUTED),
+            event => event_tint(event),
+        };
+        let when = local_time(message.created_at.as_deref()).unwrap_or_default();
+        let muted = || div().min_w_0().text_xs().text_color(rgb(MUTED));
+        let mut entry = div()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(2.));
+        let project = self.room_name(&message.project_id);
+        let project = project.filter(|_| self.shows_all_projects()).map(|name| {
+            let id = message.project_id.clone();
+            muted()
+                .id(gpui::SharedString::from(format!(
+                    "room-project-{}",
+                    message.id
+                )))
+                .truncate()
+                .cursor_pointer()
+                .hover(|style| style.text_color(rgb(TEXT)))
+                .child(format!("# {name}"))
+                .on_click(cx.listener(move |panel, _, _, cx| {
+                    panel.open_room(Some(id.clone()), cx);
+                }))
+        });
+        let glyph = match message.author {
+            RoomAuthor::User => None,
+            RoomAuthor::Bot => Some(UiIcon::Bot),
+            RoomAuthor::Worker => Some(UiIcon::Terminal),
+        };
+        // Who speaks stays readable where the rest has no room.
+        let name = div()
+            .flex_shrink_0()
+            .max_w(gpui::relative(0.6))
+            .truncate()
+            .font_weight(gpui::FontWeight::MEDIUM);
+        let name = match message.author {
+            RoomAuthor::User => {
+                let name = name.text_color(rgb(tint)).child(self.t("You"));
+                name.into_any_element()
+            }
+            RoomAuthor::Bot => name.child(message.author_name.clone()).into_any_element(),
+            RoomAuthor::Worker => {
+                let name = name.child(message.author_name.clone());
+                to_worker("name", name, cx).into_any_element()
+            }
+        };
+        entry = entry.child(
+            div()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .children(glyph.map(|glyph| icon(glyph, 14., tint).flex_shrink_0()))
+                .child(name)
+                .children(message.event_label().map(|label| {
+                    let label = muted().text_color(rgb(tint)).child(self.t(label));
+                    label.truncate()
+                }))
+                .children(project)
+                .child(div().flex_1())
+                .child(muted().flex_shrink_0().child(when))
+                .child(self.entry_buttons(message, cx)),
+        );
+        let quote = message.quote.clone().or_else(|| {
+            let answered = self.rooms.page.message(message.reply_to.as_deref()?)?;
+            Some((answered.author_name.clone(), answered.text.clone()))
+        });
+        if let Some((mut author, text)) = quote {
+            if author == "You" {
+                author = self.t("You");
+            }
+            let line = muted()
+                .id(gpui::SharedString::from(format!("room-quote-{}", message.id)))
+                .when(!mine, |line| line.ml(px(20.)))
+                .max_w_full()
+                .pl_2()
+                .border_l_2()
+                .border_color(rgb(BORDER_ACTIVE))
+                .truncate()
+                .child(format!("{author}: {}", first_line(&text)));
+            let source = message.reply_to.clone().filter(|id| {
+                self.rooms.page.message(id).is_some() || self.shows_relations()
+            });
+            entry = entry.child(match source {
+                Some(source) => {
+                    let label = self.t("Go to Original Message");
+                    line.cursor_pointer()
+                        .hover(|style| style.text_color(rgb(TEXT)))
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(label.clone())
+                                .build(window, cx)
+                        })
+                        .on_click(cx.listener(move |panel, _, _, cx| {
+                            panel.go_to_message(source.clone(), cx);
+                        }))
+                }
+                None => line,
+            });
+        }
+        if let (Some(worker), Some(_)) = (worker, message.event) {
+            let title = [&worker.title, &worker.workspace_name]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let title = muted().truncate().text_color(rgb(linked)).child(title);
+            let title = to_worker("title", title, cx);
+            entry = entry.child(div().max_w_full().min_w_0().flex().pl(px(20.)).child(title));
+        }
+        // The start only repeats the title above.
+        let started = message.event == Some(AssignmentState::Running) && worker.is_some();
+        let key = format!("room-{}", message.id);
+        let files = self.sent_files(&self.rooms.files, &key, &message.attachments);
+        // The words of the question are in its card.
+        if let Some(asked) = &message.question {
+            entry = entry.child(self.room_question(message, asked, cx));
+        } else if !started && (!message.text.is_empty() || files.is_some() && mine) {
+            entry = entry.child(self.room_words(message, cx));
+        }
+        let changes = self.room_changes(message, cx);
+        entry = entry.children(changes.map(|card| card.when(!mine, |card| card.pl(px(20.)))));
+        entry = entry.children(files.map(|files| files.when(!mine, |files| files.pl(px(20.)))));
+        if let Some(problem) = &message.problem {
+            entry = entry.child(
+                muted()
+                    .when(!mine, |line| line.pl(px(20.)))
+                    .child(self.t(problem)),
+            );
+        }
+        let (busy, delivery) = self.room_progress(message);
+        // What a Bot tells a worker is on its way like a message of the user.
+        if let (false, Some(target)) = (mine, &message.target) {
+            let to = self.tf("To: {name}", &[("name", &target.name)]);
+            let state = delivery.map(|label| self.t(label));
+            let line = std::iter::once(to).chain(state).collect::<Vec<_>>();
+            let line = muted().child(line.join(" · "));
+            let line = if target.bot {
+                line.into_any_element()
+            } else {
+                to_worker("told", line.text_color(rgb(linked)), cx).into_any_element()
+            };
+            let line = div().max_w_full().min_w_0().flex().gap_2().pl(px(20.)).child(line);
+            entry = entry.child(line.children(busy.as_ref().map(|busy| self.busy_mark(busy))));
+        }
+        let (busy, delivery) = match mine {
+            true => (busy, delivery),
+            false => (None, None),
+        };
+        let actions = self.room_actions(message, cx);
+        if busy.is_some() || delivery.is_some() || !actions.is_empty() {
+            entry = entry.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1()
+                    .when(!mine, |foot| foot.pl(px(16.)))
+                    .children(busy.as_ref().map(|busy| self.busy_mark(busy)))
+                    .children(delivery.map(|label| muted().child(self.t(label))))
+                    .children(actions),
+            );
+        }
+        column(self.with_menu(message, entry, cx)).into_any_element()
+    }
+
+    /// Copy and reply, at the end of the heading.
+    fn entry_buttons(&self, message: &RoomMessage, cx: &mut Context<Self>) -> gpui::Div {
+        let button = |part: &str, kind, label| {
+            let id = gpui::SharedString::from(format!("room-{part}-{}", message.id));
+            icon_button(id, kind, self.t(label), false).xsmall()
+        };
+        let text = message.text.trim().to_owned();
+        let copy = (!text.is_empty()).then(|| {
+            button("copy", UiIcon::Copy, "Copy message").on_click(move |_, _, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
+            })
+        });
+        let reply = self.can_reply(message).then(|| {
+            let id = message.id.clone();
+            button("reply", UiIcon::Reply, "Reply")
+                .on_click(cx.listener(move |panel, _, _, cx| panel.reply_to(&id, cx)))
+        });
+        div().flex().flex_shrink_0().children(copy).children(reply)
+    }
+
+    /// Nothing can refer to what the Host does not have.
+    fn can_reply(&self, message: &RoomMessage) -> bool {
+        message.confirmed() && self.reply_target(message).is_some()
+    }
+
+    /// The card of an entry, and what the right button offers.
+    fn with_menu(
+        &self,
+        message: &RoomMessage,
+        entry: gpui::Div,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let id = message.id.clone();
+        let replies = self.can_reply(message);
+        let text = message.text.trim().to_owned();
+        let (reply, copy) = (self.t("Reply"), self.t("Copy message"));
+        let related = message.confirmed() && self.shows_relations();
+        let relations = related.then(|| self.t("Show Related Messages"));
+        let marked = self.rooms.marked.as_ref() == Some(&id);
+        let pinned = self.pinned(message);
+        let pin = pinned.map(|pinned| {
+            self.t(if pinned { "Unpin Message" } else { "Pin Message" })
+        });
+        let owner = cx.entity().downgrade();
+        let (pin_owner, pin_id) = (owner.clone(), id.clone());
+        let kind = EntryKind::of(message);
+        let mine = kind == EntryKind::Mine;
+        let entry = match kind.tint() {
+            Some(_) => kind.decorate(entry.px(px(10.)).py(px(8.)), marked),
+            None => entry.rounded_md().when(marked, |row| row.bg(rgb(ACTIVE))),
+        };
+        // As wide as what the user wrote, at the right.
+        let entry = match mine {
+            true => entry.max_w(gpui::relative(0.85)),
+            false => entry.w_full(),
+        };
+        let row = div()
+            .id(gpui::SharedString::from(format!("room-entry-{id}")))
+            .w_full()
+            .min_w_0()
+            .flex()
+            .when(mine, |row| row.justify_end())
+            .child(entry)
+            .context_menu(move |menu, _, _| {
+                let (owner, id, text) = (owner.clone(), id.clone(), text.clone());
+                let menu = if replies {
+                    let (owner, id) = (owner.clone(), id.clone());
+                    menu.item(PopupMenuItem::new(reply.clone()).on_click(move |_, _, cx| {
+                        let _ = owner.update(cx, |panel, cx| panel.reply_to(&id, cx));
+                    }))
+                } else {
+                    menu
+                };
+                let menu = match relations.clone() {
+                    Some(label) => {
+                        menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                            let _ = owner.update(cx, |panel, cx| {
+                                panel.show_relations(id.clone(), cx);
+                            });
+                        }))
+                    }
+                    None => menu,
+                };
+                let menu = match (pin.clone(), pinned) {
+                    (Some(label), Some(pinned)) => {
+                        let (owner, id) = (pin_owner.clone(), pin_id.clone());
+                        menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                            let _ = owner.update(cx, |panel, cx| {
+                                panel.pin_message(&id, !pinned, cx);
+                            });
+                        }))
+                    }
+                    _ => menu,
+                };
+                if text.is_empty() {
+                    return menu;
+                }
+                menu.item(PopupMenuItem::new(copy.clone()).on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
+                }))
+            });
+        div()
+            .w_full()
+            .min_w_0()
+            .py(px(6.))
+            .child(row)
+            .into_any_element()
+    }
+
+    fn room_words(&self, message: &RoomMessage, cx: &mut Context<Self>) -> gpui::AnyElement {
+        if let Some(blocks) = self
+            .rooms
+            .markdown
+            .get(&message.id)
+            .filter(|_| message.author != RoomAuthor::User)
+        {
+            let prefix = format!("room-{}", message.id);
+            return div()
+                .w_full()
+                .min_w_0()
+                .pl(px(20.))
+                .child(markdown_blocks(self.locale, blocks, &prefix, cx))
+                .into_any_element();
+        }
+        let name = message
+            .target
+            .as_ref()
+            .map(|target| format!("@{} ", target.name));
+        let mention = name.as_ref().map_or(0, String::len);
+        let text = format!("{}{}", name.unwrap_or_default(), message.text);
+        let color = gpui::HighlightStyle {
+            color: Some(rgb(LINK).into()),
+            ..Default::default()
+        };
+        div()
+            .min_w_0()
+            .when(message.author != RoomAuthor::User, |words| words.pl(px(20.)))
+            .child(selectable(
+                format!("room-{}-text", message.id),
+                text,
+                (mention > 0).then_some((0..mention, color)),
+            ))
+            .into_any_element()
+    }
+}
