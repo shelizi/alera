@@ -114,6 +114,10 @@ impl ServerActor {
             self.start_management_lookup(client_id, request_id, payload).await?;
             return Ok(true);
         }
+        if request_type == "managementAgent.closeRoomWorker" && payload["confirmed"] != true {
+            self.start_closing(client_id, request_id, payload).await?;
+            return Ok(true);
+        }
         if request_type=="terminal.attach"
             && self.try_start_portable_attach(client_id,request_id,payload).await? {
             return Ok(true);

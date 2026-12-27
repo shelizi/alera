@@ -43,10 +43,15 @@ impl ServerActor {
         request_type: &str,
         payload: &Value,
     ) -> HostResult<Value> {
+        self.require_desktop_app(client_id)?;
+        self.dispatch_management_agent(request_type, payload).await
+    }
+
+    /// Not a new security boundary against the logged-in OS user.
+    /// Only the authenticated desktop app surface is exposed here;
+    /// mobile, relay, CLI and Terminal MCP are not enabled implicitly.
+    pub(super) fn require_desktop_app(&self, client_id: u64) -> HostResult<()> {
         self.require_auth(client_id)?;
-        // Not a new security boundary against the logged-in OS user.
-        // Only the authenticated desktop app surface is exposed here;
-        // mobile, relay, CLI and Terminal MCP are not enabled implicitly.
         if !self
             .clients
             .get(&client_id)
@@ -56,7 +61,7 @@ impl ServerActor {
                 "Management agent requires an authenticated desktop app.",
             ));
         }
-        self.dispatch_management_agent(request_type, payload).await
+        Ok(())
     }
 
     /// Internal dispatch only. Both desktop and the separately scoped mobile

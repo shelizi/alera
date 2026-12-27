@@ -175,6 +175,9 @@ mod room_lead_presence;
 #[cfg(test)]
 mod room_lead_tests;
 mod room_live_replies;
+mod room_closing;
+#[cfg(test)]
+mod room_closing_tests;
 mod room_page;
 #[cfg(test)]
 mod room_page_tests;
@@ -549,6 +552,9 @@ impl ServerActor {
             }
             ServerCommand::ManagementLookupFinished { client_id, request_id, lease, result } => {
                 self.finish_management_lookup(client_id, request_id, lease, result);
+            }
+            ServerCommand::AgentChangesCounted { client_id, request_id, closing, changes } => {
+                self.finish_closing(client_id, request_id, closing, changes).await;
             }
             ServerCommand::PortableAttachPrepared {job,window} => {
                 self.finish_portable_attach(job,window).await;

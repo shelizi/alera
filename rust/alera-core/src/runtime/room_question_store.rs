@@ -301,7 +301,9 @@ impl RuntimeStore {
                 bail!("The question is no longer open");
             }
         }
-        let stored = post(&mut tx, &new, Some(RoomDelivery::Queued), now).await?;
+        // Without a target it is only written down.
+        let delivery = new.target.as_ref().map(|_| RoomDelivery::Queued);
+        let stored = post(&mut tx, &new, delivery, now).await?;
         tx.commit().await?;
         Ok(stored)
     }

@@ -403,6 +403,16 @@ impl ServerActor {
                 .dispatch_management_action_decision(client_id, payload)
                 .await;
         }
+        // Agents are closed at the computer, also when the lead asks about it.
+        if method == "answerRoomQuestion" && payload["choices"] == json!([[0]]) {
+            let question = payload["questionId"].as_str().unwrap_or_default();
+            let closing = self.runtime_store.closing_agent(question).await;
+            if closing.map_err(super::room_requests::stored)?.is_some() {
+                return Err(HostError::unauthorized(
+                    "An Agent can only be closed on the computer.",
+                ));
+            }
+        }
         let mut result = self
             .dispatch_management_agent(&format!("managementAgent.{method}"), payload)
             .await?;
@@ -417,6 +427,14 @@ impl ServerActor {
             "sessionStatus" | "createSession" | "updateSession" | "createBotSession"
             | "switchAgent" | "rewindSession" | "forkBotSession" => {
                 project_status(&mut result, review)
+            }
+            "rooms" => {
+                if let Some(features) = result["room"]["features"].as_array_mut() {
+                    features.retain(|name| {
+                        let name = name.as_str().unwrap_or_default();
+                        !super::room_requests::DESKTOP_FEATURES.contains(&name)
+                    });
+                }
             }
             "events" | "sessionHistory" => project_events(&mut result),
             "startSession" | "stop" | "flushHistory" => {

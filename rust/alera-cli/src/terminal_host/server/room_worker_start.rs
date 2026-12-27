@@ -275,10 +275,13 @@ impl ServerActor {
     }
 
     /// The Terminal of the worker, as long as nothing else writes to it.
-    async fn room_worker_input(&self, item: &BotAssignment) -> HostResult<String> {
+    async fn room_worker_input(&mut self, item: &BotAssignment) -> HostResult<String> {
         let (Some(tab), Some(session)) = (&item.tab_id, &item.session_id) else {
             return Err(HostError::state(GONE));
         };
+        if !self.is_ready_again(session) {
+            return Err(HostError::state(super::room_delivery::OPENING_WORKER));
+        }
         self.verify_global_agent_control_target(
             session,
             &json!({"expectedWorkspaceId":item.workspace_id,"expectedTabId":tab}),

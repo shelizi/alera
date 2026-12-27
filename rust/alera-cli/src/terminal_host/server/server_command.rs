@@ -93,6 +93,14 @@ pub enum ServerCommand {
         lease: crate::management_agent::ManagementSearchLease,
         result: HostResult<Value>,
     },
+    /// How much in the worktree of an Agent is not committed, or None when Git
+    /// could not tell.
+    AgentChangesCounted {
+        client_id: u64,
+        request_id: i64,
+        closing: super::room_closing::Closing,
+        changes: Option<usize>,
+    },
     PortableAttachPrepared {
         job: super::portable_attach::PortableAttachJob,
         window: Option<crate::terminal_host::session::portable_checkpoint::PortableHistoryWindow>,

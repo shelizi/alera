@@ -24,6 +24,7 @@ const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(30);
 const THREAD: usize = 6;
 const NEEDS_YOU: &str = "The Bot waits for your answer in its chat.";
 const BUSY_WORKER: &str = "Waits until the worker is free.";
+pub(super) const OPENING_WORKER: &str = "Waits until the reopened Agent says that it is ready.";
 const ASKING_WORKER: &str = "Not sent yet: the worker shows a question or an approval in its Terminal. It is sent after you answered there.";
 
 /// Names a step after its place in the history.
@@ -43,6 +44,8 @@ pub(super) struct RoomCourier {
     pub(super) enabled: bool,
     pub(super) keeps_host: bool,
     pub(super) opening: HashMap<String, ChatDelivery>,
+    /// Reopened Agents, and since when each one said that it is there.
+    pub(super) reopened: HashMap<String, Option<tokio::time::Instant>>,
     pub(super) lead: super::room_lead_presence::LeadPresence,
     pub(super) live: super::room_live_replies::LiveReplies,
     timer: Option<tokio::task::JoinHandle<()>>,
@@ -552,6 +555,9 @@ impl ServerActor {
         let (Some(tab), Some(session)) = (&item.tab_id, &item.session_id) else {
             return Ok(());
         };
+        if !self.is_ready_again(session) {
+            return self.explain_room_message(message, OPENING_WORKER).await;
+        }
         let workspace = match self.management_workspace_target(&item.workspace_id).await {
             Ok(workspace) => workspace,
             Err(error) => {

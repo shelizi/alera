@@ -12,6 +12,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 const MAX_PAGE: i64 = 60;
+/// What an app may offer. An older Host sends none of it.
+const FEATURES: &[&str] = &["close", "reopen"];
+/// Decided at the computer only, so a phone is not told about it.
+pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
 const MAX_WORKER_TEXT_BYTES: usize = 4096;
 
@@ -33,6 +37,8 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.saveRoomLead"
             | "managementAgent.roomLeadOptions"
             | "managementAgent.setRoomLeadOption"
+            | "managementAgent.closeRoomWorker"
+            | "managementAgent.reopenRoomWorker"
     )
 }
 
@@ -93,7 +99,7 @@ fn named(project: &str) -> Option<&str> {
     Some(project).filter(|project| !project.is_empty())
 }
 
-fn parse<T: serde::de::DeserializeOwned>(payload: &Value) -> HostResult<T> {
+pub(super) fn parse<T: serde::de::DeserializeOwned>(payload: &Value) -> HostResult<T> {
     serde_json::from_value(payload.clone())
         .map_err(|_| HostError::format("Invalid room request field."))
 }
@@ -161,6 +167,7 @@ impl ServerActor {
                 room["start"] = self.room_start_choices(None).await?;
                 room["lead"] = self.room_lead().await?;
                 room["showsRelations"] = json!(true);
+                room["features"] = json!(FEATURES);
                 if room["liveReplies"] == true {
                     room["live"] = json!(self.live_replies().await?);
                 }
@@ -287,6 +294,8 @@ impl ServerActor {
             "managementAgent.setRoomLeadOption" => {
                 self.set_room_lead_option(parse(payload)?).await
             }
+            "managementAgent.closeRoomWorker" => self.close_confirmed(parse(payload)?).await,
+            "managementAgent.reopenRoomWorker" => self.reopen_worker(parse(payload)?).await,
             _ => Err(HostError::format("Unknown room request.")),
         }
     }

@@ -53,7 +53,7 @@ pub use mobile_stash::{
     git_stash_check_drop, git_stash_drop_exact, GitStashState, GitStashItem, GitStashPreview,
 };
 pub use remote_sync::{git_sync_state, verify_git_sync_state, git_sync_fetch_args, git_sync_push_args, git_sync_pull_args, git_sync_upstream_args, GitSyncState, GitSyncTarget};
-pub use recent_work::{recent_work, GitChangedFile, GitRecentCommit, GitRecentWork};
+pub use recent_work::{recent_work, uncommitted_count, GitChangedFile, GitRecentCommit, GitRecentWork};
 pub use repository_metadata::{current_branch, is_worktree_clean, repository_remote_url};
 pub use tag_operations::{create_tag, delete_tag};
 

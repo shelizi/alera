@@ -3,7 +3,7 @@
 use super::room_requests::{can_be_told, stored};
 use super::ServerActor;
 use crate::terminal_host::host_error::HostResult;
-use alera_core::runtime::{BotAssignment, RoomMessage, RoomTargetKind};
+use alera_core::runtime::{BotAssignment, RoomMessage, RoomTargetKind, WorkspaceTabRecord};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -87,16 +87,30 @@ impl ServerActor {
                 && can_be_told(item)
         }));
         found.sort_by(|a, b| (b.created_at, &a.id).cmp(&(a.created_at, &b.id)));
-        Ok(found.iter().map(|item| self.show_assignment(item)).collect())
+        self.show_assignments(&found).await
     }
 
-    pub(super) fn show_assignment(&self, item: &BotAssignment) -> Value {
+    pub(super) async fn show_assignments(&self, found: &[BotAssignment]) -> HostResult<Vec<Value>> {
+        let ids: Vec<&str> = found.iter().map(|item| item.id.as_str()).collect();
+        let closed = self.runtime_store.closed_tabs(&ids).await;
+        let closed = closed.map_err(stored)?;
+        let show = |item: &BotAssignment| self.show_assignment(item, closed.get(&item.id));
+        Ok(found.iter().map(show).collect())
+    }
+
+    /// `closed` is its tab when it was closed from the group chat.
+    pub(super) fn show_assignment(
+        &self,
+        item: &BotAssignment,
+        closed: Option<&WorkspaceTabRecord>,
+    ) -> Value {
         json!({"id":item.id,"botId":item.bot_id,"chatId":item.chat_id,"title":item.title,
             "state":item.state,"projectId":item.project_id,"workspaceId":item.workspace_id,
             "workspaceInstanceId":item.workspace_instance_id,"createdAt":item.created_at,
             "workspaceName":item.workspace_name,"profileName":item.profile_name,
             "agentType":item.agent_type,"tabId":item.tab_id,"sessionId":item.session_id,
-            "canBeTold":self.can_reach(item),"activity":self.worker_activity(item)})
+            "canBeTold":self.can_reach(item),
+            "canClose":self.can_close(item),"canReopen":self.can_reopen(closed),"activity":self.worker_activity(item)})
     }
 
     /// What the Agent does right now, as its own status says. An Agent without

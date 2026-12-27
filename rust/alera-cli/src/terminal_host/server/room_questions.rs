@@ -59,6 +59,16 @@ impl ServerActor {
         request: Answer,
     ) -> HostResult<RoomMessage> {
         let store = self.runtime_store.clone();
+        let closing = store.closing_agent(&request.question_id).await;
+        if let Some(agent) = closing.map_err(stored)? {
+            let question = store.room_message(&request.question_id).await;
+            let question = question
+                .map_err(stored)?
+                .ok_or_else(|| HostError::state("Question not found"))?;
+            return self
+                .answer_close_question(request.message_id, question, request.choices, agent)
+                .await;
+        }
         let text = store
             .room_answer_text(&request.question_id, &request.choices)
             .await

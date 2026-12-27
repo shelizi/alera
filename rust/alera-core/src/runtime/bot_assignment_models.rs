@@ -49,7 +49,8 @@ impl BotAssignmentState {
                 Self::Running | Self::Reported | Self::Stopped | Self::Lost
             ),
             // Further instructions put the same worker back to work.
-            Self::Reported => matches!(next, Self::Running | Self::Accepted),
+            // It is stopped when its Agent is closed without a check.
+            Self::Reported => matches!(next, Self::Running | Self::Accepted | Self::Stopped),
             Self::Stopped => next == Self::Running,
             // Only a person can tell what happened, and frees the slot.
             Self::Uncertain => next == Self::Stopped,

@@ -341,7 +341,7 @@ impl ServerActor {
         self.schedule_shutdown_if_idle();
     }
 
-    async fn apply_runtime_mutation_effect(&mut self, effect: RuntimeMutationEffect) {
+    pub(super) async fn apply_runtime_mutation_effect(&mut self, effect: RuntimeMutationEffect) {
         match effect {
             RuntimeMutationEffect::ProjectRemoved {
                 project_id,
