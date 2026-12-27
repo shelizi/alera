@@ -76,6 +76,8 @@ pub(super) struct NativeRooms {
     /// The newest message that was on screen.
     pub(super) seen: std::cell::Cell<i64>,
     pub choice: CompletionChoice,
+    /// The Bot that is being given a command, and those it knows.
+    pub commands: (Option<String>, Value),
     /// Writing starts as soon as the room is drawn.
     pub focus: bool,
     /// Suggested before the last message was sent, so it is out of date.
@@ -125,6 +127,7 @@ impl Default for NativeRooms {
             shown: Vec::new(),
             seen: Default::default(),
             choice: CompletionChoice::default(),
+            commands: (None, Value::Null),
             focus: false,
             old_suggestion: None,
             epoch: 0,
@@ -317,7 +320,11 @@ impl NativeManagementPanel {
         }
         if id.is_some() && self.rooms.draft.is_none() {
             let draft = cx.new(QuickOpenInput::management_composer);
-            cx.observe(&draft, |_, _, cx| cx.notify()).detach();
+            cx.observe(&draft, |panel, _, cx| {
+                panel.load_room_commands(cx);
+                cx.notify();
+            })
+            .detach();
             self.rooms.draft = Some(draft);
         }
         if id.is_some() {
@@ -465,6 +472,7 @@ impl NativeManagementPanel {
         self.rooms.state = look.state;
         self.follow_lead(cx);
         self.ensure_lead(cx);
+        self.load_room_commands(cx);
         // Which project the words will belong to is known when they are posted.
         let shown = self.rooms.state.iter().filter(|_| self.shows_all_projects());
         let live = shown.flat_map(|state| &state.live);

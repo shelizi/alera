@@ -1,7 +1,7 @@
 //! How the group chat looks: its header, entries and composer.
 use super::{
     center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms::NOT_SENT,
-    chat_list::{at_end, jump_button}, rooms_kinds::EntryKind, selectable_text::selectable, transcript_view::column, *,
+    chat_completion::completion_rows, chat_list::{at_end, jump_button}, rooms_kinds::EntryKind, selectable_text::selectable, transcript_view::column, *,
 };
 use alera_gpui_desktop::{
     management_bot_schedules::local_time,
@@ -758,61 +758,18 @@ impl NativeManagementPanel {
 
     fn room_completions(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let (_, items, selected) = self.room_completion(cx)?;
-        let rows = items
-            .into_iter()
-            .enumerate()
-            .map(|(index, offer)| {
-                div()
-                    .id(gpui::SharedString::from(format!("room-mention-{index}")))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .min_h(px(28.))
-                    .rounded_md()
-                    .cursor_pointer()
-                    .when(index == selected, |row| row.bg(rgb(ACTIVE)))
-                    .hover(|style| style.bg(rgb(ACTIVE)))
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .max_w(px(180.))
-                            .truncate()
-                            .child(offer.target.name),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .child(offer.detail),
-                    )
-                    // The caret has to stay where it is.
-                    .on_mouse_down(
-                        gpui::MouseButton::Left,
-                        cx.listener(move |panel, _, window, cx| {
-                            cx.stop_propagation();
-                            window.prevent_default();
-                            panel.accept_room_completion(Some(index), window, cx);
-                        }),
-                    )
-            })
-            .collect::<Vec<_>>();
-        Some(
-            div()
-                .id("management-room-mentions")
-                .max_h(px(220.))
-                .overflow_y_scroll()
-                .p_1()
-                .rounded_xl()
-                .border_1()
-                .border_color(rgb(BORDER_ACTIVE))
-                .bg(rgb(ELEVATED))
-                .children(rows)
-                .into_any_element(),
-        )
+        let items = items.into_iter();
+        let items = items.map(|offer| (offer.target.name, offer.detail)).collect();
+        Some(completion_rows(
+            "management-room-mentions",
+            items,
+            selected,
+            &self.completion_scroll,
+            |panel, index, window, cx| {
+                panel.accept_room_completion(Some(index), window, cx);
+            },
+            cx,
+        ))
     }
 
     fn room_composer(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {

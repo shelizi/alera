@@ -6,7 +6,7 @@ use super::{
 use crate::native_project_sidebar_ui::SidebarRoomDrag;
 use alera_gpui_desktop::{
     management_bots::BotProfile,
-    management_rooms::{read_rooms, RoomPage, RoomState},
+    management_rooms::{read_rooms, RoomPage, RoomState, RoomTarget},
 };
 use std::cell::RefCell;
 
@@ -312,4 +312,78 @@ fn drop_step(
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_drop_hidden_window() {
     run_steps("room-drop", 4, view("ready"), transcript(), drop_step);
+}
+
+fn command_step(
+    step: usize,
+    page: &Entity<NativeManagementPanel>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Vec<&'static str> {
+    let mut failures = Vec::new();
+    let mut check = |ok: bool, name: &'static str| {
+        if !ok {
+            failures.push(name);
+        }
+    };
+    let offered = |panel: &NativeManagementPanel, cx: &gpui::App| {
+        let found = panel.room_completion(cx);
+        let items = found.map(|(_, items, _)| items).unwrap_or_default();
+        items.into_iter().map(|offer| offer.target.name).collect::<Vec<_>>()
+    };
+    if step == 1 {
+        let draft = page.read(cx).room_draft().unwrap().clone();
+        window.focus(&draft.read(cx).focus_handle(cx), cx);
+    }
+    if step == 2 {
+        for key in ["/", "r", "e"] {
+            window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+        }
+    }
+    page.update(cx, |panel, cx| match step {
+        0 => {
+            let lead = json!({"id":BOT,"name":"Scout","chatId":"room-chat"});
+            let room = json!({"workers":[worker("a", "working")],"lead":lead,
+                "features":["commands"]});
+            show_room(panel, room, cx);
+        }
+        3 => {
+            check(
+                panel.rooms.commands.0.as_deref() == Some(BOT),
+                "the commands of the lead are not asked for",
+            );
+            let answer = json!({"commands":[
+                {"name":"compact","description":"Shorten the conversation","hint":""},
+                {"name":"review","description":"Look at a change","hint":"branch"}]});
+            panel.take_room_commands("other", &answer, cx);
+            check(offered(panel, cx).is_empty(), "commands of another Bot show");
+            panel.take_room_commands(BOT, &answer, cx);
+            check(offered(panel, cx) == ["/review branch"], "the command is not offered");
+        }
+        // The picture of this step shows the list.
+        4 => {
+            panel.rooms.target = Some(RoomTarget {
+                bot: false,
+                id: "a".into(),
+                name: "Codex".into(),
+            });
+            check(offered(panel, cx).is_empty(), "a worker is offered commands of the lead");
+            panel.clear_recipient();
+            panel.accept_room_completion(None, window, cx);
+        }
+        5 => {
+            let text = panel.room_draft().unwrap().read(cx).query().to_owned();
+            check(text == "/review ", "the command is not written");
+            check(offered(panel, cx).is_empty(), "the list stays open");
+        }
+        _ => {}
+    });
+    window.draw(cx).clear(cx);
+    failures
+}
+
+#[test]
+#[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
+fn native_room_commands_hidden_window() {
+    run_steps("room-commands", 6, view("ready"), transcript(), command_step);
 }
