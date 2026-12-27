@@ -18,10 +18,14 @@ import 'package:alera/src/rust/frb_generated.dart';
 import 'package:flutter/services.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/infra/drift_workbench_repository.dart';
+import 'package:alera/src/features/workbench/infra/terminal_host/terminal_host_client.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_runtime.dart';
+import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
 import 'package:alera/src/shared/infra/git/git_providers.dart';
+import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera/src/shared/infra/storage/drift_database.dart';
 
+import '../test/widget/inert_agent_hook_reconciler.dart';
 import 'e2e_git_backend.dart';
 
 import 'package:drift/native.dart';
@@ -116,6 +120,20 @@ void main() {
           // Match main's title-only terminal metadata binding, which
           // Resource Manager's status bar reads during real desktop tests.
           terminalSessionTitleSourceOverride(),
+          agentHookReconciliationServiceProvider.overrideWithValue(
+            const InertAgentHookReconciler(),
+          ),
+          // A real Host finds the home folder through the system and would
+          // remove the installed hooks of whoever runs this flow.
+          socketTerminalHostClientProvider.overrideWith((ref) {
+            final client = SocketTerminalHostClient(
+              launcher: const _UnavailableHostLauncher(),
+              applicationSupportDirectory: () async =>
+                  Directory(p.join(tempRoot.path, 'support')),
+            );
+            ref.onDispose(client.dispose);
+            return client;
+          }),
         ],
         child: const AleraApp(),
       ),
@@ -271,6 +289,16 @@ Future<void> _pumpUntilFound(
       .take(40)
       .join(' | ');
   fail('Expected to find $finder. Visible text: $visibleText');
+}
+
+class const _UnavailableHostLauncher() implements TerminalHostProcessLauncher {
+  @override
+  Future<void> start({
+    required String runtimeDir,
+    required String controlFilePath,
+    required String token,
+    required TerminalHostConfig config,
+  }) async => throw StateError('the smoke flow runs without a Host');
 }
 
 class _E2eTerminalRuntime implements TerminalRuntime {
