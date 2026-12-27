@@ -9,52 +9,97 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart';
 
 /// Lets things be dropped on the chat composer. The path of a worktree is
-/// written into the draft, and files of the computer are attached to it.
-/// Nothing is sent.
+/// written into the draft, and files of the computer are attached to it, or
+/// their paths are written where the Host takes no files. Nothing is sent.
 Widget managementComposerDropTarget(
   BuildContext context,
   ManagementComposerEditor editor,
   Widget composer,
-) => DropTarget(
-  onDragDone: (details) {
-    if (!editor.attachable ||
+) => _ComposerDropTarget(editor: editor, composer: composer);
+
+class _ComposerDropTarget extends StatefulWidget {
+  const _ComposerDropTarget({required this.editor, required this.composer});
+  final ManagementComposerEditor editor;
+  final Widget composer;
+
+  @override
+  State<_ComposerDropTarget> createState() => _ComposerDropTargetState();
+}
+
+class _ComposerDropTargetState extends State<_ComposerDropTarget> {
+  /// Files of the computer are over it.
+  bool _files = false;
+
+  ManagementComposerEditor get _editor => widget.editor;
+
+  void _hover(bool files) {
+    if (files != _files) setState(() => _files = files);
+  }
+
+  void _over(DropEventDetails details) => _hover(
+    _editor.editable && fileDropReaches(context, details.globalPosition),
+  );
+
+  void _drop(DropDoneDetails details) {
+    _hover(false);
+    if (!_editor.editable ||
         !fileDropReaches(context, details.globalPosition)) {
       return;
     }
-    editor.attach([
-      for (final file in details.files) ManagementAttachment.file(file.path),
-    ]);
-  },
-  child: DragTarget<TerminalPathDragPayload>(
-    onWillAcceptWithDetails: (_) => editor.editable,
-    onAcceptWithDetails: (details) => editor.edit(
-      (draft) => insertManagementPaths(draft, details.data.paths),
-    ),
-    builder: (context, candidates, _) => Stack(
-      children: [
-        composer,
-        if (candidates.isNotEmpty)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: DecoratedBox(
-                key: const Key('management-composer-drop-hint'),
-                decoration: BoxDecoration(
-                  color: AleraTokens.surfaceElevated,
-                  border: Border.all(color: AleraTokens.accent),
-                  borderRadius: BorderRadius.circular(AleraTokens.radiusMd),
-                ),
-                child: Center(
-                  child: Text(
-                    context.tr('Drop to insert the path'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
+    final paths = [for (final file in details.files) file.path];
+    if (_editor.attachable) {
+      _editor.attach(paths.map(ManagementAttachment.file).toList());
+    } else {
+      _editor.edit((draft) => insertManagementPaths(draft, paths));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => DropTarget(
+    onDragEntered: _over,
+    onDragUpdated: _over,
+    onDragExited: (_) => _hover(false),
+    onDragDone: _drop,
+    child: DragTarget<TerminalPathDragPayload>(
+      onWillAcceptWithDetails: (_) => _editor.editable,
+      onAcceptWithDetails: (details) => _editor.edit(
+        (draft) => insertManagementPaths(draft, details.data.paths),
+      ),
+      builder: (context, candidates, _) {
+        final hint = candidates.isEmpty && !_files
+            ? null
+            : context.tr(
+                _files && _editor.attachable
+                    ? 'Drop to attach'
+                    : 'Drop to insert the path',
+              );
+        return Stack(
+          children: [
+            widget.composer,
+            if (hint != null)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    key: const Key('management-composer-drop-hint'),
+                    decoration: BoxDecoration(
+                      color: AleraTokens.surfaceElevated,
+                      border: Border.all(color: AleraTokens.accent),
+                      borderRadius: BorderRadius.circular(AleraTokens.radiusMd),
+                    ),
+                    child: Center(
+                      child: Text(
+                        hint,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
-      ],
+          ],
+        );
+      },
     ),
-  ),
-);
+  );
+}

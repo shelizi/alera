@@ -4,12 +4,15 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'management_attachments.dart';
 import 'management_colors.dart';
+import 'management_composer_editor.dart';
 import 'management_lead_pill.dart';
 import 'management_lead_settings.dart';
 import 'management_localizations.dart';
 import 'management_recall.dart';
 import 'management_room_entry.dart';
+import 'management_room_files.dart';
 import 'management_room_message_menu.dart';
 import 'management_room_relations.dart';
 import 'management_room_working.dart';
@@ -36,6 +39,9 @@ class ManagementRoomView extends StatefulWidget {
     this.onOpenChat,
     this.openWorker,
     this.agentIcon,
+    this.pickFiles,
+    this.pastedFiles,
+    this.composerBuilder,
   });
   final ManagementRoomsController controller;
 
@@ -54,13 +60,18 @@ class ManagementRoomView extends StatefulWidget {
   final ValueChanged<String>? onOpenChat;
   final Future<bool> Function(ManagementAssignment worker)? openWorker;
   final Widget Function(String provider, double size)? agentIcon;
+  final Future<List<ManagementAttachment>> Function()? pickFiles;
+  final Future<List<ManagementAttachment>> Function()? pastedFiles;
+  final ManagementComposerBuilder? composerBuilder;
 
   @override
   State<ManagementRoomView> createState() => _ManagementRoomViewState();
 }
 
-class _ManagementRoomViewState extends State<ManagementRoomView> {
+class _ManagementRoomViewState extends State<ManagementRoomView>
+    implements ManagementComposerEditor {
   final _draft = TextEditingController();
+  late final _files = ManagementRoomFiles(() => widget.memory);
   final _focus = FocusNode();
   final _recall = ManagementRecall();
   final _scroll = ScrollController();
@@ -98,6 +109,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   void initState() {
     super.initState();
     _draft.addListener(_draftChanged);
+    _files.addListener(_filesChanged);
     _scroll.addListener(_scrolled);
     _rooms.addListener(_changed);
     _catchUp = Timer.periodic(Duration(seconds: widget.touch ? 30 : 10), (_) {
@@ -135,10 +147,39 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     _catchUp?.cancel();
     _lifecycle.dispose();
     _draft.dispose();
+    _files.dispose();
     _focus.dispose();
     _scroll.dispose();
     super.dispose();
   }
+
+  void _filesChanged() => setState(() {});
+
+  bool get _takesFiles => widget.canControl && _rooms.offers('attachments');
+
+  @override
+  bool get editable => widget.canControl && !widget.touch;
+
+  @override
+  void edit(TextEditingValue Function(TextEditingValue draft) change) {
+    if (!editable) return;
+    _draft.value = change(_draft.value);
+    _focus.requestFocus();
+  }
+
+  @override
+  bool get attachable => editable && _takesFiles;
+
+  @override
+  void attach(List<ManagementAttachment> files) {
+    if (!mounted || !_takesFiles) return;
+    _files.add(files);
+    if (!widget.touch) _focus.requestFocus();
+  }
+
+  /// A Host may stop taking files, such as after a change to an older one.
+  bool get _empty =>
+      _draft.text.trim().isEmpty && (!_takesFiles || _files.items.isEmpty);
 
   void _enter() {
     _shown = _rooms.project;
@@ -370,9 +411,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   /// The message shows at once, so the composer is free for the next one.
   void _send() {
     final text = _draft.text.trim();
-    if (text.isEmpty ||
-        !widget.canControl ||
-        _starts && _startWorktree == null) {
+    if (_empty || !widget.canControl || _starts && _startWorktree == null) {
       return;
     }
     final suggested = _rooms.lead?.suggestion;
@@ -382,8 +421,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       target: _target,
       replyTo: _replyTo?.id,
       startIn: _starts ? _startIn : null,
+      attachments: _takesFiles ? _files.items : const [],
     );
     if (!sent) return;
+    _files.clear();
     _recall.reset();
     _oldSuggestion = suggested;
     _draft.clear();
@@ -589,7 +630,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
         : const <ManagementRoomLiveReply>[];
     final problem = _workerGone
         ? 'The Terminal of this worker is gone.'
-        : _rooms.error;
+        : _files.problem ?? _rooms.error;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -662,7 +703,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
               style: TextStyle(color: theme.colorScheme.error),
             ),
           ),
-        if (widget.canControl) _composer(context),
+        if (widget.canControl)
+          widget.composerBuilder?.call(context, this, _composer(context)) ??
+              _composer(context),
       ],
     );
   }
@@ -687,6 +730,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
         actions: actions,
         told: open ? _rooms.worker(message.target?.id) : null,
         marked: message.id == _marked,
+        localFiles: !widget.touch,
       ),
     );
   }
@@ -1048,41 +1092,52 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                       style: theme.textTheme.bodySmall,
                     ),
                   ),
+                if (_files.items.isNotEmpty && _takesFiles)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
+                    child: ManagementAttachmentChips(
+                      items: _files.items,
+                      localFiles: !widget.touch,
+                      onRemove: _files.remove,
+                    ),
+                  ),
                 Focus(
                   canRequestFocus: false,
                   onKeyEvent: (_, event) => _key(event),
-                  child: TextField(
-                    key: const Key('management-room-input'),
-                    controller: _draft,
-                    focusNode: _focus,
-                    minLines: 1,
-                    maxLines: widget.touch ? 6 : 10,
-                    style: managementBody(context),
-                    decoration: InputDecoration(
-                      hintText:
-                          _suggestion ??
-                          managementText(
-                            context,
-                            'Write a message, @ for who, # for a project',
-                          ),
-                      // A touch keyboard has neither Tab nor arrows.
-                      suffixIcon: widget.touch && _suggestion != null
-                          ? IconButton(
-                              key: const Key('management-room-suggestion'),
-                              tooltip: managementText(
-                                context,
-                                'Use Suggestion',
-                              ),
-                              icon: const Icon(Icons.keyboard_tab, size: 18),
-                              onPressed: _takeSuggestion,
-                            )
-                          : null,
-                      filled: false,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-                      isDense: true,
+                  child: _pastes(
+                    TextField(
+                      key: const Key('management-room-input'),
+                      controller: _draft,
+                      focusNode: _focus,
+                      minLines: 1,
+                      maxLines: widget.touch ? 6 : 10,
+                      style: managementBody(context),
+                      decoration: InputDecoration(
+                        hintText:
+                            _suggestion ??
+                            managementText(
+                              context,
+                              'Write a message, @ for who, # for a project',
+                            ),
+                        // A touch keyboard has neither Tab nor arrows.
+                        suffixIcon: widget.touch && _suggestion != null
+                            ? IconButton(
+                                key: const Key('management-room-suggestion'),
+                                tooltip: managementText(
+                                  context,
+                                  'Use Suggestion',
+                                ),
+                                icon: const Icon(Icons.keyboard_tab, size: 18),
+                                onPressed: _takeSuggestion,
+                              )
+                            : null,
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                        isDense: true,
+                      ),
                     ),
                   ),
                 ),
@@ -1097,6 +1152,34 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     );
   }
 
+  Widget _pastes(Widget field) {
+    final files = widget.pastedFiles;
+    if (files == null || !_takesFiles) return field;
+    return Actions(
+      actions: {PasteTextIntent: ManagementPasteFilesAction(files, attach)},
+      child: field,
+    );
+  }
+
+  Widget? _attachButton(BuildContext context) {
+    final pick = widget.pickFiles;
+    if (pick == null || !_takesFiles) return null;
+    final size = widget.touch ? 40.0 : 28.0;
+    return IconButton(
+      key: const Key('management-room-attach'),
+      tooltip: managementText(context, 'Attach Files'),
+      iconSize: 18,
+      padding: EdgeInsets.zero,
+      constraints: BoxConstraints.tightFor(width: size, height: size),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+      onPressed: () => unawaited(_files.pick(pick)),
+      icon: const Icon(Icons.add),
+    );
+  }
+
   /// Who gets it at the left, and who answers as the lead at the right.
   Widget _footer(BuildContext context, double width) {
     final theme = Theme.of(context);
@@ -1104,7 +1187,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     final target = _target;
     final name = target?.name ?? _rooms.leadName;
     final twoLines = _leadAnswers && width < 480;
+    final attach = _attachButton(context);
     final about = [
+      if (!twoLines) ?attach,
       const SizedBox(width: 8),
       Expanded(
         child: Text(
@@ -1152,8 +1237,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
         tooltip: managementText(context, 'Send'),
         visualDensity: VisualDensity.compact,
         icon: const Icon(Icons.arrow_upward, size: 18),
-        onPressed:
-            _draft.text.trim().isEmpty || _starts && _startWorktree == null
+        onPressed: _empty || _starts && _startWorktree == null
             ? null
             : () => _send(),
       ),
@@ -1170,7 +1254,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Row(children: about),
-        Row(children: [const Spacer(), ...actions]),
+        Row(children: [?attach, const Spacer(), ...actions]),
       ],
     );
   }

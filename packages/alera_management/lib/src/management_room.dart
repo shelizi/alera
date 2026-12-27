@@ -109,6 +109,7 @@ class ManagementRoomMessage {
     this.createdAt,
     this.quote,
     this.question,
+    this.attachments = const [],
   });
 
   static ManagementRoomMessage? fromJson(ManagementJson json) {
@@ -164,6 +165,7 @@ class ManagementRoomMessage {
               )
             : null,
         question: ManagementRoomQuestions.fromJson(json['question']),
+        attachments: ManagementAttachment.listFrom(json['attachments']),
       );
     }
     return null;
@@ -192,6 +194,7 @@ class ManagementRoomMessage {
   /// How the message it answers begins, which may not be loaded.
   final ({String author, String text})? quote;
   final ManagementRoomQuestions? question;
+  final List<ManagementAttachment> attachments;
 }
 
 /// What the user sent and the Host has not confirmed yet. It is shown at once,
@@ -206,6 +209,7 @@ class ManagementRoomOutgoing {
     this.replyTo,
     this.quote,
     this.startIn,
+    this.attachments = const [],
     required this.sentAt,
   });
 
@@ -221,6 +225,9 @@ class ManagementRoomOutgoing {
   /// Where a new Agent of the profile [target] starts with this message.
   final String? startIn;
   final DateTime sentAt;
+
+  /// Those already uploaded are ready, so sending again does not repeat them.
+  List<ManagementAttachment> attachments;
 
   /// Why it could not be sent, or null while it is on its way.
   String? problem;
@@ -244,6 +251,7 @@ class ManagementRoomOutgoing {
         : ManagementRoomDelivery.failed,
     problem: problem,
     createdAt: sentAt,
+    attachments: attachments,
   );
 }
 
@@ -473,6 +481,7 @@ class ManagementRoomState {
     this.showsRelations = false,
     this.showsLive,
     this.live = const [],
+    this.features = const {},
   });
 
   factory ManagementRoomState.fromJson(ManagementJson json) =>
@@ -486,6 +495,10 @@ class ManagementRoomState {
         readSequence: json['readSequence'] as int? ?? 0,
         showsRelations: json['showsRelations'] == true,
         showsLive: json['liveReplies'] as bool?,
+        features: {
+          if (json['features'] case final List<Object?> features)
+            ...features.whereType<String>(),
+        },
         live: [
           for (final item in managementItems(json['live'] ?? const []))
             if (item['botId'] case final String id)
@@ -520,6 +533,9 @@ class ManagementRoomState {
 
   /// What the Bots are saying right now.
   final List<ManagementRoomLiveReply> live;
+
+  /// What this Host can do, such as `attachments`. Everything else is hidden.
+  final Set<String> features;
 
   /// Without messages.
   final ManagementRoomPage people;
@@ -566,6 +582,11 @@ extension ManagementRoomRequests on ManagementAgentClient {
       ? ManagementRoomMessage.fromJson(managementJson(answer['message']))
       : null;
 
+  static ManagementJson _files(List<ManagementAttachment> files) => {
+    if (files.isNotEmpty)
+      'attachments': [for (final file in files) file.toRequest()],
+  };
+
   /// The message as it was stored, or null when the Host does not say.
   Future<ManagementRoomMessage?> postRoomMessage({
     required String id,
@@ -574,6 +595,7 @@ extension ManagementRoomRequests on ManagementAgentClient {
     String? workspaceId,
     String? replyTo,
     ManagementRoomTarget? target,
+    List<ManagementAttachment> attachments = const [],
   }) async => _stored(
     await request('postRoomMessage', {
       'messageId': id,
@@ -583,6 +605,7 @@ extension ManagementRoomRequests on ManagementAgentClient {
       'replyTo': ?replyTo,
       if (target != null)
         'target': {'kind': target.bot ? 'bot' : 'assignment', 'id': target.id},
+      ..._files(attachments),
     }),
   );
 
@@ -593,6 +616,7 @@ extension ManagementRoomRequests on ManagementAgentClient {
     required String workspaceId,
     required String profileId,
     required String text,
+    List<ManagementAttachment> attachments = const [],
   }) async => _stored(
     await request('startRoomWorker', {
       'messageId': id,
@@ -600,6 +624,7 @@ extension ManagementRoomRequests on ManagementAgentClient {
       'workspaceId': workspaceId,
       'profileId': profileId,
       'text': text,
+      ..._files(attachments),
     }, const Duration(seconds: 60)),
   );
 

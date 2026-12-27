@@ -13,6 +13,7 @@ import 'src/management_bot_work_controller.dart';
 import 'src/management_agent_options.dart';
 import 'src/management_agent_picker.dart';
 import 'src/management_attachments.dart';
+import 'src/management_composer_editor.dart';
 import 'src/management_available_agents.dart';
 import 'src/management_changed_files.dart';
 import 'src/management_chat_find.dart';
@@ -38,6 +39,8 @@ import 'src/management_turn_status.dart';
 
 export 'src/management_bot_work_controller.dart';
 export 'src/management_chat_platform.dart';
+export 'src/management_composer_editor.dart'
+    show ManagementComposerBuilder, ManagementComposerEditor;
 export 'src/management_empty_chat.dart' show ManagementChatIdentity;
 export 'src/management_room_view.dart';
 export 'src/management_rooms_controller.dart';
@@ -435,51 +438,6 @@ class _ManagementReceiptArchiveState extends State<_ManagementReceiptArchive> {
     );
   }
 }
-
-/// What a surrounding app may do with the draft, without owning the composer.
-abstract interface class ManagementComposerEditor {
-  bool get editable;
-
-  /// Changes the draft and moves the keyboard there. Nothing is ever sent.
-  void edit(TextEditingValue Function(TextEditingValue draft) change);
-
-  bool get attachable;
-
-  /// Adds files to the draft. Nothing is ever sent.
-  void attach(List<ManagementAttachment> files);
-}
-
-/// Pastes files when there are any, and text as usual otherwise.
-class _PasteFilesAction extends Action<PasteTextIntent> {
-  _PasteFilesAction(this.files, this.attach);
-  final Future<List<ManagementAttachment>> Function() files;
-  final ValueChanged<List<ManagementAttachment>> attach;
-
-  @override
-  Object? invoke(PasteTextIntent intent) {
-    final text = callingAction;
-    unawaited(() async {
-      var found = const <ManagementAttachment>[];
-      try {
-        found = await files();
-      } catch (_) {
-        // An unreadable picture must not take text pasting away.
-      }
-      if (found.isEmpty) {
-        text?.invoke(intent);
-      } else {
-        attach(found);
-      }
-    }());
-    return null;
-  }
-}
-
-typedef ManagementComposerBuilder = Widget Function(
-  BuildContext context,
-  ManagementComposerEditor editor,
-  Widget composer,
-);
 
 /// From here on the conversations have their own column.
 const _twoPaneWidth = 680.0;
@@ -929,24 +887,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   void attach(List<ManagementAttachment> files) {
     final id = _sessionId;
     if (id == null || !mounted || files.isEmpty) return;
-    final kept = _memory.attachments(id);
-    final next = [
-      ...kept,
-      for (final file in files)
-        if ((file.bytes?.length ?? 0) <= ManagementAgentClient.maxUpload &&
-            (file.path == null || !kept.any((k) => k.path == file.path)))
-          file,
-    ];
-    final tooLarge = files.any(
-      (file) => (file.bytes?.length ?? 0) > ManagementAgentClient.maxUpload,
-    );
+    final next = managementAttached(_memory.attachments(id), files);
     setState(() {
-      _memory.saveAttachments(id, next.take(10).toList());
-      if (tooLarge) {
-        _error = 'A file is larger than 10 MB and was not attached.';
-      } else if (next.length > 10) {
-        _error = 'A message can hold 10 attachments.';
-      }
+      _memory.saveAttachments(id, next.files);
+      _error = next.problem ?? _error;
     });
     if (!_mobile) _draftFocus.requestFocus();
   }
@@ -958,11 +902,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       if (mounted && _sessionId == id) attach(files);
     } catch (error) {
       if (!mounted) return;
-      setState(
-        () => _error = error is ManagementAttachmentTooLarge
-            ? 'A file is larger than 10 MB and was not attached.'
-            : 'The file could not be read.',
-      );
+      setState(() => _error = managementPickProblem(error));
     }
   }
 
@@ -4129,6 +4069,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     onOpenChat: _select,
     openWorker: widget.platform.openWorker,
     agentIcon: widget.platform.agentIcon,
+    pickFiles: widget.platform.pickFiles,
+    pastedFiles: widget.platform.pastedFiles,
+    composerBuilder: widget.composerBuilder,
   );
 
   Widget _conversation({bool inlineSessionSelector = false}) {
@@ -5270,7 +5213,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       actions: {
         if (widget.platform.pastedFiles case final files?
             when _view['chatVersion'] == 1)
-          PasteTextIntent: _PasteFilesAction(files, attach),
+          PasteTextIntent: ManagementPasteFilesAction(files, attach),
       },
       child: TextField(
         key: ValueKey('management-agent-input-$id'),

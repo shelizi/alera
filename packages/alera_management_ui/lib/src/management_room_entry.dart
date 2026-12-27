@@ -2,6 +2,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
 import 'management_assignment_card.dart';
+import 'management_attachments.dart';
 import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
@@ -50,6 +51,7 @@ class ManagementRoomEntry extends StatelessWidget {
     this.projectName,
     this.told,
     this.marked = false,
+    this.localFiles = false,
   });
   final ManagementRoomMessage message;
   final ManagementRoomEntryActions actions;
@@ -60,6 +62,9 @@ class ManagementRoomEntry extends StatelessWidget {
 
   /// The worker that has this message right now.
   final ManagementAssignment? told;
+
+  /// Whether the paths of its files belong to this computer.
+  final bool localFiles;
 
   /// Whether it was just looked for.
   final bool marked;
@@ -262,6 +267,15 @@ class ManagementRoomEntry extends StatelessWidget {
         else if (message.text.isNotEmpty &&
             !(event == ManagementAssignmentState.running && worker != null))
           _mine ? _bubble(context) : _words(context),
+        if (message.attachments.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.only(left: _mine ? 0 : 20, top: 4),
+            child: ManagementAttachmentChips(
+              items: message.attachments,
+              localFiles: localFiles,
+              alignment: _mine ? WrapAlignment.end : WrapAlignment.start,
+            ),
+          ),
         // What a Bot tells a worker is on its way like a message of the user.
         if (message.target case final target? when !_mine)
           Padding(

@@ -1722,4 +1722,9 @@ const managementStrings = <String, List<String>>{
     '{count} 个等你回答',
     '{count} 件回答待ち',
   ],
+  'The files could not be sent. Try again.': [
+    '無法傳送檔案，請再試一次。',
+    '无法发送文件，请重试。',
+    'ファイルを送信できませんでした。もう一度お試しください。',
+  ],
 };

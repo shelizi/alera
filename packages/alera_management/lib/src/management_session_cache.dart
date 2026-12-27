@@ -863,6 +863,7 @@ class _Conversations {
   final queues = <String, ManagementPromptQueue>{};
   final readingBack = <String>{};
   String roomDraft = '';
+  List<ManagementAttachment> roomAttachments = const [];
   final roomOutgoing = <ManagementRoomOutgoing>[];
 }
 
@@ -898,6 +899,10 @@ class ManagementSessionMemory {
   String? selectedRoom;
   String get roomDraft => _conversations.roomDraft;
   set roomDraft(String value) => _conversations.roomDraft = value;
+  List<ManagementAttachment> get roomAttachments =>
+      _conversations.roomAttachments;
+  set roomAttachments(List<ManagementAttachment> value) =>
+      _conversations.roomAttachments = List.unmodifiable(value);
 
   /// Sent in the group chat and not confirmed. It outlives the view.
   List<ManagementRoomOutgoing> get roomOutgoing => _conversations.roomOutgoing;

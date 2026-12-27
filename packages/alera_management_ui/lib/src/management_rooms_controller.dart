@@ -83,6 +83,9 @@ class ManagementRoomsController extends ChangeNotifier {
   /// False for an older Host, which only names its lead.
   bool get canSaveLead => _state?.canSaveLead ?? false;
 
+  /// Whether the Host can do it, such as `attachments`.
+  bool offers(String feature) => _state?.features.contains(feature) ?? false;
+
   /// Who gets the messages that name nobody, or null when nobody does.
   String? get leadName {
     if (_state case final state? when state.canSaveLead) {
@@ -537,6 +540,7 @@ class ManagementRoomsController extends ChangeNotifier {
     ManagementRoomTarget? target,
     String? replyTo,
     String? startIn,
+    List<ManagementAttachment> attachments = const [],
   }) {
     if (project.isEmpty && _state == null && _rooms.isNotEmpty) {
       _error = 'Choose a project first. The Host is older than this app.';
@@ -557,6 +561,7 @@ class ManagementRoomsController extends ChangeNotifier {
           ? null
           : (author: answered.authorName, text: answered.text),
       startIn: startIn,
+      attachments: attachments,
       sentAt: DateTime.now(),
     );
     _outgoing.add(outgoing);
@@ -577,8 +582,31 @@ class ManagementRoomsController extends ChangeNotifier {
     }
   }
 
+  /// An upload belongs to a chat: that of the Bot asked, or of the lead.
+  Future<void> _upload(ManagementRoomOutgoing outgoing) async {
+    if (outgoing.attachments.every((file) => file.ready)) return;
+    final target = outgoing.target;
+    final chat =
+        (target != null && target.bot
+            ? chatOf(outgoing.projectId, target.id)
+            : null) ??
+        lead?.chatId;
+    if (chat == null) throw StateError('No chat holds uploads');
+    for (final (index, file) in outgoing.attachments.indexed) {
+      if (file.ready) continue;
+      final saved = await client.upload(chat, const Uuid().v4(), file);
+      outgoing.attachments = [...outgoing.attachments]..[index] = saved;
+    }
+  }
+
   Future<void> _deliver(ManagementRoomOutgoing outgoing) async {
     final startIn = outgoing.startIn;
+    try {
+      await _upload(outgoing);
+    } catch (_) {
+      outgoing.problem = 'The files could not be sent. Try again.';
+      return _notify();
+    }
     try {
       final stored = await (startIn == null
           ? client.postRoomMessage(
@@ -588,6 +616,7 @@ class ManagementRoomsController extends ChangeNotifier {
               text: outgoing.text,
               target: outgoing.target,
               replyTo: outgoing.replyTo,
+              attachments: outgoing.attachments,
             )
           : client.startRoomWorker(
               id: outgoing.id,
@@ -595,8 +624,9 @@ class ManagementRoomsController extends ChangeNotifier {
               workspaceId: startIn,
               profileId: outgoing.target!.id,
               text: outgoing.text,
+              attachments: outgoing.attachments,
             ));
-      _sent.add(outgoing.text);
+      if (outgoing.text.isNotEmpty) _sent.add(outgoing.text);
       if (stored == null) {
         if (_project != null) await _loadMessages();
       } else if (_shows(stored) && _loaded) {
