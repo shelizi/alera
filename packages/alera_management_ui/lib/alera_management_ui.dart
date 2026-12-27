@@ -500,6 +500,8 @@ class ManagementAgentPanel extends StatefulWidget {
     this.onChoose,
     this.sessionsElsewhere = const {},
     this.onShowElsewhere,
+    this.roomElsewhere = false,
+    this.onChosen,
     this.composerBuilder,
     this.platform = const ManagementChatPlatform(),
     this.takesKeyboard = false,
@@ -531,6 +533,13 @@ class ManagementAgentPanel extends StatefulWidget {
   /// [onShowElsewhere], so a conversation never has two composers.
   final Set<String> sessionsElsewhere;
   final ValueChanged<String>? onShowElsewhere;
+
+  /// Another panel shows the group chat, so this one opens with a conversation.
+  final bool roomElsewhere;
+
+  /// Told what a person chose, null for the group chat, so that it opens again
+  /// next time. A conversation that is gone gives way to the group chat then.
+  final ValueChanged<String?>? onChosen;
   final ManagementComposerBuilder? composerBuilder;
   final ManagementChatPlatform platform;
 
@@ -717,7 +726,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
               changes,
               agents: _mobile ? _phoneAgents : null,
             )
-            ..open(_single ? null : _memory.selectedRoom)
+            ..open(
+              _single || widget.roomElsewhere ? null : _memory.selectedRoom,
+            )
             ..addListener(_roomsChanged);
     }
     _draft
@@ -738,7 +749,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   void _roomsChanged() {
     // The list beside a conversation only counts what is unread.
     if (!mounted || _single) return;
-    _memory.selectedRoom = _rooms!.project;
+    // Leaving it is remembered where it is left.
+    if (_rooms!.project case final project?) _memory.selectedRoom = project;
     setState(() {});
   }
 
@@ -1303,6 +1315,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       widget.onShowElsewhere?.call(id);
       return;
     }
+    if (chosen && id != null) widget.onChosen?.call(id);
     if (chosen && _inRoom) _openRoom(null);
     if (_sessionId == id) {
       // Another panel may have shown it behind the group chat.
@@ -1597,6 +1610,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             if (!ids.contains(_sessionId)) return;
           } else if (!(widget.page && _inRoom) &&
               (_sessionId == null || !ids.contains(_sessionId))) {
+            if (_sessionId != null &&
+                widget.onChosen != null &&
+                !widget.roomElsewhere &&
+                !_inRoom) {
+              _openRoom('');
+            }
             _select(_firstSession(sessions), refresh: false, chosen: false);
           }
         } catch (_) {
@@ -3313,7 +3332,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             ManagementRoomEntrance(
               controller: rooms,
               query: query,
-              onOpen: () => _openRoom(rooms.project ?? ''),
+              onOpen: () {
+                widget.onChosen?.call(null);
+                _openRoom(rooms.project ?? '');
+              },
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),

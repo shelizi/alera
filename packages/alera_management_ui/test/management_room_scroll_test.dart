@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/src/management_end_viewport.dart';
 import 'package:alera_management_ui/src/management_message_rail.dart';
 import 'package:alera_management_ui/src/management_room_entry.dart';
