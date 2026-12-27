@@ -2015,8 +2015,10 @@ impl Scenario {
         }
         if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("chat-cover") {
             use crate::native_chat_cover_smoke as smoke;
-            smoke::advance(self.step, &fixture.root, entity, window, cx).map_err(|error| format!("chat cover step {}: {error}", self.step))?;
-            self.step += 1;
+            let done = smoke::advance(self.step, &fixture.root, entity, window, cx).map_err(|error| format!("chat cover step {}: {error}", self.step))?;
+            self.waited += 1;
+            if done { self.step += 1; self.waited = 0; }
+            if self.waited > 100 { return Err(format!("chat cover step {} timed out", self.step)); }
             return Ok(self.step >= smoke::STEPS);
         }
         if self.external_editor_settings_suite {

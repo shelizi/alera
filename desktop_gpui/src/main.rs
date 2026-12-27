@@ -61,6 +61,7 @@ mod native_workspace_unsaved_files_ui;
 mod native_workspace_switch_smoke;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 mod native_chat_cover_smoke;
+mod native_chat_file_ui;
 mod native_detached_editor_ui;
 mod native_terminal_driver_ui;
 mod native_mcp_editor_ui;
@@ -242,6 +243,7 @@ use alera_gpui_desktop::runtime_bridge::{
     AgentHookSettingsSnapshot, HostProjectConfigOrigin, ProjectRemovalPreview, RuntimeCliBridge,
 };
 use alera_gpui_desktop::runtime_catalog::{RuntimeCatalog, SidebarCatalogIndex};
+use alera_gpui_desktop::shown_places::{Place, ShownPlaces};
 use alera_gpui_desktop::session::{
     PendingHostCreate, PreviewSessionStore, TerminalLayout, TerminalLayoutTab,
 };
@@ -934,6 +936,8 @@ struct Workbench {
     management_window: native_management_agent_ui::ManagementWindow,
     /// Bot chats in the main work area. They survive Workspace switches.
     bot_tabs: native_management_agent_ui::CenterBotTabs,
+    chat_files: native_chat_file_ui::ChatFiles,
+    shown_places: ShownPlaces<WorkbenchTabIdentity>,
     model: WorkbenchModel,
     agent_context_selection: Option<(String, String, String, String)>,
     agent_context_expanded: HashSet<String>,
@@ -9017,6 +9021,7 @@ impl Workbench {
             cx.notify();
             return;
         };
+        self.shown_places.wish_close(&WorkbenchTabIdentity::Host(target.clone()));
         self.host_tab_closing.insert(key.clone());
         self.terminals.status = "Closing Host session...".into();
         cx.spawn(async move |view, cx| {
@@ -11613,6 +11618,7 @@ impl Workbench {
             return;
         }
         self.mixed_tab_context = None;
+        self.shown_places.wish_close(id);
         match id {
             WorkbenchTabIdentity::Host(target) => {
                 self.close_verified_host_tab(target.clone(), false, cx);
@@ -13105,9 +13111,10 @@ impl Render for Workbench {
         let _render_timer = native_render_metrics::timer(native_render_metrics::Cost::WorkbenchRender);
         self.watch_management_windows(window, cx);
         self.ensure_management_panel(cx);
+        self.sync_mixed_tabs(cx);
+        self.follow_shown_place(cx);
         self.sync_bot_tabs(cx);
         self.sync_bot_dialog(window, cx);
-        self.sync_mixed_tabs(cx);
         self.show_pending_toasts(cx);
         self.ask_forced_branch_deletion(window, cx);
         if std::mem::take(&mut self.git_open_resolver_pending) {
@@ -16254,6 +16261,8 @@ fn main() {
                             management_panel: None,
                             management_window: Default::default(),
                             bot_tabs: Default::default(),
+                            chat_files: Default::default(),
+                            shown_places: Default::default(),
                             tree: WorkspaceTree::new_with_persisted_expansion(model.root(), initial_visibility, session_store.as_ref())
                                 .ok(),
                             explorer_warm_cache: Default::default(),

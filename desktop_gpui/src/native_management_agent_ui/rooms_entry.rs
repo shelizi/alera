@@ -164,7 +164,7 @@ impl NativeManagementPanel {
         // The start only repeats the title above.
         let started = message.event == Some(AssignmentState::Running) && worker.is_some();
         let key = format!("room-{}", message.id);
-        let files = self.sent_files(&self.rooms.files, &key, &message.attachments);
+        let files = self.sent_files(&self.rooms.files, &key, &message.attachments, cx);
         // The words of the question are in its card.
         if let Some(asked) = &message.question {
             entry = entry.child(self.room_question(message, asked, cx));

@@ -1,6 +1,8 @@
 //! Files and pictures that go with a message: chosen, dropped or pasted.
 use super::{management_center::ManagementAttachment, *};
-use alera_gpui_desktop::management_bot_tabs::dropped_path_text;
+use super::center_tabs::BotChatEvent;
+use crate::native_chat_file_ui::ChatFileLink;
+use alera_gpui_desktop::{chat_file_kind::is_picture_path, management_bot_tabs::dropped_path_text};
 use base64::Engine as _;
 use std::sync::Arc;
 
@@ -42,6 +44,10 @@ fn is_picture(path: &Path) -> bool {
 impl DraftFiles {
     pub fn is_empty(&self) -> bool {
         self.ready.is_empty() && self.uploads.is_empty()
+    }
+    fn picture(&self, id: &str) -> Option<Arc<gpui::Image>> {
+        let mut known = self.pictures.iter();
+        known.find(|(known, _)| known == id).map(|(_, picture)| picture.clone())
     }
     pub fn uploading(&self) -> bool {
         !self.uploads.is_empty()
@@ -337,10 +343,7 @@ impl NativeManagementPanel {
         file: &ManagementAttachment,
         size: f32,
     ) -> Option<gpui::AnyElement> {
-        let known = file.id.as_ref().and_then(|id| {
-            let pictures = &files.pictures;
-            Some(pictures.iter().find(|(known, _)| known == id)?.1.clone())
-        });
+        let known = file.id.as_ref().and_then(|id| files.picture(id));
         let picture = match (known, &file.path) {
             (Some(picture), _) => gpui::img(picture),
             (None, Some(path)) if file.image => gpui::img(PathBuf::from(path)),
@@ -450,48 +453,110 @@ impl NativeManagementPanel {
         Some(row)
     }
 
-    /// What a sent message carried.
+    /// What a sent message carried. A picture is shown whole, everything else
+    /// is named, and a click shows more of both.
     pub(super) fn sent_files(
         &self,
         known: &DraftFiles,
         key: &str,
         files: &[ManagementAttachment],
+        cx: &mut Context<Self>,
     ) -> Option<gpui::Div> {
         if files.is_empty() {
             return None;
         }
-        let items =
-            files
-                .iter()
-                .enumerate()
-                .map(|(index, file)| match self.thumbnail(known, file, 72.) {
-                    Some(picture) => {
-                        let name = file.name.clone();
-                        div()
-                            .id(gpui::SharedString::from(format!("{key}-file-{index}")))
-                            .tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(name.clone())
-                                    .build(window, cx)
-                            })
-                            .child(picture)
-                            .into_any_element()
-                    }
-                    None => self
-                        .chip(
-                            format!("{key}-file-{index}"),
-                            None,
-                            file.name.clone(),
-                            file.path.clone().unwrap_or_else(|| file.name.clone()),
-                        )
-                        .into_any_element(),
-                });
-        Some(
+        let mut row = div().min_w_0().max_w_full().flex().flex_wrap().items_start().gap_1();
+        for (index, file) in files.iter().enumerate() {
+            let id = format!("{key}-file-{index}");
+            let picture = file.id.as_ref().and_then(|id| known.picture(id));
+            let path = file.path.as_ref().map(PathBuf::from);
+            let link = ChatFileLink {
+                name: file.name.clone(),
+                path: path.clone(),
+                picture: picture.clone(),
+            };
+            let tooltip = file.path.clone().unwrap_or_else(|| file.name.clone());
+            let shown = path.filter(|path| file.image || is_picture_path(path));
+            let shown = match (picture, shown) {
+                (Some(picture), _) => Some(InlinePicture::Known(picture)),
+                (None, Some(path)) => Some(InlinePicture::File(path)),
+                _ => None,
+            };
+            let opens = link.path.is_some() || link.picture.is_some();
+            let item = match shown {
+                Some(picture) => div()
+                    .id(gpui::SharedString::from(id))
+                    .min_w_0()
+                    .max_w_full()
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tooltip.clone())
+                            .build(window, cx)
+                    })
+                    .child(picture),
+                None => {
+                    let kind = icon(UiIcon::File, 14., MUTED).flex_shrink_0().into_any_element();
+                    self.chip(id, Some(kind), file.name.clone(), tooltip)
+                }
+            };
+            row = row.child(item.when(opens, |item| {
+                item.cursor_pointer().on_click(cx.listener(move |_, _, _, cx| {
+                    cx.stop_propagation();
+                    cx.emit(BotChatEvent::OpenFile(link.clone()));
+                }))
+            }));
+        }
+        Some(row)
+    }
+}
+
+/// A picture in a message, as large as it is but never higher than this.
+const INLINE_HEIGHT: f32 = 240.;
+
+#[derive(IntoElement)]
+enum InlinePicture {
+    Known(Arc<gpui::Image>),
+    File(PathBuf),
+}
+
+impl gpui::RenderOnce for InlinePicture {
+    fn render(self, window: &mut Window, cx: &mut gpui::App) -> impl IntoElement {
+        let note = || {
             div()
+                .size(px(72.))
+                .rounded_md()
+                .border_1()
+                .border_color(rgb(BORDER))
                 .flex()
-                .flex_wrap()
-                .gap_1()
-                .children(items.collect::<Vec<_>>()),
-        )
+                .items_center()
+                .justify_center()
+                .child(icon(UiIcon::FileMedia, 16., MUTED))
+                .into_any_element()
+        };
+        let decoded = match &self {
+            Self::Known(picture) => picture.clone().use_render_image(window, cx),
+            Self::File(path) => {
+                let file = gpui::Resource::Path(path.clone().into());
+                window
+                    .use_asset::<gpui::ImgResourceLoader>(&file, cx)
+                    .and_then(Result::ok)
+            }
+        };
+        let Some(decoded) = decoded else {
+            return note();
+        };
+        let size = decoded.size(0);
+        let (width, height) = (size.width.0 as f32, size.height.0 as f32);
+        if width < 1. || height < 1. {
+            return note();
+        }
+        let scale = (INLINE_HEIGHT / height).min(1.);
+        gpui::img(decoded)
+            .w(px(width * scale))
+            .h(px(height * scale))
+            .max_w_full()
+            .rounded_md()
+            .object_fit(gpui::ObjectFit::Contain)
+            .into_any_element()
     }
 }
 

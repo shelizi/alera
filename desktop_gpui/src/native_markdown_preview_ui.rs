@@ -108,6 +108,14 @@ impl MarkdownPreview {
         }
     }
 
+    /// For a text that somebody else read, without the file bar.
+    pub(super) fn show_text(&mut self, text: String, cx: &mut Context<Self>) {
+        self.live = true;
+        self.embedded = true;
+        self.source = Some(text);
+        self.show_source(cx);
+    }
+
     pub(super) fn relative(&self) -> &Path {
         &self.relative
     }
@@ -362,10 +370,7 @@ impl MarkdownPreview {
                 let (root, relative, locale) = (this.root.clone(), reference.path.clone(), this.locale);
                 let shown = cx.new(|cx| MarkdownPreview::new(root, relative, locale, cx));
                 shown.update(cx, |shown, cx| {
-                    shown.live = true;
-                    shown.embedded = true;
-                    shown.source = Some(section);
-                    shown.show_source(cx);
+                    shown.show_text(section, cx);
                 });
                 cx.subscribe(&shown, |_, _, event: &PreviewEvent, cx| cx.emit(match event {
                     PreviewEvent::OpenSource => return,

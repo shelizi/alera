@@ -1,6 +1,7 @@
 //! The chats cover the real Workbench until something of the workspace is
 //! opened or selected, also when it already was the selected one below.
 use super::*;
+use crate::native_chat_file_ui::ChatFileLink;
 use alera_gpui_desktop::management_bot_tabs::ROOM_TAB;
 
 fn require(ok: bool, message: &str) -> Result<(), String> {
@@ -62,7 +63,7 @@ fn run(
     })
 }
 
-pub(crate) const STEPS: usize = 6;
+pub(crate) const STEPS: usize = 12;
 const MISSING_CLI: &str = "chat-cover/no-such-cli.exe";
 
 /// The chat tab in the real rows of tabs, for one pane and for two.
@@ -82,7 +83,7 @@ pub(crate) fn advance(
         }), cx);
     };
     let covered = entity.read(cx).bot_chat_visible();
-    if step > 0 {
+    if (1..=5).contains(&step) {
         native_management_agent_ui::capture_window(window, &format!("chat-tab-{step}"));
     }
     match step {
@@ -128,12 +129,98 @@ pub(crate) fn advance(
                 cx.notify();
             });
         }
-        _ => {
+        5 => {
             require(covered, "another split hides the chat")?;
             require(FIRST.get() == Some(chat_tab_at()?), "the chat tab is not in the upper pane")?;
+            let picture = outside(root, "picture.bmp")?;
+            entity.update(cx, |view, cx| view.open_chat_file(picture, cx));
         }
+        _ => return files(step, root, entity, window, cx),
     }
     Ok(true)
+}
+
+/// A file that belongs to no worktree.
+fn outside(root: &Path, name: &str) -> Result<ChatFileLink, String> {
+    let folder = root.parent().ok_or("no folder")?.join("chat-files");
+    let text = |error: std::io::Error| error.to_string();
+    std::fs::create_dir_all(&folder).map_err(text)?;
+    let path = folder.join(name);
+    if name == "picture.bmp" {
+        let (width, height) = (320_u32, 200_u32);
+        let mut bytes = b"BM".to_vec();
+        for value in [54 + width * height * 3, 0, 54, 40, width, height, 0x18_0001, 0, 0, 0, 0, 0, 0] {
+            bytes.extend(value.to_le_bytes());
+        }
+        for at in 0..width * height {
+            let (x, y) = (at % width, at / width);
+            bytes.extend([(x * 255 / width) as u8, (y * 255 / height) as u8, 120]);
+        }
+        std::fs::write(&path, bytes).map_err(text)?;
+    } else if name != "gone.txt" {
+        std::fs::write(&path, "fn main() {\n    println!(\"hello\");\n}\n").map_err(text)?;
+    }
+    Ok(ChatFileLink { name: name.into(), path: Some(path), picture: None })
+}
+
+/// Files of messages in tabs beside the chat, and the way back.
+fn files(
+    step: usize, root: &Path, entity: &Entity<Workbench>, window: &mut Window, cx: &mut App,
+) -> Result<bool, String> {
+    let shown = entity.read(cx).shown_chat_file();
+    let capture = |window: &Window, name| native_management_agent_ui::capture_window(window, name);
+    entity.update(cx, |view, cx| {
+        match step {
+            6 => {
+                if shown.is_none() {
+                    return Ok(false);
+                }
+                require(!view.bot_chat_shown(), "the chat counts as shown behind a file")?;
+                // Its picture is read off this thread.
+                view.open_chat_file(outside(root, "main.rs")?, cx);
+            }
+            7 => {
+                if shown != Some(2) {
+                    return Ok(false);
+                }
+                view.show_chat_file_tab(1, cx);
+                view.open_chat_file(outside(root, "gone.txt")?, cx);
+            }
+            8 => {
+                capture(window, "chat-file-picture");
+                require(shown == Some(1) && view.chat_files.tabs.len() == 2, "a missing file has a tab")?;
+                view.show_chat_file_tab(2, cx);
+            }
+            9 => {
+                capture(window, "chat-file-text");
+                let path = root.join("chat-cover/one.rs");
+                let link = ChatFileLink { name: "one.rs".into(), path: Some(path), picture: None };
+                view.open_chat_file(link, cx);
+            }
+            10 => {
+                if view.bot_chat_visible() {
+                    return Ok(false);
+                }
+                let pane = view.mixed_panes.focused_pane();
+                let active = view.mixed_panes.active_in(pane).cloned().ok_or("no tab is open")?;
+                require(view.chat_files.tabs.len() == 2, "a file of a worktree has two tabs")?;
+                view.request_close_tabs(vec![active], window, cx);
+            }
+            _ => {
+                if shown.is_none() {
+                    return Ok(false);
+                }
+                require(shown == Some(2), "closing the tab does not lead back")?;
+                view.close_chat_file(1, cx);
+                require(view.shown_chat_file() == Some(2), "closing another file changes the place")?;
+                view.close_mixed_tab_shortcut(&CloseMixedTab, window, cx);
+                require(view.bot_chat_shown(), "the last file does not lead back to the chat")?;
+                println!("CHAT_COVER_PASS files of messages");
+            }
+        }
+        cx.notify();
+        Ok(true)
+    })
 }
 
 thread_local! {

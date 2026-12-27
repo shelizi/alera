@@ -232,6 +232,82 @@ fn native_room_kinds_hidden_window() {
     run_steps("room-kinds", 4, view("ready"), transcript(), kinds_step);
 }
 
+/// A picture and another file of a message, with a click on each.
+fn files_step(
+    step: usize,
+    page: &Entity<NativeManagementPanel>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Vec<&'static str> {
+    let click = |x: f32, y: f32, window: &mut Window, cx: &mut gpui::App| {
+        let position = gpui::point(px(x), px(y));
+        let (button, modifiers, click_count) = (gpui::MouseButton::Left, Default::default(), 1);
+        for event in [
+            gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                button,
+                position,
+                modifiers,
+                click_count,
+                first_mouse: false,
+            }),
+            gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+                button,
+                position,
+                modifiers,
+                click_count,
+            }),
+        ] {
+            window.dispatch_event(event, cx);
+        }
+    };
+    match step {
+        0 => {
+            cx.subscribe(page, |_, event: &BotChatEvent, _| {
+                if let BotChatEvent::OpenFile(link) = event {
+                    OPENED.with_borrow_mut(|opened| opened.push(link.name.clone()));
+                }
+            })
+            .detach();
+            let picture = std::env::temp_dir().join("alera-room-files.png");
+            let drawn = image::RgbImage::from_fn(600, 480, |x, y| {
+                image::Rgb([(x * 255 / 600) as u8, (y * 255 / 480) as u8, 140])
+            });
+            drawn.save(&picture).expect("write the picture");
+            page.update(cx, |panel, cx| {
+                show_room(panel, json!({"workers":[]}), cx);
+                panel.center = true;
+                panel.rooms.page = RoomPage::default();
+                let files = json!([{"name":"shot.png","path":picture,"image":true},
+                    {"name":"notes.txt","path":"C:/work/notes.txt"}]);
+                panel.show_page(
+                    RoomPage::read(&json!({"hasMore":false,"assignments":[],"messages":[
+                        {"sequence":1,"id":"files","projectId":"p","author":"user","authorName":"You",
+                         "createdAt":"2026-12-27T10:00:00Z","text":"See this.","attachments":files},
+                        {"sequence":2,"id":"answer","projectId":"p","author":"bot","authorId":BOT,
+                         "createdAt":"2026-12-27T10:00:00Z","authorName":"Scout","text":"I see it."}]}))
+                    .unwrap(),
+                );
+            });
+        }
+        1..=3 => {}
+        _ => {
+            // On the picture.
+            click(700., 400., window, cx);
+        }
+    }
+    window.draw(cx).clear(cx);
+    if step == 5 && !OPENED.with_borrow(|opened| opened.iter().any(|name| name == "shot.png")) {
+        return vec!["a click on a picture does not open it"];
+    }
+    Vec::new()
+}
+
+#[test]
+#[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
+fn native_room_files_hidden_window() {
+    run_steps("room-files", 6, view("ready"), transcript(), files_step);
+}
+
 fn drop_step(
     step: usize,
     page: &Entity<NativeManagementPanel>,

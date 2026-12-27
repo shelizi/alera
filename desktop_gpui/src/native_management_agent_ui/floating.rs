@@ -481,6 +481,10 @@ impl Workbench {
         self.management_window.anywhere.set(chord);
     }
 
+    pub(crate) fn main_window_handle(&self) -> Option<gpui::AnyWindowHandle> {
+        self.management_window.main_window
+    }
+
     /// Whether another program or a window of Alera has the keyboard is only
     /// known once Windows is done.
     fn follow_front_window(&mut self, cx: &mut Context<Self>) {

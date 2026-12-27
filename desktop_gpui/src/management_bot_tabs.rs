@@ -20,11 +20,13 @@ pub struct ChatTab {
     pub active: String,
     /// Whether it covers the Workspace.
     pub visible: bool,
+    /// The file of a message that is shown instead, in a tab of its own.
+    pub file: Option<u64>,
 }
 
 impl Default for ChatTab {
     fn default() -> Self {
-        Self { active: ROOM_TAB.to_owned(), visible: false }
+        Self { active: ROOM_TAB.to_owned(), visible: false, file: None }
     }
 }
 
@@ -32,6 +34,7 @@ impl ChatTab {
     pub fn open(&mut self, chat: &str) {
         self.active = chat.to_owned();
         self.visible = true;
+        self.file = None;
     }
 
     /// The group chat takes the place of a conversation that is gone.
