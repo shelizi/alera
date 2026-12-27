@@ -73,6 +73,7 @@ pub(super) struct NativeRooms {
     pub working_open: bool,
     pub(super) panel: RoomPanel,
     pub(super) board: RoomBoard,
+    pub(super) diffs: rooms_changes::RoomDiffs,
     /// Waits for the user before it closes an Agent.
     pub(super) closing: Option<RoomClosing>,
     /// The message that was just looked for.
@@ -131,6 +132,7 @@ impl Default for NativeRooms {
             working_open: false,
             panel: RoomPanel::default(),
             board: RoomBoard::default(),
+            diffs: Default::default(),
             closing: None,
             marked: None,
             shown: Vec::new(),

@@ -7,7 +7,7 @@ use crate::native_project_sidebar_ui::SidebarRoomDrag;
 use alera_gpui_desktop::{
     management_bot_work,
     management_bots::BotProfile,
-    management_rooms::{read_rooms, RoomPage, RoomState, RoomTarget},
+    management_rooms::{read_rooms, RoomChanges, RoomPage, RoomState, RoomTarget},
 };
 use std::cell::RefCell;
 
@@ -489,4 +489,63 @@ fn board_step(
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_board_hidden_window() {
     run_steps("room-board", 4, view("ready"), transcript(), board_step);
+}
+
+fn changes_step(
+    step: usize,
+    page: &Entity<NativeManagementPanel>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Vec<&'static str> {
+    let mut failures = Vec::new();
+    let mut check = |ok: bool, name: &'static str| {
+        if !ok {
+            failures.push(name);
+        }
+    };
+    let id = || turn_changes::change_id("m4", "lib/login.rs");
+    page.update(cx, |panel, cx| match step {
+        0 => {
+            let mut page = sample_page("reported");
+            check(
+                panel.room_changes(&page.messages[3], cx).is_none(),
+                "a report without changes has a card",
+            );
+            let change = |path: &str, added, removed| management_center::ManagementFileChange {
+                path: path.into(),
+                added,
+                removed,
+            };
+            page.messages[3].changes = Some(RoomChanges {
+                files: vec![change("lib/login.rs", 2, 1), change("test/login.rs", 9, 0)],
+                more: 3,
+                shared: true,
+            });
+            show_room(panel, json!({"workers":[],"features":["changes"]}), cx);
+            take(panel, json!({"workers":[],"features":["changes"]}), page, cx);
+        }
+        1 => panel.toggle_room_change("m4", "lib/login.rs", cx),
+        2 => {
+            let answer = json!({"diff":"--- a\n+++ b\n@@ -1,2 +1,3 @@\n use std;\n-old();\n+new();\n+check();",
+                "truncated":true});
+            let change = panel.rooms.page.messages[3].changes.as_ref().unwrap().files[0].clone();
+            let detail = tool_details::ToolDetail::from_diff(change, &answer);
+            panel.take_room_diff("m4", id(), Ok(detail));
+        }
+        // The picture of step 3 shows the difference.
+        3 => {
+            panel.toggle_room_change("m4", "lib/login.rs", cx);
+            check(panel.rooms.error.is_none(), "an error shows");
+        }
+        _ => {}
+    });
+    page.update(cx, |_, cx| cx.notify());
+    window.draw(cx).clear(cx);
+    failures
+}
+
+#[test]
+#[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
+fn native_room_changes_hidden_window() {
+    run_steps("room-changes", 5, view("ready"), transcript(), changes_step);
 }

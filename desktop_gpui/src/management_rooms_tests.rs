@@ -169,3 +169,20 @@ fn management_rooms_choose_a_worktree_only_when_one_is_free() {
     );
     assert_eq!(RoomStart::read(&Value::Null), RoomStart::default());
 }
+
+#[test]
+fn management_rooms_read_what_a_work_changed() {
+    let report = |changes: Value| {
+        RoomMessage::read(&json!({"sequence":1,"id":"1","author":"worker","text":"Done",
+            "event":"reported","assignmentId":"a","changes":changes}))
+        .unwrap()
+        .changes
+    };
+    let found = report(json!({"files":[{"path":"src/a.rs","added":3,"removed":1},{}],
+        "more":2,"shared":true}));
+    let found = found.unwrap();
+    assert_eq!(found.files.len(), 1);
+    assert_eq!((found.files[0].added, found.more, found.shared), (3, 2, true));
+    assert!(report(Value::Null).is_none());
+    assert!(report(json!({"files":[],"more":0,"shared":false})).is_none());
+}

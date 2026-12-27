@@ -1,6 +1,6 @@
 //! The group chat, as the Host reports it. A project only filters it.
 use crate::management_bot_work::{Assignment, AssignmentState};
-use crate::management_center::ManagementAttachment;
+use crate::management_center::{ManagementAttachment, ManagementFileChange};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeSet, HashMap},
@@ -188,6 +188,36 @@ pub struct RoomMessage {
     /// Who wrote the message it answers, and how that begins.
     pub quote: Option<(String, String)>,
     pub attachments: Vec<ManagementAttachment>,
+    /// What the work behind a report did to its worktree.
+    pub changes: Option<RoomChanges>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct RoomChanges {
+    pub files: Vec<ManagementFileChange>,
+    /// How many are not listed.
+    pub more: u64,
+    /// Another Agent worked in the same worktree.
+    pub shared: bool,
+}
+
+impl RoomChanges {
+    fn read(value: &Value) -> Option<Self> {
+        let files = value["files"].as_array()?.iter();
+        let files = files.filter_map(|file| {
+            Some(ManagementFileChange {
+                path: known(file, "path")?,
+                added: file["added"].as_u64().unwrap_or(0),
+                removed: file["removed"].as_u64().unwrap_or(0),
+            })
+        });
+        let files = files.collect::<Vec<_>>();
+        (!files.is_empty()).then(|| Self {
+            files,
+            more: value["more"].as_u64().unwrap_or(0),
+            shared: value["shared"] == true,
+        })
+    }
 }
 
 impl RoomMessage {
@@ -286,6 +316,7 @@ impl RoomMessage {
                 .flatten()
                 .filter_map(ManagementAttachment::from_value)
                 .collect(),
+            changes: RoomChanges::read(&value["changes"]),
         })
     }
 
@@ -558,6 +589,7 @@ impl RoomDraft {
             question: None,
             quote: None,
             attachments: self.attachments.clone(),
+            changes: None,
         }
     }
 
