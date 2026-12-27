@@ -19,6 +19,7 @@ import 'management_room_place.dart';
 import 'management_room_relations.dart';
 import 'management_room_working.dart';
 import 'management_rooms_controller.dart';
+import 'management_send_button.dart';
 import 'management_suggestions.dart';
 import 'management_transcript_line.dart';
 import 'management_turn_status.dart';
@@ -549,6 +550,21 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     }
   }
 
+  /// Ends the answer of a Bot, where the Host can do it.
+  VoidCallback? _stopOf(String bot) =>
+      widget.canControl && _rooms.offers('stopAnswer')
+      ? () => unawaited(_rooms.stopAnswer(bot))
+      : null;
+
+  /// What the send button does while the lead writes and nothing else is
+  /// written.
+  VoidCallback? get _stopLead {
+    final lead = _rooms.lead;
+    return lead != null && lead.works && _leadAnswers && _empty
+        ? _stopOf(lead.id)
+        : null;
+  }
+
   /// Everyone who works on something, the lead first.
   List<ManagementRoomBusy> _busy(List<ManagementRoomMessage> messages) {
     final lead = _rooms.lead;
@@ -568,7 +584,14 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     };
     return [
       for (final MapEntry(key: id, value: (name, title)) in bots.entries)
-        (name: name, title: title, waits: false, since: null, open: chat(id)),
+        (
+          name: name,
+          title: title,
+          waits: false,
+          since: null,
+          stop: _stopOf(id),
+          open: chat(id),
+        ),
       for (final target in _rooms.targets)
         if (_rooms.worker(target.id) case final worker?
             when !target.bot &&
@@ -579,6 +602,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
             title: worker.title,
             waits: worker.activity == ManagementWorkerActivity.waiting,
             since: worker.activeSince,
+            stop: null,
             open: worker.tabId == null || widget.openWorker == null
                 ? null
                 : () => unawaited(_openWorker(worker)),
@@ -1043,6 +1067,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       });
       return KeyEventResult.handled;
     }
+    if (_stopLead case final stop?
+        when key == LogicalKeyboardKey.escape && event is KeyDownEvent) {
+      stop();
+      return KeyEventResult.handled;
+    }
     final step = switch (key) {
       LogicalKeyboardKey.arrowUp => -1,
       LogicalKeyboardKey.arrowDown => 1,
@@ -1284,6 +1313,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final name = target?.name ?? _rooms.leadName;
     final twoLines = _leadAnswers && width < 480;
     final attach = _attachButton(context);
+    final stop = _stopLead;
     final about = [
       if (!twoLines) ?attach,
       const SizedBox(width: 8),
@@ -1331,14 +1361,16 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
             _offer();
           }),
         ),
-      IconButton(
-        key: const Key('management-room-send'),
-        tooltip: managementText(context, 'Send'),
-        visualDensity: VisualDensity.compact,
-        icon: const Icon(Icons.arrow_upward, size: 18),
-        onPressed: _empty || _starts && _startWorktree == null
-            ? null
-            : () => _send(),
+      Padding(
+        padding: const EdgeInsets.only(left: 4),
+        child: ManagementSendButton(
+          key: const Key('management-room-send'),
+          stops: stop != null,
+          touch: widget.touch,
+          onPressed:
+              stop ??
+              (_empty || _starts && _startWorktree == null ? null : _send),
+        ),
       ),
     ];
     if (!twoLines) {

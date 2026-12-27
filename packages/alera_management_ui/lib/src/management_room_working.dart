@@ -21,6 +21,9 @@ typedef ManagementRoomBusy = ({
   /// Null when nobody knows.
   DateTime? since,
 
+  /// Ends the answer it is writing.
+  VoidCallback? stop,
+
   /// Leads to its session.
   VoidCallback? open,
 });
@@ -144,6 +147,14 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking> {
     );
   }
 
+  ButtonStyle _button(ThemeData theme) => TextButton.styleFrom(
+    visualDensity: VisualDensity.compact,
+    padding: const EdgeInsets.symmetric(horizontal: 8),
+    minimumSize: Size(0, widget.touch ? 40 : 26),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    textStyle: theme.textTheme.labelMedium,
+  );
+
   Widget _row(BuildContext context, ManagementRoomBusy one) {
     final theme = Theme.of(context);
     final small = theme.textTheme.bodySmall;
@@ -188,15 +199,15 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking> {
               const SizedBox(width: 8),
               _Elapsed(since: since),
             ],
+            if (one.stop case final stop?)
+              TextButton(
+                style: _button(theme),
+                onPressed: stop,
+                child: const ManagementText('Stop'),
+              ),
             if (one.open case final open?)
               TextButton.icon(
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  minimumSize: Size(0, widget.touch ? 40 : 26),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  textStyle: theme.textTheme.labelMedium,
-                ),
+                style: _button(theme),
                 onPressed: open,
                 iconAlignment: IconAlignment.end,
                 icon: const Icon(Icons.arrow_outward, size: 12),

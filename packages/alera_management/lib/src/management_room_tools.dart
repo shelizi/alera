@@ -7,4 +7,8 @@ extension ManagementRoomToolRequests on ManagementAgentClient {
   /// does not run.
   Future<Object?> roomCommands(String botId) async =>
       (await request('roomCommands', {'botId': botId}))['commands'];
+
+  /// False when the Agent of the Bot was not in a turn of the group chat.
+  Future<bool> stopRoomAnswer(String botId) async =>
+      (await request('stopRoomAnswer', {'botId': botId}))['stopped'] == true;
 }

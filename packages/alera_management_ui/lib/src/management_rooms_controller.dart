@@ -695,6 +695,21 @@ class ManagementRoomsController extends ChangeNotifier {
     'The worker could not be stopped. Open its Terminal to check it.',
   );
 
+  /// Ends what the Agent of a Bot is doing for the group chat.
+  Future<bool> stopAnswer(String bot) async {
+    var stopped = true;
+    final asked = await _act(
+      () async => stopped = await client.stopRoomAnswer(bot),
+      'The answer could not be stopped. Try again.',
+    );
+    if (!stopped) {
+      _error = 'Nothing was stopped, because it works on something else.';
+      _notify();
+    }
+    if (asked) refresh();
+    return asked && stopped;
+  }
+
   Future<bool> _act(FutureOr<void> Function() action, String failure) async {
     _error = null;
     try {

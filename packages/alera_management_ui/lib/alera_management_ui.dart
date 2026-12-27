@@ -29,6 +29,7 @@ import 'src/management_room_entrance.dart';
 import 'src/management_recall.dart';
 import 'src/management_room_view.dart';
 import 'src/management_rooms_controller.dart';
+import 'src/management_send_button.dart';
 import 'src/management_suggestions.dart';
 import 'src/management_tool_detail_view.dart';
 import 'src/management_tool_line.dart';
@@ -5310,12 +5311,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     builder: (context, _) {
       final empty = _draft.text.trim().isEmpty && _attached.isEmpty;
       final stop = empty && (_phase == 'running' || _phase == 'queued');
-      final size = _mobile ? 40.0 : 32.0;
-      final colors = Theme.of(context).colorScheme;
-      return IconButton.filled(
-        tooltip: stop
-            ? managementText(context, 'Cancel turn')
-            : _working && !_mobile
+      return ManagementSendButton(
+        stops: stop,
+        touch: _mobile,
+        sendTooltip: _working && !_mobile
             ? managementText(
                 context,
                 'Queue Message ({shortcut} to interrupt and send)',
@@ -5325,23 +5324,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                       : 'Ctrl+Enter',
                 },
               )
-            : managementText(context, 'Send'),
-        style: IconButton.styleFrom(
-          fixedSize: Size.square(size),
-          minimumSize: Size.square(size),
-          padding: EdgeInsets.zero,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          backgroundColor: colors.onSurface,
-          foregroundColor: colors.surface,
-        ),
-        iconSize: 16,
+            : null,
         onPressed: stop
             ? _cancelTurn
             : !empty &&
                   (_canSubmitDraft || (_editing == null && _canQueueDraft))
             ? _submitDraft
             : null,
-        icon: Icon(stop ? Icons.stop : Icons.arrow_upward),
       );
     },
   );

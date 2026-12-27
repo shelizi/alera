@@ -1747,4 +1747,14 @@ const managementStrings = <String, List<String>>{
     '{name} 只处理它原来的项目',
     '{name} は作業中のプロジェクトから変更できません',
   ],
+  'The answer could not be stopped. Try again.': [
+    '無法停止回覆，請再試一次。',
+    '无法停止回复，请重试。',
+    '回答を停止できませんでした。もう一度お試しください。',
+  ],
+  'Nothing was stopped, because it works on something else.': [
+    '沒有停止任何動作，因為它正在處理其他事情。',
+    '没有停止任何操作，因为它正在处理其他事情。',
+    '別の作業中のため、何も停止しませんでした。',
+  ],
 };
