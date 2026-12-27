@@ -59,6 +59,8 @@ mod native_terminal_create_queue_ui;
 mod native_workspace_unsaved_files_ui;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 mod native_workspace_switch_smoke;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+mod native_chat_cover_smoke;
 mod native_detached_editor_ui;
 mod native_terminal_driver_ui;
 mod native_mcp_editor_ui;
@@ -1626,6 +1628,7 @@ impl Workbench {
     /// center Git projection. The read-only Original tab and dirty documents
     /// retain ownership of their data; secondary tabs keep the primary view.
     fn release_primary_center_overlays(&mut self, pane: PaneSlot) {
+        self.uncover_workspace();
         if pane == PaneSlot::Primary {
             self.git_original_active = false;
             self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
@@ -2125,6 +2128,7 @@ impl Workbench {
             instance,
         });
         self.center_view = CenterView::Editor;
+        self.uncover_workspace();
         true
     }
 
@@ -3692,6 +3696,7 @@ impl Workbench {
                     Ok(_) => {
                         view.center_git_conflict_request = view.center_git_conflict_request.wrapping_add(1);
                         view.center_git_conflict = None;
+                        view.uncover_workspace();
                         view.git_original_active = true;
                         view.mixed_panes.focus_pane(PaneSlot::Primary);
                         view.explorer_preview_active = false;
@@ -4729,6 +4734,7 @@ impl Workbench {
                         view.active_branch_range_tab = None;
                         view.active_working_diff = None;
                         view.markdown_previews.active = None;
+                        view.uncover_workspace();
                         view.git_original_active = true;
                         view.explorer_preview_active = false;
                         view.center_view = CenterView::Editor;
@@ -9062,6 +9068,7 @@ impl Workbench {
             }
         }
         if self.terminals.open(&handle) {
+            self.uncover_workspace();
             self.active_git_compare_tab = None;
             self.active_branch_range_tab = None;
             self.active_working_diff = None;

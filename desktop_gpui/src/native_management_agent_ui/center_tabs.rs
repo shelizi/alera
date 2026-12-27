@@ -417,6 +417,12 @@ impl Workbench {
         }
     }
 
+    /// Whatever opens or selects something of the workspace calls this, also
+    /// when it already was the selected one under the chat.
+    pub(crate) fn uncover_workspace(&mut self) {
+        self.bot_tabs.state.visible = false;
+    }
+
     /// Back to the editor and Terminals. Open Bot chats keep their tabs.
     pub(crate) fn show_workspace(&mut self, cx: &mut Context<Self>) {
         self.bot_tabs.state.visible = false;

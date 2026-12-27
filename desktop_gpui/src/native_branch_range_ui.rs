@@ -772,6 +772,7 @@ impl Workbench {
                     Ok(_) => {
                         // Preserve both underlying mixed selections. The
                         // original is a temporary primary read-only surface.
+                        view.uncover_workspace();
                         view.git_original_active = true;
                         view.explorer_preview_active = false;
                         view.center_git_conflict_request = view.center_git_conflict_request.wrapping_add(1);

@@ -634,6 +634,7 @@ impl Workbench {
             tab.set_full(self.git_file_compare_full);
         }
         let identity = WorkbenchTabIdentity::GitFileCompare(id);
+        self.uncover_workspace();
         self.active_git_compare_tab = Some(id);
         self.active_branch_range_tab = None;
         self.active_working_diff = None;
